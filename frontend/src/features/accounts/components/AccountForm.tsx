@@ -22,7 +22,6 @@ const matchTraderSchema = z.object({
   token: z.string().min(20, 'Access token minimal 20 karakter'),
   mode: z.enum(['manual', 'auto']),
   risk_percent: z.coerce.number().min(0.1, 'Minimal 0,10%').max(5, 'Maksimal 5,00%'),
-  is_dry_run: z.boolean(),
 })
 
 type MatchTraderFormValues = z.input<typeof matchTraderSchema>
@@ -70,7 +69,6 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
       token: '',
       mode: 'manual',
       risk_percent: 0.5,
-      is_dry_run: true,
     },
   })
 
@@ -132,7 +130,7 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
         label: values.label,
         mode: values.mode,
         risk_percent: Number(values.risk_percent),
-        is_dry_run: Boolean(values.is_dry_run),
+        is_dry_run: false,
         token: values.token,
         base_url: '',
       })
@@ -149,7 +147,7 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
             label: values.label,
             mode: values.mode,
             risk_percent: Number(values.risk_percent),
-            is_dry_run: Boolean(values.is_dry_run),
+            is_dry_run: false,
             token: values.token,
             base_url: '',
           })
@@ -386,11 +384,6 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
               )}
             </div>
           </div>
-
-          <label className="flex items-center gap-2 text-xs">
-            <input type="checkbox" className="h-4 w-4 accent-foreground" {...register('is_dry_run')} />
-            <span>Jalankan sebagai simulasi (tidak mengirim order nyata ke broker)</span>
-          </label>
 
           {/* Kotak Persetujuan Disclaimer Risiko Trading (Wajib sebelum koneksi akun broker) */}
           <div className="rounded-xl border border-border/80 bg-secondary/15 p-3 space-y-1.5">

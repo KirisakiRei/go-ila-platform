@@ -58,9 +58,6 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant={account.is_dry_run ? 'muted' : 'solid'}>
-            {account.is_dry_run ? 'Demo' : 'Live'}
-          </Badge>
           <Badge variant="outline">{account.mode === 'auto' ? 'Auto' : 'Manual'}</Badge>
           {!account.is_active && <Badge variant="muted">Nonaktif</Badge>}
         </div>

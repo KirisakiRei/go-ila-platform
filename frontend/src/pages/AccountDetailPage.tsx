@@ -249,9 +249,6 @@ export default function AccountDetailPage() {
             </p>
 
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <Badge variant={account.is_dry_run ? 'muted' : 'solid'} className="text-[10px]">
-                {account.is_dry_run ? 'Demo' : 'Live'}
-              </Badge>
               <Badge variant="outline" className="text-[10px]">
                 {account.mode === 'auto' ? 'Auto' : 'Manual'}
               </Badge>
@@ -401,9 +398,6 @@ export default function AccountDetailPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={account.is_dry_run ? 'muted' : 'solid'}>
-                {account.is_dry_run ? 'Demo' : 'Live'}
-              </Badge>
               <Badge variant="outline">{account.mode === 'auto' ? 'Auto' : 'Manual'}</Badge>
               {!account.is_active && (
                 <Badge
@@ -531,7 +525,6 @@ function TabRiskSettings({
   const [riskMode, setRiskMode] = useState<RiskMode>(account.risk_mode ?? 'percent')
   const [riskPercent, setRiskPercent] = useState(account.risk_percent)
   const [lotSize, setLotSize] = useState(account.lot_size ?? 0.01)
-  const [isDryRun, setIsDryRun] = useState(account.is_dry_run)
   const [isActive, setIsActive] = useState(account.is_active)
   const [notice, setNotice] = useState<string | null>(null)
   const [konfirmasiRisiko, setKonfirmasiRisiko] = useState(false)
@@ -552,7 +545,7 @@ function TabRiskSettings({
           risk_mode: riskMode,
           risk_percent: Number(riskPercent),
           lot_size: Number(lotSize),
-          is_dry_run: Boolean(isDryRun),
+          is_dry_run: false,
           is_active: Boolean(isActive),
         },
       })
@@ -581,9 +574,8 @@ function TabRiskSettings({
     setRiskMode('percent')
     setRiskPercent(0.5)
     setLotSize(0.01)
-    setIsDryRun(true)
     setIsActive(true)
-    setNotice('Pengaturan disetel ke template default sistem (Manual, Risk 0,5%, Simulasi). Jangan lupa klik Simpan.')
+    setNotice('Pengaturan disetel ke template default sistem (Manual, Risk 0,5%). Jangan lupa klik Simpan.')
   }
 
   return (
@@ -712,16 +704,6 @@ function TabRiskSettings({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col justify-center gap-3">
-              <label className="flex cursor-pointer items-start gap-2.5 text-xs font-medium">
-                <input
-                  type="checkbox"
-                  checked={isDryRun}
-                  onChange={(e) => setIsDryRun(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded accent-foreground"
-                />
-                <span>Mode Demo / Dry Run (Order simulasi tanpa dana riil)</span>
-              </label>
-
               <label className="flex cursor-pointer items-start gap-2.5 text-xs font-medium">
                 <input
                   type="checkbox"

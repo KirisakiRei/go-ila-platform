@@ -28,7 +28,7 @@ type BrokerAccount struct {
 	IsFrozen       bool       `gorm:"not null;default:false" json:"is_frozen"`
 	FrozenAt       *time.Time `json:"frozen_at,omitempty"`
 	FrozenReason   string     `gorm:"type:varchar(255)" json:"frozen_reason,omitempty"`
-	IsDryRun       bool       `gorm:"not null;default:true" json:"is_dry_run"`
+	IsDryRun       bool       `gorm:"not null;default:false" json:"is_dry_run"`
 	LastVerifiedAt *time.Time `json:"last_verified_at"`
 	LastError      string     `gorm:"type:varchar(255)" json:"last_error"`
 }

@@ -9,6 +9,8 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -1441,7 +1443,7 @@ func (s *Service) execute(ctx context.Context, user *model.User, account *model.
 	position.OpenPrice = signal.EntryPrice
 
 	if dryRun {
-		position.TicketNumber = "SIM-" + key
+		position.TicketNumber = dryRunTicket(key)
 		position.Status = PositionOpen
 	} else {
 		client, clientErr := s.client(ctx, account)
@@ -2161,4 +2163,16 @@ func (s *Service) markBrokerDown(ctx context.Context, account *model.BrokerAccou
 
 func (s *Service) loadUser(ctx context.Context, userID string) (*model.User, error) {
 	return s.store.FindUserByID(ctx, userID)
+}
+
+// dryRunTicket membentuk nomor tiket simulasi yang selalu muat di kolom
+// position.ticket_number (varchar(64)), termasuk untuk kombinasi signal_id dan
+// account_id UUID yang panjang.
+func dryRunTicket(key string) string {
+	ticket := "SIM-" + key
+	if len(ticket) <= 64 {
+		return ticket
+	}
+	sum := sha256.Sum256([]byte(key))
+	return "SIM-" + hex.EncodeToString(sum[:12])
 }

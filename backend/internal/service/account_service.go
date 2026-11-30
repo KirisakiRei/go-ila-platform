@@ -336,7 +336,8 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 		RiskPercent: riskPercent,
 		LotSize:     lotSize,
 		IsActive:    true,
-		IsDryRun:    req.IsDryRun,
+		// Opsi dry-run per akun ditiadakan: akun terhubung langsung mengeksekusi ke broker.
+		IsDryRun: false,
 	}
 
 	if account.Label == "" {
@@ -432,9 +433,8 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 	if req.IsActive != nil {
 		account.IsActive = *req.IsActive
 	}
-	if req.IsDryRun != nil {
-		account.IsDryRun = *req.IsDryRun
-	}
+	// Opsi dry-run per akun ditiadakan; abaikan permintaan is_dry_run=true dari klien.
+	account.IsDryRun = false
 
 	// Mode risiko dan ukuran lot dapat diubah terpisah dari persentase. Bila
 	// hanya salah satu dikirim, nilai lama dipakai sebagai pasangan.
@@ -1211,7 +1211,7 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 			RiskPercent:       riskPercent,
 			LotSize:           lotSize,
 			IsActive:          true,
-			IsDryRun:          !acc.Live,
+			IsDryRun:          false,
 		}
 
 		if err := s.accounts.Create(ctx, newAcc); err != nil {

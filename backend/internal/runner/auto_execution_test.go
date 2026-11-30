@@ -2,10 +2,12 @@ package runner_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"ila/backend/internal/broker"
+	"ila/backend/internal/model"
 	"ila/backend/internal/runner"
 )
 
@@ -131,5 +133,43 @@ func TestAutoEksekusiSekaliPerSinyal(t *testing.T) {
 	positions, _ := store.ListOpenPositionsByUser(context.Background(), "u1")
 	if len(positions) != 1 {
 		t.Fatalf("sinyal yang sama harus menghasilkan tepat 1 posisi, dapat %d", len(positions))
+	}
+}
+
+// TestDryRunTicketMuatKolomVarchar64 memastikan tiket simulasi untuk kombinasi
+// signal_id panjang dan account_id UUID selalu muat di kolom varchar(64).
+func TestDryRunTicketMuatKolomVarchar64(t *testing.T) {
+	store := newFakeStore()
+	pub := &fakePublisher{}
+	userID := "ea242f99-0c2f-4e99-b4f9-b32e839e0eaa"
+	accountID := "e364efd9-6d4a-4d3a-bb42-05409019a695"
+	addUser(store, userID, "plus", "auto", true)
+	delete(store.accounts, "acct-"+userID)
+	store.accounts[accountID] = &model.BrokerAccount{
+		Base:        model.Base{ID: accountID},
+		UserID:      userID,
+		BrokerType:  "paper",
+		Mode:        "auto",
+		IsActive:    true,
+		IsDryRun:    true,
+		RiskPercent: 0.5,
+	}
+
+	svc := newAutoService(store, pub, true)
+	signal := readySignal("XAUUSD", time.Hour)
+	signal.SignalId = "sig-XAUUSD-H4-M15-1796016605004321857-17"
+
+	svc.HandleSignal(context.Background(), signal)
+
+	positions, _ := store.ListOpenPositionsByUser(context.Background(), userID)
+	if len(positions) != 1 {
+		t.Fatalf("harus membuka tepat 1 posisi simulasi, dapat %d", len(positions))
+	}
+	ticket := positions[0].TicketNumber
+	if !strings.HasPrefix(ticket, "SIM-") {
+		t.Errorf("tiket simulasi harus berawalan SIM-, dapat %q", ticket)
+	}
+	if len(ticket) > 64 {
+		t.Errorf("panjang tiket %d melewati batas varchar(64): %q", len(ticket), ticket)
 	}
 }
