@@ -220,3 +220,30 @@ func TestRegistrasiTanpaCentangDitolakHTTP(t *testing.T) {
 		t.Fatalf("status = %d; ingin 400 (body: %s)", w.Code, w.Body.String())
 	}
 }
+
+func TestRateLimitKetatAuthDanAdminAuth(t *testing.T) {
+	cfg := testConfig(t)
+	r := NewBackendAPI(cfg, testDB(t), testLogger())
+
+	// Pintu 2FA admin dibatasi 10 req/menit per IP; permintaan ke-11 wajib 429.
+	for i := 0; i < 10; i++ {
+		w := performJSONRequest(r, http.MethodPost, "/api/v1/admin/auth/verify-2fa", `{}`)
+		if w.Code == http.StatusTooManyRequests {
+			t.Fatalf("permintaan admin verify-2fa ke-%d tidak boleh langsung 429", i+1)
+		}
+	}
+	if w := performJSONRequest(r, http.MethodPost, "/api/v1/admin/auth/verify-2fa", `{}`); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("permintaan admin verify-2fa ke-11 = %d; ingin 429", w.Code)
+	}
+
+	// Login user dibatasi 20 req/menit per IP (tahan password spraying).
+	for i := 0; i < 20; i++ {
+		w := performJSONRequest(r, http.MethodPost, "/api/v1/auth/login", `{}`)
+		if w.Code == http.StatusTooManyRequests {
+			t.Fatalf("permintaan user login ke-%d tidak boleh langsung 429", i+1)
+		}
+	}
+	if w := performJSONRequest(r, http.MethodPost, "/api/v1/auth/login", `{}`); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("permintaan user login ke-21 = %d; ingin 429", w.Code)
+	}
+}

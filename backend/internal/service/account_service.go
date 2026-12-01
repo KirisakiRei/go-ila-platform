@@ -910,8 +910,19 @@ func validateCredential(brokerType string, req dto.CreateAccountRequest) error {
 	return nil
 }
 
+// lookupBrokerIPs dipisahkan agar pengujian SSRF tidak bergantung pada DNS publik.
+var lookupBrokerIPs = func(ctx context.Context, host string) ([]net.IP, error) {
+	return net.DefaultResolver.LookupIP(ctx, "ip", host)
+}
+
+func isDisallowedBrokerIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
+}
+
 // validateExternalBrokerURL menolak skema non-HTTPS dan alamat jaringan
-// internal/loopback agar BaseURL kiriman user tidak dapat dipakai untuk SSRF.
+// internal/loopback (termasuk hasil resolusi DNS) agar BaseURL kiriman user
+// tidak dapat dipakai untuk SSRF.
 func validateExternalBrokerURL(raw string) error {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -932,8 +943,20 @@ func validateExternalBrokerURL(raw string) error {
 		return fmt.Errorf("%w: host server broker tidak diizinkan", apperror.ErrBadRequest)
 	}
 	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+		if isDisallowedBrokerIP(ip) {
 			return fmt.Errorf("%w: alamat IP privat atau lokal tidak diizinkan", apperror.ErrBadRequest)
+		}
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	ips, err := lookupBrokerIPs(ctx, host)
+	if err != nil || len(ips) == 0 {
+		return fmt.Errorf("%w: host server broker tidak dapat dijangkau", apperror.ErrBadRequest)
+	}
+	for _, ip := range ips {
+		if isDisallowedBrokerIP(ip) {
+			return fmt.Errorf("%w: host server broker mengarah ke alamat internal", apperror.ErrBadRequest)
 		}
 	}
 	return nil

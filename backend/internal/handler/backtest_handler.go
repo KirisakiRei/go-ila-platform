@@ -26,12 +26,14 @@ func NewBacktestHandler(backtest *service.BacktestService) *BacktestHandler {
 }
 
 // Register memasang seluruh route backtest pada grup sesi pengguna.
-func (h *BacktestHandler) Register(me *gin.RouterGroup) {
+// Middleware opsional hanya dipasang pada POST pembuatan run baru.
+func (h *BacktestHandler) Register(me *gin.RouterGroup, createMiddlewares ...gin.HandlerFunc) {
 	grup := me.Group("/backtest")
 	grup.GET("/coverage", h.Cakupan)
 	grup.GET("/quota", h.Kuota)
 	grup.GET("/history", h.Riwayat)
-	grup.POST("", h.Buat)
+	postHandlers := append(append([]gin.HandlerFunc{}, createMiddlewares...), h.Buat)
+	grup.POST("", postHandlers...)
 	grup.GET("/:id", h.Ambil)
 	grup.DELETE("/:id", h.Hapus)
 	grup.GET("/:id/trades", h.TradeDaftar)

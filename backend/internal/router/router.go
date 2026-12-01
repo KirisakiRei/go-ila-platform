@@ -620,9 +620,10 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// API v1
 	auth := r.Group("/api/v1/auth")
 	{
+		loginIPLimiter := middleware.NewRateLimiter(20, time.Minute)
 		twoFactorLimiter := middleware.NewRateLimiter(10, time.Minute)
 		auth.POST("/register", authHandler.Register)
-		auth.POST("/login", authHandler.Login)
+		auth.POST("/login", middleware.RateLimitByIP(loginIPLimiter), authHandler.Login)
 		auth.POST("/verify-2fa", middleware.RateLimitByIP(twoFactorLimiter), authHandler.VerifyTwoFactor)
 		// Logout hanya menghapus cookie; aman tanpa sesi.
 		auth.POST("/logout", authHandler.Logout)
@@ -703,8 +704,10 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		// Saklar pasangan timeframe per akun × pair.
 		timeframeSwitchHandler.Register(me)
 
-		// Backtest ILA 2.0 atas data historis.
-		backtestHandler.Register(me)
+		// Backtest ILA 2.0 atas data historis. Batas per menit menahan banjir run
+		// pada container 224 MB meski kuota harian sedang dibuka selama invite-only.
+		backtestCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
+		backtestHandler.Register(me, backtestCreateLimiter)
 
 		manualJournalHandler.Register(me)
 		manualJournalReviewHandler.Register(me)
@@ -813,12 +816,13 @@ func registerAdmin(
 	issuer := newAdminTokenIssuer(cfg)
 
 	// Autentikasi: tidak membawa sesi admin yang sudah ada. Batas per IP
-	// menahan tebakan password dari satu sumber.
+	// menahan tebakan password dan kode 2FA dari satu sumber.
 	login := r.Group(adminPrefix + "/auth")
 	login.Use(middleware.RateLimitByIP(middleware.NewRateLimiter(0, 0)))
+	adminAuthStrict := middleware.RateLimitByIP(middleware.NewRateLimiter(10, time.Minute))
 	{
-		login.POST("/login", authHandler.Login)
-		login.POST("/verify-2fa", authHandler.VerifyTwoFactor)
+		login.POST("/login", adminAuthStrict, authHandler.Login)
+		login.POST("/verify-2fa", adminAuthStrict, authHandler.VerifyTwoFactor)
 		login.POST("/logout", authHandler.Logout)
 		login.GET("/csrf", authHandler.CSRF)
 	}
