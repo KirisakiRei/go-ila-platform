@@ -1,7 +1,10 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { PublicApp } from '@/app/PublicApp'
+import { installInspectGuard } from '@/lib/inspect-guard'
 import '@/styles/globals.css'
+
+installInspectGuard()
 
 const container = document.getElementById('root')
 
