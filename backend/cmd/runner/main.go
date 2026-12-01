@@ -370,20 +370,22 @@ func runTelemetry(ctx context.Context, svc *runner.Service, logger *slog.Logger)
 	}
 }
 
-// runMonitor memeriksa posisi terbuka secara berkala.
+// runMonitor memeriksa posisi terbuka secara berkala dengan jeda adaptif:
+// lebih rapat saat ada posisi menunggu Break Even / Partial Close.
 func runMonitor(ctx context.Context, svc *runner.Service, logger *slog.Logger) {
-	ticker := time.NewTicker(runner.MonitorInterval)
-	defer ticker.Stop()
+	timer := time.NewTimer(runner.MonitorInterval)
+	defer timer.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 			svc.MonitorPositions(ctx)
 			// Sinyal yang TTL-nya habis tidak akan pernah menerima status dari
 			// engine; penyapu ini yang menutupnya.
 			svc.ExpireStaleSignals(ctx)
+			timer.Reset(svc.NextMonitorInterval())
 		}
 	}
 }

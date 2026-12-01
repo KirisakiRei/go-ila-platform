@@ -27,9 +27,14 @@ type UpdateAccountRequest struct {
 	RiskMode    *string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
 	RiskPercent *float64 `json:"risk_percent"`
 	// LotSize dipakai bila RiskMode=lot.
-	LotSize  *float64 `json:"lot_size"`
-	IsActive *bool    `json:"is_active"`
-	IsDryRun *bool    `json:"is_dry_run"`
+	LotSize              *float64 `json:"lot_size"`
+	BreakevenEnabled     *bool    `json:"breakeven_enabled"`
+	BreakevenTriggerR    *float64 `json:"breakeven_trigger_r"`
+	PartialCloseEnabled  *bool    `json:"partial_close_enabled"`
+	PartialClosePercent  *int     `json:"partial_close_percent"`
+	PartialCloseTriggerR *float64 `json:"partial_close_trigger_r"`
+	IsActive             *bool    `json:"is_active"`
+	IsDryRun             *bool    `json:"is_dry_run"`
 	// Token bersifat opsional: diisi hanya saat kredensial broker berganti
 	// (mis. token MatchTrader kedaluwarsa). Kosong berarti token lama dipakai.
 	Token   *string `json:"token" binding:"omitempty,max=4000"`
@@ -39,20 +44,25 @@ type UpdateAccountRequest struct {
 // AccountResponse adalah tampilan akun broker untuk dashboard.
 // Tidak pernah memuat token atau password.
 type AccountResponse struct {
-	ID                string     `json:"id"`
-	BrokerType        string     `json:"broker_type"`
-	Label             string     `json:"label"`
-	ExternalAccountID string     `json:"external_account_id"`
-	Mode              string     `json:"mode"`
-	RiskMode          string     `json:"risk_mode"`
-	RiskPercent       float64    `json:"risk_percent"`
-	LotSize           float64    `json:"lot_size"`
-	IsActive          bool       `json:"is_active"`
-	IsFrozen          bool       `json:"is_frozen"`
-	IsDryRun          bool       `json:"is_dry_run"`
-	HasCredential     bool       `json:"has_credential"`
-	LastVerifiedAt    *time.Time `json:"last_verified_at"`
-	LastError         string     `json:"last_error"`
+	ID                   string     `json:"id"`
+	BrokerType           string     `json:"broker_type"`
+	Label                string     `json:"label"`
+	ExternalAccountID    string     `json:"external_account_id"`
+	Mode                 string     `json:"mode"`
+	RiskMode             string     `json:"risk_mode"`
+	RiskPercent          float64    `json:"risk_percent"`
+	LotSize              float64    `json:"lot_size"`
+	BreakevenEnabled     bool       `json:"breakeven_enabled"`
+	BreakevenTriggerR    float64    `json:"breakeven_trigger_r"`
+	PartialCloseEnabled  bool       `json:"partial_close_enabled"`
+	PartialClosePercent  int        `json:"partial_close_percent"`
+	PartialCloseTriggerR float64    `json:"partial_close_trigger_r"`
+	IsActive             bool       `json:"is_active"`
+	IsFrozen             bool       `json:"is_frozen"`
+	IsDryRun             bool       `json:"is_dry_run"`
+	HasCredential        bool       `json:"has_credential"`
+	LastVerifiedAt       *time.Time `json:"last_verified_at"`
+	LastError            string     `json:"last_error"`
 
 	// Telemetry terakhir dari Runner.
 	Connected    bool       `json:"connected"`

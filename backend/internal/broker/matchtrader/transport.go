@@ -77,16 +77,37 @@ func (t *transport) get(ctx context.Context, path string, out any) error {
 
 // postJSON memanggil endpoint POST dengan body JSON.
 func (t *transport) postJSON(ctx context.Context, path string, body, out any) error {
-	payload, err := json.Marshal(body)
+	return t.sendJSON(ctx, http.MethodPost, path, body, out, nil)
+}
+
+// patchJSON memanggil endpoint PATCH dengan body JSON.
+func (t *transport) patchJSON(ctx context.Context, path string, body, out any) error {
+	return t.sendJSON(ctx, http.MethodPatch, path, body, out, nil)
+}
+
+// sendJSON mengirim request HTTP dengan method, body JSON opsional, dan header tambahan.
+func (t *transport) sendJSON(ctx context.Context, method, path string, body, out any, extraHeaders map[string]string) error {
+	var reader io.Reader
+	if body != nil {
+		payload, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, t.baseURL+path, reader)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.baseURL+path, bytes.NewReader(payload))
-	if err != nil {
-		return err
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Content-Type", "application/json")
 	t.setHeaders(req)
+	for k, v := range extraHeaders {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
+	}
 	return t.do(req, out)
 }
 

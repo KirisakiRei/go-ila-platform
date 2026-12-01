@@ -72,6 +72,7 @@ type RunnerRepository interface {
 	FindOpenPositionBySignal(ctx context.Context, userID, signalID string) (*model.Position, error)
 	ListOpenPositions(ctx context.Context) ([]model.Position, error)
 	ListOpenPositionsByUser(ctx context.Context, userID string) ([]model.Position, error)
+	UpdatePosition(ctx context.Context, pos *model.Position) error
 	ClosePosition(ctx context.Context, pos *model.Position) error
 
 	// Idempotensi eksekusi.
@@ -554,6 +555,26 @@ func (r *runnerRepository) ListOpenPositionsByUser(ctx context.Context, userID s
 		return nil, fmt.Errorf("membaca posisi terbuka user: %w", err)
 	}
 	return positions, nil
+}
+
+func (r *runnerRepository) UpdatePosition(ctx context.Context, pos *model.Position) error {
+	// Hanya perbarui kolom proteksi agar tidak pernah menimpa status tutup yang
+	// mungkin tercatat bersamaan.
+	res := r.db.WithContext(ctx).Model(&model.Position{}).
+		Where("id = ?", pos.ID).
+		Updates(map[string]any{
+			"stop_loss":          pos.StopLoss,
+			"lot_size":           pos.LotSize,
+			"initial_stop_loss":  pos.InitialStopLoss,
+			"initial_lot_size":   pos.InitialLotSize,
+			"breakeven_moved_at": pos.BreakevenMovedAt,
+			"partial_closed_at":  pos.PartialClosedAt,
+			"partial_closed_lot": pos.PartialClosedLot,
+		})
+	if res.Error != nil {
+		return fmt.Errorf("memperbarui proteksi posisi: %w", res.Error)
+	}
+	return nil
 }
 
 func (r *runnerRepository) ClosePosition(ctx context.Context, pos *model.Position) error {

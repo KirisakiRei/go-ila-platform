@@ -173,6 +173,79 @@ func (c *PaperClient) ClosedSince(_ context.Context, since int64) ([]ClosedPosit
 	return out, nil
 }
 
+// ModifyPositionSLTP memperbarui SL/TP posisi simulasi di memori.
+func (c *PaperClient) ModifyPositionSLTP(_ context.Context, req ModifySLTPRequest) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if !c.connected {
+		return ErrNotConnected
+	}
+	pos, ok := c.positions[req.Ticket]
+	if !ok {
+		return fmt.Errorf("paper: posisi %s tidak ditemukan", req.Ticket)
+	}
+	if req.StopLoss != nil {
+		pos.StopLoss = *req.StopLoss
+	}
+	if req.TakeProfit != nil {
+		pos.TakeProfit = *req.TakeProfit
+	}
+	c.positions[req.Ticket] = pos
+	return nil
+}
+
+// ClosePositionPartial menutup sebagian atau seluruh lot posisi simulasi.
+func (c *PaperClient) ClosePositionPartial(_ context.Context, req PartialCloseRequest) (PartialCloseResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if !c.connected {
+		return PartialCloseResult{}, ErrNotConnected
+	}
+	pos, ok := c.positions[req.Ticket]
+	if !ok {
+		return PartialCloseResult{}, fmt.Errorf("paper: posisi %s tidak ditemukan", req.Ticket)
+	}
+
+	closeLots := req.Lots
+	if closeLots <= 0 || closeLots >= pos.Lots {
+		closeLots = pos.Lots
+	}
+	remaining := pos.Lots - closeLots
+	if remaining < 1e-9 {
+		remaining = 0
+	}
+
+	price := pos.CurrentPrice
+	if price <= 0 {
+		price = referencePrice(pos.Symbol)
+	}
+
+	c.closed = append(c.closed, ClosedPosition{
+		Ticket:    pos.Ticket,
+		ExitPrice: price,
+		Profit:    0,
+		Reason:    CloseReasonManual,
+		ClosedAt:  time.Now().Unix(),
+	})
+
+	fullClosed := remaining == 0
+	if fullClosed {
+		delete(c.positions, req.Ticket)
+	} else {
+		pos.Lots = remaining
+		c.positions[req.Ticket] = pos
+	}
+
+	return PartialCloseResult{
+		ClosedLots: closeLots,
+		FullClosed: fullClosed,
+	}, nil
+}
+
+var _ PositionManager = (*PaperClient)(nil)
+
 // referencePrice adalah harga acuan tetap per simbol untuk simulasi.
 func referencePrice(symbol string) float64 {
 	switch symbol {

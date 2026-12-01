@@ -318,3 +318,140 @@ func TestSymbolKonversiNonUSDQuoteDanMataUangAkun(t *testing.T) {
 		t.Fatalf("USDJPY ValuePerLot = %v, ingin sekitar %v", jpySpec.ValuePerLot, want)
 	}
 }
+
+func TestModifyPositionSLTPDanPartialClose(t *testing.T) {
+	var (
+		patchPath      string
+		patchRawBody   map[string]any
+		closePath      string
+		closeIdempKey  string
+		closeRawBody   string
+		closeCallCount int
+	)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/account-summary", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"currency":"USD","balance":10000,"equity":10000,"freeFunds":10000}`))
+	})
+	mux.HandleFunc("/v1/symbols", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"symbols":[
+			{"symbol":"XAUUSD","baseCurrency":"XAU","quoteCurrency":"USD","contractSize":100,"pricePrecision":2,"volumeMin":0.01,"volumeMax":50,"volumeStep":0.01}
+		]}`))
+	})
+	mux.HandleFunc("/v1/positions", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"positions":[
+			{"id":"P99","symbol":"XAUUSD","side":"BUY","volume":0.20,"openPrice":3000.00,"currentPrice":3010.00,"slPrice":2990.00,"tpPrice":3030.00,"netProfit":200}
+		]}`))
+	})
+	mux.HandleFunc("/v1/positions/P99", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		patchPath = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&patchRawBody)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/v1/positions/P99/close", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		closeCallCount++
+		closePath = r.URL.Path
+		closeIdempKey = r.Header.Get("Idempotency-Key")
+		var raw map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&raw); err == nil && len(raw) > 0 {
+			b, _ := json.Marshal(raw)
+			closeRawBody = string(b)
+		} else {
+			closeRawBody = ""
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := connectTest(t, srv, "good")
+	defer c.Close()
+
+	// Pastikan ListPositions memetakan CurrentPrice dari Match-Trader.
+	positions, err := c.ListPositions(context.Background())
+	if err != nil {
+		t.Fatalf("ListPositions: %v", err)
+	}
+	if len(positions) != 1 || positions[0].CurrentPrice != 3010.00 {
+		t.Fatalf("CurrentPrice=%v, want 3010.00", positions[0].CurrentPrice)
+	}
+
+	// 1. Modify SL ke exact openPrice — tpPrice harus omitted agar tidak dihapus broker.
+	beSL := 3000.004
+	if err := c.ModifyPositionSLTP(context.Background(), broker.ModifySLTPRequest{
+		Ticket:   "P99",
+		Symbol:   "XAUUSD",
+		StopLoss: &beSL,
+	}); err != nil {
+		t.Fatalf("ModifyPositionSLTP: %v", err)
+	}
+	if patchPath != "/v1/positions/P99" {
+		t.Errorf("patchPath=%q, want /v1/positions/P99", patchPath)
+	}
+	if gotSL, ok := patchRawBody["slPrice"].(float64); !ok || gotSL != 3000.00 {
+		t.Errorf("slPrice=%v, want 3000.00", patchRawBody["slPrice"])
+	}
+	if _, hasTP := patchRawBody["tpPrice"]; hasTP {
+		t.Errorf("tpPrice seharusnya tidak dikirim saat TakeProfit nil, dapat: %v", patchRawBody)
+	}
+
+	// 2. Partial Close 0.10 lot dengan Idempotency-Key.
+	res, err := c.ClosePositionPartial(context.Background(), broker.PartialCloseRequest{
+		Ticket:         "P99",
+		Symbol:         "XAUUSD",
+		Side:           "BUY",
+		Lots:           0.104,
+		IdempotencyKey: "11111111-1111-5111-8111-111111111111",
+	})
+	if err != nil {
+		t.Fatalf("ClosePositionPartial partial: %v", err)
+	}
+	if closePath != "/v1/positions/P99/close" {
+		t.Errorf("closePath=%q", closePath)
+	}
+	if closeIdempKey != "11111111-1111-5111-8111-111111111111" {
+		t.Errorf("Idempotency-Key=%q", closeIdempKey)
+	}
+	if closeRawBody != `{"volume":0.1}` {
+		t.Errorf("body=%q, want {\"volume\":0.1}", closeRawBody)
+	}
+	if res.ClosedLots != 0.10 {
+		t.Errorf("ClosedLots=%v, want 0.10", res.ClosedLots)
+	}
+
+	// 3. Partial Close di bawah volumeMin ditolak sebelum kirim ke broker.
+	if _, err := c.ClosePositionPartial(context.Background(), broker.PartialCloseRequest{
+		Ticket: "P99",
+		Symbol: "XAUUSD",
+		Side:   "BUY",
+		Lots:   0.004,
+	}); err == nil {
+		t.Fatal("lot di bawah volumeMin harus ditolak")
+	}
+
+	// 4. Full Close (Lots == 0) mengirim body kosong.
+	if _, err := c.ClosePositionPartial(context.Background(), broker.PartialCloseRequest{
+		Ticket:         "P99",
+		Symbol:         "XAUUSD",
+		Side:           "BUY",
+		Lots:           0,
+		IdempotencyKey: "22222222-2222-5222-8222-222222222222",
+	}); err != nil {
+		t.Fatalf("ClosePositionPartial full: %v", err)
+	}
+	if closeRawBody != "" {
+		t.Errorf("full close body seharusnya kosong, dapat %q", closeRawBody)
+	}
+	if closeCallCount != 2 {
+		t.Errorf("closeCallCount=%d, want 2", closeCallCount)
+	}
+}

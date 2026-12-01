@@ -328,14 +328,19 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 	}
 
 	account := &model.BrokerAccount{
-		UserID:      userID,
-		BrokerType:  brokerType,
-		Label:       strings.TrimSpace(req.Label),
-		Mode:        mode,
-		RiskMode:    riskMode,
-		RiskPercent: riskPercent,
-		LotSize:     lotSize,
-		IsActive:    true,
+		UserID:               userID,
+		BrokerType:           brokerType,
+		Label:                strings.TrimSpace(req.Label),
+		Mode:                 mode,
+		RiskMode:             riskMode,
+		RiskPercent:          riskPercent,
+		LotSize:              lotSize,
+		BreakevenEnabled:     false,
+		BreakevenTriggerR:    model.DefaultBreakevenTriggerR,
+		PartialCloseEnabled:  false,
+		PartialClosePercent:  model.DefaultPartialClosePercent,
+		PartialCloseTriggerR: model.DefaultPartialCloseTriggerR,
+		IsActive:             true,
 		// Opsi dry-run per akun ditiadakan: akun terhubung langsung mengeksekusi ke broker.
 		IsDryRun: false,
 	}
@@ -453,6 +458,42 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 		}
 		account.RiskMode = riskMode
 		account.LotSize = lotSize
+	}
+
+	if req.BreakevenEnabled != nil {
+		account.BreakevenEnabled = *req.BreakevenEnabled
+	}
+	if req.BreakevenTriggerR != nil {
+		triggerR, triggerErr := normalizeProtectionTriggerR(*req.BreakevenTriggerR, "trigger break even")
+		if triggerErr != nil {
+			return nil, triggerErr
+		}
+		account.BreakevenTriggerR = triggerR
+	} else if account.BreakevenTriggerR <= 0 {
+		account.BreakevenTriggerR = model.DefaultBreakevenTriggerR
+	}
+
+	if req.PartialCloseEnabled != nil {
+		account.PartialCloseEnabled = *req.PartialCloseEnabled
+	}
+	if req.PartialClosePercent != nil {
+		pct := *req.PartialClosePercent
+		if pct < model.MinPartialClosePercent || pct > model.MaxPartialClosePercent {
+			return nil, fmt.Errorf("%w: persentase partial close harus %d%% sampai %d%%",
+				apperror.ErrBadRequest, model.MinPartialClosePercent, model.MaxPartialClosePercent)
+		}
+		account.PartialClosePercent = pct
+	} else if account.PartialClosePercent <= 0 {
+		account.PartialClosePercent = model.DefaultPartialClosePercent
+	}
+	if req.PartialCloseTriggerR != nil {
+		triggerR, triggerErr := normalizeProtectionTriggerR(*req.PartialCloseTriggerR, "trigger partial close")
+		if triggerErr != nil {
+			return nil, triggerErr
+		}
+		account.PartialCloseTriggerR = triggerR
+	} else if account.PartialCloseTriggerR <= 0 {
+		account.PartialCloseTriggerR = model.DefaultPartialCloseTriggerR
 	}
 
 	// Rotasi kredensial: token baru ditulis lalu sesi lama di Runner diputus,
@@ -835,26 +876,44 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		hasCredential = true
 	}
 
+	breakevenTriggerR := account.BreakevenTriggerR
+	if breakevenTriggerR <= 0 {
+		breakevenTriggerR = model.DefaultBreakevenTriggerR
+	}
+	partialClosePercent := account.PartialClosePercent
+	if partialClosePercent <= 0 {
+		partialClosePercent = model.DefaultPartialClosePercent
+	}
+	partialCloseTriggerR := account.PartialCloseTriggerR
+	if partialCloseTriggerR <= 0 {
+		partialCloseTriggerR = model.DefaultPartialCloseTriggerR
+	}
+
 	return dto.AccountResponse{
-		ID:                account.ID,
-		BrokerType:        account.BrokerType,
-		Label:             account.Label,
-		ExternalAccountID: account.ExternalAccountID,
-		Mode:              account.Mode,
-		RiskMode:          account.RiskMode,
-		RiskPercent:       account.RiskPercent,
-		LotSize:           account.LotSize,
-		IsActive:          account.IsActive,
-		IsFrozen:          account.IsFrozen,
-		IsDryRun:          account.IsDryRun,
-		HasCredential:     hasCredential,
-		LastVerifiedAt:    account.LastVerifiedAt,
-		LastError:         account.LastError,
-		Connected:         state.Connected,
-		Balance:           state.Balance,
-		Equity:            state.Equity,
-		FreeMargin:        state.FreeMargin,
-		LastSyncedAt:      state.LastSyncedAt,
+		ID:                   account.ID,
+		BrokerType:           account.BrokerType,
+		Label:                account.Label,
+		ExternalAccountID:    account.ExternalAccountID,
+		Mode:                 account.Mode,
+		RiskMode:             account.RiskMode,
+		RiskPercent:          account.RiskPercent,
+		LotSize:              account.LotSize,
+		BreakevenEnabled:     account.BreakevenEnabled,
+		BreakevenTriggerR:    breakevenTriggerR,
+		PartialCloseEnabled:  account.PartialCloseEnabled,
+		PartialClosePercent:  partialClosePercent,
+		PartialCloseTriggerR: partialCloseTriggerR,
+		IsActive:             account.IsActive,
+		IsFrozen:             account.IsFrozen,
+		IsDryRun:             account.IsDryRun,
+		HasCredential:        hasCredential,
+		LastVerifiedAt:       account.LastVerifiedAt,
+		LastError:            account.LastError,
+		Connected:            state.Connected,
+		Balance:              state.Balance,
+		Equity:               state.Equity,
+		FreeMargin:           state.FreeMargin,
+		LastSyncedAt:         state.LastSyncedAt,
 	}
 }
 
@@ -972,6 +1031,22 @@ func clampRisk(value float64) (float64, error) {
 			apperror.ErrBadRequest, MinRiskPercent, MaxRiskPercent)
 	}
 	return value, nil
+}
+
+// allowedProtectionTriggerR adalah pilihan R yang didukung untuk Break Even dan Partial Close.
+var allowedProtectionTriggerR = []float64{0.25, 0.5, 1.0, 1.5}
+
+func normalizeProtectionTriggerR(value float64, label string) (float64, error) {
+	for _, allowed := range allowedProtectionTriggerR {
+		diff := value - allowed
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff < 1e-9 {
+			return allowed, nil
+		}
+	}
+	return 0, fmt.Errorf("%w: %s hanya mendukung 0.25R, 0.5R, 1R, atau 1.5R", apperror.ErrBadRequest, label)
 }
 
 // tierAccountLimit membaca batas akun broker dari katalog paket.
@@ -1225,16 +1300,21 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 		}
 
 		newAcc := &model.BrokerAccount{
-			UserID:            userID,
-			BrokerType:        "ctrader",
-			Label:             label,
-			ExternalAccountID: extID,
-			Mode:              mode,
-			RiskMode:          riskMode,
-			RiskPercent:       riskPercent,
-			LotSize:           lotSize,
-			IsActive:          true,
-			IsDryRun:          false,
+			UserID:               userID,
+			BrokerType:           "ctrader",
+			Label:                label,
+			ExternalAccountID:    extID,
+			Mode:                 mode,
+			RiskMode:             riskMode,
+			RiskPercent:          riskPercent,
+			LotSize:              lotSize,
+			BreakevenEnabled:     false,
+			BreakevenTriggerR:    model.DefaultBreakevenTriggerR,
+			PartialCloseEnabled:  false,
+			PartialClosePercent:  model.DefaultPartialClosePercent,
+			PartialCloseTriggerR: model.DefaultPartialCloseTriggerR,
+			IsActive:             true,
+			IsDryRun:             false,
 		}
 
 		if err := s.accounts.Create(ctx, newAcc); err != nil {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -31,6 +32,8 @@ type Client struct {
 	symbols map[string]symbolInfo
 	cred    broker.Credentials
 }
+
+var _ broker.PositionManager = (*Client)(nil)
 
 // New membuat klien untuk satu akun; sesi dibuka lewat Connect.
 func New(accountID string) *Client {
@@ -266,18 +269,98 @@ func (c *Client) ListPositions(ctx context.Context) ([]broker.PositionState, err
 	list := make([]broker.PositionState, 0, len(out.Positions))
 	for _, p := range out.Positions {
 		list = append(list, broker.PositionState{
-			Ticket:     p.ID,
-			Symbol:     displaySymbol(p.Symbol, p.Alias),
-			Side:       normalizeSide(p.Side),
-			Lots:       p.Volume,
-			OpenPrice:  p.OpenPrice,
-			StopLoss:   deref(p.SLPrice),
-			TakeProfit: deref(p.TPPrice),
-			Profit:     profitOf(p.Profit, p.NetProfit),
-			Comment:    p.Comment,
+			Ticket:       p.ID,
+			Symbol:       displaySymbol(p.Symbol, p.Alias),
+			Side:         normalizeSide(p.Side),
+			Lots:         p.Volume,
+			OpenPrice:    p.OpenPrice,
+			CurrentPrice: p.CurrentPrice,
+			StopLoss:     deref(p.SLPrice),
+			TakeProfit:   deref(p.TPPrice),
+			Profit:       profitOf(p.Profit, p.NetProfit),
+			Comment:      p.Comment,
 		})
 	}
 	return list, nil
+}
+
+// ModifyPositionSLTP memperbarui SL/TP posisi terbuka lewat PATCH /v1/positions/{id}.
+// Field yang nil tidak dikirim agar level lain di broker tetap utuh.
+func (c *Client) ModifyPositionSLTP(ctx context.Context, req broker.ModifySLTPRequest) error {
+	t, err := c.transport()
+	if err != nil {
+		return err
+	}
+	ticket := strings.TrimSpace(req.Ticket)
+	if ticket == "" {
+		return fmt.Errorf("%w: tiket posisi kosong", broker.ErrPositionNotFound)
+	}
+
+	info, err := c.symbolInfo(ctx, req.Symbol)
+	if err != nil {
+		return err
+	}
+
+	var body updatePositionRequest
+	if req.StopLoss != nil && *req.StopLoss > 0 {
+		v := roundTo(*req.StopLoss, info.PricePrecision)
+		body.SLPrice = &v
+	}
+	if req.TakeProfit != nil && *req.TakeProfit > 0 {
+		v := roundTo(*req.TakeProfit, info.PricePrecision)
+		body.TPPrice = &v
+	}
+	if body.SLPrice == nil && body.TPPrice == nil {
+		return nil
+	}
+
+	path := "/v1/positions/" + url.PathEscape(ticket)
+	return t.patchJSON(ctx, path, body, nil)
+}
+
+// ClosePositionPartial menutup sebagian atau seluruh posisi lewat POST /v1/positions/{id}/close.
+// Setelah partial close, sisa posisi tetap mempertahankan id yang sama.
+func (c *Client) ClosePositionPartial(ctx context.Context, req broker.PartialCloseRequest) (broker.PartialCloseResult, error) {
+	t, err := c.transport()
+	if err != nil {
+		return broker.PartialCloseResult{}, err
+	}
+	ticket := strings.TrimSpace(req.Ticket)
+	if ticket == "" {
+		return broker.PartialCloseResult{}, fmt.Errorf("%w: tiket posisi kosong", broker.ErrPositionNotFound)
+	}
+
+	var headers map[string]string
+	if key := strings.TrimSpace(req.IdempotencyKey); key != "" {
+		headers = map[string]string{"Idempotency-Key": key}
+	}
+
+	path := "/v1/positions/" + url.PathEscape(ticket) + "/close"
+	if req.Lots <= 0 {
+		if err := t.sendJSON(ctx, http.MethodPost, path, nil, nil, headers); err != nil {
+			return broker.PartialCloseResult{}, err
+		}
+		return broker.PartialCloseResult{FullClosed: true}, nil
+	}
+
+	info, err := c.symbolInfo(ctx, req.Symbol)
+	if err != nil {
+		return broker.PartialCloseResult{}, err
+	}
+
+	lots := roundToStep(req.Lots, info.VolumeStep, info.VolumePrecision)
+	if lots <= 0 || (info.VolumeMin > 0 && lots < info.VolumeMin) {
+		return broker.PartialCloseResult{}, fmt.Errorf("%w: volume partial %.4f di bawah minimum %.4f", broker.ErrUnsupported, lots, info.VolumeMin)
+	}
+
+	body := closePositionRequest{Volume: &lots}
+	if err := t.sendJSON(ctx, http.MethodPost, path, body, nil, headers); err != nil {
+		return broker.PartialCloseResult{}, err
+	}
+	return broker.PartialCloseResult{
+		ClosedLots: lots,
+		FullClosed: false,
+	}, nil
 }
 
 // ClosedSince membaca posisi tertutup sejak unix detik tertentu.
@@ -505,6 +588,9 @@ func roundToStep(lots, step float64, precision int) float64 {
 	if step > 0 {
 		steps := math.Floor(lots/step + 1e-9)
 		lots = steps * step
+		if precision <= 0 && step < 1 {
+			precision = int(math.Ceil(-math.Log10(step)))
+		}
 	}
 	return roundTo(lots, precision)
 }

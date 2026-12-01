@@ -507,6 +507,156 @@ func (c *Client) ListPositions(ctx context.Context) ([]broker.PositionState, err
 	return list, nil
 }
 
+var _ broker.PositionManager = (*Client)(nil)
+
+// ModifyPositionSLTP mengubah SL/TP posisi terbuka di cTrader.
+// ProtoOAAmendPositionSLTPReq mengganti kedua level sekaligus, jadi bila salah
+// satu nil kita ambil nilai aktifnya dari ListPositions agar tidak ikut terhapus.
+func (c *Client) ModifyPositionSLTP(ctx context.Context, req broker.ModifySLTPRequest) error {
+	c.mu.Lock()
+	client := c.client
+	authed := c.authed
+	ctidAccID := c.ctidAccID
+	c.mu.Unlock()
+
+	if client == nil || !authed {
+		return broker.ErrNotConnected
+	}
+
+	posID, err := strconv.ParseInt(strings.TrimSpace(req.Ticket), 10, 64)
+	if err != nil || posID <= 0 {
+		return fmt.Errorf("%w: tiket cTrader tidak sah", broker.ErrPositionNotFound)
+	}
+
+	sl := req.StopLoss
+	tp := req.TakeProfit
+	if sl == nil || tp == nil {
+		positions, listErr := c.ListPositions(ctx)
+		if listErr != nil {
+			return listErr
+		}
+		for _, p := range positions {
+			if p.Ticket != req.Ticket {
+				continue
+			}
+			if sl == nil && p.StopLoss > 0 {
+				v := p.StopLoss
+				sl = &v
+			}
+			if tp == nil && p.TakeProfit > 0 {
+				v := p.TakeProfit
+				tp = &v
+			}
+			break
+		}
+	}
+
+	symNorm := strings.ToUpper(strings.TrimSpace(req.Symbol))
+	c.mu.Lock()
+	digits := c.digits[symNorm]
+	c.mu.Unlock()
+	if digits == 0 {
+		digits = 2
+	}
+	pow := math.Pow10(digits)
+	roundPrice := func(p float64) float64 {
+		return math.Round(p*pow) / pow
+	}
+
+	amendReq := &openapi.ProtoOAAmendPositionSLTPReq{
+		CtidTraderAccountId: &ctidAccID,
+		PositionId:          &posID,
+	}
+	if sl != nil && *sl > 0 {
+		v := roundPrice(*sl)
+		amendReq.StopLoss = &v
+	}
+	if tp != nil && *tp > 0 {
+		v := roundPrice(*tp)
+		amendReq.TakeProfit = &v
+	}
+
+	respMsg, err := ctrader.Command[*openapi.ProtoOAAmendPositionSLTPReq, proto.Message](ctx, client, amendReq)
+	if err != nil {
+		return fmt.Errorf("ubah SL/TP cTrader gagal: %w", err)
+	}
+	if errEvent, ok := respMsg.(*openapi.ProtoOAOrderErrorEvent); ok {
+		return fmt.Errorf("cTrader amend SL/TP ditolak [%s]: %s", errEvent.GetErrorCode(), errEvent.GetDescription())
+	}
+	return nil
+}
+
+// ClosePositionPartial menutup sebagian atau seluruh volume posisi cTrader.
+func (c *Client) ClosePositionPartial(ctx context.Context, req broker.PartialCloseRequest) (broker.PartialCloseResult, error) {
+	c.mu.Lock()
+	client := c.client
+	authed := c.authed
+	ctidAccID := c.ctidAccID
+	c.mu.Unlock()
+
+	if client == nil || !authed {
+		return broker.PartialCloseResult{}, broker.ErrNotConnected
+	}
+
+	posID, err := strconv.ParseInt(strings.TrimSpace(req.Ticket), 10, 64)
+	if err != nil || posID <= 0 {
+		return broker.PartialCloseResult{}, fmt.Errorf("%w: tiket cTrader tidak sah", broker.ErrPositionNotFound)
+	}
+
+	lots := req.Lots
+	fullClose := lots <= 0
+	if fullClose {
+		positions, listErr := c.ListPositions(ctx)
+		if listErr != nil {
+			return broker.PartialCloseResult{}, listErr
+		}
+		for _, p := range positions {
+			if p.Ticket == req.Ticket {
+				lots = p.Lots
+				break
+			}
+		}
+		if lots <= 0 {
+			return broker.PartialCloseResult{}, broker.ErrPositionNotFound
+		}
+	}
+
+	symNorm := strings.ToUpper(strings.TrimSpace(req.Symbol))
+	c.mu.Lock()
+	symID := c.symbolMap[symNorm]
+	mult := c.lotMult[symNorm]
+	c.mu.Unlock()
+	if mult == 0 {
+		mult = 10000000
+	}
+	rawVolume := int64(math.Round(lots * float64(mult)))
+	if symID == 10014 {
+		rawVolume = (rawVolume / 10) * 10
+	}
+	if rawVolume <= 0 {
+		return broker.PartialCloseResult{}, fmt.Errorf("%w: volume partial cTrader terlalu kecil", broker.ErrUnsupported)
+	}
+
+	closeReq := &openapi.ProtoOAClosePositionReq{
+		CtidTraderAccountId: &ctidAccID,
+		PositionId:          &posID,
+		Volume:              &rawVolume,
+	}
+	respMsg, err := ctrader.Command[*openapi.ProtoOAClosePositionReq, proto.Message](ctx, client, closeReq)
+	if err != nil {
+		return broker.PartialCloseResult{}, fmt.Errorf("tutup partial cTrader gagal: %w", err)
+	}
+	if errEvent, ok := respMsg.(*openapi.ProtoOAOrderErrorEvent); ok {
+		return broker.PartialCloseResult{}, fmt.Errorf("cTrader close ditolak [%s]: %s", errEvent.GetErrorCode(), errEvent.GetDescription())
+	}
+
+	closedLots := math.Round((float64(rawVolume)/float64(mult))*100) / 100
+	return broker.PartialCloseResult{
+		ClosedLots: closedLots,
+		FullClosed: fullClose,
+	}, nil
+}
+
 func (c *Client) ClosedSince(ctx context.Context, unixSeconds int64) ([]broker.ClosedPosition, error) {
 	c.mu.Lock()
 	client := c.client

@@ -107,17 +107,51 @@ type OpenResult struct {
 
 // PositionState adalah posisi yang masih hidup di broker.
 type PositionState struct {
-	Ticket     string
-	Symbol     string
-	Side       string
-	Lots       float64
-	OpenPrice  float64
-	StopLoss   float64
-	TakeProfit float64
-	Profit     float64
+	Ticket       string
+	Symbol       string
+	Side         string
+	Lots         float64
+	OpenPrice    float64
+	CurrentPrice float64
+	StopLoss     float64
+	TakeProfit   float64
+	Profit       float64
 	// Comment adalah komentar order di broker. Runner menaruh id sinyal di sini
 	// untuk mengenali order yang sudah terkirim sebelum koneksi terputus.
 	Comment string
+}
+
+// ModifySLTPRequest mengubah level SL/TP pada posisi yang masih hidup.
+// Field nil berarti level tersebut tidak diubah di sisi broker.
+type ModifySLTPRequest struct {
+	Ticket     string
+	Symbol     string
+	StopLoss   *float64
+	TakeProfit *float64
+}
+
+// PartialCloseRequest menutup sebagian atau seluruh volume posisi terbuka.
+// Lots <= 0 berarti menutup seluruh sisa posisi.
+type PartialCloseRequest struct {
+	Ticket         string
+	Symbol         string
+	Side           string
+	Lots           float64
+	IdempotencyKey string
+}
+
+// PartialCloseResult menjelaskan hasil penutupan parsial atau penuh.
+type PartialCloseResult struct {
+	ClosedLots float64
+	FullClosed bool
+}
+
+// PositionManager adalah kemampuan opsional adapter mengubah SL/TP dan menutup
+// sebagian posisi hidup. Sengaja dipisah dari Client agar adapter lama/mock
+// tetap kompatibel.
+type PositionManager interface {
+	ModifyPositionSLTP(ctx context.Context, req ModifySLTPRequest) error
+	ClosePositionPartial(ctx context.Context, req PartialCloseRequest) (PartialCloseResult, error)
 }
 
 // CloseReason menjelaskan bagaimana posisi berakhir.

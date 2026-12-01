@@ -352,6 +352,14 @@ func (s *fakeStore) ListOpenPositionsByUser(_ context.Context, userID string) ([
 	return out, nil
 }
 
+func (s *fakeStore) UpdatePosition(_ context.Context, pos *model.Position) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	copyPos := *pos
+	s.positions[pos.ID] = &copyPos
+	return nil
+}
+
 func (s *fakeStore) ClosePosition(_ context.Context, pos *model.Position) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

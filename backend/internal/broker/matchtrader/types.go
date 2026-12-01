@@ -117,6 +117,19 @@ type openPositionResponse struct {
 	OpenPrice  float64 `json:"openPrice"`
 }
 
+// updatePositionRequest adalah body PATCH /v1/positions/{id}.
+// Field yang di-omit tidak diubah oleh Match-Trader.
+type updatePositionRequest struct {
+	SLPrice *float64 `json:"slPrice,omitempty"`
+	TPPrice *float64 `json:"tpPrice,omitempty"`
+}
+
+// closePositionRequest adalah body POST /v1/positions/{id}/close.
+// Volume kosong menutup seluruh posisi.
+type closePositionRequest struct {
+	Volume *float64 `json:"volume,omitempty"`
+}
+
 // apiError adalah amplop error standar broker.
 type apiError struct {
 	Type   string `json:"type"`

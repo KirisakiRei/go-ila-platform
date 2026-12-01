@@ -836,3 +836,72 @@ func TestSubscribeDefaults_CreatesActiveSubscriptions(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateProtectionSettings(t *testing.T) {
+	user := newTestUser("plus")
+	svc, _, _ := newTestAccountService(t, user, &fakeStrategies{ila3: "off"})
+	ctx := context.Background()
+
+	created, err := svc.Create(ctx, user.ID, dto.CreateAccountRequest{
+		BrokerType: "matchtrader",
+		Label:      "MT Utama",
+		Token:      "token-matchtrader-valid-1234567890",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if created.BreakevenEnabled || created.BreakevenTriggerR != 1.0 ||
+		created.PartialCloseEnabled || created.PartialClosePercent != 50 || created.PartialCloseTriggerR != 1.0 {
+		t.Fatalf("default proteksi tidak sesuai: %+v", created)
+	}
+
+	// Update valid: aktifkan BE 0.5R & Partial Close 25% pada 1.5R.
+	beOn := true
+	beR := 0.5
+	pcOn := true
+	pcPct := 25
+	pcR := 1.5
+	updated, err := svc.Update(ctx, user.ID, created.ID, dto.UpdateAccountRequest{
+		BreakevenEnabled:     &beOn,
+		BreakevenTriggerR:    &beR,
+		PartialCloseEnabled:  &pcOn,
+		PartialClosePercent:  &pcPct,
+		PartialCloseTriggerR: &pcR,
+	})
+	if err != nil {
+		t.Fatalf("Update proteksi valid: %v", err)
+	}
+	if !updated.BreakevenEnabled || updated.BreakevenTriggerR != 0.5 ||
+		!updated.PartialCloseEnabled || updated.PartialClosePercent != 25 || updated.PartialCloseTriggerR != 1.5 {
+		t.Fatalf("hasil update tidak sesuai: %+v", updated)
+	}
+
+	// Partial close 100% diizinkan bila dipilih user.
+	pc100 := 100
+	updated, err = svc.Update(ctx, user.ID, created.ID, dto.UpdateAccountRequest{
+		PartialClosePercent: &pc100,
+	})
+	if err != nil {
+		t.Fatalf("Update partial 100%% gagal: %v", err)
+	}
+	if updated.PartialClosePercent != 100 || !updated.BreakevenEnabled {
+		t.Fatalf("update parsial menimpa field lain: %+v", updated)
+	}
+
+	// Validasi penolakan untuk angka di luar batas.
+	badR := 2.0
+	if _, err := svc.Update(ctx, user.ID, created.ID, dto.UpdateAccountRequest{BreakevenTriggerR: &badR}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Errorf("BreakevenTriggerR=2.0 seharusnya ErrBadRequest, dapat %v", err)
+	}
+	if _, err := svc.Update(ctx, user.ID, created.ID, dto.UpdateAccountRequest{PartialCloseTriggerR: &badR}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Errorf("PartialCloseTriggerR=2.0 seharusnya ErrBadRequest, dapat %v", err)
+	}
+	badPctLow := 0
+	if _, err := svc.Update(ctx, user.ID, created.ID, dto.UpdateAccountRequest{PartialClosePercent: &badPctLow}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Errorf("PartialClosePercent=0 seharusnya ErrBadRequest, dapat %v", err)
+	}
+	badPctHigh := 101
+	if _, err := svc.Update(ctx, user.ID, created.ID, dto.UpdateAccountRequest{PartialClosePercent: &badPctHigh}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Errorf("PartialClosePercent=101 seharusnya ErrBadRequest, dapat %v", err)
+	}
+}

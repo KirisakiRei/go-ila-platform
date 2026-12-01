@@ -155,6 +155,11 @@ export type BrokerAccount = {
   risk_mode: RiskMode
   risk_percent: number
   lot_size: number
+  breakeven_enabled?: boolean
+  breakeven_trigger_r?: number
+  partial_close_enabled?: boolean
+  partial_close_percent?: number
+  partial_close_trigger_r?: number
   is_active: boolean
   is_frozen: boolean
   is_dry_run: boolean
@@ -184,6 +189,11 @@ export type UpdateAccountPayload = {
   risk_mode?: RiskMode
   risk_percent?: number
   lot_size?: number
+  breakeven_enabled?: boolean
+  breakeven_trigger_r?: number
+  partial_close_enabled?: boolean
+  partial_close_percent?: number
+  partial_close_trigger_r?: number
   is_active?: boolean
   is_dry_run?: boolean
   /** Diisi hanya saat token broker diganti; kosong berarti token lama dipakai. */

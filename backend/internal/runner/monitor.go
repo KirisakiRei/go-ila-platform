@@ -16,6 +16,19 @@ import (
 // Cukup rapat untuk PnL yang terasa real-time, cukup longgar untuk VPS 1 GB.
 const MonitorInterval = 20 * time.Second
 
+// FastMonitorInterval adalah jeda lebih cepat ketika ada posisi terbuka dengan
+// proteksi Break Even atau Partial Close yang masih menunggu trigger R.
+const FastMonitorInterval = 8 * time.Second
+
+// NextMonitorInterval mengembalikan jeda polling monitor berikutnya secara
+// adaptif: cepat saat ada proteksi pending, normal saat tidak ada.
+func (s *Service) NextMonitorInterval() time.Duration {
+	if s.hasPendingProtection.Load() {
+		return FastMonitorInterval
+	}
+	return MonitorInterval
+}
+
 // ApplyClose mencatat penutupan posisi beserta notifikasi ke user.
 // Diekspor agar perilaku ini bisa diuji tanpa broker sungguhan.
 func (s *Service) ApplyClose(ctx context.Context, pos *model.Position, closeStatus string, exitPrice, profit float64) {
@@ -77,12 +90,16 @@ func (s *Service) MonitorPositions(ctx context.Context) {
 		return
 	}
 
+	hasPending := false
 	for i := range positions {
 		if ctx.Err() != nil {
 			return
 		}
-		s.syncPosition(ctx, &positions[i])
+		if s.syncPosition(ctx, &positions[i]) {
+			hasPending = true
+		}
 	}
+	s.hasPendingProtection.Store(hasPending)
 }
 
 // MonitorDryRunPositions menilai penutupan posisi simulasi (IsDryRun=true)
@@ -226,36 +243,35 @@ func (s *Service) evaluateDryRunPosition(ctx context.Context, pos *model.Positio
 }
 
 // syncPosition menyelaraskan satu posisi lokal dengan keadaan broker.
-func (s *Service) syncPosition(ctx context.Context, pos *model.Position) {
+// Mengembalikan true bila posisi masih hidup dan masih menunggu proteksi BE/Partial.
+func (s *Service) syncPosition(ctx context.Context, pos *model.Position) bool {
 	// Simulasi tidak punya broker; penutupan simulasi dihitung dari harga.
 	if pos.IsDryRun {
-		return
+		return false
 	}
 
 	account, err := s.store.FindBrokerAccount(ctx, pos.BrokerAccountID, pos.UserID)
 	if err != nil {
 		s.logger.Warn("akun posisi tidak ditemukan",
 			"position_id", pos.ID, "account_id", pos.BrokerAccountID)
-		return
+		return false
 	}
 
 	client, err := s.client(ctx, account)
 	if err != nil {
 		s.markBrokerDown(ctx, account, err)
-		return
+		return false
 	}
 
 	live, err := client.ListPositions(ctx)
 	if err != nil {
 		s.markBrokerDown(ctx, account, err)
-		return
+		return false
 	}
 
 	for _, item := range live {
 		if item.Ticket == pos.TicketNumber {
-			// Masih hidup: tidak ada perubahan status. Runner tidak pernah
-			// mengubah SL/TP yang sudah terpasang di broker.
-			return
+			return s.evaluateProtection(ctx, account, client, pos, item)
 		}
 	}
 
@@ -264,15 +280,34 @@ func (s *Service) syncPosition(ctx context.Context, pos *model.Position) {
 	if err != nil {
 		s.logger.Warn("riwayat penutupan tidak terbaca",
 			"position_id", pos.ID, "error", err.Error())
-		return
+		return false
 	}
 
+	// Match-Trader mencatat setiap slice partial close sebagai baris terpisah
+	// dengan id (Ticket) yang sama; jumlahkan seluruh profit agar PnL & R utuh.
+	var (
+		found bool
+		agg   broker.ClosedPosition
+	)
 	for _, item := range closed {
 		if item.Ticket != pos.TicketNumber {
 			continue
 		}
-		s.applyClose(ctx, pos, item)
-		return
+		if !found {
+			agg = item
+			found = true
+			continue
+		}
+		agg.Profit = roundTo(agg.Profit+item.Profit, 2)
+		if item.ClosedAt >= agg.ClosedAt {
+			agg.ExitPrice = item.ExitPrice
+			agg.Reason = item.Reason
+			agg.ClosedAt = item.ClosedAt
+		}
+	}
+	if found {
+		s.applyClose(ctx, pos, agg)
+		return false
 	}
 
 	// Tidak ada di posisi hidup maupun riwayat: catat sebagai ditutup manual
@@ -282,6 +317,7 @@ func (s *Service) syncPosition(ctx context.Context, pos *model.Position) {
 		Ticket: pos.TicketNumber,
 		Reason: broker.CloseReasonOther,
 	})
+	return false
 }
 
 // applyClose menulis hasil akhir posisi dan memperbarui kuota harian.
@@ -307,9 +343,19 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 	// Risiko uang = lot x jarak harga x nilai per 1.0 pergerakan untuk 1 lot.
 	// Setelah itu pembilang dan penyebut sama-sama USD, sehingga hasilnya R
 	// sesungguhnya.
-	if jarak := absDistance(pos.OpenPrice, pos.StopLoss); jarak > 0 && pnlKnown {
+	// Risiko uang dihitung dari SL dan lot AWAL (sebelum Break Even atau Partial
+	// Close) agar OutcomeR tidak menjadi nol saat SL sudah berpindah ke entry.
+	initialSL := pos.InitialStopLoss
+	if initialSL <= 0 {
+		initialSL = pos.StopLoss
+	}
+	initialLot := pos.InitialLotSize
+	if initialLot <= 0 {
+		initialLot = pos.LotSize
+	}
+	if jarak := absDistance(pos.OpenPrice, initialSL); jarak > 0 && pnlKnown {
 		nilaiPerLot := s.valuePerLotRunner(pos.Symbol)
-		risikoUang := pos.LotSize * jarak * nilaiPerLot
+		risikoUang := initialLot * jarak * nilaiPerLot
 		if risikoUang > 0 {
 			pos.OutcomeR = roundTo(pos.ProfitLoss/risikoUang, 2)
 		}

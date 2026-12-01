@@ -112,4 +112,72 @@ describe('AccountDetailPage — Simulasi Risiko modal & Filter Pair Watchlist', 
       expect(updatePairsSpy).toHaveBeenCalledWith('acc-1', ['XAUUSD', 'EURUSD'])
     })
   })
+
+  it('mengelola toggle Mode Eksekusi, Metode Risiko, Break Even, dan Partial Close dengan benar', async () => {
+    const updateSpy = vi.spyOn(accountApi, 'update').mockResolvedValue({
+      id: 'acc-1',
+    } as never)
+
+    renderDetail()
+
+    // Tunggu form termuat.
+    const modeGroup = await screen.findByRole('radiogroup', { name: 'Mode Eksekusi' })
+    expect(modeGroup).toBeInTheDocument()
+
+    // Dropdown BE & Partial Close wajib disabled saat toggle masih OFF.
+    const beSelect = screen.getByLabelText('Trigger Break Even') as HTMLSelectElement
+    const partialSelect = screen.getByLabelText('Trigger Partial Close') as HTMLSelectElement
+    const partialInput = screen.getByLabelText('Persentase partial close manual') as HTMLInputElement
+    expect(beSelect).toBeDisabled()
+    expect(partialSelect).toBeDisabled()
+    expect(partialInput).toBeDisabled()
+
+    // Ganti Mode Eksekusi ke Manual (kiri) dan Metode Risiko ke Lot Tetap.
+    fireEvent.click(screen.getByRole('radio', { name: 'Manual' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Lot Tetap' }))
+    const lotInput = screen.getByLabelText('Ukuran Lot Tetap') as HTMLInputElement
+    fireEvent.change(lotInput, { target: { value: '0.25' } })
+
+    // Aktifkan Break Even dan pilih 0.5R.
+    fireEvent.click(screen.getByRole('switch', { name: 'Aktifkan Break Even' }))
+    expect(beSelect).not.toBeDisabled()
+    fireEvent.change(beSelect, { target: { value: '0.5' } })
+
+    // Aktifkan Partial Close, klik preset 75%, lalu uji ketik manual 100%, lalu balik ke 25% & 1.5R.
+    fireEvent.click(screen.getByRole('switch', { name: 'Aktifkan Partial Close' }))
+    expect(partialSelect).not.toBeDisabled()
+    expect(partialInput).not.toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '75%' }))
+    expect(partialInput.value).toBe('75')
+
+    // Nilai di luar rentang (105) harus menonaktifkan tombol Simpan.
+    fireEvent.change(partialInput, { target: { value: '105' } })
+    expect(screen.getByRole('button', { name: /Simpan Pengaturan/i })).toBeDisabled()
+
+    // Ketik manual 100% -> valid & tampilkan info penutupan penuh.
+    fireEvent.change(partialInput, { target: { value: '100' } })
+    expect(screen.getByText(/menutup seluruh posisi/i)).toBeInTheDocument()
+
+    // Ketik manual 40% dan pilih trigger 1.5R lalu simpan.
+    fireEvent.change(partialInput, { target: { value: '40' } })
+    fireEvent.change(partialSelect, { target: { value: '1.5' } })
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Pengaturan/i }))
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith(
+        'acc-1',
+        expect.objectContaining({
+          mode: 'manual',
+          risk_mode: 'lot',
+          lot_size: 0.25,
+          breakeven_enabled: true,
+          breakeven_trigger_r: 0.5,
+          partial_close_enabled: true,
+          partial_close_percent: 40,
+          partial_close_trigger_r: 1.5,
+        }),
+      )
+    })
+  })
 })

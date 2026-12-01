@@ -8,6 +8,13 @@ const (
 	RiskModePercent = "percent"
 	// RiskModeLot memakai ukuran lot tetap yang dipilih user.
 	RiskModeLot = "lot"
+
+	// Bawaan dan batas proteksi posisi otomatis per akun broker.
+	DefaultBreakevenTriggerR    = 1.0
+	DefaultPartialClosePercent  = 50
+	DefaultPartialCloseTriggerR = 1.0
+	MinPartialClosePercent      = 1
+	MaxPartialClosePercent      = 100
 )
 
 // BrokerAccount adalah akun broker milik user yang dihubungkan ke platform.
@@ -23,7 +30,16 @@ type BrokerAccount struct {
 	RiskPercent       float64 `gorm:"not null;default:0.5" json:"risk_percent"`
 	// LotSize dipakai saat RiskMode=lot. Nilainya tetap disimpan walau mode
 	// sedang persen, supaya user bisa berpindah mode tanpa kehilangan angka.
-	LotSize        float64    `gorm:"type:numeric(10,2);not null;default:0.01" json:"lot_size"`
+	LotSize float64 `gorm:"type:numeric(10,2);not null;default:0.01" json:"lot_size"`
+
+	// Pengaturan proteksi posisi otomatis (per akun broker).
+	// Default nonaktif agar akun eksisting tidak berubah perilakunya.
+	BreakevenEnabled     bool    `gorm:"not null;default:false" json:"breakeven_enabled"`
+	BreakevenTriggerR    float64 `gorm:"type:numeric(6,2);not null;default:1.0" json:"breakeven_trigger_r"`
+	PartialCloseEnabled  bool    `gorm:"not null;default:false" json:"partial_close_enabled"`
+	PartialClosePercent  int     `gorm:"not null;default:50" json:"partial_close_percent"`
+	PartialCloseTriggerR float64 `gorm:"type:numeric(6,2);not null;default:1.0" json:"partial_close_trigger_r"`
+
 	IsActive       bool       `gorm:"not null;default:true" json:"is_active"`
 	IsFrozen       bool       `gorm:"not null;default:false" json:"is_frozen"`
 	FrozenAt       *time.Time `json:"frozen_at,omitempty"`

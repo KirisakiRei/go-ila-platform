@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	enginev1 "ila/backend/gen/engine/v1"
@@ -182,6 +183,11 @@ type Service struct {
 	signalLockMu  sync.Mutex
 	signalLocks   map[string]*sync.Mutex
 	recentCancels map[string]earlySignalCancel
+
+	// protectionCooldown menahan retry aksi Break Even / Partial Close yang
+	// baru gagal dari broker agar tidak membanjiri API di setiap tick monitor.
+	protectionCooldown   map[string]time.Time
+	hasPendingProtection atomic.Bool
 }
 
 type earlySignalCancel struct {
@@ -205,18 +211,19 @@ func NewService(store Store, brokers *broker.Registry, pub Publisher, logger *sl
 	opts.Policy = opts.Policy.Clamp()
 
 	return &Service{
-		store:         store,
-		brokers:       brokers,
-		pub:           pub,
-		logger:        logger,
-		opts:          opts,
-		market:        enginev1.MarketState_MARKET_OPEN,
-		clients:       make(map[string]broker.Client),
-		schedule:      NewScheduleWatch(10*time.Minute, 10*time.Minute),
-		accounts:      newAccountSnapshotCache(opts.Clock),
-		antrean:       newSignalQueue(0),
-		signalLocks:   make(map[string]*sync.Mutex),
-		recentCancels: make(map[string]earlySignalCancel),
+		store:              store,
+		brokers:            brokers,
+		pub:                pub,
+		logger:             logger,
+		opts:               opts,
+		market:             enginev1.MarketState_MARKET_OPEN,
+		clients:            make(map[string]broker.Client),
+		schedule:           NewScheduleWatch(10*time.Minute, 10*time.Minute),
+		accounts:           newAccountSnapshotCache(opts.Clock),
+		antrean:            newSignalQueue(0),
+		signalLocks:        make(map[string]*sync.Mutex),
+		recentCancels:      make(map[string]earlySignalCancel),
+		protectionCooldown: make(map[string]time.Time),
 	}
 }
 
@@ -1499,7 +1506,10 @@ func (s *Service) execute(ctx context.Context, user *model.User, account *model.
 		}
 	}
 
-	// Langkah 7: catat posisi.
+	// Langkah 7: catat posisi beserta snapshot SL/lot awal agar kalkulasi R
+	// dan Break Even tetap akurat setelah SL bergeser atau partial close terjadi.
+	position.InitialStopLoss = position.StopLoss
+	position.InitialLotSize = position.LotSize
 	if err := s.store.CreatePosition(ctx, position); err != nil {
 		s.failExecution(ctx, key, err)
 		return err
