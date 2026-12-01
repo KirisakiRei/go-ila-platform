@@ -832,3 +832,56 @@ func TestManualJournalQuickEntryTanpaEntryPriceDanRating(t *testing.T) {
 		t.Fatalf("setup_rating=6 seharusnya ditolak 400, dapat %v", err)
 	}
 }
+
+func TestManualJournalOutcomeAndMultiReasonsWithoutSize(t *testing.T) {
+	ctx := context.Background()
+	s, _, user, accID := manualTestService(t)
+
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	entry, err := s.SaveEntry(ctx, user, "", dto.ManualJournalEntryInput{
+		AccountID:  accID,
+		Status:     "closed",
+		Outcome:    "tp",
+		Asset:      "XAUUSD",
+		Side:       "long",
+		OpenedAt:   &now,
+		ClosedAt:   &now,
+		EntryPrice: manualPtr("2650"),
+		StopLoss:   manualPtr("2640"),
+		TakeProfit: manualPtr("2680"),
+		ExitPrice:  manualPtr("2680"),
+		RiskAmount: manualPtr("50"),
+		NetPNL:     manualPtr("150"),
+		Reasons: []model.ManualJournalReason{
+			{Description: "Liquidity sweep H1", URL: "https://www.tradingview.com/x/abc123/"},
+			{Description: "BOS M15 + OB entry", ScreenshotID: "shot-1"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("closed trade dengan TP/SL dan tanpa size seharusnya sah: %v", err)
+	}
+	if entry.Outcome != "tp" || len(entry.Reasons) != 2 {
+		t.Fatalf("outcome=%q reasons=%d; ingin tp dan 2", entry.Outcome, len(entry.Reasons))
+	}
+	if entry.Reasons[0].ID == "" || entry.Reasons[1].ScreenshotID != "shot-1" {
+		t.Fatalf("reasons tidak tersimpan dengan benar: %+v", entry.Reasons)
+	}
+
+	if _, err := s.SaveEntry(ctx, user, "", dto.ManualJournalEntryInput{
+		AccountID: accID,
+		Status:    "draft",
+		Outcome:   "invalid",
+	}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Fatalf("outcome invalid seharusnya ditolak 400, dapat %v", err)
+	}
+
+	for _, badURL := range []string{"javascript:alert(1)", "http://example.com/chart.png", "https://user:pass@example.com/x"} {
+		if _, err := s.SaveEntry(ctx, user, "", dto.ManualJournalEntryInput{
+			AccountID: accID,
+			Status:    "draft",
+			Reasons:   []model.ManualJournalReason{{Description: "Test", URL: badURL}},
+		}); !errors.Is(err, apperror.ErrBadRequest) {
+			t.Fatalf("reason URL %q seharusnya ditolak 400, dapat %v", badURL, err)
+		}
+	}
+}

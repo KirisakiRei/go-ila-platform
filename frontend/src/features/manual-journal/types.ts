@@ -14,6 +14,13 @@ export interface JournalReviewSettings {
 }
 
 export type JournalStatus = 'draft' | 'open' | 'closed'
+export type JournalOutcome = 'tp' | 'sl' | ''
+export interface JournalReason {
+  id: string
+  description: string
+  url?: string
+  screenshot_id?: string
+}
 export interface JournalAccount {
   id: string
   name: string
@@ -33,6 +40,7 @@ export interface JournalTrade {
   created_at: string
   account_id: string
   status: JournalStatus
+  outcome: JournalOutcome
   asset: string
   side: 'long' | 'short' | ''
   opened_at: string | null
@@ -55,6 +63,7 @@ export interface JournalTrade {
   checklist: { label: string; checked: boolean }[]
   notes: string
   tradingview_urls: string[]
+  reasons: JournalReason[]
 }
 export type TradeInput = Omit<JournalTrade, 'id' | 'created_at'>
 export type AccountInput = Omit<

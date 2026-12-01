@@ -636,52 +636,117 @@ describe('standalone journal UI', () => {
     )
   })
 
-  it('supports Notion-style inline 8-column entry and opens inline table when clicking a calendar day', async () => {
+  it('supports no-horizontal-scroll Notion table with TP/SL auto-calc and multi-item Reason (URL + photo)', async () => {
     const save = vi.spyOn(journalApi, 'saveEntry').mockImplementation(async (input, id) => ({
       ...emptyTrade(input.account_id),
       ...input,
       id: id ?? 't-new',
       created_at: '2026-11-27T05:00:00Z',
     }))
+    const upload = vi.spyOn(journalApi, 'uploadScreenshot').mockResolvedValue({
+      id: 'shot-1',
+      entry_id: 't-new',
+      file_name: 'setup.png',
+      mime_type: 'image/png',
+      size_bytes: 1200,
+    })
 
     wrap(<ManualJournalPage />)
     expect(await screen.findByText('Tetap jaga risiko.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^Tabel$/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Tambah baris/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Tambah baris$/i }))
 
     const pairInput = screen.getByLabelText('Nama pair baris baru')
-    const newRow = pairInput.closest('tr')!
-    fireEvent.change(pairInput, { target: { value: 'eurusd' } })
-    fireEvent.change(within(newRow).getByLabelText('Lot size'), { target: { value: '0.25' } })
-    fireEvent.change(within(newRow).getByLabelText(/Profit atau Loss/i), {
-      target: { value: '+90' },
-    })
-    fireEvent.change(within(newRow).getByLabelText('Confluence alasan entry'), {
-      target: { value: 'Sweep + OB M15' },
-    })
-    fireEvent.click(within(newRow).getByRole('button', { name: 'Rating 5 dari 5' }))
-    fireEvent.change(within(newRow).getByLabelText('Evaluasi trade'), {
-      target: { value: 'Eksekusi rapi' },
-    })
-    fireEvent.blur(within(newRow).getByLabelText('Evaluasi trade'))
+    const tableEl = pairInput.closest('table')!
+    expect(tableEl.className).toContain('table-fixed')
+    expect(tableEl.closest('.overflow-x-auto')).toBeNull()
 
+    const newRow = pairInput.closest('tr')!
+    expect(within(newRow).queryByLabelText('Lot size')).toBeNull()
+    expect(within(newRow).queryByLabelText('Evaluasi trade')).toBeNull()
+
+    fireEvent.change(pairInput, { target: { value: 'xauusd' } })
+    fireEvent.change(within(newRow).getByLabelText('Amount risk USD'), { target: { value: '50' } })
+    fireEvent.change(within(newRow).getByLabelText('Harga entry'), { target: { value: '2650' } })
+    fireEvent.change(within(newRow).getByLabelText('Harga SL'), { target: { value: '2640' } })
+    fireEvent.change(within(newRow).getByLabelText('Harga TP'), { target: { value: '2680' } })
+    fireEvent.click(within(newRow).getByRole('button', { name: 'TP' }))
+
+    expect(within(newRow).getByText('+3.00R')).toBeInTheDocument()
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
-          asset: 'EURUSD',
+          asset: 'XAUUSD',
+          side: 'long',
+          outcome: 'tp',
           status: 'closed',
-          size: '0.25',
-          size_unit: 'lot',
-          net_pnl: '90',
-          setup: 'Sweep + OB M15',
-          setup_rating: 5,
-          notes: 'Eksekusi rapi',
+          risk_amount: '50',
+          entry_price: '2650',
+          stop_loss: '2640',
+          take_profit: '2680',
+          exit_price: '2680',
+          net_pnl: '150',
         }),
-        expect.anything(),
+        undefined,
       ),
     )
 
+    // Switch to SL -> automatically -1.00R and -50
+    fireEvent.click(within(newRow).getByRole('button', { name: 'SL' }))
+    expect(within(newRow).getByText('-1.00R')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outcome: 'sl',
+          status: 'closed',
+          net_pnl: '-50',
+          exit_price: '2640',
+        }),
+        't-new',
+      ),
+    )
+
+    // Open Reason modal and add 2 reasons (URL + uploaded photo)
+    fireEvent.click(within(newRow).getByRole('button', { name: /Reason untuk XAUUSD/i }))
+    const reasonDialog = await screen.findByRole('dialog')
+    fireEvent.change(within(reasonDialog).getAllByLabelText('Deskripsi')[0]!, {
+      target: { value: 'Liquidity sweep H1' },
+    })
+    fireEvent.change(within(reasonDialog).getAllByLabelText(/URL Referensi/i)[0]!, {
+      target: { value: 'https://www.tradingview.com/x/abc123/' },
+    })
+    fireEvent.click(within(reasonDialog).getByRole('button', { name: /Tambah reason/i }))
+    fireEvent.change(within(reasonDialog).getAllByLabelText('Deskripsi')[1]!, {
+      target: { value: 'BOS M15 konfirmasi' },
+    })
+    const fileInput = within(reasonDialog).getByLabelText('Upload foto reason 2')
+    fireEvent.change(fileInput, {
+      target: { files: [new File(['png'], 'setup.png', { type: 'image/png' })] },
+    })
+    await waitFor(() => expect(upload).toHaveBeenCalledWith('t-new', expect.any(File)))
+
+    fireEvent.click(within(reasonDialog).getByRole('button', { name: /Simpan reason/i }))
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          setup: 'Liquidity sweep H1',
+          reasons: [
+            expect.objectContaining({
+              description: 'Liquidity sweep H1',
+              url: 'https://www.tradingview.com/x/abc123/',
+            }),
+            expect.objectContaining({
+              description: 'BOS M15 konfirmasi',
+              screenshot_id: 'shot-1',
+            }),
+          ],
+        }),
+        't-new',
+      ),
+    )
+
+    // Calendar day click still opens inline table modal
     fireEvent.click(screen.getByRole('button', { name: /^Kalender$/ }))
     const emptyDayButton = screen
       .getAllByRole('button')

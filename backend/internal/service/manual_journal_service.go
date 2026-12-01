@@ -457,6 +457,9 @@ func (s *ManualJournalService) validateEntry(ctx context.Context, user string, i
 	if in.Status != "draft" && in.Status != "open" && in.Status != "closed" {
 		return v, manualBad("invalid status")
 	}
+	if in.Outcome != "" && in.Outcome != "tp" && in.Outcome != "sl" {
+		return v, manualBad("invalid outcome")
+	}
 	if in.Side != "" && in.Side != "long" && in.Side != "short" {
 		return v, manualBad("invalid side")
 	}
@@ -469,8 +472,8 @@ func (s *ManualJournalService) validateEntry(ctx context.Context, user string, i
 	if in.SetupRating != nil && (*in.SetupRating < 1 || *in.SetupRating > 5) {
 		return v, manualBad("setup_rating must be between 1 and 5")
 	}
-	if in.Status != "draft" && (strings.TrimSpace(in.Asset) == "" || in.Side == "" || in.OpenedAt == nil || in.Size == nil || strings.TrimSpace(in.SizeUnit) == "") {
-		return v, manualBad("open/closed trade requires asset, side, opened_at, size, size_unit")
+	if in.Status != "draft" && (strings.TrimSpace(in.Asset) == "" || in.Side == "" || in.OpenedAt == nil) {
+		return v, manualBad("open/closed trade requires asset, side, opened_at")
 	}
 	if in.Status == "closed" && (in.ClosedAt == nil || in.NetPNL == nil) {
 		return v, manualBad("closed trade requires closed_at and net_pnl")
@@ -560,6 +563,37 @@ func (s *ManualJournalService) validateEntry(ctx context.Context, user string, i
 			return v, manualBad("only HTTPS TradingView URLs allowed")
 		}
 	}
+	if len(in.Reasons) > 20 {
+		return v, manualBad("maximum 20 reasons")
+	}
+	reasons := make([]model.ManualJournalReason, 0, len(in.Reasons))
+	for _, item := range in.Reasons {
+		if err := manualText(item.ID, item.Description, item.URL, item.ScreenshotID); err != nil {
+			return v, err
+		}
+		clean := model.ManualJournalReason{
+			ID:           strings.TrimSpace(item.ID),
+			Description:  strings.TrimSpace(item.Description),
+			URL:          strings.TrimSpace(item.URL),
+			ScreenshotID: strings.TrimSpace(item.ScreenshotID),
+		}
+		if len(clean.ID) > 64 || len(clean.Description) > 2000 || len(clean.URL) > 2048 || len(clean.ScreenshotID) > 64 {
+			return v, manualBad("reason field too long")
+		}
+		if clean.Description == "" && clean.URL == "" && clean.ScreenshotID == "" {
+			continue
+		}
+		if clean.URL != "" {
+			u, err := url.Parse(clean.URL)
+			if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+				return v, manualBad("reason URL must be a valid HTTPS URL")
+			}
+		}
+		if clean.ID == "" {
+			clean.ID = uuid.NewString()
+		}
+		reasons = append(reasons, clean)
+	}
 	labels := a.Checklist
 	if old != nil {
 		labels = make([]string, 0, len(old.Checklist))
@@ -600,7 +634,7 @@ func (s *ManualJournalService) validateEntry(ctx context.Context, user string, i
 	for _, label := range labels {
 		snapshot = append(snapshot, model.ManualJournalCheck{Label: label, Checked: checked[label]})
 	}
-	v = model.ManualJournalEntry{UserID: user, AccountID: in.AccountID, Status: in.Status, Asset: in.Asset, Side: in.Side, OpenedAt: in.OpenedAt, ClosedAt: in.ClosedAt, EntryPrice: in.EntryPrice, StopLoss: in.StopLoss, TakeProfit: in.TakeProfit, ExitPrice: in.ExitPrice, Size: in.Size, SizeUnit: in.SizeUnit, NetPNL: in.NetPNL, RiskAmount: in.RiskAmount, CapitalSnapshot: in.CapitalSnapshot, Setup: in.Setup, SetupRating: in.SetupRating, Tags: in.Tags, Emotions: in.Emotions, Mistakes: in.Mistakes, Session: in.Session, Checklist: snapshot, Notes: in.Notes, TradingViewURLs: in.TradingViewURLs}
+	v = model.ManualJournalEntry{UserID: user, AccountID: in.AccountID, Status: in.Status, Outcome: in.Outcome, Asset: in.Asset, Side: in.Side, OpenedAt: in.OpenedAt, ClosedAt: in.ClosedAt, EntryPrice: in.EntryPrice, StopLoss: in.StopLoss, TakeProfit: in.TakeProfit, ExitPrice: in.ExitPrice, Size: in.Size, SizeUnit: in.SizeUnit, NetPNL: in.NetPNL, RiskAmount: in.RiskAmount, CapitalSnapshot: in.CapitalSnapshot, Setup: in.Setup, SetupRating: in.SetupRating, Tags: in.Tags, Emotions: in.Emotions, Mistakes: in.Mistakes, Session: in.Session, Checklist: snapshot, Notes: in.Notes, TradingViewURLs: in.TradingViewURLs, Reasons: reasons}
 	if old != nil {
 		v.Base = old.Base
 	}

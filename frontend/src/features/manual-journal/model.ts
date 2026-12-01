@@ -1,4 +1,4 @@
-import type { JournalFilters, JournalTrade, TradeInput } from './types'
+import type { JournalFilters, JournalOutcome, JournalTrade, TradeInput } from './types'
 
 export function formatAmount(value: number | string, currency: string) {
   return new Intl.NumberFormat('id-ID', {
@@ -161,6 +161,128 @@ export const safeLink = (url: string) => {
     return false
   }
 }
+export const safeReasonUrl = (url: string) => {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:' && Boolean(parsed.hostname) && !parsed.username && !parsed.password
+  } catch {
+    return false
+  }
+}
+
+export interface OutcomeMetrics {
+  rr: number | null
+  plannedRR: number | null
+  pnl: string | null
+  exitPrice: string | null
+  directionError?: string
+  missingHint?: string
+}
+
+function formatCalcDecimal(value: number): string {
+  const rounded = Math.round(value * 100) / 100
+  if (Object.is(rounded, -0) || rounded === 0) return '0'
+  return rounded.toFixed(2).replace(/\.?0+$/, '')
+}
+
+export function computeOutcomeMetrics(input: {
+  side: 'long' | 'short' | ''
+  outcome: JournalOutcome
+  risk_amount: string | null
+  entry_price: string | null
+  stop_loss: string | null
+  take_profit: string | null
+}): OutcomeMetrics {
+  const riskStr = normalizeDecimalInput(input.risk_amount, false)
+  const entryStr = normalizeDecimalInput(input.entry_price, false)
+  const slStr = normalizeDecimalInput(input.stop_loss, false)
+  const tpStr = normalizeDecimalInput(input.take_profit, false)
+
+  const parsePos = (raw: string | null, decimals: number): number | null => {
+    if (raw === null || !validateDecimal(raw, decimals, false)) return null
+    const n = Number(raw)
+    return Number.isFinite(n) && n > 0 ? n : null
+  }
+
+  const risk = parsePos(riskStr, 4)
+  const entry = parsePos(entryStr, 8)
+  const sl = parsePos(slStr, 8)
+  const tp = parsePos(tpStr, 8)
+
+  let directionError: string | undefined
+  if (input.side === 'long') {
+    if (entry !== null && sl !== null && sl >= entry) {
+      directionError = 'Buy: SL harus lebih rendah dari Entry'
+    } else if (entry !== null && tp !== null && tp <= entry) {
+      directionError = 'Buy: TP harus lebih tinggi dari Entry'
+    } else if (sl !== null && tp !== null && tp <= sl) {
+      directionError = 'Buy: TP harus lebih tinggi dari SL'
+    }
+  } else if (input.side === 'short') {
+    if (entry !== null && sl !== null && sl <= entry) {
+      directionError = 'Sell: SL harus lebih tinggi dari Entry'
+    } else if (entry !== null && tp !== null && tp >= entry) {
+      directionError = 'Sell: TP harus lebih rendah dari Entry'
+    } else if (sl !== null && tp !== null && tp >= sl) {
+      directionError = 'Sell: TP harus lebih rendah dari SL'
+    }
+  }
+
+  let plannedRR: number | null = null
+  if (!directionError && entry !== null && sl !== null && tp !== null && (input.side === 'long' || input.side === 'short')) {
+    const riskDist = input.side === 'long' ? entry - sl : sl - entry
+    const rewardDist = input.side === 'long' ? tp - entry : entry - tp
+    if (riskDist > 0 && rewardDist > 0) {
+      plannedRR = rewardDist / riskDist
+    }
+  }
+
+  if (input.outcome === 'sl') {
+    if (directionError) {
+      return { rr: null, plannedRR: null, pnl: null, exitPrice: null, directionError }
+    }
+    if (risk === null) {
+      return { rr: null, plannedRR, pnl: null, exitPrice: null, missingHint: 'Isi Risk ($)' }
+    }
+    return {
+      rr: -1,
+      plannedRR,
+      pnl: formatCalcDecimal(-risk),
+      exitPrice: sl !== null ? slStr : null,
+    }
+  }
+
+  if (input.outcome === 'tp') {
+    if (directionError) {
+      return { rr: null, plannedRR: null, pnl: null, exitPrice: null, directionError }
+    }
+    if (risk === null) {
+      return { rr: null, plannedRR, pnl: null, exitPrice: null, missingHint: 'Isi Risk ($)' }
+    }
+    if (plannedRR === null) {
+      return { rr: null, plannedRR: null, pnl: null, exitPrice: null, missingHint: 'Isi Entry, SL & TP' }
+    }
+    const rawProfit = risk * plannedRR
+    if (!Number.isFinite(rawProfit) || rawProfit > 1_000_000_000) {
+      return {
+        rr: plannedRR,
+        plannedRR,
+        pnl: null,
+        exitPrice: tpStr,
+        directionError: 'Hasil kalkulasi melebihi batas maksimum',
+      }
+    }
+    return {
+      rr: plannedRR,
+      plannedRR,
+      pnl: formatCalcDecimal(rawProfit),
+      exitPrice: tpStr,
+    }
+  }
+
+  return { rr: null, plannedRR, pnl: null, exitPrice: null, directionError }
+}
+
 export function filterTrades(trades: JournalTrade[], filters: JournalFilters) {
   const q = (filters.search ?? '').trim().toLowerCase()
   return trades.filter((t) => {
@@ -170,7 +292,8 @@ export function filterTrades(trades: JournalTrade[], filters: JournalFilters) {
       (!q ||
         t.asset.toLowerCase().includes(q) ||
         t.setup.toLowerCase().includes(q) ||
-        t.notes.toLowerCase().includes(q)) &&
+        t.notes.toLowerCase().includes(q) ||
+        t.reasons.some((r) => r.description.toLowerCase().includes(q))) &&
       (!filters.status || t.status === filters.status) &&
       (!filters.from || day >= filters.from) &&
       (!filters.to || day <= filters.to) &&
@@ -282,8 +405,6 @@ export function validateTradeFields(trade: TradeInput): {
     if (!trade.asset.trim()) setErr('asset', 'Isi pair atau simbol aset.')
     if (!trade.side) setErr('side', 'Pilih arah Buy atau Sell.')
     if (!trade.opened_at) setErr('opened_at', 'Isi waktu masuk.')
-    if (trade.size === null) setErr('size', 'Isi lot atau ukuran posisi.')
-    if (!trade.size_unit.trim()) setErr('size_unit', 'Isi satuan (mis. lot).')
   }
 
   if (trade.status === 'closed') {
@@ -442,11 +563,14 @@ export function friendlyJournalError(err: unknown, fallback = 'Gagal memproses d
   if (lower.includes('only https tradingview')) {
     return 'Gunakan link HTTPS dari tradingview.com.'
   }
+  if (lower.includes('reason url must be')) {
+    return 'URL pada Reason wajib diawali https:// yang valid.'
+  }
   if (lower.includes('invalid decimal') || lower.includes('invalid number') || lower.includes('decimal')) {
     return 'Format angka tidak valid. Gunakan angka dengan titik desimal (maks 4 desimal untuk nominal).'
   }
   if (lower.includes('open/closed trade requires')) {
-    return 'Trade open/closed wajib mengisi pair, arah, waktu masuk, dan lot/size.'
+    return 'Trade open/closed wajib mengisi pair, arah, dan waktu masuk.'
   }
   if (lower.includes('closed trade requires')) {
     return 'Trade closed wajib mengisi waktu keluar dan net P&L.'
@@ -457,6 +581,7 @@ export function emptyTrade(accountId: string): TradeInput {
   return {
     account_id: accountId,
     status: 'draft',
+    outcome: '',
     asset: '',
     side: 'long',
     opened_at: null,
@@ -479,5 +604,6 @@ export function emptyTrade(accountId: string): TradeInput {
     checklist: [],
     notes: '',
     tradingview_urls: [],
+    reasons: [],
   }
 }

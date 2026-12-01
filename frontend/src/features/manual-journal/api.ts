@@ -21,12 +21,14 @@ import type {
 function normalizeTrade(trade: JournalTrade): JournalTrade {
   return {
     ...trade,
+    outcome: trade.outcome ?? '',
     setup_rating: trade.setup_rating ?? null,
     tags: trade.tags ?? [],
     emotions: trade.emotions ?? [],
     mistakes: trade.mistakes ?? [],
     checklist: trade.checklist ?? [],
     tradingview_urls: trade.tradingview_urls ?? [],
+    reasons: trade.reasons ?? [],
   }
 }
 const root = '/manual-journal'
@@ -95,6 +97,7 @@ export const journalApi = {
           [
             'account_id',
             'status',
+            'outcome',
             'asset',
             'side',
             'opened_at',
@@ -117,6 +120,7 @@ export const journalApi = {
             'checklist',
             'notes',
             'tradingview_urls',
+            'reasons',
           ].map((key) => [key, input[key as keyof TradeInput]]),
         ),
       }),

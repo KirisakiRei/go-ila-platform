@@ -89,6 +89,13 @@ function matchTF(a: string, b: string): boolean {
   return false
 }
 
+export function signalMatchesSlot(
+  signal: Pick<Signal, 'htf' | 'ltf'>,
+  slot: Pick<TimeframeSlot, 'htf' | 'ltf'>,
+): boolean {
+  return matchTF(signal.htf, slot.htf) && matchTF(signal.ltf, slot.ltf)
+}
+
 /**
  * mapSignalsToSlots memetakan daftar sinyal dari server ke dalam slot pasangan timeframe yang tepat.
  * Setiap slot memegang sinyal terbarunya sendiri sehingga tidak saling menimpa.

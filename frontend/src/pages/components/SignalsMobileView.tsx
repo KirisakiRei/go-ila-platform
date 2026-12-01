@@ -31,6 +31,7 @@ import {
   describeSignalOutcome,
   isRadarProgressSignal,
 } from '@/features/signals/lib/outcome'
+import { mapSignalsToSlots, signalMatchesSlot } from '@/features/signals/lib/signal-slots'
 import { CallEntryAlertBanner } from '@/features/signals/components/CallEntryAlertBanner'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
 import { TimeframeRadarMatrix } from '@/features/signals/components/TimeframeRadarMatrix'
@@ -100,9 +101,18 @@ export function SignalsMobileView({
     posisiHalaman * POSISI_PER_HALAMAN,
   )
 
+  const activeSlot = useMemo(() => {
+    if (!activePair || !selectedSlotKey) return null
+    return (
+      mapSignalsToSlots(filteredSignals, activeStrategyFilter).find(
+        (slot) => slot.key === selectedSlotKey,
+      ) ?? null
+    )
+  }, [activePair, selectedSlotKey, filteredSignals, activeStrategyFilter])
+
   const baseSignals = useMemo(() => {
     const source = activePair
-      ? filteredSignals
+      ? filteredSignals.filter((s) => !activeSlot || signalMatchesSlot(s, activeSlot))
       : signals.filter((s) => {
           const activePairSet = new Set(allPairs.map((p) => p.toUpperCase()))
           const matchPair = activePairSet.has(s.symbol.toUpperCase())
@@ -110,7 +120,7 @@ export function SignalsMobileView({
           return matchPair && matchStrategy
         })
     return dedupeSetupSignals(source)
-  }, [activePair, filteredSignals, signals, allPairs, activeStrategyFilter])
+  }, [activePair, activeSlot, filteredSignals, signals, allPairs, activeStrategyFilter])
 
   const tabFilteredSignals = useMemo(() => {
     const filtered = baseSignals.filter((s) => {

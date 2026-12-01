@@ -47,6 +47,7 @@ import {
   mapSignalsToSlots,
   pilihSlotAwal,
   ringkasanSlot,
+  signalMatchesSlot,
   timeframeSlotDipantau,
   type TimeframeSlot,
 } from '@/features/signals/lib/signal-slots'
@@ -179,13 +180,19 @@ export default function SignalsPage() {
     return pilihSlotAwal(slotsMetode, timeframeAktif)
   }, [selectedSlotKey, slotsMetode, timeframeAktif])
 
-  // Daftar riwayat hanya berisi setup sungguhan yang memiliki harga entry,
+  const activeSlot = useMemo(
+    () => slotsMetode.find((s) => s.key === effectiveSlotKey) ?? null,
+    [slotsMetode, effectiveSlotKey],
+  )
+  const activeSlotName = activeSlot?.cycle ?? activeSlot?.label ?? ''
+
+  // Daftar riwayat hanya berisi setup sungguhan sesuai tab Time Cycle yang aktif,
   // bukan baris pantauan radar (`status-*` / `WAIT_*` berharga 0).
   const signalsRiwayat = useMemo(() => {
     return filteredSignals
-      .filter((s) => !isRadarProgressSignal(s))
+      .filter((s) => !isRadarProgressSignal(s) && (!activeSlot || signalMatchesSlot(s, activeSlot)))
       .sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime())
-  }, [filteredSignals])
+  }, [filteredSignals, activeSlot])
 
   const filteredPositions = useMemo(() => {
     return pairPositions.filter((p) => p.strategy_version === activeStrategyFilter)
@@ -196,10 +203,11 @@ export default function SignalsPage() {
   // 4 per halaman agar chart di atasnya tetap lega dibaca.
   const historyPerPage = 4
   const totalHistoryPages = Math.ceil(signalsRiwayat.length / historyPerPage) || 1
+  const safeHistoryPage = Math.min(historyPage, totalHistoryPages)
   const paginatedSignals = useMemo(() => {
-    const start = (historyPage - 1) * historyPerPage
+    const start = (safeHistoryPage - 1) * historyPerPage
     return signalsRiwayat.slice(start, start + historyPerPage)
-  }, [signalsRiwayat, historyPage])
+  }, [signalsRiwayat, safeHistoryPage])
 
   const handleSelectPair = (symbol: string, strategy?: 'ila-2.0' | 'ila-3.0') => {
     if (strategy) setActiveStrategyFilter(strategy)
@@ -387,12 +395,20 @@ export default function SignalsPage() {
             onSelectSlot={(key) => {
               setSelectedSlotKey(key)
               setSnapshotSignal(null)
+              setHistoryPage(1)
             }}
           />
 
-          {/* Sinyal Aktif / Terakhir & Histori Setup (Histori bisa collapse/expand) */}
-          <div className="grid gap-6 lg:grid-cols-12">
-            <div className={historyOpen ? 'lg:col-span-8' : 'lg:col-span-12'}>
+          {/* Sinyal Aktif / Terakhir & Histori Setup (Histori collapse/expand halus) */}
+          <div
+            className={cn(
+              'grid grid-cols-1 gap-y-6 transition-[grid-template-columns,column-gap] duration-200 [transition-timing-function:var(--ease-out)] motion-reduce:transition-none lg:items-start',
+              historyOpen
+                ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-x-6'
+                : 'lg:grid-cols-[minmax(0,1fr)_0fr] lg:gap-x-0',
+            )}
+          >
+            <div className="min-w-0">
               <Section
                 title={
                   activeStrategyFilter === 'ila-2.0'
@@ -410,7 +426,7 @@ export default function SignalsPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => setHistoryOpen(true)}
-                      className="h-7 gap-1.5 px-2.5 text-xs"
+                      className="press h-7 gap-1.5 px-2.5 text-xs"
                     >
                       <PanelRightOpen className="h-3.5 w-3.5" />
                       Tampilkan Histori ({signalsRiwayat.length})
@@ -428,23 +444,33 @@ export default function SignalsPage() {
                   onSelectSlot={(key) => {
                     setSelectedSlotKey(key)
                     setSnapshotSignal(null)
+                    setHistoryPage(1)
                   }}
                 />
               </Section>
             </div>
 
-            {/* Riwayat Setup Sinyal Pair Ini dengan Pagination (Collapsible) */}
-            {historyOpen && (
-              <div className="lg:col-span-4">
+            {/* Riwayat Setup Sinyal Pair Ini dengan Pagination (Collapsible Smooth) */}
+            <div
+              aria-hidden={!historyOpen}
+              inert={!historyOpen ? true : undefined}
+              className={cn(
+                'min-w-0 overflow-hidden transition-[opacity,transform] duration-200 [transition-timing-function:var(--ease-out)] motion-reduce:transition-none',
+                historyOpen
+                  ? 'translate-x-0 opacity-100'
+                  : 'pointer-events-none translate-x-3 opacity-0 max-lg:hidden',
+              )}
+            >
+              <div className="min-w-0 lg:min-w-[280px]">
                 <Section
                   title="Histori Setup Sinyal"
-                  description={`${signalsRiwayat.length} setup unik pada ${activePair} · klik untuk pratinjau chart`}
+                  description={`${signalsRiwayat.length} setup ${activeSlotName ? `${activeSlotName} ` : ''}pada ${activePair} · klik untuk pratinjau chart`}
                   actions={
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => setHistoryOpen(false)}
-                      className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                      className="press h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
                       title="Sembunyikan Histori Setup Sinyal"
                     >
                       <PanelRightClose className="h-3.5 w-3.5" />
@@ -455,8 +481,8 @@ export default function SignalsPage() {
                 {signalsRiwayat.length === 0 ? (
                   <Card>
                     <CardContent className="py-6 text-center text-xs text-muted-foreground">
-                      Belum ada riwayat setup pada pair {activePair} untuk metode{' '}
-                      {activeStrategyFilter}.
+                      Belum ada riwayat setup {activeSlotName ? `${activeSlotName} ` : ''}pada pair{' '}
+                      {activePair} untuk metode {activeStrategyFilter}.
                       <span className="mt-1 block text-[11px] text-muted-foreground/80">
                         Sinyal hanya dikirim untuk pasangan timeframe yang dipantau.
                         Nyalakan minimal satu switch metode {activeStrategyFilter} pada
@@ -482,7 +508,7 @@ export default function SignalsPage() {
                           }
                           aria-pressed={isSelected}
                           className={cn(
-                            'w-full rounded-xl border bg-card p-3.5 text-left transition-all',
+                            'w-full rounded-xl border bg-card p-3.5 text-left transition-[border-color,box-shadow,transform] duration-150 [transition-timing-function:var(--ease-out)] active:scale-[0.985]',
                             isSelected
                               ? 'border-foreground ring-1 ring-foreground/20'
                               : 'border-border hover:border-foreground/30',
@@ -596,15 +622,15 @@ export default function SignalsPage() {
                     {totalHistoryPages > 1 && (
                       <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5 text-xs">
                         <span className="text-[11px] text-muted-foreground">
-                          Halaman {historyPage} dari {totalHistoryPages}
+                          Halaman {safeHistoryPage} dari {totalHistoryPages}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <Button
                             size="sm"
                             variant="outline"
                             className="h-7 px-2.5 text-xs"
-                            disabled={historyPage <= 1}
-                            onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                            disabled={safeHistoryPage <= 1}
+                            onClick={() => setHistoryPage((p) => Math.max(1, Math.min(p, totalHistoryPages) - 1))}
                           >
                             Sebelumnya
                           </Button>
@@ -612,7 +638,7 @@ export default function SignalsPage() {
                             size="sm"
                             variant="outline"
                             className="h-7 px-2.5 text-xs"
-                            disabled={historyPage >= totalHistoryPages}
+                            disabled={safeHistoryPage >= totalHistoryPages}
                             onClick={() => setHistoryPage((p) => Math.min(totalHistoryPages, p + 1))}
                           >
                             Selanjutnya
@@ -622,9 +648,9 @@ export default function SignalsPage() {
                     )}
                   </div>
                 )}
-              </Section>
+                </Section>
               </div>
-            )}
+            </div>
           </div>
 
           {/* Chart Setup Full-Width (sejajar penuh seperti tabel Riwayat Eksekusi Order) */}

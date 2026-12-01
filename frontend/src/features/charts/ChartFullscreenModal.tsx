@@ -63,7 +63,7 @@ export function ChartFullscreenModal({
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center sm:p-3 md:p-4"
+          className="fixed inset-0 z-50 flex touch-none items-center justify-center overscroll-none sm:p-3 md:p-4"
           role="dialog"
           aria-modal="true"
           aria-label={resolvedAriaLabel}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  computeOutcomeMetrics,
   computeTradePreview,
   emptyTrade,
   filterTrades,
@@ -8,6 +9,7 @@ import {
   localWib,
   normalizeDecimalInput,
   safeLink,
+  safeReasonUrl,
   tradeDay,
   validateDecimal,
   validateTrade,
@@ -184,5 +186,53 @@ describe('manual journal domain', () => {
       capital_snapshot: '1000',
     })
     expect(badRisk.errors.risk_amount).toMatch(/melebihi modal/i)
+  })
+
+  it('auto-calculates RR and P/L for TP and SL outcomes and validates reason HTTPS URLs', () => {
+    const buyTp = computeOutcomeMetrics({
+      side: 'long',
+      outcome: 'tp',
+      risk_amount: '50',
+      entry_price: '2650',
+      stop_loss: '2640',
+      take_profit: '2680',
+    })
+    expect(buyTp).toMatchObject({ rr: 3, plannedRR: 3, pnl: '150', exitPrice: '2680' })
+
+    const sellTp = computeOutcomeMetrics({
+      side: 'short',
+      outcome: 'tp',
+      risk_amount: '40',
+      entry_price: '100',
+      stop_loss: '110',
+      take_profit: '75',
+    })
+    expect(sellTp).toMatchObject({ rr: 2.5, pnl: '100', exitPrice: '75' })
+
+    const slOnlyRisk = computeOutcomeMetrics({
+      side: 'long',
+      outcome: 'sl',
+      risk_amount: '50',
+      entry_price: null,
+      stop_loss: null,
+      take_profit: null,
+    })
+    expect(slOnlyRisk).toMatchObject({ rr: -1, pnl: '-50', exitPrice: null })
+
+    const invalidBuy = computeOutcomeMetrics({
+      side: 'long',
+      outcome: 'tp',
+      risk_amount: '50',
+      entry_price: '2650',
+      stop_loss: '2660',
+      take_profit: '2680',
+    })
+    expect(invalidBuy.pnl).toBeNull()
+    expect(invalidBuy.directionError).toMatch(/Buy.*SL/)
+
+    expect(safeReasonUrl('https://www.tradingview.com/x/abc')).toBe(true)
+    expect(safeReasonUrl('https://imgur.com/a/chart')).toBe(true)
+    expect(safeReasonUrl('http://example.com/chart')).toBe(false)
+    expect(safeReasonUrl('javascript:alert(1)')).toBe(false)
   })
 })

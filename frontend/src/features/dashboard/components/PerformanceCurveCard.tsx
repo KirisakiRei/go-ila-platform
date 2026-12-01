@@ -146,7 +146,7 @@ export function PerformanceCurveCard() {
           viewBox={`0 0 ${SVG_W} ${SVG_H}`}
           className={cn(
             'w-full select-none overflow-visible',
-            isExpanded ? 'min-h-0 flex-1' : 'h-auto max-h-[210px]',
+            isExpanded ? 'min-h-0 flex-1 touch-none' : 'h-auto max-h-[210px] touch-pan-y',
           )}
           preserveAspectRatio="xMidYMid meet"
           role="img"

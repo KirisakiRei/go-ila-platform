@@ -5,6 +5,7 @@ import {
   ringkasanSlot,
   semuaTimeframeMati,
   setTimeframeDipantau,
+  signalMatchesSlot,
   timeframeSlotDipantau,
 } from '@/features/signals/lib/signal-slots'
 import type { Signal } from '@/types/api'
@@ -198,5 +199,17 @@ describe('ringkasanSlot', () => {
   it('tanpa slot siap tetap dihitung benar', () => {
     const hasil = ringkasanSlot([slot('a', 'SCANNING', false), slot('b', 'SCANNING', false)])
     expect(hasil).toEqual({ total: 2, siap: 0, terisi: 0 })
+  })
+})
+
+describe('signalMatchesSlot', () => {
+  it('mencocokkan sinyal dengan slot Time Cycle aktif termasuk alias timeframe', () => {
+    const weekly = sinyal({ signal_id: 'w1', htf: '1D', ltf: '1H' })
+    const daily = sinyal({ signal_id: 'd1', htf: '4H', ltf: '15M' })
+
+    expect(signalMatchesSlot(weekly, { htf: 'D1', ltf: 'H1' })).toBe(true)
+    expect(signalMatchesSlot(weekly, { htf: 'H4', ltf: 'M15' })).toBe(false)
+    expect(signalMatchesSlot(daily, { htf: 'H4', ltf: 'M15' })).toBe(true)
+    expect(signalMatchesSlot(daily, { htf: 'D1', ltf: 'H1' })).toBe(false)
   })
 })

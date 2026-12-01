@@ -7,16 +7,17 @@ import {
   ExternalLink,
   Pencil,
   Plus,
-  Star,
 } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
 import { cn } from '@/lib/utils'
+import { journalApi } from './api'
 import {
   computeTradePreview,
   formatAmount,
   formatSignedAmount,
   pnlTone,
   safeLink,
+  safeReasonUrl,
   tradeDay,
   wibDay,
   wibTime,
@@ -619,13 +620,16 @@ export function TradeDetail({
             >
               {trade.status}
             </span>
-            {trade.setup_rating ? (
+            {trade.outcome ? (
               <span
-                aria-label={`Setup rating ${trade.setup_rating} dari 5`}
-                className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-amber-600 dark:text-amber-400"
+                className={cn(
+                  'rounded border px-2 py-0.5 text-[11px] font-semibold uppercase',
+                  trade.outcome === 'tp'
+                    ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                    : 'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300',
+                )}
               >
-                <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" />
-                {trade.setup_rating}/5
+                {trade.outcome}
               </span>
             ) : null}
           </div>
@@ -757,6 +761,62 @@ export function TradeDetail({
                 <span className={cn(!item.checked && 'text-muted-foreground')}>{item.label}</span>
               </li>
             ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Reason entry (multi-item) */}
+      {trade.reasons.length > 0 && (
+        <section className="space-y-2">
+          <h4 className="text-xs font-medium text-muted-foreground">
+            Reason ({trade.reasons.length})
+          </h4>
+          <ul className="space-y-2">
+            {trade.reasons.map((item, idx) => {
+              const validUrl = item.url && safeReasonUrl(item.url) ? item.url : null
+              const photoUrl = item.screenshot_id
+                ? journalApi.screenshotUrl(trade.id, item.screenshot_id)
+                : null
+              return (
+                <li
+                  key={item.id || idx}
+                  className="space-y-2 rounded-lg border border-border/70 bg-secondary/20 p-3"
+                >
+                  {item.description && (
+                    <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground">
+                      {item.description}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {validUrl && (
+                      <a
+                        href={validUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
+                      >
+                        <ExternalLink className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                        Buka URL
+                      </a>
+                    )}
+                    {photoUrl && (
+                      <a
+                        href={photoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block overflow-hidden rounded-md border border-border bg-background"
+                      >
+                        <img
+                          src={photoUrl}
+                          alt={`Foto reason ${idx + 1}`}
+                          className="h-20 w-32 object-cover"
+                        />
+                      </a>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         </section>
       )}

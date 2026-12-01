@@ -23,30 +23,32 @@ type ManualJournalCapitalInput struct {
 	Notes     string `json:"notes"`
 }
 type ManualJournalEntryInput struct {
-	AccountID       string                     `json:"account_id"`
-	Status          string                     `json:"status"`
-	Asset           string                     `json:"asset"`
-	Side            string                     `json:"side"`
-	OpenedAt        *time.Time                 `json:"opened_at"`
-	ClosedAt        *time.Time                 `json:"closed_at"`
-	EntryPrice      *string                    `json:"entry_price"`
-	StopLoss        *string                    `json:"stop_loss"`
-	TakeProfit      *string                    `json:"take_profit"`
-	ExitPrice       *string                    `json:"exit_price"`
-	Size            *string                    `json:"size"`
-	SizeUnit        string                     `json:"size_unit"`
-	NetPNL          *string                    `json:"net_pnl"`
-	RiskAmount      *string                    `json:"risk_amount"`
-	CapitalSnapshot *string                    `json:"capital_snapshot"`
-	Setup           string                     `json:"setup"`
-	SetupRating     *int                       `json:"setup_rating"`
-	Tags            []string                   `json:"tags"`
-	Emotions        []string                   `json:"emotions"`
-	Mistakes        []string                   `json:"mistakes"`
-	Session         string                     `json:"session"`
-	Checklist       []model.ManualJournalCheck `json:"checklist"`
-	Notes           string                     `json:"notes"`
-	TradingViewURLs []string                   `json:"tradingview_urls"`
+	AccountID       string                      `json:"account_id"`
+	Status          string                      `json:"status"`
+	Outcome         string                      `json:"outcome"`
+	Asset           string                      `json:"asset"`
+	Side            string                      `json:"side"`
+	OpenedAt        *time.Time                  `json:"opened_at"`
+	ClosedAt        *time.Time                  `json:"closed_at"`
+	EntryPrice      *string                     `json:"entry_price"`
+	StopLoss        *string                     `json:"stop_loss"`
+	TakeProfit      *string                     `json:"take_profit"`
+	ExitPrice       *string                     `json:"exit_price"`
+	Size            *string                     `json:"size"`
+	SizeUnit        string                      `json:"size_unit"`
+	NetPNL          *string                     `json:"net_pnl"`
+	RiskAmount      *string                     `json:"risk_amount"`
+	CapitalSnapshot *string                     `json:"capital_snapshot"`
+	Setup           string                      `json:"setup"`
+	SetupRating     *int                        `json:"setup_rating"`
+	Tags            []string                    `json:"tags"`
+	Emotions        []string                    `json:"emotions"`
+	Mistakes        []string                    `json:"mistakes"`
+	Session         string                      `json:"session"`
+	Checklist       []model.ManualJournalCheck  `json:"checklist"`
+	Notes           string                      `json:"notes"`
+	TradingViewURLs []string                    `json:"tradingview_urls"`
+	Reasons         []model.ManualJournalReason `json:"reasons"`
 }
 
 // Responses use dedicated named types; persistence metadata stays internal except public Base fields.

@@ -469,8 +469,9 @@ function PriceChartCanvas({
       )}
       <div
         ref={containerRef}
+        data-chart-interactive="true"
         style={fillHeight ? undefined : { height }}
-        className={cn('w-full', fillHeight && 'h-full')}
+        className={cn('w-full touch-none', fillHeight && 'h-full')}
       />
       {!hasData && !loading && (
         <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-xs text-muted-foreground">
