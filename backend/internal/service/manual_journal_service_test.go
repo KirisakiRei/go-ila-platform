@@ -793,3 +793,42 @@ func TestManualJournalPrivateScreenshots(t *testing.T) {
 		t.Fatalf("deleted visible %v", err)
 	}
 }
+
+func TestManualJournalQuickEntryTanpaEntryPriceDanRating(t *testing.T) {
+	ctx := context.Background()
+	s, _, user, accID := manualTestService(t)
+
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	rating := 4
+	entry, err := s.SaveEntry(ctx, user, "", dto.ManualJournalEntryInput{
+		AccountID:   accID,
+		Status:      "closed",
+		Asset:       "XAUUSD",
+		Side:        "long",
+		OpenedAt:    &now,
+		ClosedAt:    &now,
+		Size:        manualPtr("0.10"),
+		SizeUnit:    "lot",
+		NetPNL:      manualPtr("85.50"),
+		Setup:       "Sweep H1 + OB M15",
+		SetupRating: &rating,
+		Emotions:    []string{"Tenang", "Disiplin"},
+		Notes:       "Sesuai plan, sabar tunggu konfirmasi",
+	})
+	if err != nil {
+		t.Fatalf("closed trade tanpa entry_price seharusnya sah: %v", err)
+	}
+	if entry.SetupRating == nil || *entry.SetupRating != 4 {
+		t.Fatalf("setup_rating = %v; ingin 4", entry.SetupRating)
+	}
+
+	invalidRating := 6
+	if _, err := s.SaveEntry(ctx, user, "", dto.ManualJournalEntryInput{
+		AccountID:   accID,
+		Status:      "draft",
+		Asset:       "EURUSD",
+		SetupRating: &invalidRating,
+	}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Fatalf("setup_rating=6 seharusnya ditolak 400, dapat %v", err)
+	}
+}

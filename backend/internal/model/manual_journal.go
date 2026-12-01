@@ -57,6 +57,7 @@ type ManualJournalEntry struct {
 	RiskAmount      *string              `gorm:"type:varchar(32)" json:"risk_amount"`
 	CapitalSnapshot *string              `gorm:"type:varchar(32)" json:"capital_snapshot"`
 	Setup           string               `json:"setup"`
+	SetupRating     *int                 `gorm:"type:smallint" json:"setup_rating"`
 	Tags            []string             `gorm:"serializer:json;type:text" json:"tags"`
 	Emotions        []string             `gorm:"serializer:json;type:text" json:"emotions"`
 	Mistakes        []string             `gorm:"serializer:json;type:text" json:"mistakes"`

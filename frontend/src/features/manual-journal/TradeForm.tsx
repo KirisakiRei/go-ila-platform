@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Check, Clock, Plus, Trash2, X } from 'lucide-react'
+import { Check, Clock, Plus, Star, Trash2, X } from 'lucide-react'
 import { Alert, Button, Input, Select } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import {
@@ -661,10 +661,10 @@ export function TradeForm({
             Semua bagian di sini opsional, dipakai untuk breakdown performa dan catatan pola.
           </p>
 
-          {/* Setup & Sesi */}
+          {/* Setup, Rating & Sesi */}
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
-              Setup
+              Confluence / Setup
               <Input
                 value={trade.setup}
                 maxLength={100}
@@ -674,36 +674,72 @@ export function TradeForm({
             </label>
 
             <div className="space-y-1.5">
-              <span className="block text-xs font-medium text-muted-foreground">Sesi</span>
-              <div className="flex flex-wrap gap-1.5">
-                {SESSIONS.map((s) => {
-                  const active = trade.session === s
+              <span className="block text-xs font-medium text-muted-foreground">
+                Setup Rating (1–5)
+              </span>
+              <div className="flex h-9 items-center gap-1 rounded-md border border-input bg-background px-2.5">
+                {[1, 2, 3, 4, 5].map((n) => {
+                  const filled = (trade.setup_rating ?? 0) >= n
                   return (
                     <button
-                      key={s}
+                      key={n}
                       type="button"
-                      aria-pressed={active}
-                      onClick={() => update('session', active ? '' : s)}
-                      className={cn(
-                        'h-9 rounded-md border px-3 text-xs font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.97]',
-                        active
-                          ? 'border-foreground/40 bg-foreground text-background'
-                          : 'border-input bg-background text-muted-foreground hover:bg-secondary hover:text-foreground',
-                      )}
+                      aria-label={`Rating ${n} dari 5`}
+                      aria-pressed={trade.setup_rating === n}
+                      onClick={() => update('setup_rating', trade.setup_rating === n ? null : n)}
+                      className="rounded p-1 transition-transform duration-150 active:scale-[0.95]"
                     >
-                      {s}
+                      <Star
+                        className={cn(
+                          'h-4 w-4',
+                          filled ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/35',
+                        )}
+                        aria-hidden="true"
+                      />
                     </button>
                   )
                 })}
-                <Input
-                  aria-label="Sesi kustom"
-                  value={SESSIONS.includes(trade.session as (typeof SESSIONS)[number]) ? '' : trade.session}
-                  maxLength={100}
-                  onChange={(e) => update('session', e.target.value)}
-                  placeholder="Lainnya…"
-                  className="h-9 min-w-[90px] flex-1 text-xs"
-                />
+                {trade.setup_rating ? (
+                  <span className="ml-1.5 text-xs font-medium tabular-nums text-muted-foreground">
+                    {trade.setup_rating}/5
+                  </span>
+                ) : (
+                  <span className="ml-1.5 text-xs text-muted-foreground/70">Opsional</span>
+                )}
               </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-muted-foreground">Sesi</span>
+            <div className="flex flex-wrap gap-1.5">
+              {SESSIONS.map((s) => {
+                const active = trade.session === s
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => update('session', active ? '' : s)}
+                    className={cn(
+                      'h-9 rounded-md border px-3 text-xs font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.97]',
+                      active
+                        ? 'border-foreground/40 bg-foreground text-background'
+                        : 'border-input bg-background text-muted-foreground hover:bg-secondary hover:text-foreground',
+                    )}
+                  >
+                    {s}
+                  </button>
+                )
+              })}
+              <Input
+                aria-label="Sesi kustom"
+                value={SESSIONS.includes(trade.session as (typeof SESSIONS)[number]) ? '' : trade.session}
+                maxLength={100}
+                onChange={(e) => update('session', e.target.value)}
+                placeholder="Lainnya…"
+                className="h-9 min-w-[90px] flex-1 text-xs"
+              />
             </div>
           </div>
 

@@ -466,8 +466,11 @@ func (s *ManualJournalService) validateEntry(ctx context.Context, user string, i
 	if err := manualText(in.Asset, in.SizeUnit, in.Setup, in.Session, in.Notes); err != nil {
 		return v, err
 	}
-	if in.Status != "draft" && (strings.TrimSpace(in.Asset) == "" || in.Side == "" || in.OpenedAt == nil || in.EntryPrice == nil || in.Size == nil || strings.TrimSpace(in.SizeUnit) == "") {
-		return v, manualBad("open/closed trade requires asset, side, opened_at, entry_price, size, size_unit")
+	if in.SetupRating != nil && (*in.SetupRating < 1 || *in.SetupRating > 5) {
+		return v, manualBad("setup_rating must be between 1 and 5")
+	}
+	if in.Status != "draft" && (strings.TrimSpace(in.Asset) == "" || in.Side == "" || in.OpenedAt == nil || in.Size == nil || strings.TrimSpace(in.SizeUnit) == "") {
+		return v, manualBad("open/closed trade requires asset, side, opened_at, size, size_unit")
 	}
 	if in.Status == "closed" && (in.ClosedAt == nil || in.NetPNL == nil) {
 		return v, manualBad("closed trade requires closed_at and net_pnl")
@@ -597,7 +600,7 @@ func (s *ManualJournalService) validateEntry(ctx context.Context, user string, i
 	for _, label := range labels {
 		snapshot = append(snapshot, model.ManualJournalCheck{Label: label, Checked: checked[label]})
 	}
-	v = model.ManualJournalEntry{UserID: user, AccountID: in.AccountID, Status: in.Status, Asset: in.Asset, Side: in.Side, OpenedAt: in.OpenedAt, ClosedAt: in.ClosedAt, EntryPrice: in.EntryPrice, StopLoss: in.StopLoss, TakeProfit: in.TakeProfit, ExitPrice: in.ExitPrice, Size: in.Size, SizeUnit: in.SizeUnit, NetPNL: in.NetPNL, RiskAmount: in.RiskAmount, CapitalSnapshot: in.CapitalSnapshot, Setup: in.Setup, Tags: in.Tags, Emotions: in.Emotions, Mistakes: in.Mistakes, Session: in.Session, Checklist: snapshot, Notes: in.Notes, TradingViewURLs: in.TradingViewURLs}
+	v = model.ManualJournalEntry{UserID: user, AccountID: in.AccountID, Status: in.Status, Asset: in.Asset, Side: in.Side, OpenedAt: in.OpenedAt, ClosedAt: in.ClosedAt, EntryPrice: in.EntryPrice, StopLoss: in.StopLoss, TakeProfit: in.TakeProfit, ExitPrice: in.ExitPrice, Size: in.Size, SizeUnit: in.SizeUnit, NetPNL: in.NetPNL, RiskAmount: in.RiskAmount, CapitalSnapshot: in.CapitalSnapshot, Setup: in.Setup, SetupRating: in.SetupRating, Tags: in.Tags, Emotions: in.Emotions, Mistakes: in.Mistakes, Session: in.Session, Checklist: snapshot, Notes: in.Notes, TradingViewURLs: in.TradingViewURLs}
 	if old != nil {
 		v.Base = old.Base
 	}

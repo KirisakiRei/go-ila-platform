@@ -39,6 +39,7 @@ type ManualJournalEntryInput struct {
 	RiskAmount      *string                    `json:"risk_amount"`
 	CapitalSnapshot *string                    `json:"capital_snapshot"`
 	Setup           string                     `json:"setup"`
+	SetupRating     *int                       `json:"setup_rating"`
 	Tags            []string                   `json:"tags"`
 	Emotions        []string                   `json:"emotions"`
 	Mistakes        []string                   `json:"mistakes"`

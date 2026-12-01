@@ -21,6 +21,7 @@ import type {
 function normalizeTrade(trade: JournalTrade): JournalTrade {
   return {
     ...trade,
+    setup_rating: trade.setup_rating ?? null,
     tags: trade.tags ?? [],
     emotions: trade.emotions ?? [],
     mistakes: trade.mistakes ?? [],
@@ -108,6 +109,7 @@ export const journalApi = {
             'risk_amount',
             'capital_snapshot',
             'setup',
+            'setup_rating',
             'tags',
             'emotions',
             'mistakes',

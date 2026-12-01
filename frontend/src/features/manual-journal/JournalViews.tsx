@@ -6,6 +6,8 @@ import {
   Circle,
   ExternalLink,
   Pencil,
+  Plus,
+  Star,
 } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -19,7 +21,8 @@ import {
   wibDay,
   wibTime,
 } from './model'
-import type { JournalAccount, JournalGroup, JournalTrade } from './types'
+import { NotionJournalTable } from './NotionJournalTable'
+import type { JournalAccount, JournalGroup, JournalTrade, TradeInput } from './types'
 import { ConfirmButton } from './ui'
 
 function sideBadge(side: JournalTrade['side']) {
@@ -128,7 +131,14 @@ export function CalendarView({
   month,
   accounts,
   currency,
+  accountId,
+  archived = false,
+  recentAssets = [],
+  checklist = [],
+  openDaySignal,
   onSelect,
+  onQuickSave,
+  onDeleteRow,
   onMonth,
   calendar,
 }: {
@@ -136,13 +146,27 @@ export function CalendarView({
   month: string
   accounts: JournalAccount[]
   currency?: string
+  accountId?: string
+  archived?: boolean
+  recentAssets?: string[]
+  checklist?: string[]
+  openDaySignal?: { day: string; seq: number } | null
   onSelect: (trade: JournalTrade) => void
+  onQuickSave?: (input: TradeInput, id?: string) => Promise<JournalTrade>
+  onDeleteRow?: (id: string) => Promise<void>
   onMonth: (month: string) => void
   calendar: Record<string, JournalGroup>
 }) {
   const todayStr = wibDay(new Date().toISOString())
   const currentMonth = todayStr.slice(0, 7)
   const [selected, setSelected] = useState('')
+  const [lastOpenSeq, setLastOpenSeq] = useState(0)
+  const inlineEnabled = Boolean(onQuickSave && accountId)
+
+  if (openDaySignal && openDaySignal.seq !== lastOpenSeq && inlineEnabled) {
+    setLastOpenSeq(openDaySignal.seq)
+    setSelected(openDaySignal.day)
+  }
 
   const date = new Date(`${month}-01T00:00:00+07:00`)
   const year = Number(month.slice(0, 4))
@@ -263,14 +287,19 @@ export function CalendarView({
               : ''
 
             const hasTrades = all.length > 0
+            const canClick = inlineEnabled ? !archived || hasTrades : hasTrades
 
             return (
               <button
                 key={day}
                 type="button"
-                disabled={!hasTrades}
+                disabled={!canClick}
                 aria-label={`${day} WIB, ${all.length} trade${result ? `, net P&L ${result.net}` : ''}`}
                 onClick={() => {
+                  if (inlineEnabled) {
+                    setSelected(day)
+                    return
+                  }
                   if (all.length === 1) {
                     setSelected('')
                     onSelect(all[0]!)
@@ -279,8 +308,8 @@ export function CalendarView({
                   }
                 }}
                 className={cn(
-                  'relative flex min-h-[68px] min-w-0 flex-col justify-between border-t border-r border-border/60 p-1.5 text-left transition-[background-color,box-shadow] duration-150 last:border-r-0 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[88px] sm:p-2.5',
-                  hasTrades ? 'hover-surface cursor-pointer' : 'cursor-default',
+                  'group relative flex min-h-[68px] min-w-0 flex-col justify-between border-t border-r border-border/60 p-1.5 text-left transition-[background-color,box-shadow] duration-150 last:border-r-0 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[88px] sm:p-2.5',
+                  canClick ? 'hover-surface cursor-pointer' : 'cursor-default',
                   cellTone,
                   isSelected && 'z-10 ring-2 ring-inset ring-foreground/60',
                 )}
@@ -296,11 +325,16 @@ export function CalendarView({
                   >
                     {i + 1}
                   </span>
-                  {all.length > 0 && (
+                  {all.length > 0 ? (
                     <span className="hidden text-[10px] tabular-nums text-muted-foreground sm:inline">
                       {all.length}t
                     </span>
-                  )}
+                  ) : inlineEnabled && !archived ? (
+                    <Plus
+                      className="h-3 w-3 text-muted-foreground/60 opacity-0 transition-opacity duration-150 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100"
+                      aria-hidden="true"
+                    />
+                  ) : null}
                 </span>
 
                 {result ? (
@@ -323,34 +357,84 @@ export function CalendarView({
         </div>
       </div>
 
-      <Modal
-        open={Boolean(selected && daily.length > 0)}
-        onClose={() => setSelected('')}
-        title={selected ? `Rekap ${selected} · WIB` : undefined}
-        description={
-          selected ? (
-            <span className="tabular-nums">
-              {daily.length} trade · net{' '}
-              <span className={cn('font-semibold', pnlTone(calendar[selected]?.net_pnl ?? 0))}>
-                {formatSignedAmount(
-                  calendar[selected]?.net_pnl ?? '0',
-                  accounts.find((a) => a.id === daily[0]?.account_id)?.currency ?? resolvedCurrency,
+      {inlineEnabled && onQuickSave && accountId ? (
+        <Modal
+          open={Boolean(selected)}
+          onClose={() => setSelected('')}
+          title={selected ? `Jurnal ${selected} · WIB` : undefined}
+          description={
+            selected ? (
+              <span className="tabular-nums">
+                {daily.length > 0 ? (
+                  <>
+                    {daily.length} trade · net{' '}
+                    <span className={cn('font-semibold', pnlTone(calendar[selected]?.net_pnl ?? 0))}>
+                      {formatSignedAmount(
+                        calendar[selected]?.net_pnl ?? '0',
+                        accounts.find((a) => a.id === daily[0]?.account_id)?.currency ?? resolvedCurrency,
+                      )}
+                    </span>
+                  </>
+                ) : (
+                  'Ketik langsung di tabel untuk mencatat trade di tanggal ini'
                 )}
               </span>
-            </span>
-          ) : undefined
-        }
-        size="lg"
-      >
-        <TradeCards
-          trades={daily}
-          accounts={accounts}
-          onSelect={(trade) => {
-            setSelected('')
-            onSelect(trade)
-          }}
-        />
-      </Modal>
+            ) : undefined
+          }
+          size="2xl"
+          className="max-w-5xl"
+        >
+          {selected && (
+            <NotionJournalTable
+              key={selected}
+              trades={daily}
+              accounts={accounts}
+              accountId={accountId}
+              currency={resolvedCurrency}
+              archived={archived}
+              recentAssets={recentAssets}
+              checklist={checklist}
+              fixedDay={selected}
+              autoAddWhenEmpty={!archived}
+              onSaveRow={onQuickSave}
+              onDeleteRow={onDeleteRow}
+              onOpenDetail={(trade) => {
+                setSelected('')
+                onSelect(trade)
+              }}
+            />
+          )}
+        </Modal>
+      ) : (
+        <Modal
+          open={Boolean(selected && daily.length > 0)}
+          onClose={() => setSelected('')}
+          title={selected ? `Rekap ${selected} · WIB` : undefined}
+          description={
+            selected ? (
+              <span className="tabular-nums">
+                {daily.length} trade · net{' '}
+                <span className={cn('font-semibold', pnlTone(calendar[selected]?.net_pnl ?? 0))}>
+                  {formatSignedAmount(
+                    calendar[selected]?.net_pnl ?? '0',
+                    accounts.find((a) => a.id === daily[0]?.account_id)?.currency ?? resolvedCurrency,
+                  )}
+                </span>
+              </span>
+            ) : undefined
+          }
+          size="lg"
+        >
+          <TradeCards
+            trades={daily}
+            accounts={accounts}
+            onSelect={(trade) => {
+              setSelected('')
+              onSelect(trade)
+            }}
+          />
+        </Modal>
+      )}
     </div>
   )
 }
@@ -535,6 +619,15 @@ export function TradeDetail({
             >
               {trade.status}
             </span>
+            {trade.setup_rating ? (
+              <span
+                aria-label={`Setup rating ${trade.setup_rating} dari 5`}
+                className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-amber-600 dark:text-amber-400"
+              >
+                <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" />
+                {trade.setup_rating}/5
+              </span>
+            ) : null}
           </div>
           <p className="text-xs text-muted-foreground">
             {account?.name ?? 'Jurnal'}

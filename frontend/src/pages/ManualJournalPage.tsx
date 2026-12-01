@@ -11,7 +11,7 @@ import {
   useJournalMutation,
   useJournalStats,
 } from '@/features/manual-journal/hooks'
-import { emptyTrade, wibDay } from '@/features/manual-journal/model'
+import { wibDay } from '@/features/manual-journal/model'
 import { AccountBalance } from '@/features/manual-journal/AccountBalance'
 import { JournalAnalytics, JournalKpiStrip } from '@/features/manual-journal/JournalAnalytics'
 import { JournalReview } from '@/features/manual-journal/JournalReview'
@@ -19,7 +19,8 @@ import {
   JournalSettingsModal,
   type SettingsTab,
 } from '@/features/manual-journal/JournalSettingsModal'
-import { CalendarView, JournalTable, TradeDetail } from '@/features/manual-journal/JournalViews'
+import { CalendarView, TradeDetail } from '@/features/manual-journal/JournalViews'
+import { NotionJournalTable } from '@/features/manual-journal/NotionJournalTable'
 import { Screenshots } from '@/features/manual-journal/Screenshots'
 import { TradeForm } from '@/features/manual-journal/TradeForm'
 import { SegmentedControl } from '@/features/manual-journal/ui'
@@ -102,6 +103,10 @@ export default function ManualJournalPage() {
     [entries, selectedId],
   )
   const [editor, setEditor] = useState<{ id?: string; input: TradeInput } | null>(null)
+  const [tableAddSignal, setTableAddSignal] = useState(0)
+  const [calendarDaySignal, setCalendarDaySignal] = useState<{ day: string; seq: number } | null>(
+    null,
+  )
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -142,17 +147,32 @@ export default function ManualJournalPage() {
   }
 
   function newTrade() {
-    setEditor({
-      input: {
-        ...emptyTrade(activeId),
-        status: 'closed',
-        opened_at: new Date().toISOString(),
-        closed_at: new Date().toISOString(),
-        size_unit: 'lot',
-        checklist: (active?.checklist ?? []).map((label) => ({ label, checked: false })),
-      },
-    })
     setSelectedId(null)
+    if (view === 'calendar') {
+      setCalendarDaySignal((prev) => ({ day: today, seq: (prev?.seq ?? 0) + 1 }))
+      return
+    }
+    if (view !== 'table') {
+      setView('table')
+    }
+    setTableAddSignal((n) => n + 1)
+  }
+
+  async function quickSaveRow(input: TradeInput, id?: string) {
+    setError('')
+    return save.mutateAsync({ input, id })
+  }
+
+  async function quickDeleteRow(id: string) {
+    setError('')
+    try {
+      await remove.mutateAsync(id)
+      if (selectedId === id) setSelectedId(null)
+      setMessage('Trade dihapus.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menghapus trade.')
+      throw err
+    }
   }
 
   function openSettings(tab: SettingsTab = 'accounts') {
@@ -459,39 +479,38 @@ export default function ManualJournalPage() {
                 ) : (
                   !entriesQuery.isError && (
                     <>
-                      {!entries.length && view === 'table' ? (
-                        <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center">
-                          <h2 className="text-sm font-semibold">Belum ada trade pada filter ini</h2>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            Ubah filter atau catat trade pertamamu.
-                          </p>
-                          <Button
-                            size="sm"
-                            className="mt-4"
-                            disabled={!active || active.archived}
-                            onClick={newTrade}
-                          >
-                            <Plus className="h-4 w-4" aria-hidden="true" />
-                            Catat trade
-                          </Button>
-                        </div>
-                      ) : view === 'calendar' ? (
+                      {view === 'calendar' ? (
                         <CalendarView
                           key={activeId}
                           trades={entries}
                           month={month}
                           accounts={accounts}
                           currency={active?.currency}
+                          accountId={activeId}
+                          archived={active?.archived}
+                          recentAssets={recentAssets}
+                          checklist={active?.checklist ?? []}
+                          openDaySignal={calendarDaySignal}
                           calendar={statsQuery.data?.calendar ?? {}}
                           onMonth={handleCalendarMonth}
                           onSelect={(trade) => setSelectedId(trade.id)}
+                          onQuickSave={quickSaveRow}
+                          onDeleteRow={quickDeleteRow}
                         />
                       ) : (
-                        <JournalTable
-                          key={JSON.stringify(queryFilters)}
+                        <NotionJournalTable
+                          key={`${activeId}-${JSON.stringify(queryFilters)}`}
                           trades={entries}
                           accounts={accounts}
-                          onSelect={(trade) => setSelectedId(trade.id)}
+                          accountId={activeId}
+                          currency={active?.currency}
+                          archived={active?.archived}
+                          recentAssets={recentAssets}
+                          checklist={active?.checklist ?? []}
+                          addSignal={tableAddSignal}
+                          onSaveRow={quickSaveRow}
+                          onDeleteRow={quickDeleteRow}
+                          onOpenDetail={(trade) => setSelectedId(trade.id)}
                         />
                       )}
                     </>

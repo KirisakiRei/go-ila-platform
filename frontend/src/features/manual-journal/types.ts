@@ -47,6 +47,7 @@ export interface JournalTrade {
   risk_amount: string | null
   capital_snapshot: string | null
   setup: string
+  setup_rating: number | null
   tags: string[]
   emotions: string[]
   mistakes: string[]

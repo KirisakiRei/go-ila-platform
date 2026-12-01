@@ -300,7 +300,7 @@ describe('standalone journal UI', () => {
     expect(await screen.findByText('Tetap jaga risiko.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^Tabel$/ }))
-    fireEvent.click(screen.getByRole('button', { name: /^XAUUSD$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
     expect(await screen.findByText('Detail trade')).toBeInTheDocument()
     expect(screen.getByText('Screenshot chart')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Tutup dialog' }))
@@ -492,50 +492,40 @@ describe('standalone journal UI', () => {
     )
   })
 
-  it('shows error alert if deleting a trade fails and locks TradeForm during queued screenshot upload', async () => {
+  it('shows error alert if deleting a trade fails and locks TradeForm during delayed save', async () => {
     vi.spyOn(journalApi, 'deleteEntry').mockRejectedValueOnce(new Error('Gagal hapus server'))
     wrap(<ManualJournalPage />)
     expect(await screen.findByText('Tetap jaga risiko.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^Tabel$/ }))
-    fireEvent.click(screen.getByRole('button', { name: /^XAUUSD$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
     expect(await screen.findByText('Detail trade')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Hapus trade' }))
     fireEvent.click(screen.getByRole('button', { name: 'Yakin hapus?' }))
     expect(await screen.findByText('Gagal hapus server')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Tutup dialog' }))
 
-    let finishUpload!: () => void
-    vi.spyOn(journalApi, 'saveEntry').mockResolvedValueOnce(trade)
-    vi.spyOn(journalApi, 'uploadScreenshot').mockReturnValueOnce(
+    let finishSave!: () => void
+    vi.spyOn(journalApi, 'saveEntry').mockReturnValueOnce(
       new Promise((resolve) => {
-        finishUpload = () =>
-          resolve({
-            id: 's1',
-            entry_id: 't1',
-            file_name: 'chart.png',
-            mime_type: 'image/png',
-            size_bytes: 10,
-          })
+        finishSave = () => resolve(trade)
       }),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Catat trade' }))
-    fireEvent.change(screen.getByLabelText('Pair / Aset'), { target: { value: 'XAUUSD' } })
-    fireEvent.change(screen.getByLabelText('Entry'), { target: { value: '3500' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit trade' }))
+    fireEvent.change(screen.getByLabelText('Waktu masuk (WIB)'), {
+      target: { value: '2026-11-26T00:00' },
+    })
     fireEvent.change(screen.getByLabelText('Size'), { target: { value: '0.1' } })
+    fireEvent.change(screen.getByLabelText('Satuan size'), { target: { value: 'lot' } })
     fireEvent.change(screen.getByLabelText('Net P&L aktual (USD)'), { target: { value: '50' } })
-    fireEvent.click(screen.getByRole('button', { name: /Evaluasi & Bukti/ }))
-    const img = new File(['png'], 'chart.png', { type: 'image/png' })
-    fireEvent.change(screen.getByLabelText('Pilih gambar'), { target: { files: [img] } })
     fireEvent.click(screen.getByRole('button', { name: 'Simpan trade' }))
 
-    await waitFor(() => expect(journalApi.uploadScreenshot).toHaveBeenCalledOnce())
+    await waitFor(() => expect(journalApi.saveEntry).toHaveBeenCalledOnce())
     expect(screen.getByRole('button', { name: 'Memproses…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Batal' })).toBeDisabled()
 
     await act(async () => {
-      finishUpload()
+      finishSave()
     })
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
@@ -644,5 +634,63 @@ describe('standalone journal UI', () => {
         [],
       ),
     )
+  })
+
+  it('supports Notion-style inline 8-column entry and opens inline table when clicking a calendar day', async () => {
+    const save = vi.spyOn(journalApi, 'saveEntry').mockImplementation(async (input, id) => ({
+      ...emptyTrade(input.account_id),
+      ...input,
+      id: id ?? 't-new',
+      created_at: '2026-11-27T05:00:00Z',
+    }))
+
+    wrap(<ManualJournalPage />)
+    expect(await screen.findByText('Tetap jaga risiko.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Tabel$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Tambah baris/i }))
+
+    const pairInput = screen.getByLabelText('Nama pair baris baru')
+    const newRow = pairInput.closest('tr')!
+    fireEvent.change(pairInput, { target: { value: 'eurusd' } })
+    fireEvent.change(within(newRow).getByLabelText('Lot size'), { target: { value: '0.25' } })
+    fireEvent.change(within(newRow).getByLabelText(/Profit atau Loss/i), {
+      target: { value: '+90' },
+    })
+    fireEvent.change(within(newRow).getByLabelText('Confluence alasan entry'), {
+      target: { value: 'Sweep + OB M15' },
+    })
+    fireEvent.click(within(newRow).getByRole('button', { name: 'Rating 5 dari 5' }))
+    fireEvent.change(within(newRow).getByLabelText('Evaluasi trade'), {
+      target: { value: 'Eksekusi rapi' },
+    })
+    fireEvent.blur(within(newRow).getByLabelText('Evaluasi trade'))
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          asset: 'EURUSD',
+          status: 'closed',
+          size: '0.25',
+          size_unit: 'lot',
+          net_pnl: '90',
+          setup: 'Sweep + OB M15',
+          setup_rating: 5,
+          notes: 'Eksekusi rapi',
+        }),
+        expect.anything(),
+      ),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /^Kalender$/ }))
+    const emptyDayButton = screen
+      .getAllByRole('button')
+      .find((btn) => /WIB, 0 trade/.test(btn.getAttribute('aria-label') ?? ''))
+    expect(emptyDayButton).toBeTruthy()
+    fireEvent.click(emptyDayButton!)
+    expect(await screen.findByRole('dialog')).toHaveTextContent(/Jurnal .* · WIB/)
+    expect(
+      within(screen.getByRole('dialog')).getByLabelText('Nama pair baris baru'),
+    ).toBeInTheDocument()
   })
 })

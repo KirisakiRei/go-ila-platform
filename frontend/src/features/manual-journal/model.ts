@@ -119,6 +119,11 @@ export const wibTime = (date: string) =>
 export const localWib = (date: string | null) =>
   date ? new Date(new Date(date).getTime() + 7 * 3600000).toISOString().slice(0, 16) : ''
 export const fromWib = (date: string) => (date ? new Date(`${date}:00+07:00`).toISOString() : null)
+export function wibDayTimestamp(day: string): string {
+  const now = new Date()
+  if (wibDay(now.toISOString()) === day) return now.toISOString()
+  return new Date(`${day}T12:00:00+07:00`).toISOString()
+}
 export const tradeDay = (trade: JournalTrade) =>
   wibDay((trade.status === 'closed' ? trade.closed_at : trade.opened_at) || trade.created_at)
 export const splitList = (text: string) => [
@@ -277,7 +282,6 @@ export function validateTradeFields(trade: TradeInput): {
     if (!trade.asset.trim()) setErr('asset', 'Isi pair atau simbol aset.')
     if (!trade.side) setErr('side', 'Pilih arah Buy atau Sell.')
     if (!trade.opened_at) setErr('opened_at', 'Isi waktu masuk.')
-    if (trade.entry_price === null) setErr('entry_price', 'Isi harga entry.')
     if (trade.size === null) setErr('size', 'Isi lot atau ukuran posisi.')
     if (!trade.size_unit.trim()) setErr('size_unit', 'Isi satuan (mis. lot).')
   }
@@ -442,7 +446,7 @@ export function friendlyJournalError(err: unknown, fallback = 'Gagal memproses d
     return 'Format angka tidak valid. Gunakan angka dengan titik desimal (maks 4 desimal untuk nominal).'
   }
   if (lower.includes('open/closed trade requires')) {
-    return 'Trade open/closed wajib mengisi pair, arah, waktu masuk, harga entry, dan lot/size.'
+    return 'Trade open/closed wajib mengisi pair, arah, waktu masuk, dan lot/size.'
   }
   if (lower.includes('closed trade requires')) {
     return 'Trade closed wajib mengisi waktu keluar dan net P&L.'
@@ -467,6 +471,7 @@ export function emptyTrade(accountId: string): TradeInput {
     risk_amount: null,
     capital_snapshot: null,
     setup: '',
+    setup_rating: null,
     tags: [],
     emotions: [],
     mistakes: [],
