@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Download, LineChart, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, LineChart, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import {
   Alert,
   Badge,
@@ -398,12 +398,15 @@ export default function PositionsPage() {
             {downloadNotice && <Alert className="mt-1">{downloadNotice}</Alert>}
           </div>
         ) : (
-          <>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="jurnal-akun">Akun Broker</Label>
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-end gap-2 lg:flex-nowrap">
+              <div className="flex min-w-[130px] flex-[1.2] flex-col gap-1">
+                <Label htmlFor="jurnal-akun" className="text-[11px] text-muted-foreground">
+                  Akun Broker
+                </Label>
                 <Select
                   id="jurnal-akun"
+                  className="h-8 text-xs"
                   value={accountId}
                   onChange={(event) => {
                     setAccountId(event.target.value)
@@ -418,10 +421,14 @@ export default function PositionsPage() {
                   ))}
                 </Select>
               </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="jurnal-periode">Periode</Label>
+
+              <div className="flex min-w-[116px] flex-1 flex-col gap-1">
+                <Label htmlFor="jurnal-periode" className="text-[11px] text-muted-foreground">
+                  Periode
+                </Label>
                 <Select
                   id="jurnal-periode"
+                  className="h-8 text-xs"
                   value={from || to ? 'custom' : String(hari)}
                   onChange={(event) => {
                     const nilai = event.target.value
@@ -440,10 +447,14 @@ export default function PositionsPage() {
                   {(from || to) && <option value="custom">Rentang tanggal</option>}
                 </Select>
               </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="jurnal-metode">Metode</Label>
+
+              <div className="flex min-w-[104px] flex-[0.85] flex-col gap-1">
+                <Label htmlFor="jurnal-metode" className="text-[11px] text-muted-foreground">
+                  Metode
+                </Label>
                 <Select
                   id="jurnal-metode"
+                  className="h-8 text-xs"
                   value={strategi}
                   onChange={(event) => {
                     setStrategi(event.target.value)
@@ -455,10 +466,14 @@ export default function PositionsPage() {
                   <option value="ila-3.0">ILA 3.0</option>
                 </Select>
               </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="jurnal-pair">Pair</Label>
+
+              <div className="flex min-w-[96px] flex-[0.8] flex-col gap-1">
+                <Label htmlFor="jurnal-pair" className="text-[11px] text-muted-foreground">
+                  Pair
+                </Label>
                 <Select
                   id="jurnal-pair"
+                  className="h-8 text-xs"
                   value={symbol}
                   onChange={(event) => {
                     setSymbol(event.target.value)
@@ -473,57 +488,73 @@ export default function PositionsPage() {
                   ))}
                 </Select>
               </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="jurnal-dari">Dari tanggal</Label>
-                <Input
-                  id="jurnal-dari"
-                  type="date"
-                  value={from}
-                  max={to || undefined}
-                  onChange={(event) => {
-                    setFrom(event.target.value)
-                    setPeluang({ page: 1, limit: peluang.limit })
-                  }}
-                />
-              </div>
-            </div>
 
-            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="jurnal-sampai">Sampai tanggal</Label>
-                <Input
-                  id="jurnal-sampai"
-                  type="date"
-                  value={to}
-                  min={from || undefined}
-                  onChange={(event) => {
-                    setTo(event.target.value)
-                    setPeluang({ page: 1, limit: peluang.limit })
-                  }}
-                />
+              <div className="flex shrink-0 items-end gap-1.5">
+                <div className="flex w-[126px] flex-col gap-1">
+                  <Label htmlFor="jurnal-dari" className="text-[11px] text-muted-foreground">
+                    Dari tanggal
+                  </Label>
+                  <Input
+                    id="jurnal-dari"
+                    type="date"
+                    className="h-8 px-2 text-xs tabular-nums"
+                    value={from}
+                    max={to || undefined}
+                    onChange={(event) => {
+                      setFrom(event.target.value)
+                      setPeluang({ page: 1, limit: peluang.limit })
+                    }}
+                  />
+                </div>
+                <div className="flex w-[126px] flex-col gap-1">
+                  <Label htmlFor="jurnal-sampai" className="text-[11px] text-muted-foreground">
+                    Sampai tanggal
+                  </Label>
+                  <Input
+                    id="jurnal-sampai"
+                    type="date"
+                    className="h-8 px-2 text-xs tabular-nums"
+                    value={to}
+                    min={from || undefined}
+                    onChange={(event) => {
+                      setTo(event.target.value)
+                      setPeluang({ page: 1, limit: peluang.limit })
+                    }}
+                  />
+                </div>
               </div>
-              <div className="flex items-end gap-2 lg:col-span-2">
-                <Button variant="outline" size="sm" disabled={filterAktif === 0} onClick={resetFilter}>
-                  Reset filter{filterAktif > 0 ? ` (${filterAktif})` : ''}
-                </Button>
+
+              <div className="flex shrink-0 items-center gap-1.5">
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
+                  aria-label={filterAktif > 0 ? `Reset filter (${filterAktif})` : 'Reset filter'}
+                  title="Reset filter"
+                  disabled={filterAktif === 0}
+                  onClick={resetFilter}
+                  className="h-8 gap-1 px-2.5 text-xs"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  {filterAktif > 0 && <span className="tabular-nums">{filterAktif}</span>}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="Export CSV"
                   disabled={downloading}
                   onClick={() => void download()}
+                  className="h-8 gap-1.5 px-2.5 text-xs"
                 >
-                  {downloading ? 'Menyiapkan…' : 'Export CSV'}
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  {downloading ? '…' : 'CSV'}
                 </Button>
               </div>
             </div>
 
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              {from || to
-                ? 'Daftar dan ekspor mengikuti rentang tanggal yang dipilih.'
-                : 'Daftar dan ekspor mengikuti periode di atas. Isi tanggal untuk memilih rentang sendiri.'}
-            </p>
-            {downloadNotice && <Alert className="mt-2">{downloadNotice}</Alert>}
-          </>
+            {downloadNotice && <Alert>{downloadNotice}</Alert>}
+          </div>
         )}
       </Card>
 

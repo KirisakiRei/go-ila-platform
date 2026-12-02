@@ -179,7 +179,7 @@ export function Screenshots({
               <button
                 type="button"
                 onClick={() => setPreviewIndex(safeHeroIndex)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-[background-color,transform] duration-150 [transition-timing-function:var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-secondary"
               >
                 <Maximize2 className="h-3 w-3" aria-hidden="true" />
                 Layar penuh
@@ -188,7 +188,7 @@ export function Screenshots({
                 href={heroUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
+                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-[background-color,transform] duration-150 [transition-timing-function:var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-secondary"
               >
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
                 Tab baru
@@ -249,10 +249,10 @@ export function Screenshots({
                       onClick={() => setActiveIndex(i)}
                       aria-label={`Pilih ${thumbName}`}
                       aria-pressed={isCurrent}
-                      className={`relative h-14 w-24 shrink-0 overflow-hidden rounded-md border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      className={`relative h-14 w-24 shrink-0 overflow-hidden rounded-md border transition-[border-color,opacity,transform] duration-150 [transition-timing-function:var(--ease-out)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                         isCurrent
                           ? 'border-foreground ring-1 ring-foreground'
-                          : 'border-border/80 opacity-70 hover:opacity-100'
+                          : 'border-border/80 opacity-70 [@media(hover:hover)_and_(pointer:fine)]:hover:opacity-100'
                       }`}
                     >
                       <img
