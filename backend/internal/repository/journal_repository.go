@@ -24,6 +24,8 @@ type JournalFilter struct {
 	// hari tidak tumpang tindih di batas tengah malam.
 	From time.Time
 	To   time.Time
+	// BrokerAccountID membatasi posisi dan sinyal ke satu akun broker tertentu.
+	BrokerAccountID string
 	// StrategyVersion membatasi metode analisis, mis. "ila-2.0".
 	StrategyVersion string
 	// Symbol membatasi satu simbol.
@@ -103,6 +105,9 @@ func (r *journalRepository) applyFilter(query *gorm.DB, userID string, filter Jo
 	}
 	if !filter.To.IsZero() {
 		query = query.Where("opened_at < ?", filter.To)
+	}
+	if filter.BrokerAccountID != "" {
+		query = query.Where("broker_account_id = ?", filter.BrokerAccountID)
 	}
 	if filter.StrategyVersion != "" {
 		query = query.Where("strategy_version = ?", filter.StrategyVersion)
@@ -311,6 +316,9 @@ func (r *journalRepository) skippedQuery(ctx context.Context, userID string, fil
 	}
 	if !filter.To.IsZero() {
 		query = query.Where("COALESCE(user_signal.eval_published_at, signal.published_at) < ?", filter.To)
+	}
+	if filter.BrokerAccountID != "" {
+		query = query.Where("user_signal.broker_account_id = ?", filter.BrokerAccountID)
 	}
 	if filter.StrategyVersion != "" {
 		query = query.Where("signal.strategy_version = ?", filter.StrategyVersion)

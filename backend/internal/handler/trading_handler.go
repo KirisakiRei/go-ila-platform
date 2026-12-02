@@ -58,15 +58,16 @@ func (h *TradingHandler) Journal(c *gin.Context) {
 	skippedPage, _ := strconv.Atoi(c.DefaultQuery("skipped_page", "1"))
 
 	query := service.JournalQuery{
-		From:           parseDayParam(c.Query("from")),
-		To:             parseDayParam(c.Query("to")),
-		Hari:           hari,
-		Strategy:       c.Query("strategy"),
-		Symbol:         c.Query("symbol"),
-		EvalStatus:     c.Query("eval_status"),
-		LimitPositions: limitPositions,
-		LimitSkipped:   limitSkipped,
-		HalamanSkipped: skippedPage,
+		From:            parseDayParam(c.Query("from")),
+		To:              parseDayParam(c.Query("to")),
+		Hari:            hari,
+		BrokerAccountID: c.Query("account_id"),
+		Strategy:        c.Query("strategy"),
+		Symbol:          c.Query("symbol"),
+		EvalStatus:      c.Query("eval_status"),
+		LimitPositions:  limitPositions,
+		LimitSkipped:    limitSkipped,
+		HalamanSkipped:  skippedPage,
 	}
 
 	// To dari antarmuka berupa tanggal; jadikan eksklusif (awal hari berikutnya)

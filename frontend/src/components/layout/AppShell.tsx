@@ -120,7 +120,13 @@ export function AppShell({ user, children }: AppShellProps) {
   const { pathname } = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const inviteOnly = useInviteOnly()
-  const title = TITLES[pathname] ?? 'ILA Bot'
+  const title =
+    TITLES[pathname] ??
+    (pathname.startsWith('/jurnal/')
+      ? 'Detail Jurnal'
+      : pathname.startsWith('/backtest/')
+        ? 'Detail Backtest'
+        : 'ILA Bot')
 
   // State sidebar collapse / expand (tersimpan di localStorage)
   const [isCollapsed, setIsCollapsed] = useState(() => {

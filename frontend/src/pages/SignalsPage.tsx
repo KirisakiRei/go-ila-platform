@@ -22,6 +22,7 @@ import {
   PageHeader,
   Section,
   Skeleton,
+  TradeStatusGroup,
 } from '@/components/ui'
 import {
   usePositions,
@@ -733,13 +734,12 @@ export default function SignalsPage() {
                           {formatNumber(pos.open_price, 5)}
                         </td>
                         <td className="px-3.5 py-2.5">
-                          <div className="space-y-0.5">
-                            <Badge
-                              variant={pos.status.startsWith('CLOSED_TP') ? 'solid' : 'outline'}
-                              className="text-[10px]"
-                            >
-                              {pos.status}
-                            </Badge>
+                          <div className="space-y-1">
+                            <TradeStatusGroup
+                              status={pos.status}
+                              breakeven={Boolean(pos.breakeven_moved_at)}
+                              partial={Boolean(pos.partial_closed_at)}
+                            />
                             {pos.pnl_known && (
                               <p
                                 className={cn(

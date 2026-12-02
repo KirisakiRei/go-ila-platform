@@ -2,7 +2,15 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowRight, BellRing, TrendingDown, TrendingUp } from 'lucide-react'
-import { Button, Card, CardContent, EmptyState, PageHeader, Skeleton } from '@/components/ui'
+import {
+  Button,
+  Card,
+  CardContent,
+  EmptyState,
+  PageHeader,
+  Skeleton,
+  TradeStatusGroup,
+} from '@/components/ui'
 import { usePositions, useSignals, useSystemStatus } from '@/lib/queries'
 import { formatDateTime, formatMoney, formatR } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -24,39 +32,7 @@ import {
   findActionableSignals,
   namaTimeCycle,
 } from '@/features/dashboard/lib/dashboard-metrics'
-import type { PositionStatus } from '@/types/api'
-
 export { POSISI_LIMIT_DASHBOARD }
-
-function statusBadge(status: PositionStatus): { label: string; className: string } {
-  switch (status) {
-    case 'OPEN':
-      return {
-        label: 'OPEN',
-        className: 'bg-sky-500/12 text-sky-700 dark:text-sky-400',
-      }
-    case 'CLOSED_TP':
-      return {
-        label: 'TP',
-        className: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400',
-      }
-    case 'CLOSED_SL':
-      return {
-        label: 'SL',
-        className: 'bg-rose-500/12 text-rose-700 dark:text-rose-400',
-      }
-    case 'CLOSED_MANUAL':
-      return {
-        label: 'MANUAL',
-        className: 'bg-secondary text-foreground',
-      }
-    default:
-      return {
-        label: 'UNTRACKED',
-        className: 'bg-secondary text-muted-foreground',
-      }
-  }
-}
 
 function ActionableSignalBanner() {
   const reduceMotion = useReducedMotion()
@@ -151,7 +127,6 @@ function RecentPositionsCard() {
         ) : (
           <ul className="divide-y divide-border/70 rounded-xl border border-border/80">
             {recent.map((position) => {
-              const badge = statusBadge(position.status)
               const isWin =
                 position.pnl_known && (position.profit_loss > 0 || position.outcome_r > 0)
               const isLoss =
@@ -188,14 +163,12 @@ function RecentPositionsCard() {
                       <span className="hidden rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block">
                         {position.strategy_version === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
                       </span>
-                      <span
-                        className={cn(
-                          'rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold sm:text-[10px]',
-                          badge.className,
-                        )}
-                      >
-                        {badge.label}
-                      </span>
+                      <TradeStatusGroup
+                        status={position.status}
+                        breakeven={Boolean(position.breakeven_moved_at)}
+                        partial={Boolean(position.partial_closed_at)}
+                        compact
+                      />
                       {position.is_dry_run && (
                         <span className="rounded border border-border px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
                           Demo

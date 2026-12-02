@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import { ExternalLink, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Input, Modal } from '@/components/ui'
+import { Alert, Button, Input, Modal, TradeStatusBadge } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { journalApi } from './api'
 import { journalKey } from './hooks'
@@ -460,22 +460,7 @@ export function NotionJournalTable({
                       )}
 
                       <td className="whitespace-nowrap px-2.5 py-2.5">
-                        {trade.outcome ? (
-                          <span
-                            className={cn(
-                              'inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase',
-                              trade.outcome === 'tp'
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
-                            )}
-                          >
-                            {trade.outcome}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] capitalize text-muted-foreground">
-                            {trade.status}
-                          </span>
-                        )}
+                        <TradeStatusBadge status={trade.outcome || trade.status} />
                       </td>
 
                       <td className="whitespace-nowrap px-2.5 py-2.5 text-right tabular-nums text-muted-foreground">
@@ -609,18 +594,7 @@ export function NotionJournalTable({
                         >
                           {isLong ? 'Buy' : 'Sell'}
                         </span>
-                        {trade.outcome && (
-                          <span
-                            className={cn(
-                              'rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase',
-                              trade.outcome === 'tp'
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                : 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
-                            )}
-                          >
-                            {trade.outcome}
-                          </span>
-                        )}
+                        <TradeStatusBadge status={trade.outcome || trade.status} compact />
                       </div>
                       <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
                         {tradeDay(trade)}

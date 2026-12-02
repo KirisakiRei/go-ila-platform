@@ -676,6 +676,94 @@ func FormatClosedMessage(p ClosedParams) Message {
 	return Message{Text: b.String(), Buttons: tombolRadar("📊 Riwayat Posisi", p.RiwayatLink)}
 }
 
+// PositionBreakevenParams adalah masukan notifikasi Auto Break Even.
+type PositionBreakevenParams struct {
+	Symbol       string
+	Direction    string
+	Htf          string
+	Ltf          string
+	TicketNumber string
+	BrokerType   string
+	OpenPrice    float64
+	NewStopLoss  float64
+	TriggerR     float64
+	PosisiLink   string
+}
+
+// FormatPositionBreakevenMessage menyusun pesan Telegram ketika SL dipindahkan ke entry.
+func FormatPositionBreakevenMessage(p PositionBreakevenParams) Message {
+	var b strings.Builder
+
+	b.WriteString(judulPesan("🛡️", p.Symbol, p.Htf, p.Ltf, "Auto Break Even aktif"))
+	b.WriteString("\n")
+
+	order := arahTampil(p.Direction)
+	if p.TicketNumber != "" && p.TicketNumber != "PROSES" {
+		order += " #" + p.TicketNumber
+	}
+
+	b.WriteString(makeBox([][2]string{
+		{"Order", order},
+		{"Broker", p.BrokerType},
+		{"Entry", formatPrice(p.OpenPrice)},
+		{"SL Baru", formatPrice(p.NewStopLoss)},
+		{"Pemicu", fmt.Sprintf("+%.2fR", p.TriggerR)},
+	}))
+
+	b.WriteString("\nStop Loss telah dipindahkan ke harga entry agar risiko posisi terkunci impas.\n")
+
+	return Message{Text: b.String(), Buttons: tombolRadar("📊 Lihat Posisi", p.PosisiLink)}
+}
+
+// PositionPartialCloseParams adalah masukan notifikasi Auto Partial Close.
+type PositionPartialCloseParams struct {
+	Symbol        string
+	Direction     string
+	Htf           string
+	Ltf           string
+	TicketNumber  string
+	BrokerType    string
+	ClosedLots    float64
+	RemainingLots float64
+	Percent       int
+	TriggerR      float64
+	FullClosed    bool
+	PosisiLink    string
+}
+
+// FormatPositionPartialCloseMessage menyusun pesan Telegram ketika sebagian profit direalisasikan.
+func FormatPositionPartialCloseMessage(p PositionPartialCloseParams) Message {
+	var b strings.Builder
+
+	judul := fmt.Sprintf("Partial Close %d%% berhasil", p.Percent)
+	if p.FullClosed {
+		judul = "Partial Close 100% (tutup penuh)"
+	}
+	b.WriteString(judulPesan("💰", p.Symbol, p.Htf, p.Ltf, judul))
+	b.WriteString("\n")
+
+	order := arahTampil(p.Direction)
+	if p.TicketNumber != "" && p.TicketNumber != "PROSES" {
+		order += " #" + p.TicketNumber
+	}
+
+	b.WriteString(makeBox([][2]string{
+		{"Order", order},
+		{"Broker", p.BrokerType},
+		{"Ditutup", fmt.Sprintf("%s (%d%%)", lotTampil(p.ClosedLots), p.Percent)},
+		{"Sisa Lot", lotTampil(p.RemainingLots)},
+		{"Pemicu", fmt.Sprintf("+%.2fR", p.TriggerR)},
+	}))
+
+	if p.FullClosed {
+		b.WriteString("\nSeluruh volume posisi telah ditutup untuk mengamankan profit.\n")
+	} else {
+		b.WriteString("\nSebagian profit telah direalisasikan. Sisa lot tetap berjalan sesuai target.\n")
+	}
+
+	return Message{Text: b.String(), Buttons: tombolRadar("📊 Lihat Posisi", p.PosisiLink)}
+}
+
 // ---------------------------------------------------------------------------
 // Peluang entry & helper tampilan
 // ---------------------------------------------------------------------------

@@ -36,6 +36,13 @@ export function useJournalEntries(filters: JournalFilters, enabled: boolean) {
     enabled,
   })
 }
+export function useJournalEntry(id: string | null) {
+  return useQuery({
+    queryKey: [...journalKey, 'entry', id],
+    queryFn: ({ signal }) => journalApi.entry(id!, signal),
+    enabled: !!id,
+  })
+}
 export function useJournalStats(filters: JournalFilters, enabled: boolean) {
   return useQuery({
     queryKey: [...journalKey, 'stats', filters],

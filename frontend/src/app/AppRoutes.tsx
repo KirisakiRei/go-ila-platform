@@ -36,6 +36,7 @@ import { ScrollToTop } from './ScrollToTop'
 // Halaman berat & seluruh panel admin dimuat malas (code-splitting) agar
 // pengunjung halaman masuk/dashboard pelanggan tidak mengunduh bundel admin.
 const ManualJournalPage = lazy(() => import('@/pages/ManualJournalPage'))
+const ManualJournalDetailPage = lazy(() => import('@/pages/ManualJournalDetailPage'))
 const AssistantPage = lazy(() => import('@/pages/AssistantPage'))
 const BacktestPage = lazy(() => import('@/pages/BacktestPage'))
 const BacktestHistoryPage = lazy(() => import('@/pages/BacktestHistoryPage'))
@@ -249,6 +250,16 @@ export function AppRoutes() {
             <RequireAuth>
               <ShellPage>
                 <ManualJournalPage />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/jurnal/:id"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <ManualJournalDetailPage />
               </ShellPage>
             </RequireAuth>
           }

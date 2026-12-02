@@ -89,6 +89,10 @@ export const journalApi = {
     const result = await list<JournalTrade>(`${root}/entries`, { ...filters }, signal)
     return { ...result, data: result.data.map(normalizeTrade) }
   },
+  entry: async (id: string, signal?: AbortSignal) =>
+    normalizeTrade(
+      await request<JournalTrade>(`${root}/entries/${encodeURIComponent(id)}`, { signal }),
+    ),
   saveEntry: async (input: TradeInput, id?: string) =>
     normalizeTrade(
       await request<JournalTrade>(`${root}/entries${id ? `/${id}` : ''}`, {

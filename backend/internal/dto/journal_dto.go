@@ -85,6 +85,7 @@ type JournalMetaResponse struct {
 type JournalFiltersResponse struct {
 	From            string `json:"from,omitempty"`
 	To              string `json:"to,omitempty"`
+	BrokerAccountID string `json:"broker_account_id,omitempty"`
 	StrategyVersion string `json:"strategy_version,omitempty"`
 	Symbol          string `json:"symbol,omitempty"`
 	EvalStatus      string `json:"eval_status,omitempty"`

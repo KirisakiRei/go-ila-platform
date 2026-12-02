@@ -280,6 +280,7 @@ export type JournalParams = {
   days?: number
   from?: string
   to?: string
+  accountId?: string
   strategy?: string
   symbol?: string
   /** Halaman daftar peluang terlewat, dimulai dari 1. */

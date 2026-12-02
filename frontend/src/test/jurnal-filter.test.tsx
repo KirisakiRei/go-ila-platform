@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import PositionsPage from '@/pages/PositionsPage'
-import { tradingApi } from '@/lib/api'
+import { accountApi, tradingApi } from '@/lib/api'
 import { queryKeys } from '@/lib/queries'
 import { request } from '@/lib/http'
 
@@ -47,6 +47,7 @@ function jurnalKosong(): JournalResponse {
 }
 
 function bungkus() {
+  vi.spyOn(accountApi, 'list').mockResolvedValue([])
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 0 } } })
   return render(
     <QueryClientProvider client={queryClient}>
@@ -232,6 +233,74 @@ describe('Filter jurnal eksekusi', () => {
       const terakhir = journal.mock.calls[journal.mock.calls.length - 1]?.[0]
       expect(terakhir?.skippedPage).toBe(1)
       expect(terakhir?.strategy).toBe('ila-3.0')
+    })
+  })
+
+  it('menyaring posisi berdasarkan akun broker yang dipilih dari dropdown', async () => {
+    const journal = vi.spyOn(tradingApi, 'journal').mockResolvedValue(jurnalKosong())
+    const pengguna = userEvent.setup()
+
+    vi.spyOn(accountApi, 'list').mockResolvedValue([
+      {
+        id: 'acc-a',
+        broker_type: 'matchtrader',
+        label: 'Akun A',
+        external_account_id: '1001',
+        mode: 'auto',
+        risk_mode: 'percent',
+        risk_percent: 1,
+        lot_size: 0.01,
+        is_active: true,
+        is_frozen: false,
+        is_dry_run: true,
+        has_credential: true,
+        last_verified_at: null,
+        last_error: '',
+        connected: true,
+        balance: 10000,
+        equity: 10000,
+        free_margin: 10000,
+        last_synced_at: null,
+      },
+      {
+        id: 'acc-b',
+        broker_type: 'ctrader',
+        label: 'Akun B',
+        external_account_id: '2002',
+        mode: 'auto',
+        risk_mode: 'percent',
+        risk_percent: 1,
+        lot_size: 0.01,
+        is_active: true,
+        is_frozen: false,
+        is_dry_run: false,
+        has_credential: true,
+        last_verified_at: null,
+        last_error: '',
+        connected: true,
+        balance: 5000,
+        equity: 5000,
+        free_margin: 5000,
+        last_synced_at: null,
+      },
+    ])
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <PositionsPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => expect(screen.getAllByRole('option', { name: /Akun A/ }).length).toBeGreaterThan(0))
+    const select = screen.getAllByLabelText('Akun Broker')[0]!
+    await pengguna.selectOptions(select, 'acc-a')
+
+    await waitFor(() => {
+      const terakhir = journal.mock.calls[journal.mock.calls.length - 1]?.[0]
+      expect(terakhir?.accountId).toBe('acc-a')
     })
   })
 })

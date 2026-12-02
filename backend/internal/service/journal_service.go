@@ -19,12 +19,13 @@ import (
 // Semua kolom opsional. PeriodeHari dipakai bila From/To kosong agar
 // antarmuka cukup mengirim "30" untuk jurnal 30 hari terakhir.
 type JournalQuery struct {
-	From       time.Time
-	To         time.Time
-	Hari       int
-	Strategy   string
-	Symbol     string
-	EvalStatus string
+	From            time.Time
+	To              time.Time
+	Hari            int
+	BrokerAccountID string
+	Strategy        string
+	Symbol          string
+	EvalStatus      string
 	// LimitPositions dan LimitSkipped membatasi jumlah baris per bagian.
 	LimitPositions int
 	LimitSkipped   int
@@ -114,6 +115,7 @@ func (s *tradingService) Journal(ctx context.Context, userID string, query Journ
 		Filters: dto.JournalFiltersResponse{
 			From:            formatOptionalDay(filter.From),
 			To:              formatOptionalDay(filter.To),
+			BrokerAccountID: filter.BrokerAccountID,
 			StrategyVersion: filter.StrategyVersion,
 			Symbol:          filter.Symbol,
 			EvalStatus:      filter.EvalStatus,
@@ -129,6 +131,7 @@ func jurnalFilter(query JournalQuery) repository.JournalFilter {
 	filter := repository.JournalFilter{
 		From:            query.From,
 		To:              query.To,
+		BrokerAccountID: query.BrokerAccountID,
 		StrategyVersion: query.Strategy,
 		Symbol:          query.Symbol,
 		EvalStatus:      query.EvalStatus,
@@ -187,31 +190,34 @@ func jurnalPositionsResponse(rows []model.Position, sources map[string]model.Sig
 		pos := &rows[i]
 		source := sources[pos.SourceSignalID]
 		out = append(out, dto.PositionResponse{
-			SourceSignalID:  pos.SourceSignalID,
-			Htf:             source.Htf,
-			Ltf:             source.Ltf,
-			FeedSource:      source.FeedSource,
-			BrokerAccountID: pos.BrokerAccountID,
-			ID:              pos.ID,
-			Symbol:          pos.Symbol,
-			StrategyVersion: pos.StrategyVersion,
-			Direction:       pos.Direction,
-			TicketNumber:    pos.TicketNumber,
-			LotSize:         pos.LotSize,
-			OpenPrice:       pos.OpenPrice,
-			StopLoss:        pos.StopLoss,
-			TakeProfit:      pos.TakeProfit,
-			ExitPrice:       pos.ExitPrice,
-			ProfitLoss:      pos.ProfitLoss,
-			OutcomeR:        pos.OutcomeR,
-			RiskPercent:     pos.RiskPercent,
-			Status:          pos.Status,
-			IsDryRun:        pos.IsDryRun,
-			OpenedAt:        pos.OpenedAt,
-			OpenedAtPair:    dto.NewTimePair(pos.OpenedAt),
-			ClosedAt:        pos.ClosedAt,
-			ClosedAtPair:    dto.NewTimePairPtr(pos.ClosedAt),
-			PnLKnown:        pnlKnown(pos),
+			SourceSignalID:   pos.SourceSignalID,
+			Htf:              source.Htf,
+			Ltf:              source.Ltf,
+			FeedSource:       source.FeedSource,
+			BrokerAccountID:  pos.BrokerAccountID,
+			ID:               pos.ID,
+			Symbol:           pos.Symbol,
+			StrategyVersion:  pos.StrategyVersion,
+			Direction:        pos.Direction,
+			TicketNumber:     pos.TicketNumber,
+			LotSize:          pos.LotSize,
+			OpenPrice:        pos.OpenPrice,
+			StopLoss:         pos.StopLoss,
+			TakeProfit:       pos.TakeProfit,
+			ExitPrice:        pos.ExitPrice,
+			ProfitLoss:       pos.ProfitLoss,
+			OutcomeR:         pos.OutcomeR,
+			RiskPercent:      pos.RiskPercent,
+			Status:           pos.Status,
+			IsDryRun:         pos.IsDryRun,
+			BreakevenMovedAt: pos.BreakevenMovedAt,
+			PartialClosedAt:  pos.PartialClosedAt,
+			PartialClosedLot: pos.PartialClosedLot,
+			OpenedAt:         pos.OpenedAt,
+			OpenedAtPair:     dto.NewTimePair(pos.OpenedAt),
+			ClosedAt:         pos.ClosedAt,
+			ClosedAtPair:     dto.NewTimePairPtr(pos.ClosedAt),
+			PnLKnown:         pnlKnown(pos),
 		})
 	}
 	return out

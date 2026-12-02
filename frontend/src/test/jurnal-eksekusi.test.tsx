@@ -131,9 +131,9 @@ describe('JournalSkippedList', () => {
 
   it.each([
     ['PENDING', 'Menunggu penilaian'],
-    ['RUNNING', 'Sedang berjalan'],
-    ['TP', 'TP (+2.00R)'],
-    ['SL', 'SL (-1R)'],
+    ['RUNNING', 'Sedang Berlangsung'],
+    ['TP', 'Take Profit (+2.00R)'],
+    ['SL', 'Stop Loss (-1R)'],
     ['NO_ENTRY', 'Tidak masuk'],
     ['UNKNOWN', 'Tidak dapat dipastikan'],
   ] as const)('menampilkan status simulasi %s tanpa menimpa alasan akun', (eval_status, label) => {

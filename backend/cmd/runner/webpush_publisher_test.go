@@ -27,7 +27,7 @@ import (
 )
 
 func TestWebPushPublisherStrictEventFiltering(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file::memory:"), &gorm.Config{
+	db, err := gorm.Open(sqlite.Open("file:webpush_pub_test?mode=memory&cache=shared"), &gorm.Config{
 		Logger: gormlogger.Discard,
 	})
 	if err != nil {
@@ -164,9 +164,34 @@ func TestWebPushPublisherStrictEventFiltering(t *testing.T) {
 		Base: model.Base{ID: "pos-untracked"}, UserID: userID, Symbol: "XAUUSD", Status: "UNTRACKED",
 	}, nil)
 
+	// 5. Auto Break Even & Partial Close -> masing-masing +1 Web Push
+	pub.PublishPositionBreakeven(ctx, posOpen, 1.0)
+	pub.PublishPositionPartialClose(ctx, posOpen, 0.05, 50, 1.0, false)
+
+	// 6. Entry ditolak karena posisi aktif / kuota harian terpenuhi -> TETAP kirim Web Push!
+	sigQuota := &model.Signal{
+		SignalID:        "sig-xau-quota",
+		Symbol:          "XAUUSD",
+		StrategyVersion: "ila-2.0",
+		Direction:       "SELL",
+		Htf:             "H1",
+		Ltf:             "M5",
+		EntryPrice:      2660.00,
+		StopLoss:        2670.00,
+		TakeProfit:      2640.00,
+		RiskReward:      2.0,
+		Status:          model.SignalStatusReadyToEntry,
+		PublishedAt:     time.Now().UTC(),
+		ExpiresAt:       time.Now().UTC().Add(5 * time.Minute),
+	}
+	if err := db.Create(sigQuota).Error; err != nil {
+		t.Fatalf("create signal quota: %v", err)
+	}
+	pub.PublishSignal(ctx, userID, sigQuota.SignalID, model.SignalStatusRejected, string(runner.RejectOpenPosition))
+
 	pushWorker.Close()
 
-	if got := receivedCount.Load(); got != 5 {
-		t.Fatalf("jumlah Web Push terkirim = %d, ingin tepat 5 (1 ready + 1 open + 1 TP + 1 SL + 1 manual)", got)
+	if got := receivedCount.Load(); got != 8 {
+		t.Fatalf("jumlah Web Push terkirim = %d, ingin tepat 8 (1 ready + 1 open + 1 TP + 1 SL + 1 manual + 1 BE + 1 partial + 1 quota/open-pos entry)", got)
 	}
 }

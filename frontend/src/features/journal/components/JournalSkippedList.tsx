@@ -70,23 +70,23 @@ function alasanTerbaca(item: JournalSkipped): string {
  */
 function hasilHipotetis(item: JournalSkipped): {
   label: string
-  tone: 'positif' | 'negatif' | 'netral'
+  tone: 'positif' | 'negatif' | 'berlangsung' | 'netral'
 } {
   switch (item.eval_status) {
     case 'PENDING':
       return { label: 'Menunggu penilaian', tone: 'netral' }
     case 'RUNNING':
-      return { label: 'Sedang berjalan', tone: 'netral' }
+      return { label: 'Sedang Berlangsung', tone: 'berlangsung' }
     case 'TP':
       return {
         label:
           item.eval_r_lower != null && Number.isFinite(item.eval_r_lower)
-            ? `TP (${formatR(item.eval_r_lower)})`
-            : 'TP',
+            ? `Take Profit (${formatR(item.eval_r_lower)})`
+            : 'Take Profit',
         tone: 'positif',
       }
     case 'SL':
-      return { label: 'SL (-1R)', tone: 'negatif' }
+      return { label: 'Stop Loss (-1R)', tone: 'negatif' }
     case 'NO_ENTRY':
       return { label: 'Tidak masuk', tone: 'netral' }
     case 'UNKNOWN':
@@ -160,10 +160,11 @@ function buktiSimulasi(value: string | undefined, digits: number) {
   }
 }
 
-const TONE_CLASS: Record<'positif' | 'negatif' | 'netral', string> = {
-  positif: 'border-foreground bg-foreground text-background',
-  negatif: 'border-foreground text-foreground',
-  netral: 'border-border text-muted-foreground',
+const TONE_CLASS: Record<'positif' | 'negatif' | 'berlangsung' | 'netral', string> = {
+  positif: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+  negatif: 'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300',
+  berlangsung: 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300',
+  netral: 'border-border bg-secondary/50 text-muted-foreground',
 }
 
 /**

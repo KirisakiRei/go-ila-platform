@@ -124,6 +124,9 @@ func (s *Service) evaluateProtection(
 						"position_id", pos.ID, "ticket", pos.TicketNumber,
 						"symbol", pos.Symbol, "sl", bePrice,
 						"current_r", roundTo(currentR, 2), "trigger_r", triggerR)
+					if pp, ok := s.pub.(PositionProtectionPublisher); ok {
+						pp.PublishPositionBreakeven(ctx, pos, triggerR)
+					}
 				}
 			}
 		}
@@ -175,6 +178,9 @@ func (s *Service) evaluateProtection(
 						"position_id", pos.ID, "ticket", pos.TicketNumber,
 						"symbol", pos.Symbol, "lots", openLots,
 						"current_r", roundTo(currentR, 2), "trigger_r", triggerR)
+					if pp, ok := s.pub.(PositionProtectionPublisher); ok {
+						pp.PublishPositionPartialClose(ctx, pos, openLots, pct, triggerR, true)
+					}
 				}
 			} else {
 				minLot := 0.01
@@ -242,6 +248,9 @@ func (s *Service) evaluateProtection(
 							"symbol", pos.Symbol, "closed_lots", closed,
 							"remaining_lots", pos.LotSize, "percent", pct,
 							"current_r", roundTo(currentR, 2), "trigger_r", triggerR)
+						if pp, ok := s.pub.(PositionProtectionPublisher); ok {
+							pp.PublishPositionPartialClose(ctx, pos, closed, pct, triggerR, res.FullClosed || pos.LotSize <= 0)
+						}
 					}
 				}
 			}

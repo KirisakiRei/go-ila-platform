@@ -49,9 +49,10 @@ func (p *runnerPublisher) PublishSignal(ctx context.Context, userID, signalID, s
 		p.logger.Warn("notifikasi dilewati: sinyal tidak ditemukan", "signal_id", signalID)
 		return
 	}
-	if p.sudahPunyaPosisiSejenis(ctx, userID, signal) {
-		// Posisi pada pair dan arah yang sama sudah terbuka: kemajuan radar untuk
-		// slot itu hanya mengulang setup yang sudah dijalankan.
+	if !isEntryAlertStatus(status, reason) && p.sudahPunyaPosisiSejenis(ctx, userID, signal) {
+		// Posisi pada pair dan arah yang sama sudah terbuka: kemajuan radar (WAIT_*)
+		// untuk slot itu hanya mengulang setup yang sudah dijalankan. Notifikasi
+		// sinyal entry tetap diteruskan agar user tetap tahu setup entry baru muncul.
 		return
 	}
 
@@ -91,173 +92,204 @@ func (p *runnerPublisher) PublishSignal(ctx context.Context, userID, signalID, s
 
 	if p.notifier != nil {
 		p.notifier.EnqueueSignal(userID, messageKey, signalID, func(chatID string) telegram.Message {
-		_ = chatID
+			_ = chatID
 
-		switch status {
-		case model.SignalStatusWaitHTFSweep:
-			// Tahap 1: arah belum dikonfirmasi, jangan pakai kalimat "area kena".
-			return telegram.FormatRadarHTFMessage(p.radarHTFParams(ctx, signal))
-		case model.SignalStatusWaitHTFCandleClose, "WAIT_ILA3_MTF_REVERSAL":
-			return telegram.FormatRadarSweepMessage(p.radarHTFParams(ctx, signal))
+			switch status {
+			case model.SignalStatusWaitHTFSweep:
+				// Tahap 1: arah belum dikonfirmasi, jangan pakai kalimat "area kena".
+				return telegram.FormatRadarHTFMessage(p.radarHTFParams(ctx, signal))
+			case model.SignalStatusWaitHTFCandleClose, "WAIT_ILA3_MTF_REVERSAL":
+				return telegram.FormatRadarSweepMessage(p.radarHTFParams(ctx, signal))
 
-		case model.SignalStatusWaitLTFCISD, "WAIT_ILA3_LTF_CISD_1", "WAIT_ILA3_MTF_FVG_RETR", "WAIT_ILA3_LTF_CISD_2":
-			dashboardLink := telegram.AppURL(p.baseURL, "/sinyal?pair="+signal.Symbol)
-			var cisd dto.SignalCISD
-			if signal.CisdJSON != "" {
-				_ = json.Unmarshal([]byte(signal.CisdJSON), &cisd)
-			}
+			case model.SignalStatusWaitLTFCISD, "WAIT_ILA3_LTF_CISD_1", "WAIT_ILA3_MTF_FVG_RETR", "WAIT_ILA3_LTF_CISD_2":
+				dashboardLink := telegram.AppURL(p.baseURL, "/sinyal?pair="+signal.Symbol)
+				var cisd dto.SignalCISD
+				if signal.CisdJSON != "" {
+					_ = json.Unmarshal([]byte(signal.CisdJSON), &cisd)
+				}
 
-			// Target dan batas sudah diketahui sejak struktur besar terbentuk,
-			// walau konfirmasi di timeframe kecil belum muncul. Mengosongkannya
-			// membuat user kehilangan gambaran setup di tahap paling penting.
-			var htfSweep dto.SignalHtfSweep
-			if signal.HtfSweepJSON != "" {
-				_ = json.Unmarshal([]byte(signal.HtfSweepJSON), &htfSweep)
-			}
-			batas := signal.StopLoss
-			if batas == 0 {
-				batas = htfSweep.StopLoss
-			}
-			target := signal.TakeProfit
-			if target == 0 {
-				target = htfSweep.TargetDOL
-			}
+				// Target dan batas sudah diketahui sejak struktur besar terbentuk,
+				// walau konfirmasi di timeframe kecil belum muncul. Mengosongkannya
+				// membuat user kehilangan gambaran setup di tahap paling penting.
+				var htfSweep dto.SignalHtfSweep
+				if signal.HtfSweepJSON != "" {
+					_ = json.Unmarshal([]byte(signal.HtfSweepJSON), &htfSweep)
+				}
+				batas := signal.StopLoss
+				if batas == 0 {
+					batas = htfSweep.StopLoss
+				}
+				target := signal.TakeProfit
+				if target == 0 {
+					target = htfSweep.TargetDOL
+				}
 
-			return telegram.FormatRadarLTFMessage(telegram.RadarLTFParams{
-				Symbol:          signal.Symbol,
-				Direction:       signal.Direction,
-				StrategyVersion: signal.StrategyVersion,
-				Htf:             signal.Htf,
-				Ltf:             signal.Ltf,
-				EntryPrice:      signal.EntryPrice,
-				StopLoss:        batas,
-				TakeProfit:      target,
-				RiskReward:      signal.RiskReward,
-				CISDLevel:       cisd.CISDLevel,
-				Details:         signal.Summary,
-				Siklus:          siklusCandle(signal.Htf, signal.PublishedAt),
-				DashboardLink:   dashboardLink,
-			})
+				return telegram.FormatRadarLTFMessage(telegram.RadarLTFParams{
+					Symbol:          signal.Symbol,
+					Direction:       signal.Direction,
+					StrategyVersion: signal.StrategyVersion,
+					Htf:             signal.Htf,
+					Ltf:             signal.Ltf,
+					EntryPrice:      signal.EntryPrice,
+					StopLoss:        batas,
+					TakeProfit:      target,
+					RiskReward:      signal.RiskReward,
+					CISDLevel:       cisd.CISDLevel,
+					Details:         signal.Summary,
+					Siklus:          siklusCandle(signal.Htf, signal.PublishedAt),
+					DashboardLink:   dashboardLink,
+				})
 
-		case model.SignalStatusReadyToEntry:
-			token, link := p.approveLink(ctx, userID, signalID)
-			return telegram.FormatSetupDetailedMessage(telegram.SetupMessageParams{
-				Symbol:          signal.Symbol,
-				Direction:       signal.Direction,
-				StrategyVersion: signal.StrategyVersion,
-				Htf:             signal.Htf,
-				Ltf:             signal.Ltf,
-				EntryPrice:      signal.EntryPrice,
-				StopLoss:        signal.StopLoss,
-				TakeProfit:      signal.TakeProfit,
-				RiskReward:      signal.RiskReward,
-				RiskPercent:     defaultRiskPercent,
-				RiskAmount:      0,
-				ApprovalLink:    link,
-				ApproveToken:    token,
-			})
+			case model.SignalStatusReadyToEntry:
+				token, link := p.approveLink(ctx, userID, signalID)
+				return telegram.FormatSetupDetailedMessage(telegram.SetupMessageParams{
+					Symbol:          signal.Symbol,
+					Direction:       signal.Direction,
+					StrategyVersion: signal.StrategyVersion,
+					Htf:             signal.Htf,
+					Ltf:             signal.Ltf,
+					EntryPrice:      signal.EntryPrice,
+					StopLoss:        signal.StopLoss,
+					TakeProfit:      signal.TakeProfit,
+					RiskReward:      signal.RiskReward,
+					RiskPercent:     defaultRiskPercent,
+					RiskAmount:      0,
+					ApprovalLink:    link,
+					ApproveToken:    token,
+				})
 
-		case model.SignalStatusConsumed:
-			posisiLink := telegram.AppURL(p.baseURL, "/posisi")
-			pos, _ := p.store.FindOpenPositionBySignal(ctx, userID, signalID)
-			if pos != nil {
+			case model.SignalStatusConsumed:
+				posisiLink := telegram.AppURL(p.baseURL, "/posisi")
+				pos, _ := p.store.FindOpenPositionBySignal(ctx, userID, signalID)
+				if pos != nil {
+					return telegram.FormatPositionOpenedMessage(telegram.PositionOpenedParams{
+						Symbol:       pos.Symbol,
+						Direction:    pos.Direction,
+						Htf:          signal.Htf,
+						Ltf:          signal.Ltf,
+						TicketNumber: pos.TicketNumber,
+						BrokerType:   p.namaBroker(ctx, pos.BrokerAccountID, pos.UserID),
+						LotSize:      pos.LotSize,
+						OpenPrice:    pos.OpenPrice,
+						StopLoss:     pos.StopLoss,
+						TakeProfit:   pos.TakeProfit,
+						OutcomeR:     pos.OutcomeR,
+						OpenedAt:     pos.OpenedAt,
+						PosisiLink:   posisiLink,
+					})
+				}
 				return telegram.FormatPositionOpenedMessage(telegram.PositionOpenedParams{
-					Symbol:       pos.Symbol,
-					Direction:    pos.Direction,
+					Symbol:       signal.Symbol,
+					Direction:    signal.Direction,
 					Htf:          signal.Htf,
 					Ltf:          signal.Ltf,
-					TicketNumber: pos.TicketNumber,
-					BrokerType:   p.namaBroker(ctx, pos.BrokerAccountID, pos.UserID),
-					LotSize:      pos.LotSize,
-					OpenPrice:    pos.OpenPrice,
-					StopLoss:     pos.StopLoss,
-					TakeProfit:   pos.TakeProfit,
-					OutcomeR:     pos.OutcomeR,
-					OpenedAt:     pos.OpenedAt,
+					TicketNumber: "",
+					BrokerType:   "",
+					LotSize:      0,
+					OpenPrice:    signal.EntryPrice,
+					StopLoss:     signal.StopLoss,
+					TakeProfit:   signal.TakeProfit,
+					OutcomeR:     signal.RiskReward,
+					OpenedAt:     time.Now(),
 					PosisiLink:   posisiLink,
 				})
-			}
-			return telegram.FormatPositionOpenedMessage(telegram.PositionOpenedParams{
-				Symbol:       signal.Symbol,
-				Direction:    signal.Direction,
-				Htf:          signal.Htf,
-				Ltf:          signal.Ltf,
-				TicketNumber: "",
-				BrokerType:   "",
-				LotSize:      0,
-				OpenPrice:    signal.EntryPrice,
-				StopLoss:     signal.StopLoss,
-				TakeProfit:   signal.TakeProfit,
-				OutcomeR:     signal.RiskReward,
-				OpenedAt:     time.Now(),
-				PosisiLink:   posisiLink,
-			})
 
-		case model.SignalStatusRejected:
-			alasan := runner.RejectReason(reason)
-			// Penahanan karena tier atau metode hanya tampil di dashboard.
-			// Mengirimnya berulang kali mengganggu user yang memang belum berhak.
-			if !runner.RejectTerkirimKeTelegram(alasan) {
-				return telegram.Message{}
-			}
-			return telegram.FormatHeldMessage(telegram.HeldParams{
-				Symbol:          signal.Symbol,
-				Direction:       signal.Direction,
-				StrategyVersion: signal.StrategyVersion,
-				Htf:             signal.Htf,
-				Ltf:             signal.Ltf,
-				EntryPrice:      signal.EntryPrice,
-				StopLoss:        signal.StopLoss,
-				TakeProfit:      signal.TakeProfit,
-				RiskReward:      signal.RiskReward,
-				Alasan:          alasanPenahanan(alasan),
-				Keterangan:      alasan.Teks(),
-				KuotaTerpakai:   p.kuotaAngka(ctx, userID, alasan, false),
-				KuotaMaks:       p.kuotaAngka(ctx, userID, alasan, true),
-				BatasTunggu:     batasTunggu(signal.ExpiresAt),
-				Link:            p.tautanTindakan(ctx, userID, signalID, signal.Symbol),
-			})
+			case model.SignalStatusRejected:
+				alasan := runner.RejectReason(reason)
+				// Penahanan karena tier atau metode hanya tampil di dashboard.
+				// Mengirimnya berulang kali mengganggu user yang memang belum berhak.
+				if !runner.RejectTerkirimKeTelegram(alasan) {
+					return telegram.Message{}
+				}
+				return telegram.FormatHeldMessage(telegram.HeldParams{
+					Symbol:          signal.Symbol,
+					Direction:       signal.Direction,
+					StrategyVersion: signal.StrategyVersion,
+					Htf:             signal.Htf,
+					Ltf:             signal.Ltf,
+					EntryPrice:      signal.EntryPrice,
+					StopLoss:        signal.StopLoss,
+					TakeProfit:      signal.TakeProfit,
+					RiskReward:      signal.RiskReward,
+					Alasan:          alasanPenahanan(alasan),
+					Keterangan:      alasan.Teks(),
+					KuotaTerpakai:   p.kuotaAngka(ctx, userID, alasan, false),
+					KuotaMaks:       p.kuotaAngka(ctx, userID, alasan, true),
+					BatasTunggu:     batasTunggu(signal.ExpiresAt),
+					Link:            p.tautanTindakan(ctx, userID, signalID, signal.Symbol),
+				})
 
-		case model.SignalStatusOpportunity:
-			// Peluang bukan penolakan: pesannya menawarkan langkah berikutnya.
-			_, dashboardLink := p.approveLink(ctx, userID, signalID)
-			if dashboardLink == "" {
-				dashboardLink = telegram.AppURL(p.baseURL, "/sinyal?pair="+signal.Symbol)
-			}
-			return telegram.FormatOpportunityMessage(
-				signal.Symbol, signal.Direction, signal.StrategyVersion,
-				signal.Htf, signal.Ltf,
-				signal.EntryPrice, signal.StopLoss, signal.TakeProfit,
-				signal.RiskReward, dashboardLink,
-			)
+			case model.SignalStatusOpportunity:
+				// Peluang bukan penolakan: pesannya menawarkan langkah berikutnya.
+				_, dashboardLink := p.approveLink(ctx, userID, signalID)
+				if dashboardLink == "" {
+					dashboardLink = telegram.AppURL(p.baseURL, "/sinyal?pair="+signal.Symbol)
+				}
+				return telegram.FormatOpportunityMessage(
+					signal.Symbol, signal.Direction, signal.StrategyVersion,
+					signal.Htf, signal.Ltf,
+					signal.EntryPrice, signal.StopLoss, signal.TakeProfit,
+					signal.RiskReward, dashboardLink,
+				)
 
-		default:
-			text := reason
-			if text == "" {
-				text = "Setup tidak lagi berlaku."
+			default:
+				text := reason
+				if text == "" {
+					text = "Setup tidak lagi berlaku."
+				}
+				return telegram.FormatCancelledMessage(telegram.HeldParams{
+					Symbol:          signal.Symbol,
+					Direction:       signal.Direction,
+					StrategyVersion: signal.StrategyVersion,
+					Htf:             signal.Htf,
+					Ltf:             signal.Ltf,
+					Keterangan:      text,
+					Alasan:          telegram.PenahananBatal,
+					Link:            telegram.AppURL(p.baseURL, "/sinyal?pair="+signal.Symbol),
+				})
 			}
-			return telegram.FormatCancelledMessage(telegram.HeldParams{
-				Symbol:          signal.Symbol,
-				Direction:       signal.Direction,
-				StrategyVersion: signal.StrategyVersion,
-				Htf:             signal.Htf,
-				Ltf:             signal.Ltf,
-				Keterangan:      text,
-				Alasan:          telegram.PenahananBatal,
-				Link:            telegram.AppURL(p.baseURL, "/sinyal?pair="+signal.Symbol),
-			})
-		}
-	})
+		})
 	}
 
-	// Web Push HANYA dikirim saat sinyal siap konfirmasi entry manual
-	// (READY_TO_ENTRY / OPPORTUNITY), bukan untuk tahap radar (WAIT_*),
-	// penahanan (REJECTED), pembatalan, atau user tanpa hak eksekusi.
+	// Web Push dikirim untuk sinyal siap entry (READY_TO_ENTRY / OPPORTUNITY),
+	// serta tetap ditampilkan saat eksekusi otomatis tertahan karena user sedang
+	// ada posisi aktif atau kuota trade harian sudah terpenuhi.
 	if p.push != nil &&
-		(status == model.SignalStatusReadyToEntry || status == model.SignalStatusOpportunity) &&
+		shouldSendEntryWebPush(status, reason) &&
 		reason != string(runner.RejectEntitlement) {
-		p.enqueueReadyWebPush(userID, signal, messageKey)
+		p.enqueueReadyWebPush(userID, signal, messageKey, status, reason)
 	}
+}
+
+// isEntryAlertStatus menandai status entry yang tidak boleh dibisukan meskipun
+// user sudah memiliki posisi terbuka pada pair & arah yang sama.
+func isEntryAlertStatus(status, reason string) bool {
+	switch status {
+	case model.SignalStatusReadyToEntry, model.SignalStatusOpportunity, model.SignalStatusConsumed:
+		return true
+	case model.SignalStatusRejected:
+		return isQuotaOrOpenPositionReject(reason)
+	default:
+		return false
+	}
+}
+
+// isQuotaOrOpenPositionReject menandai alasan penahanan eksekusi akibat posisi
+// aktif atau kuota trade harian terpenuhi — notifikasi entry tetap harus tampil.
+func isQuotaOrOpenPositionReject(reason string) bool {
+	switch runner.RejectReason(reason) {
+	case runner.RejectOpenPosition, runner.RejectDailyQuota, runner.RejectDailyWin, runner.RejectTwoStrike:
+		return true
+	default:
+		return false
+	}
+}
+
+func shouldSendEntryWebPush(status, reason string) bool {
+	if status == model.SignalStatusReadyToEntry || status == model.SignalStatusOpportunity {
+		return true
+	}
+	return status == model.SignalStatusRejected && isQuotaOrOpenPositionReject(reason)
 }
 
 // radarHTFParams menyusun parameter radar tahap 1 dan 2 dari baris sinyal.
@@ -469,7 +501,129 @@ func (p *runnerPublisher) PublishPositionOpened(_ context.Context, pos *model.Po
 	})
 }
 
-func (p *runnerPublisher) enqueueReadyWebPush(userID string, signal *model.Signal, slotKey string) {
+// PublishPositionBreakeven mengirim notifikasi Telegram dan Web Push ketika
+// Auto Break Even memindahkan SL ke harga entry.
+func (p *runnerPublisher) PublishPositionBreakeven(ctx context.Context, pos *model.Position, triggerR float64) {
+	if pos == nil {
+		return
+	}
+
+	posCopy := *pos
+	htf, ltf := p.timeframePosisi(ctx, &posCopy)
+	posisiLink := telegram.AppURL(p.baseURL, "/posisi")
+
+	if p.notifier != nil {
+		brokerName := p.namaBroker(ctx, posCopy.BrokerAccountID, posCopy.UserID)
+		p.notifier.Enqueue(posCopy.UserID, "pos:be:"+posCopy.ID, func(_ string) telegram.Message {
+			return telegram.FormatPositionBreakevenMessage(telegram.PositionBreakevenParams{
+				Symbol:       posCopy.Symbol,
+				Direction:    posCopy.Direction,
+				Htf:          htf,
+				Ltf:          ltf,
+				TicketNumber: posCopy.TicketNumber,
+				BrokerType:   brokerName,
+				OpenPrice:    posCopy.OpenPrice,
+				NewStopLoss:  posCopy.StopLoss,
+				TriggerR:     triggerR,
+				PosisiLink:   posisiLink,
+			})
+		})
+	}
+
+	if p.push != nil {
+		p.push.Enqueue(pushnotify.Job{
+			UserID:     posCopy.UserID,
+			MessageKey: "wp:be:" + posCopy.ID,
+			Kind:       pushnotify.KindExit,
+			TTLSeconds: 86400,
+			Topic:      "pos-be-" + posCopy.Symbol,
+			Build: func(_ context.Context) service.WebPushPayload {
+				return service.WebPushPayload{
+					Title: fmt.Sprintf("🛡️ %s · Auto Break Even (+%.2fR)", posCopy.Symbol, triggerR),
+					Body: fmt.Sprintf(
+						"%s SL dipindah ke entry %s agar risiko terkunci impas.",
+						posCopy.Direction,
+						formatPushPrice(posCopy.Symbol, posCopy.StopLoss),
+					),
+					URL:  "/app/posisi",
+					Tag:  "ila-pos-be-" + posCopy.ID,
+					Kind: "exit",
+				}
+			},
+		})
+	}
+}
+
+// PublishPositionPartialClose mengirim notifikasi Telegram dan Web Push ketika
+// Auto Partial Close berhasil merealisasikan sebagian (atau seluruh) volume.
+func (p *runnerPublisher) PublishPositionPartialClose(
+	ctx context.Context,
+	pos *model.Position,
+	closedLots float64,
+	percent int,
+	triggerR float64,
+	fullClosed bool,
+) {
+	if pos == nil {
+		return
+	}
+
+	posCopy := *pos
+	htf, ltf := p.timeframePosisi(ctx, &posCopy)
+	posisiLink := telegram.AppURL(p.baseURL, "/posisi")
+
+	if p.notifier != nil {
+		brokerName := p.namaBroker(ctx, posCopy.BrokerAccountID, posCopy.UserID)
+		p.notifier.Enqueue(posCopy.UserID, "pos:partial:"+posCopy.ID, func(_ string) telegram.Message {
+			return telegram.FormatPositionPartialCloseMessage(telegram.PositionPartialCloseParams{
+				Symbol:        posCopy.Symbol,
+				Direction:     posCopy.Direction,
+				Htf:           htf,
+				Ltf:           ltf,
+				TicketNumber:  posCopy.TicketNumber,
+				BrokerType:    brokerName,
+				ClosedLots:    closedLots,
+				RemainingLots: posCopy.LotSize,
+				Percent:       percent,
+				TriggerR:      triggerR,
+				FullClosed:    fullClosed,
+				PosisiLink:    posisiLink,
+			})
+		})
+	}
+
+	if p.push != nil {
+		p.push.Enqueue(pushnotify.Job{
+			UserID:     posCopy.UserID,
+			MessageKey: "wp:partial:" + posCopy.ID,
+			Kind:       pushnotify.KindExit,
+			TTLSeconds: 86400,
+			Topic:      "pos-partial-" + posCopy.Symbol,
+			Build: func(_ context.Context) service.WebPushPayload {
+				title := fmt.Sprintf("💰 %s · Partial Close %d%% (+%.2fR)", posCopy.Symbol, percent, triggerR)
+				body := fmt.Sprintf(
+					"%s %.2f lot ditutup (sisa %.2f lot tetap berjalan).",
+					posCopy.Direction,
+					closedLots,
+					posCopy.LotSize,
+				)
+				if fullClosed {
+					title = fmt.Sprintf("💰 %s · Partial Close 100%% (+%.2fR)", posCopy.Symbol, triggerR)
+					body = fmt.Sprintf("%s %.2f lot ditutup penuh.", posCopy.Direction, closedLots)
+				}
+				return service.WebPushPayload{
+					Title: title,
+					Body:  body,
+					URL:   "/app/posisi",
+					Tag:   "ila-pos-partial-" + posCopy.ID,
+					Kind:  "exit",
+				}
+			},
+		})
+	}
+}
+
+func (p *runnerPublisher) enqueueReadyWebPush(userID string, signal *model.Signal, slotKey, status, reason string) {
 	if signal == nil {
 		return
 	}
@@ -479,8 +633,8 @@ func (p *runnerPublisher) enqueueReadyWebPush(userID string, signal *model.Signa
 		rem := int(time.Until(sigCopy.ExpiresAt).Seconds())
 		if rem < 60 {
 			ttl = 60
-		} else if rem > 900 {
-			ttl = 900
+		} else if rem > 3600 {
+			ttl = 3600
 		} else {
 			ttl = rem
 		}
@@ -493,10 +647,12 @@ func (p *runnerPublisher) enqueueReadyWebPush(userID string, signal *model.Signa
 		TTLSeconds: ttl,
 		Topic:      "ready-" + sigCopy.Symbol,
 		Build: func(bctx context.Context) service.WebPushPayload {
-			rawToken, _ := p.approveLink(bctx, userID, sigCopy.SignalID)
 			targetURL := "/app/sinyal?pair=" + sigCopy.Symbol
-			if rawToken != "" {
-				targetURL = "/app/approve/" + rawToken
+			if status != model.SignalStatusRejected {
+				rawToken, _ := p.approveLink(bctx, userID, sigCopy.SignalID)
+				if rawToken != "" {
+					targetURL = "/app/approve/" + rawToken
+				}
 			}
 
 			ikon := "🟢"
@@ -517,12 +673,22 @@ func (p *runnerPublisher) enqueueReadyWebPush(userID string, signal *model.Signa
 				title = fmt.Sprintf("%s %s — Siap Entry (%s)", ikon, sigCopy.Symbol, sigCopy.Direction)
 			}
 
+			suffix := "Ketuk untuk konfirmasi."
+			if status == model.SignalStatusRejected {
+				if runner.RejectReason(reason) == runner.RejectOpenPosition {
+					suffix = "Posisi aktif sedang berjalan · ketuk untuk lihat radar."
+				} else {
+					suffix = "Kuota trade harian terpenuhi · ketuk untuk lihat radar."
+				}
+			}
+
 			body := fmt.Sprintf(
-				"Entry %s · SL %s · TP %s (RR 1:%.2f). Ketuk untuk konfirmasi.",
+				"Entry %s · SL %s · TP %s (RR 1:%.2f). %s",
 				formatPushPrice(sigCopy.Symbol, sigCopy.EntryPrice),
 				formatPushPrice(sigCopy.Symbol, sigCopy.StopLoss),
 				formatPushPrice(sigCopy.Symbol, sigCopy.TakeProfit),
 				sigCopy.RiskReward,
+				suffix,
 			)
 
 			return service.WebPushPayload{

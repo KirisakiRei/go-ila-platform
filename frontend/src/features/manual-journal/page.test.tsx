@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ManualJournalPage from '@/pages/ManualJournalPage'
+import ManualJournalDetailPage from '@/pages/ManualJournalDetailPage'
 import { journalApi } from './api'
 import { emptyTrade } from './model'
 import { TradeForm } from './TradeForm'
@@ -58,13 +60,23 @@ function wrap(component: React.ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(<QueryClientProvider client={client}>{component}</QueryClientProvider>)
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/jurnal']}>
+        <Routes>
+          <Route path="/jurnal" element={component} />
+          <Route path="/jurnal/:id" element={<ManualJournalDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
 }
 
 beforeEach(() => {
   vi.restoreAllMocks()
   vi.spyOn(journalApi, 'accounts').mockResolvedValue({ data: [account] })
   vi.spyOn(journalApi, 'entries').mockResolvedValue({ data: [trade] })
+  vi.spyOn(journalApi, 'entry').mockResolvedValue(trade)
   vi.spyOn(journalApi, 'stats').mockResolvedValue(stats)
   vi.spyOn(journalApi, 'insights').mockResolvedValue([
     { code: 'low_sample', message: 'Sampel masih kecil.', count: 1 },
@@ -301,9 +313,10 @@ describe('standalone journal UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Tabel$/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
-    expect(await screen.findByText('Detail trade')).toBeInTheDocument()
+    expect(await screen.findByText(/Kembali ke Jurnal/)).toBeInTheDocument()
     expect(screen.getByText('Screenshot chart')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Tutup dialog' }))
+    fireEvent.click(screen.getByRole('link', { name: /Kembali ke Jurnal/i }))
+    expect(await screen.findByRole('button', { name: /^Filter/ })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^Filter/ }))
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'closed' } })
@@ -499,8 +512,8 @@ describe('standalone journal UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Tabel$/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
-    expect(await screen.findByText('Detail trade')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Hapus trade' }))
+    expect(await screen.findByText(/Kembali ke Jurnal/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Hapus$/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Ya, hapus' }))
     expect(await screen.findByText('Gagal hapus server')).toBeInTheDocument()
 
@@ -511,7 +524,7 @@ describe('standalone journal UI', () => {
       }),
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit trade' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }))
     const editDialog = await screen.findByRole('dialog')
     fireEvent.change(within(editDialog).getByLabelText('Pair'), { target: { value: 'XAUUSD' } })
     fireEvent.change(within(editDialog).getByLabelText('Amount Risk (USD)'), {
@@ -657,6 +670,7 @@ describe('standalone journal UI', () => {
       ],
     }
     vi.mocked(journalApi.entries).mockResolvedValue({ data: [tradeWithReasonAndShot] })
+    vi.mocked(journalApi.entry).mockResolvedValue(tradeWithReasonAndShot)
     vi.mocked(journalApi.screenshots).mockResolvedValue([
       {
         id: 'shot-1',
@@ -739,14 +753,14 @@ describe('standalone journal UI', () => {
     await waitFor(() => expect(upload).toHaveBeenCalledWith('t-new', expect.any(File)))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-    // Buka Detail trade: Reason hanya teks + URL (tanpa gambar), read-only (tanpa dropzone upload), gambar tampil di Screenshot chart + buka Lightbox fullscreen
+    // Buka halaman Detail jurnal (/jurnal/:id): screenshot hero di atas, deskripsi & reason di bawah, tanpa dropzone upload, klik gambar buka Lightbox fullscreen
     fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
-    const detailDialog = await screen.findByRole('dialog')
-    expect(within(detailDialog).getByText('Sweep liquidity H1')).toBeInTheDocument()
-    expect(within(detailDialog).queryByAltText(/Foto reason/i)).not.toBeInTheDocument()
-    expect(within(detailDialog).queryByText(/Tarik & lepas chart/i)).not.toBeInTheDocument()
+    expect(await screen.findByText(/Kembali ke Jurnal/)).toBeInTheDocument()
+    expect(await screen.findByText('Sweep liquidity H1')).toBeInTheDocument()
+    expect(screen.queryByAltText(/Foto reason/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Tarik & lepas chart/i)).not.toBeInTheDocument()
 
-    const shotBtn = await within(detailDialog).findByRole('button', {
+    const shotBtn = await screen.findByRole('button', {
       name: /Lihat fullscreen chart-entry\.png/i,
     })
     fireEvent.click(shotBtn)
@@ -754,7 +768,8 @@ describe('standalone journal UI', () => {
       await screen.findByRole('dialog', { name: /Pratinjau chart-entry\.png/i }),
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Tutup pratinjau' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Tutup dialog' }))
+    fireEvent.click(screen.getByRole('link', { name: /Kembali ke Jurnal/i }))
+    expect(await screen.findByRole('button', { name: /^Kalender$/ })).toBeInTheDocument()
 
     // Mode Kalender: klik hari -> muncul list read-first + tombol Tambah data & Edit
     fireEvent.click(screen.getByRole('button', { name: /^Kalender$/ }))

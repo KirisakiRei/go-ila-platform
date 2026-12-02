@@ -8,7 +8,7 @@ import {
   Pencil,
   Plus,
 } from 'lucide-react'
-import { Button, Modal } from '@/components/ui'
+import { Button, Modal, TradeStatusBadge } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import {
   computeTradePreview,
@@ -42,16 +42,6 @@ function sideBadge(side: JournalTrade['side']) {
     label: '—',
     className: 'bg-secondary text-muted-foreground border-border',
   }
-}
-
-function statusPill(status: JournalTrade['status']) {
-  if (status === 'open') {
-    return 'bg-sky-500/12 text-sky-700 dark:text-sky-300'
-  }
-  if (status === 'draft') {
-    return 'bg-secondary text-muted-foreground'
-  }
-  return 'bg-secondary/80 text-foreground'
 }
 
 export function TradeCards({
@@ -90,14 +80,7 @@ export function TradeCards({
                 >
                   {side.label}
                 </span>
-                <span
-                  className={cn(
-                    'rounded px-1.5 py-0.5 text-[10px] font-medium capitalize',
-                    statusPill(trade.status),
-                  )}
-                >
-                  {trade.status}
-                </span>
+                <TradeStatusBadge status={trade.outcome || trade.status} compact />
               </span>
               <span className="block truncate text-xs text-muted-foreground">
                 {trade.setup || 'Tanpa setup'} · {tradeDay(trade) || 'Belum bertanggal'} WIB
@@ -538,14 +521,7 @@ export function JournalTable({
                     {t.setup || <span className="text-muted-foreground">—</span>}
                   </td>
                   <td className="px-4 py-3">
-                    <span
-                      className={cn(
-                        'inline-flex rounded px-2 py-0.5 text-[11px] font-medium capitalize',
-                        statusPill(t.status),
-                      )}
-                    >
-                      {t.status}
-                    </span>
+                    <TradeStatusBadge status={t.outcome || t.status} />
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right text-xs tabular-nums text-muted-foreground">
                     {preview.realizedR ?? '—'}
@@ -631,26 +607,7 @@ export function TradeDetail({
             >
               {side.label}
             </span>
-            <span
-              className={cn(
-                'rounded px-2 py-0.5 text-[11px] font-medium capitalize',
-                statusPill(trade.status),
-              )}
-            >
-              {trade.status}
-            </span>
-            {trade.outcome ? (
-              <span
-                className={cn(
-                  'rounded border px-2 py-0.5 text-[11px] font-semibold uppercase',
-                  trade.outcome === 'tp'
-                    ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                    : 'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300',
-                )}
-              >
-                {trade.outcome}
-              </span>
-            ) : null}
+            <TradeStatusBadge status={trade.outcome || trade.status} />
           </div>
           <p className="text-xs text-muted-foreground">
             {account?.name ?? 'Jurnal'}

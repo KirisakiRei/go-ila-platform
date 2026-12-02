@@ -128,6 +128,7 @@ export const tradingApi = {
     days?: number
     from?: string
     to?: string
+    accountId?: string
     strategy?: string
     symbol?: string
     limit?: number
@@ -140,6 +141,7 @@ export const tradingApi = {
         days: params.days,
         from: params.from || undefined,
         to: params.to || undefined,
+        account_id: params.accountId || undefined,
         strategy: params.strategy || undefined,
         symbol: params.symbol || undefined,
         limit: params.limit,

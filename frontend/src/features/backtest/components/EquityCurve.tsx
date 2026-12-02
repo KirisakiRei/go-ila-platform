@@ -1,20 +1,16 @@
-/**
- * EquityCurve menggambar perjalanan ekuitas beserta pita penurunan.
- *
- * Digambar sebagai SVG biasa, bukan chart interaktif: yang dibaca di sini
- * adalah bentuk keseluruhan (berapa dalam turun, apakah pulih), bukan angka per
- * titik. Ringkasan satu run cukup empat puluh titik, jadi gambar vektor sederhana
- * lebih ringan dan lebih jernih daripada pustaka chart penuh.
- */
 import { useMemo, useState } from 'react'
 import { Maximize2 } from 'lucide-react'
-import { ChartFullscreenModal } from '@/features/charts/ChartFullscreenModal'
+import { SmoothEquityCurve } from '@/features/charts/SmoothEquityCurve'
+import { cn } from '@/lib/utils'
 import type { BacktestEquityPoint } from '@/types/api'
 import { formatWaktu } from '../lib/tanggal'
 
-const TINGGI = 180
-const LEBAR_SVD = 600
-
+/**
+ * EquityCurve menggambar kurva ekuitas backtest memakai komponen grafik
+ * SmoothEquityCurve yang sama dengan Dashboard: garis halus bergradasi hijau
+ * di atas modal awal dan merah di bawah modal awal, hover interaktif per titik,
+ * serta mode layar penuh.
+ */
 export function EquityCurve({
   titik,
   ekuitasAwal,
@@ -23,162 +19,180 @@ export function EquityCurve({
   ekuitasAwal: number
 }) {
   const [fullscreen, setFullscreen] = useState(false)
-  const geometri = useMemo(() => hitungGeometri(titik, ekuitasAwal), [titik, ekuitasAwal])
+
+  const ringkasan = useMemo(() => {
+    let nilaiMin = ekuitasAwal
+    let nilaiMaks = ekuitasAwal
+    let drawdownTerburuk = 0
+    let titikDrawdownMaks: BacktestEquityPoint | null = null
+
+    for (const satu of titik) {
+      if (satu.ekuitas < nilaiMin) nilaiMin = satu.ekuitas
+      if (satu.ekuitas > nilaiMaks) nilaiMaks = satu.ekuitas
+      if (satu.drawdown > drawdownTerburuk) {
+        drawdownTerburuk = satu.drawdown
+        titikDrawdownMaks = satu
+      }
+    }
+
+    const akhir = titik[titik.length - 1]?.ekuitas ?? ekuitasAwal
+    const selisih = akhir - ekuitasAwal
+    const persen = ekuitasAwal > 0 ? (selisih / ekuitasAwal) * 100 : 0
+    return { nilaiMin, nilaiMaks, drawdownTerburuk, titikDrawdownMaks, akhir, selisih, persen }
+  }, [titik, ekuitasAwal])
+
+  const points = useMemo(
+    () =>
+      titik.map((satu, idx) => ({
+        key: `${satu.waktu}-${idx}`,
+        value: satu.ekuitas,
+      })),
+    [titik],
+  )
 
   if (titik.length < 2) {
     return (
-      <div className="flex h-[180px] items-center justify-center border border-border text-[13px] text-muted-foreground">
+      <div className="flex h-[180px] items-center justify-center rounded-xl border border-dashed border-border bg-secondary/20 text-[13px] text-muted-foreground">
         Kurva ekuitas muncul setelah ada minimal dua trade.
       </div>
     )
   }
 
-  const { garis, bayangan, tandon, nilaiMin, nilaiMaks, titikDrawdownMaks } = geometri
-
-  const renderSvg = (expanded: boolean) => (
-    <svg
-      viewBox={`0 0 ${LEBAR_SVD} ${TINGGI}`}
-      className={expanded ? 'min-h-0 w-full flex-1' : 'h-[180px] w-full'}
-      role="img"
-      aria-label={`Kurva ekuitas dari ${formatUang(nilaiMin)} ke ${formatUang(nilaiMaks)}`}
-      preserveAspectRatio="none"
-    >
-      {/* Garis modal awal: patokan tanpa itu, kurva tidak bisa dinilai. */}
-      <line
-        x1={0}
-        x2={LEBAR_SVD}
-        y1={tandon(ekuitasAwal)}
-        y2={tandon(ekuitasAwal)}
-        stroke="currentColor"
-        strokeOpacity={0.2}
-        strokeDasharray="4 4"
-        strokeWidth={1}
-      />
-      {/* Pita penurunan antara ekuitas berjalan dan puncaknya. */}
-      <path d={bayangan} fill="currentColor" fillOpacity={0.08} />
-      <path
-        d={garis}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
-      {titikDrawdownMaks && (
-        <circle
-          cx={titikDrawdownMaks.x}
-          cy={titikDrawdownMaks.y}
-          r={3}
-          fill="currentColor"
-          vectorEffect="non-scaling-stroke"
-        />
-      )}
-    </svg>
-  )
+  const isPositive = ringkasan.selisih > 0
+  const isNegative = ringkasan.selisih < 0
+  const deltaTone = isPositive
+    ? 'text-emerald-600 dark:text-emerald-400'
+    : isNegative
+      ? 'text-rose-600 dark:text-rose-400'
+      : 'text-foreground'
 
   return (
-    <>
-      <figure className="flex flex-col gap-3">
-        {renderSvg(false)}
-
-        <figcaption className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
-          <span className="tabular">
-            {formatUang(nilaiMin)} sampai {formatUang(nilaiMaks)}
-          </span>
-          <div className="flex items-center gap-2">
-            <span className="tabular">
-              puncak terendah {formatWaktu(titikDrawdownMaks?.waktu ?? 0)}
-            </span>
-            <button
-              type="button"
-              onClick={() => setFullscreen(true)}
-              aria-label="Perbesar kurva ekuitas ke layar penuh"
-              title="Layar penuh"
-              className="press inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+    <div className="flex flex-col gap-3 rounded-xl border border-border/80 bg-card/95 p-3.5 sm:p-5">
+      {/* Header ringkas selaras dengan kartu Kurva Performa Dashboard */}
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span
+              className={cn(
+                'font-mono text-xl font-bold tabular-nums tracking-tight sm:text-2xl',
+                deltaTone,
+              )}
             >
-              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+              {formatUang(ringkasan.akhir)}
+            </span>
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+              {ringkasan.selisih >= 0 ? '+' : ''}
+              {formatUang(ringkasan.selisih)} ({ringkasan.persen >= 0 ? '+' : ''}
+              {ringkasan.persen.toFixed(1)}%)
+              {ringkasan.drawdownTerburuk > 0
+                ? ` · Max DD -${ringkasan.drawdownTerburuk.toFixed(1)}%`
+                : ''}
+            </span>
           </div>
-        </figcaption>
-      </figure>
+          <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+            Modal awal {formatUang(ekuitasAwal)} · {titik.length} titik ekuitas
+          </p>
+        </div>
 
-      <ChartFullscreenModal
-        open={fullscreen}
-        onClose={() => setFullscreen(false)}
-        title="Kurva Ekuitas Backtest"
-        footer={
+        <button
+          type="button"
+          onClick={() => setFullscreen(true)}
+          aria-label="Perbesar kurva ekuitas ke layar penuh"
+          title="Layar penuh"
+          className="press inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+        >
+          <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+      </div>
+
+      <SmoothEquityCurve
+        points={points}
+        baseline={ekuitasAwal}
+        animationKey={`bt-${titik.length}-${ekuitasAwal}-${ringkasan.akhir.toFixed(0)}`}
+        ariaLabel={`Kurva ekuitas dari ${formatUang(ringkasan.nilaiMin)} ke ${formatUang(ringkasan.nilaiMaks)}`}
+        formatAxis={(v) => formatSumbu(v)}
+        baselineLabel={formatSumbu(ekuitasAwal)}
+        fullscreenOpen={fullscreen}
+        onFullscreenChange={setFullscreen}
+        fullscreenAriaLabel="Tampilan layar penuh kurva ekuitas backtest"
+        fullscreenTitle={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span>Kurva Ekuitas Backtest</span>
+            <span className={cn('font-mono text-xs font-bold tabular-nums sm:text-sm', deltaTone)}>
+              {formatUang(ringkasan.akhir)} ({ringkasan.persen >= 0 ? '+' : ''}
+              {ringkasan.persen.toFixed(1)}%)
+            </span>
+          </span>
+        }
+        fullscreenFooter={
           <div className="flex flex-wrap items-center justify-between gap-2 tabular">
             <span>
-              {formatUang(nilaiMin)} sampai {formatUang(nilaiMaks)}
+              Rentang {formatUang(ringkasan.nilaiMin)} — {formatUang(ringkasan.nilaiMaks)}
             </span>
-            <span>puncak terendah {formatWaktu(titikDrawdownMaks?.waktu ?? 0)}</span>
+            {ringkasan.titikDrawdownMaks && (
+              <span>
+                Drawdown terdalam -{ringkasan.drawdownTerburuk.toFixed(1)}% pada{' '}
+                {formatWaktu(ringkasan.titikDrawdownMaks.waktu)}
+              </span>
+            )}
           </div>
         }
-        contentClassName="p-4 sm:p-6"
-      >
-        {renderSvg(true)}
-      </ChartFullscreenModal>
-    </>
+        renderHoverDetail={(idx) => {
+          const pt = titik[idx]
+          if (!pt) return null
+          const diff = pt.ekuitas - ekuitasAwal
+          const tone =
+            diff > 0
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : diff < 0
+                ? 'text-rose-600 dark:text-rose-400'
+                : 'text-foreground'
+          return (
+            <>
+              <span className="font-medium text-foreground">
+                Titik #{idx + 1} ·{' '}
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {formatWaktu(pt.waktu)}
+                </span>
+              </span>
+              <span className="flex items-center gap-2 font-mono tabular-nums">
+                <span className={cn('font-semibold', tone)}>
+                  {formatUang(pt.ekuitas)} ({diff >= 0 ? '+' : ''}
+                  {formatUang(diff)})
+                </span>
+                {pt.drawdown > 0 && (
+                  <span className="text-[11px] text-muted-foreground">
+                    DD -{pt.drawdown.toFixed(1)}%
+                  </span>
+                )}
+              </span>
+            </>
+          )
+        }}
+        renderIdleDetail={() => (
+          <>
+            <span className="truncate">
+              Pilih titik kurva untuk melihat detail ekuitas &amp; drawdown
+            </span>
+            <span className="font-mono text-[11px] tabular-nums">
+              {formatUang(ringkasan.nilaiMin)} — {formatUang(ringkasan.nilaiMaks)}
+            </span>
+          </>
+        )}
+      />
+    </div>
   )
-}
-
-function hitungGeometri(titik: BacktestEquityPoint[], ekuitasAwal: number) {
-  const nilai = titik.map((satu) => satu.ekuitas)
-  let nilaiMin = Math.min(...nilai, ekuitasAwal)
-  let nilaiMaks = Math.max(...nilai, ekuitasAwal)
-  if (nilaiMin === nilaiMaks) {
-    nilaiMin -= 1
-    nilaiMaks += 1
-  }
-  const jarak = nilaiMaks - nilaiMin
-
-  const posisiX = (indeks: number) =>
-    titik.length === 1 ? 0 : (indeks / (titik.length - 1)) * LEBAR_SVD
-  const posisiY = (angka: number) => TINGGI - ((angka - nilaiMin) / jarak) * TINGGI
-
-  const koordinat = titik.map((satu, indeks) => ({
-    x: posisiX(indeks),
-    y: posisiY(satu.ekuitas),
-    waktu: satu.waktu,
-    ekuitas: satu.ekuitas,
-  }))
-
-  const garis = koordinat
-    .map((satu, indeks) => `${indeks === 0 ? 'M' : 'L'}${satu.x.toFixed(1)},${satu.y.toFixed(1)}`)
-    .join(' ')
-
-  // Pita penurunan: sisi atas mengikuti ekuitas, sisi bawah mengikuti puncak
-  // tertinggi sejauh itu. Selisihnya adalah drawdown pada tiap titik.
-  let puncak = ekuitasAwal
-  const atas = koordinat.map((satu, indeks) => {
-    puncak = Math.max(puncak, titik[indeks]?.ekuitas ?? puncak)
-    return { x: satu.x, y: posisiY(puncak) }
-  })
-  const bawah = koordinat.map((satu) => ({ x: satu.x, y: satu.y }))
-
-  const bayangan =
-    atas.map((satu, indeks) => `${indeks === 0 ? 'M' : 'L'}${satu.x.toFixed(1)},${satu.y.toFixed(1)}`).join(' ') +
-    ' ' +
-    [...bawah]
-      .reverse()
-      .map((satu) => `L${satu.x.toFixed(1)},${satu.y.toFixed(1)}`)
-      .join(' ') +
-    ' Z'
-
-  let titikDrawdownMaks: { x: number; y: number; waktu: number } | null = null
-  let drawdownTerburuk = 0
-  for (const satu of titik) {
-    if (satu.drawdown > drawdownTerburuk) {
-      drawdownTerburuk = satu.drawdown
-      const indeks = titik.indexOf(satu)
-      titikDrawdownMaks = { x: posisiX(indeks), y: posisiY(satu.ekuitas), waktu: satu.waktu }
-    }
-  }
-
-  return { garis, bayangan, tandon: posisiY, nilaiMin, nilaiMaks, titikDrawdownMaks }
 }
 
 function formatUang(nilai: number): string {
-  return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(nilai)
+  const abs = Math.abs(nilai)
+  const formatted = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(abs)
+  return nilai < 0 ? `−$${formatted}` : `$${formatted}`
+}
+
+function formatSumbu(nilai: number): string {
+  const abs = Math.abs(nilai)
+  if (abs >= 1_000_000) return `${(nilai / 1_000_000).toFixed(1)}M`
+  if (abs >= 10_000) return `${(nilai / 1_000).toFixed(1)}k`
+  return Math.round(nilai).toString()
 }

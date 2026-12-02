@@ -11,6 +11,12 @@ export { Select } from './select'
 export { Skeleton } from './skeleton'
 export { Stat, StatGrid } from './stat'
 export { StatusPill } from './status-pill'
+export {
+  TradeStatusBadge,
+  TradeStatusGroup,
+  resolveTradeStatus,
+  type UnifiedTradeStatus,
+} from './trade-status-badge'
 export { Switch, type SwitchProps } from './switch'
 export {
   Table,

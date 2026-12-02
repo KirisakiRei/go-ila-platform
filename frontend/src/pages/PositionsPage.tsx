@@ -13,41 +13,30 @@ import {
   Pagination,
   Select,
   Skeleton,
-  StatusPill,
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
+  TradeStatusGroup,
   usePaginasiLokal,
 } from '@/components/ui'
-import { useJournal } from '@/lib/queries'
+import { useAccounts, useJournal } from '@/lib/queries'
 import { downloadFile } from '@/lib/http'
 import { formatDateTime, formatMoney, formatNumber, formatPrice, formatR } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import { useIsMobile, useIsTabletOrMobile } from '@/lib/use-mobile-viewport'
 import { cn } from '@/lib/utils'
-import type { JournalEvalStatus, JournalResponse, PositionStatus } from '@/types/api'
+import type { BrokerAccount, JournalEvalStatus, JournalResponse } from '@/types/api'
 import { PositionExecutionChart } from '@/features/charts/PositionExecutionChart'
 import { JournalSummary } from '@/features/journal/components/JournalSummary'
 import { JournalSkippedList } from '@/features/journal/components/JournalSkippedList'
 import { SimulasiBadge } from '@/features/journal/components/SimulasiBadge'
 
-const LABEL: Record<PositionStatus, string> = {
-  OPEN: 'Open',
-  CLOSED_TP: 'Take Profit',
-  CLOSED_SL: 'Stop Loss',
-  CLOSED_MANUAL: 'Closed Manual',
-  UNTRACKED: 'Untracked',
-}
-
-const TONE: Record<PositionStatus, 'solid' | 'outline' | 'neutral' | 'muted'> = {
-  OPEN: 'solid',
-  CLOSED_TP: 'outline',
-  CLOSED_SL: 'outline',
-  CLOSED_MANUAL: 'muted',
-  UNTRACKED: 'muted',
+function formatAccountOption(account: BrokerAccount): string {
+  const nama = account.label?.trim() || account.broker_type.toUpperCase()
+  return account.external_account_id ? `${nama} · ${account.external_account_id}` : nama
 }
 
 /** Tab memisahkan posisi berjalan, riwayat, dan peluang yang terlewat. */
@@ -90,6 +79,7 @@ const PERIODE = [
 export default function PositionsPage() {
   const [tab, setTab] = useState<Tab>('aktif')
   const [hari, setHari] = useState(30)
+  const [accountId, setAccountId] = useState('')
   const [strategi, setStrategi] = useState('')
   const [symbol, setSymbol] = useState('')
   const [evalStatus, setEvalStatus] = useState<JournalEvalStatus | ''>('')
@@ -100,11 +90,19 @@ export default function PositionsPage() {
   /** Halaman dan ukuran daftar peluang terlewat; ikut dikirim ke server. */
   const [peluang, setPeluang] = useState({ page: 1, limit: 20 })
 
+  const { data: accounts } = useAccounts()
+  const accountList = useMemo(() => accounts ?? [], [accounts])
+  const accountById = useMemo(
+    () => new Map(accountList.map((acc) => [acc.id, acc])),
+    [accountList],
+  )
+
   const { data, isLoading, isError, error, isFetching } = useJournal({
     // Rentang tanggal khusus menang atas periode hari: bila pengguna memilih
     // tanggal, itulah yang diminta. Mengirim keduanya membuat server harus
     // memilih, dan hasilnya tidak lagi jelas bagi pengguna.
     ...(from || to ? { from, to } : { days: hari }),
+    accountId: accountId || undefined,
     strategy: strategi,
     symbol: symbol,
     skippedPage: peluang.page,
@@ -167,6 +165,7 @@ export default function PositionsPage() {
 
   /** jumlahFilter menghitung filter aktif selain periode bawaan. */
   const filterAktif = [
+    accountId !== '',
     strategi !== '',
     symbol !== '',
     from !== '',
@@ -176,6 +175,7 @@ export default function PositionsPage() {
 
   /** resetFilter mengembalikan filter ke keadaan awal tanpa menyentuh tab. */
   const resetFilter = () => {
+    setAccountId('')
     setStrategi('')
     setSymbol('')
     setEvalStatus('')
@@ -274,7 +274,30 @@ export default function PositionsPage() {
             </div>
 
             {mobileFilterOpen && (
-              <div className="space-y-2.5 border-t border-border pt-2.5">
+              <div className="space-y-2.5 border-t border-border/70 pt-2.5">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="jurnal-akun-mobile" className="text-[11px]">
+                    Akun Broker
+                  </Label>
+                  <Select
+                    id="jurnal-akun-mobile"
+                    className="h-9 text-xs"
+                    value={accountId}
+                    onChange={(event) => {
+                      setAccountId(event.target.value)
+                      setPeluang({ page: 1, limit: peluang.limit })
+                      paginasiMobile.setPage(1)
+                    }}
+                  >
+                    <option value="">Semua akun broker</option>
+                    {accountList.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {formatAccountOption(acc)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+
                 <div className="grid grid-cols-2 gap-2">
                   <div className="flex flex-col gap-1">
                     <Label htmlFor="jurnal-metode" className="text-[11px]">
@@ -376,7 +399,25 @@ export default function PositionsPage() {
           </div>
         ) : (
           <>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="jurnal-akun">Akun Broker</Label>
+                <Select
+                  id="jurnal-akun"
+                  value={accountId}
+                  onChange={(event) => {
+                    setAccountId(event.target.value)
+                    setPeluang({ page: 1, limit: peluang.limit })
+                  }}
+                >
+                  <option value="">Semua akun broker</option>
+                  {accountList.map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {formatAccountOption(acc)}
+                    </option>
+                  ))}
+                </Select>
+              </div>
               <div className="flex flex-col gap-1">
                 <Label htmlFor="jurnal-periode">Periode</Label>
                 <Select
@@ -643,10 +684,19 @@ export default function PositionsPage() {
                         </button>
                       </TableCell>
                       <TableCell className="whitespace-nowrap font-semibold">
-                        <span className="flex items-center gap-1.5">
-                          {position.symbol}
-                          {position.is_dry_run && <SimulasiBadge />}
-                        </span>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="flex items-center gap-1.5">
+                            {position.symbol}
+                            {position.is_dry_run && <SimulasiBadge />}
+                          </span>
+                          {!accountId &&
+                            position.broker_account_id &&
+                            accountById.has(position.broker_account_id) && (
+                              <span className="text-[10.5px] font-normal text-muted-foreground">
+                                {formatAccountOption(accountById.get(position.broker_account_id)!)}
+                              </span>
+                            )}
+                        </div>
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-muted-foreground">
                         {position.direction}
@@ -688,9 +738,11 @@ export default function PositionsPage() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <StatusPill tone={TONE[position.status]}>
-                          {LABEL[position.status]}
-                        </StatusPill>
+                        <TradeStatusGroup
+                          status={position.status}
+                          breakeven={Boolean(position.breakeven_moved_at)}
+                          partial={Boolean(position.partial_closed_at)}
+                        />
                       </TableCell>
                       <TableCell className="tabular whitespace-nowrap text-right text-muted-foreground">
                         {formatDateTime(position.opened_at)}
@@ -745,7 +797,12 @@ export default function PositionsPage() {
                       {position.is_dry_run && <SimulasiBadge />}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <StatusPill tone={TONE[position.status]}>{LABEL[position.status]}</StatusPill>
+                      <TradeStatusGroup
+                        status={position.status}
+                        breakeven={Boolean(position.breakeven_moved_at)}
+                        partial={Boolean(position.partial_closed_at)}
+                        compact
+                      />
                       {expanded ? (
                         <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                       ) : (

@@ -9,6 +9,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TradeStatusBadge,
   usePaginasiLokal,
 } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -197,19 +198,9 @@ export function BacktestTradeTable({
 }
 
 function HasilLabel({ hasil, ambigu }: { hasil: BacktestTrade['hasil']; ambigu: boolean }) {
-  const teks = hasil === 'TP' ? 'Target' : hasil === 'SL' ? 'Batas rugi' : 'Belum tuntas'
   return (
-    <span className="flex items-center gap-1.5 whitespace-nowrap text-[12px]">
-      <span
-        className={cn(
-          'font-medium',
-          hasil === 'TP' && 'text-foreground',
-          hasil === 'SL' && 'text-destructive',
-          hasil === 'EXPIRED' && 'text-muted-foreground',
-        )}
-      >
-        {teks}
-      </span>
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <TradeStatusBadge status={hasil} />
       {ambigu && (
         <span
           className="text-[11px] text-muted-foreground"

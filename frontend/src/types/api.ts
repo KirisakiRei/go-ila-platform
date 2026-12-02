@@ -511,6 +511,9 @@ export type Position = {
   risk_percent: number
   status: PositionStatus
   is_dry_run: boolean
+  breakeven_moved_at?: string | null
+  partial_closed_at?: string | null
+  partial_closed_lot?: number
   opened_at: string
   opened_at_pair: TimePair
   closed_at: string | null
@@ -599,6 +602,7 @@ export type JournalResponse = {
   filters: {
     from?: string
     to?: string
+    broker_account_id?: string
     strategy_version?: string
     symbol?: string
     eval_status?: JournalEvalStatus | ''

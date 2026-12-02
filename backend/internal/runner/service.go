@@ -48,6 +48,13 @@ type PositionOpenedPublisher interface {
 	PublishPositionOpened(ctx context.Context, pos *model.Position, signal *model.Signal, isAuto bool)
 }
 
+// PositionProtectionPublisher adalah perluasan opsional Publisher untuk memberi
+// tahu kanal notifikasi begitu Auto Break Even atau Auto Partial Close tereksekusi.
+type PositionProtectionPublisher interface {
+	PublishPositionBreakeven(ctx context.Context, pos *model.Position, triggerR float64)
+	PublishPositionPartialClose(ctx context.Context, pos *model.Position, closedLots float64, percent int, triggerR float64, fullClosed bool)
+}
+
 // DailyOutcome menjelaskan sisa kuota setelah sebuah posisi ditutup.
 type DailyOutcome struct {
 	TotalTrades int
