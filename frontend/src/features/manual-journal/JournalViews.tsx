@@ -23,7 +23,6 @@ import {
 } from './model'
 import { NotionJournalTable } from './NotionJournalTable'
 import type { JournalAccount, JournalGroup, JournalTrade, TradeInput } from './types'
-import { ConfirmButton } from './ui'
 
 function sideBadge(side: JournalTrade['side']) {
   if (side === 'long') {
@@ -385,7 +384,8 @@ export function CalendarView({
               </span>
             ) : undefined
           }
-          size="xl"
+          size="2xl"
+          className="md:max-w-4xl"
         >
           {selected && (
             <NotionJournalTable
@@ -604,7 +604,7 @@ export function TradeDetail({
   trade: JournalTrade
   account?: JournalAccount
   onEdit: () => void
-  onDelete: () => void
+  onDelete: () => void | Promise<void>
   deleting: boolean
   children?: React.ReactNode
 }) {
@@ -612,6 +612,7 @@ export function TradeDetail({
   const calc = computeTradePreview(trade)
   const hasPnl = trade.net_pnl !== null && account
   const checkedCount = trade.checklist.filter((c) => c.checked).length
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
 
   return (
     <div className="space-y-5">
@@ -846,21 +847,61 @@ export function TradeDetail({
 
       {/* Footer aksi rapi */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-        <ConfirmButton
-          label="Hapus trade"
-          confirmLabel="Yakin hapus?"
+        <Button
+          type="button"
           variant="ghost"
           size="sm"
-          disabled={account?.archived}
-          isLoading={deleting}
-          onConfirm={onDelete}
-          className="text-rose-600 hover:text-rose-700 dark:text-rose-400"
-        />
+          disabled={account?.archived || deleting}
+          onClick={() => setConfirmDeleteOpen(true)}
+          className="text-rose-600 hover:bg-rose-500/10 hover:text-rose-700 dark:text-rose-400"
+        >
+          Hapus trade
+        </Button>
         <Button size="sm" onClick={onEdit} disabled={account?.archived}>
           <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
           Edit trade
         </Button>
       </div>
+
+      <Modal
+        open={confirmDeleteOpen}
+        onClose={() => {
+          if (!deleting) setConfirmDeleteOpen(false)
+        }}
+        title="Hapus data trade?"
+        description={`${trade.asset || 'Draft'} · ${side.label} · ${tradeDay(trade)}`}
+        size="sm"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={deleting}
+              onClick={() => setConfirmDeleteOpen(false)}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              isLoading={deleting}
+              onClick={async () => {
+                await onDelete()
+                setConfirmDeleteOpen(false)
+              }}
+            >
+              Ya, hapus
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Data trade beserta seluruh screenshot chart terkait akan dihapus permanen dan tidak bisa
+          dikembalikan.
+        </p>
+      </Modal>
     </div>
   )
 }

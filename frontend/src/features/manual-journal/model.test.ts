@@ -4,6 +4,8 @@ import {
   computeTradePreview,
   emptyTrade,
   filterTrades,
+  formatAmount,
+  formatSignedAmount,
   friendlyJournalError,
   fromWib,
   localWib,
@@ -234,5 +236,9 @@ describe('manual journal domain', () => {
     expect(safeReasonUrl('https://imgur.com/a/chart')).toBe(true)
     expect(safeReasonUrl('http://example.com/chart')).toBe(false)
     expect(safeReasonUrl('javascript:alert(1)')).toBe(false)
+
+    expect(formatAmount(100, 'USD')).toBe('$100')
+    expect(formatSignedAmount(160, 'USD')).toBe('+$160')
+    expect(formatSignedAmount(-160, 'USD')).toBe('−$160')
   })
 })

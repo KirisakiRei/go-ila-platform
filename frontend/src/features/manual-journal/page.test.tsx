@@ -235,7 +235,7 @@ describe('standalone journal UI', () => {
       />,
     )
     expect(screen.queryByText('Belum lengkap')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Balance Akun mandiri')).toHaveTextContent('0,00')
+    expect(screen.getByLabelText('Balance Akun mandiri')).toHaveTextContent('$0')
   })
 
   it('provides hover and focus tooltips for all 4 KPI items without inline disclosure arrows', () => {
@@ -501,7 +501,7 @@ describe('standalone journal UI', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
     expect(await screen.findByText('Detail trade')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Hapus trade' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Yakin hapus?' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ya, hapus' }))
     expect(await screen.findByText('Gagal hapus server')).toBeInTheDocument()
 
     let finishSave!: () => void
@@ -739,11 +739,12 @@ describe('standalone journal UI', () => {
     await waitFor(() => expect(upload).toHaveBeenCalledWith('t-new', expect.any(File)))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-    // Buka Detail trade: Reason hanya teks + URL (tanpa gambar), gambar tampil di Screenshot chart + buka Lightbox fullscreen
+    // Buka Detail trade: Reason hanya teks + URL (tanpa gambar), read-only (tanpa dropzone upload), gambar tampil di Screenshot chart + buka Lightbox fullscreen
     fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
     const detailDialog = await screen.findByRole('dialog')
     expect(within(detailDialog).getByText('Sweep liquidity H1')).toBeInTheDocument()
     expect(within(detailDialog).queryByAltText(/Foto reason/i)).not.toBeInTheDocument()
+    expect(within(detailDialog).queryByText(/Tarik & lepas chart/i)).not.toBeInTheDocument()
 
     const shotBtn = await within(detailDialog).findByRole('button', {
       name: /Lihat fullscreen chart-entry\.png/i,

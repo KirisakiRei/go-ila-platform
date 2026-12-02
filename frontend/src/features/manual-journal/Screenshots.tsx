@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, ExternalLink, Maximize2, X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert } from '@/components/ui'
@@ -163,14 +164,17 @@ export function Screenshots({
       )}
 
       {/* Lightbox Fullscreen Preview */}
-      {activeShot && previewIndex !== null && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Pratinjau ${activeShot.file_name || `Screenshot ${previewIndex + 1}`}`}
-          className="fixed inset-0 z-[70] flex flex-col bg-black/90 backdrop-blur-xs"
-          onClick={() => setPreviewIndex(null)}
-        >
+      {activeShot &&
+        previewIndex !== null &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Pratinjau ${activeShot.file_name || `Screenshot ${previewIndex + 1}`}`}
+            className="fixed inset-0 z-[70] m-0 flex flex-col bg-black/90 backdrop-blur-xs"
+            onClick={() => setPreviewIndex(null)}
+          >
           <div
             className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 text-white"
             onClick={(e) => e.stopPropagation()}
@@ -242,8 +246,9 @@ export function Screenshots({
               </button>
             )}
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </section>
   )
 }

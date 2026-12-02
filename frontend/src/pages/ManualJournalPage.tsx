@@ -594,10 +594,7 @@ export default function ManualJournalPage() {
               }
             }}
           >
-            <Screenshots
-              entryId={selected.id}
-              readOnly={accounts.find((a) => a.id === selected.account_id)?.archived}
-            />
+            <Screenshots entryId={selected.id} readOnly />
           </TradeDetail>
         )}
       </Modal>

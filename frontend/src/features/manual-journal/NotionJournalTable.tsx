@@ -28,7 +28,7 @@ import type {
   JournalTrade,
   TradeInput,
 } from './types'
-import { ConfirmButton, ImageDropzone } from './ui'
+import { ImageDropzone } from './ui'
 
 const POPULAR_PAIRS = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'USTEC', 'US30', 'BTCUSD'] as const
 
@@ -281,6 +281,7 @@ export function NotionJournalTable({
     trade: null,
   })
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<JournalTrade | null>(null)
   const [deleteError, setDeleteError] = useState('')
 
   const handleOpenAdd = () => {
@@ -307,6 +308,7 @@ export function NotionJournalTable({
     setDeletingId(trade.id)
     try {
       await onDeleteRow(trade.id)
+      setConfirmDelete(null)
     } catch (err) {
       setDeleteError(friendlyJournalError(err, 'Gagal menghapus data trade.'))
     } finally {
@@ -362,39 +364,44 @@ export function NotionJournalTable({
       ) : (
         <>
           {/* Desktop Clean Read-First Table */}
-          <div className="hidden overflow-hidden rounded-xl border border-border/80 bg-card md:block">
-            <table className="w-full table-fixed border-collapse text-left text-xs">
+          <div className="hidden overflow-x-auto rounded-xl border border-border/80 bg-card md:block">
+            <table
+              className={cn(
+                'w-full border-collapse text-left text-xs',
+                fixedDay ? 'min-w-[680px]' : 'min-w-[780px]',
+              )}
+            >
               <caption className="sr-only">Daftar trade jurnal; klik baris untuk detail</caption>
               <thead className="border-b border-border/80 bg-secondary/35 text-[11px] font-medium text-muted-foreground">
                 <tr>
-                  <th scope="col" className="w-[15%] px-3 py-2.5">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5">
                     Pair
                   </th>
                   {!fixedDay && (
-                    <th scope="col" className="w-[11%] px-2.5 py-2.5">
+                    <th scope="col" className="whitespace-nowrap px-2.5 py-2.5">
                       Tanggal
                     </th>
                   )}
-                  <th scope="col" className="w-[8%] px-2 py-2.5">
+                  <th scope="col" className="whitespace-nowrap px-2.5 py-2.5">
                     Hasil
                   </th>
-                  <th scope="col" className="w-[10%] px-2 py-2.5 text-right">
+                  <th scope="col" className="whitespace-nowrap px-2.5 py-2.5 text-right">
                     Risk
                   </th>
-                  <th scope="col" className="w-[18%] px-2.5 py-2.5">
-                    Entry · SL · TP
+                  <th scope="col" className="whitespace-nowrap px-2.5 py-2.5">
+                    Entry / SL / TP
                   </th>
-                  <th scope="col" className="w-[8%] px-2 py-2.5 text-right">
+                  <th scope="col" className="whitespace-nowrap px-2.5 py-2.5 text-right">
                     RR
                   </th>
-                  <th scope="col" className="w-[11%] px-2 py-2.5 text-right">
+                  <th scope="col" className="whitespace-nowrap px-2.5 py-2.5 text-right">
                     P&amp;L
                   </th>
-                  <th scope="col" className={cn(fixedDay ? 'w-[20%]' : 'w-[12%]', 'px-2.5 py-2.5')}>
+                  <th scope="col" className="whitespace-nowrap px-2.5 py-2.5">
                     Reason
                   </th>
-                  <th scope="col" className="w-[7%] px-2.5 py-2.5 text-right">
-                    <span className="sr-only">Aksi</span>
+                  <th scope="col" className="w-[88px] whitespace-nowrap px-3 py-2.5 text-center">
+                    Aksi
                   </th>
                 </tr>
               </thead>
@@ -420,8 +427,8 @@ export function NotionJournalTable({
                       onClick={() => onOpenDetail(trade)}
                       className="group cursor-pointer transition-colors hover:bg-secondary/30"
                     >
-                      <td className="px-3 py-2.5">
-                        <div className="flex min-w-0 items-center gap-1.5">
+                      <td className="whitespace-nowrap px-3 py-2.5">
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             aria-label={`Buka ${trade.asset || 'Draft'}`}
@@ -429,7 +436,7 @@ export function NotionJournalTable({
                               e.stopPropagation()
                               onOpenDetail(trade)
                             }}
-                            className="truncate font-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="max-w-[120px] truncate font-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             {trade.asset || 'Draft'}
                           </button>
@@ -447,12 +454,12 @@ export function NotionJournalTable({
                       </td>
 
                       {!fixedDay && (
-                        <td className="px-2.5 py-2.5 tabular-nums text-muted-foreground">
+                        <td className="whitespace-nowrap px-2.5 py-2.5 tabular-nums text-muted-foreground">
                           {tradeDay(trade)}
                         </td>
                       )}
 
-                      <td className="px-2 py-2.5">
+                      <td className="whitespace-nowrap px-2.5 py-2.5">
                         {trade.outcome ? (
                           <span
                             className={cn(
@@ -471,19 +478,36 @@ export function NotionJournalTable({
                         )}
                       </td>
 
-                      <td className="px-2 py-2.5 text-right tabular-nums text-muted-foreground">
+                      <td className="whitespace-nowrap px-2.5 py-2.5 text-right tabular-nums text-muted-foreground">
                         {trade.risk_amount ? formatAmount(trade.risk_amount, rowCurrency) : '—'}
                       </td>
 
-                      <td className="px-2.5 py-2.5">
-                        <span className="block truncate tabular-nums text-muted-foreground">
-                          {trade.entry_price || '—'}
-                          {trade.stop_loss ? ` / ${trade.stop_loss}` : ''}
-                          {trade.take_profit ? ` / ${trade.take_profit}` : ''}
-                        </span>
+                      <td className="whitespace-nowrap px-2.5 py-2">
+                        {trade.entry_price || trade.stop_loss || trade.take_profit ? (
+                          <div className="inline-grid grid-cols-[30px_auto] gap-x-1.5 gap-y-0.5 text-[11px] leading-snug tabular-nums">
+                            <span className="text-[10px] font-medium text-muted-foreground/75">
+                              Entry
+                            </span>
+                            <span className="font-medium text-foreground">
+                              {trade.entry_price || '—'}
+                            </span>
+                            <span className="text-[10px] font-medium text-rose-600/80 dark:text-rose-400/80">
+                              SL
+                            </span>
+                            <span className="text-muted-foreground">{trade.stop_loss || '—'}</span>
+                            <span className="text-[10px] font-medium text-emerald-600/80 dark:text-emerald-400/80">
+                              TP
+                            </span>
+                            <span className="text-muted-foreground">
+                              {trade.take_profit || '—'}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
                       </td>
 
-                      <td className="px-2 py-2.5 text-right tabular-nums font-medium">
+                      <td className="whitespace-nowrap px-2.5 py-2.5 text-right tabular-nums font-medium">
                         {calc.rr !== null ? (
                           <span className={pnlTone(calc.rr)}>{formatRR(calc.rr)}</span>
                         ) : calc.plannedRR !== null ? (
@@ -495,7 +519,7 @@ export function NotionJournalTable({
 
                       <td
                         className={cn(
-                          'px-2 py-2.5 text-right font-semibold tabular-nums',
+                          'whitespace-nowrap px-2.5 py-2.5 text-right font-semibold tabular-nums',
                           displayPnl !== null ? pnlTone(displayPnl) : 'text-muted-foreground',
                         )}
                       >
@@ -503,35 +527,37 @@ export function NotionJournalTable({
                       </td>
 
                       <td className="px-2.5 py-2.5">
-                        <span className="block truncate text-muted-foreground">
+                        <span className="block max-w-[180px] truncate text-muted-foreground">
                           {reasonText || '—'}
                         </span>
                       </td>
 
                       <td
-                        className="px-2.5 py-2.5 text-right"
+                        className="w-[88px] whitespace-nowrap px-3 py-2.5 text-center"
                         onClick={(e) => e.stopPropagation()}
                       >
                         {!archived && (
-                          <div className="inline-flex items-center justify-end gap-1">
+                          <div className="inline-flex items-center justify-center gap-1">
                             <button
                               type="button"
+                              title="Edit trade"
                               aria-label={`Edit ${trade.asset || 'trade'}`}
                               onClick={() => handleOpenEdit(trade)}
-                              className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
                             {onDeleteRow && (
-                              <ConfirmButton
-                                label="Hapus"
-                                confirmLabel="Yakin?"
-                                variant="ghost"
-                                size="sm"
-                                isLoading={deletingId === trade.id}
-                                onConfirm={() => void handleDelete(trade)}
-                                className="h-7 px-1.5 text-[11px] text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400"
-                              />
+                              <button
+                                type="button"
+                                title="Hapus trade"
+                                aria-label={`Hapus ${trade.asset || 'trade'}`}
+                                disabled={deletingId === trade.id}
+                                onClick={() => setConfirmDelete(trade)}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 dark:hover:text-rose-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
                             )}
                           </div>
                         )}
@@ -637,15 +663,17 @@ export function NotionJournalTable({
                           Edit
                         </Button>
                         {onDeleteRow && (
-                          <ConfirmButton
-                            label="Hapus"
-                            confirmLabel="Yakin?"
+                          <Button
+                            type="button"
                             variant="ghost"
                             size="sm"
-                            isLoading={deletingId === trade.id}
-                            onConfirm={() => void handleDelete(trade)}
-                            className="h-7 px-2 text-xs text-rose-600 hover:text-rose-700 dark:text-rose-400"
-                          />
+                            disabled={deletingId === trade.id}
+                            onClick={() => setConfirmDelete(trade)}
+                            className="h-7 gap-1 px-2 text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700 dark:text-rose-400"
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            Hapus
+                          </Button>
                         )}
                       </div>
                     )}
@@ -656,6 +684,50 @@ export function NotionJournalTable({
           </div>
         </>
       )}
+
+      {/* Modal Konfirmasi Hapus Trade */}
+      <Modal
+        open={Boolean(confirmDelete)}
+        onClose={() => {
+          if (!deletingId) setConfirmDelete(null)
+        }}
+        title="Hapus data trade?"
+        description={
+          confirmDelete
+            ? `${confirmDelete.asset || 'Draft'} · ${confirmDelete.side === 'short' ? 'Sell' : 'Buy'} · ${tradeDay(confirmDelete)}`
+            : undefined
+        }
+        size="sm"
+        footer={
+          confirmDelete ? (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={Boolean(deletingId)}
+                onClick={() => setConfirmDelete(null)}
+              >
+                Batal
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                isLoading={deletingId === confirmDelete.id}
+                onClick={() => void handleDelete(confirmDelete)}
+              >
+                Ya, hapus
+              </Button>
+            </>
+          ) : undefined
+        }
+      >
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Data trade beserta seluruh screenshot chart terkait akan dihapus permanen dan tidak bisa
+          dikembalikan.
+        </p>
+      </Modal>
 
       {/* Fallback local modal saat dipakai standalone tanpa handler parent */}
       {!onAddNew && !onEditTrade && (
@@ -811,7 +883,8 @@ export function TradeEntryModal({
       onClose={handleClose}
       title={editing ? 'Edit data trade' : 'Tambah data trade'}
       description={fixedDay ? `Tanggal ${fixedDay} · WIB` : 'Form ringkas pencatatan trade · WIB'}
-      size="md"
+      size="2xl"
+      className="md:max-w-4xl"
     >
       <datalist id={pairListId}>
         {pairSuggestions.map((pair) => (
@@ -826,7 +899,10 @@ export function TradeEntryModal({
           </Alert>
         )}
 
-        {/* Pair & Posisi */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-start md:gap-6">
+          {/* Kolom Kiri: Data Trade */}
+          <div className="space-y-4 md:col-span-6">
+            {/* Pair & Posisi */}
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="entry-pair" className="mb-1 block text-xs font-medium text-muted-foreground">
@@ -979,25 +1055,28 @@ export function TradeEntryModal({
           )}
         </div>
 
-        {/* Tanggal WIB */}
-        {!fixedDay && (
-          <div>
-            <label htmlFor="entry-day" className="mb-1 block text-xs font-medium text-muted-foreground">
-              Tanggal (WIB)
-            </label>
-            <Input
-              id="entry-day"
-              type="date"
-              disabled={saving}
-              value={draft.day}
-              onChange={(e) => setDraft((d) => ({ ...d, day: e.target.value }))}
-              className="tabular-nums"
-            />
+            {/* Tanggal WIB */}
+            {!fixedDay && (
+              <div>
+                <label htmlFor="entry-day" className="mb-1 block text-xs font-medium text-muted-foreground">
+                  Tanggal (WIB)
+                </label>
+                <Input
+                  id="entry-day"
+                  type="date"
+                  disabled={saving}
+                  value={draft.day}
+                  onChange={(e) => setDraft((d) => ({ ...d, day: e.target.value }))}
+                  className="tabular-nums"
+                />
+              </div>
+            )}
           </div>
-        )}
 
-        {/* Reason (Murni teks & URL, terpisah dari screenshot chart) */}
-        <div className="space-y-2.5 border-t border-border/70 pt-3.5">
+          {/* Kolom Kanan (Desktop): Reason & Screenshot Chart */}
+          <div className="space-y-4 border-t border-border/70 pt-4 md:col-span-6 md:border-t-0 md:border-l md:border-border/70 md:pt-0 md:pl-6">
+            {/* Reason (Murni teks & URL, terpisah dari screenshot chart) */}
+            <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-muted-foreground">Reason (opsional)</span>
             {draft.reasons.length < 20 && (
@@ -1138,6 +1217,8 @@ export function TradeEntryModal({
               )}
             </>
           )}
+        </div>
+          </div>
         </div>
 
         <div className="flex justify-end gap-2 border-t border-border/70 pt-3.5">

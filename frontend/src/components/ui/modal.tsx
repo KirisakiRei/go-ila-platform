@@ -1,6 +1,10 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+
+const openModalClosers: Array<() => void> = []
+let savedBodyOverflow = ''
 
 type ModalProps = {
   open: boolean
@@ -36,31 +40,41 @@ export function Modal({
   className,
 }: ModalProps) {
   const contentRef = useRef<HTMLDivElement>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     if (!open) return
 
-    const originalOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const closeHandler = () => onCloseRef.current()
+    if (openModalClosers.length === 0) {
+      savedBodyOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+    }
+    openModalClosers.push(closeHandler)
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose()
+      if (event.key === 'Escape' && openModalClosers[openModalClosers.length - 1] === closeHandler) {
+        closeHandler()
       }
     }
 
     window.addEventListener('keydown', onKeyDown)
     return () => {
-      document.body.style.overflow = originalOverflow
+      const idx = openModalClosers.lastIndexOf(closeHandler)
+      if (idx !== -1) openModalClosers.splice(idx, 1)
+      if (openModalClosers.length === 0) {
+        document.body.style.overflow = savedBodyOverflow
+      }
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [open, onClose])
+  }, [open])
 
-  if (!open) return null
+  if (!open || typeof document === 'undefined') return null
 
-  return (
+  return createPortal(
     <div
-      className="ui-modal-backdrop fixed inset-0 z-50 flex items-end justify-center overflow-hidden bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:overflow-y-auto sm:p-4"
+      className="ui-modal-backdrop fixed inset-0 z-50 m-0 flex items-end justify-center overflow-hidden bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:overflow-y-auto sm:p-4"
       role="dialog"
       aria-modal="true"
       onClick={(event) => {
@@ -111,6 +125,7 @@ export function Modal({
           </footer>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

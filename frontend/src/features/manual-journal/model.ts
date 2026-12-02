@@ -4,6 +4,8 @@ export function formatAmount(value: number | string, currency: string) {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: /^[A-Z]{3}$/.test(currency) ? currency : 'USD',
+    currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: 0,
     maximumFractionDigits: 4,
   }).format(Number(value))
 }
