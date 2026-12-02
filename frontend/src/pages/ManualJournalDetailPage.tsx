@@ -300,53 +300,56 @@ export default function ManualJournalDetailPage() {
       {error && <Alert variant="destructive">{error}</Alert>}
       {message && <Alert variant="success">{message}</Alert>}
 
-      {/* Bagian Atas: Ringkasan data jurnal dalam bentuk 4 card terstruktur */}
-      <section aria-label="Ringkasan data trade" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Bagian Atas: Ringkasan data jurnal dalam bentuk 4 card terstruktur (2x2 di mobile, 4 kolom di desktop) */}
+      <section
+        aria-label="Ringkasan data trade"
+        className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4"
+      >
         {/* Card 1: P&L & Hasil */}
-        <div className="flex flex-col justify-between rounded-xl border border-border/80 bg-card p-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card p-3 sm:p-4">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[11px]">
               P&amp;L
             </span>
             <TradeStatusBadge status={trade.outcome || trade.status} compact />
           </div>
-          <div className="mt-2.5 tabular-nums">
+          <div className="mt-2 min-w-0 tabular-nums sm:mt-2.5">
             <p
               className={cn(
-                'text-2xl font-semibold tracking-tight',
+                'truncate text-lg font-semibold tracking-tight sm:text-2xl',
                 displayPnl !== null ? pnlTone(displayPnl) : 'text-muted-foreground',
               )}
             >
               {displayPnl !== null ? formatSignedAmount(displayPnl, currency) : '—'}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-0.5 truncate text-[11px] text-muted-foreground sm:mt-1 sm:text-xs">
               {[
                 calc.gainPercent ? `Return ${calc.gainPercent}` : null,
                 trade.exit_price ? `Exit ${trade.exit_price}` : null,
               ]
                 .filter(Boolean)
-                .join(' · ') || 'Hasil akhir posisi'}
+                .join(' · ') || 'Hasil akhir'}
             </p>
           </div>
         </div>
 
         {/* Card 2: Risk & RR */}
-        <div className="flex flex-col justify-between rounded-xl border border-border/80 bg-card p-4">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card p-3 sm:p-4">
+          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[11px]">
             Risk &amp; RR
           </span>
-          <div className="mt-2.5 space-y-1.5 tabular-nums">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-xs text-muted-foreground">Risk</span>
-              <span className="text-lg font-semibold text-foreground">
+          <div className="mt-2 space-y-1.5 tabular-nums sm:mt-2.5">
+            <div className="flex items-baseline justify-between gap-1.5">
+              <span className="text-[11px] text-muted-foreground sm:text-xs">Risk</span>
+              <span className="truncate text-sm font-semibold text-foreground sm:text-lg">
                 {trade.risk_amount ? formatAmount(trade.risk_amount, currency) : '—'}
               </span>
             </div>
-            <div className="flex items-baseline justify-between gap-2 border-t border-border/60 pt-1.5">
-              <span className="text-xs text-muted-foreground">RR</span>
+            <div className="flex items-baseline justify-between gap-1.5 border-t border-border/60 pt-1.5">
+              <span className="text-[11px] text-muted-foreground sm:text-xs">RR</span>
               <span
                 className={cn(
-                  'text-sm font-semibold',
+                  'truncate text-xs font-semibold sm:text-sm',
                   outcomeCalc.rr !== null ? pnlTone(outcomeCalc.rr) : 'text-foreground',
                 )}
               >
@@ -354,58 +357,62 @@ export default function ManualJournalDetailPage() {
               </span>
             </div>
             {calc.riskPercent && (
-              <p className="text-[11px] text-muted-foreground">
-                Risiko / modal: {calc.riskPercent}
+              <p className="truncate text-[10px] text-muted-foreground sm:text-[11px]">
+                Risiko: {calc.riskPercent}
               </p>
             )}
           </div>
         </div>
 
         {/* Card 3: Entry · SL · TP */}
-        <div className="flex flex-col justify-between rounded-xl border border-border/80 bg-card p-4">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card p-3 sm:p-4">
+          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[11px]">
             Entry · SL · TP
           </span>
-          <dl className="mt-2.5 space-y-1.5 text-xs tabular-nums">
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-muted-foreground">Entry</dt>
-              <dd className="font-semibold text-foreground">{trade.entry_price ?? '—'}</dd>
+          <dl className="mt-2 space-y-1.5 text-[11px] tabular-nums sm:mt-2.5 sm:text-xs">
+            <div className="flex items-center justify-between gap-1.5">
+              <dt className="shrink-0 text-muted-foreground">Entry</dt>
+              <dd className="truncate font-semibold text-foreground">{trade.entry_price ?? '—'}</dd>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <dt className="flex items-center gap-1.5 text-muted-foreground">
+            <div className="flex items-center justify-between gap-1.5">
+              <dt className="flex shrink-0 items-center gap-1 text-muted-foreground sm:gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-rose-500" aria-hidden="true" />
-                Stop Loss
+                <span className="sm:hidden">SL</span>
+                <span className="hidden sm:inline">Stop Loss</span>
               </dt>
-              <dd className="font-semibold text-foreground">{trade.stop_loss ?? '—'}</dd>
+              <dd className="truncate font-semibold text-foreground">{trade.stop_loss ?? '—'}</dd>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <dt className="flex items-center gap-1.5 text-muted-foreground">
+            <div className="flex items-center justify-between gap-1.5">
+              <dt className="flex shrink-0 items-center gap-1 text-muted-foreground sm:gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-                Take Profit
+                <span className="sm:hidden">TP</span>
+                <span className="hidden sm:inline">Take Profit</span>
               </dt>
-              <dd className="font-semibold text-foreground">{trade.take_profit ?? '—'}</dd>
+              <dd className="truncate font-semibold text-foreground">{trade.take_profit ?? '—'}</dd>
             </div>
           </dl>
         </div>
 
         {/* Card 4: Detail Eksekusi & Waktu */}
-        <div className="flex flex-col justify-between rounded-xl border border-border/80 bg-card p-4">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <div className="flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card p-3 sm:p-4">
+          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[11px]">
             Info Trade
           </span>
-          <dl className="mt-2.5 space-y-1.5 text-xs tabular-nums">
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-muted-foreground">Tanggal</dt>
-              <dd className="font-medium text-foreground">{tradeDay(trade) || '—'}</dd>
+          <dl className="mt-2 space-y-1.5 text-[11px] tabular-nums sm:mt-2.5 sm:text-xs">
+            <div className="flex items-center justify-between gap-1.5">
+              <dt className="shrink-0 text-muted-foreground">Tanggal</dt>
+              <dd className="truncate font-medium text-foreground">{tradeDay(trade) || '—'}</dd>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-muted-foreground">Size</dt>
-              <dd className="font-medium text-foreground">
+            <div className="flex items-center justify-between gap-1.5">
+              <dt className="shrink-0 text-muted-foreground">Size</dt>
+              <dd className="truncate font-medium text-foreground">
                 {trade.size ? `${trade.size} ${trade.size_unit}`.trim() : '—'}
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <dt className="text-muted-foreground">{calc.holdDuration ? 'Durasi' : 'Jurnal'}</dt>
+            <div className="flex items-center justify-between gap-1.5">
+              <dt className="shrink-0 text-muted-foreground">
+                {calc.holdDuration ? 'Durasi' : 'Jurnal'}
+              </dt>
               <dd className="truncate font-medium text-foreground">
                 {calc.holdDuration ?? account?.name ?? '—'}
               </dd>

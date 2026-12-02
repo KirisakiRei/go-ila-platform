@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, RotateCcw, Search, Settings, SlidersHorizontal } from 'lucide-react'
+import { Filter, Plus, RotateCcw, Search, Settings } from 'lucide-react'
 import { Alert, Button, Card, Input, PageHeader, Select, Skeleton } from '@/components/ui'
 import { journalApi } from '@/features/manual-journal/api'
 import {
@@ -271,7 +271,7 @@ export default function ManualJournalPage() {
             <div className="flex flex-wrap items-center gap-2">
               <Select
                 aria-label="Pilih jurnal"
-                className="h-9 w-auto min-w-[180px] text-xs font-medium sm:text-sm"
+                className="h-9 w-auto min-w-[180px] py-1.5 text-xs font-medium leading-normal sm:text-sm"
                 value={activeId}
                 onChange={(e) => {
                   setAccountId(e.target.value)
@@ -345,7 +345,7 @@ export default function ManualJournalPage() {
                   aria-label="Periode jurnal"
                   value={period}
                   onChange={(e) => applyPeriod(e.target.value as PeriodPreset)}
-                  className="h-9 w-auto text-xs sm:text-sm"
+                  className="h-9 w-auto py-1.5 text-xs leading-normal sm:text-sm"
                 >
                   <option value="all">Semua waktu</option>
                   <option value="month">Bulan terpilih</option>
@@ -354,19 +354,14 @@ export default function ManualJournalPage() {
                 </Select>
 
                 <Button
-                  variant={filtersOpen || activeFilterCount > 0 ? 'secondary' : 'outline'}
+                  variant={filtersOpen || activeFilterCount > 0 ? 'default' : 'outline'}
                   size="sm"
-                  className="h-9 gap-1.5"
+                  className="h-9 gap-1.5 px-3 text-xs"
                   aria-expanded={filtersOpen}
                   onClick={() => setFiltersOpen((v) => !v)}
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-                  Filter
-                  {activeFilterCount > 0 && (
-                    <span className="rounded bg-foreground px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-background">
-                      {activeFilterCount}
-                    </span>
-                  )}
+                  <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
                 </Button>
               </div>
             </div>

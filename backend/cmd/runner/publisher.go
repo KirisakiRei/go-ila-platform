@@ -257,7 +257,7 @@ func (p *runnerPublisher) PublishSignal(ctx context.Context, userID, signalID, s
 	if p.push != nil &&
 		shouldSendEntryWebPush(status, reason) &&
 		reason != string(runner.RejectEntitlement) {
-		p.enqueueReadyWebPush(userID, signal, messageKey, status, reason)
+		p.enqueueReadyWebPush(userID, signal, messageKey, status)
 	}
 }
 
@@ -623,7 +623,7 @@ func (p *runnerPublisher) PublishPositionPartialClose(
 	}
 }
 
-func (p *runnerPublisher) enqueueReadyWebPush(userID string, signal *model.Signal, slotKey, status, reason string) {
+func (p *runnerPublisher) enqueueReadyWebPush(userID string, signal *model.Signal, slotKey, status string) {
 	if signal == nil {
 		return
 	}
@@ -655,41 +655,7 @@ func (p *runnerPublisher) enqueueReadyWebPush(userID string, signal *model.Signa
 				}
 			}
 
-			ikon := "🟢"
-			if sigCopy.Direction == "SELL" {
-				ikon = "🔴"
-			}
-			tfLabel := strings.TrimSpace(sigCopy.Htf)
-			if sigCopy.Ltf != "" {
-				if tfLabel != "" {
-					tfLabel += " ➔ " + sigCopy.Ltf
-				} else {
-					tfLabel = sigCopy.Ltf
-				}
-			}
-
-			title := fmt.Sprintf("%s %s · %s — Siap Entry (%s)", ikon, sigCopy.Symbol, tfLabel, sigCopy.Direction)
-			if tfLabel == "" {
-				title = fmt.Sprintf("%s %s — Siap Entry (%s)", ikon, sigCopy.Symbol, sigCopy.Direction)
-			}
-
-			suffix := "Ketuk untuk konfirmasi."
-			if status == model.SignalStatusRejected {
-				if runner.RejectReason(reason) == runner.RejectOpenPosition {
-					suffix = "Posisi aktif sedang berjalan · ketuk untuk lihat radar."
-				} else {
-					suffix = "Kuota trade harian terpenuhi · ketuk untuk lihat radar."
-				}
-			}
-
-			body := fmt.Sprintf(
-				"Entry %s · SL %s · TP %s (RR 1:%.2f). %s",
-				formatPushPrice(sigCopy.Symbol, sigCopy.EntryPrice),
-				formatPushPrice(sigCopy.Symbol, sigCopy.StopLoss),
-				formatPushPrice(sigCopy.Symbol, sigCopy.TakeProfit),
-				sigCopy.RiskReward,
-				suffix,
-			)
+			title, body := formatReadyWebPush(sigCopy)
 
 			return service.WebPushPayload{
 				Title:              title,
@@ -701,6 +667,63 @@ func (p *runnerPublisher) enqueueReadyWebPush(userID string, signal *model.Signa
 			}
 		},
 	})
+}
+
+func formatReadyWebPush(sig model.Signal) (string, string) {
+	ikon := "🟢"
+	if sig.Direction == "SELL" {
+		ikon = "🔴"
+	}
+
+	cycle := pushCycleLabel(sig.StrategyVersion, sig.Htf, sig.Ltf)
+	title := fmt.Sprintf("%s %s %s", ikon, sig.Direction, sig.Symbol)
+	if cycle != "" {
+		title += " · " + cycle
+	}
+
+	body := fmt.Sprintf("RR 1:%.2f · Siap Entry · Ketuk untuk detail", sig.RiskReward)
+	return title, body
+}
+
+// pushCycleLabel memetakan pasangan HTF/LTF ke nama Time Cycle baku agar
+// konsisten dengan label Signals & Radar di aplikasi.
+func pushCycleLabel(strategy, htf, ltf string) string {
+	h := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(htf), " ", ""))
+	l := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(ltf), " ", ""))
+	switch strategy {
+	case "ila-2.0", "":
+		switch {
+		case (h == "Q" || h == "Q1") && (l == "W" || l == "W1" || l == "1W"):
+			return "Yearly Cycle"
+		case (h == "MN" || h == "MN1") && (l == "D" || l == "D1" || l == "1D"):
+			return "Quarterly Cycle"
+		case (h == "W" || h == "W1" || h == "1W") && (l == "4H" || l == "H4"):
+			return "Monthly Cycle"
+		case (h == "D" || h == "D1" || h == "1D") && (l == "1H" || l == "H1"):
+			return "Weekly Cycle"
+		case (h == "4H" || h == "H4") && (l == "15M" || l == "M15"):
+			return "Daily Cycle"
+		case (h == "1H" || h == "H1") && (l == "5M" || l == "M5"):
+			return "90M Cycle"
+		case (h == "15M" || h == "M15") && (l == "1M" || l == "M1"):
+			return "Micro Cycle"
+		}
+	case "ila-3.0":
+		switch {
+		case (h == "4H" || h == "H4") && (l == "5M" || l == "M5"):
+			return "Daily Cycle"
+		case (h == "D" || h == "D1" || h == "1D") && (l == "15M" || l == "M15"):
+			return "Weekly Cycle"
+		case (h == "1H" || h == "H1") && (l == "5M" || l == "M5"):
+			return "90M Cycle"
+		case (h == "W" || h == "W1" || h == "1W") && (l == "1H" || l == "H1"):
+			return "Monthly Cycle"
+		}
+	}
+	if h != "" && l != "" {
+		return h + "→" + l
+	}
+	return h
 }
 
 func (p *runnerPublisher) enqueueClosedWebPush(pos *model.Position) {

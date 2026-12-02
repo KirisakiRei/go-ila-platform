@@ -195,3 +195,35 @@ func TestWebPushPublisherStrictEventFiltering(t *testing.T) {
 		t.Fatalf("jumlah Web Push terkirim = %d, ingin tepat 8 (1 ready + 1 open + 1 TP + 1 SL + 1 manual + 1 BE + 1 partial + 1 quota/open-pos entry)", got)
 	}
 }
+
+func TestFormatReadyWebPush(t *testing.T) {
+	title, body := formatReadyWebPush(model.Signal{
+		Symbol:          "XAUUSD",
+		StrategyVersion: "ila-2.0",
+		Direction:       "BUY",
+		Htf:             "H4",
+		Ltf:             "M15",
+		RiskReward:      2.0,
+	})
+	if title != "🟢 BUY XAUUSD · Daily Cycle" {
+		t.Fatalf("title = %q, ingin %q", title, "🟢 BUY XAUUSD · Daily Cycle")
+	}
+	if body != "RR 1:2.00 · Siap Entry · Ketuk untuk detail" {
+		t.Fatalf("body = %q, ingin %q", body, "RR 1:2.00 · Siap Entry · Ketuk untuk detail")
+	}
+
+	titleSell, bodySell := formatReadyWebPush(model.Signal{
+		Symbol:          "XAUUSD",
+		StrategyVersion: "ila-2.0",
+		Direction:       "SELL",
+		Htf:             "H1",
+		Ltf:             "M5",
+		RiskReward:      2.5,
+	})
+	if titleSell != "🔴 SELL XAUUSD · 90M Cycle" {
+		t.Fatalf("titleSell = %q, ingin %q", titleSell, "🔴 SELL XAUUSD · 90M Cycle")
+	}
+	if bodySell != "RR 1:2.50 · Siap Entry · Ketuk untuk detail" {
+		t.Fatalf("bodySell = %q, ingin %q", bodySell, "RR 1:2.50 · Siap Entry · Ketuk untuk detail")
+	}
+}
