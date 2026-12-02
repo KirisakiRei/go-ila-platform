@@ -784,4 +784,47 @@ describe('standalone journal UI', () => {
       0,
     )
   })
+
+  it('orders detail journal Prev/Next buttons chronologically from older to newer date', async () => {
+    const older: JournalTrade = {
+      ...trade,
+      id: 't-old',
+      asset: 'EURUSD',
+      closed_at: '2026-11-24T10:00:00Z',
+      created_at: '2026-11-24T10:00:00Z',
+    }
+    const middle: JournalTrade = {
+      ...trade,
+      id: 't-mid',
+      asset: 'XAUUSD',
+      closed_at: '2026-11-26T10:00:00Z',
+      created_at: '2026-11-26T10:00:00Z',
+    }
+    const newer: JournalTrade = {
+      ...trade,
+      id: 't-new',
+      asset: 'GBPUSD',
+      closed_at: '2026-11-28T10:00:00Z',
+      created_at: '2026-11-28T10:00:00Z',
+    }
+    // API mengembalikan urutan terbaru dulu (descending)
+    vi.mocked(journalApi.entries).mockResolvedValue({ data: [newer, middle, older] })
+    vi.mocked(journalApi.entry).mockResolvedValue(middle)
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/jurnal/t-mid']}>
+          <Routes>
+            <Route path="/jurnal/:id" element={<ManualJournalDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const prevLink = await screen.findByRole('link', { name: /Sebelumnya/i })
+    const nextLink = await screen.findByRole('link', { name: /Berikutnya/i })
+    expect(prevLink).toHaveAttribute('href', '/jurnal/t-old')
+    expect(nextLink).toHaveAttribute('href', '/jurnal/t-new')
+  })
 })

@@ -83,7 +83,23 @@ export default function ManualJournalDetailPage() {
     [trade?.account_id],
   )
   const entriesQuery = useJournalEntries(siblingFilters, Boolean(trade?.account_id))
-  const daftar = useMemo(() => entriesQuery.data?.data ?? [], [entriesQuery.data])
+  // Urutkan kronologis (lama -> baru) supaya tombol "Sebelumnya" menuju trade
+  // lebih awal dan "Berikutnya" menuju tanggal/trade berikutnya.
+  const daftar = useMemo(() => {
+    const items = [...(entriesQuery.data?.data ?? [])]
+    const timeKey = (item: JournalTrade) =>
+      tradeDay(item) ||
+      item.closed_at ||
+      item.opened_at ||
+      item.created_at ||
+      ''
+    items.sort((a, b) => {
+      const cmp = timeKey(a).localeCompare(timeKey(b))
+      if (cmp !== 0) return cmp
+      return (a.created_at || '').localeCompare(b.created_at || '')
+    })
+    return items
+  }, [entriesQuery.data])
 
   const recentAssets = useMemo(() => {
     const seen = new Set<string>()

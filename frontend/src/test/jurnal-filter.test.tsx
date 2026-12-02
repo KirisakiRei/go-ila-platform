@@ -75,13 +75,14 @@ describe('Filter jurnal eksekusi', () => {
     expect(kiriman?.to).toBeUndefined()
   })
 
-  it('menyaring daftar memakai tanggal, bukan hanya mengekspornya', async () => {
+  it('menyaring daftar memakai tanggal lewat panel tombol Filter', async () => {
     const journal = vi.spyOn(tradingApi, 'journal').mockResolvedValue(jurnalKosong())
     const pengguna = userEvent.setup()
 
     bungkus()
     await waitFor(() => expect(journal).toHaveBeenCalled())
 
+    await pengguna.click(screen.getByRole('button', { name: /^Filter/i }))
     const dari = screen.getByLabelText('Dari tanggal')
     await pengguna.type(dari, '2026-11-01')
 
@@ -93,15 +94,19 @@ describe('Filter jurnal eksekusi', () => {
     })
   })
 
-  it('menampilkan tanggal dan ekspor dalam satu tempat di atas', async () => {
+  it('menampilkan dropdown akun broker di luar dan menyembunyikan filter lanjutan hingga tombol Filter diklik', async () => {
     vi.spyOn(tradingApi, 'journal').mockResolvedValue(jurnalKosong())
+    const pengguna = userEvent.setup()
 
     bungkus()
 
-    // Keduanya bagian dari toolbar filter, bukan kartu terpisah di bawah.
-    expect(await screen.findByLabelText('Dari tanggal')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Akun Broker')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Dari tanggal')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Export CSV/i })).not.toBeInTheDocument()
+
+    await pengguna.click(screen.getByRole('button', { name: /^Filter/i }))
+    expect(screen.getByLabelText('Dari tanggal')).toBeInTheDocument()
     expect(screen.getByLabelText('Sampai tanggal')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Export CSV/i })).toBeInTheDocument()
   })
 
   it('reset filter mengembalikan periode dan mengosongkan tanggal', async () => {
@@ -111,6 +116,7 @@ describe('Filter jurnal eksekusi', () => {
     bungkus()
     await waitFor(() => expect(journal).toHaveBeenCalled())
 
+    await pengguna.click(screen.getByRole('button', { name: /^Filter/i }))
     await pengguna.type(screen.getByLabelText('Dari tanggal'), '2026-11-01')
     await waitFor(() => expect(screen.getByLabelText('Dari tanggal')).toHaveValue('2026-11-01'))
 
@@ -158,6 +164,7 @@ describe('Filter jurnal eksekusi', () => {
     }))
     const pengguna = userEvent.setup()
     bungkus()
+    await pengguna.click(screen.getByRole('button', { name: /^Filter/i }))
     await pengguna.selectOptions(screen.getByLabelText('Metode'), 'ila-3.0')
     await pengguna.type(screen.getByLabelText('Dari tanggal'), '2026-11-01')
     await pengguna.click(screen.getByRole('tab', { name: /Tidak Tereksekusi/i }))
@@ -228,6 +235,7 @@ describe('Filter jurnal eksekusi', () => {
     })
 
     // Mengganti metode harus mengembalikan ke halaman 1.
+    await pengguna.click(screen.getByRole('button', { name: /^Filter/i }))
     await pengguna.selectOptions(screen.getByLabelText('Metode'), 'ila-3.0')
     await waitFor(() => {
       const terakhir = journal.mock.calls[journal.mock.calls.length - 1]?.[0]

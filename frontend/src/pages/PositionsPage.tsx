@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Download, LineChart, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, ChevronRight, Filter, LineChart, RotateCcw } from 'lucide-react'
 import {
   Alert,
   Badge,
@@ -23,7 +23,6 @@ import {
   usePaginasiLokal,
 } from '@/components/ui'
 import { useAccounts, useJournal } from '@/lib/queries'
-import { downloadFile } from '@/lib/http'
 import { formatDateTime, formatMoney, formatNumber, formatPrice, formatR } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import { useIsMobile, useIsTabletOrMobile } from '@/lib/use-mobile-viewport'
@@ -110,10 +109,8 @@ export default function PositionsPage() {
     evalStatus,
   })
 
-  const [downloading, setDownloading] = useState(false)
-  const [downloadNotice, setDownloadNotice] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
+  const [filterOpen, setFilterOpen] = useState(false)
   const isMobile = useIsMobile()
   const isTabletOrMobile = useIsTabletOrMobile()
 
@@ -133,45 +130,17 @@ export default function PositionsPage() {
     return [...unik].sort()
   }, [positions, skipped])
 
-  const download = async () => {
-    setDownloading(true)
-    setDownloadNotice(null)
-    try {
-      // Ekspor mengikuti filter yang sedang terlihat, supaya berkas yang diunduh
-      // sama dengan yang ada di layar. Bila pengguna memakai periode hari,
-      // rentang tanggalnya diturunkan dari periode itu.
-      const rentang = rentangEkspor()
-      const name = await downloadFile('/positions/export', rentang)
-      setDownloadNotice(`Berkas ${name} disiapkan.`)
-    } catch (cause) {
-      setDownloadNotice(cause instanceof Error ? cause.message : 'Gagal mengunduh riwayat.')
-    } finally {
-      setDownloading(false)
-    }
-  }
-
-  /**
-   * rentangEkspor menentukan tanggal yang dikirim ke endpoint ekspor.
-   * Tanggal yang dipilih pengguna diutamakan; bila kosong, periode hari
-   * diterjemahkan menjadi tanggal agar isi CSV sama dengan yang tampil.
-   */
-  const rentangEkspor = () => {
-    if (from || to) return { from, to }
-    const akhir = new Date()
-    const awal = new Date(akhir.getTime() - hari * 24 * 60 * 60 * 1000)
-    const keTanggal = (d: Date) => d.toISOString().slice(0, 10)
-    return { from: keTanggal(awal), to: keTanggal(akhir) }
-  }
-
-  /** jumlahFilter menghitung filter aktif selain periode bawaan. */
-  const filterAktif = [
-    accountId !== '',
+  /** jumlahFilter menghitung filter aktif di dalam panel Filter (di luar dropdown akun). */
+  const panelFilterAktif = [
+    hari !== 30 && !from && !to,
     strategi !== '',
     symbol !== '',
     from !== '',
     to !== '',
     evalStatus !== '',
   ].filter(Boolean).length
+
+  const filterAktif = panelFilterAktif + (accountId !== '' ? 1 : 0)
 
   /** resetFilter mengembalikan filter ke keadaan awal tanpa menyentuh tab. */
   const resetFilter = () => {
@@ -212,22 +181,74 @@ export default function PositionsPage() {
         <Skeleton className="h-24 w-full" />
       ) : null}
 
-      {/* --- Filter: periode, tanggal, metode, pair, dan ekspor -------------
-          Semua kontrol penyaring dikumpulkan di satu tempat. Sebelumnya
-          tanggal hanya ada di bagian bawah sebagai pilihan ekspor, sehingga
-          pengguna mengira daftar sudah tersaring padahal hanya berkas CSV
-          yang berubah. */}
+      {/* --- Toolbar Akun Broker & Panel Filter (collapsible) -------------- */}
       <Card className="p-3">
-        {isMobile ? (
-          <div className="space-y-2.5">
-            <div className="flex items-end gap-2">
-              <div className="min-w-0 flex-1">
-                <Label htmlFor="jurnal-periode" className="text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-xs">
+            <Label htmlFor="jurnal-akun" className="sr-only">
+              Akun Broker
+            </Label>
+            <Select
+              id="jurnal-akun"
+              aria-label="Akun Broker"
+              className="h-9 py-1.5 text-sm leading-normal"
+              value={accountId}
+              onChange={(event) => {
+                setAccountId(event.target.value)
+                setPeluang({ page: 1, limit: peluang.limit })
+                paginasiMobile.setPage(1)
+              }}
+            >
+              <option value="">Semua akun broker</option>
+              {accountList.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {formatAccountOption(acc)}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {filterAktif > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={`Reset filter (${filterAktif})`}
+                onClick={() => {
+                  resetFilter()
+                  paginasiMobile.setPage(1)
+                }}
+                className="h-9 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Reset</span>
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant={filterOpen || panelFilterAktif > 0 ? 'default' : 'outline'}
+              size="sm"
+              aria-expanded={filterOpen}
+              onClick={() => setFilterOpen((v) => !v)}
+              className="h-9 gap-1.5 px-3 text-xs"
+            >
+              <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Filter{panelFilterAktif > 0 ? ` (${panelFilterAktif})` : ''}</span>
+            </Button>
+          </div>
+        </div>
+
+        {filterOpen && (
+          <div className="mt-3 border-t border-border/70 pt-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="jurnal-periode" className="text-xs text-muted-foreground">
                   Periode
                 </Label>
                 <Select
                   id="jurnal-periode"
-                  className="mt-1 h-9 text-xs"
+                  className="h-9 py-1.5 text-sm leading-normal"
                   value={from || to ? 'custom' : String(hari)}
                   onChange={(event) => {
                     const nilai = event.target.value
@@ -248,217 +269,18 @@ export default function PositionsPage() {
                 </Select>
               </div>
 
-              <Button
-                type="button"
-                variant={mobileFilterOpen || filterAktif > 0 ? 'default' : 'outline'}
-                size="sm"
-                className="h-9 shrink-0 gap-1.5 px-2.5 text-xs"
-                onClick={() => setMobileFilterOpen((v) => !v)}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>Filter{filterAktif > 0 ? ` (${filterAktif})` : ''}</span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-9 shrink-0 gap-1 px-2.5 text-xs"
-                disabled={downloading}
-                onClick={() => void download()}
-                aria-label="Export CSV"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>{downloading ? '…' : 'CSV'}</span>
-              </Button>
-            </div>
-
-            {mobileFilterOpen && (
-              <div className="space-y-2.5 border-t border-border/70 pt-2.5">
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor="jurnal-akun-mobile" className="text-[11px]">
-                    Akun Broker
-                  </Label>
-                  <Select
-                    id="jurnal-akun-mobile"
-                    className="h-9 text-xs"
-                    value={accountId}
-                    onChange={(event) => {
-                      setAccountId(event.target.value)
-                      setPeluang({ page: 1, limit: peluang.limit })
-                      paginasiMobile.setPage(1)
-                    }}
-                  >
-                    <option value="">Semua akun broker</option>
-                    {accountList.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {formatAccountOption(acc)}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="jurnal-metode" className="text-[11px]">
-                      Metode
-                    </Label>
-                    <Select
-                      id="jurnal-metode"
-                      className="h-9 text-xs"
-                      value={strategi}
-                      onChange={(event) => {
-                        setStrategi(event.target.value)
-                        setPeluang({ page: 1, limit: peluang.limit })
-                        paginasiMobile.setPage(1)
-                      }}
-                    >
-                      <option value="">Semua metode</option>
-                      <option value="ila-2.0">ILA 2.0</option>
-                      <option value="ila-3.0">ILA 3.0</option>
-                    </Select>
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="jurnal-pair" className="text-[11px]">
-                      Pair
-                    </Label>
-                    <Select
-                      id="jurnal-pair"
-                      className="h-9 text-xs"
-                      value={symbol}
-                      onChange={(event) => {
-                        setSymbol(event.target.value)
-                        setPeluang({ page: 1, limit: peluang.limit })
-                        paginasiMobile.setPage(1)
-                      }}
-                    >
-                      <option value="">Semua pair</option>
-                      {daftarSimbol.map((item) => (
-                        <option key={item} value={item}>
-                          {item}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="jurnal-dari" className="text-[11px]">
-                      Dari tanggal
-                    </Label>
-                    <Input
-                      id="jurnal-dari"
-                      type="date"
-                      className="h-9 text-xs"
-                      value={from}
-                      max={to || undefined}
-                      onChange={(event) => {
-                        setFrom(event.target.value)
-                        setPeluang({ page: 1, limit: peluang.limit })
-                        paginasiMobile.setPage(1)
-                      }}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="jurnal-sampai" className="text-[11px]">
-                      Sampai tanggal
-                    </Label>
-                    <Input
-                      id="jurnal-sampai"
-                      type="date"
-                      className="h-9 text-xs"
-                      value={to}
-                      min={from || undefined}
-                      onChange={(event) => {
-                        setTo(event.target.value)
-                        setPeluang({ page: 1, limit: peluang.limit })
-                        paginasiMobile.setPage(1)
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {filterAktif > 0 && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full text-xs"
-                    onClick={() => {
-                      resetFilter()
-                      paginasiMobile.setPage(1)
-                    }}
-                  >
-                    Reset filter ({filterAktif})
-                  </Button>
-                )}
-              </div>
-            )}
-
-            {downloadNotice && <Alert className="mt-1">{downloadNotice}</Alert>}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-end gap-2 lg:flex-nowrap">
-              <div className="flex min-w-[130px] flex-[1.2] flex-col gap-1">
-                <Label htmlFor="jurnal-akun" className="text-[11px] text-muted-foreground">
-                  Akun Broker
-                </Label>
-                <Select
-                  id="jurnal-akun"
-                  className="h-8 text-xs"
-                  value={accountId}
-                  onChange={(event) => {
-                    setAccountId(event.target.value)
-                    setPeluang({ page: 1, limit: peluang.limit })
-                  }}
-                >
-                  <option value="">Semua akun broker</option>
-                  {accountList.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {formatAccountOption(acc)}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="flex min-w-[116px] flex-1 flex-col gap-1">
-                <Label htmlFor="jurnal-periode" className="text-[11px] text-muted-foreground">
-                  Periode
-                </Label>
-                <Select
-                  id="jurnal-periode"
-                  className="h-8 text-xs"
-                  value={from || to ? 'custom' : String(hari)}
-                  onChange={(event) => {
-                    const nilai = event.target.value
-                    if (nilai === 'custom') return
-                    setFrom('')
-                    setTo('')
-                    setHari(Number(nilai))
-                    setPeluang({ page: 1, limit: peluang.limit })
-                  }}
-                >
-                  {PERIODE.map((item) => (
-                    <option key={item.hari} value={item.hari}>
-                      {item.label}
-                    </option>
-                  ))}
-                  {(from || to) && <option value="custom">Rentang tanggal</option>}
-                </Select>
-              </div>
-
-              <div className="flex min-w-[104px] flex-[0.85] flex-col gap-1">
-                <Label htmlFor="jurnal-metode" className="text-[11px] text-muted-foreground">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="jurnal-metode" className="text-xs text-muted-foreground">
                   Metode
                 </Label>
                 <Select
                   id="jurnal-metode"
-                  className="h-8 text-xs"
+                  className="h-9 py-1.5 text-sm leading-normal"
                   value={strategi}
                   onChange={(event) => {
                     setStrategi(event.target.value)
                     setPeluang({ page: 1, limit: peluang.limit })
+                    paginasiMobile.setPage(1)
                   }}
                 >
                   <option value="">Semua metode</option>
@@ -467,17 +289,18 @@ export default function PositionsPage() {
                 </Select>
               </div>
 
-              <div className="flex min-w-[96px] flex-[0.8] flex-col gap-1">
-                <Label htmlFor="jurnal-pair" className="text-[11px] text-muted-foreground">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="jurnal-pair" className="text-xs text-muted-foreground">
                   Pair
                 </Label>
                 <Select
                   id="jurnal-pair"
-                  className="h-8 text-xs"
+                  className="h-9 py-1.5 text-sm leading-normal"
                   value={symbol}
                   onChange={(event) => {
                     setSymbol(event.target.value)
                     setPeluang({ page: 1, limit: peluang.limit })
+                    paginasiMobile.setPage(1)
                   }}
                 >
                   <option value="">Semua pair</option>
@@ -489,71 +312,42 @@ export default function PositionsPage() {
                 </Select>
               </div>
 
-              <div className="flex shrink-0 items-end gap-1.5">
-                <div className="flex w-[126px] flex-col gap-1">
-                  <Label htmlFor="jurnal-dari" className="text-[11px] text-muted-foreground">
-                    Dari tanggal
-                  </Label>
-                  <Input
-                    id="jurnal-dari"
-                    type="date"
-                    className="h-8 px-2 text-xs tabular-nums"
-                    value={from}
-                    max={to || undefined}
-                    onChange={(event) => {
-                      setFrom(event.target.value)
-                      setPeluang({ page: 1, limit: peluang.limit })
-                    }}
-                  />
-                </div>
-                <div className="flex w-[126px] flex-col gap-1">
-                  <Label htmlFor="jurnal-sampai" className="text-[11px] text-muted-foreground">
-                    Sampai tanggal
-                  </Label>
-                  <Input
-                    id="jurnal-sampai"
-                    type="date"
-                    className="h-8 px-2 text-xs tabular-nums"
-                    value={to}
-                    min={from || undefined}
-                    onChange={(event) => {
-                      setTo(event.target.value)
-                      setPeluang({ page: 1, limit: peluang.limit })
-                    }}
-                  />
-                </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="jurnal-dari" className="text-xs text-muted-foreground">
+                  Dari tanggal
+                </Label>
+                <Input
+                  id="jurnal-dari"
+                  type="date"
+                  className="h-9 py-1.5 text-sm tabular-nums"
+                  value={from}
+                  max={to || undefined}
+                  onChange={(event) => {
+                    setFrom(event.target.value)
+                    setPeluang({ page: 1, limit: peluang.limit })
+                    paginasiMobile.setPage(1)
+                  }}
+                />
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label={filterAktif > 0 ? `Reset filter (${filterAktif})` : 'Reset filter'}
-                  title="Reset filter"
-                  disabled={filterAktif === 0}
-                  onClick={resetFilter}
-                  className="h-8 gap-1 px-2.5 text-xs"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  {filterAktif > 0 && <span className="tabular-nums">{filterAktif}</span>}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label="Export CSV"
-                  disabled={downloading}
-                  onClick={() => void download()}
-                  className="h-8 gap-1.5 px-2.5 text-xs"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  {downloading ? '…' : 'CSV'}
-                </Button>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="jurnal-sampai" className="text-xs text-muted-foreground">
+                  Sampai tanggal
+                </Label>
+                <Input
+                  id="jurnal-sampai"
+                  type="date"
+                  className="h-9 py-1.5 text-sm tabular-nums"
+                  value={to}
+                  min={from || undefined}
+                  onChange={(event) => {
+                    setTo(event.target.value)
+                    setPeluang({ page: 1, limit: peluang.limit })
+                    paginasiMobile.setPage(1)
+                  }}
+                />
               </div>
             </div>
-
-            {downloadNotice && <Alert>{downloadNotice}</Alert>}
           </div>
         )}
       </Card>

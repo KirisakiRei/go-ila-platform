@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Maximize2 } from 'lucide-react'
 import { ChartFullscreenModal } from '@/features/charts/ChartFullscreenModal'
@@ -8,8 +8,9 @@ import {
 } from '@/features/dashboard/lib/dashboard-metrics'
 import { cn } from '@/lib/utils'
 
-const SVG_W = 560
-const SVG_H = 190
+const DEFAULT_SVG_W = 560
+const FULLSCREEN_SVG_W = 960
+const FULLSCREEN_SVG_H = 380
 const PAD = { top: 18, right: 16, bottom: 24, left: 54 }
 
 export type SmoothCurvePoint = {
@@ -77,8 +78,24 @@ export function SmoothEquityCurve({
   const areaGradId = useId()
   const strokeGradId = useId()
   const reduceMotion = useReducedMotion()
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const [measuredW, setMeasuredW] = useState(DEFAULT_SVG_W)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
   const [internalFullscreen, setInternalFullscreen] = useState(false)
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const update = () => {
+      const next = Math.round(el.clientWidth)
+      if (next >= 280) setMeasuredW(next)
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
   const isFullscreen = fullscreenOpen ?? internalFullscreen
   const setFullscreen = (next: boolean) => {
@@ -89,9 +106,11 @@ export function SmoothEquityCurve({
     }
   }
 
-  const series = useMemo(() => {
-    const plotW = SVG_W - PAD.left - PAD.right
-    const plotH = SVG_H - PAD.top - PAD.bottom
+  const inlineH = measuredW >= 720 ? 220 : 190
+
+  const computeSeries = (svgW: number, svgH: number) => {
+    const plotW = svgW - PAD.left - PAD.right
+    const plotH = svgH - PAD.top - PAD.bottom
 
     const rawValues = points.map((pt) => pt.value)
     const minVal = Math.min(...rawValues, baseline)
@@ -119,30 +138,45 @@ export function SmoothEquityCurve({
         : ''
 
     return { coords, linePath, areaPath, baseY, basePct, hi, lo, minVal, maxVal }
-  }, [points, baseline])
+  }
+
+  const inlineSeries = useMemo(
+    () => computeSeries(measuredW, inlineH),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [points, baseline, measuredW, inlineH],
+  )
+  const fullscreenSeries = useMemo(
+    () => (isFullscreen ? computeSeries(FULLSCREEN_SVG_W, FULLSCREEN_SVG_H) : inlineSeries),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [points, baseline, isFullscreen, inlineSeries],
+  )
 
   const pointColor = (v: number) =>
     v > baseline ? '#10b981' : v < baseline ? '#f43f5e' : '#71717a'
-
-  const basePct = series.basePct
-  const strokeSoftUp = series.minVal >= baseline ? basePct : Math.max(0, basePct - 3.5)
-  const strokeSoftDown = series.maxVal <= baseline ? basePct : Math.min(100, basePct + 3.5)
-  const areaSoftUp = Math.max(0, basePct - 2)
-  const areaSoftDown = Math.min(100, basePct + 2)
 
   // Saat titik terlalu banyak (mis. backtest > 45 trade), kurangi kepadatan dot
   // visual agar grafik tetap rapi, namun seluruh titik tetap bisa di-hover lewat
   // zona interaktif.
   const showAllDots = points.length <= 45
-  const activeCoord = hoverIdx !== null ? series.coords[hoverIdx] ?? null : null
 
   const renderCurve = (isExpanded: boolean) => {
+    const svgW = isExpanded ? FULLSCREEN_SVG_W : measuredW
+    const svgH = isExpanded ? FULLSCREEN_SVG_H : inlineH
+    const series = isExpanded ? fullscreenSeries : inlineSeries
+    const basePct = series.basePct
+    const strokeSoftUp = series.minVal >= baseline ? basePct : Math.max(0, basePct - 3.5)
+    const strokeSoftDown = series.maxVal <= baseline ? basePct : Math.min(100, basePct + 3.5)
+    const areaSoftUp = Math.max(0, basePct - 2)
+    const areaSoftDown = Math.min(100, basePct + 2)
+    const activeCoord = hoverIdx !== null ? series.coords[hoverIdx] ?? null : null
     const strokeId = isExpanded ? `${strokeGradId}-fs` : strokeGradId
     const areaId = isExpanded ? `${areaGradId}-fs` : areaGradId
+
     return (
       <div
+        ref={isExpanded ? undefined : containerRef}
         className={cn(
-          'relative flex flex-1 flex-col',
+          'relative flex w-full min-w-0 flex-1 flex-col',
           isExpanded && 'min-h-0 justify-between p-4 sm:p-6',
         )}
       >
@@ -161,10 +195,11 @@ export function SmoothEquityCurve({
         )}
 
         <svg
-          viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+          viewBox={`0 0 ${svgW} ${svgH}`}
+          style={isExpanded ? undefined : { height: svgH }}
           className={cn(
-            'w-full select-none overflow-visible',
-            isExpanded ? 'min-h-0 flex-1 touch-none' : 'h-auto max-h-[210px] touch-pan-y',
+            'block w-full select-none overflow-visible',
+            isExpanded ? 'min-h-0 flex-1 touch-none' : 'touch-pan-y',
           )}
           preserveAspectRatio="xMidYMid meet"
           role="img"
@@ -178,7 +213,7 @@ export function SmoothEquityCurve({
               x1="0"
               y1={PAD.top}
               x2="0"
-              y2={SVG_H - PAD.bottom}
+              y2={svgH - PAD.bottom}
             >
               <stop offset="0%" stopColor="#10b981" />
               <stop offset={`${strokeSoftUp.toFixed(2)}%`} stopColor="#10b981" />
@@ -192,7 +227,7 @@ export function SmoothEquityCurve({
               x1="0"
               y1={PAD.top}
               x2="0"
-              y2={SVG_H - PAD.bottom}
+              y2={svgH - PAD.bottom}
             >
               <stop offset="0%" stopColor="#10b981" stopOpacity="0.26" />
               <stop offset={`${areaSoftUp.toFixed(2)}%`} stopColor="#10b981" stopOpacity="0.05" />
@@ -207,7 +242,7 @@ export function SmoothEquityCurve({
           <line
             x1={PAD.left}
             y1={series.baseY}
-            x2={SVG_W - PAD.right}
+            x2={svgW - PAD.right}
             y2={series.baseY}
             className="stroke-border"
             strokeDasharray="4 4"
@@ -231,7 +266,7 @@ export function SmoothEquityCurve({
           </text>
           <text
             x={PAD.left - 8}
-            y={SVG_H - PAD.bottom}
+            y={svgH - PAD.bottom}
             textAnchor="end"
             className="fill-muted-foreground font-mono text-[10px]"
           >
@@ -275,7 +310,7 @@ export function SmoothEquityCurve({
               x1={activeCoord.x}
               y1={PAD.top}
               x2={activeCoord.x}
-              y2={SVG_H - PAD.bottom}
+              y2={svgH - PAD.bottom}
               className="stroke-foreground/30"
               strokeDasharray="3 3"
               strokeWidth="1"
