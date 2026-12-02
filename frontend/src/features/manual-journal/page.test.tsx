@@ -512,17 +512,20 @@ describe('standalone journal UI', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit trade' }))
-    fireEvent.change(screen.getByLabelText('Waktu masuk (WIB)'), {
-      target: { value: '2026-11-26T00:00' },
+    const editDialog = await screen.findByRole('dialog')
+    fireEvent.change(within(editDialog).getByLabelText('Pair'), { target: { value: 'XAUUSD' } })
+    fireEvent.change(within(editDialog).getByLabelText('Amount Risk (USD)'), {
+      target: { value: '50' },
     })
-    fireEvent.change(screen.getByLabelText('Size'), { target: { value: '0.1' } })
-    fireEvent.change(screen.getByLabelText('Satuan size'), { target: { value: 'lot' } })
-    fireEvent.change(screen.getByLabelText('Net P&L aktual (USD)'), { target: { value: '50' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan trade' }))
+    fireEvent.change(within(editDialog).getByLabelText('Entry'), { target: { value: '2650' } })
+    fireEvent.change(within(editDialog).getByLabelText('SL'), { target: { value: '2640' } })
+    fireEvent.change(within(editDialog).getByLabelText('TP'), { target: { value: '2680' } })
+    fireEvent.click(within(editDialog).getByRole('button', { name: 'tp' }))
+    fireEvent.click(within(editDialog).getByRole('button', { name: 'Simpan data' }))
 
     await waitFor(() => expect(journalApi.saveEntry).toHaveBeenCalledOnce())
-    expect(screen.getByRole('button', { name: 'Memproses…' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Batal' })).toBeDisabled()
+    expect(within(editDialog).getByRole('button', { name: 'Memproses…' })).toBeDisabled()
+    expect(within(editDialog).getByRole('button', { name: 'Batal' })).toBeDisabled()
 
     await act(async () => {
       finishSave()
@@ -636,7 +639,34 @@ describe('standalone journal UI', () => {
     )
   })
 
-  it('supports no-horizontal-scroll Notion table with TP/SL auto-calc and multi-item Reason (URL + photo)', async () => {
+  it('uses read-first table & calendar day list, unified compact add/edit modal, separated Reason/Screenshots, and fullscreen lightbox', async () => {
+    const tradeWithReasonAndShot: JournalTrade = {
+      ...trade,
+      outcome: 'tp',
+      risk_amount: '50',
+      entry_price: '2650',
+      stop_loss: '2640',
+      take_profit: '2680',
+      reasons: [
+        {
+          id: 'r1',
+          description: 'Sweep liquidity H1',
+          url: 'https://www.tradingview.com/x/abc123/',
+          screenshot_id: 'shot-1',
+        },
+      ],
+    }
+    vi.mocked(journalApi.entries).mockResolvedValue({ data: [tradeWithReasonAndShot] })
+    vi.mocked(journalApi.screenshots).mockResolvedValue([
+      {
+        id: 'shot-1',
+        entry_id: 't1',
+        file_name: 'chart-entry.png',
+        mime_type: 'image/png',
+        size_bytes: 1200,
+      },
+    ])
+
     const save = vi.spyOn(journalApi, 'saveEntry').mockImplementation(async (input, id) => ({
       ...emptyTrade(input.account_id),
       ...input,
@@ -644,7 +674,7 @@ describe('standalone journal UI', () => {
       created_at: '2026-11-27T05:00:00Z',
     }))
     const upload = vi.spyOn(journalApi, 'uploadScreenshot').mockResolvedValue({
-      id: 'shot-1',
+      id: 'shot-2',
       entry_id: 't-new',
       file_name: 'setup.png',
       mime_type: 'image/png',
@@ -654,26 +684,40 @@ describe('standalone journal UI', () => {
     wrap(<ManualJournalPage />)
     expect(await screen.findByText('Tetap jaga risiko.')).toBeInTheDocument()
 
+    // Header pakai label "Tambah data", bukan "Tambah baris"
+    expect(screen.getByRole('button', { name: /Tambah data/i })).toBeInTheDocument()
+
+    // Pindah ke Tabel: read-first tanpa input inline, klik Tambah data buka form ringkas
     fireEvent.click(screen.getByRole('button', { name: /^Tabel$/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Tambah baris$/i }))
+    const tableAddButtons = screen.getAllByRole('button', { name: /Tambah data/i })
+    fireEvent.click(tableAddButtons[tableAddButtons.length - 1]!)
 
-    const pairInput = screen.getByLabelText('Nama pair baris baru')
-    const tableEl = pairInput.closest('table')!
-    expect(tableEl.className).toContain('table-fixed')
-    expect(tableEl.closest('.overflow-x-auto')).toBeNull()
+    const formDialog = await screen.findByRole('dialog')
+    expect(within(formDialog).getByText('Tambah data trade')).toBeInTheDocument()
 
-    const newRow = pairInput.closest('tr')!
-    expect(within(newRow).queryByLabelText('Lot size')).toBeNull()
-    expect(within(newRow).queryByLabelText('Evaluasi trade')).toBeNull()
+    fireEvent.change(within(formDialog).getByLabelText('Pair'), { target: { value: 'xauusd' } })
+    fireEvent.change(within(formDialog).getByLabelText('Amount Risk (USD)'), {
+      target: { value: '50' },
+    })
+    fireEvent.change(within(formDialog).getByLabelText('Entry'), { target: { value: '2650' } })
+    fireEvent.change(within(formDialog).getByLabelText('SL'), { target: { value: '2640' } })
+    fireEvent.change(within(formDialog).getByLabelText('TP'), { target: { value: '2680' } })
+    fireEvent.click(within(formDialog).getByRole('button', { name: 'tp' }))
+    expect(within(formDialog).getByText(/\+3\.00R/)).toBeInTheDocument()
 
-    fireEvent.change(pairInput, { target: { value: 'xauusd' } })
-    fireEvent.change(within(newRow).getByLabelText('Amount risk USD'), { target: { value: '50' } })
-    fireEvent.change(within(newRow).getByLabelText('Harga entry'), { target: { value: '2650' } })
-    fireEvent.change(within(newRow).getByLabelText('Harga SL'), { target: { value: '2640' } })
-    fireEvent.change(within(newRow).getByLabelText('Harga TP'), { target: { value: '2680' } })
-    fireEvent.click(within(newRow).getByRole('button', { name: 'TP' }))
+    // Isi Reason (teks + URL) dan upload foto pada section Screenshot chart terpisah
+    fireEvent.change(within(formDialog).getByLabelText('Reason #1'), {
+      target: { value: 'BOS M15 konfirmasi' },
+    })
+    fireEvent.change(within(formDialog).getByLabelText('URL referensi reason 1'), {
+      target: { value: 'https://www.tradingview.com/x/xyz/' },
+    })
+    const chartInput = within(formDialog).getByLabelText('Unggah gambar chart')
+    fireEvent.change(chartInput, {
+      target: { files: [new File(['png'], 'setup.png', { type: 'image/png' })] },
+    })
 
-    expect(within(newRow).getByText('+3.00R')).toBeInTheDocument()
+    fireEvent.click(within(formDialog).getByRole('button', { name: 'Simpan data' }))
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -681,81 +725,47 @@ describe('standalone journal UI', () => {
           side: 'long',
           outcome: 'tp',
           status: 'closed',
-          risk_amount: '50',
-          entry_price: '2650',
-          stop_loss: '2640',
-          take_profit: '2680',
-          exit_price: '2680',
           net_pnl: '150',
+          reasons: [
+            expect.objectContaining({
+              description: 'BOS M15 konfirmasi',
+              url: 'https://www.tradingview.com/x/xyz/',
+            }),
+          ],
         }),
         undefined,
       ),
     )
-
-    // Switch to SL -> automatically -1.00R and -50
-    fireEvent.click(within(newRow).getByRole('button', { name: 'SL' }))
-    expect(within(newRow).getByText('-1.00R')).toBeInTheDocument()
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({
-          outcome: 'sl',
-          status: 'closed',
-          net_pnl: '-50',
-          exit_price: '2640',
-        }),
-        't-new',
-      ),
-    )
-
-    // Open Reason modal and add 2 reasons (URL + uploaded photo)
-    fireEvent.click(within(newRow).getByRole('button', { name: /Reason untuk XAUUSD/i }))
-    const reasonDialog = await screen.findByRole('dialog')
-    fireEvent.change(within(reasonDialog).getAllByLabelText('Deskripsi')[0]!, {
-      target: { value: 'Liquidity sweep H1' },
-    })
-    fireEvent.change(within(reasonDialog).getAllByLabelText(/URL Referensi/i)[0]!, {
-      target: { value: 'https://www.tradingview.com/x/abc123/' },
-    })
-    fireEvent.click(within(reasonDialog).getByRole('button', { name: /Tambah reason/i }))
-    fireEvent.change(within(reasonDialog).getAllByLabelText('Deskripsi')[1]!, {
-      target: { value: 'BOS M15 konfirmasi' },
-    })
-    const fileInput = within(reasonDialog).getByLabelText('Upload foto reason 2')
-    fireEvent.change(fileInput, {
-      target: { files: [new File(['png'], 'setup.png', { type: 'image/png' })] },
-    })
     await waitFor(() => expect(upload).toHaveBeenCalledWith('t-new', expect.any(File)))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-    fireEvent.click(within(reasonDialog).getByRole('button', { name: /Simpan reason/i }))
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({
-          setup: 'Liquidity sweep H1',
-          reasons: [
-            expect.objectContaining({
-              description: 'Liquidity sweep H1',
-              url: 'https://www.tradingview.com/x/abc123/',
-            }),
-            expect.objectContaining({
-              description: 'BOS M15 konfirmasi',
-              screenshot_id: 'shot-1',
-            }),
-          ],
-        }),
-        't-new',
-      ),
-    )
+    // Buka Detail trade: Reason hanya teks + URL (tanpa gambar), gambar tampil di Screenshot chart + buka Lightbox fullscreen
+    fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
+    const detailDialog = await screen.findByRole('dialog')
+    expect(within(detailDialog).getByText('Sweep liquidity H1')).toBeInTheDocument()
+    expect(within(detailDialog).queryByAltText(/Foto reason/i)).not.toBeInTheDocument()
 
-    // Calendar day click still opens inline table modal
+    const shotBtn = await within(detailDialog).findByRole('button', {
+      name: /Lihat fullscreen chart-entry\.png/i,
+    })
+    fireEvent.click(shotBtn)
+    expect(
+      await screen.findByRole('dialog', { name: /Pratinjau chart-entry\.png/i }),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup pratinjau' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup dialog' }))
+
+    // Mode Kalender: klik hari -> muncul list read-first + tombol Tambah data & Edit
     fireEvent.click(screen.getByRole('button', { name: /^Kalender$/ }))
     const emptyDayButton = screen
       .getAllByRole('button')
       .find((btn) => /WIB, 0 trade/.test(btn.getAttribute('aria-label') ?? ''))
     expect(emptyDayButton).toBeTruthy()
     fireEvent.click(emptyDayButton!)
-    expect(await screen.findByRole('dialog')).toHaveTextContent(/Jurnal .* · WIB/)
-    expect(
-      within(screen.getByRole('dialog')).getByLabelText('Nama pair baris baru'),
-    ).toBeInTheDocument()
+    const dayDialog = await screen.findByRole('dialog')
+    expect(dayDialog).toHaveTextContent(/Jurnal .* · WIB/)
+    expect(within(dayDialog).getAllByRole('button', { name: /Tambah data/i }).length).toBeGreaterThan(
+      0,
+    )
   })
 })

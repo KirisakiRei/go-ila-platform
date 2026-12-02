@@ -1,10 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Plus, RotateCcw, Search, Settings, SlidersHorizontal } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Input, Modal, PageHeader, Select, Skeleton } from '@/components/ui'
 import { journalApi } from '@/features/manual-journal/api'
 import {
-  journalKey,
   useJournalAccounts,
   useJournalEntries,
   useJournalInsights,
@@ -20,11 +18,13 @@ import {
   type SettingsTab,
 } from '@/features/manual-journal/JournalSettingsModal'
 import { CalendarView, TradeDetail } from '@/features/manual-journal/JournalViews'
-import { NotionJournalTable } from '@/features/manual-journal/NotionJournalTable'
+import {
+  NotionJournalTable,
+  TradeEntryModal,
+} from '@/features/manual-journal/NotionJournalTable'
 import { Screenshots } from '@/features/manual-journal/Screenshots'
-import { TradeForm } from '@/features/manual-journal/TradeForm'
 import { SegmentedControl } from '@/features/manual-journal/ui'
-import type { JournalFilters, TradeInput } from '@/features/manual-journal/types'
+import type { JournalFilters, JournalTrade, TradeInput } from '@/features/manual-journal/types'
 
 type PeriodPreset = 'all' | 'month' | '30d' | 'custom'
 
@@ -58,7 +58,6 @@ const EMPTY_FILTERS: Omit<JournalFilters, 'account_id'> = {
 }
 
 export default function ManualJournalPage() {
-  const client = useQueryClient()
   const accountsQuery = useJournalAccounts()
   const accounts = accountsQuery.data?.data ?? []
   const today = wibDay(new Date().toISOString())
@@ -102,12 +101,12 @@ export default function ManualJournalPage() {
     () => (selectedId ? entries.find((e) => e.id === selectedId) ?? null : null),
     [entries, selectedId],
   )
-  const [editor, setEditor] = useState<{ id?: string; input: TradeInput } | null>(null)
-  const [tableAddSignal, setTableAddSignal] = useState(0)
-  const [calendarDaySignal, setCalendarDaySignal] = useState<{ day: string; seq: number } | null>(
-    null,
-  )
-  const [saving, setSaving] = useState(false)
+  const [entryModal, setEntryModal] = useState<{
+    open: boolean
+    trade: JournalTrade | null
+    fixedDay?: string
+    seq: number
+  }>({ open: false, trade: null, seq: 0 })
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -146,21 +145,31 @@ export default function ManualJournalPage() {
     }
   }
 
-  function newTrade() {
+  function openAddModal(fixedDay?: string) {
     setSelectedId(null)
-    if (view === 'calendar') {
-      setCalendarDaySignal((prev) => ({ day: today, seq: (prev?.seq ?? 0) + 1 }))
-      return
-    }
-    if (view !== 'table') {
-      setView('table')
-    }
-    setTableAddSignal((n) => n + 1)
+    setEntryModal((prev) => ({
+      open: true,
+      trade: null,
+      fixedDay,
+      seq: prev.seq + 1,
+    }))
+  }
+
+  function openEditModal(trade: JournalTrade) {
+    setSelectedId(null)
+    setEntryModal((prev) => ({
+      open: true,
+      trade,
+      fixedDay: undefined,
+      seq: prev.seq + 1,
+    }))
   }
 
   async function quickSaveRow(input: TradeInput, id?: string) {
     setError('')
-    return save.mutateAsync({ input, id })
+    const saved = await save.mutateAsync({ input, id })
+    setMessage(id ? 'Data trade diperbarui.' : 'Data trade tersimpan ke jurnal.')
+    return saved
   }
 
   async function quickDeleteRow(id: string) {
@@ -195,9 +204,9 @@ export default function ManualJournalPage() {
               <Settings className="h-4 w-4" aria-hidden="true" />
               Pengaturan
             </Button>
-            <Button size="sm" disabled={!active || active.archived} onClick={newTrade}>
+            <Button size="sm" disabled={!active || active.archived} onClick={() => openAddModal()}>
               <Plus className="h-4 w-4" aria-hidden="true" />
-              Catat trade
+              Tambah data
             </Button>
           </div>
         }
@@ -490,10 +499,11 @@ export default function ManualJournalPage() {
                           archived={active?.archived}
                           recentAssets={recentAssets}
                           checklist={active?.checklist ?? []}
-                          openDaySignal={calendarDaySignal}
                           calendar={statsQuery.data?.calendar ?? {}}
                           onMonth={handleCalendarMonth}
                           onSelect={(trade) => setSelectedId(trade.id)}
+                          onAddDay={(day) => openAddModal(day)}
+                          onEditTrade={(trade) => openEditModal(trade)}
                           onQuickSave={quickSaveRow}
                           onDeleteRow={quickDeleteRow}
                         />
@@ -507,9 +517,10 @@ export default function ManualJournalPage() {
                           archived={active?.archived}
                           recentAssets={recentAssets}
                           checklist={active?.checklist ?? []}
-                          addSignal={tableAddSignal}
                           onSaveRow={quickSaveRow}
                           onDeleteRow={quickDeleteRow}
+                          onAddNew={(day) => openAddModal(day)}
+                          onEditTrade={(trade) => openEditModal(trade)}
                           onOpenDetail={(trade) => setSelectedId(trade.id)}
                         />
                       )}
@@ -540,57 +551,22 @@ export default function ManualJournalPage() {
         }}
       />
 
-      {/* Modal Tambah / Edit Trade */}
-      <Modal
-        open={!!editor}
-        onClose={() => {
-          if (!saving) setEditor(null)
-        }}
-        title={editor?.id ? 'Edit trade' : 'Catat trade'}
-        size="2xl"
-      >
-        {editor && (
-          <TradeForm
-            key={editor.id ?? 'new'}
-            initial={editor.input}
-            editing={!!editor.id}
-            entryId={editor.id}
-            accounts={accounts}
-            recentAssets={recentAssets}
-            pending={saving}
-            onCancel={() => {
-              if (!saving) setEditor(null)
-            }}
-            onSave={async (input, queuedFiles) => {
-              setSaving(true)
-              try {
-                const saved = await save.mutateAsync({ input, id: editor.id })
-                if (!editor.id && queuedFiles && queuedFiles.length > 0) {
-                  const failed: string[] = []
-                  for (const file of queuedFiles) {
-                    try {
-                      await journalApi.uploadScreenshot(saved.id, file)
-                    } catch (err) {
-                      const reason = err instanceof Error ? `: ${err.message}` : ''
-                      failed.push(`${file.name}${reason}`)
-                    }
-                  }
-                  await client.invalidateQueries({ queryKey: journalKey })
-                  if (failed.length > 0) {
-                    setError(
-                      `Trade tersimpan, tetapi ${failed.length} screenshot gagal diunggah (${failed[0]}).`,
-                    )
-                  }
-                }
-                setEditor(null)
-                setMessage(editor.id ? 'Trade diperbarui.' : 'Trade tersimpan ke jurnal.')
-              } finally {
-                setSaving(false)
-              }
-            }}
-          />
-        )}
-      </Modal>
+      {/* Modal Tambah / Edit Trade Ringkas (Layout seragam Desktop & Mobile) */}
+      {active && entryModal.open && (
+        <TradeEntryModal
+          key={`${entryModal.trade?.id ?? 'new'}-${entryModal.fixedDay ?? 'any'}-${entryModal.seq}`}
+          open
+          trade={entryModal.trade}
+          defaultDay={today}
+          fixedDay={entryModal.fixedDay}
+          currency={active.currency || 'USD'}
+          accountId={activeId}
+          recentAssets={recentAssets}
+          checklist={active.checklist ?? []}
+          onClose={() => setEntryModal((prev) => ({ ...prev, open: false, trade: null }))}
+          onSave={quickSaveRow}
+        />
+      )}
 
       {/* Modal Detail Trade */}
       <Modal
@@ -606,10 +582,7 @@ export default function ManualJournalPage() {
             trade={selected}
             account={accounts.find((a) => a.id === selected.account_id)}
             deleting={remove.isPending}
-            onEdit={() => {
-              setEditor({ id: selected.id, input: selected })
-              setSelectedId(null)
-            }}
+            onEdit={() => openEditModal(selected)}
             onDelete={async () => {
               setError('')
               try {

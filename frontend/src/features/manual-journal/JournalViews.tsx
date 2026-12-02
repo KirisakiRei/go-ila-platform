@@ -10,7 +10,6 @@ import {
 } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
 import { cn } from '@/lib/utils'
-import { journalApi } from './api'
 import {
   computeTradePreview,
   formatAmount,
@@ -77,7 +76,7 @@ export function TradeCards({
             key={trade.id}
             type="button"
             onClick={() => onSelect(trade)}
-            className="hover-surface flex w-full items-start justify-between gap-3 rounded-xl border border-border/80 bg-card p-3.5 text-left transition-[background-color,transform] duration-150 ease-[var(--ease-out)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="hover-surface flex w-full items-start justify-between gap-3 rounded-xl border border-border/80 bg-card p-3.5 text-left transition-[background-color,transform] duration-150 [transition-timing-function:var(--ease-out)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="min-w-0 space-y-1">
               <span className="flex flex-wrap items-center gap-1.5">
@@ -138,6 +137,8 @@ export function CalendarView({
   checklist = [],
   openDaySignal,
   onSelect,
+  onEditTrade,
+  onAddDay,
   onQuickSave,
   onDeleteRow,
   onMonth,
@@ -153,6 +154,8 @@ export function CalendarView({
   checklist?: string[]
   openDaySignal?: { day: string; seq: number } | null
   onSelect: (trade: JournalTrade) => void
+  onEditTrade?: (trade: JournalTrade) => void
+  onAddDay?: (day: string) => void
   onQuickSave?: (input: TradeInput, id?: string) => Promise<JournalTrade>
   onDeleteRow?: (id: string) => Promise<void>
   onMonth: (month: string) => void
@@ -377,13 +380,12 @@ export function CalendarView({
                     </span>
                   </>
                 ) : (
-                  'Ketik langsung di tabel untuk mencatat trade di tanggal ini'
+                  'Belum ada data trade pada tanggal ini'
                 )}
               </span>
             ) : undefined
           }
-          size="2xl"
-          className="max-w-5xl"
+          size="xl"
         >
           {selected && (
             <NotionJournalTable
@@ -396,9 +398,25 @@ export function CalendarView({
               recentAssets={recentAssets}
               checklist={checklist}
               fixedDay={selected}
-              autoAddWhenEmpty={!archived}
               onSaveRow={onQuickSave}
               onDeleteRow={onDeleteRow}
+              onAddNew={
+                onAddDay
+                  ? (day) => {
+                      const targetDay = day || selected
+                      setSelected('')
+                      onAddDay(targetDay)
+                    }
+                  : undefined
+              }
+              onEditTrade={
+                onEditTrade
+                  ? (trade) => {
+                      setSelected('')
+                      onEditTrade(trade)
+                    }
+                  : undefined
+              }
               onOpenDetail={(trade) => {
                 setSelected('')
                 onSelect(trade)
@@ -765,61 +783,50 @@ export function TradeDetail({
         </section>
       )}
 
-      {/* Reason entry (multi-item) */}
-      {trade.reasons.length > 0 && (
-        <section className="space-y-2">
-          <h4 className="text-xs font-medium text-muted-foreground">
-            Reason ({trade.reasons.length})
-          </h4>
-          <ul className="space-y-2">
-            {trade.reasons.map((item, idx) => {
-              const validUrl = item.url && safeReasonUrl(item.url) ? item.url : null
-              const photoUrl = item.screenshot_id
-                ? journalApi.screenshotUrl(trade.id, item.screenshot_id)
-                : null
-              return (
-                <li
-                  key={item.id || idx}
-                  className="space-y-2 rounded-lg border border-border/70 bg-secondary/20 p-3"
-                >
-                  {item.description && (
-                    <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground">
-                      {item.description}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap items-center gap-2">
+      {/* Reason entry (teks & URL saja; gambar chart tampil di section Screenshot chart) */}
+      {(() => {
+        const visibleReasons = trade.reasons.filter(
+          (item) => item.description?.trim() || (item.url && safeReasonUrl(item.url)),
+        )
+        if (visibleReasons.length === 0) return null
+        return (
+          <section className="space-y-2">
+            <h4 className="text-xs font-medium text-muted-foreground">
+              Reason ({visibleReasons.length})
+            </h4>
+            <ul className="space-y-2">
+              {visibleReasons.map((item, idx) => {
+                const validUrl = item.url && safeReasonUrl(item.url) ? item.url : null
+                return (
+                  <li
+                    key={item.id || idx}
+                    className="space-y-2 rounded-lg border border-border/70 bg-secondary/20 p-3"
+                  >
+                    {item.description && (
+                      <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-foreground">
+                        {item.description}
+                      </p>
+                    )}
                     {validUrl && (
-                      <a
-                        href={validUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
-                      >
-                        <ExternalLink className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
-                        Buka URL
-                      </a>
+                      <div>
+                        <a
+                          href={validUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
+                        >
+                          <ExternalLink className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                          Buka URL
+                        </a>
+                      </div>
                     )}
-                    {photoUrl && (
-                      <a
-                        href={photoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block overflow-hidden rounded-md border border-border bg-background"
-                      >
-                        <img
-                          src={photoUrl}
-                          alt={`Foto reason ${idx + 1}`}
-                          className="h-20 w-32 object-cover"
-                        />
-                      </a>
-                    )}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      )}
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )
+      })()}
 
       {/* Catatan refleksi */}
       {trade.notes && (

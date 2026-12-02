@@ -223,7 +223,7 @@ func (h *ManualJournalHandler) Screenshot(c *gin.Context) {
 		}
 	}()
 	c.Header("Content-Type", f.MIME)
-	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
+	c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": f.Name}))
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
