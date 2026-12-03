@@ -7,7 +7,8 @@ vi.mock('@/lib/queries', () => ({ useMarketCandles: marketCandles }))
 vi.mock('@/features/charts/PriceChart', () => ({
   PriceChart: (props: {
     priceLines: { price: number; color: string; style?: string; title: string }[]
-    segments: { fromPrice: number; toPrice: number }[]
+    markers?: { shape: string; color: string; text?: string; position: string }[]
+    segments: { fromPrice: number; toPrice: number; color: string }[]
     footer: React.ReactNode
     emptyMessage: string
   }) => (
@@ -19,7 +20,14 @@ vi.mock('@/features/charts/PriceChart', () => ({
           .join('|')}
       </span>
       <span>
-        {props.segments.map((segment) => `${segment.fromPrice}→${segment.toPrice}`).join('|')}
+        {(props.markers ?? [])
+          .map((marker) => `${marker.shape}:${marker.color}:${marker.position}:${marker.text ?? ''}`)
+          .join('|')}
+      </span>
+      <span>
+        {props.segments
+          .map((segment) => `${segment.fromPrice}→${segment.toPrice}:${segment.color}`)
+          .join('|')}
       </span>
       {props.footer}
       <span>{props.emptyMessage}</span>
@@ -74,7 +82,7 @@ describe('Position execution HTF/LTF', () => {
     render(<PositionExecutionChart position={position} />)
     expect(screen.getAllByTestId('chart')).toHaveLength(2)
     expect(screen.getAllByText('4001|3991|4031')).toHaveLength(2)
-    expect(screen.getAllByText('4001→4030')).toHaveLength(2)
+    expect(screen.getAllByText(/4001→4030:/)).toHaveLength(2)
     expect(marketCandles).toHaveBeenCalledWith('XAUUSD', 'H4', 500, true, { staticSnapshot: true })
     expect(marketCandles).toHaveBeenCalledWith('XAUUSD', 'M5', 500, true, { staticSnapshot: true })
   })
@@ -161,7 +169,7 @@ describe('Position execution HTF/LTF', () => {
     expect(screen.getByText(/Candle untuk rentang posisi ini tidak tersedia/)).toBeInTheDocument()
   })
 
-  it('draws yellow dashed line for partial close price when present', () => {
+  it('draws yellow dashed line, partial circle marker, and two-stage execution path when partial close occurred', () => {
     render(
       <PositionExecutionChart
         position={{
@@ -176,5 +184,28 @@ describe('Position execution HTF/LTF', () => {
     )
     expect(screen.getAllByText('4001|4001|4011|4031')).toHaveLength(2)
     expect(screen.getAllByText(/Partial 4011[,.]00:dashed:#f59e0b/)).toHaveLength(2)
+    expect(screen.getAllByText(/circle:#f59e0b:aboveBar:Partial 0[,.]05 @ 4\.?011[,.]00/)).toHaveLength(2)
+    expect(screen.getAllByText(/4001→4011:#f59e0b\|4011→4030:(?!#f59e0b)/)).toHaveLength(2)
+  })
+
+  it('draws entry-to-partial yellow segment and marker for an open position with partial close', () => {
+    render(
+      <PositionExecutionChart
+        position={{
+          ...position,
+          status: 'OPEN',
+          exit_price: 0,
+          closed_at: null,
+          pnl_known: false,
+          profit_loss: 0,
+          outcome_r: 0,
+          partial_closed_at: '2026-11-25T10:20:00Z',
+          partial_closed_lot: 0.05,
+          partial_close_price: 4011,
+        }}
+      />,
+    )
+    expect(screen.getAllByText(/circle:#f59e0b:aboveBar:Partial 0[,.]05 @ 4\.?011[,.]00/)).toHaveLength(2)
+    expect(screen.getAllByText('4001→4011:#f59e0b')).toHaveLength(2)
   })
 })

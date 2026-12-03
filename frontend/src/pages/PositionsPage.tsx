@@ -562,11 +562,12 @@ export default function PositionsPage() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <TradeStatusGroup
                           status={position.status}
                           breakeven={Boolean(position.breakeven_moved_at)}
                           partial={Boolean(position.partial_closed_at)}
+                          className="flex-nowrap"
                         />
                       </TableCell>
                       <TableCell className="tabular whitespace-nowrap text-right text-muted-foreground">

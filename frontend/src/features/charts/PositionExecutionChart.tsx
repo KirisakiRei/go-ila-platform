@@ -200,7 +200,10 @@ function PositionTimeframeChart({
 
     const isBuy = position.direction === 'BUY'
 
-    if (entryTime > 0 && position.open_price > 0) {
+    const hasEntry = entryTime > 0 && position.open_price > 0
+    const hasPartial = partialTime > 0 && partialPrice > 0
+
+    if (hasEntry) {
       marks.push({
         time: entryTime,
         position: isBuy ? 'belowBar' : 'aboveBar',
@@ -238,6 +241,31 @@ function PositionTimeframeChart({
       })
     }
 
+    if (hasPartial) {
+      const partialLotText =
+        position.partial_closed_lot && position.partial_closed_lot > 0
+          ? `Partial ${formatNumber(position.partial_closed_lot, 2)} @ ${formatPrice(partialPrice, digits)}`
+          : `Partial @ ${formatPrice(partialPrice, digits)}`
+
+      marks.push({
+        time: partialTime,
+        position: partialPrice >= position.open_price ? 'aboveBar' : 'belowBar',
+        color: PARTIAL_LINE_COLOR,
+        shape: 'circle',
+        text: partialLotText,
+      })
+
+      if (hasEntry) {
+        links.push({
+          fromTime: entryTime,
+          fromPrice: position.open_price,
+          toTime: partialTime,
+          toPrice: partialPrice,
+          color: PARTIAL_LINE_COLOR,
+        })
+      }
+    }
+
     if (position.take_profit > 0) {
       lines.push({
         price: position.take_profit,
@@ -258,13 +286,23 @@ function PositionTimeframeChart({
         text: `${formatMoney(position.profit_loss)} (${formatR(position.outcome_r)})`,
       })
 
-      links.push({
-        fromTime: entryTime,
-        fromPrice: position.open_price,
-        toTime: exitTime,
-        toPrice: position.exit_price,
-        color: menang ? theme.profit : theme.loss,
-      })
+      if (hasPartial) {
+        links.push({
+          fromTime: partialTime,
+          fromPrice: partialPrice,
+          toTime: exitTime,
+          toPrice: position.exit_price,
+          color: menang ? theme.profit : theme.loss,
+        })
+      } else if (hasEntry) {
+        links.push({
+          fromTime: entryTime,
+          fromPrice: position.open_price,
+          toTime: exitTime,
+          toPrice: position.exit_price,
+          color: menang ? theme.profit : theme.loss,
+        })
+      }
     }
 
     return { priceLines: lines, markers: marks, segments: links }
@@ -279,10 +317,12 @@ function PositionTimeframeChart({
     position.profit_loss,
     position.outcome_r,
     position.lot_size,
+    position.partial_closed_lot,
     position.status,
     entryTime,
     exitTime,
     hasExit,
+    partialTime,
     partialPrice,
     theme,
     digits,
