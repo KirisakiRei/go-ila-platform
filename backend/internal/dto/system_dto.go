@@ -5,11 +5,12 @@ import "time"
 // SystemStatus adalah keadaan platform yang ditampilkan di header dashboard
 // (plans/06 C9). Semua nilainya berasal dari laporan Runner, bukan tebakan.
 type SystemStatus struct {
-	Market     MarketStatus   `json:"market"`
-	Engines    []EngineStatus `json:"engines"`
-	Brokers    BrokerStatus   `json:"brokers"`
-	Daily      DailyResponse  `json:"daily"`
-	ServerTime time.Time      `json:"server_time"`
+	Market         MarketStatus             `json:"market"`
+	Engines        []EngineStatus           `json:"engines"`
+	Brokers        BrokerStatus             `json:"brokers"`
+	Daily          DailyResponse            `json:"daily"`
+	DailyByAccount map[string]DailyResponse `json:"daily_by_account,omitempty"`
+	ServerTime     time.Time                `json:"server_time"`
 	// ServerTimePair menyajikan waktu server dalam WIB dan NY sekaligus.
 	ServerTimePair TimePair `json:"server_time_pair"`
 	DailyTimezone  string   `json:"daily_timezone"`

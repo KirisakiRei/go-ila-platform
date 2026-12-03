@@ -75,7 +75,10 @@ export function useUpdateAccount() {
   return useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: UpdateAccountPayload }) =>
       accountApi.update(id, payload),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: queryKeys.accounts }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.accounts })
+      void qc.invalidateQueries({ queryKey: queryKeys.systemStatus })
+    },
   })
 }
 

@@ -15,6 +15,11 @@ const (
 	DefaultPartialCloseTriggerR = 1.0
 	MinPartialClosePercent      = 1
 	MaxPartialClosePercent      = 100
+
+	// Bawaan dan batas kuota trade harian per akun broker.
+	DefaultMaxDailyTrades = 2
+	MinMaxDailyTrades     = 1
+	MaxMaxDailyTrades     = 10
 )
 
 // BrokerAccount adalah akun broker milik user yang dihubungkan ke platform.
@@ -31,6 +36,9 @@ type BrokerAccount struct {
 	// LotSize dipakai saat RiskMode=lot. Nilainya tetap disimpan walau mode
 	// sedang persen, supaya user bisa berpindah mode tanpa kehilangan angka.
 	LotSize float64 `gorm:"type:numeric(10,2);not null;default:0.01" json:"lot_size"`
+
+	// MaxDailyTrades adalah batas eksekusi harian per akun broker (default 2).
+	MaxDailyTrades int `gorm:"not null;default:2" json:"max_daily_trades"`
 
 	// Pengaturan proteksi posisi otomatis (per akun broker).
 	// Default nonaktif agar akun eksisting tidak berubah perilakunya.

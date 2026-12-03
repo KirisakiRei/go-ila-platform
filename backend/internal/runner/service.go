@@ -1274,9 +1274,9 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 		}
 	}
 
-	// [4] Aturan harian milik Runner.
+	// [4] Aturan harian milik Runner — independen per akun broker.
 	day := DayKey(now)
-	summary, err := s.store.GetDailySummary(ctx, user.ID, day)
+	summary, err := s.store.GetAccountDailySummary(ctx, account.ID, day)
 	if err != nil {
 		return RejectNone, err
 	}
@@ -1303,7 +1303,7 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 		TotalTrades: summary.TotalTrades,
 		OpenCount:   openCount,
 	}
-	if reason := EvaluateDaily(daily, s.policy(ctx)); reason != RejectNone {
+	if reason := EvaluateDaily(daily, s.accountPolicy(ctx, account)); reason != RejectNone {
 		return reason, nil
 	}
 
@@ -1315,6 +1315,25 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 	}
 
 	return RejectNone, nil
+}
+
+// accountPolicy menyusun pagar harian efektif untuk satu akun broker.
+// Batas trade per hari mengikuti setelan akun (default 2, range 1–10).
+func (s *Service) accountPolicy(ctx context.Context, account *model.BrokerAccount) DailyPolicy {
+	p := s.policy(ctx)
+	if account != nil && account.MaxDailyTrades >= model.MinMaxDailyTrades {
+		maxT := account.MaxDailyTrades
+		if maxT > model.MaxMaxDailyTrades {
+			maxT = model.MaxMaxDailyTrades
+		}
+		p.MaxTrades = maxT
+		// Bila user menaikkan kuota harian di atas batas loss bawaan, selaraskan
+		// batas loss agar jatah trade yang dipilih tetap bisa terpakai penuh.
+		if maxT > p.MaxLosses {
+			p.MaxLosses = maxT
+		}
+	}
+	return p
 }
 
 // checkSlippage menolak eksekusi bila harga sudah menjauh dari level entry.
@@ -1522,9 +1541,9 @@ func (s *Service) execute(ctx context.Context, user *model.User, account *model.
 		return err
 	}
 
-	// Langkah 8: kuota harian bertambah begitu order hidup.
-	if err := s.store.IncrementDailyTrade(ctx, user.ID, DayKey(now)); err != nil {
-		s.logger.Error("gagal menambah kuota harian", "error", err.Error())
+	// Langkah 8: kuota harian akun broker bertambah begitu order hidup.
+	if err := s.store.IncrementAccountDailyTrade(ctx, user.ID, account.ID, DayKey(now)); err != nil {
+		s.logger.Error("gagal menambah kuota harian akun", "account_id", account.ID, "error", err.Error())
 	}
 
 	// Sinyal menjadi CONSUMED bagi user ini.

@@ -155,6 +155,7 @@ export type BrokerAccount = {
   risk_mode: RiskMode
   risk_percent: number
   lot_size: number
+  max_daily_trades?: number
   breakeven_enabled?: boolean
   breakeven_trigger_r?: number
   partial_close_enabled?: boolean
@@ -189,6 +190,7 @@ export type UpdateAccountPayload = {
   risk_mode?: RiskMode
   risk_percent?: number
   lot_size?: number
+  max_daily_trades?: number
   breakeven_enabled?: boolean
   breakeven_trigger_r?: number
   partial_close_enabled?: boolean
@@ -654,6 +656,19 @@ export type SystemStatus = {
     locked: boolean
     lock_reason: string
   }
+  daily_by_account?: Record<
+    string,
+    {
+      day: string
+      win_count: number
+      loss_count: number
+      total_trades: number
+      max_trades: number
+      open_count: number
+      locked: boolean
+      lock_reason: string
+    }
+  >
   server_time: string
   daily_timezone: string
 }

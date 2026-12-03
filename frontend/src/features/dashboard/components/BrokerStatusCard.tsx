@@ -5,7 +5,11 @@ import { useAccounts, useSystemStatus } from '@/lib/queries'
 import { formatMoney } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-export function BrokerStatusCard() {
+export function BrokerStatusCard({
+  selectedAccountId,
+}: {
+  selectedAccountId?: string
+} = {}) {
   const { data: accounts, isLoading } = useAccounts()
   const { data: status } = useSystemStatus()
 
@@ -62,12 +66,21 @@ export function BrokerStatusCard() {
                 acc.risk_mode === 'lot'
                   ? `${acc.lot_size} lot`
                   : `${acc.risk_percent}% risiko`
+              const isSelected = Boolean(selectedAccountId && acc.id === selectedAccountId)
+              const accDaily = status?.daily_by_account?.[acc.id]
+              const maxDaily = accDaily?.max_trades ?? acc.max_daily_trades ?? 2
+              const usedDaily = accDaily?.total_trades ?? 0
 
               return (
                 <Link
                   key={acc.id}
                   to={`/akun/${acc.id}`}
-                  className="flex items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-secondary/20 p-2.5 transition-colors duration-150 hover:border-foreground/30 hover:bg-secondary/40 active:scale-[0.98] sm:gap-3 sm:p-3"
+                  className={cn(
+                    'flex items-center justify-between gap-2.5 rounded-xl border p-2.5 transition-colors duration-150 hover:border-foreground/30 hover:bg-secondary/40 active:scale-[0.98] sm:gap-3 sm:p-3',
+                    isSelected
+                      ? 'border-foreground/35 bg-secondary/45'
+                      : 'border-border/80 bg-secondary/20',
+                  )}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
@@ -86,6 +99,11 @@ export function BrokerStatusCard() {
                       <span className="truncate text-xs font-semibold text-foreground">
                         {acc.label || acc.external_account_id || acc.broker_type}
                       </span>
+                      {isSelected && (
+                        <span className="shrink-0 rounded bg-foreground px-1.5 py-0.5 text-[9.5px] font-semibold text-background">
+                          Dipilih
+                        </span>
+                      )}
                       {acc.is_dry_run && (
                         <span className="rounded bg-secondary px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-muted-foreground">
                           Demo
@@ -107,6 +125,10 @@ export function BrokerStatusCard() {
                       </span>
                       <span>·</span>
                       <span className="font-mono">{riskLabel}</span>
+                      <span>·</span>
+                      <span className="font-mono tabular-nums" title="Kuota trade hari ini">
+                        {usedDaily}/{maxDaily} hari ini
+                      </span>
                     </div>
                     {acc.last_error && (
                       <p className="mt-1 flex items-center gap-1 truncate text-[10.5px] text-rose-600 dark:text-rose-400">

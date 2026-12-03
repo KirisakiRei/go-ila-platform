@@ -370,11 +370,23 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 	won := pos.ProfitLoss > 0
 	day := DayKey(now)
 
+	var account *model.BrokerAccount
+	if pos.BrokerAccountID != "" {
+		if acc, accErr := s.store.FindBrokerAccount(ctx, pos.BrokerAccountID, pos.UserID); accErr == nil {
+			account = acc
+		}
+	}
+	policy := s.accountPolicy(ctx, account)
+
 	// Hasil yang tidak diketahui tidak dicatat sebagai kalah: mencatatnya
 	// akan menghabiskan kuota user tanpa trade yang benar-benar kalah
 	// (plans/01 O15).
 	if pnlKnown {
-		if err := s.store.RecordDailyOutcome(ctx, pos.UserID, day, won); err != nil {
+		if pos.BrokerAccountID != "" {
+			if err := s.store.RecordAccountDailyOutcome(ctx, pos.UserID, pos.BrokerAccountID, day, won); err != nil {
+				s.logger.Error("gagal mencatat hasil harian akun", "account_id", pos.BrokerAccountID, "error", err.Error())
+			}
+		} else if err := s.store.RecordDailyOutcome(ctx, pos.UserID, day, won); err != nil {
 			s.logger.Error("gagal mencatat hasil harian", "error", err.Error())
 		}
 	} else {
@@ -384,13 +396,19 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 
 	daily := &DailyOutcome{
 		TotalTrades: 0,
-		MaxTrades:   s.opts.Policy.MaxTrades,
+		MaxTrades:   policy.MaxTrades,
 	}
 
-	// 1 win = stop trading hari ini.
-	if won && s.opts.Policy.StopAfterWin {
-		if err := s.store.LockDaily(ctx, pos.UserID, day, string(RejectDailyWin)); err != nil {
-			s.logger.Error("gagal mengunci hari user", "error", err.Error())
+	// 1 win = stop trading hari ini untuk akun broker ini.
+	if won && policy.StopAfterWin {
+		var lockErr error
+		if pos.BrokerAccountID != "" {
+			lockErr = s.store.LockAccountDaily(ctx, pos.UserID, pos.BrokerAccountID, day, string(RejectDailyWin))
+		} else {
+			lockErr = s.store.LockDaily(ctx, pos.UserID, day, string(RejectDailyWin))
+		}
+		if lockErr != nil {
+			s.logger.Error("gagal mengunci hari akun", "account_id", pos.BrokerAccountID, "error", lockErr.Error())
 		} else {
 			daily.Locked = true
 			daily.LockReason = string(RejectDailyWin)
@@ -398,7 +416,11 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 	}
 
 	// Sisa kuota dibaca setelah pencatatan agar pesan yang dikirim akurat.
-	if summary, err := s.store.GetDailySummary(ctx, pos.UserID, day); err == nil && summary != nil {
+	if pos.BrokerAccountID != "" {
+		if summary, err := s.store.GetAccountDailySummary(ctx, pos.BrokerAccountID, day); err == nil && summary != nil {
+			daily.TotalTrades = summary.TotalTrades
+		}
+	} else if summary, err := s.store.GetDailySummary(ctx, pos.UserID, day); err == nil && summary != nil {
 		daily.TotalTrades = summary.TotalTrades
 	}
 

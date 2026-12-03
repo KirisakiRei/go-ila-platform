@@ -327,6 +327,15 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 		return nil, err
 	}
 
+	maxDailyTrades := req.MaxDailyTrades
+	if maxDailyTrades == 0 {
+		maxDailyTrades = model.DefaultMaxDailyTrades
+	}
+	if maxDailyTrades < model.MinMaxDailyTrades || maxDailyTrades > model.MaxMaxDailyTrades {
+		return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d",
+			apperror.ErrBadRequest, model.MinMaxDailyTrades, model.MaxMaxDailyTrades)
+	}
+
 	account := &model.BrokerAccount{
 		UserID:               userID,
 		BrokerType:           brokerType,
@@ -335,6 +344,7 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 		RiskMode:             riskMode,
 		RiskPercent:          riskPercent,
 		LotSize:              lotSize,
+		MaxDailyTrades:       maxDailyTrades,
 		BreakevenEnabled:     false,
 		BreakevenTriggerR:    model.DefaultBreakevenTriggerR,
 		PartialCloseEnabled:  false,
@@ -458,6 +468,17 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 		}
 		account.RiskMode = riskMode
 		account.LotSize = lotSize
+	}
+
+	if req.MaxDailyTrades != nil {
+		v := *req.MaxDailyTrades
+		if v < model.MinMaxDailyTrades || v > model.MaxMaxDailyTrades {
+			return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d",
+				apperror.ErrBadRequest, model.MinMaxDailyTrades, model.MaxMaxDailyTrades)
+		}
+		account.MaxDailyTrades = v
+	} else if account.MaxDailyTrades <= 0 {
+		account.MaxDailyTrades = model.DefaultMaxDailyTrades
 	}
 
 	if req.BreakevenEnabled != nil {
@@ -889,6 +910,11 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		partialCloseTriggerR = model.DefaultPartialCloseTriggerR
 	}
 
+	maxDailyTrades := account.MaxDailyTrades
+	if maxDailyTrades <= 0 {
+		maxDailyTrades = model.DefaultMaxDailyTrades
+	}
+
 	return dto.AccountResponse{
 		ID:                   account.ID,
 		BrokerType:           account.BrokerType,
@@ -898,6 +924,7 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		RiskMode:             account.RiskMode,
 		RiskPercent:          account.RiskPercent,
 		LotSize:              account.LotSize,
+		MaxDailyTrades:       maxDailyTrades,
 		BreakevenEnabled:     account.BreakevenEnabled,
 		BreakevenTriggerR:    breakevenTriggerR,
 		PartialCloseEnabled:  account.PartialCloseEnabled,
@@ -1308,6 +1335,7 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 			RiskMode:             riskMode,
 			RiskPercent:          riskPercent,
 			LotSize:              lotSize,
+			MaxDailyTrades:       model.DefaultMaxDailyTrades,
 			BreakevenEnabled:     false,
 			BreakevenTriggerR:    model.DefaultBreakevenTriggerR,
 			PartialCloseEnabled:  false,

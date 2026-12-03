@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
-import { ArrowRight, BellRing, TrendingDown, TrendingUp } from 'lucide-react'
+import { ArrowRight, BellRing, ChevronDown, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import {
   Button,
   Card,
@@ -9,11 +9,13 @@ import {
   EmptyState,
   PageHeader,
   Skeleton,
+  StatusDot,
   TradeStatusGroup,
 } from '@/components/ui'
-import { usePositions, useSignals, useSystemStatus } from '@/lib/queries'
+import { useAccounts, usePositions, useSignals, useSystemStatus } from '@/lib/queries'
 import { formatDateTime, formatMoney, formatR } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import type { BrokerAccount } from '@/types/api'
 import { PageHeaderActions } from './components/PageHeaderActions'
 import { OnboardingCard, OnboardingModal } from '@/features/onboarding'
 import { AccountStatusCard } from './components/AccountStatusCard'
@@ -83,11 +85,16 @@ function ActionableSignalBanner() {
   )
 }
 
-function RecentPositionsCard() {
+function RecentPositionsCard({ accountId }: { accountId?: string }) {
   const { data, isLoading } = usePositions(POSISI_LIMIT_DASHBOARD)
   const { data: status } = useSystemStatus()
 
-  const recent = (data ?? []).slice(0, 6)
+  const recent = useMemo(() => {
+    const filtered = accountId
+      ? (data ?? []).filter((p) => p.broker_account_id === accountId)
+      : (data ?? [])
+    return filtered.slice(0, 6)
+  }, [data, accountId])
 
   return (
     <Card className="flex h-full flex-col border-border/80 bg-card/95">
@@ -206,8 +213,132 @@ function RecentPositionsCard() {
   )
 }
 
+const DASHBOARD_ACCOUNT_KEY = 'ila_dashboard_account_id'
+
+function DashboardAccountSelector({
+  accounts,
+  selectedAccount,
+  onSelect,
+}: {
+  accounts: BrokerAccount[]
+  selectedAccount: BrokerAccount
+  onSelect: (id: string) => void
+}) {
+  const { data: status } = useSystemStatus()
+  const daily = status?.daily_by_account?.[selectedAccount.id]
+  const usedTrades = daily?.total_trades ?? 0
+  const maxTrades = daily?.max_trades ?? selectedAccount.max_daily_trades ?? 2
+  const healthy =
+    selectedAccount.is_active && !selectedAccount.is_frozen && !selectedAccount.last_error
+  const dotState = !selectedAccount.is_active
+    ? 'idle'
+    : healthy
+      ? 'online'
+      : selectedAccount.is_frozen
+        ? 'pending'
+        : 'offline'
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-card/95 px-3 py-2 sm:px-3.5">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:flex-initial">
+        <span className="hidden items-center gap-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex">
+          <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+          Akun Broker
+        </span>
+
+        <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-initial">
+          <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center">
+            <StatusDot state={dotState} label={selectedAccount.label || selectedAccount.broker_type} />
+          </span>
+          <select
+            aria-label="Pilih akun broker dashboard"
+            value={selectedAccount.id}
+            onChange={(e) => onSelect(e.target.value)}
+            className="h-9 w-full appearance-none rounded-lg border border-border bg-background pl-7 pr-8 text-xs font-semibold text-foreground transition-colors hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {accounts.map((acc) => {
+              const name = acc.label || acc.external_account_id || acc.broker_type
+              const accDaily = status?.daily_by_account?.[acc.id]
+              const used = accDaily?.total_trades ?? 0
+              const max = accDaily?.max_trades ?? acc.max_daily_trades ?? 2
+              return (
+                <option key={acc.id} value={acc.id}>
+                  {name} ({acc.mode.toUpperCase()} · {used}/{max})
+                </option>
+              )
+            })}
+          </select>
+          <ChevronDown
+            className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+        <span
+          className={cn(
+            'rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase',
+            selectedAccount.mode === 'auto'
+              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+              : 'border-border bg-secondary/60 text-foreground',
+          )}
+        >
+          {selectedAccount.mode}
+        </span>
+        {(selectedAccount.equity > 0 || selectedAccount.balance > 0) && (
+          <span className="font-mono font-semibold text-foreground">
+            {formatMoney(selectedAccount.equity > 0 ? selectedAccount.equity : selectedAccount.balance)}
+          </span>
+        )}
+        <span className="hidden text-border sm:inline">·</span>
+        <span className="font-mono">
+          Jatah{' '}
+          <strong className="font-semibold text-foreground">
+            {usedTrades}/{maxTrades}
+          </strong>
+        </span>
+        <Link
+          to={`/akun/${selectedAccount.id}`}
+          className="ml-0.5 inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-4 hover:underline"
+        >
+          Atur
+          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+        </Link>
+      </div>
+    </div>
+  )
+}
+
 export default function DashboardPage() {
   const [onboardingOpen, setOnboardingOpen] = useState(false)
+  const { data: accounts } = useAccounts()
+  const [storedAccountId, setStoredAccountId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(DASHBOARD_ACCOUNT_KEY) ?? ''
+    } catch {
+      return ''
+    }
+  })
+
+  const accountList = accounts ?? []
+  const selectedAccount = useMemo(() => {
+    if (accountList.length === 0) return null
+    const matched = accountList.find((a) => a.id === storedAccountId)
+    if (matched) return matched
+    return accountList.find((a) => a.is_active) ?? accountList[0] ?? null
+  }, [accountList, storedAccountId])
+
+  useEffect(() => {
+    if (!selectedAccount) return
+    try {
+      localStorage.setItem(DASHBOARD_ACCOUNT_KEY, selectedAccount.id)
+    } catch {
+      // Abaikan bila storage dibatasi browser.
+    }
+  }, [selectedAccount])
+
+  const selectedAccountId = selectedAccount?.id
 
   return (
     <>
@@ -229,6 +360,15 @@ export default function DashboardPage() {
           />
         </div>
 
+        {/* Dropdown Pemilih Akun Broker (Kiri Atas) */}
+        {selectedAccount && (
+          <DashboardAccountSelector
+            accounts={accountList}
+            selectedAccount={selectedAccount}
+            onSelect={setStoredAccountId}
+          />
+        )}
+
         {/* Status Akun & Onboarding (widget tipis di mobile, kartu penuh di desktop) */}
         <div className="hidden lg:block">
           <AccountStatusCard />
@@ -244,12 +384,12 @@ export default function DashboardPage() {
         <ActionableSignalBanner />
 
         {/* Baris 1: 4 Kartu KPI (2x2 kompak di HP/tablet, 4x1 di xl) */}
-        <DashboardKpiStrip />
+        <DashboardKpiStrip accountId={selectedAccountId} account={selectedAccount} />
 
         {/* Baris 2: Kurva Performa (7) + Radar Terpanas (5) */}
         <div className="grid gap-3.5 sm:gap-4 lg:grid-cols-12 lg:gap-5">
           <div className="min-w-0 lg:col-span-7">
-            <PerformanceCurveCard />
+            <PerformanceCurveCard accountId={selectedAccountId} />
           </div>
           <div className="min-w-0 lg:col-span-5">
             <RadarPriorityCard />
@@ -259,10 +399,10 @@ export default function DashboardPage() {
         {/* Baris 3: Posisi Terkini (7) + Akun Broker Aktif (5) */}
         <div className="grid gap-3.5 sm:gap-4 lg:grid-cols-12 lg:gap-5">
           <div className="min-w-0 lg:col-span-7">
-            <RecentPositionsCard />
+            <RecentPositionsCard accountId={selectedAccountId} />
           </div>
           <div className="min-w-0 lg:col-span-5">
-            <BrokerStatusCard />
+            <BrokerStatusCard selectedAccountId={selectedAccountId} />
           </div>
         </div>
       </div>

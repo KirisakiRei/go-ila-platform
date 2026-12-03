@@ -20,7 +20,7 @@ func allModels() []any {
 		&model.AuditLog{}, &model.ApprovalToken{}, &model.OnboardingToken{},
 		&model.NotificationLog{}, &model.UserSignal{}, &model.SignalEvent{},
 		&model.ExecutionRecord{}, &model.BrokerAccountState{}, &model.DailySummary{},
-		&model.EngineState{}, &model.Session{}, &model.Role{}, &model.Permission{},
+		&model.AccountDailySummary{}, &model.EngineState{}, &model.Session{}, &model.Role{}, &model.Permission{},
 		&model.RolePermission{}, &model.TwoFactor{}, &model.RecoveryCode{},
 		&model.TwoFactorChallenge{}, &model.LegalDocument{}, &model.LegalAcceptance{},
 		&model.UserAdminNote{}, &model.Plan{}, &model.PlanFeature{},

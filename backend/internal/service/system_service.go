@@ -26,6 +26,12 @@ type DailySummaryReader interface {
 	FindDailySummary(ctx context.Context, userID, day string) (*model.DailySummary, error)
 }
 
+// AccountDailySummaryReader membaca kuota harian seluruh akun broker milik user
+// dalam satu kueri batch untuk dashboard.
+type AccountDailySummaryReader interface {
+	ListAccountDailySummariesByUser(ctx context.Context, userID, day string) ([]model.AccountDailySummary, error)
+}
+
 // SystemService menyajikan status sistem untuk dashboard.
 type SystemService interface {
 	Status(ctx context.Context, userID string) (*dto.SystemStatus, error)
@@ -118,17 +124,25 @@ func (s *systemService) Status(ctx context.Context, userID string) (*dto.SystemS
 		}
 	}
 
-	brokers, err := s.brokerStatus(ctx, userID)
+	accounts, err := s.accounts.ListByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	brokers, err := s.brokerStatus(ctx, userID, accounts)
 	if err != nil {
 		return nil, err
 	}
 	status.Brokers = brokers
 
-	daily, err := s.dailyStatus(ctx, userID, now)
+	daily, dailyByAccount, err := s.dailyStatus(ctx, userID, accounts, now)
 	if err != nil {
 		return nil, err
 	}
 	status.Daily = daily
+	if len(dailyByAccount) > 0 {
+		status.DailyByAccount = dailyByAccount
+	}
 
 	// Dokumen wajib yang belum disetujui menahan eksekusi dan pembayaran.
 	if s.legal != nil {
@@ -143,12 +157,7 @@ func (s *systemService) Status(ctx context.Context, userID string) (*dto.SystemS
 }
 
 // brokerStatus menghitung akun yang terhubung dari telemetry terakhir.
-func (s *systemService) brokerStatus(ctx context.Context, userID string) (dto.BrokerStatus, error) {
-	accounts, err := s.accounts.ListByUser(ctx, userID)
-	if err != nil {
-		return dto.BrokerStatus{}, err
-	}
-
+func (s *systemService) brokerStatus(ctx context.Context, userID string, accounts []model.BrokerAccount) (dto.BrokerStatus, error) {
 	out := dto.BrokerStatus{Total: len(accounts)}
 	if len(accounts) == 0 {
 		return out, nil
@@ -175,25 +184,111 @@ func (s *systemService) brokerStatus(ctx context.Context, userID string) (dto.Br
 	return out, nil
 }
 
-// dailyStatus menyusun kuota hari ini dalam WIB.
-func (s *systemService) dailyStatus(ctx context.Context, userID string, now time.Time) (dto.DailyResponse, error) {
+// dailyStatus menyusun kuota hari ini dalam WIB, baik agregat maupun per akun broker.
+func (s *systemService) dailyStatus(ctx context.Context, userID string, accounts []model.BrokerAccount, now time.Time) (dto.DailyResponse, map[string]dto.DailyResponse, error) {
 	day := runner.DayKey(now)
 	// Tengah malam hari akuntansi, disajikan dalam WIB dan NY.
 	dayStart := runner.DayStart(now)
-
-	summary, err := s.daily.FindDailySummary(ctx, userID, day)
-	if err != nil {
-		return dto.DailyResponse{}, err
-	}
+	dayPair := dto.NewTimePair(dayStart)
 
 	open, err := s.positions.FindOpenByUser(ctx, userID)
 	if err != nil {
-		return dto.DailyResponse{}, err
+		return dto.DailyResponse{}, nil, err
+	}
+
+	openByAccount := make(map[string]int, len(accounts))
+	for _, pos := range open {
+		if pos.BrokerAccountID != "" {
+			openByAccount[pos.BrokerAccountID]++
+		}
+	}
+
+	if reader, ok := s.daily.(AccountDailySummaryReader); ok && len(accounts) > 0 {
+		rows, listErr := reader.ListAccountDailySummariesByUser(ctx, userID, day)
+		if listErr != nil {
+			return dto.DailyResponse{}, nil, listErr
+		}
+		summaryByAccount := make(map[string]model.AccountDailySummary, len(rows))
+		for _, row := range rows {
+			summaryByAccount[row.BrokerAccountID] = row
+		}
+
+		perAccount := make(map[string]dto.DailyResponse, len(accounts))
+		agg := dto.DailyResponse{
+			Day:       day,
+			DayPair:   dayPair,
+			OpenCount: len(open),
+		}
+		activeCount := 0
+		lockedActiveCount := 0
+		var lastLockReason string
+		var lastLockedAt *time.Time
+
+		for _, acc := range accounts {
+			maxT := acc.MaxDailyTrades
+			if maxT <= 0 {
+				maxT = s.maxTrades
+			}
+			sum := summaryByAccount[acc.ID]
+			item := dto.DailyResponse{
+				Day:         day,
+				DayPair:     dayPair,
+				MaxTrades:   maxT,
+				OpenCount:   openByAccount[acc.ID],
+				TotalTrades: sum.TotalTrades,
+				WinCount:    sum.WinCount,
+				LossCount:   sum.LossCount,
+			}
+			if sum.LockedAt != nil {
+				item.Locked = true
+				item.LockReason = sum.LockReason
+				item.LockedAt = sum.LockedAt
+			}
+			perAccount[acc.ID] = item
+
+			if acc.IsActive {
+				activeCount++
+				agg.MaxTrades += item.MaxTrades
+				agg.TotalTrades += item.TotalTrades
+				agg.WinCount += item.WinCount
+				agg.LossCount += item.LossCount
+				if item.Locked {
+					lockedActiveCount++
+					lastLockReason = item.LockReason
+					lastLockedAt = item.LockedAt
+				}
+			}
+		}
+
+		if activeCount == 0 {
+			// Semua akun nonaktif: tampilkan ringkasan akun pertama agar tetap informatif.
+			first := perAccount[accounts[0].ID]
+			return first, perAccount, nil
+		}
+		if activeCount == 1 {
+			for _, acc := range accounts {
+				if acc.IsActive {
+					return perAccount[acc.ID], perAccount, nil
+				}
+			}
+		}
+		if lockedActiveCount == activeCount {
+			agg.Locked = true
+			agg.LockReason = lastLockReason
+			agg.LockedAt = lastLockedAt
+		}
+		return agg, perAccount, nil
+	}
+
+	// Fallback kompatibilitas saat belum ada akun broker atau reader hanya mendukung ringkasan user.
+	summary, err := s.daily.FindDailySummary(ctx, userID, day)
+	if err != nil {
+		return dto.DailyResponse{}, nil, err
 	}
 
 	out := dto.DailyResponse{
 		Day:         day,
-		DayPair:     dto.NewTimePair(dayStart),
+		DayPair:     dayPair,
 		MaxTrades:   s.maxTrades,
 		OpenCount:   len(open),
 		TotalTrades: summary.TotalTrades,
@@ -205,7 +300,7 @@ func (s *systemService) dailyStatus(ctx context.Context, userID string, now time
 		out.LockReason = summary.LockReason
 		out.LockedAt = summary.LockedAt
 	}
-	return out, nil
+	return out, nil, nil
 }
 
 // marketLabel memberi keterangan bahasa manusia atas status pasar.

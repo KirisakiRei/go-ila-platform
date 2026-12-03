@@ -110,12 +110,13 @@ func TestApproveMenembusKuotaHarian(t *testing.T) {
 	pub := &fakePublisher{}
 	addUser(store, "u1", "basic", "manual", true)
 
-	// Kuota otomatis sudah penuh: dua trade selesai hari ini.
-	store.daily[dailyKey("u1", runner.DayKey(time.Now()))] = &model.DailySummary{
-		UserID:      "u1",
-		Day:         runner.DayKey(time.Now()),
-		TotalTrades: 2,
-		LossCount:   2,
+	// Kuota otomatis sudah penuh: dua trade selesai hari ini untuk akun broker ini.
+	store.accountDaily[dailyKey("acct-u1", runner.DayKey(time.Now()))] = &model.AccountDailySummary{
+		BrokerAccountID: "acct-u1",
+		UserID:          "u1",
+		Day:             runner.DayKey(time.Now()),
+		TotalTrades:     2,
+		LossCount:       2,
 	}
 
 	svc := newService(store, pub)
@@ -204,8 +205,8 @@ func TestApproveTetapMenolakAkunDibanned(t *testing.T) {
 	addUser(store, "u1", "basic", "manual", true)
 	store.users["u1"].Status = "banned"
 
-	store.daily[dailyKey("u1", runner.DayKey(time.Now()))] = &model.DailySummary{
-		UserID: "u1", Day: runner.DayKey(time.Now()), TotalTrades: 5,
+	store.accountDaily[dailyKey("acct-u1", runner.DayKey(time.Now()))] = &model.AccountDailySummary{
+		BrokerAccountID: "acct-u1", UserID: "u1", Day: runner.DayKey(time.Now()), TotalTrades: 5,
 	}
 
 	svc := newService(store, pub)

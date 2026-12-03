@@ -14,11 +14,18 @@ import {
   tanggalWIB,
 } from '@/features/signals/lib/kondisi-pasar'
 import { EASE_OUT, buildEquityCurve } from '../lib/dashboard-metrics'
+import type { BrokerAccount } from '@/types/api'
 
-export function DashboardKpiStrip() {
+export function DashboardKpiStrip({
+  accountId,
+  account,
+}: {
+  accountId?: string
+  account?: BrokerAccount | null
+} = {}) {
   const reduceMotion = useReducedMotion()
   const { data: status, isLoading: loadingStatus } = useSystemStatus()
-  const { data: positions, isLoading: loadingPos } = usePositions(POSISI_LIMIT_DASHBOARD)
+  const { data: allPositions, isLoading: loadingPos } = usePositions(POSISI_LIMIT_DASHBOARD)
   const { data: publik } = useQuery({
     queryKey: ['public', 'status'],
     queryFn: publicContentApi.status,
@@ -34,21 +41,25 @@ export function DashboardKpiStrip() {
     )
   }
 
-  const daily = status?.daily
+  const positions = accountId
+    ? (allPositions ?? []).filter((p) => p.broker_account_id === accountId)
+    : (allPositions ?? [])
+
+  const daily = (accountId ? status?.daily_by_account?.[accountId] : undefined) ?? status?.daily
   const pasar = kondisiPasar(status?.market, publik?.market)
   const curve30d = buildEquityCurve(positions, '30d')
 
   const closedHariIni = daily
-    ? (positions ?? []).filter((p) => p.closed_at && tanggalWIB(p.closed_at) === daily.day)
+    ? positions.filter((p) => p.closed_at && tanggalWIB(p.closed_at) === daily.day)
     : []
   const plHariIni = closedHariIni.reduce((sum, p) => sum + (p.profit_loss ?? 0), 0)
   const rHariIni = closedHariIni.reduce((sum, p) => sum + (p.outcome_r ?? 0), 0)
   const adaClosedHariIni = closedHariIni.length > 0
 
-  const openPositions = (positions ?? []).filter((p) => p.status === 'OPEN')
-  const openCount = daily?.open_count ?? openPositions.length
+  const openPositions = positions.filter((p) => p.status === 'OPEN')
+  const openCount = accountId ? (daily?.open_count ?? openPositions.length) : (daily?.open_count ?? openPositions.length)
   const totalTrades = daily?.total_trades ?? 0
-  const maxTrades = Math.max(1, daily?.max_trades ?? 3)
+  const maxTrades = Math.max(1, daily?.max_trades ?? account?.max_daily_trades ?? 2)
   const kuotaRatio = Math.min(1, totalTrades / maxTrades)
   const sisaKuota = Math.max(0, maxTrades - totalTrades)
 

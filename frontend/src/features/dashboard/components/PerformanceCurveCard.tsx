@@ -24,12 +24,19 @@ const METRICS: Array<{ id: CurveMetric; label: string }> = [
   { id: 'pnl', label: 'P/L' },
 ]
 
-export function PerformanceCurveCard() {
+export function PerformanceCurveCard({ accountId }: { accountId?: string } = {}) {
   const [period, setPeriod] = useState<CurvePeriod>('30d')
   const [metric, setMetric] = useState<CurveMetric>('r')
   const [fullscreen, setFullscreen] = useState(false)
 
-  const { data: positions, isLoading } = usePositions(POSISI_LIMIT_DASHBOARD)
+  const { data: allPositions, isLoading } = usePositions(POSISI_LIMIT_DASHBOARD)
+  const positions = useMemo(
+    () =>
+      accountId
+        ? (allPositions ?? []).filter((p) => p.broker_account_id === accountId)
+        : allPositions,
+    [allPositions, accountId],
+  )
   const summary = useMemo(() => buildEquityCurve(positions, period), [positions, period])
 
   const curvePoints = useMemo(() => {

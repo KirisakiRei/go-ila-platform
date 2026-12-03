@@ -190,6 +190,25 @@ func (DailySummary) TableName() string {
 	return "daily_summary"
 }
 
+// AccountDailySummary adalah kuota harian per akun broker per hari WIB.
+// Setiap akun broker memiliki batas dan status lock harian independen.
+type AccountDailySummary struct {
+	BrokerAccountID string     `gorm:"type:varchar(36);primaryKey" json:"broker_account_id"`
+	UserID          string     `gorm:"type:varchar(36);index;not null" json:"user_id"`
+	Day             string     `gorm:"type:varchar(10);primaryKey" json:"day"`
+	WinCount        int        `gorm:"not null;default:0" json:"win_count"`
+	LossCount       int        `gorm:"not null;default:0" json:"loss_count"`
+	TotalTrades     int        `gorm:"not null;default:0" json:"total_trades"`
+	LockedAt        *time.Time `json:"locked_at"`
+	LockReason      string     `gorm:"type:varchar(255)" json:"lock_reason"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+// TableName menetapkan nama tabel.
+func (AccountDailySummary) TableName() string {
+	return "account_daily_summary"
+}
+
 // EngineState mencatat status koneksi Runner ke engine, dipakai health check.
 type EngineState struct {
 	ID            string `gorm:"primaryKey;type:varchar(40)" json:"id"`

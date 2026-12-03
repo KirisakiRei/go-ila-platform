@@ -11,8 +11,10 @@ type CreateAccountRequest struct {
 	RiskMode    string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
 	RiskPercent float64 `json:"risk_percent"`
 	// LotSize dipakai bila RiskMode=lot. Kosong berarti bawaan 0.01.
-	LotSize  float64 `json:"lot_size"`
-	IsDryRun bool    `json:"is_dry_run"`
+	LotSize float64 `json:"lot_size"`
+	// MaxDailyTrades adalah batas eksekusi harian per akun broker (default 2).
+	MaxDailyTrades int  `json:"max_daily_trades"`
+	IsDryRun       bool `json:"is_dry_run"`
 
 	// Token hanya untuk Match-Trader; disimpan terenkripsi.
 	Token string `json:"token"`
@@ -28,6 +30,7 @@ type UpdateAccountRequest struct {
 	RiskPercent *float64 `json:"risk_percent"`
 	// LotSize dipakai bila RiskMode=lot.
 	LotSize              *float64 `json:"lot_size"`
+	MaxDailyTrades       *int     `json:"max_daily_trades"`
 	BreakevenEnabled     *bool    `json:"breakeven_enabled"`
 	BreakevenTriggerR    *float64 `json:"breakeven_trigger_r"`
 	PartialCloseEnabled  *bool    `json:"partial_close_enabled"`
@@ -52,6 +55,7 @@ type AccountResponse struct {
 	RiskMode             string     `json:"risk_mode"`
 	RiskPercent          float64    `json:"risk_percent"`
 	LotSize              float64    `json:"lot_size"`
+	MaxDailyTrades       int        `json:"max_daily_trades"`
 	BreakevenEnabled     bool       `json:"breakeven_enabled"`
 	BreakevenTriggerR    float64    `json:"breakeven_trigger_r"`
 	PartialCloseEnabled  bool       `json:"partial_close_enabled"`

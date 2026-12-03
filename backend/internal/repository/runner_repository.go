@@ -99,6 +99,13 @@ type RunnerRepository interface {
 	RecordDailyOutcome(ctx context.Context, userID, day string, won bool) error
 	LockDaily(ctx context.Context, userID, day, reason string) error
 
+	// Kuota harian per akun broker.
+	GetAccountDailySummary(ctx context.Context, brokerAccountID, day string) (*model.AccountDailySummary, error)
+	ListAccountDailySummariesByUser(ctx context.Context, userID, day string) ([]model.AccountDailySummary, error)
+	IncrementAccountDailyTrade(ctx context.Context, userID, brokerAccountID, day string) error
+	RecordAccountDailyOutcome(ctx context.Context, userID, brokerAccountID, day string, won bool) error
+	LockAccountDaily(ctx context.Context, userID, brokerAccountID, day, reason string) error
+
 	// Akun & telemetry.
 	ListBrokerAccountsByUser(ctx context.Context, userID string) ([]model.BrokerAccount, error)
 	FindBrokerAccount(ctx context.Context, accountID, userID string) (*model.BrokerAccount, error)
@@ -796,6 +803,108 @@ func (r *runnerRepository) LockDaily(ctx context.Context, userID, day, reason st
 		}).Error
 	if err != nil {
 		return fmt.Errorf("mengunci hari user: %w", err)
+	}
+	return nil
+}
+
+func (r *runnerRepository) GetAccountDailySummary(ctx context.Context, brokerAccountID, day string) (*model.AccountDailySummary, error) {
+	var summary model.AccountDailySummary
+	err := r.db.WithContext(ctx).
+		Where("broker_account_id = ? AND day = ?", brokerAccountID, day).
+		First(&summary).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return &model.AccountDailySummary{BrokerAccountID: brokerAccountID, Day: day}, nil
+		}
+		return nil, fmt.Errorf("membaca ringkasan harian akun: %w", err)
+	}
+	return &summary, nil
+}
+
+func (r *runnerRepository) ListAccountDailySummariesByUser(ctx context.Context, userID, day string) ([]model.AccountDailySummary, error) {
+	var rows []model.AccountDailySummary
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND day = ?", userID, day).
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca ringkasan harian seluruh akun: %w", err)
+	}
+	return rows, nil
+}
+
+func (r *runnerRepository) IncrementAccountDailyTrade(ctx context.Context, userID, brokerAccountID, day string) error {
+	now := time.Now().UTC()
+	err := r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "broker_account_id"}, {Name: "day"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"total_trades": gorm.Expr("account_daily_summary.total_trades + 1"),
+				"updated_at":   now,
+			}),
+		}).
+		Create(&model.AccountDailySummary{
+			BrokerAccountID: brokerAccountID,
+			UserID:          userID,
+			Day:             day,
+			TotalTrades:     1,
+			UpdatedAt:       now,
+		}).Error
+	if err != nil {
+		return fmt.Errorf("menambah hitungan trade harian akun: %w", err)
+	}
+	return nil
+}
+
+func (r *runnerRepository) RecordAccountDailyOutcome(ctx context.Context, userID, brokerAccountID, day string, won bool) error {
+	now := time.Now().UTC()
+	column := "loss_count"
+	if won {
+		column = "win_count"
+	}
+
+	err := r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "broker_account_id"}, {Name: "day"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				column:       gorm.Expr(fmt.Sprintf("account_daily_summary.%s + 1", column)),
+				"updated_at": now,
+			}),
+		}).
+		Create(&model.AccountDailySummary{
+			BrokerAccountID: brokerAccountID,
+			UserID:          userID,
+			Day:             day,
+			WinCount:        boolToInt(won),
+			LossCount:       boolToInt(!won),
+			UpdatedAt:       now,
+		}).Error
+	if err != nil {
+		return fmt.Errorf("mencatat hasil harian akun: %w", err)
+	}
+	return nil
+}
+
+func (r *runnerRepository) LockAccountDaily(ctx context.Context, userID, brokerAccountID, day, reason string) error {
+	now := time.Now().UTC()
+	err := r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "broker_account_id"}, {Name: "day"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"locked_at":   now,
+				"lock_reason": reason,
+				"updated_at":  now,
+			}),
+		}).
+		Create(&model.AccountDailySummary{
+			BrokerAccountID: brokerAccountID,
+			UserID:          userID,
+			Day:             day,
+			LockReason:      reason,
+			LockedAt:        &now,
+			UpdatedAt:       now,
+		}).Error
+	if err != nil {
+		return fmt.Errorf("mengunci hari akun: %w", err)
 	}
 	return nil
 }

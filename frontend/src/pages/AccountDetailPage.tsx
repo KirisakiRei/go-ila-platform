@@ -518,6 +518,14 @@ const TRIGGER_R_OPTIONS = [
 ] as const
 
 const PARTIAL_PERCENT_PRESETS = [25, 50, 75] as const
+const DAILY_TRADE_PRESETS = [1, 2, 3, 5] as const
+
+function normalizeMaxDailyTrades(v: number | undefined): number {
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 10) {
+    return Math.round(v)
+  }
+  return 2
+}
 
 function normalizeTriggerR(v: number | undefined): number {
   if (v === 0.25 || v === 0.5 || v === 1 || v === 1.5) return v
@@ -599,6 +607,9 @@ function TabRiskSettings({
   const [riskMode, setRiskMode] = useState<RiskMode>(account.risk_mode ?? 'percent')
   const [riskPercent, setRiskPercent] = useState(account.risk_percent)
   const [lotSize, setLotSize] = useState(account.lot_size ?? 0.01)
+  const [maxDailyTradesInput, setMaxDailyTradesInput] = useState(() =>
+    String(normalizeMaxDailyTrades(account.max_daily_trades)),
+  )
   const [isActive, setIsActive] = useState(account.is_active)
 
   const [beEnabled, setBeEnabled] = useState(Boolean(account.breakeven_enabled))
@@ -622,12 +633,20 @@ function TabRiskSettings({
     parsedPartialPercent >= 1 &&
     parsedPartialPercent <= 100
 
+  const parsedMaxDailyTrades = Number(maxDailyTradesInput)
+  const maxDailyTradesValid =
+    maxDailyTradesInput.trim() !== '' &&
+    Number.isInteger(parsedMaxDailyTrades) &&
+    parsedMaxDailyTrades >= 1 &&
+    parsedMaxDailyTrades <= 10
+
   // Risiko di atas 1% tetap disimpan, tetapi wajib dikonfirmasi lebih dulu.
   const risikoAgresif = riskMode === 'percent' && riskPercent > 1
   const risikoTidakSah =
     riskMode === 'percent' && (!Number.isFinite(riskPercent) || riskPercent < 0.1 || riskPercent > 5)
   const lotTidakSah =
     riskMode === 'lot' && (!Number.isFinite(lotSize) || lotSize < 0.01 || lotSize > 10)
+  const dailyTradesTidakSah = !maxDailyTradesValid
   const partialTidakSah = partialEnabled && !partialPercentValid
 
   const isDirty =
@@ -636,6 +655,7 @@ function TabRiskSettings({
     riskMode !== (account.risk_mode ?? 'percent') ||
     Number(riskPercent) !== account.risk_percent ||
     Number(lotSize) !== (account.lot_size ?? 0.01) ||
+    parsedMaxDailyTrades !== normalizeMaxDailyTrades(account.max_daily_trades) ||
     isActive !== account.is_active ||
     beEnabled !== Boolean(account.breakeven_enabled) ||
     beTriggerR !== normalizeTriggerR(account.breakeven_trigger_r) ||
@@ -654,6 +674,9 @@ function TabRiskSettings({
           risk_mode: riskMode,
           risk_percent: Number(riskPercent),
           lot_size: Number(lotSize),
+          max_daily_trades: maxDailyTradesValid
+            ? parsedMaxDailyTrades
+            : normalizeMaxDailyTrades(account.max_daily_trades),
           breakeven_enabled: beEnabled,
           breakeven_trigger_r: beTriggerR,
           partial_close_enabled: partialEnabled,
@@ -684,6 +707,10 @@ function TabRiskSettings({
       setNotice({ kind: 'error', text: 'Ukuran lot harus 0,01 sampai 10,00.' })
       return
     }
+    if (dailyTradesTidakSah) {
+      setNotice({ kind: 'error', text: 'Batas trade per hari harus bilangan bulat 1 sampai 10.' })
+      return
+    }
     if (partialTidakSah) {
       setNotice({ kind: 'error', text: 'Persentase partial close harus bilangan bulat 1% sampai 100%.' })
       return
@@ -700,6 +727,7 @@ function TabRiskSettings({
     setRiskMode('percent')
     setRiskPercent(0.5)
     setLotSize(0.01)
+    setMaxDailyTradesInput('2')
     setIsActive(true)
     setBeEnabled(false)
     setBeTriggerR(1)
@@ -708,7 +736,7 @@ function TabRiskSettings({
     setPartialTriggerR(1)
     setNotice({
       kind: 'success',
-      text: 'Setelan dikembalikan ke default (Manual, Risk 0,5%, Break Even & Partial Close nonaktif). Klik Simpan untuk menerapkan.',
+      text: 'Setelan dikembalikan ke default (Manual, Risk 0,5%, 2 trade/hari, Break Even & Partial Close nonaktif). Klik Simpan untuk menerapkan.',
     })
   }
 
@@ -877,6 +905,61 @@ function TabRiskSettings({
                       : 'Rentang 0,01 – 10,00 lot per order.'}
                   </p>
                 </div>
+              )}
+            </div>
+
+            {/* Batas Trade per Hari (Independen per Akun Broker) */}
+            <div className="space-y-2 border-t border-border/60 pt-4">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <Label htmlFor="max-daily-trades" className="text-xs font-medium">
+                    Batas Trade per Hari
+                  </Label>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Jatah eksekusi harian (WIB) terpisah khusus untuk akun broker ini. Default 2.
+                  </p>
+                </div>
+                <div className="mt-2 flex items-center gap-2 sm:mt-0">
+                  <div className="inline-flex rounded-lg border border-border/80 bg-muted/50 p-0.5">
+                    {DAILY_TRADE_PRESETS.map((preset) => {
+                      const active = parsedMaxDailyTrades === preset
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setMaxDailyTradesInput(String(preset))}
+                          className={`min-h-[30px] min-w-[32px] rounded-md px-2 text-xs font-semibold tabular-nums transition-colors duration-150 ${
+                            active
+                              ? 'bg-background text-foreground shadow-xs'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="relative w-28">
+                    <Input
+                      id="max-daily-trades"
+                      type="number"
+                      step="1"
+                      min="1"
+                      max="10"
+                      value={maxDailyTradesInput}
+                      onChange={(e) => setMaxDailyTradesInput(e.target.value)}
+                      className="h-9 pr-14 tabular-nums"
+                    />
+                    <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[11px] font-medium text-muted-foreground">
+                      / hari
+                    </span>
+                  </div>
+                </div>
+              </div>
+              {dailyTradesTidakSah && (
+                <p className="text-[11px] text-destructive">
+                  Masukkan bilangan bulat antara 1 sampai 10 trade per hari.
+                </p>
               )}
             </div>
           </section>

@@ -123,3 +123,49 @@ func TestSystemStatusTanpaAkun(t *testing.T) {
 		t.Fatalf("status kosong tidak sesuai: %+v", status)
 	}
 }
+
+type fakeAccountDailyReader struct {
+	fakeDailyReader
+	rows []model.AccountDailySummary
+}
+
+func (f *fakeAccountDailyReader) ListAccountDailySummariesByUser(context.Context, string, string) ([]model.AccountDailySummary, error) {
+	return f.rows, nil
+}
+
+func TestSystemStatusDailyByAccountIndependen(t *testing.T) {
+	accounts := &fakeAccountRepo{accounts: map[string]*model.BrokerAccount{
+		"a1": {Base: model.Base{ID: "a1"}, UserID: userIDTest, BrokerType: "matchtrader", IsActive: true, MaxDailyTrades: 2},
+		"a2": {Base: model.Base{ID: "a2"}, UserID: userIDTest, BrokerType: "matchtrader", IsActive: true, MaxDailyTrades: 4},
+	}}
+	now := time.Now().UTC()
+	svc := NewSystemService(SystemServiceDeps{
+		Accounts: accounts,
+		States:   &fakeStateLister{},
+		Engines:  &fakeEngineReader{},
+		Daily: &fakeAccountDailyReader{
+			rows: []model.AccountDailySummary{
+				{BrokerAccountID: "a1", UserID: userIDTest, TotalTrades: 2, WinCount: 1, LockedAt: &now, LockReason: "daily_win"},
+				{BrokerAccountID: "a2", UserID: userIDTest, TotalTrades: 1, LossCount: 1},
+			},
+		},
+		Positions: &fakePositionLister{},
+		MaxTrades: 2,
+	})
+
+	status, err := svc.Status(context.Background(), userIDTest)
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	d1 := status.DailyByAccount["a1"]
+	d2 := status.DailyByAccount["a2"]
+	if d1.TotalTrades != 2 || d1.MaxTrades != 2 || !d1.Locked {
+		t.Fatalf("daily a1 tidak sesuai: %+v", d1)
+	}
+	if d2.TotalTrades != 1 || d2.MaxTrades != 4 || d2.Locked {
+		t.Fatalf("daily a2 tidak sesuai: %+v", d2)
+	}
+	if status.Daily.TotalTrades != 3 || status.Daily.MaxTrades != 6 || status.Daily.Locked {
+		t.Fatalf("daily agregat tidak sesuai: %+v", status.Daily)
+	}
+}

@@ -56,6 +56,7 @@ func main() {
 		&model.AccountExecutionLock{},
 		&model.BrokerAccountState{},
 		&model.DailySummary{},
+		&model.AccountDailySummary{},
 		&model.EngineState{},
 		&model.Session{},
 		&model.Role{},

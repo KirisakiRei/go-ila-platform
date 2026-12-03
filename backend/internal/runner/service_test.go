@@ -26,15 +26,16 @@ import (
 type fakeStore struct {
 	mu sync.Mutex
 
-	signals     map[string]*model.Signal
-	userSignals map[string]*model.UserSignal
-	positions   map[string]*model.Position
-	executions  map[string]*model.ExecutionRecord
-	daily       map[string]*model.DailySummary
-	users       map[string]*model.User
-	accounts    map[string]*model.BrokerAccount
-	subs        []model.Subscription
-	events      []model.SignalEvent
+	signals      map[string]*model.Signal
+	userSignals  map[string]*model.UserSignal
+	positions    map[string]*model.Position
+	executions   map[string]*model.ExecutionRecord
+	daily        map[string]*model.DailySummary
+	accountDaily map[string]*model.AccountDailySummary
+	users        map[string]*model.User
+	accounts     map[string]*model.BrokerAccount
+	subs         []model.Subscription
+	events       []model.SignalEvent
 	// correlations adalah peta korelasi SMT yang disajikan ke Runner.
 	correlations map[string][]string
 	// switches menyimpan saklar metode per akun × pair untuk pengujian.
@@ -57,6 +58,7 @@ func newFakeStore() *fakeStore {
 		positions:    map[string]*model.Position{},
 		executions:   map[string]*model.ExecutionRecord{},
 		daily:        map[string]*model.DailySummary{},
+		accountDaily: map[string]*model.AccountDailySummary{},
 		users:        map[string]*model.User{},
 		accounts:     map[string]*model.BrokerAccount{},
 		correlations: map[string][]string{},
@@ -455,6 +457,68 @@ func (s *fakeStore) dailyOrCreate(userID, day string) *model.DailySummary {
 	}
 	created := &model.DailySummary{UserID: userID, Day: day}
 	s.daily[key] = created
+	return created
+}
+
+func (s *fakeStore) GetAccountDailySummary(_ context.Context, brokerAccountID, day string) (*model.AccountDailySummary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if summary, ok := s.accountDaily[dailyKey(brokerAccountID, day)]; ok {
+		copySummary := *summary
+		return &copySummary, nil
+	}
+	return &model.AccountDailySummary{BrokerAccountID: brokerAccountID, Day: day}, nil
+}
+
+func (s *fakeStore) ListAccountDailySummariesByUser(_ context.Context, userID, day string) ([]model.AccountDailySummary, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []model.AccountDailySummary
+	for _, summary := range s.accountDaily {
+		if summary.UserID == userID && summary.Day == day {
+			out = append(out, *summary)
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) IncrementAccountDailyTrade(_ context.Context, userID, brokerAccountID, day string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	summary := s.accountDailyOrCreate(userID, brokerAccountID, day)
+	summary.TotalTrades++
+	return nil
+}
+
+func (s *fakeStore) RecordAccountDailyOutcome(_ context.Context, userID, brokerAccountID, day string, won bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	summary := s.accountDailyOrCreate(userID, brokerAccountID, day)
+	if won {
+		summary.WinCount++
+	} else {
+		summary.LossCount++
+	}
+	return nil
+}
+
+func (s *fakeStore) LockAccountDaily(_ context.Context, userID, brokerAccountID, day, reason string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	summary := s.accountDailyOrCreate(userID, brokerAccountID, day)
+	now := time.Now().UTC()
+	summary.LockedAt = &now
+	summary.LockReason = reason
+	return nil
+}
+
+func (s *fakeStore) accountDailyOrCreate(userID, brokerAccountID, day string) *model.AccountDailySummary {
+	key := dailyKey(brokerAccountID, day)
+	if existing, ok := s.accountDaily[key]; ok {
+		return existing
+	}
+	created := &model.AccountDailySummary{UserID: userID, BrokerAccountID: brokerAccountID, Day: day}
+	s.accountDaily[key] = created
 	return created
 }
 
@@ -887,8 +951,8 @@ func TestAutoModeOpensPosition(t *testing.T) {
 		t.Fatalf("status user = %q, ingin CONSUMED", us.Status)
 	}
 
-	// Kuota harian bertambah begitu order hidup.
-	summary, _ := store.GetDailySummary(context.Background(), "u1", runner.DayKey(time.Now()))
+	// Kuota harian akun bertambah begitu order hidup.
+	summary, _ := store.GetAccountDailySummary(context.Background(), "acct-u1", runner.DayKey(time.Now()))
 	if summary.TotalTrades != 1 {
 		t.Fatalf("TotalTrades = %d, ingin 1", summary.TotalTrades)
 	}
@@ -1015,7 +1079,7 @@ func TestStopAfterWin(t *testing.T) {
 	addUser(store, "u1", "plus", "auto", true)
 
 	day := runner.DayKey(time.Now())
-	_ = store.RecordDailyOutcome(context.Background(), "u1", day, true)
+	_ = store.RecordAccountDailyOutcome(context.Background(), "u1", "acct-u1", day, true)
 
 	svc := newService(store, pub)
 	svc.HandleSignal(context.Background(), readySignal("XAUUSD", time.Hour))
@@ -1038,8 +1102,8 @@ func TestTwoStrikeOut(t *testing.T) {
 	addUser(store, "u1", "plus", "auto", true)
 
 	day := runner.DayKey(time.Now())
-	_ = store.RecordDailyOutcome(context.Background(), "u1", day, false)
-	_ = store.RecordDailyOutcome(context.Background(), "u1", day, false)
+	_ = store.RecordAccountDailyOutcome(context.Background(), "u1", "acct-u1", day, false)
+	_ = store.RecordAccountDailyOutcome(context.Background(), "u1", "acct-u1", day, false)
 
 	svc := newService(store, pub)
 	svc.HandleSignal(context.Background(), readySignal("XAUUSD", time.Hour))
@@ -1057,8 +1121,8 @@ func TestDailyQuotaExhausted(t *testing.T) {
 	addUser(store, "u1", "plus", "auto", true)
 
 	day := runner.DayKey(time.Now())
-	_ = store.IncrementDailyTrade(context.Background(), "u1", day)
-	_ = store.IncrementDailyTrade(context.Background(), "u1", day)
+	_ = store.IncrementAccountDailyTrade(context.Background(), "u1", "acct-u1", day)
+	_ = store.IncrementAccountDailyTrade(context.Background(), "u1", "acct-u1", day)
 
 	svc := newService(store, pub)
 	svc.HandleSignal(context.Background(), readySignal("XAUUSD", time.Hour))
@@ -1066,6 +1130,69 @@ func TestDailyQuotaExhausted(t *testing.T) {
 	us, _ := store.FindUserSignal(context.Background(), "u1", "sig-XAUUSD")
 	if us.RejectReason != string(runner.RejectDailyQuota) {
 		t.Fatalf("alasan = %q, ingin kuota habis", us.RejectReason)
+	}
+}
+
+// Kuota harian terpisah per akun broker: akun A penuh tidak menahan akun B.
+func TestDailyQuotaIsolatedPerBrokerAccount(t *testing.T) {
+	store := newFakeStore()
+	pub := &fakePublisher{}
+	addUser(store, "u1", "plus", "auto", true)
+
+	// Tambah akun broker kedua milik user yang sama.
+	store.accounts["acct-u1-b"] = &model.BrokerAccount{
+		Base:           model.Base{ID: "acct-u1-b"},
+		UserID:         "u1",
+		BrokerType:     "matchtrader",
+		Label:          "Akun B",
+		Mode:           "auto",
+		RiskPercent:    0.5,
+		MaxDailyTrades: 2,
+		IsActive:       true,
+		IsDryRun:       true,
+	}
+
+	day := runner.DayKey(time.Now())
+	// Akun A sudah habis kuota (2/2), Akun B masih 0/2.
+	_ = store.IncrementAccountDailyTrade(context.Background(), "u1", "acct-u1", day)
+	_ = store.IncrementAccountDailyTrade(context.Background(), "u1", "acct-u1", day)
+
+	svc := newService(store, pub)
+	svc.HandleSignal(context.Background(), readySignal("XAUUSD", time.Hour))
+
+	positions, _ := store.ListOpenPositionsByUser(context.Background(), "u1")
+	if len(positions) != 1 {
+		t.Fatalf("posisi terbuka = %d, ingin 1 (dari akun B)", len(positions))
+	}
+	if positions[0].BrokerAccountID != "acct-u1-b" {
+		t.Fatalf("eksekusi masuk ke %q, ingin acct-u1-b", positions[0].BrokerAccountID)
+	}
+	sumB, _ := store.GetAccountDailySummary(context.Background(), "acct-u1-b", day)
+	if sumB.TotalTrades != 1 {
+		t.Fatalf("kuota akun B = %d, ingin 1", sumB.TotalTrades)
+	}
+}
+
+// Pengaturan MaxDailyTrades per akun broker dihormati saat evaluasi kuota.
+func TestCustomMaxDailyTradesPerAccount(t *testing.T) {
+	store := newFakeStore()
+	pub := &fakePublisher{}
+	addUser(store, "u1", "plus", "auto", true)
+	store.accounts["acct-u1"].MaxDailyTrades = 3
+
+	day := runner.DayKey(time.Now())
+	// Sudah 2 trade (kalah), namun kuota akun ini disetel 3.
+	_ = store.IncrementAccountDailyTrade(context.Background(), "u1", "acct-u1", day)
+	_ = store.IncrementAccountDailyTrade(context.Background(), "u1", "acct-u1", day)
+	_ = store.RecordAccountDailyOutcome(context.Background(), "u1", "acct-u1", day, false)
+	_ = store.RecordAccountDailyOutcome(context.Background(), "u1", "acct-u1", day, false)
+
+	svc := newService(store, pub)
+	svc.HandleSignal(context.Background(), readySignal("XAUUSD", time.Hour))
+
+	positions, _ := store.ListOpenPositionsByUser(context.Background(), "u1")
+	if len(positions) != 1 {
+		t.Fatalf("posisi terbuka = %d, ingin 1 karena MaxDailyTrades=3", len(positions))
 	}
 }
 
@@ -1276,7 +1403,7 @@ func TestSkipDoesNotConsumeQuota(t *testing.T) {
 		t.Fatalf("Skip: %v", err)
 	}
 
-	summary, _ := store.GetDailySummary(context.Background(), "u1", runner.DayKey(time.Now()))
+	summary, _ := store.GetAccountDailySummary(context.Background(), "acct-u1", runner.DayKey(time.Now()))
 	if summary.TotalTrades != 0 {
 		t.Fatalf("TotalTrades = %d, ingin 0", summary.TotalTrades)
 	}
