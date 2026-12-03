@@ -309,7 +309,7 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <ShellPage>
-                <Suspense fallback={<FullPageLoading label="Memuat ILA AI..." />}>
+                <Suspense fallback={<FullPageLoading label="Memuat ILA AI..." contained />}>
                   <AssistantPage />
                 </Suspense>
               </ShellPage>

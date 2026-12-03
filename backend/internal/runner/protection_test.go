@@ -250,6 +250,9 @@ func TestProtectionOrderBEBeforePartialAndIdempotencyKey(t *testing.T) {
 	if p.PartialClosedLot != 0.20 || p.LotSize != 0.20 {
 		t.Fatalf("lot setelah partial 50%% = (closed=%v, rem=%v), ingin (0.20, 0.20)", p.PartialClosedLot, p.LotSize)
 	}
+	if p.PartialClosePrice != 3012 {
+		t.Fatalf("PartialClosePrice = %v, ingin 3012", p.PartialClosePrice)
+	}
 }
 
 func TestProtectionPartial100PercentAndTinyLotSkip(t *testing.T) {

@@ -126,7 +126,7 @@ export function BrokerStatusCard({
                       <span>·</span>
                       <span className="font-mono">{riskLabel}</span>
                       <span>·</span>
-                      <span className="font-mono tabular-nums" title="Kuota trade hari ini">
+                      <span className="font-mono tabular-nums" title="Limit trade hari ini">
                         {usedDaily}/{maxDaily} hari ini
                       </span>
                     </div>

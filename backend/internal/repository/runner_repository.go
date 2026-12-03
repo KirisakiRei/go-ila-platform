@@ -570,13 +570,14 @@ func (r *runnerRepository) UpdatePosition(ctx context.Context, pos *model.Positi
 	res := r.db.WithContext(ctx).Model(&model.Position{}).
 		Where("id = ?", pos.ID).
 		Updates(map[string]any{
-			"stop_loss":          pos.StopLoss,
-			"lot_size":           pos.LotSize,
-			"initial_stop_loss":  pos.InitialStopLoss,
-			"initial_lot_size":   pos.InitialLotSize,
-			"breakeven_moved_at": pos.BreakevenMovedAt,
-			"partial_closed_at":  pos.PartialClosedAt,
-			"partial_closed_lot": pos.PartialClosedLot,
+			"stop_loss":           pos.StopLoss,
+			"lot_size":            pos.LotSize,
+			"initial_stop_loss":   pos.InitialStopLoss,
+			"initial_lot_size":    pos.InitialLotSize,
+			"breakeven_moved_at":  pos.BreakevenMovedAt,
+			"partial_closed_at":   pos.PartialClosedAt,
+			"partial_closed_lot":  pos.PartialClosedLot,
+			"partial_close_price": pos.PartialClosePrice,
 		})
 	if res.Error != nil {
 		return fmt.Errorf("memperbarui proteksi posisi: %w", res.Error)

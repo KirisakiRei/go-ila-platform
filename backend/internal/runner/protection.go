@@ -168,6 +168,7 @@ func (s *Service) evaluateProtection(
 				} else {
 					pos.PartialClosedAt = &now
 					pos.PartialClosedLot = openLots
+					pos.PartialClosePrice = price
 					if err := s.store.UpdatePosition(ctx, pos); err != nil {
 						s.logger.Warn("proteksi: partial close 100% berhasil namun gagal simpan DB",
 							"position_id", pos.ID, "error", err.Error())
@@ -236,6 +237,7 @@ func (s *Service) evaluateProtection(
 						}
 						pos.PartialClosedAt = &now
 						pos.PartialClosedLot = closed
+						pos.PartialClosePrice = price
 						pos.LotSize = roundTo(remaining, 4)
 						if err := s.store.UpdatePosition(ctx, pos); err != nil {
 							s.logger.Warn("proteksi: partial close berhasil namun gagal simpan DB",

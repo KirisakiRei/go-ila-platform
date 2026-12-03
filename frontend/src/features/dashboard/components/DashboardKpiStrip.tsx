@@ -186,7 +186,7 @@ export function DashboardKpiStrip({
         </Link>
       </motion.div>
 
-      {/* 4. Kuota & Kondisi Pasar */}
+      {/* 4. Limit & Kondisi Pasar */}
       <motion.div {...cardMotion(3)}>
         <Card className="h-full border-border/80 bg-card/95 transition-colors duration-150 hover:border-foreground/25">
           <CardContent className="flex h-full min-w-0 flex-col justify-between p-3 sm:p-4">
@@ -211,7 +211,7 @@ export function DashboardKpiStrip({
 
             <div className="mt-1.5 sm:mt-2">
               <div className="flex items-baseline justify-between gap-1.5">
-                <span className="text-[11px] text-muted-foreground sm:text-xs">Kuota</span>
+                <span className="text-[11px] text-muted-foreground sm:text-xs">Limit</span>
                 <span className="font-mono text-xs font-bold tabular-nums text-foreground sm:text-sm">
                   {totalTrades}/{maxTrades}
                 </span>
@@ -235,7 +235,7 @@ export function DashboardKpiStrip({
                 <span className="truncate">
                   {daily?.locked
                     ? daily.lock_reason || 'Entry ditahan'
-                    : jadwalBerikut ?? `Sisa ${sisaKuota} slot`}
+                    : jadwalBerikut ?? `Sisa ${sisaKuota} trade`}
                 </span>
                 {publik?.time_pair?.ny && (
                   <span className="hidden shrink-0 font-mono text-[10.5px] sm:inline">

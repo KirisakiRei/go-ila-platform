@@ -39,6 +39,7 @@ const BAR_SECONDS: Record<string, number> = {
 }
 
 const POSITION_LIMIT = 500
+const PARTIAL_LINE_COLOR = '#f59e0b'
 
 /**
  * pilihTimeframe memilih timeframe terkecil yang jendelanya masih memuat titik
@@ -180,6 +181,18 @@ function PositionTimeframeChart({
     windowStart > 0 &&
     snapKeBar(entryTime, [windowStart, windowEnd], lastBarEnd) === null
 
+  const partialTime = toUnix(position.partial_closed_at)
+  const partialPrice = useMemo(() => {
+    if (!position.partial_closed_at) return 0
+    if (position.partial_close_price && position.partial_close_price > 0) {
+      return position.partial_close_price
+    }
+    if (partialTime <= 0 || candles.length === 0 || windowStart <= 0) return 0
+    const snapped = snapKeBar(partialTime, candles.map((c) => c.time), lastBarEnd)
+    if (snapped === null) return 0
+    return candles.find((c) => c.time === snapped)?.close ?? 0
+  }, [position.partial_closed_at, position.partial_close_price, partialTime, candles, windowStart, lastBarEnd])
+
   const { priceLines, markers, segments } = useMemo(() => {
     const lines: PriceLineSpec[] = []
     const marks: ChartMarkerSpec[] = []
@@ -211,6 +224,16 @@ function PositionTimeframeChart({
         color: theme.stopLoss,
         title: `SL ${formatPrice(position.stop_loss, digits)}`,
         style: 'solid',
+        width: 1,
+      })
+    }
+
+    if (partialPrice > 0) {
+      lines.push({
+        price: partialPrice,
+        color: PARTIAL_LINE_COLOR,
+        title: `Partial ${formatPrice(partialPrice, digits)}`,
+        style: 'dashed',
         width: 1,
       })
     }
@@ -260,6 +283,7 @@ function PositionTimeframeChart({
     entryTime,
     exitTime,
     hasExit,
+    partialPrice,
     theme,
     digits,
   ])
@@ -296,6 +320,11 @@ function PositionTimeframeChart({
             </span>
           )}
           <span className="tabular">Entry {formatPrice(position.open_price, digits)}</span>
+          {partialPrice > 0 && (
+            <span className="tabular font-medium text-amber-600 dark:text-amber-400">
+              Partial {formatPrice(partialPrice, digits)}
+            </span>
+          )}
           {hasExit && (
             <span className="tabular">Exit {formatPrice(position.exit_price, digits)}</span>
           )}

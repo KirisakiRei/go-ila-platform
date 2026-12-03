@@ -6,13 +6,18 @@ const marketCandles = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/queries', () => ({ useMarketCandles: marketCandles }))
 vi.mock('@/features/charts/PriceChart', () => ({
   PriceChart: (props: {
-    priceLines: { price: number }[]
+    priceLines: { price: number; color: string; style?: string; title: string }[]
     segments: { fromPrice: number; toPrice: number }[]
     footer: React.ReactNode
     emptyMessage: string
   }) => (
     <div data-testid="chart">
       <span>{props.priceLines.map((line) => line.price).join('|')}</span>
+      <span>
+        {props.priceLines
+          .map((line) => `${line.title}:${line.style ?? 'solid'}:${line.color}`)
+          .join('|')}
+      </span>
       <span>
         {props.segments.map((segment) => `${segment.fromPrice}→${segment.toPrice}`).join('|')}
       </span>
@@ -154,5 +159,22 @@ describe('Position execution HTF/LTF', () => {
     marketCandles.mockReturnValue({ data: { candles: [] } })
     rerender(<PositionExecutionChart position={position} mobile />)
     expect(screen.getByText(/Candle untuk rentang posisi ini tidak tersedia/)).toBeInTheDocument()
+  })
+
+  it('draws yellow dashed line for partial close price when present', () => {
+    render(
+      <PositionExecutionChart
+        position={{
+          ...position,
+          stop_loss: 4001,
+          breakeven_moved_at: '2026-11-25T10:15:00Z',
+          partial_closed_at: '2026-11-25T10:20:00Z',
+          partial_closed_lot: 0.05,
+          partial_close_price: 4011,
+        }}
+      />,
+    )
+    expect(screen.getAllByText('4001|4001|4011|4031')).toHaveLength(2)
+    expect(screen.getAllByText(/Partial 4011[,.]00:dashed:#f59e0b/)).toHaveLength(2)
   })
 })

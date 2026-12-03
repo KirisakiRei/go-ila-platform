@@ -18,7 +18,6 @@ import { cn } from '@/lib/utils'
 import type { BrokerAccount } from '@/types/api'
 import { PageHeaderActions } from './components/PageHeaderActions'
 import { OnboardingCard, OnboardingModal } from '@/features/onboarding'
-import { AccountStatusCard } from './components/AccountStatusCard'
 import { DashboardGreetingBar } from './components/DashboardGreetingBar'
 import { DashboardOnboardingWidget } from './components/DashboardOnboardingWidget'
 import { POSISI_LIMIT_DASHBOARD } from '@/features/signals/lib/kondisi-pasar'
@@ -258,12 +257,9 @@ function DashboardAccountSelector({
           >
             {accounts.map((acc) => {
               const name = acc.label || acc.external_account_id || acc.broker_type
-              const accDaily = status?.daily_by_account?.[acc.id]
-              const used = accDaily?.total_trades ?? 0
-              const max = accDaily?.max_trades ?? acc.max_daily_trades ?? 2
               return (
                 <option key={acc.id} value={acc.id}>
-                  {name} ({acc.mode.toUpperCase()} · {used}/{max})
+                  {name}
                 </option>
               )
             })}
@@ -293,7 +289,7 @@ function DashboardAccountSelector({
         )}
         <span className="hidden text-border sm:inline">·</span>
         <span className="font-mono">
-          Jatah{' '}
+          Limit{' '}
           <strong className="font-semibold text-foreground">
             {usedTrades}/{maxTrades}
           </strong>
@@ -369,10 +365,7 @@ export default function DashboardPage() {
           />
         )}
 
-        {/* Status Akun & Onboarding (widget tipis di mobile, kartu penuh di desktop) */}
-        <div className="hidden lg:block">
-          <AccountStatusCard />
-        </div>
+        {/* Onboarding (widget tipis di mobile, kartu penuh di desktop) */}
         <div className="lg:hidden">
           <DashboardOnboardingWidget onOpenOnboarding={() => setOnboardingOpen(true)} />
         </div>

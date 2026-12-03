@@ -708,7 +708,7 @@ function TabRiskSettings({
       return
     }
     if (dailyTradesTidakSah) {
-      setNotice({ kind: 'error', text: 'Batas trade per hari harus bilangan bulat 1 sampai 10.' })
+      setNotice({ kind: 'error', text: 'Limit harus bilangan bulat 1 sampai 10 trade per hari.' })
       return
     }
     if (partialTidakSah) {
@@ -908,15 +908,15 @@ function TabRiskSettings({
               )}
             </div>
 
-            {/* Batas Trade per Hari (Independen per Akun Broker) */}
+            {/* Limit Trade (Independen per Akun Broker) */}
             <div className="space-y-2 border-t border-border/60 pt-4">
               <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <Label htmlFor="max-daily-trades" className="text-xs font-medium">
-                    Batas Trade per Hari
+                    Limit Trade
                   </Label>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Jatah eksekusi harian (WIB) terpisah khusus untuk akun broker ini. Default 2.
+                    Limit eksekusi harian (WIB) khusus untuk akun broker ini. Default 2.
                   </p>
                 </div>
                 <div className="mt-2 flex items-center gap-2 sm:mt-0">

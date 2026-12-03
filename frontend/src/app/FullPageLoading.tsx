@@ -11,10 +11,20 @@ import { Logo } from '@/components/brand/Logo'
  * `role="status"` dengan `aria-live="polite"` menjaga pembaca layar tetap
  * diberi tahu bahwa sistem sedang memuat, karena animasinya murni visual.
  */
-export function FullPageLoading({ label }: { label: string }) {
+export function FullPageLoading({
+  label,
+  contained = false,
+}: {
+  label: string
+  contained?: boolean
+}) {
   return (
     <div
-      className="flex min-h-full flex-col items-center justify-center gap-3 text-muted-foreground"
+      className={
+        contained
+          ? 'flex min-h-[65dvh] w-full flex-col items-center justify-center gap-3 px-4 text-center text-muted-foreground'
+          : 'flex min-h-dvh w-full flex-col items-center justify-center gap-3 px-4 text-center text-muted-foreground'
+      }
       role="status"
       aria-live="polite"
     >

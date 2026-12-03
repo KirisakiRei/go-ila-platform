@@ -516,6 +516,7 @@ export type Position = {
   breakeven_moved_at?: string | null
   partial_closed_at?: string | null
   partial_closed_lot?: number
+  partial_close_price?: number
   opened_at: string
   opened_at_pair: TimePair
   closed_at: string | null

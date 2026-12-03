@@ -107,33 +107,34 @@ type SignalResponse struct {
 
 // PositionResponse adalah posisi hidup atau tertutup milik user.
 type PositionResponse struct {
-	SourceSignalID   string     `json:"source_signal_id,omitempty"`
-	Htf              string     `json:"htf,omitempty"`
-	Ltf              string     `json:"ltf,omitempty"`
-	FeedSource       string     `json:"feed_source,omitempty"`
-	ID               string     `json:"id"`
-	BrokerAccountID  string     `json:"broker_account_id,omitempty"`
-	Symbol           string     `json:"symbol"`
-	StrategyVersion  string     `json:"strategy_version"`
-	Direction        string     `json:"direction"`
-	TicketNumber     string     `json:"ticket_number"`
-	LotSize          float64    `json:"lot_size"`
-	OpenPrice        float64    `json:"open_price"`
-	StopLoss         float64    `json:"stop_loss"`
-	TakeProfit       float64    `json:"take_profit"`
-	ExitPrice        float64    `json:"exit_price"`
-	ProfitLoss       float64    `json:"profit_loss"`
-	OutcomeR         float64    `json:"outcome_r"`
-	RiskPercent      float64    `json:"risk_percent"`
-	Status           string     `json:"status"`
-	IsDryRun         bool       `json:"is_dry_run"`
-	BreakevenMovedAt *time.Time `json:"breakeven_moved_at,omitempty"`
-	PartialClosedAt  *time.Time `json:"partial_closed_at,omitempty"`
-	PartialClosedLot float64    `json:"partial_closed_lot,omitempty"`
-	OpenedAt         time.Time  `json:"opened_at"`
-	OpenedAtPair     TimePair   `json:"opened_at_pair"`
-	ClosedAt         *time.Time `json:"closed_at,omitempty"`
-	ClosedAtPair     *TimePair  `json:"closed_at_pair,omitempty"`
+	SourceSignalID    string     `json:"source_signal_id,omitempty"`
+	Htf               string     `json:"htf,omitempty"`
+	Ltf               string     `json:"ltf,omitempty"`
+	FeedSource        string     `json:"feed_source,omitempty"`
+	ID                string     `json:"id"`
+	BrokerAccountID   string     `json:"broker_account_id,omitempty"`
+	Symbol            string     `json:"symbol"`
+	StrategyVersion   string     `json:"strategy_version"`
+	Direction         string     `json:"direction"`
+	TicketNumber      string     `json:"ticket_number"`
+	LotSize           float64    `json:"lot_size"`
+	OpenPrice         float64    `json:"open_price"`
+	StopLoss          float64    `json:"stop_loss"`
+	TakeProfit        float64    `json:"take_profit"`
+	ExitPrice         float64    `json:"exit_price"`
+	ProfitLoss        float64    `json:"profit_loss"`
+	OutcomeR          float64    `json:"outcome_r"`
+	RiskPercent       float64    `json:"risk_percent"`
+	Status            string     `json:"status"`
+	IsDryRun          bool       `json:"is_dry_run"`
+	BreakevenMovedAt  *time.Time `json:"breakeven_moved_at,omitempty"`
+	PartialClosedAt   *time.Time `json:"partial_closed_at,omitempty"`
+	PartialClosedLot  float64    `json:"partial_closed_lot,omitempty"`
+	PartialClosePrice float64    `json:"partial_close_price,omitempty"`
+	OpenedAt          time.Time  `json:"opened_at"`
+	OpenedAtPair      TimePair   `json:"opened_at_pair"`
+	ClosedAt          *time.Time `json:"closed_at,omitempty"`
+	ClosedAtPair      *TimePair  `json:"closed_at_pair,omitempty"`
 	// PnLKnown=false berarti hasil belum terbaca dari broker. Antarmuka wajib
 	// menampilkan "—", bukan US$0,00 yang menyesatkan (plans/19 C9).
 	PnLKnown bool `json:"pnl_known"`

@@ -91,11 +91,11 @@ export function KondisiHariIni({ className }: { className?: string }) {
           </div>
         </div>
 
-        {/* Baris 2: kuota trading hari ini */}
+        {/* Baris 2: limit trading hari ini */}
         <div className="border-t border-border pt-3">
           <div className="flex items-baseline justify-between">
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              Kuota Trading
+              Limit
             </p>
             <p className="font-mono text-[12.5px] font-semibold text-foreground">
               {daily.total_trades} / {daily.max_trades}
@@ -116,8 +116,8 @@ export function KondisiHariIni({ className }: { className?: string }) {
             {daily.locked
               ? daily.lock_reason || 'Entry baru ditahan sampai besok.'
               : bolehTrading
-                ? `Sisa ${sisa} eksekusi hari ini`
-                : 'Kuota hari ini sudah terpakai penuh'}
+                ? `Sisa ${sisa} trade hari ini`
+                : 'Limit hari ini sudah terpakai penuh'}
           </p>
         </div>
 
