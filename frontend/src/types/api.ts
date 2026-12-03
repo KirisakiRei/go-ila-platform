@@ -517,6 +517,7 @@ export type Position = {
   partial_closed_at?: string | null
   partial_closed_lot?: number
   partial_close_price?: number
+  partial_closed_profit?: number | null
   opened_at: string
   opened_at_pair: TimePair
   closed_at: string | null

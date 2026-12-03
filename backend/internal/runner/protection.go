@@ -239,6 +239,29 @@ func (s *Service) evaluateProtection(
 						pos.PartialClosedLot = closed
 						pos.PartialClosePrice = price
 						pos.LotSize = roundTo(remaining, 4)
+						if closedSlices, closedErr := client.ClosedSince(ctx, pos.OpenedAt.Unix()-60); closedErr == nil {
+							var partialSum float64
+							var matched bool
+							var latestAt int64
+							var latestPrice float64
+							for _, slice := range closedSlices {
+								if slice.Ticket != pos.TicketNumber {
+									continue
+								}
+								partialSum = roundTo(partialSum+slice.Profit, 2)
+								matched = true
+								if slice.ClosedAt >= latestAt && slice.ExitPrice > 0 {
+									latestAt = slice.ClosedAt
+									latestPrice = slice.ExitPrice
+								}
+							}
+							if matched {
+								pos.PartialClosedProfit = &partialSum
+								if latestPrice > 0 {
+									pos.PartialClosePrice = latestPrice
+								}
+							}
+						}
 						if err := s.store.UpdatePosition(ctx, pos); err != nil {
 							s.logger.Warn("proteksi: partial close berhasil namun gagal simpan DB",
 								"position_id", pos.ID, "error", err.Error())

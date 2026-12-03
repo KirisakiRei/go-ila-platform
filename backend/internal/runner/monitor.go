@@ -283,29 +283,34 @@ func (s *Service) syncPosition(ctx context.Context, pos *model.Position) bool {
 		return false
 	}
 
-	// Match-Trader mencatat setiap slice partial close sebagai baris terpisah
-	// dengan id (Ticket) yang sama; jumlahkan seluruh profit agar PnL & R utuh.
-	var (
-		found bool
-		agg   broker.ClosedPosition
-	)
+	// Match-Trader & cTrader mencatat setiap slice partial close sebagai baris
+	// terpisah dengan Ticket sama; pisahkan profit slice awal (partial) dan
+	// slice terakhir (exit final) sambil tetap menjumlahkan total PnL & R.
+	var slices []broker.ClosedPosition
 	for _, item := range closed {
-		if item.Ticket != pos.TicketNumber {
-			continue
-		}
-		if !found {
-			agg = item
-			found = true
-			continue
-		}
-		agg.Profit = roundTo(agg.Profit+item.Profit, 2)
-		if item.ClosedAt >= agg.ClosedAt {
-			agg.ExitPrice = item.ExitPrice
-			agg.Reason = item.Reason
-			agg.ClosedAt = item.ClosedAt
+		if item.Ticket == pos.TicketNumber {
+			slices = append(slices, item)
 		}
 	}
-	if found {
+	if len(slices) > 0 {
+		sort.SliceStable(slices, func(i, j int) bool {
+			return slices[i].ClosedAt < slices[j].ClosedAt
+		})
+		last := slices[len(slices)-1]
+		agg := last
+		if len(slices) >= 2 {
+			var partialProfit float64
+			for _, slice := range slices[:len(slices)-1] {
+				partialProfit = roundTo(partialProfit+slice.Profit, 2)
+			}
+			agg.Profit = roundTo(partialProfit+last.Profit, 2)
+			if pos.PartialClosedAt != nil {
+				pos.PartialClosedProfit = &partialProfit
+				if pos.PartialClosePrice <= 0 && slices[0].ExitPrice > 0 {
+					pos.PartialClosePrice = slices[0].ExitPrice
+				}
+			}
+		}
 		s.applyClose(ctx, pos, agg)
 		return false
 	}

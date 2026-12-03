@@ -202,6 +202,25 @@ function PositionTimeframeChart({
 
     const hasEntry = entryTime > 0 && position.open_price > 0
     const hasPartial = partialTime > 0 && partialPrice > 0
+    const hasPartialProfit =
+      typeof position.partial_closed_profit === 'number' &&
+      Number.isFinite(position.partial_closed_profit)
+    const partialPnl = hasPartialProfit ? (position.partial_closed_profit as number) : 0
+    const exitPnl = hasPartialProfit
+      ? Math.round((position.profit_loss - partialPnl) * 100) / 100
+      : position.profit_loss
+    const hasSplitR =
+      hasPartialProfit &&
+      hasExit &&
+      position.pnl_known &&
+      position.profit_loss !== 0 &&
+      position.outcome_r !== 0
+    const partialR = hasSplitR
+      ? Math.round((partialPnl / (position.profit_loss / position.outcome_r)) * 100) / 100
+      : 0
+    const exitR = hasSplitR
+      ? Math.round((position.outcome_r - partialR) * 100) / 100
+      : position.outcome_r
 
     if (hasEntry) {
       marks.push({
@@ -242,8 +261,11 @@ function PositionTimeframeChart({
     }
 
     if (hasPartial) {
-      const partialLotText =
-        position.partial_closed_lot && position.partial_closed_lot > 0
+      const partialLabel = hasPartialProfit
+        ? hasSplitR
+          ? `${formatMoney(partialPnl)} (${formatR(partialR)})`
+          : formatMoney(partialPnl)
+        : position.partial_closed_lot && position.partial_closed_lot > 0
           ? `Partial ${formatNumber(position.partial_closed_lot, 2)} @ ${formatPrice(partialPrice, digits)}`
           : `Partial @ ${formatPrice(partialPrice, digits)}`
 
@@ -252,7 +274,7 @@ function PositionTimeframeChart({
         position: partialPrice >= position.open_price ? 'aboveBar' : 'belowBar',
         color: PARTIAL_LINE_COLOR,
         shape: 'circle',
-        text: partialLotText,
+        text: partialLabel,
       })
 
       if (hasEntry) {
@@ -277,13 +299,18 @@ function PositionTimeframeChart({
     }
 
     if (hasExit) {
-      const menang = position.profit_loss >= 0
+      const menang = exitPnl >= 0
+      const exitLabel =
+        hasPartialProfit && !hasSplitR && position.outcome_r !== 0
+          ? formatMoney(exitPnl)
+          : `${formatMoney(exitPnl)} (${formatR(exitR)})`
+
       marks.push({
         time: exitTime,
         position: menang ? 'aboveBar' : 'belowBar',
         color: menang ? theme.profit : theme.loss,
         shape: 'circle',
-        text: `${formatMoney(position.profit_loss)} (${formatR(position.outcome_r)})`,
+        text: exitLabel,
       })
 
       if (hasPartial) {
@@ -316,8 +343,10 @@ function PositionTimeframeChart({
     position.exit_price,
     position.profit_loss,
     position.outcome_r,
+    position.pnl_known,
     position.lot_size,
     position.partial_closed_lot,
+    position.partial_closed_profit,
     position.status,
     entryTime,
     exitTime,

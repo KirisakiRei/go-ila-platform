@@ -427,6 +427,12 @@ func TestSyncPositionAggregatesMultiSlicePartialCloseAndUsesInitialRisk(t *testi
 	if closedPos.OutcomeR != 0.5 {
 		t.Fatalf("OutcomeR = %v, ingin 0.50R (berbasis InitialStopLoss & InitialLotSize)", closedPos.OutcomeR)
 	}
+	if closedPos.PartialClosedProfit == nil || *closedPos.PartialClosedProfit != 100.0 {
+		t.Fatalf("PartialClosedProfit = %v, ingin 100.0", closedPos.PartialClosedProfit)
+	}
+	if closedPos.PartialClosePrice != 3010 {
+		t.Fatalf("PartialClosePrice = %v, ingin 3010", closedPos.PartialClosePrice)
+	}
 }
 
 func TestProtectionBackfillsInitialRiskForLegacyOpenPosition(t *testing.T) {

@@ -208,4 +208,25 @@ describe('Position execution HTF/LTF', () => {
     expect(screen.getAllByText(/circle:#f59e0b:aboveBar:Partial 0[,.]05 @ 4\.?011[,.]00/)).toHaveLength(2)
     expect(screen.getAllByText('4001→4011:#f59e0b')).toHaveLength(2)
   })
+
+  it('splits partial and exit marker profits while keeping total profit in footer', () => {
+    render(
+      <PositionExecutionChart
+        position={{
+          ...position,
+          stop_loss: 4001,
+          profit_loss: 150.06,
+          outcome_r: 0.98,
+          breakeven_moved_at: '2026-11-25T10:15:00Z',
+          partial_closed_at: '2026-11-25T10:20:00Z',
+          partial_closed_lot: 0.05,
+          partial_close_price: 4011,
+          partial_closed_profit: 33.4,
+        }}
+      />,
+    )
+    expect(screen.getAllByText(/circle:#f59e0b:aboveBar:US\$33[,.]40 \(\+0\.22R\)/)).toHaveLength(2)
+    expect(screen.getAllByText(/circle:[^:]+:aboveBar:US\$116[,.]66 \(\+0\.76R\)/)).toHaveLength(2)
+    expect(screen.getAllByText(/US\$150[,.]06 \(\+0\.98R\)/)).toHaveLength(2)
+  })
 })
