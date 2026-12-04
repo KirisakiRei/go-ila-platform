@@ -243,7 +243,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 
 	w.Init(initScript)
 
-	targetURL := strings.TrimRight(snap.ServerURL, "/") + "/app"
+	targetURL := strings.TrimRight(snap.ServerURL, "/") + "/app/"
 	w.Navigate(targetURL)
 
 	if startMinimizedFlag || snap.StartMinimized {

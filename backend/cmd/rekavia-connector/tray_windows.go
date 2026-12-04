@@ -259,7 +259,7 @@ func (tc *trayController) showContextMenu() {
 	}
 	appendItem(minFlags, menuIDStartMin, "Mulai di System Tray")
 
-	appendItem(mfString, menuIDShortcuts, "Buat Shortcut Desktop & Start Menu")
+	appendItem(mfString, menuIDShortcuts, "Buat Shortcut Desktop dan Start Menu")
 	appendItem(mfSeparator, 0, "")
 	appendItem(mfString, menuIDQuit, "Keluar Total")
 

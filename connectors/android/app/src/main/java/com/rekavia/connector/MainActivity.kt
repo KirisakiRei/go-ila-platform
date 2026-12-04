@@ -30,6 +30,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: SecureVaultPrefs
     private var webView: WebView? = null
+
     @Volatile
     private var currentUrl: String? = null
 
@@ -107,7 +108,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val deepLinkUrl = resolveDeepLinkTarget(intent)
-        val initialUrl = deepLinkUrl ?: "${prefs.getServerUrl()}/app"
+        val initialUrl = deepLinkUrl ?: "${prefs.getServerUrl()}/app/"
         currentUrl = initialUrl
         wv.loadUrl(initialUrl)
     }
