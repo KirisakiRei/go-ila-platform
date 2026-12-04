@@ -1013,6 +1013,24 @@ func (r *runnerRepository) FindCredential(ctx context.Context, accountID string)
 	return &credential, nil
 }
 
+func (r *runnerRepository) UpdateCredential(ctx context.Context, cred *model.Credential) error {
+	res := r.db.WithContext(ctx).
+		Model(&model.Credential{}).
+		Where("broker_account_id = ?", cred.BrokerAccountID).
+		Updates(map[string]any{
+			"user_key_wrapped": cred.UserKeyWrapped,
+			"user_key_nonce":   cred.UserKeyNonce,
+			"ciphertext":       cred.Ciphertext,
+			"nonce":            cred.Nonce,
+			"key_version":      cred.KeyVersion,
+			"rotated_at":       cred.RotatedAt,
+		})
+	if res.Error != nil {
+		return fmt.Errorf("memperbarui kredensial: %w", res.Error)
+	}
+	return nil
+}
+
 func (r *runnerRepository) ListActiveSubscriptions(ctx context.Context) ([]model.Subscription, error) {
 	var subs []model.Subscription
 	err := r.db.WithContext(ctx).

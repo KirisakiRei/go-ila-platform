@@ -10,12 +10,17 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/diegobernardes/ctrader"
+	"github.com/diegobernardes/ctrader/openapi"
+	"golang.org/x/exp/slog"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
-	DefaultAuthURL     = "https://id.ctrader.com/oauth/v2/auth"
+	DefaultAuthURL     = "https://id.ctrader.com/my/settings/openapi/grantingaccess/"
 	DefaultTokenURL    = "https://openapi.ctraderapi.com/apps/token"
-	DefaultAccountsURL = "https://openapi.ctraderapi.com/apps/accounts"
+	DefaultAccountsURL = "openapi://accounts"
 )
 
 type TokenResponse struct {
@@ -68,6 +73,7 @@ func (c *Client) BuildAuthURL(scope string) string {
 	v.Set("client_id", c.clientID)
 	v.Set("redirect_uri", c.redirectURI)
 	v.Set("scope", scope)
+	v.Set("product", "web")
 	return fmt.Sprintf("%s?%s", c.authURL, v.Encode())
 }
 
@@ -169,7 +175,58 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (*TokenR
 
 // GetAccounts mengambil seluruh daftar akun trading cTrader milik user yang diotorisasi.
 func (c *Client) GetAccounts(ctx context.Context, accessToken string) ([]AccountInfo, error) {
-	reqURL := fmt.Sprintf("%s?token=%s", c.accountsURL, url.QueryEscape(strings.TrimSpace(accessToken)))
+	token := strings.TrimSpace(accessToken)
+	if token == "" {
+		return nil, errors.New("access_token ctrader kosong")
+	}
+
+	// Jalur HTTP dipertahankan untuk pengujian unit dengan server mock.
+	if c.accountsURL != DefaultAccountsURL {
+		return c.getAccountsHTTP(ctx, token)
+	}
+
+	if c.clientID == "" || c.clientSecret == "" {
+		return nil, errors.New("ctrader client_id atau client_secret belum dikonfigurasi")
+	}
+
+	oaClient := &ctrader.Client{
+		ApplicationClientID: c.clientID,
+		ApplicationSecret:   c.clientSecret,
+		Logger:              slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Deadline:            10 * time.Second,
+		Live:                false,
+		HandlerEvent:        func(proto.Message) {},
+	}
+	if err := oaClient.Start(); err != nil {
+		return nil, fmt.Errorf("menghubungi Open API ctrader: %w", err)
+	}
+	defer func() { _ = oaClient.Stop() }()
+
+	res, err := ctrader.Command[*openapi.ProtoOAGetAccountListByAccessTokenReq, *openapi.ProtoOAGetAccountListByAccessTokenRes](
+		ctx,
+		oaClient,
+		&openapi.ProtoOAGetAccountListByAccessTokenReq{
+			AccessToken: &token,
+		},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("mengambil daftar akun ctrader: %w", err)
+	}
+
+	accounts := make([]AccountInfo, 0, len(res.GetCtidTraderAccount()))
+	for _, a := range res.GetCtidTraderAccount() {
+		accounts = append(accounts, AccountInfo{
+			AccountID:   int64(a.GetCtidTraderAccountId()),
+			TraderLogin: a.GetTraderLogin(),
+			BrokerTitle: a.GetBrokerTitleShort(),
+			Live:        a.GetIsLive(),
+		})
+	}
+	return accounts, nil
+}
+
+func (c *Client) getAccountsHTTP(ctx context.Context, accessToken string) ([]AccountInfo, error) {
+	reqURL := fmt.Sprintf("%s?token=%s", c.accountsURL, url.QueryEscape(accessToken))
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("membuat request akun ctrader: %w", err)
@@ -181,12 +238,11 @@ func (c *Client) GetAccounts(ctx context.Context, accessToken string) ([]Account
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, fmt.Errorf("membaca respons akun ctrader: %w", err)
 	}
 
-	// Periksa kemungkinan error object JSON
 	var errResp struct {
 		ErrorCode        string `json:"errorCode"`
 		ErrorDescription string `json:"errorDescription"`
@@ -199,6 +255,5 @@ func (c *Client) GetAccounts(ctx context.Context, accessToken string) ([]Account
 	if err := json.Unmarshal(body, &accounts); err != nil {
 		return nil, fmt.Errorf("membedah daftar akun ctrader (status %d): %w", resp.StatusCode, err)
 	}
-
 	return accounts, nil
 }

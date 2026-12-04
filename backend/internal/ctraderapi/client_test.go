@@ -10,7 +10,7 @@ import (
 func TestBuildAuthURL(t *testing.T) {
 	c := NewClient("client-123", "secret-456", "https://app.test/cb")
 	url := c.BuildAuthURL("trading")
-	expected := "https://id.ctrader.com/oauth/v2/auth?client_id=client-123&redirect_uri=https%3A%2F%2Fapp.test%2Fcb&scope=trading"
+	expected := "https://id.ctrader.com/my/settings/openapi/grantingaccess/?client_id=client-123&product=web&redirect_uri=https%3A%2F%2Fapp.test%2Fcb&scope=trading"
 	if url != expected {
 		t.Errorf("got %s, want %s", url, expected)
 	}

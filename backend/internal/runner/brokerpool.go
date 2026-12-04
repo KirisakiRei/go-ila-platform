@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -9,6 +10,14 @@ import (
 	"ila/backend/internal/model"
 	"ila/backend/pkg/cryptox"
 )
+
+type tokenRefreshHook interface {
+	SetOnTokenRefreshed(fn func(ctx context.Context, accessToken, refreshToken string))
+}
+
+type credentialUpdater interface {
+	UpdateCredential(ctx context.Context, cred *model.Credential) error
+}
 
 // IdempotencyKey membentuk kunci unik eksekusi.
 // Satu sinyal hanya boleh melahirkan satu order per akun broker.
@@ -64,6 +73,51 @@ func (s *Service) client(ctx context.Context, account *model.BrokerAccount) (bro
 	client, err := s.brokers.New(account.BrokerType, account.ID)
 	if err != nil {
 		return nil, err
+	}
+	if hook, ok := client.(tokenRefreshHook); ok {
+		if updater, ok := s.store.(credentialUpdater); ok && s.keyring != nil {
+			baseCreds := *creds
+			extraCopy := make(map[string]string, len(creds.Extra))
+			for k, v := range creds.Extra {
+				extraCopy[k] = v
+			}
+			baseCreds.Extra = extraCopy
+			accountID := account.ID
+			userID := account.UserID
+			hook.SetOnTokenRefreshed(func(cbCtx context.Context, accessToken, refreshToken string) {
+				updated := baseCreds
+				updated.Token = accessToken
+				updated.Extra = make(map[string]string, len(baseCreds.Extra)+1)
+				for k, v := range baseCreds.Extra {
+					updated.Extra[k] = v
+				}
+				if refreshToken != "" {
+					updated.Extra["refresh_token"] = refreshToken
+				}
+				raw, marshalErr := json.Marshal(updated)
+				if marshalErr != nil {
+					s.logger.Warn("gagal menyusun token broker baru", "account_id", accountID, "error", marshalErr.Error())
+					return
+				}
+				env, sealErr := s.keyring.Seal(raw, []byte(accountID))
+				if sealErr != nil {
+					s.logger.Warn("gagal mengenkripsi token broker baru", "account_id", accountID, "error", sealErr.Error())
+					return
+				}
+				if saveErr := updater.UpdateCredential(cbCtx, &model.Credential{
+					BrokerAccountID: accountID,
+					UserID:          userID,
+					UserKeyWrapped:  env.UserKeyWrapped,
+					UserKeyNonce:    env.UserKeyNonce,
+					Ciphertext:      env.Ciphertext,
+					Nonce:           env.Nonce,
+					KeyVersion:      env.KeyVersion,
+					RotatedAt:       time.Now().UTC(),
+				}); saveErr != nil {
+					s.logger.Warn("gagal menyimpan token broker baru", "account_id", accountID, "error", saveErr.Error())
+				}
+			})
+		}
 	}
 
 	connectCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
