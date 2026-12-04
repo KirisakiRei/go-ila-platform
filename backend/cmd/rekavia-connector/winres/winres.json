@@ -1,0 +1,56 @@
+{
+  "RT_GROUP_ICON": {
+    "APP": {
+      "0000": [
+        "icon.png"
+      ]
+    }
+  },
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": {
+          "name": "Rekavia.LocalConnector",
+          "version": "1.0.0.0"
+        },
+        "description": "Rekavia Local Connector for cTrader and Match-Trader",
+        "minimum-os": "win10",
+        "execution-level": "as invoker",
+        "ui-access": false,
+        "auto-elevate": false,
+        "dpi-awareness": "per monitor v2",
+        "disable-theming": false,
+        "disable-window-filtering": false,
+        "high-resolution-scrolling-aware": true,
+        "ultra-high-resolution-scrolling-aware": true,
+        "long-path-aware": false,
+        "printer-driver-isolation": false,
+        "gdi-scaling": false,
+        "segment-heap": false,
+        "use-common-controls-v6": false
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "1.0.0.0",
+          "product_version": "1.0.0.0"
+        },
+        "info": {
+          "0409": {
+            "CompanyName": "Rekavia (ILA)",
+            "FileDescription": "Rekavia Local Connector",
+            "FileVersion": "1.0.0.0",
+            "InternalName": "RekaviaConnector",
+            "LegalCopyright": "Copyright (c) 2026 Rekavia",
+            "OriginalFilename": "RekaviaConnector.exe",
+            "ProductName": "Rekavia Local Connector",
+            "ProductVersion": "1.0.0"
+          }
+        }
+      }
+    }
+  }
+}
