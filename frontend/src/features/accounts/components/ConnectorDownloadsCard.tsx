@@ -1,89 +1,176 @@
-import { Download, KeyRound, Laptop, Smartphone, Terminal } from 'lucide-react'
+import { useState } from 'react'
+import { CheckCircle2, Download, HelpCircle, KeyRound, Laptop, Smartphone, Terminal } from 'lucide-react'
+import {
+  ConnectorGuideModal,
+  type ConnectorGuideKind,
+} from '@/features/accounts/components/ConnectorGuideModal'
+import { getDesktopBridge } from '@/lib/desktop-bridge'
 import { useConnectorDownloads } from '@/lib/queries'
 
 const META: Record<
   string,
-  { title: string; subtitle: string; icon: typeof Laptop }
+  { title: string; subtitle: string; icon: typeof Laptop; kind: ConnectorGuideKind }
 > = {
   'desktop-win': {
     title: 'Windows Desktop',
     subtitle: 'cTrader & Match-Trader, multi-akun',
     icon: Laptop,
+    kind: 'desktop-win',
   },
   'android-apk': {
     title: 'Android APK',
     subtitle: 'cTrader & Match-Trader, multi-akun',
     icon: Smartphone,
+    kind: 'android-apk',
   },
   'mt5-ea': {
     title: 'MT5 Expert Advisor',
     subtitle: 'MetaTrader 5 PC atau VPS',
     icon: Terminal,
+    kind: 'mt5-ea',
   },
 }
 
 /**
  * Panel unduhan global Local Connector (pasang 1x per perangkat untuk semua akun broker).
+ * Dilengkapi tooltip panduan dan modal otomatis saat pengguna menekan tombol Unduh.
  */
 export function ConnectorDownloadsCard() {
   const { data: downloads } = useConnectorDownloads(true)
+  const isInsideDesktop = Boolean(getDesktopBridge())
+  const [guideState, setGuideState] = useState<{
+    kind: ConnectorGuideKind
+    available: boolean
+    triggeredByDownload: boolean
+  } | null>(null)
 
   const items = downloads ?? [
-    { id: 'desktop-win', available: false, filename: 'RekaviaConnector.exe', download_url: '/api/v1/connectors/downloads/desktop-win' },
-    { id: 'android-apk', available: false, filename: 'RekaviaConnector.apk', download_url: '/api/v1/connectors/downloads/android-apk' },
-    { id: 'mt5-ea', available: false, filename: 'RekaviaConnector.mq5', download_url: '/api/v1/connectors/downloads/mt5-ea' },
+    {
+      id: 'desktop-win',
+      available: false,
+      filename: 'RekaviaConnector.exe',
+      download_url: '/api/v1/connectors/downloads/desktop-win',
+    },
+    {
+      id: 'android-apk',
+      available: false,
+      filename: 'RekaviaConnector.apk',
+      download_url: '/api/v1/connectors/downloads/android-apk',
+    },
+    {
+      id: 'mt5-ea',
+      available: false,
+      filename: 'RekaviaConnector.mq5',
+      download_url: '/api/v1/connectors/downloads/mt5-ea',
+    },
   ]
 
   return (
-    <div className="mb-4 rounded-xl border border-border bg-card p-3.5 sm:p-4">
-      <h2 className="text-sm font-semibold text-foreground">Aplikasi Local Connector</h2>
-      <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
-        Pasang sekali di PC atau HP Anda untuk menjalankan semua akun broker dari IP sendiri. Untuk
-        menyambungkan akun, klik{' '}
-        <span className="inline-flex items-center gap-0.5 font-medium text-foreground">
-          <KeyRound className="h-3 w-3" /> Token Konektor
-        </span>{' '}
-        pada kartu akun di bawah.
-      </p>
+    <>
+      <div className="mb-4 rounded-xl border border-border bg-card p-3.5 sm:p-4">
+        <h2 className="text-sm font-semibold text-foreground">Aplikasi Local Connector</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
+          Pasang sekali di PC atau HP Anda untuk menjalankan semua akun broker dari IP sendiri.
+          {!isInsideDesktop && (
+            <>
+              {' '}
+              Untuk menyambungkan akun, klik{' '}
+              <span className="inline-flex items-center gap-0.5 font-medium text-foreground">
+                <KeyRound className="h-3 w-3" /> Token Konektor
+              </span>{' '}
+              atau masuk lewat aplikasi Desktop.
+            </>
+          )}
+        </p>
 
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {items.map((item) => {
-          const info = META[item.id] ?? {
-            title: item.id,
-            subtitle: item.filename,
-            icon: Download,
-          }
-          const Icon = info.icon
-          return (
-            <div
-              key={item.id}
-              className="flex items-center justify-between gap-2.5 rounded-lg border border-border/80 bg-secondary/20 px-3 py-2.5"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                  <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{info.title}</span>
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {items.map((item) => {
+            const info = META[item.id] ?? {
+              title: item.id,
+              subtitle: item.filename,
+              icon: Download,
+              kind: 'desktop-win' as ConnectorGuideKind,
+            }
+            const Icon = info.icon
+            const alreadyInstalledHere = isInsideDesktop && item.id === 'desktop-win'
+
+            return (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-secondary/20 px-3 py-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{info.title}</span>
+                  </div>
+                  <p className="truncate text-[11px] text-muted-foreground">{info.subtitle}</p>
                 </div>
-                <p className="truncate text-[11px] text-muted-foreground">{info.subtitle}</p>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {/* Tombol Panduan dengan tooltip origin-aware (hover desktop + klik semua perangkat) */}
+                  <div className="group/tip relative">
+                    <button
+                      type="button"
+                      aria-label={`Panduan ${info.title}`}
+                      onClick={() =>
+                        setGuideState({
+                          kind: info.kind,
+                          available: item.available,
+                          triggeredByDownload: false,
+                        })
+                      }
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-[transform,color,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-secondary hover:text-foreground active:scale-[0.97]"
+                    >
+                      <HelpCircle className="h-3.5 w-3.5" />
+                    </button>
+                    <span
+                      role="tooltip"
+                      className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1.5 hidden -translate-x-1/2 origin-bottom scale-[0.97] whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[10.5px] font-medium text-background opacity-0 shadow-md transition-[transform,opacity] duration-125 ease-[cubic-bezier(0.23,1,0.32,1)] sm:block group-hover/tip:scale-100 group-hover/tip:opacity-100 group-focus-within/tip:scale-100 group-focus-within/tip:opacity-100"
+                    >
+                      Lihat panduan pasang
+                    </span>
+                  </div>
+
+                  {alreadyInstalledHere ? (
+                    <span className="inline-flex h-8 items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>Terpasang</span>
+                    </span>
+                  ) : item.available ? (
+                    <a
+                      href={item.download_url}
+                      onClick={() =>
+                        setGuideState({
+                          kind: info.kind,
+                          available: true,
+                          triggeredByDownload: true,
+                        })
+                      }
+                      className="inline-flex h-8 items-center gap-1 rounded-md bg-foreground px-3 text-[11.5px] font-semibold text-background transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:opacity-90 active:scale-[0.97]"
+                      title={`Unduh ${item.filename}`}
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>Unduh</span>
+                    </a>
+                  ) : (
+                    <span className="inline-flex h-8 items-center rounded-md border border-border px-2.5 text-[10.5px] font-medium text-muted-foreground">
+                      Segera hadir
+                    </span>
+                  )}
+                </div>
               </div>
-              {item.available ? (
-                <a
-                  href={item.download_url}
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-foreground px-3 text-[11.5px] font-semibold text-background hover:opacity-90"
-                  title={`Unduh ${item.filename}`}
-                >
-                  <Download className="h-3 w-3" />
-                  <span>Unduh</span>
-                </a>
-              ) : (
-                <span className="inline-flex h-8 shrink-0 items-center rounded-md border border-border px-2.5 text-[10.5px] font-medium text-muted-foreground">
-                  Segera hadir
-                </span>
-              )}
-            </div>
-          )
-        })}
+            )
+          })}
+        </div>
       </div>
-    </div>
+
+      <ConnectorGuideModal
+        kind={guideState?.kind ?? null}
+        available={guideState?.available}
+        triggeredByDownload={guideState?.triggeredByDownload}
+        onClose={() => setGuideState(null)}
+      />
+    </>
   )
 }

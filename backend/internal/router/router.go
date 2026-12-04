@@ -232,13 +232,17 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		ConnectorSessions: connectorRepo,
 	})
 	connectorService := service.NewConnectorService(service.ConnectorServiceDeps{
-		Repo:     connectorRepo,
-		Users:    userRepo,
-		Accounts: accountRepo,
-		Legal:    legalService,
-		Features: repository.NewTierFeatureReader(db),
-		Audit:    auditRepo,
-		Hub:      connectorHub,
+		Repo:                connectorRepo,
+		Users:               userRepo,
+		Accounts:            accountRepo,
+		Credentials:         credentialRepo,
+		Keyring:             keyring,
+		CTraderClientID:     cfg.CTraderClientID,
+		CTraderClientSecret: cfg.CTraderClientSecret,
+		Legal:               legalService,
+		Features:            repository.NewTierFeatureReader(db),
+		Audit:               auditRepo,
+		Hub:                 connectorHub,
 	})
 	// Saklar metode butuh daftar akun dan hak tier, sedangkan AccountService butuh
 	// saklar untuk menyiapkan bawaan saat pair baru dipantau. Siklus ini diputus
@@ -717,6 +721,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		me.POST("/accounts/ctrader/callback", accountHandler.CTraderCallback)
 		me.POST("/accounts/mt5", connectorHandler.CreateMT5)
 		me.POST("/accounts/:id/connector/token", connectorHandler.RotateToken)
+		me.POST("/accounts/:id/connector/bootstrap", connectorHandler.Bootstrap)
 		me.PATCH("/accounts/:id/execution-mode", connectorHandler.UpdateExecutionMode)
 		me.GET("/accounts/:id/connector/health", connectorHandler.GetHealth)
 		me.GET("/accounts/:id/connector/mt5-set", connectorHandler.DownloadMT5Set)

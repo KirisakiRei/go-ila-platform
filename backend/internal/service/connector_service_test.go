@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -13,11 +14,13 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"ila/backend/internal/broker"
 	"ila/backend/internal/connector"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/pkg/apperror"
+	"ila/backend/pkg/cryptox"
 )
 
 func setupConnectorTestDB(t *testing.T) *gorm.DB {
@@ -35,6 +38,7 @@ func setupConnectorTestDB(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(
 		&model.User{},
 		&model.BrokerAccount{},
+		&model.Credential{},
 		&model.BrokerAccountState{},
 		&model.Position{},
 		&model.ExecutionRecord{},
@@ -306,5 +310,106 @@ func TestConnectorLifecycle_HeartbeatLeaseAckReportEventsAndSync(t *testing.T) {
 	}
 	if offlineReloaded.Status != model.PositionStatusClosedTP || offlineReloaded.ProfitLoss != 200 {
 		t.Fatalf("offline pos tidak tersinkron benar: status=%q pnl=%v", offlineReloaded.Status, offlineReloaded.ProfitLoss)
+	}
+}
+
+func TestConnectorService_BootstrapAccount(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+
+	testMasterKey := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
+	keyring, err := cryptox.NewKeyring(1, testMasterKey, nil)
+	if err != nil {
+		t.Fatalf("keyring: %v", err)
+	}
+	credRepo := repository.NewCredentialRepository(db)
+	connRepo := repository.NewConnectorRepository(db)
+
+	user := &model.User{Base: model.Base{ID: "u-boot-1"}, Username: "boot_user_1", Email: "boot@example.com", PasswordHash: "x", Role: "user", Status: "active"}
+	if err := db.Create(user).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	ctAcc := &model.BrokerAccount{
+		Base:              model.Base{ID: "acc-ct-1"},
+		UserID:            user.ID,
+		Label:             "FTMO cTrader",
+		BrokerType:        "ctrader",
+		ExternalAccountID: "42310982",
+		ExecutionVia:      model.ExecutionViaCloud,
+		IsActive:          true,
+	}
+	mt5Acc := &model.BrokerAccount{
+		Base:         model.Base{ID: "acc-mt5-1"},
+		UserID:       user.ID,
+		Label:        "MT5 Demo",
+		BrokerType:   model.BrokerTypeMT5,
+		ExecutionVia: model.ExecutionViaConnector,
+		IsActive:     true,
+	}
+	if err := db.Create(ctAcc).Error; err != nil {
+		t.Fatalf("create ctAcc: %v", err)
+	}
+	if err := db.Create(mt5Acc).Error; err != nil {
+		t.Fatalf("create mt5Acc: %v", err)
+	}
+
+	rawCreds, _ := json.Marshal(broker.Credentials{
+		Platform: "ctrader",
+		Login:    "42310982",
+		Token:    "ct_access_123",
+		Extra: map[string]string{
+			"refresh_token": "ct_refresh_456",
+			"live":          "false",
+		},
+	})
+	env, err := keyring.Seal(rawCreds, []byte(ctAcc.ID))
+	if err != nil {
+		t.Fatalf("seal creds: %v", err)
+	}
+	if err := credRepo.Upsert(ctx, &model.Credential{
+		BrokerAccountID: ctAcc.ID,
+		UserID:          user.ID,
+		UserKeyWrapped:  env.UserKeyWrapped,
+		UserKeyNonce:    env.UserKeyNonce,
+		Ciphertext:      env.Ciphertext,
+		Nonce:           env.Nonce,
+		KeyVersion:      env.KeyVersion,
+	}); err != nil {
+		t.Fatalf("upsert cred: %v", err)
+	}
+
+	svc := NewConnectorService(ConnectorServiceDeps{
+		Repo:                connRepo,
+		Credentials:         credRepo,
+		Keyring:             keyring,
+		CTraderClientID:     "plat_client_id",
+		CTraderClientSecret: "plat_client_secret",
+	})
+
+	// 1. Sukses bootstrap cTrader + otomatis alihkan cloud -> connector_fallback_cloud
+	res, err := svc.BootstrapAccount(ctx, user.ID, ctAcc.ID)
+	if err != nil {
+		t.Fatalf("BootstrapAccount gagal: %v", err)
+	}
+	if res.ConnectorToken == "" || res.CTraderAccountID != "42310982" || res.CTraderAccessToken != "ct_access_123" || res.CTraderRefreshToken != "ct_refresh_456" {
+		t.Fatalf("hasil bootstrap tidak lengkap: %+v", res)
+	}
+	if res.CTraderClientID != "plat_client_id" || res.CTraderClientSecret != "plat_client_secret" {
+		t.Fatalf("fallback platform cTrader client tidak terisi: %+v", res)
+	}
+	reloaded, err := connRepo.FindAccountByID(ctx, ctAcc.ID)
+	if err != nil || reloaded.ExecutionVia != model.ExecutionViaConnectorFallbackCloud {
+		t.Fatalf("execution_via seharusnya beralih ke %q, dapat %q (err=%v)", model.ExecutionViaConnectorFallbackCloud, reloaded.ExecutionVia, err)
+	}
+
+	// 2. User lain ditolak
+	if _, err := svc.BootstrapAccount(ctx, "other-user", ctAcc.ID); !errors.Is(err, apperror.ErrNotFound) {
+		t.Fatalf("seharusnya ErrNotFound untuk user lain, dapat %v", err)
+	}
+
+	// 3. Akun MT5 ditolak
+	if _, err := svc.BootstrapAccount(ctx, user.ID, mt5Acc.ID); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Fatalf("seharusnya ErrBadRequest untuk akun MT5, dapat %v", err)
 	}
 }

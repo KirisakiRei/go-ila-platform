@@ -12,6 +12,7 @@ import type {
   ApprovalIssue,
   ApprovalResult,
   BrokerAccount,
+  ConnectorBootstrapResult,
   ConnectorDownloadItem,
   ConnectorHealth,
   ConnectorTokenResult,
@@ -58,6 +59,10 @@ export const accountApi = {
     request<ConnectorTokenResult>('/accounts/mt5', { method: 'POST', body: payload }),
   rotateConnectorToken: (id: string) =>
     request<ConnectorTokenResult>(`/accounts/${encodeURIComponent(id)}/connector/token`, {
+      method: 'POST',
+    }),
+  bootstrapConnector: (id: string) =>
+    request<ConnectorBootstrapResult>(`/accounts/${encodeURIComponent(id)}/connector/bootstrap`, {
       method: 'POST',
     }),
   updateExecutionMode: (

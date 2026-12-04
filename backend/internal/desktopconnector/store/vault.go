@@ -35,9 +35,11 @@ type AccountConfig struct {
 
 // VaultData adalah isi utuh brankas lokal terenkripsi.
 type VaultData struct {
-	ServerURL string          `json:"server_url"`
-	DeviceID  string          `json:"device_id"`
-	Accounts  []AccountConfig `json:"accounts"`
+	ServerURL            string          `json:"server_url"`
+	DeviceID             string          `json:"device_id"`
+	StartMinimized       bool            `json:"start_minimized,omitempty"`
+	ShortcutsInitialized bool            `json:"shortcuts_initialized,omitempty"`
+	Accounts             []AccountConfig `json:"accounts"`
 }
 
 // Vault mengelola penyimpanan terenkripsi di %LOCALAPPDATA%\RekaviaConnector
@@ -121,6 +123,23 @@ func (v *Vault) SetServerURL(rawURL string) error {
 		return errors.New("server URL wajib diisi")
 	}
 	v.data.ServerURL = trimmed
+	return v.saveLocked()
+}
+
+func (v *Vault) SetStartMinimized(enabled bool) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.data.StartMinimized = enabled
+	return v.saveLocked()
+}
+
+func (v *Vault) MarkShortcutsInitialized() error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.data.ShortcutsInitialized {
+		return nil
+	}
+	v.data.ShortcutsInitialized = true
 	return v.saveLocked()
 }
 

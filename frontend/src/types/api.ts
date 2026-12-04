@@ -135,6 +135,21 @@ export type ConnectorDownloadItem = {
   download_url: string
 }
 
+export type ConnectorBootstrapResult = {
+  account_id: string
+  label: string
+  broker_type: 'ctrader' | 'matchtrader' | string
+  connector_token: string
+  matchtrader_token?: string
+  matchtrader_base_url?: string
+  ctrader_account_id?: string
+  ctrader_access_token?: string
+  ctrader_refresh_token?: string
+  ctrader_live?: boolean
+  ctrader_client_id?: string
+  ctrader_client_secret?: string
+}
+
 /** Mode risiko per akun: persentase ekuitas atau ukuran lot tetap. */
 export type RiskMode = 'percent' | 'lot'
 

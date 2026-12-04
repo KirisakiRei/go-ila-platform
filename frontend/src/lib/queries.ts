@@ -141,6 +141,16 @@ export function useRotateConnectorToken() {
   })
 }
 
+export function useBootstrapConnector() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => accountApi.bootstrapConnector(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.accounts })
+    },
+  })
+}
+
 export function useAccountPairs(accountId: string) {
   return useQuery({
     queryKey: queryKeys.accountPairs(accountId),

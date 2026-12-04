@@ -14,6 +14,7 @@ import { AccountCard } from '@/features/accounts/components/AccountCard'
 import { AccountForm } from '@/features/accounts/components/AccountForm'
 import { AndroidConnectorBanner } from '@/features/accounts/components/AndroidConnectorBanner'
 import { ConnectorDownloadsCard } from '@/features/accounts/components/ConnectorDownloadsCard'
+import { DesktopConnectorBanner } from '@/features/accounts/components/DesktopConnectorBanner'
 import { useAccounts, useCTraderCallback } from '@/lib/queries'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
@@ -94,6 +95,7 @@ export default function AccountsPage() {
         }
       />
 
+      <DesktopConnectorBanner />
       <AndroidConnectorBanner />
       {limit > 0 && <ConnectorDownloadsCard />}
 

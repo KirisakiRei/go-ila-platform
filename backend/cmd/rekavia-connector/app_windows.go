@@ -1,0 +1,254 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+
+	webview2 "github.com/jchv/go-webview2"
+
+	"ila/backend/internal/desktopconnector/engine"
+	"ila/backend/internal/desktopconnector/store"
+)
+
+type desktopAppSettings struct {
+	AutoStartup        bool   `json:"auto_startup"`
+	StartMinimized     bool   `json:"start_minimized"`
+	HasDesktopShortcut bool   `json:"has_desktop_shortcut"`
+	HasStartMenu       bool   `json:"has_start_menu"`
+	ServerURL          string `json:"server_url"`
+	AppVersion         string `json:"app_version"`
+}
+
+type desktopStatusPayload struct {
+	Running   bool                  `json:"running"`
+	Paused    bool                  `json:"paused"`
+	ServerURL string                `json:"server_url"`
+	DeviceID  string                `json:"device_id"`
+	Accounts  []engine.WorkerStatus `json:"accounts"`
+	Logs      []engine.LogEntry     `json:"logs"`
+}
+
+func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir string, vault *store.Vault, mgr *engine.Manager, startMinimizedFlag bool) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	snap := vault.Snapshot()
+	// Pada jalankan pertama kali, buat shortcut Desktop & Start Menu sekali saja.
+	if !snap.ShortcutsInitialized {
+		_ = createShortcuts()
+		_ = vault.MarkShortcutsInitialized()
+	}
+
+	w := webview2.NewWithOptions(webview2.WebViewOptions{
+		Debug:     false,
+		AutoFocus: true,
+		DataPath:  filepath.Join(dataDir, "webview2"),
+		WindowOptions: webview2.WindowOptions{
+			Title:  "ILA Platform",
+			Width:  1240,
+			Height: 820,
+			IconId: 1,
+			Center: true,
+		},
+	})
+	if w == nil {
+		showErrorDialog(
+			"ILA Platform",
+			"Microsoft Edge WebView2 Runtime tidak ditemukan. Silakan pasang WebView2 Runtime dari Microsoft lalu buka kembali aplikasi ini.",
+		)
+		cancel()
+		return
+	}
+	defer w.Destroy()
+
+	hwnd := uintptr(w.Window())
+	tray := installTray(hwnd, trayCallbacks{
+		isPaused: func() bool { return mgr.Paused() },
+		togglePaused: func() {
+			mgr.SetPaused(!mgr.Paused())
+		},
+		isAutoStart: func() bool { return isAutoStartupEnabled() },
+		toggleAutoStart: func() {
+			_ = setAutoStartup(!isAutoStartupEnabled())
+		},
+		isStartMin: func() bool { return vault.Snapshot().StartMinimized },
+		toggleStartMin: func() {
+			_ = vault.SetStartMinimized(!vault.Snapshot().StartMinimized)
+		},
+		createShortcuts: func() {
+			_ = createShortcuts()
+		},
+		onQuit: func() {
+			cancel()
+			w.Terminate()
+		},
+	})
+	defer tray.removeIcon()
+
+	// Pastikan penutupan dari sinyal OS juga menghentikan loop WebView2 bersih.
+	go func() {
+		<-ctx.Done()
+		w.Terminate()
+	}()
+
+	// Bind RPC internal yang dibungkus aman oleh window.RekaviaDesktop (hanya pada origin tepercaya).
+	_ = w.Bind("__ilaGetStatus", func() string {
+		s := vault.Snapshot()
+		b, _ := json.Marshal(desktopStatusPayload{
+			Running:   true,
+			Paused:    mgr.Paused(),
+			ServerURL: s.ServerURL,
+			DeviceID:  s.DeviceID,
+			Accounts:  mgr.Statuses(),
+			Logs:      mgr.Logs(),
+		})
+		return string(b)
+	})
+
+	_ = w.Bind("__ilaSetPaused", func(paused bool) bool {
+		mgr.SetPaused(paused)
+		if paused {
+			tray.updateTooltip("ILA Platform — Dijeda")
+		} else {
+			tray.updateTooltip("ILA Platform — Konektor Aktif")
+		}
+		return mgr.Paused()
+	})
+
+	_ = w.Bind("__ilaUpsertAccount", func(rawJSON string) string {
+		var cfg store.AccountConfig
+		if err := json.Unmarshal([]byte(rawJSON), &cfg); err != nil {
+			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
+		}
+		saved, err := vault.UpsertAccount(cfg)
+		if err != nil {
+			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
+		}
+		mgr.Reload()
+		out, _ := json.Marshal(map[string]any{
+			"ok": true,
+			"account": map[string]any{
+				"id":          saved.ID,
+				"label":       saved.Label,
+				"broker_type": saved.BrokerType,
+				"enabled":     saved.Enabled,
+			},
+		})
+		return string(out)
+	})
+
+	_ = w.Bind("__ilaDeleteAccount", func(id string) string {
+		if err := vault.DeleteAccount(strings.TrimSpace(id)); err != nil {
+			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
+		}
+		mgr.Reload()
+		return `{"ok":true}`
+	})
+
+	_ = w.Bind("__ilaGetSettings", func() string {
+		s := vault.Snapshot()
+		b, _ := json.Marshal(desktopAppSettings{
+			AutoStartup:        isAutoStartupEnabled(),
+			StartMinimized:     s.StartMinimized,
+			HasDesktopShortcut: hasDesktopShortcut(),
+			HasStartMenu:       hasStartMenuShortcut(),
+			ServerURL:          s.ServerURL,
+			AppVersion:         "1.1.0",
+		})
+		return string(b)
+	})
+
+	_ = w.Bind("__ilaSetAutoStartup", func(enabled bool) string {
+		if err := setAutoStartup(enabled); err != nil {
+			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
+		}
+		return fmt.Sprintf(`{"ok":true,"auto_startup":%t}`, isAutoStartupEnabled())
+	})
+
+	_ = w.Bind("__ilaSetStartMinimized", func(enabled bool) string {
+		if err := vault.SetStartMinimized(enabled); err != nil {
+			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
+		}
+		return fmt.Sprintf(`{"ok":true,"start_minimized":%t}`, enabled)
+	})
+
+	_ = w.Bind("__ilaCreateShortcuts", func() string {
+		if err := createShortcuts(); err != nil {
+			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
+		}
+		return `{"ok":true}`
+	})
+
+	_ = w.Bind("__ilaOpenExternal", func(rawURL string) bool {
+		u, err := url.Parse(strings.TrimSpace(rawURL))
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+			return false
+		}
+		cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", u.String())
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		return cmd.Start() == nil
+	})
+
+	_ = w.Bind("__ilaQuitApp", func() {
+		tray.exiting.Store(true)
+		tray.removeIcon()
+		cancel()
+		w.Terminate()
+	})
+
+	allowedHost := "rekavia.com"
+	if parsed, err := url.Parse(snap.ServerURL); err == nil && parsed.Hostname() != "" {
+		allowedHost = strings.ToLower(parsed.Hostname())
+	}
+
+	// Ekspos window.RekaviaDesktop HANYA pada host server tepercaya; hapus binding global
+	// pada halaman eksternal (mis. halaman login OAuth cTrader).
+	initScript := fmt.Sprintf(`(function(){
+		var host = (window.location && window.location.hostname || '').toLowerCase();
+		var trusted = (host === %q || host === 'rekavia.com' || host === 'localhost' || host === '127.0.0.1');
+		var fns = ['__ilaGetStatus','__ilaSetPaused','__ilaUpsertAccount','__ilaDeleteAccount','__ilaGetSettings','__ilaSetAutoStartup','__ilaSetStartMinimized','__ilaCreateShortcuts','__ilaOpenExternal','__ilaQuitApp'];
+		if (!trusted) {
+			fns.forEach(function(k){ try { delete window[k]; } catch(e){} });
+			return;
+		}
+		var refs = {};
+		fns.forEach(function(k){ refs[k] = window[k]; try { delete window[k]; } catch(e){} });
+		Object.defineProperty(window, 'RekaviaDesktop', {
+			configurable: false,
+			writable: false,
+			value: Object.freeze({
+				isDesktopApp: function(){ return true; },
+				getStatus: function(){ return refs.__ilaGetStatus().then(function(s){ return JSON.parse(s); }); },
+				setPaused: function(p){ return refs.__ilaSetPaused(!!p); },
+				upsertAccount: function(obj){ return refs.__ilaUpsertAccount(typeof obj === 'string' ? obj : JSON.stringify(obj)).then(function(s){ return JSON.parse(s); }); },
+				deleteAccount: function(id){ return refs.__ilaDeleteAccount(String(id || '')).then(function(s){ return JSON.parse(s); }); },
+				getSettings: function(){ return refs.__ilaGetSettings().then(function(s){ return JSON.parse(s); }); },
+				setAutoStartup: function(v){ return refs.__ilaSetAutoStartup(!!v).then(function(s){ return JSON.parse(s); }); },
+				setStartMinimized: function(v){ return refs.__ilaSetStartMinimized(!!v).then(function(s){ return JSON.parse(s); }); },
+				createShortcuts: function(){ return refs.__ilaCreateShortcuts().then(function(s){ return JSON.parse(s); }); },
+				openExternal: function(u){ return refs.__ilaOpenExternal(String(u || '')); },
+				quitApp: function(){ return refs.__ilaQuitApp(); }
+			})
+		});
+	})();`, allowedHost)
+
+	w.Init(initScript)
+
+	targetURL := strings.TrimRight(snap.ServerURL, "/") + "/app"
+	w.Navigate(targetURL)
+
+	if startMinimizedFlag || snap.StartMinimized {
+		tray.hideMainWindow()
+	}
+
+	w.Run()
+}

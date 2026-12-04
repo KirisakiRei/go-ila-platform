@@ -302,6 +302,17 @@ func (h *ConnectorHandler) RotateToken(c *gin.Context) {
 	httpx.OK(c, "Token konektor diperbarui", res)
 }
 
+// Bootstrap menangani POST /api/v1/accounts/:id/connector/bootstrap.
+func (h *ConnectorHandler) Bootstrap(c *gin.Context) {
+	res, err := h.svc.BootstrapAccount(c.Request.Context(), middleware.CurrentUserID(c), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	httpx.OK(c, "Konfigurasi konektor lokal siap dipasang", res)
+}
+
 // UpdateExecutionMode menangani PATCH /api/v1/accounts/:id/execution-mode.
 func (h *ConnectorHandler) UpdateExecutionMode(c *gin.Context) {
 	var req dto.UpdateExecutionModeRequest

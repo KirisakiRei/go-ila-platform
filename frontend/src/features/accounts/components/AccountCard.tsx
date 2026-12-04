@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check, Copy, Download, KeyRound, Settings } from 'lucide-react'
+import { ArrowRight, Check, Copy, Download, KeyRound, Laptop, Settings, Smartphone } from 'lucide-react'
 import { Badge, Button, Input, Label, Modal, StatusDot } from '@/components/ui'
 import {
   brokerDisplayName,
@@ -10,8 +10,10 @@ import {
   PropFirmCloudWarning,
 } from '@/features/accounts/components/ConnectorHealthBadge'
 import { accountApi } from '@/lib/api'
+import { bootstrapToLocalConfig, getDesktopBridge } from '@/lib/desktop-bridge'
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format'
 import {
+  useBootstrapConnector,
   useDeleteAccount,
   useRotateConnectorToken,
   useUpdateAccount,
@@ -33,6 +35,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
   const update = useUpdateAccount()
   const updateExecMode = useUpdateExecutionMode()
   const rotateConnector = useRotateConnectorToken()
+  const bootstrapConnector = useBootstrapConnector()
   const remove = useDeleteAccount()
   const [konfirmasiHapus, setKonfirmasiHapus] = useState(false)
   const [gantiToken, setGantiToken] = useState(false)
@@ -40,6 +43,86 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
   const [modalKonektor, setModalKonektor] = useState(false)
   const [connectorTokenRes, setConnectorTokenRes] = useState<ConnectorTokenResult | null>(null)
   const [copiedConnToken, setCopiedConnToken] = useState(false)
+  const [localLinked, setLocalLinked] = useState(false)
+  const [localBusy, setLocalBusy] = useState(false)
+  const [localNotice, setLocalNotice] = useState<string | null>(null)
+
+  const desktopBridge = getDesktopBridge()
+  const androidBridge =
+    typeof window !== 'undefined' && window.RekaviaNative ? window.RekaviaNative : null
+  const canOneClickLocal = account.broker_type !== 'mt5' && Boolean(desktopBridge || androidBridge)
+
+  useEffect(() => {
+    if (!canOneClickLocal) return
+    let cancelled = false
+    const checkLocal = async () => {
+      try {
+        if (desktopBridge) {
+          const st = await desktopBridge.getStatus()
+          if (!cancelled) {
+            setLocalLinked((st.accounts ?? []).some((a) => a.id === account.id))
+          }
+        } else if (androidBridge) {
+          const parsed = JSON.parse(androidBridge.getStatusJson()) as {
+            accounts?: Array<{ id: string }>
+          }
+          if (!cancelled) {
+            setLocalLinked((parsed.accounts ?? []).some((a) => a.id === account.id))
+          }
+        }
+      } catch {
+        // abaikan jika status lokal belum siap
+      }
+    }
+    void checkLocal()
+    const timer = window.setInterval(() => void checkLocal(), 4000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [account.id, androidBridge, canOneClickLocal, desktopBridge])
+
+  const handleOneClickToggleLocal = async () => {
+    setLocalNotice(null)
+    setLocalBusy(true)
+    try {
+      if (localLinked) {
+        if (desktopBridge) {
+          await desktopBridge.deleteAccount(account.id)
+        } else if (androidBridge) {
+          androidBridge.deleteAccount(account.id)
+        }
+        setLocalLinked(false)
+        setLocalNotice('Akun dilepas dari perangkat ini.')
+        return
+      }
+
+      const boot = await bootstrapConnector.mutateAsync(account.id)
+      const cfg = bootstrapToLocalConfig(boot)
+      if (desktopBridge) {
+        const res = await desktopBridge.upsertAccount(cfg)
+        if (!res.ok) {
+          setLocalNotice(res.error || 'Gagal menyimpan konfigurasi ke aplikasi Desktop.')
+          return
+        }
+      } else if (androidBridge) {
+        const res = JSON.parse(androidBridge.upsertAccountJson(JSON.stringify(cfg))) as {
+          ok?: boolean
+          error?: string
+        }
+        if (!res.ok) {
+          setLocalNotice(res.error || 'Gagal menyimpan konfigurasi ke aplikasi Android.')
+          return
+        }
+      }
+      setLocalLinked(true)
+      setLocalNotice('Tersambung ke perangkat ini. Status akan berubah hijau dalam beberapa detik.')
+    } catch (err) {
+      setLocalNotice(err instanceof Error ? err.message : 'Gagal menyambungkan akun ke perangkat ini.')
+    } finally {
+      setLocalBusy(false)
+    }
+  }
 
   const execVia = effectiveExecutionVia(account)
   const showCloudWarning = account.is_active && isRunningCloudWithoutConnector(account)
@@ -107,6 +190,12 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
           </p>
         )}
 
+        {localNotice && (
+          <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] text-emerald-800 dark:text-emerald-200">
+            {localNotice}
+          </p>
+        )}
+
         {showCloudWarning && <PropFirmCloudWarning isPropFirm={Boolean(account.is_prop_firm)} />}
 
         {account.broker_type !== 'mt5' && (
@@ -160,25 +249,56 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
             </Link>
 
             <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2">
+              {canOneClickLocal && (
+                <Button
+                  size="sm"
+                  variant={localLinked ? 'outline' : 'default'}
+                  isLoading={localBusy}
+                  className={`h-9 w-full whitespace-nowrap text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] sm:h-8 sm:w-auto ${
+                    localLinked
+                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300'
+                      : ''
+                  }`}
+                  onClick={() => void handleOneClickToggleLocal()}
+                >
+                  {desktopBridge ? (
+                    <Laptop className="mr-1 h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <Smartphone className="mr-1 h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {localLinked
+                      ? desktopBridge
+                        ? 'Aktif di PC Ini'
+                        : 'Aktif di HP Ini'
+                      : desktopBridge
+                        ? 'Aktifkan di PC Ini'
+                        : 'Aktifkan di HP Ini'}
+                  </span>
+                </Button>
+              )}
+
               {account.broker_type === 'matchtrader' && (
                 <Button size="sm" variant="outline" className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto" onClick={() => setGantiToken(true)}>
                   Token Broker
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto"
-                onClick={() => {
-                  setConnectorTokenRes(null)
-                  setModalKonektor(true)
-                }}
-              >
-                <KeyRound className="mr-1 h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">
-                  {account.broker_type === 'mt5' ? 'Token MT5 EA' : 'Token Konektor'}
-                </span>
-              </Button>
+              {!canOneClickLocal && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto"
+                  onClick={() => {
+                    setConnectorTokenRes(null)
+                    setModalKonektor(true)
+                  }}
+                >
+                  <KeyRound className="mr-1 h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {account.broker_type === 'mt5' ? 'Token MT5 EA' : 'Token Konektor'}
+                  </span>
+                </Button>
+              )}
 
               <Button
                 size="sm"

@@ -174,3 +174,20 @@ type ConnectorPositionsSyncRequest struct {
 type ConnectorFCMTokenRequest struct {
 	FCMToken string `json:"fcm_token" binding:"required,min=10,max=512"`
 }
+
+// ConnectorBootstrapResponse mengembalikan konfigurasi siap pakai untuk
+// menyambungkan 1 akun cTrader / Match-Trader langsung ke aplikasi desktop/HP user.
+type ConnectorBootstrapResponse struct {
+	AccountID           string `json:"account_id"`
+	Label               string `json:"label"`
+	BrokerType          string `json:"broker_type"`
+	ConnectorToken      string `json:"connector_token"`
+	MatchTraderToken    string `json:"matchtrader_token,omitempty"`
+	MatchTraderBaseURL  string `json:"matchtrader_base_url,omitempty"`
+	CTraderAccountID    string `json:"ctrader_account_id,omitempty"`
+	CTraderAccessToken  string `json:"ctrader_access_token,omitempty"`
+	CTraderRefreshToken string `json:"ctrader_refresh_token,omitempty"`
+	CTraderLive         bool   `json:"ctrader_live,omitempty"`
+	CTraderClientID     string `json:"ctrader_client_id,omitempty"`
+	CTraderClientSecret string `json:"ctrader_client_secret,omitempty"`
+}

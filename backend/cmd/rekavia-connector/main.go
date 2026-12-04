@@ -8,22 +8,21 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
-	"time"
 
 	"ila/backend/internal/desktopconnector/engine"
 	"ila/backend/internal/desktopconnector/store"
-	"ila/backend/internal/desktopconnector/ui"
 )
 
 func main() {
-	headless := flag.Bool("headless", false, "jalankan tanpa membuka jendela browser otomatis")
+	minimized := flag.Bool("minimized", false, "mulai langsung tersembunyi di System Tray")
 	serverFlag := flag.String("server", "", "timpa alamat server Rekavia (default https://rekavia.com)")
 	flag.Parse()
 
 	releaseLock, err := acquireSingleInstance()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err.Error())
-		os.Exit(1)
+		// Jika aplikasi sudah berjalan di System Tray, tampilkan kembali jendelanya.
+		notifyExistingInstance()
+		os.Exit(0)
 	}
 	defer releaseLock()
 
@@ -50,31 +49,13 @@ func main() {
 
 	mgr.Start(ctx)
 
-	uiSrv, err := ui.NewServer(vault, mgr, func() {
+	go func() {
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+		<-sigCh
 		cancel()
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "gagal memulai dashboard lokal: %v\n", err)
-		mgr.Stop()
-		os.Exit(1)
-	}
+	}()
 
-	fmt.Printf("Rekavia Desktop Connector berjalan.\nDashboard lokal: %s\n", uiSrv.URL())
-	if !*headless {
-		openBrowser(uiSrv.URL())
-	}
-
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-
-	select {
-	case <-sigCh:
-		cancel()
-	case <-ctx.Done():
-	}
-
-	shutCtx, shutCancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer shutCancel()
-	_ = uiSrv.Close(shutCtx)
+	runDesktopApp(ctx, cancel, dataDir, vault, mgr, *minimized)
 	mgr.Stop()
 }

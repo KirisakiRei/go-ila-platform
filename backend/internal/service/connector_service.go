@@ -13,11 +13,13 @@ import (
 	"strings"
 	"time"
 
+	"ila/backend/internal/broker"
 	"ila/backend/internal/connector"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/pkg/apperror"
+	"ila/backend/pkg/cryptox"
 )
 
 const (
@@ -50,6 +52,7 @@ type ConnectorService interface {
 	// Jalur user dashboard (auth: JWT user).
 	CreateMT5Account(ctx context.Context, userID string, req dto.CreateMT5AccountRequest) (*dto.ConnectorTokenResponse, error)
 	RotateConnectorToken(ctx context.Context, userID, accountID string) (*dto.ConnectorTokenResponse, error)
+	BootstrapAccount(ctx context.Context, userID, accountID string) (*dto.ConnectorBootstrapResponse, error)
 	UpdateExecutionMode(ctx context.Context, userID, accountID string, req dto.UpdateExecutionModeRequest) (*dto.ConnectorHealthResponse, error)
 	GetHealth(ctx context.Context, userID, accountID string) (*dto.ConnectorHealthResponse, error)
 	BuildMT5SetContent(ctx context.Context, userID, accountID, rawToken, serverURL string) (string, string, error)
@@ -59,27 +62,40 @@ type ConnectorService interface {
 	Subscribe(accountID string) (<-chan struct{}, func())
 }
 
+// CredentialOpener membuka amplop kredensial terenkripsi milik akun broker.
+type CredentialOpener interface {
+	Open(envelope cryptox.Envelope, aad []byte) ([]byte, error)
+}
+
 // ConnectorServiceDeps mengumpulkan dependensi ConnectorService.
 type ConnectorServiceDeps struct {
-	Repo     repository.ConnectorRepository
-	Users    UserRepository
-	Accounts BrokerAccountRepository
-	Legal    AccountLinkGuard
-	Features TierFeatureReader
-	Audit    AuditRepository
-	Hub      *connector.Hub
-	Clock    func() time.Time
+	Repo                repository.ConnectorRepository
+	Users               UserRepository
+	Accounts            BrokerAccountRepository
+	Credentials         CredentialRepository
+	Keyring             CredentialOpener
+	CTraderClientID     string
+	CTraderClientSecret string
+	Legal               AccountLinkGuard
+	Features            TierFeatureReader
+	Audit               AuditRepository
+	Hub                 *connector.Hub
+	Clock               func() time.Time
 }
 
 type connectorService struct {
-	repo     repository.ConnectorRepository
-	users    UserRepository
-	accounts BrokerAccountRepository
-	legal    AccountLinkGuard
-	features TierFeatureReader
-	audit    AuditRepository
-	hub      *connector.Hub
-	clock    func() time.Time
+	repo                repository.ConnectorRepository
+	users               UserRepository
+	accounts            BrokerAccountRepository
+	credentials         CredentialRepository
+	keyring             CredentialOpener
+	ctraderClientID     string
+	ctraderClientSecret string
+	legal               AccountLinkGuard
+	features            TierFeatureReader
+	audit               AuditRepository
+	hub                 *connector.Hub
+	clock               func() time.Time
 }
 
 func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
@@ -92,14 +108,18 @@ func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
 		hub = connector.NewHub()
 	}
 	return &connectorService{
-		repo:     deps.Repo,
-		users:    deps.Users,
-		accounts: deps.Accounts,
-		legal:    deps.Legal,
-		features: deps.Features,
-		audit:    deps.Audit,
-		hub:      hub,
-		clock:    clock,
+		repo:                deps.Repo,
+		users:               deps.Users,
+		accounts:            deps.Accounts,
+		credentials:         deps.Credentials,
+		keyring:             deps.Keyring,
+		ctraderClientID:     strings.TrimSpace(deps.CTraderClientID),
+		ctraderClientSecret: strings.TrimSpace(deps.CTraderClientSecret),
+		legal:               deps.Legal,
+		features:            deps.Features,
+		audit:               deps.Audit,
+		hub:                 hub,
+		clock:               clock,
 	}
 }
 
@@ -737,6 +757,104 @@ func (s *connectorService) RotateConnectorToken(ctx context.Context, userID, acc
 		ConnectorToken: rawToken,
 		MagicNumber:    account.ConnectorMagic,
 	}, nil
+}
+
+func (s *connectorService) BootstrapAccount(ctx context.Context, userID, accountID string) (*dto.ConnectorBootstrapResponse, error) {
+	account, err := s.repo.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account.UserID != userID {
+		return nil, apperror.ErrNotFound
+	}
+	if account.BrokerType != "ctrader" && account.BrokerType != "matchtrader" {
+		return nil, fmt.Errorf("%w: sinkronisasi otomatis hanya untuk akun cTrader dan Match-Trader", apperror.ErrBadRequest)
+	}
+	if s.credentials == nil || s.keyring == nil {
+		return nil, fmt.Errorf("%w: layanan kredensial belum siap", apperror.ErrInternalServer)
+	}
+
+	blob, err := s.credentials.FindByAccount(ctx, account.ID)
+	if err != nil {
+		return nil, err
+	}
+	plaintext, err := s.keyring.Open(cryptox.Envelope{
+		UserKeyWrapped: blob.UserKeyWrapped,
+		UserKeyNonce:   blob.UserKeyNonce,
+		Ciphertext:     blob.Ciphertext,
+		Nonce:          blob.Nonce,
+		KeyVersion:     blob.KeyVersion,
+	}, []byte(blob.BrokerAccountID))
+	if err != nil {
+		return nil, fmt.Errorf("membuka kredensial akun: %w", err)
+	}
+
+	var creds broker.Credentials
+	if err := json.Unmarshal(plaintext, &creds); err != nil {
+		return nil, fmt.Errorf("format kredensial akun tidak sah: %w", err)
+	}
+
+	rawToken, err := generateConnectorToken()
+	if err != nil {
+		return nil, err
+	}
+	account.ConnectorTokenHash = HashConnectorToken(rawToken)
+	// Otomatis alihkan akun yang masih mode cloud ke jalur konektor dengan cadangan cloud
+	// agar langsung memakai perangkat lokal saat aktif.
+	if account.ExecutionVia == "" || account.ExecutionVia == model.ExecutionViaCloud {
+		account.ExecutionVia = model.ExecutionViaConnectorFallbackCloud
+	}
+	if err := s.repo.UpdateAccountConnectorFields(ctx, account); err != nil {
+		return nil, err
+	}
+	_ = s.repo.DeleteSessionByAccount(ctx, account.ID)
+
+	if s.audit != nil {
+		_ = s.audit.Record(ctx, &model.AuditLog{
+			UserID:   userID,
+			Event:    "connector.bootstrap",
+			Entity:   "broker_account",
+			EntityID: account.ID,
+			Metadata: fmt.Sprintf(`{"broker_type":%q}`, account.BrokerType),
+		})
+	}
+
+	resp := &dto.ConnectorBootstrapResponse{
+		AccountID:      account.ID,
+		Label:          account.Label,
+		BrokerType:     account.BrokerType,
+		ConnectorToken: rawToken,
+	}
+
+	switch account.BrokerType {
+	case "matchtrader":
+		resp.MatchTraderToken = creds.Token
+		resp.MatchTraderBaseURL = creds.Server
+	case "ctrader":
+		ctID := strings.TrimSpace(creds.Login)
+		if ctID == "" && creds.Extra != nil {
+			ctID = strings.TrimSpace(creds.Extra["ctid_trader_account_id"])
+		}
+		if ctID == "" {
+			ctID = strings.TrimSpace(account.ExternalAccountID)
+		}
+		resp.CTraderAccountID = ctID
+		resp.CTraderAccessToken = creds.Token
+		if creds.Extra != nil {
+			resp.CTraderRefreshToken = strings.TrimSpace(creds.Extra["refresh_token"])
+			resp.CTraderLive = strings.EqualFold(strings.TrimSpace(creds.Extra["live"]), "true")
+			resp.CTraderClientID = strings.TrimSpace(creds.Extra["client_id"])
+			resp.CTraderClientSecret = strings.TrimSpace(creds.Extra["client_secret"])
+		}
+		if resp.CTraderClientID == "" {
+			resp.CTraderClientID = s.ctraderClientID
+		}
+		if resp.CTraderClientSecret == "" {
+			resp.CTraderClientSecret = s.ctraderClientSecret
+		}
+	}
+
+	return resp, nil
 }
 
 func (s *connectorService) UpdateExecutionMode(ctx context.Context, userID, accountID string, req dto.UpdateExecutionModeRequest) (*dto.ConnectorHealthResponse, error) {
