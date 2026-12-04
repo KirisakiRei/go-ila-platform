@@ -15,6 +15,7 @@ import (
 	"ila/backend/internal/authstate"
 	"ila/backend/internal/authz"
 	"ila/backend/internal/config"
+	"ila/backend/internal/connector"
 	"ila/backend/internal/ctraderapi"
 	"ila/backend/internal/handler"
 	"ila/backend/internal/market"
@@ -206,6 +207,8 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		strategiSettings.Reload(context.Background(), repository.NewTierFeatureReader(db))
 	}
 
+	connectorRepo := repository.NewConnectorRepository(db)
+	connectorHub := connector.NewHub()
 	accountService := service.NewAccountService(service.AccountServiceDeps{
 		Users:         userRepo,
 		Accounts:      accountRepo,
@@ -224,8 +227,18 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		FingerprintSecret: cfg.InternalSecret,
 		CTrader:           ctraderapi.NewClient(cfg.CTraderClientID, cfg.CTraderClientSecret, cfg.CTraderRedirectURI),
 		// Katalog pair dikelola admin; user hanya memilih dari daftar itu.
-		Catalog:    pairCatalogService,
-		Timeframes: accountPairTimeframeRepo,
+		Catalog:           pairCatalogService,
+		Timeframes:        accountPairTimeframeRepo,
+		ConnectorSessions: connectorRepo,
+	})
+	connectorService := service.NewConnectorService(service.ConnectorServiceDeps{
+		Repo:     connectorRepo,
+		Users:    userRepo,
+		Accounts: accountRepo,
+		Legal:    legalService,
+		Features: repository.NewTierFeatureReader(db),
+		Audit:    auditRepo,
+		Hub:      connectorHub,
 	})
 	// Saklar metode butuh daftar akun dan hak tier, sedangkan AccountService butuh
 	// saklar untuk menyiapkan bawaan saat pair baru dipantau. Siklus ini diputus
@@ -368,6 +381,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	}
 	healthHandler := handler.NewHealthHandler(cfg.ServiceName, readyCheck)
 	accountHandler := handler.NewAccountHandler(accountService)
+	connectorHandler := handler.NewConnectorHandler(connectorService, cfg.InternalSecret, cfg.PublicURL, cfg.ConnectorDownloadsDir)
 	pairHandler := handler.NewPairHandler(pairCatalogService, accountService)
 	riskHandler := handler.NewRiskHandler(service.NewRiskSimulator(accountService, pairCatalogService, nil))
 	strategySwitchHandler := handler.NewStrategySwitchHandler(strategySwitchService)
@@ -617,6 +631,24 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		pageHandler.PublicRegister(publicStatus.Group(""))
 	}
 
+	// Jalur internal dari Runner untuk membangunkan koneksi konektor lokal.
+	r.POST("/internal/connector/notify", connectorHandler.InternalNotify)
+
+	// Protokol Local Connector (MT5 EA, Desktop Windows, Android APK).
+	// Diautentikasi lewat Bearer token konektor (SHA-256), bukan cookie sesi.
+	connAPI := r.Group("/api/v1/connector")
+	connAPI.Use(connectorHandler.AuthMiddleware())
+	{
+		connAPI.POST("/heartbeat", connectorHandler.Heartbeat)
+		connAPI.GET("/poll", connectorHandler.Poll)
+		connAPI.GET("/ws", connectorHandler.WS)
+		connAPI.POST("/commands/:id/ack", connectorHandler.AckCommand)
+		connAPI.POST("/commands/:id/report", connectorHandler.ReportCommand)
+		connAPI.POST("/events", connectorHandler.IngestEvent)
+		connAPI.POST("/positions/sync", connectorHandler.SyncPositions)
+		connAPI.POST("/fcm-token", connectorHandler.UpdateFCMToken)
+	}
+
 	// API v1
 	auth := r.Group("/api/v1/auth")
 	{
@@ -683,6 +715,13 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		me.DELETE("/accounts/:id", accountHandler.Delete)
 		me.GET("/accounts/ctrader/auth-url", accountHandler.CTraderAuthURL)
 		me.POST("/accounts/ctrader/callback", accountHandler.CTraderCallback)
+		me.POST("/accounts/mt5", connectorHandler.CreateMT5)
+		me.POST("/accounts/:id/connector/token", connectorHandler.RotateToken)
+		me.PATCH("/accounts/:id/execution-mode", connectorHandler.UpdateExecutionMode)
+		me.GET("/accounts/:id/connector/health", connectorHandler.GetHealth)
+		me.GET("/accounts/:id/connector/mt5-set", connectorHandler.DownloadMT5Set)
+		me.GET("/connectors/downloads", connectorHandler.ListDownloads)
+		me.GET("/connectors/downloads/:artifact", connectorHandler.DownloadArtifact)
 
 		// Langganan simbol dan pilihan strategi.
 		me.GET("/subscriptions", accountHandler.ListSubscriptions)

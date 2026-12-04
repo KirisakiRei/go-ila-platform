@@ -1,0 +1,428 @@
+package handler
+
+import (
+	"context"
+	"crypto/subtle"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
+
+	"ila/backend/internal/dto"
+	"ila/backend/internal/middleware"
+	"ila/backend/internal/model"
+	"ila/backend/internal/service"
+	"ila/backend/pkg/apperror"
+	"ila/backend/pkg/httpx"
+)
+
+const connectorAccountCtxKey = "connector_account"
+
+var connectorWSUpgrader = websocket.Upgrader{
+	ReadBufferSize:  1024,
+	WriteBufferSize: 4096,
+	CheckOrigin:     func(_ *http.Request) bool { return true },
+}
+
+// ConnectorHandler melayani komunikasi konektor lokal (MT5 EA, Desktop Windows,
+// Android APK) dan endpoint pengelolaannya dari dashboard user.
+type ConnectorHandler struct {
+	svc            service.ConnectorService
+	internalSecret string
+	publicBaseURL  string
+	downloadsDir   string
+}
+
+func NewConnectorHandler(svc service.ConnectorService, internalSecret, publicBaseURL, downloadsDir string) *ConnectorHandler {
+	return &ConnectorHandler{
+		svc:            svc,
+		internalSecret: strings.TrimSpace(internalSecret),
+		publicBaseURL:  strings.TrimRight(strings.TrimSpace(publicBaseURL), "/"),
+		downloadsDir:   strings.TrimSpace(downloadsDir),
+	}
+}
+
+// AuthMiddleware memverifikasi Bearer token konektor (SHA-256) sebelum handler berjalan.
+func (h *ConnectorHandler) AuthMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		rawToken := extractBearerToken(c)
+		if rawToken == "" {
+			httpx.Error(c, http.StatusUnauthorized, "UNAUTHORIZED", "Token konektor wajib disertakan", nil)
+			c.Abort()
+			return
+		}
+		account, err := h.svc.Authenticate(c.Request.Context(), rawToken)
+		if err != nil {
+			httpx.Error(c, http.StatusUnauthorized, "UNAUTHORIZED", "Token konektor tidak sah atau sudah dicabut", nil)
+			c.Abort()
+			return
+		}
+		c.Set(connectorAccountCtxKey, account)
+		c.Next()
+	}
+}
+
+func connectorAccountFrom(c *gin.Context) *model.BrokerAccount {
+	v, _ := c.Get(connectorAccountCtxKey)
+	acc, _ := v.(*model.BrokerAccount)
+	return acc
+}
+
+func extractBearerToken(c *gin.Context) string {
+	auth := strings.TrimSpace(c.GetHeader("Authorization"))
+	if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
+		return strings.TrimSpace(auth[7:])
+	}
+	// Cadangan untuk WebSocket client yang tidak bisa mengatur header Authorization.
+	return strings.TrimSpace(c.Query("token"))
+}
+
+// Heartbeat menangani POST /api/v1/connector/heartbeat.
+func (h *ConnectorHandler) Heartbeat(c *gin.Context) {
+	account := connectorAccountFrom(c)
+	var req dto.ConnectorHeartbeatRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	res, err := h.svc.Heartbeat(
+		c.Request.Context(),
+		account,
+		c.GetHeader("X-Device-Id"),
+		c.GetHeader("X-Client-Type"),
+		c.GetHeader("X-Client-Version"),
+		c.GetHeader("X-Device-Name"),
+		req,
+	)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Heartbeat diterima", res)
+}
+
+// Poll menangani GET /api/v1/connector/poll?wait=25 (HTTPS Long-Polling MT5 EA).
+func (h *ConnectorHandler) Poll(c *gin.Context) {
+	account := connectorAccountFrom(c)
+	waitSec := 20
+	if raw := strings.TrimSpace(c.Query("wait")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			waitSec = parsed
+		}
+	}
+	cmds, err := h.svc.PollCommands(c.Request.Context(), account, waitSec)
+	if err != nil {
+		if c.Request.Context().Err() != nil {
+			return
+		}
+		c.Error(err)
+		return
+	}
+	if len(cmds) == 0 {
+		c.Status(http.StatusNoContent)
+		return
+	}
+	httpx.OK(c, "Perintah konektor tersedia", cmds)
+}
+
+// WS menangani GET /api/v1/connector/ws (WebSocket real-time Desktop & Android).
+func (h *ConnectorHandler) WS(c *gin.Context) {
+	account := connectorAccountFrom(c)
+	conn, err := connectorWSUpgrader.Upgrade(c.Writer, c.Request, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+
+	const (
+		writeWait  = 10 * time.Second
+		pongWait   = 45 * time.Second
+		pingPeriod = 20 * time.Second
+	)
+	_ = conn.SetReadDeadline(time.Now().Add(pongWait))
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(pongWait))
+	})
+
+	ctx, cancel := context.WithCancel(c.Request.Context())
+	defer cancel()
+
+	// Reader goroutine: tangkap close/pong dan hentikan koneksi saat klien putus.
+	go func() {
+		defer cancel()
+		for {
+			if _, _, readErr := conn.ReadMessage(); readErr != nil {
+				return
+			}
+		}
+	}()
+
+	pushPending := func() bool {
+		cmds, listErr := h.svc.PendingCommands(ctx, account.ID)
+		if listErr != nil || len(cmds) == 0 {
+			return true
+		}
+		_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+		return conn.WriteJSON(gin.H{
+			"type": "commands",
+			"data": cmds,
+		}) == nil
+	}
+
+	if !pushPending() {
+		return
+	}
+
+	ch, unsub := h.svc.Subscribe(account.ID)
+	defer unsub()
+
+	pingTicker := time.NewTicker(pingPeriod)
+	defer pingTicker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ch:
+			if !pushPending() {
+				return
+			}
+		case <-pingTicker.C:
+			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				return
+			}
+		}
+	}
+}
+
+// AckCommand menangani POST /api/v1/connector/commands/:id/ack.
+func (h *ConnectorHandler) AckCommand(c *gin.Context) {
+	account := connectorAccountFrom(c)
+	res, err := h.svc.AckCommand(c.Request.Context(), account, c.Param("id"), c.GetHeader("X-Device-Id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Perintah diklaim", res)
+}
+
+// ReportCommand menangani POST /api/v1/connector/commands/:id/report.
+func (h *ConnectorHandler) ReportCommand(c *gin.Context) {
+	account := connectorAccountFrom(c)
+	var req dto.ConnectorCommandReportRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	if err := h.svc.ReportCommand(c.Request.Context(), account, c.Param("id"), req); err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Laporan eksekusi tersimpan", gin.H{"status": req.Status})
+}
+
+// IngestEvent menangani POST /api/v1/connector/events.
+func (h *ConnectorHandler) IngestEvent(c *gin.Context) {
+	account := connectorAccountFrom(c)
+	var req dto.ConnectorEventRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	processed, err := h.svc.IngestEvent(c.Request.Context(), account, req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Event posisi tersinkron", gin.H{"processed": processed})
+}
+
+// SyncPositions menangani POST /api/v1/connector/positions/sync.
+func (h *ConnectorHandler) SyncPositions(c *gin.Context) {
+	account := connectorAccountFrom(c)
+	var req dto.ConnectorPositionsSyncRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	synced, err := h.svc.SyncPositions(c.Request.Context(), account, req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Rekonsiliasi posisi selesai", gin.H{"closed_synced": synced})
+}
+
+// UpdateFCMToken menangani POST /api/v1/connector/fcm-token.
+func (h *ConnectorHandler) UpdateFCMToken(c *gin.Context) {
+	account := connectorAccountFrom(c)
+	var req dto.ConnectorFCMTokenRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	if err := h.svc.UpdateFCMToken(c.Request.Context(), account, req.FCMToken); err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Token FCM tersimpan", nil)
+}
+
+// --- Endpoint Dashboard User ---
+
+// CreateMT5 menangani POST /api/v1/accounts/mt5.
+func (h *ConnectorHandler) CreateMT5(c *gin.Context) {
+	var req dto.CreateMT5AccountRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	res, err := h.svc.CreateMT5Account(c.Request.Context(), middleware.CurrentUserID(c), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.Created(c, "Akun MetaTrader 5 siap dihubungkan", res)
+}
+
+// RotateToken menangani POST /api/v1/accounts/:id/connector/token.
+func (h *ConnectorHandler) RotateToken(c *gin.Context) {
+	res, err := h.svc.RotateConnectorToken(c.Request.Context(), middleware.CurrentUserID(c), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Token konektor diperbarui", res)
+}
+
+// UpdateExecutionMode menangani PATCH /api/v1/accounts/:id/execution-mode.
+func (h *ConnectorHandler) UpdateExecutionMode(c *gin.Context) {
+	var req dto.UpdateExecutionModeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	res, err := h.svc.UpdateExecutionMode(c.Request.Context(), middleware.CurrentUserID(c), c.Param("id"), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Mode eksekusi diperbarui", res)
+}
+
+// GetHealth menangani GET /api/v1/accounts/:id/connector/health.
+func (h *ConnectorHandler) GetHealth(c *gin.Context) {
+	res, err := h.svc.GetHealth(c.Request.Context(), middleware.CurrentUserID(c), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Status konektor", res)
+}
+
+// DownloadMT5Set menangani GET /api/v1/accounts/:id/connector/mt5-set.
+func (h *ConnectorHandler) DownloadMT5Set(c *gin.Context) {
+	serverURL := h.publicBaseURL
+	if serverURL == "" {
+		serverURL = "https://rekavia.com"
+	}
+	filename, content, err := h.svc.BuildMT5SetContent(
+		c.Request.Context(),
+		middleware.CurrentUserID(c),
+		c.Param("id"),
+		c.Query("token"),
+		serverURL,
+	)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(content))
+}
+
+func (h *ConnectorHandler) resolveArtifactPath(artifact string) (string, string, bool) {
+	dir := h.downloadsDir
+	if dir == "" {
+		dir = "/app/connectors"
+	}
+	candidates := map[string][]string{
+		"mt5-ea":      {"RekaviaConnector.ex5", "RekaviaConnector.mq5"},
+		"desktop-win": {"RekaviaConnector.exe"},
+		"android-apk": {"RekaviaConnector.apk", "Rekavia.apk"},
+	}
+	names, ok := candidates[artifact]
+	if !ok {
+		return "", "", false
+	}
+	for _, name := range names {
+		p := filepath.Join(dir, name)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p, name, true
+		}
+	}
+	// Cadangan saat pengembangan lokal: cek direktori repo connectors/mt5.
+	if artifact == "mt5-ea" {
+		for _, fallback := range []string{"connectors/mt5/RekaviaConnector.ex5", "../connectors/mt5/RekaviaConnector.ex5", "connectors/mt5/RekaviaConnector.mq5", "../connectors/mt5/RekaviaConnector.mq5"} {
+			if info, err := os.Stat(fallback); err == nil && !info.IsDir() {
+				return fallback, filepath.Base(fallback), true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// ListDownloads menangani GET /api/v1/connectors/downloads.
+func (h *ConnectorHandler) ListDownloads(c *gin.Context) {
+	items := make([]gin.H, 0, 3)
+	for _, id := range []string{"mt5-ea", "desktop-win", "android-apk"} {
+		_, filename, ok := h.resolveArtifactPath(id)
+		items = append(items, gin.H{
+			"id":           id,
+			"available":    ok,
+			"filename":     filename,
+			"download_url": "/api/v1/connectors/downloads/" + id,
+		})
+	}
+	httpx.OK(c, "Daftar unduhan konektor", items)
+}
+
+// DownloadArtifact menangani GET /api/v1/connectors/downloads/:artifact.
+func (h *ConnectorHandler) DownloadArtifact(c *gin.Context) {
+	path, filename, ok := h.resolveArtifactPath(c.Param("artifact"))
+	if !ok {
+		c.Error(fmt.Errorf("%w: file konektor belum tersedia di server", apperror.ErrNotFound))
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	c.File(path)
+}
+
+// InternalNotify menangani POST /internal/connector/notify (dari Runner ke backend-api).
+func (h *ConnectorHandler) InternalNotify(c *gin.Context) {
+	if h.internalSecret == "" {
+		c.Error(apperror.ErrForbidden)
+		return
+	}
+	given := strings.TrimSpace(c.GetHeader("X-Internal-Secret"))
+	if subtle.ConstantTimeCompare([]byte(given), []byte(h.internalSecret)) != 1 {
+		c.Error(apperror.ErrUnauthorized)
+		return
+	}
+	var body struct {
+		AccountID string `json:"account_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	h.svc.Notify(strings.TrimSpace(body.AccountID))
+	c.Status(http.StatusNoContent)
+}

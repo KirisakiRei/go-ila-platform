@@ -105,6 +105,7 @@ func main() {
 		&model.ManualJournalAccount{}, &model.ManualJournalCapital{}, &model.ManualJournalEntry{},
 		&model.ManualJournalScreenshot{}, &model.ManualJournalImportToken{},
 		&model.ManualJournalReview{}, &model.ManualJournalReviewSetting{},
+		&model.ConnectorSession{}, &model.ConnectorCommand{}, &model.ConnectorEventLog{},
 	}
 
 	if err := config.AutoMigrate(ctx, db, models...); err != nil {

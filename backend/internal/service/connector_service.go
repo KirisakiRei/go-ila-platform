@@ -1,0 +1,908 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"ila/backend/internal/connector"
+	"ila/backend/internal/dto"
+	"ila/backend/internal/model"
+	"ila/backend/internal/repository"
+	"ila/backend/pkg/apperror"
+)
+
+const (
+	// ConnectorLeaseTTL adalah batas waktu sesi konektor dianggap aktif.
+	ConnectorLeaseTTL = model.ConnectorLeaseTTL
+	// ConnectorMaxPollSeconds adalah batas waktu maksimum HTTPS long-polling MT5.
+	ConnectorMaxPollSeconds = 25
+)
+
+// ErrConnectorLeaseConflict menandakan akun sedang dikunci perangkat lain.
+var ErrConnectorLeaseConflict = fmt.Errorf("%w: akun ini sedang terhubung di perangkat lain", apperror.ErrAlreadyExists)
+
+// ErrConnectorLoginMismatch menandakan token dipakai pada akun broker berbeda.
+var ErrConnectorLoginMismatch = fmt.Errorf("%w: token ini sudah terikat ke akun broker lain", apperror.ErrForbidden)
+
+// ConnectorService menangani komunikasi mesin-ke-mesin konektor lokal
+// (MT5 EA, Desktop Windows, Android APK) serta pengelolaannya dari dashboard user.
+type ConnectorService interface {
+	// Jalur konektor (auth: Bearer <connector_token>).
+	Authenticate(ctx context.Context, rawToken string) (*model.BrokerAccount, error)
+	Heartbeat(ctx context.Context, account *model.BrokerAccount, deviceID, clientType, clientVersion, deviceName string, req dto.ConnectorHeartbeatRequest) (*dto.ConnectorHeartbeatResponse, error)
+	PollCommands(ctx context.Context, account *model.BrokerAccount, waitSeconds int) ([]dto.ConnectorCommandResponse, error)
+	PendingCommands(ctx context.Context, accountID string) ([]dto.ConnectorCommandResponse, error)
+	AckCommand(ctx context.Context, account *model.BrokerAccount, cmdID, deviceID string) (*dto.ConnectorCommandResponse, error)
+	ReportCommand(ctx context.Context, account *model.BrokerAccount, cmdID string, req dto.ConnectorCommandReportRequest) error
+	IngestEvent(ctx context.Context, account *model.BrokerAccount, req dto.ConnectorEventRequest) (bool, error)
+	SyncPositions(ctx context.Context, account *model.BrokerAccount, req dto.ConnectorPositionsSyncRequest) (int, error)
+	UpdateFCMToken(ctx context.Context, account *model.BrokerAccount, fcmToken string) error
+
+	// Jalur user dashboard (auth: JWT user).
+	CreateMT5Account(ctx context.Context, userID string, req dto.CreateMT5AccountRequest) (*dto.ConnectorTokenResponse, error)
+	RotateConnectorToken(ctx context.Context, userID, accountID string) (*dto.ConnectorTokenResponse, error)
+	UpdateExecutionMode(ctx context.Context, userID, accountID string, req dto.UpdateExecutionModeRequest) (*dto.ConnectorHealthResponse, error)
+	GetHealth(ctx context.Context, userID, accountID string) (*dto.ConnectorHealthResponse, error)
+	BuildMT5SetContent(ctx context.Context, userID, accountID, rawToken, serverURL string) (string, string, error)
+
+	// Jalur internal (dipanggil Runner via backend-api).
+	Notify(accountID string)
+	Subscribe(accountID string) (<-chan struct{}, func())
+}
+
+// ConnectorServiceDeps mengumpulkan dependensi ConnectorService.
+type ConnectorServiceDeps struct {
+	Repo     repository.ConnectorRepository
+	Users    UserRepository
+	Accounts BrokerAccountRepository
+	Legal    AccountLinkGuard
+	Features TierFeatureReader
+	Audit    AuditRepository
+	Hub      *connector.Hub
+	Clock    func() time.Time
+}
+
+type connectorService struct {
+	repo     repository.ConnectorRepository
+	users    UserRepository
+	accounts BrokerAccountRepository
+	legal    AccountLinkGuard
+	features TierFeatureReader
+	audit    AuditRepository
+	hub      *connector.Hub
+	clock    func() time.Time
+}
+
+func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
+	clock := deps.Clock
+	if clock == nil {
+		clock = func() time.Time { return time.Now().UTC() }
+	}
+	hub := deps.Hub
+	if hub == nil {
+		hub = connector.NewHub()
+	}
+	return &connectorService{
+		repo:     deps.Repo,
+		users:    deps.Users,
+		accounts: deps.Accounts,
+		legal:    deps.Legal,
+		features: deps.Features,
+		audit:    deps.Audit,
+		hub:      hub,
+		clock:    clock,
+	}
+}
+
+// HashConnectorToken menghasilkan SHA-256 hex untuk disimpan di database.
+func HashConnectorToken(raw string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(raw)))
+	return hex.EncodeToString(sum[:])
+}
+
+func generateConnectorToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("membuat token konektor: %w", err)
+	}
+	return "rkv_" + hex.EncodeToString(buf), nil
+}
+
+func generateUniqueMagic() int64 {
+	var buf [4]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return 100000 + (time.Now().UnixNano() % 899999999)
+	}
+	n := binary.BigEndian.Uint32(buf[:])
+	return 100000 + int64(n%899900000)
+}
+
+// BuildConnectorHealth menyusun ringkasan status kesehatan konektor untuk UI.
+func BuildConnectorHealth(account *model.BrokerAccount, sess *model.ConnectorSession, now time.Time) dto.ConnectorHealthResponse {
+	execVia := strings.TrimSpace(account.ExecutionVia)
+	if execVia == "" {
+		if account.BrokerType == model.BrokerTypeMT5 {
+			execVia = model.ExecutionViaConnector
+		} else {
+			execVia = model.ExecutionViaCloud
+		}
+	}
+
+	out := dto.ConnectorHealthResponse{
+		Status:       "unconfigured",
+		ExecutionVia: execVia,
+		IsPropFirm:   account.IsPropFirm,
+		HasToken:     strings.TrimSpace(account.ConnectorTokenHash) != "",
+		ClientType:   account.ConnectorType,
+	}
+	if sess == nil {
+		if out.HasToken {
+			out.Status = "offline"
+		}
+		return out
+	}
+
+	lastHB := sess.LastHeartbeatAt
+	out.ClientType = sess.ClientType
+	out.DeviceName = sess.DeviceName
+	out.ClientVersion = sess.ClientVersion
+	out.BrokerLoginBound = sess.BrokerLoginBound
+	out.BrokerServer = sess.BrokerServer
+	out.LatencyMS = sess.LatencyMS
+	out.Balance = sess.Balance
+	out.Equity = sess.Equity
+	out.OpenPositionsCount = sess.OpenPositionsCount
+	out.LastHeartbeatAt = &lastHB
+	out.HasFCM = strings.TrimSpace(sess.FCMToken) != ""
+
+	if !lastHB.IsZero() && now.Sub(lastHB) <= ConnectorLeaseTTL {
+		out.Status = "online"
+	} else if sess.ClientType == model.ConnectorTypeAndroid && out.HasFCM {
+		out.Status = "standby"
+	} else {
+		out.Status = "offline"
+	}
+	return out
+}
+
+func (s *connectorService) Authenticate(ctx context.Context, rawToken string) (*model.BrokerAccount, error) {
+	token := strings.TrimSpace(rawToken)
+	if token == "" {
+		return nil, apperror.ErrUnauthorized
+	}
+	return s.repo.FindAccountByTokenHash(ctx, HashConnectorToken(token))
+}
+
+func (s *connectorService) Heartbeat(
+	ctx context.Context,
+	account *model.BrokerAccount,
+	deviceID, clientType, clientVersion, deviceName string,
+	req dto.ConnectorHeartbeatRequest,
+) (*dto.ConnectorHeartbeatResponse, error) {
+	now := s.clock()
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return nil, fmt.Errorf("%w: header X-Device-Id wajib diisi", apperror.ErrBadRequest)
+	}
+	clientType = normalizeConnectorClientType(clientType, account.BrokerType)
+	if req.DeviceName != "" {
+		deviceName = strings.TrimSpace(req.DeviceName)
+	}
+
+	existing, err := s.repo.FindSessionByAccount(ctx, account.ID)
+	if err != nil && !errors.Is(err, apperror.ErrNotFound) {
+		return nil, err
+	}
+
+	brokerLogin := strings.TrimSpace(req.BrokerLogin)
+	if existing != nil {
+		// Tolak bila ada perangkat berbeda yang lease-nya masih aktif.
+		if existing.DeviceID != "" && existing.DeviceID != deviceID && now.Sub(existing.LastHeartbeatAt) <= ConnectorLeaseTTL {
+			return nil, ErrConnectorLeaseConflict
+		}
+		// Tolak bila token sudah terkunci ke nomor akun broker lain.
+		if existing.BrokerLoginBound != "" && brokerLogin != "" && existing.BrokerLoginBound != brokerLogin {
+			return nil, ErrConnectorLoginMismatch
+		}
+		if brokerLogin == "" {
+			brokerLogin = existing.BrokerLoginBound
+		}
+	}
+
+	symbolsJSON := "[]"
+	if len(req.Symbols) > 0 {
+		if encoded, mErr := json.Marshal(req.Symbols); mErr == nil {
+			symbolsJSON = string(encoded)
+		}
+	}
+
+	session := &model.ConnectorSession{
+		BrokerAccountID:    account.ID,
+		UserID:             account.UserID,
+		DeviceID:           deviceID,
+		DeviceName:         deviceName,
+		ClientType:         clientType,
+		ClientVersion:      strings.TrimSpace(clientVersion),
+		BrokerLoginBound:   brokerLogin,
+		BrokerServer:       strings.TrimSpace(req.BrokerServer),
+		LastHeartbeatAt:    now,
+		LatencyMS:          req.LatencyMS,
+		Balance:            req.Balance,
+		Equity:             req.Equity,
+		OpenPositionsCount: req.OpenPositionsCount,
+		SymbolsJSON:        symbolsJSON,
+	}
+	if err := s.repo.UpsertSession(ctx, session); err != nil {
+		return nil, err
+	}
+
+	// Sinkronkan saldo & status koneksi ke BrokerAccount & BrokerAccountState
+	// agar tampilan Dashboard langsung menampilkan saldo terbaru konektor.
+	account.ConnectorType = clientType
+	if brokerLogin != "" && account.ExternalAccountID == "" {
+		account.ExternalAccountID = brokerLogin
+	}
+	account.LastVerifiedAt = &now
+	account.LastError = ""
+	_ = s.repo.UpdateAccountConnectorFields(ctx, account)
+
+	if req.Balance > 0 || req.Equity > 0 {
+		_ = s.repo.UpsertBrokerAccountState(ctx, &model.BrokerAccountState{
+			BrokerAccountID: account.ID,
+			UserID:          account.UserID,
+			Connected:       true,
+			Balance:         req.Balance,
+			Equity:          req.Equity,
+			FreeMargin:      req.Equity,
+			LastSyncedAt:    &now,
+			UpdatedAt:       now,
+		})
+	}
+
+	return &dto.ConnectorHeartbeatResponse{
+		ServerTime: now,
+		LeaseTTL:   int(ConnectorLeaseTTL.Seconds()),
+		Config: dto.ConnectorAccountConfig{
+			AccountID:            account.ID,
+			BrokerType:           account.BrokerType,
+			Mode:                 account.Mode,
+			RiskMode:             account.RiskMode,
+			RiskPercent:          account.RiskPercent,
+			LotSize:              account.LotSize,
+			MaxDailyTrades:       account.MaxDailyTrades,
+			MagicNumber:          account.ConnectorMagic,
+			BreakevenEnabled:     account.BreakevenEnabled,
+			BreakevenTriggerR:    account.BreakevenTriggerR,
+			PartialCloseEnabled:  account.PartialCloseEnabled,
+			PartialClosePercent:  account.PartialClosePercent,
+			PartialCloseTriggerR: account.PartialCloseTriggerR,
+			IsActive:             account.IsActive,
+			IsFrozen:             account.IsFrozen,
+		},
+	}, nil
+}
+
+func (s *connectorService) PendingCommands(ctx context.Context, accountID string) ([]dto.ConnectorCommandResponse, error) {
+	rows, err := s.repo.ListPendingCommands(ctx, accountID, s.clock())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]dto.ConnectorCommandResponse, 0, len(rows))
+	for i := range rows {
+		out = append(out, toCommandResponse(&rows[i]))
+	}
+	return out, nil
+}
+
+func (s *connectorService) PollCommands(ctx context.Context, account *model.BrokerAccount, waitSeconds int) ([]dto.ConnectorCommandResponse, error) {
+	if waitSeconds < 0 {
+		waitSeconds = 0
+	}
+	if waitSeconds > ConnectorMaxPollSeconds {
+		waitSeconds = ConnectorMaxPollSeconds
+	}
+
+	// Cek antrean pending terlebih dahulu sebelum menunggu.
+	cmds, err := s.PendingCommands(ctx, account.ID)
+	if err != nil || len(cmds) > 0 || waitSeconds == 0 {
+		return cmds, err
+	}
+
+	ch, unsub := s.hub.Subscribe(account.ID)
+	defer unsub()
+
+	// Cek ulang setelah subscribe agar tidak kehilangan notifikasi di celah waktu.
+	cmds, err = s.PendingCommands(ctx, account.ID)
+	if err != nil || len(cmds) > 0 {
+		return cmds, err
+	}
+
+	timer := time.NewTimer(time.Duration(waitSeconds) * time.Second)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-timer.C:
+		return []dto.ConnectorCommandResponse{}, nil
+	case <-ch:
+		return s.PendingCommands(ctx, account.ID)
+	}
+}
+
+func (s *connectorService) AckCommand(ctx context.Context, account *model.BrokerAccount, cmdID, deviceID string) (*dto.ConnectorCommandResponse, error) {
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return nil, fmt.Errorf("%w: header X-Device-Id wajib diisi", apperror.ErrBadRequest)
+	}
+	cmd, ok, err := s.repo.ClaimCommand(ctx, cmdID, account.ID, deviceID, s.clock())
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("%w: perintah sudah diklaim atau kedaluwarsa", apperror.ErrAlreadyExists)
+	}
+	resp := toCommandResponse(cmd)
+	return &resp, nil
+}
+
+func (s *connectorService) ReportCommand(ctx context.Context, account *model.BrokerAccount, cmdID string, req dto.ConnectorCommandReportRequest) error {
+	cmd, err := s.repo.FindCommand(ctx, cmdID, account.ID)
+	if err != nil {
+		return err
+	}
+
+	rawResult, _ := json.Marshal(req)
+	if err := s.repo.CompleteCommand(ctx, cmd.ID, account.ID, req.Status, string(rawResult)); err != nil {
+		return err
+	}
+
+	if req.Status == model.ConnectorCmdRejected {
+		reason := strings.TrimSpace(req.ErrorMessage)
+		if reason == "" {
+			reason = strings.TrimSpace(req.ErrorCode)
+		}
+		if reason == "" {
+			reason = "order ditolak oleh broker lokal"
+		}
+		_ = s.repo.FailExecution(ctx, cmd.IdempotencyKey, reason)
+		return nil
+	}
+
+	// Status == EXECUTED untuk perintah OPEN: catat posisi resmi di tabel position.
+	if cmd.Action != model.ConnectorActionOpen {
+		return nil
+	}
+
+	var payload dto.ConnectorOpenPayload
+	_ = json.Unmarshal([]byte(cmd.PayloadJSON), &payload)
+
+	ticket := strings.TrimSpace(req.Ticket)
+	if ticket == "" {
+		return fmt.Errorf("%w: ticket broker wajib diisi saat status EXECUTED", apperror.ErrBadRequest)
+	}
+
+	// Idempoten: bila posisi untuk ticket ini sudah ada, jangan buat duplikat.
+	if existing, findErr := s.repo.FindOpenPositionByTicket(ctx, account.ID, ticket); findErr == nil && existing != nil {
+		return nil
+	}
+
+	openedAt := s.clock()
+	if req.OpenedAt > 0 {
+		openedAt = time.Unix(req.OpenedAt, 0).UTC()
+	}
+	sl := req.StopLoss
+	if sl <= 0 {
+		sl = payload.StopLoss
+	}
+	tp := req.TakeProfit
+	if tp <= 0 {
+		tp = payload.TakeProfit
+	}
+	openPrice := req.ExecutedPrice
+	if openPrice <= 0 {
+		openPrice = payload.EntryRef
+	}
+	lots := req.Lots
+	if lots <= 0 {
+		lots = payload.FixedLot
+	}
+	riskPct := req.RiskPercent
+	if riskPct <= 0 {
+		riskPct = payload.RiskPercent
+	}
+
+	pos := &model.Position{
+		UserID:          account.UserID,
+		BrokerAccountID: account.ID,
+		SourceSignalID:  cmd.SignalID,
+		Symbol:          payload.Symbol,
+		StrategyVersion: payload.StrategyVersion,
+		Direction:       payload.Side,
+		TicketNumber:    ticket,
+		LotSize:         lots,
+		OpenPrice:       openPrice,
+		StopLoss:        sl,
+		TakeProfit:      tp,
+		InitialStopLoss: sl,
+		InitialLotSize:  lots,
+		RiskPercent:     riskPct,
+		Status:          model.PositionStatusOpen,
+		IsDryRun:        account.IsDryRun,
+		OpenedAt:        openedAt,
+	}
+	if err := s.repo.CreatePosition(ctx, pos); err != nil {
+		return err
+	}
+
+	dayKey := openedAt.Format("2006-01-02")
+	_ = s.repo.IncrementAccountDailyTrade(ctx, account.UserID, account.ID, dayKey)
+	_ = s.repo.UpdateUserSignalPosition(ctx, account.UserID, cmd.SignalID, pos.ID)
+	_ = s.repo.CompleteExecution(ctx, cmd.IdempotencyKey, pos.ID)
+	return nil
+}
+
+func (s *connectorService) IngestEvent(ctx context.Context, account *model.BrokerAccount, req dto.ConnectorEventRequest) (bool, error) {
+	raw, _ := json.Marshal(req)
+	inserted, err := s.repo.RecordEventIfNew(ctx, &model.ConnectorEventLog{
+		BrokerAccountID: account.ID,
+		EventKey:        strings.TrimSpace(req.EventKey),
+		EventType:       req.EventType,
+		PayloadJSON:     string(raw),
+	})
+	if err != nil {
+		return false, err
+	}
+	if !inserted {
+		// Duplikat retry dari konektor: balas sukses tanpa memproses ulang.
+		return false, nil
+	}
+
+	pos, err := s.repo.FindOpenPositionByTicket(ctx, account.ID, strings.TrimSpace(req.Ticket))
+	if err != nil {
+		if errors.Is(err, apperror.ErrNotFound) {
+			return true, nil
+		}
+		return false, err
+	}
+
+	occurredAt := s.clock()
+	if req.OccurredAt > 0 {
+		occurredAt = time.Unix(req.OccurredAt, 0).UTC()
+	}
+
+	switch req.EventType {
+	case model.ConnectorEventBreakeven:
+		if req.StopLoss > 0 {
+			pos.StopLoss = req.StopLoss
+		} else {
+			pos.StopLoss = pos.OpenPrice
+		}
+		pos.BreakevenMovedAt = &occurredAt
+		return true, s.repo.UpdatePosition(ctx, pos)
+
+	case model.ConnectorEventPartialClose:
+		pos.PartialClosedAt = &occurredAt
+		if req.PartialLot > 0 {
+			pos.PartialClosedLot += req.PartialLot
+		}
+		if req.RemainingLots > 0 {
+			pos.LotSize = req.RemainingLots
+		} else if req.PartialLot > 0 && pos.LotSize > req.PartialLot {
+			pos.LotSize = math.Round((pos.LotSize-req.PartialLot)*10000) / 10000
+		}
+		if req.PartialPrice > 0 {
+			pos.PartialClosePrice = req.PartialPrice
+		}
+		if req.PartialProfit != nil {
+			prev := 0.0
+			if pos.PartialClosedProfit != nil {
+				prev = *pos.PartialClosedProfit
+			}
+			total := math.Round((prev+*req.PartialProfit)*100) / 100
+			pos.PartialClosedProfit = &total
+		}
+		return true, s.repo.UpdatePosition(ctx, pos)
+
+	case model.ConnectorEventClosedTP, model.ConnectorEventClosedSL, model.ConnectorEventClosedManual:
+		applyConnectorClose(pos, req.EventType, req.ExitPrice, req.ProfitLoss, occurredAt)
+		return true, s.repo.UpdatePosition(ctx, pos)
+	}
+
+	return true, nil
+}
+
+func (s *connectorService) SyncPositions(ctx context.Context, account *model.BrokerAccount, req dto.ConnectorPositionsSyncRequest) (int, error) {
+	openRows, err := s.repo.ListOpenPositionsByAccount(ctx, account.ID)
+	if err != nil {
+		return 0, err
+	}
+	if len(openRows) == 0 {
+		return 0, nil
+	}
+
+	stillOpen := make(map[string]bool, len(req.OpenTickets))
+	for _, t := range req.OpenTickets {
+		stillOpen[strings.TrimSpace(t)] = true
+	}
+	closedByTicket := make(map[string]dto.ConnectorClosedPositionItem, len(req.Closed))
+	for _, item := range req.Closed {
+		closedByTicket[strings.TrimSpace(item.Ticket)] = item
+	}
+
+	synced := 0
+	for i := range openRows {
+		pos := &openRows[i]
+		if stillOpen[pos.TicketNumber] {
+			continue
+		}
+		item, found := closedByTicket[pos.TicketNumber]
+		if !found {
+			continue
+		}
+		reason := item.Reason
+		if reason == "" {
+			reason = inferCloseStatus(pos, item.ExitPrice)
+		}
+		closedAt := s.clock()
+		if item.ClosedAt > 0 {
+			closedAt = time.Unix(item.ClosedAt, 0).UTC()
+		}
+		applyConnectorClose(pos, reason, item.ExitPrice, item.ProfitLoss, closedAt)
+		if err := s.repo.UpdatePosition(ctx, pos); err == nil {
+			synced++
+		}
+	}
+	return synced, nil
+}
+
+func (s *connectorService) UpdateFCMToken(ctx context.Context, account *model.BrokerAccount, fcmToken string) error {
+	return s.repo.UpdateSessionFCMToken(ctx, account.ID, strings.TrimSpace(fcmToken))
+}
+
+func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, req dto.CreateMT5AccountRequest) (*dto.ConnectorTokenResponse, error) {
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if user.EmailVerifiedAt == nil {
+		return nil, ErrEmailNotVerified
+	}
+	if s.legal != nil {
+		if err := s.legal.RequireAccountLink(ctx, userID); err != nil {
+			return nil, err
+		}
+	}
+
+	tier := effectiveTier(user, s.clock())
+	limit := defaultAccountLimit(tier)
+	if s.features != nil {
+		raw := s.features.Feature(ctx, tier, model.FeatureAccountLimit, fmt.Sprintf("%d", limit))
+		var parsed int
+		if _, scanErr := fmt.Sscanf(strings.TrimSpace(raw), "%d", &parsed); scanErr == nil && parsed >= 0 {
+			limit = parsed
+		}
+	}
+	if InTrialPeriod(user, s.clock()) && limit > model.MaxAccountsDuringTrial {
+		limit = model.MaxAccountsDuringTrial
+	}
+
+	existingAccounts, err := s.accounts.ListByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(existingAccounts) >= limit {
+		return nil, fmt.Errorf("%w: batas akun untuk tier %s adalah %d", apperror.ErrForbidden, tier, limit)
+	}
+
+	mode := strings.TrimSpace(req.Mode)
+	if mode == "" {
+		if tier == model.TierPlus {
+			mode = "auto"
+		} else {
+			mode = "manual"
+		}
+	}
+	if mode == "auto" && tier != model.TierPlus {
+		return nil, fmt.Errorf("%w: mode otomatis hanya tersedia pada tier Plus", apperror.ErrForbidden)
+	}
+
+	riskMode := strings.TrimSpace(req.RiskMode)
+	if riskMode == "" {
+		riskMode = model.RiskModePercent
+	}
+	riskPercent := req.RiskPercent
+	if riskPercent <= 0 {
+		riskPercent = 0.5
+	}
+	lotSize := req.LotSize
+	if lotSize <= 0 {
+		lotSize = 0.01
+	}
+	maxDaily := req.MaxDailyTrades
+	if maxDaily <= 0 {
+		maxDaily = model.DefaultMaxDailyTrades
+	}
+	if maxDaily < model.MinMaxDailyTrades || maxDaily > model.MaxMaxDailyTrades {
+		return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d",
+			apperror.ErrBadRequest, model.MinMaxDailyTrades, model.MaxMaxDailyTrades)
+	}
+
+	rawToken, err := generateConnectorToken()
+	if err != nil {
+		return nil, err
+	}
+	magic := generateUniqueMagic()
+	isPropFirm := true
+	if req.IsPropFirm != nil {
+		isPropFirm = *req.IsPropFirm
+	}
+
+	account := &model.BrokerAccount{
+		UserID:               userID,
+		BrokerType:           model.BrokerTypeMT5,
+		Label:                strings.TrimSpace(req.Label),
+		Mode:                 mode,
+		RiskMode:             riskMode,
+		RiskPercent:          riskPercent,
+		LotSize:              lotSize,
+		MaxDailyTrades:       maxDaily,
+		BreakevenTriggerR:    model.DefaultBreakevenTriggerR,
+		PartialClosePercent:  model.DefaultPartialClosePercent,
+		PartialCloseTriggerR: model.DefaultPartialCloseTriggerR,
+		IsActive:             true,
+		IsDryRun:             false,
+		ExecutionVia:         model.ExecutionViaConnector,
+		IsPropFirm:           isPropFirm,
+		ConnectorType:        model.ConnectorTypeMT5EA,
+		ConnectorTokenHash:   HashConnectorToken(rawToken),
+		ConnectorMagic:       magic,
+	}
+	if err := s.accounts.Create(ctx, account); err != nil {
+		return nil, err
+	}
+
+	if s.audit != nil {
+		_ = s.audit.Record(ctx, &model.AuditLog{
+			UserID:   userID,
+			Event:    "account.create_mt5",
+			Entity:   "broker_account",
+			EntityID: account.ID,
+			Metadata: fmt.Sprintf(`{"broker_type":"mt5","is_prop_firm":%t}`, isPropFirm),
+		})
+	}
+
+	health := BuildConnectorHealth(account, nil, s.clock())
+	return &dto.ConnectorTokenResponse{
+		Account: &dto.AccountResponse{
+			ID:                   account.ID,
+			BrokerType:           account.BrokerType,
+			Label:                account.Label,
+			Mode:                 account.Mode,
+			RiskMode:             account.RiskMode,
+			RiskPercent:          account.RiskPercent,
+			LotSize:              account.LotSize,
+			MaxDailyTrades:       account.MaxDailyTrades,
+			BreakevenTriggerR:    account.BreakevenTriggerR,
+			PartialClosePercent:  account.PartialClosePercent,
+			PartialCloseTriggerR: account.PartialCloseTriggerR,
+			IsActive:             account.IsActive,
+			HasCredential:        true,
+			ExecutionVia:         account.ExecutionVia,
+			IsPropFirm:           account.IsPropFirm,
+			ConnectorType:        account.ConnectorType,
+			ConnectorMagic:       account.ConnectorMagic,
+			ConnectorHealth:      &health,
+		},
+		AccountID:      account.ID,
+		ConnectorToken: rawToken,
+		MagicNumber:    magic,
+	}, nil
+}
+
+func (s *connectorService) RotateConnectorToken(ctx context.Context, userID, accountID string) (*dto.ConnectorTokenResponse, error) {
+	account, err := s.repo.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account.UserID != userID {
+		return nil, apperror.ErrNotFound
+	}
+
+	rawToken, err := generateConnectorToken()
+	if err != nil {
+		return nil, err
+	}
+	if account.ConnectorMagic == 0 && account.BrokerType == model.BrokerTypeMT5 {
+		account.ConnectorMagic = generateUniqueMagic()
+	}
+	account.ConnectorTokenHash = HashConnectorToken(rawToken)
+	if err := s.repo.UpdateAccountConnectorFields(ctx, account); err != nil {
+		return nil, err
+	}
+	// Hapus sesi lama agar perangkat lama tidak bisa memakai lease lama.
+	_ = s.repo.DeleteSessionByAccount(ctx, account.ID)
+
+	return &dto.ConnectorTokenResponse{
+		AccountID:      account.ID,
+		ConnectorToken: rawToken,
+		MagicNumber:    account.ConnectorMagic,
+	}, nil
+}
+
+func (s *connectorService) UpdateExecutionMode(ctx context.Context, userID, accountID string, req dto.UpdateExecutionModeRequest) (*dto.ConnectorHealthResponse, error) {
+	account, err := s.repo.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account.UserID != userID {
+		return nil, apperror.ErrNotFound
+	}
+
+	if req.ExecutionVia != nil {
+		via := strings.TrimSpace(*req.ExecutionVia)
+		if account.BrokerType == model.BrokerTypeMT5 && via != model.ExecutionViaConnector {
+			return nil, fmt.Errorf("%w: akun MetaTrader 5 wajib menggunakan jalur konektor EA", apperror.ErrBadRequest)
+		}
+		account.ExecutionVia = via
+	}
+	if req.IsPropFirm != nil {
+		account.IsPropFirm = *req.IsPropFirm
+	}
+	if err := s.repo.UpdateAccountConnectorFields(ctx, account); err != nil {
+		return nil, err
+	}
+
+	sess, _ := s.repo.FindSessionByAccount(ctx, account.ID)
+	health := BuildConnectorHealth(account, sess, s.clock())
+	return &health, nil
+}
+
+func (s *connectorService) GetHealth(ctx context.Context, userID, accountID string) (*dto.ConnectorHealthResponse, error) {
+	account, err := s.repo.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account.UserID != userID {
+		return nil, apperror.ErrNotFound
+	}
+	sess, err := s.repo.FindSessionByAccount(ctx, account.ID)
+	if err != nil && !errors.Is(err, apperror.ErrNotFound) {
+		return nil, err
+	}
+	health := BuildConnectorHealth(account, sess, s.clock())
+	return &health, nil
+}
+
+func (s *connectorService) BuildMT5SetContent(ctx context.Context, userID, accountID, rawToken, serverURL string) (string, string, error) {
+	account, err := s.repo.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return "", "", err
+	}
+	if account.UserID != userID {
+		return "", "", apperror.ErrNotFound
+	}
+	if strings.TrimSpace(serverURL) == "" {
+		serverURL = "https://rekavia.com"
+	}
+	if strings.TrimSpace(rawToken) == "" {
+		rawToken = "TEMPEL_TOKEN_KONEKTOR_ANDA"
+	}
+	safeLabel := sanitizeFilename(account.Label)
+	if safeLabel == "" {
+		safeLabel = "mt5"
+	}
+	content := fmt.Sprintf(
+		"; Rekavia MT5 Connector Config (%s)\r\nInpConnectorToken=%s\r\nInpServerURL=%s\r\nInpMagicNumber=%d\r\nInpMaxJitterMs=1500\r\nInpAllowCustomPrefixSuffix=true\r\n",
+		account.Label,
+		strings.TrimSpace(rawToken),
+		strings.TrimRight(strings.TrimSpace(serverURL), "/"),
+		account.ConnectorMagic,
+	)
+	return fmt.Sprintf("rekavia-%s.set", safeLabel), content, nil
+}
+
+func (s *connectorService) Notify(accountID string) {
+	s.hub.Notify(accountID)
+}
+
+func (s *connectorService) Subscribe(accountID string) (<-chan struct{}, func()) {
+	return s.hub.Subscribe(accountID)
+}
+
+func toCommandResponse(cmd *model.ConnectorCommand) dto.ConnectorCommandResponse {
+	var payload any
+	if err := json.Unmarshal([]byte(cmd.PayloadJSON), &payload); err != nil {
+		payload = cmd.PayloadJSON
+	}
+	return dto.ConnectorCommandResponse{
+		CommandID:      cmd.ID,
+		IdempotencyKey: cmd.IdempotencyKey,
+		SignalID:       cmd.SignalID,
+		Action:         cmd.Action,
+		Payload:        payload,
+		ExpiresAt:      cmd.ExpiresAt,
+		CreatedAt:      cmd.CreatedAt,
+	}
+}
+
+func normalizeConnectorClientType(clientType, brokerType string) string {
+	switch strings.ToLower(strings.TrimSpace(clientType)) {
+	case model.ConnectorTypeMT5EA:
+		return model.ConnectorTypeMT5EA
+	case model.ConnectorTypeDesktop:
+		return model.ConnectorTypeDesktop
+	case model.ConnectorTypeAndroid:
+		return model.ConnectorTypeAndroid
+	default:
+		if brokerType == model.BrokerTypeMT5 {
+			return model.ConnectorTypeMT5EA
+		}
+		return model.ConnectorTypeDesktop
+	}
+}
+
+func applyConnectorClose(pos *model.Position, status string, exitPrice, profitLoss float64, closedAt time.Time) {
+	pos.Status = status
+	if exitPrice > 0 {
+		pos.ExitPrice = exitPrice
+	}
+	// Total PnL menggabungkan profit partial close bila sebelumnya sudah terpisah.
+	if pos.PartialClosedProfit != nil && math.Abs(profitLoss) > 0 {
+		pos.ProfitLoss = math.Round((*pos.PartialClosedProfit+profitLoss)*100) / 100
+	} else {
+		pos.ProfitLoss = math.Round(profitLoss*100) / 100
+	}
+	pos.ClosedAt = &closedAt
+
+	slRef := pos.InitialStopLoss
+	if slRef <= 0 {
+		slRef = pos.StopLoss
+	}
+	riskDist := math.Abs(pos.OpenPrice - slRef)
+	if riskDist > 0 && pos.ExitPrice > 0 {
+		dir := 1.0
+		if strings.EqualFold(pos.Direction, "SELL") {
+			dir = -1.0
+		}
+		pos.OutcomeR = math.Round(((pos.ExitPrice-pos.OpenPrice)*dir/riskDist)*100) / 100
+	}
+}
+
+func inferCloseStatus(pos *model.Position, exitPrice float64) string {
+	if exitPrice <= 0 {
+		return model.PositionStatusClosedManual
+	}
+	tol := math.Abs(pos.OpenPrice-pos.StopLoss) * 0.15
+	if tol <= 0 {
+		tol = 0.0005 * exitPrice
+	}
+	if pos.TakeProfit > 0 && math.Abs(exitPrice-pos.TakeProfit) <= tol {
+		return model.PositionStatusClosedTP
+	}
+	if pos.StopLoss > 0 && math.Abs(exitPrice-pos.StopLoss) <= tol {
+		return model.PositionStatusClosedSL
+	}
+	return model.PositionStatusClosedManual
+}
+
+func sanitizeFilename(raw string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(raw)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else if r == ' ' || r == '-' || r == '_' {
+			b.WriteRune('-')
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}

@@ -12,7 +12,11 @@ import type {
   ApprovalIssue,
   ApprovalResult,
   BrokerAccount,
+  ConnectorHealth,
+  ConnectorTokenResult,
   CreateAccountPayload,
+  CreateMT5AccountPayload,
+  ExecutionVia,
   CreateSubscriptionPayload,
   JournalResponse,
   JournalEvalStatus,
@@ -49,6 +53,26 @@ export const accountApi = {
       method: 'POST',
       body: payload,
     }),
+  createMT5: (payload: CreateMT5AccountPayload) =>
+    request<ConnectorTokenResult>('/accounts/mt5', { method: 'POST', body: payload }),
+  rotateConnectorToken: (id: string) =>
+    request<ConnectorTokenResult>(`/accounts/${encodeURIComponent(id)}/connector/token`, {
+      method: 'POST',
+    }),
+  updateExecutionMode: (
+    id: string,
+    payload: { execution_via?: ExecutionVia; is_prop_firm?: boolean },
+  ) =>
+    request<ConnectorHealth>(`/accounts/${encodeURIComponent(id)}/execution-mode`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+  connectorHealth: (id: string) =>
+    request<ConnectorHealth>(`/accounts/${encodeURIComponent(id)}/connector/health`),
+  mt5SetDownloadUrl: (id: string, token?: string) => {
+    const q = token ? `?token=${encodeURIComponent(token)}` : ''
+    return `/api/v1/accounts/${encodeURIComponent(id)}/connector/mt5-set${q}`
+  },
   pairs: (id: string) => request<AccountPairSelectionResponse>(`/accounts/${id}/pairs`),
   updatePairs: (id: string, symbols: string[]) =>
     request<{ symbols: string[] }>(`/accounts/${id}/pairs`, {

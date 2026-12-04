@@ -1,0 +1,614 @@
+//+------------------------------------------------------------------+
+//| RekaviaConnector.mq5                                             |
+//| Local Connector EA untuk MetaTrader 5 (Zero DLL, Zero Leak)      |
+//| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
+//+------------------------------------------------------------------+
+#property copyright "Rekavia"
+#property version   "1.00"
+#property strict
+
+#include <Trade\Trade.mqh>
+#include "include\JsonLite.mqh"
+#include "include\SymbolMapper.mqh"
+#include "include\LotCalculator.mqh"
+#include "include\HttpClient.mqh"
+
+input string InpConnectorToken          = "";                    // Connector Token dari rekavia.com/app/akun
+input string InpServerURL               = "https://rekavia.com"; // URL Server Rekavia
+input long   InpMagicNumber             = 0;                     // Magic Number unik akun (dari file .set)
+input int    InpMaxJitterMs             = 1500;                  // Jeda acak ringan (ms) anti-serempak (0..3000)
+input bool   InpAllowCustomPrefixSuffix = true;                  // Cocokkan suffix simbol broker otomatis (.r, .raw, GOLD, dll.)
+
+#define MAX_TRACKED_POSITIONS 64
+
+struct TrackedPos
+{
+   bool   active;
+   ulong  ticket;
+   string symbol;
+   string side;
+   double openPrice;
+   double initialSL;
+   double initialLots;
+   bool   beEnabled;
+   double beTriggerR;
+   bool   beDone;
+   bool   partialEnabled;
+   int    partialPercent;
+   double partialTriggerR;
+   bool   partialDone;
+};
+
+CTrade     g_trade;
+TrackedPos g_tracked[MAX_TRACKED_POSITIONS];
+string     g_deviceID      = "";
+string     g_baseURL       = "";
+datetime   g_lastHeartbeat = 0;
+datetime   g_lastSync      = 0;
+int        g_lastLatencyMS = 0;
+bool       g_inTimer       = false;
+
+//+------------------------------------------------------------------+
+//| Device ID persisten di MQL5\Files\rekavia_device.dat             |
+//+------------------------------------------------------------------+
+string LoadOrCreateDeviceID()
+{
+   const string fname = "rekavia_device.dat";
+   int h = FileOpen(fname, FILE_READ | FILE_TXT | FILE_ANSI);
+   if(h != INVALID_HANDLE)
+   {
+      string saved = FileReadString(h);
+      FileClose(h);
+      StringTrimLeft(saved);
+      StringTrimRight(saved);
+      if(StringLen(saved) >= 8)
+         return saved;
+   }
+   MathSrand((uint)GetTickCount() ^ (uint)AccountInfoInteger(ACCOUNT_LOGIN));
+   string generated = StringFormat("mt5-%I64d-%04X%04X",
+      AccountInfoInteger(ACCOUNT_LOGIN), MathRand(), MathRand());
+   h = FileOpen(fname, FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(h != INVALID_HANDLE)
+   {
+      FileWriteString(h, generated);
+      FileClose(h);
+   }
+   return generated;
+}
+
+//+------------------------------------------------------------------+
+//| Pilih tipe filling order yang didukung simbol broker ini         |
+//+------------------------------------------------------------------+
+ENUM_ORDER_TYPE_FILLING ResolveFillingMode(const string symbol)
+{
+   long mode = SymbolInfoInteger(symbol, SYMBOL_FILLING_MODE);
+   if((mode & SYMBOL_FILLING_IOC) == SYMBOL_FILLING_IOC)
+      return ORDER_FILLING_IOC;
+   if((mode & SYMBOL_FILLING_FOK) == SYMBOL_FILLING_FOK)
+      return ORDER_FILLING_FOK;
+   return ORDER_FILLING_RETURN;
+}
+
+void ClearTracked()
+{
+   for(int i = 0; i < MAX_TRACKED_POSITIONS; i++)
+      g_tracked[i].active = false;
+}
+
+void TrackPosition(
+   const ulong  ticket,
+   const string symbol,
+   const string side,
+   const double openPrice,
+   const double sl,
+   const double lots,
+   const bool   beEnabled,
+   const double beTriggerR,
+   const bool   partialEnabled,
+   const int    partialPercent,
+   const double partialTriggerR
+)
+{
+   for(int i = 0; i < MAX_TRACKED_POSITIONS; i++)
+   {
+      if(!g_tracked[i].active || g_tracked[i].ticket == ticket)
+      {
+         g_tracked[i].active          = true;
+         g_tracked[i].ticket          = ticket;
+         g_tracked[i].symbol          = symbol;
+         g_tracked[i].side            = side;
+         g_tracked[i].openPrice       = openPrice;
+         g_tracked[i].initialSL       = sl;
+         g_tracked[i].initialLots     = lots;
+         g_tracked[i].beEnabled       = beEnabled;
+         g_tracked[i].beTriggerR      = beTriggerR > 0 ? beTriggerR : 1.0;
+         g_tracked[i].beDone          = false;
+         g_tracked[i].partialEnabled  = partialEnabled;
+         g_tracked[i].partialPercent  = partialPercent > 0 ? partialPercent : 50;
+         g_tracked[i].partialTriggerR = partialTriggerR > 0 ? partialTriggerR : 1.0;
+         g_tracked[i].partialDone     = false;
+         return;
+      }
+   }
+}
+
+void UntrackPosition(const ulong ticket)
+{
+   for(int i = 0; i < MAX_TRACKED_POSITIONS; i++)
+   {
+      if(g_tracked[i].active && g_tracked[i].ticket == ticket)
+      {
+         g_tracked[i].active = false;
+         return;
+      }
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Heartbeat berkala (20 detik)                                     |
+//+------------------------------------------------------------------+
+void SendHeartbeat(const bool includeSymbols)
+{
+   long login = AccountInfoInteger(ACCOUNT_LOGIN);
+   string server = AccountInfoString(ACCOUNT_SERVER);
+   double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   int openCount = PositionsTotal();
+
+   string body = StringFormat(
+      "{\"device_name\":\"MT5-%I64d\",\"broker_login\":\"%I64d\",\"broker_server\":\"%s\",\"latency_ms\":%d,\"balance\":%.2f,\"equity\":%.2f,\"open_positions_count\":%d",
+      login, login, JsonEscape(server), g_lastLatencyMS, balance, equity, openCount
+   );
+   if(includeSymbols)
+      body += ",\"symbols\":" + BuildMarketWatchSymbolsJSON();
+   body += "}";
+
+   string resp = "";
+   int lat = 0;
+   int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/heartbeat", body, 5000, resp, lat);
+   if(code == 200)
+   {
+      g_lastLatencyMS = lat;
+      g_lastHeartbeat = TimeCurrent();
+   }
+   else if(code == 409)
+   {
+      Print("[Rekavia] KONFLIK LEASE: token akun ini sudah aktif di chart/PC lain. Lepas salah satu EA.");
+   }
+   else if(code == 403)
+   {
+      Print("[Rekavia] TOKEN TERIKAT: token ini sudah dikunci ke nomor akun MT5 lain.");
+   }
+   else if(code == 401)
+   {
+      Print("[Rekavia] TOKEN TIDAK SAH: periksa InpConnectorToken di rekavia.com/app/akun.");
+   }
+   else if(code == -1)
+   {
+      Print("[Rekavia] Gagal WebRequest: pastikan URL ", g_baseURL, " sudah masuk Tools -> Options -> Expert Advisors -> Allow WebRequest.");
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Rekonsiliasi posisi terbuka & riwayat tutup 24 jam terakhir      |
+//+------------------------------------------------------------------+
+void SendPositionsSync()
+{
+   string openArr = "[";
+   int openTotal = PositionsTotal();
+   for(int i = 0; i < openTotal; i++)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0)
+         continue;
+      if(StringLen(openArr) > 1)
+         openArr += ",";
+      openArr += "\"" + IntegerToString((long)ticket) + "\"";
+   }
+   openArr += "]";
+
+   string closedArr = "[";
+   datetime now = TimeCurrent();
+   if(HistorySelect(now - 86400, now + 60))
+   {
+      int deals = HistoryDealsTotal();
+      int added = 0;
+      for(int i = deals - 1; i >= 0 && added < 50; i--)
+      {
+         ulong dealTicket = HistoryDealGetTicket(i);
+         if(dealTicket == 0)
+            continue;
+         long entry = HistoryDealGetInteger(dealTicket, DEAL_ENTRY);
+         if(entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT)
+            continue;
+         long posID = HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
+         long reason = HistoryDealGetInteger(dealTicket, DEAL_REASON);
+         string status = "CLOSED_MANUAL";
+         if(reason == DEAL_REASON_TP) status = "CLOSED_TP";
+         else if(reason == DEAL_REASON_SL) status = "CLOSED_SL";
+
+         double exitPrice = HistoryDealGetDouble(dealTicket, DEAL_PRICE);
+         double pnl = HistoryDealGetDouble(dealTicket, DEAL_PROFIT)
+                    + HistoryDealGetDouble(dealTicket, DEAL_SWAP)
+                    + HistoryDealGetDouble(dealTicket, DEAL_COMMISSION);
+         long closedAt = HistoryDealGetInteger(dealTicket, DEAL_TIME);
+
+         if(added > 0)
+            closedArr += ",";
+         closedArr += StringFormat(
+            "{\"ticket\":\"%I64d\",\"reason\":\"%s\",\"exit_price\":%.5f,\"profit_loss\":%.2f,\"closed_at\":%I64d}",
+            posID, status, exitPrice, pnl, closedAt
+         );
+         added++;
+      }
+   }
+   closedArr += "]";
+
+   string body = "{\"open_tickets\":" + openArr + ",\"closed\":" + closedArr + "}";
+   string resp = "";
+   int lat = 0;
+   int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/positions/sync", body, 5000, resp, lat);
+   if(code >= 200 && code < 300)
+      g_lastSync = TimeCurrent();
+}
+
+//+------------------------------------------------------------------+
+//| Kirim event posisi real-time (BE, Partial, TP, SL, Manual)       |
+//+------------------------------------------------------------------+
+void SendPositionEvent(const string body)
+{
+   string resp = "";
+   int lat = 0;
+   int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/events", body, 5000, resp, lat);
+   if(code < 200 || code >= 300)
+      EnqueueRetry("POST", "/api/v1/connector/events", body);
+}
+
+//+------------------------------------------------------------------+
+//| Eksekusi satu perintah OPEN dari server                          |
+//+------------------------------------------------------------------+
+void HandleOpenCommand(const string cmdJSON)
+{
+   string cmdID = JsonGetString(cmdJSON, "command_id");
+   string action = JsonGetString(cmdJSON, "action");
+   if(cmdID == "" || action != "OPEN")
+      return;
+
+   // 1. Atomic ACK ke server sebelum menyentuh broker (anti-double-order).
+   string ackResp = "";
+   int lat = 0;
+   int ackCode = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/commands/" + cmdID + "/ack", "{}", 5000, ackResp, lat);
+   if(ackCode != 200)
+   {
+      Print("[Rekavia] Perintah ", cmdID, " batal diklaim (HTTP ", ackCode, ")");
+      return;
+   }
+
+   string payload = JsonGetObject(cmdJSON, "payload");
+   string canonicalSym = JsonGetString(payload, "symbol");
+   string side = JsonGetString(payload, "side");
+   StringToUpper(side);
+   string riskMode = JsonGetString(payload, "risk_mode", "percent");
+   double riskPct = JsonGetDouble(payload, "risk_percent", 0.5);
+   double fixedLot = JsonGetDouble(payload, "fixed_lot", 0.01);
+   double entryRef = JsonGetDouble(payload, "entry_ref", 0.0);
+   double sl = JsonGetDouble(payload, "stop_loss", 0.0);
+   double tp = JsonGetDouble(payload, "take_profit", 0.0);
+   double maxSlipPips = JsonGetDouble(payload, "max_slippage_pips", 3.0);
+   long magic = InpMagicNumber > 0 ? InpMagicNumber : JsonGetLong(payload, "magic_number", 0);
+   int cmdJitter = (int)JsonGetLong(payload, "jitter_ms", 0);
+
+   string prot = JsonGetObject(payload, "protection");
+   bool beEnabled = JsonGetBool(prot, "breakeven_enabled", false);
+   double beTriggerR = JsonGetDouble(prot, "breakeven_trigger_r", 1.0);
+   bool partialEnabled = JsonGetBool(prot, "partial_close_enabled", false);
+   int partialPercent = (int)JsonGetLong(prot, "partial_close_percent", 50);
+   double partialTriggerR = JsonGetDouble(prot, "partial_close_trigger_r", 1.0);
+
+   // 2. Jitter acak ringan (anti-serempak untuk prop firm).
+   int maxJitter = MathMin(MathMax(InpMaxJitterMs, cmdJitter), 3000);
+   if(maxJitter > 100)
+   {
+      int delay = MathRand() % maxJitter;
+      if(delay > 0)
+         Sleep(delay);
+   }
+
+   // 3. Resolusi simbol asli broker.
+   string brokerSym = ResolveBrokerSymbol(canonicalSym, InpAllowCustomPrefixSuffix);
+   if(brokerSym == "")
+   {
+      string rej = "{\"status\":\"REJECTED\",\"error_code\":\"SYMBOL_NOT_FOUND\",\"error_message\":\"Simbol " + JsonEscape(canonicalSym) + " tidak ditemukan di Market Watch MT5\"}";
+      string r = "";
+      int l = 0;
+      if(ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/commands/" + cmdID + "/report", rej, 5000, r, l) != 200)
+         EnqueueRetry("POST", "/api/v1/connector/commands/" + cmdID + "/report", rej);
+      return;
+   }
+
+   // 4. Cek harga live & slippage guard lokal.
+   double ask = SymbolInfoDouble(brokerSym, SYMBOL_ASK);
+   double bid = SymbolInfoDouble(brokerSym, SYMBOL_BID);
+   double execPrice = (side == "BUY") ? ask : bid;
+   int digits = (int)SymbolInfoInteger(brokerSym, SYMBOL_DIGITS);
+
+   if(entryRef > 0.0 && maxSlipPips > 0.0)
+   {
+      double pip = PipSizeOf(brokerSym);
+      if(pip > 0.0)
+      {
+         double slipPips = MathAbs(execPrice - entryRef) / pip;
+         if(slipPips > maxSlipPips * 3.0)
+         {
+            string rej = StringFormat("{\"status\":\"REJECTED\",\"error_code\":\"SLIPPAGE_EXCEEDED\",\"error_message\":\"Slippage lokal %.1f pips melewati batas\"}", slipPips);
+            string r = "";
+            int l = 0;
+            if(ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/commands/" + cmdID + "/report", rej, 5000, r, l) != 200)
+               EnqueueRetry("POST", "/api/v1/connector/commands/" + cmdID + "/report", rej);
+            return;
+         }
+      }
+   }
+
+   // 5. Hitung lot presisi & kirim order (Comment KOSONG agar bebas jejak bot).
+   double lots = CalculateOrderLots(brokerSym, riskMode, riskPct, fixedLot, execPrice, sl);
+   double normSL = sl > 0.0 ? NormalizeDouble(sl, digits) : 0.0;
+   double normTP = tp > 0.0 ? NormalizeDouble(tp, digits) : 0.0;
+
+   g_trade.SetExpertMagicNumber(magic);
+   g_trade.SetTypeFilling(ResolveFillingMode(brokerSym));
+   g_trade.SetDeviationInPoints(30);
+
+   bool ok = false;
+   if(side == "BUY")
+      ok = g_trade.Buy(lots, brokerSym, 0.0, normSL, normTP, "");
+   else
+      ok = g_trade.Sell(lots, brokerSym, 0.0, normSL, normTP, "");
+
+   string reportPath = "/api/v1/connector/commands/" + cmdID + "/report";
+   string repResp = "";
+   int repLat = 0;
+
+   if(!ok)
+   {
+      string rej = StringFormat(
+         "{\"status\":\"REJECTED\",\"error_code\":\"MT5_%d\",\"error_message\":\"%s\"}",
+         (int)g_trade.ResultRetcode(),
+         JsonEscape(g_trade.ResultRetcodeDescription())
+      );
+      if(ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", reportPath, rej, 5000, repResp, repLat) != 200)
+         EnqueueRetry("POST", reportPath, rej);
+      return;
+   }
+
+   ulong posTicket = g_trade.ResultOrder();
+   double fillPrice = g_trade.ResultPrice();
+   if(fillPrice <= 0.0)
+      fillPrice = execPrice;
+
+   // Cari position ticket aktual bila broker membedakan order ticket & position ID.
+   if(PositionSelectByTicket(posTicket))
+      fillPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+   else
+   {
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+      {
+         ulong t = PositionGetTicket(i);
+         if(PositionSelectByTicket(t) && PositionGetString(POSITION_SYMBOL) == brokerSym && PositionGetInteger(POSITION_MAGIC) == magic)
+         {
+            posTicket = t;
+            fillPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+            break;
+         }
+      }
+   }
+
+   TrackPosition(posTicket, brokerSym, side, fillPrice, normSL, lots, beEnabled, beTriggerR, partialEnabled, partialPercent, partialTriggerR);
+
+   string rep = StringFormat(
+      "{\"status\":\"EXECUTED\",\"ticket\":\"%I64u\",\"executed_price\":%.5f,\"lots\":%.4f,\"stop_loss\":%.5f,\"take_profit\":%.5f,\"risk_percent\":%.2f,\"opened_at\":%I64d}",
+      posTicket, fillPrice, lots, normSL, normTP, riskPct, (long)TimeGMT()
+   );
+   if(ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", reportPath, rep, 5000, repResp, repLat) != 200)
+      EnqueueRetry("POST", reportPath, rep);
+}
+
+//+------------------------------------------------------------------+
+//| Poll perintah dari server (HTTPS Long-Poll)                      |
+//+------------------------------------------------------------------+
+void PollServerCommands()
+{
+   string resp = "";
+   int lat = 0;
+   int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "GET", "/api/v1/connector/poll?wait=12", "", 15000, resp, lat);
+   if(code == 200 && StringLen(resp) > 2)
+   {
+      string items[];
+      int n = JsonSplitDataArray(resp, items, 10);
+      for(int i = 0; i < n; i++)
+         HandleOpenCommand(items[i]);
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Evaluasi lokal Auto BE & Partial Close per tick                  |
+//+------------------------------------------------------------------+
+void EvaluateLocalProtection()
+{
+   for(int i = 0; i < MAX_TRACKED_POSITIONS; i++)
+   {
+      if(!g_tracked[i].active)
+         continue;
+      if(!PositionSelectByTicket(g_tracked[i].ticket))
+      {
+         g_tracked[i].active = false;
+         continue;
+      }
+
+      double riskDist = MathAbs(g_tracked[i].openPrice - g_tracked[i].initialSL);
+      if(riskDist <= 0.0)
+         continue;
+
+      string sym = g_tracked[i].symbol;
+      int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      double curPrice = (g_tracked[i].side == "BUY")
+         ? SymbolInfoDouble(sym, SYMBOL_BID)
+         : SymbolInfoDouble(sym, SYMBOL_ASK);
+      double dir = (g_tracked[i].side == "BUY") ? 1.0 : -1.0;
+      double currentR = ((curPrice - g_tracked[i].openPrice) * dir) / riskDist;
+
+      // 1. Auto Break Even lokal
+      if(g_tracked[i].beEnabled && !g_tracked[i].beDone && currentR >= g_tracked[i].beTriggerR)
+      {
+         double tp = PositionGetDouble(POSITION_TP);
+         double newSL = NormalizeDouble(g_tracked[i].openPrice, digits);
+         if(g_trade.PositionModify(g_tracked[i].ticket, newSL, tp))
+         {
+            g_tracked[i].beDone = true;
+            string ev = StringFormat(
+               "{\"event_key\":\"%I64u:BE:%I64d\",\"event_type\":\"BREAKEVEN\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"stop_loss\":%.5f,\"occurred_at\":%I64d}",
+               g_tracked[i].ticket, (long)TimeGMT(), g_tracked[i].ticket, sym, newSL, (long)TimeGMT()
+            );
+            SendPositionEvent(ev);
+         }
+      }
+
+      // 2. Partial Close lokal
+      if(g_tracked[i].partialEnabled && !g_tracked[i].partialDone && currentR >= g_tracked[i].partialTriggerR)
+      {
+         double curLots = PositionGetDouble(POSITION_VOLUME);
+         double closeLots = ClampVolume(sym, curLots * (g_tracked[i].partialPercent / 100.0));
+         double minVol = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
+         if(closeLots >= minVol && (curLots - closeLots) >= minVol)
+         {
+            if(g_trade.PositionClosePartial(g_tracked[i].ticket, closeLots))
+            {
+               g_tracked[i].partialDone = true;
+               double remLots = NormalizeDouble(curLots - closeLots, 4);
+               string ev = StringFormat(
+                  "{\"event_key\":\"%I64u:PARTIAL:%I64d\",\"event_type\":\"PARTIAL_CLOSE\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"partial_lot\":%.4f,\"remaining_lots\":%.4f,\"partial_price\":%.5f,\"occurred_at\":%I64d}",
+                  g_tracked[i].ticket, (long)TimeGMT(), g_tracked[i].ticket, sym, closeLots, remLots, curPrice, (long)TimeGMT()
+               );
+               SendPositionEvent(ev);
+            }
+         }
+         else
+         {
+            g_tracked[i].partialDone = true;
+         }
+      }
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Lifecycle MT5                                                    |
+//+------------------------------------------------------------------+
+int OnInit()
+{
+   if(StringLen(InpConnectorToken) < 10)
+   {
+      Print("[Rekavia] InpConnectorToken kosong. Tempel token dari https://rekavia.com/app/akun atau Load file .set.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
+   {
+      Print("[Rekavia] Aktifkan tombol Algo Trading pada toolbar MT5 dan centang Allow Algo Trading pada tab Common.");
+   }
+
+   g_baseURL = InpServerURL;
+   while(StringLen(g_baseURL) > 0 && StringSubstr(g_baseURL, StringLen(g_baseURL) - 1, 1) == "/")
+      g_baseURL = StringSubstr(g_baseURL, 0, StringLen(g_baseURL) - 1);
+
+   g_deviceID = LoadOrCreateDeviceID();
+   ClearTracked();
+   InitRetryQueue();
+
+   SendHeartbeat(true);
+   SendPositionsSync();
+   EventSetMillisecondTimer(500);
+   Print("[Rekavia] Konektor MT5 aktif. DeviceID=", g_deviceID, " Server=", g_baseURL);
+   return INIT_SUCCEEDED;
+}
+
+void OnDeinit(const int reason)
+{
+   EventKillTimer();
+   FlushRetryQueue(g_baseURL, InpConnectorToken, g_deviceID);
+   Print("[Rekavia] Konektor MT5 berhenti (reason=", reason, ")");
+}
+
+void OnTick()
+{
+   EvaluateLocalProtection();
+}
+
+void OnTimer()
+{
+   if(g_inTimer)
+      return;
+   g_inTimer = true;
+
+   FlushRetryQueue(g_baseURL, InpConnectorToken, g_deviceID);
+
+   datetime now = TimeCurrent();
+   if(now - g_lastHeartbeat >= 20)
+      SendHeartbeat(false);
+   if(now - g_lastSync >= 60)
+      SendPositionsSync();
+
+   PollServerCommands();
+   g_inTimer = false;
+}
+
+//+------------------------------------------------------------------+
+//| Tangkap penutupan TP / SL / Manual secara real-time              |
+//+------------------------------------------------------------------+
+void OnTradeTransaction(
+   const MqlTradeTransaction &trans,
+   const MqlTradeRequest     &request,
+   const MqlTradeResult      &result
+)
+{
+   if(trans.type != TRADE_TRANSACTION_DEAL_ADD || trans.deal == 0)
+      return;
+   if(!HistoryDealSelect(trans.deal))
+      return;
+
+   long entry = HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
+   if(entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT)
+      return;
+
+   ulong posID = (ulong)HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID);
+   long reason = HistoryDealGetInteger(trans.deal, DEAL_REASON);
+   double exitPrice = HistoryDealGetDouble(trans.deal, DEAL_PRICE);
+   double pnl = HistoryDealGetDouble(trans.deal, DEAL_PROFIT)
+              + HistoryDealGetDouble(trans.deal, DEAL_SWAP)
+              + HistoryDealGetDouble(trans.deal, DEAL_COMMISSION);
+   long dealTime = HistoryDealGetInteger(trans.deal, DEAL_TIME);
+   string sym = HistoryDealGetString(trans.deal, DEAL_SYMBOL);
+
+   // Cek apakah posisi masih terbuka sebagian (partial close) atau tutup penuh.
+   if(PositionSelectByTicket(posID))
+   {
+      double remLots = PositionGetDouble(POSITION_VOLUME);
+      double closedVol = HistoryDealGetDouble(trans.deal, DEAL_VOLUME);
+      string ev = StringFormat(
+         "{\"event_key\":\"%I64u:PARTIAL_DEAL:%I64u\",\"event_type\":\"PARTIAL_CLOSE\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"partial_lot\":%.4f,\"remaining_lots\":%.4f,\"partial_price\":%.5f,\"partial_profit\":%.2f,\"occurred_at\":%I64d}",
+         posID, trans.deal, posID, sym, closedVol, remLots, exitPrice, pnl, dealTime
+      );
+      SendPositionEvent(ev);
+      return;
+   }
+
+   UntrackPosition(posID);
+   string evType = "CLOSED_MANUAL";
+   if(reason == DEAL_REASON_TP) evType = "CLOSED_TP";
+   else if(reason == DEAL_REASON_SL) evType = "CLOSED_SL";
+
+   string ev = StringFormat(
+      "{\"event_key\":\"%I64u:%s:%I64u\",\"event_type\":\"%s\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"exit_price\":%.5f,\"profit_loss\":%.2f,\"occurred_at\":%I64d}",
+      posID, evType, trans.deal, evType, posID, sym, exitPrice, pnl, dealTime
+   );
+   SendPositionEvent(ev);
+}
+//+------------------------------------------------------------------+

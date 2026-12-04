@@ -1,0 +1,364 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"ila/backend/internal/model"
+	"ila/backend/pkg/apperror"
+)
+
+// ConnectorRepository menangani persistensi sesi, perintah, dan sinkronisasi
+// posisi dari Local Connector (MT5 EA, Desktop Windows, Android APK).
+type ConnectorRepository interface {
+	FindAccountByTokenHash(ctx context.Context, tokenHash string) (*model.BrokerAccount, error)
+	FindAccountByID(ctx context.Context, accountID string) (*model.BrokerAccount, error)
+	UpdateAccountConnectorFields(ctx context.Context, account *model.BrokerAccount) error
+
+	FindSessionByAccount(ctx context.Context, accountID string) (*model.ConnectorSession, error)
+	ListSessionsByUser(ctx context.Context, userID string) ([]model.ConnectorSession, error)
+	UpsertSession(ctx context.Context, session *model.ConnectorSession) error
+	UpdateSessionFCMToken(ctx context.Context, accountID, fcmToken string) error
+	DeleteSessionByAccount(ctx context.Context, accountID string) error
+
+	EnqueueCommand(ctx context.Context, cmd *model.ConnectorCommand) (bool, error)
+	ListPendingCommands(ctx context.Context, accountID string, now time.Time) ([]model.ConnectorCommand, error)
+	ClaimCommand(ctx context.Context, cmdID, accountID, deviceID string, now time.Time) (*model.ConnectorCommand, bool, error)
+	CompleteCommand(ctx context.Context, cmdID, accountID, status, resultJSON string) error
+	FindCommand(ctx context.Context, cmdID, accountID string) (*model.ConnectorCommand, error)
+
+	RecordEventIfNew(ctx context.Context, entry *model.ConnectorEventLog) (bool, error)
+
+	FindOpenPositionByTicket(ctx context.Context, accountID, ticket string) (*model.Position, error)
+	ListOpenPositionsByAccount(ctx context.Context, accountID string) ([]model.Position, error)
+	CreatePosition(ctx context.Context, pos *model.Position) error
+	UpdatePosition(ctx context.Context, pos *model.Position) error
+
+	CompleteExecution(ctx context.Context, key, positionID string) error
+	FailExecution(ctx context.Context, key, reason string) error
+	IncrementAccountDailyTrade(ctx context.Context, userID, accountID, dayKey string) error
+	UpdateUserSignalPosition(ctx context.Context, userID, signalID, positionID string) error
+	UpsertBrokerAccountState(ctx context.Context, state *model.BrokerAccountState) error
+}
+
+type connectorRepository struct {
+	db *gorm.DB
+}
+
+func NewConnectorRepository(db *gorm.DB) ConnectorRepository {
+	return &connectorRepository{db: db}
+}
+
+func (r *connectorRepository) FindAccountByTokenHash(ctx context.Context, tokenHash string) (*model.BrokerAccount, error) {
+	var acc model.BrokerAccount
+	err := r.db.WithContext(ctx).
+		Where("connector_token_hash = ?", tokenHash).
+		First(&acc).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrUnauthorized
+		}
+		return nil, fmt.Errorf("membaca akun konektor: %w", err)
+	}
+	return &acc, nil
+}
+
+func (r *connectorRepository) FindAccountByID(ctx context.Context, accountID string) (*model.BrokerAccount, error) {
+	var acc model.BrokerAccount
+	err := r.db.WithContext(ctx).Where("id = ?", accountID).First(&acc).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrNotFound
+		}
+		return nil, fmt.Errorf("membaca akun broker: %w", err)
+	}
+	return &acc, nil
+}
+
+func (r *connectorRepository) UpdateAccountConnectorFields(ctx context.Context, account *model.BrokerAccount) error {
+	return r.db.WithContext(ctx).
+		Model(&model.BrokerAccount{}).
+		Where("id = ?", account.ID).
+		Updates(map[string]any{
+			"execution_via":        account.ExecutionVia,
+			"is_prop_firm":         account.IsPropFirm,
+			"connector_type":       account.ConnectorType,
+			"connector_token_hash": account.ConnectorTokenHash,
+			"connector_magic":      account.ConnectorMagic,
+			"external_account_id":  account.ExternalAccountID,
+			"last_verified_at":     account.LastVerifiedAt,
+			"last_error":           account.LastError,
+		}).Error
+}
+
+func (r *connectorRepository) FindSessionByAccount(ctx context.Context, accountID string) (*model.ConnectorSession, error) {
+	var sess model.ConnectorSession
+	err := r.db.WithContext(ctx).
+		Where("broker_account_id = ?", accountID).
+		First(&sess).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrNotFound
+		}
+		return nil, fmt.Errorf("membaca sesi konektor: %w", err)
+	}
+	return &sess, nil
+}
+
+func (r *connectorRepository) ListSessionsByUser(ctx context.Context, userID string) ([]model.ConnectorSession, error) {
+	var list []model.ConnectorSession
+	if err := r.db.WithContext(ctx).
+		Where("user_id = ?", userID).
+		Find(&list).Error; err != nil {
+		return nil, fmt.Errorf("membaca daftar sesi konektor: %w", err)
+	}
+	return list, nil
+}
+
+func (r *connectorRepository) UpsertSession(ctx context.Context, session *model.ConnectorSession) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing model.ConnectorSession
+		err := tx.Where("broker_account_id = ?", session.BrokerAccountID).First(&existing).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return tx.Create(session).Error
+		}
+		existing.DeviceID = session.DeviceID
+		existing.DeviceName = session.DeviceName
+		existing.ClientType = session.ClientType
+		existing.ClientVersion = session.ClientVersion
+		if session.BrokerLoginBound != "" {
+			existing.BrokerLoginBound = session.BrokerLoginBound
+		}
+		if session.BrokerServer != "" {
+			existing.BrokerServer = session.BrokerServer
+		}
+		existing.LastHeartbeatAt = session.LastHeartbeatAt
+		existing.LatencyMS = session.LatencyMS
+		existing.Balance = session.Balance
+		existing.Equity = session.Equity
+		existing.OpenPositionsCount = session.OpenPositionsCount
+		if session.SymbolsJSON != "" && session.SymbolsJSON != "[]" {
+			existing.SymbolsJSON = session.SymbolsJSON
+		}
+		if session.FCMToken != "" {
+			existing.FCMToken = session.FCMToken
+		}
+		return tx.Save(&existing).Error
+	})
+}
+
+func (r *connectorRepository) UpdateSessionFCMToken(ctx context.Context, accountID, fcmToken string) error {
+	res := r.db.WithContext(ctx).
+		Model(&model.ConnectorSession{}).
+		Where("broker_account_id = ?", accountID).
+		Update("fcm_token", fcmToken)
+	return res.Error
+}
+
+func (r *connectorRepository) DeleteSessionByAccount(ctx context.Context, accountID string) error {
+	return r.db.WithContext(ctx).
+		Where("broker_account_id = ?", accountID).
+		Delete(&model.ConnectorSession{}).Error
+}
+
+func (r *connectorRepository) EnqueueCommand(ctx context.Context, cmd *model.ConnectorCommand) (bool, error) {
+	res := r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "idempotency_key"}}, DoNothing: true}).
+		Create(cmd)
+	if res.Error != nil {
+		return false, fmt.Errorf("menyimpan perintah konektor: %w", res.Error)
+	}
+	return res.RowsAffected > 0, nil
+}
+
+func (r *connectorRepository) ListPendingCommands(ctx context.Context, accountID string, now time.Time) ([]model.ConnectorCommand, error) {
+	var list []model.ConnectorCommand
+	err := r.db.WithContext(ctx).
+		Where("broker_account_id = ? AND status = ? AND expires_at > ?", accountID, model.ConnectorCmdPending, now).
+		Order("created_at ASC").
+		Limit(10).
+		Find(&list).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca antrean perintah konektor: %w", err)
+	}
+	return list, nil
+}
+
+func (r *connectorRepository) ClaimCommand(ctx context.Context, cmdID, accountID, deviceID string, now time.Time) (*model.ConnectorCommand, bool, error) {
+	res := r.db.WithContext(ctx).
+		Model(&model.ConnectorCommand{}).
+		Where("id = ? AND broker_account_id = ? AND status = ? AND expires_at > ?",
+			cmdID, accountID, model.ConnectorCmdPending, now).
+		Updates(map[string]any{
+			"status":            model.ConnectorCmdClaimed,
+			"claimed_by_device": deviceID,
+			"claimed_at":        now,
+		})
+	if res.Error != nil {
+		return nil, false, fmt.Errorf("mengklaim perintah konektor: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return nil, false, nil
+	}
+	cmd, err := r.FindCommand(ctx, cmdID, accountID)
+	if err != nil {
+		return nil, false, err
+	}
+	return cmd, true, nil
+}
+
+func (r *connectorRepository) CompleteCommand(ctx context.Context, cmdID, accountID, status, resultJSON string) error {
+	res := r.db.WithContext(ctx).
+		Model(&model.ConnectorCommand{}).
+		Where("id = ? AND broker_account_id = ?", cmdID, accountID).
+		Updates(map[string]any{
+			"status":      status,
+			"result_json": resultJSON,
+		})
+	return res.Error
+}
+
+func (r *connectorRepository) FindCommand(ctx context.Context, cmdID, accountID string) (*model.ConnectorCommand, error) {
+	var cmd model.ConnectorCommand
+	err := r.db.WithContext(ctx).
+		Where("id = ? AND broker_account_id = ?", cmdID, accountID).
+		First(&cmd).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrNotFound
+		}
+		return nil, fmt.Errorf("membaca perintah konektor: %w", err)
+	}
+	return &cmd, nil
+}
+
+func (r *connectorRepository) RecordEventIfNew(ctx context.Context, entry *model.ConnectorEventLog) (bool, error) {
+	res := r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "event_key"}}, DoNothing: true}).
+		Create(entry)
+	if res.Error != nil {
+		return false, fmt.Errorf("mencatat event konektor: %w", res.Error)
+	}
+	return res.RowsAffected > 0, nil
+}
+
+func (r *connectorRepository) FindOpenPositionByTicket(ctx context.Context, accountID, ticket string) (*model.Position, error) {
+	var pos model.Position
+	err := r.db.WithContext(ctx).
+		Where("broker_account_id = ? AND ticket_number = ? AND status = ?", accountID, ticket, model.PositionStatusOpen).
+		First(&pos).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrNotFound
+		}
+		return nil, fmt.Errorf("membaca posisi terbuka: %w", err)
+	}
+	return &pos, nil
+}
+
+func (r *connectorRepository) ListOpenPositionsByAccount(ctx context.Context, accountID string) ([]model.Position, error) {
+	var list []model.Position
+	err := r.db.WithContext(ctx).
+		Where("broker_account_id = ? AND status = ?", accountID, model.PositionStatusOpen).
+		Find(&list).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca daftar posisi terbuka: %w", err)
+	}
+	return list, nil
+}
+
+func (r *connectorRepository) CreatePosition(ctx context.Context, pos *model.Position) error {
+	return r.db.WithContext(ctx).Create(pos).Error
+}
+
+func (r *connectorRepository) UpdatePosition(ctx context.Context, pos *model.Position) error {
+	return r.db.WithContext(ctx).Save(pos).Error
+}
+
+func (r *connectorRepository) CompleteExecution(ctx context.Context, key, positionID string) error {
+	now := time.Now().UTC()
+	return r.db.WithContext(ctx).
+		Model(&model.ExecutionRecord{}).
+		Where("idempotency_key = ?", key).
+		Updates(map[string]any{
+			"status":       "COMPLETED",
+			"position_id":  positionID,
+			"completed_at": &now,
+		}).Error
+}
+
+func (r *connectorRepository) FailExecution(ctx context.Context, key, reason string) error {
+	now := time.Now().UTC()
+	return r.db.WithContext(ctx).
+		Model(&model.ExecutionRecord{}).
+		Where("idempotency_key = ?", key).
+		Updates(map[string]any{
+			"status":         "FAILED",
+			"failure_reason": reason,
+			"completed_at":   &now,
+		}).Error
+}
+
+func (r *connectorRepository) IncrementAccountDailyTrade(ctx context.Context, userID, accountID, dayKey string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var row model.AccountDailySummary
+		err := tx.Where("broker_account_id = ? AND day = ?", accountID, dayKey).First(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return tx.Create(&model.AccountDailySummary{
+				UserID:          userID,
+				BrokerAccountID: accountID,
+				Day:             dayKey,
+				TotalTrades:     1,
+				UpdatedAt:       time.Now().UTC(),
+			}).Error
+		}
+		if err != nil {
+			return err
+		}
+		return tx.Model(&row).Updates(map[string]any{
+			"total_trades": gorm.Expr("total_trades + 1"),
+			"updated_at":   time.Now().UTC(),
+		}).Error
+	})
+}
+
+func (r *connectorRepository) UpdateUserSignalPosition(ctx context.Context, userID, signalID, positionID string) error {
+	if signalID == "" {
+		return nil
+	}
+	return r.db.WithContext(ctx).
+		Model(&model.UserSignal{}).
+		Where("user_id = ? AND signal_id = ?", userID, signalID).
+		Updates(map[string]any{
+			"status":      "CONSUMED",
+			"position_id": positionID,
+		}).Error
+}
+
+func (r *connectorRepository) UpsertBrokerAccountState(ctx context.Context, state *model.BrokerAccountState) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing model.BrokerAccountState
+		err := tx.Where("broker_account_id = ?", state.BrokerAccountID).First(&existing).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return tx.Create(state).Error
+		}
+		if err != nil {
+			return err
+		}
+		existing.Connected = state.Connected
+		existing.Balance = state.Balance
+		existing.Equity = state.Equity
+		existing.FreeMargin = state.FreeMargin
+		existing.LastSyncedAt = state.LastSyncedAt
+		existing.LastError = state.LastError
+		return tx.Save(&existing).Error
+	})
+}

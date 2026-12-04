@@ -1,0 +1,678 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"ila/backend/internal/broker"
+	"ila/backend/internal/broker/ctrader"
+	"ila/backend/internal/broker/matchtrader"
+	"ila/backend/internal/desktopconnector/store"
+	"ila/backend/internal/dto"
+	"ila/backend/internal/model"
+)
+
+// BrokerFactory memungkinkan injeksi broker palsu saat unit test.
+type BrokerFactory func(acc store.AccountConfig, onTokenRefresh func(accessToken, refreshToken string)) (broker.Client, broker.Credentials, error)
+
+// DefaultBrokerFactory membangun klien Match-Trader atau cTrader langsung dari
+// package broker backend yang sama (zero duplikasi logika).
+func DefaultBrokerFactory(acc store.AccountConfig, onTokenRefresh func(accessToken, refreshToken string)) (broker.Client, broker.Credentials, error) {
+	switch acc.BrokerType {
+	case "matchtrader":
+		c := matchtrader.New(acc.ID)
+		creds := broker.Credentials{
+			Platform: "matchtrader",
+			Token:    acc.MatchTraderToken,
+			Server:   acc.MatchTraderBaseURL,
+		}
+		return c, creds, nil
+
+	case "ctrader":
+		c := ctrader.New(acc.ID, acc.CTraderClientID, acc.CTraderClientSecret)
+		if onTokenRefresh != nil {
+			c.SetOnTokenRefreshed(func(_ context.Context, accessToken, refreshToken string) {
+				onTokenRefresh(accessToken, refreshToken)
+			})
+		}
+		extra := map[string]string{
+			"ctid_trader_account_id": acc.CTraderAccountID,
+			"live":                   fmt.Sprintf("%t", acc.CTraderLive),
+		}
+		if acc.CTraderRefreshToken != "" {
+			extra["refresh_token"] = acc.CTraderRefreshToken
+		}
+		if acc.CTraderClientID != "" {
+			extra["client_id"] = acc.CTraderClientID
+		}
+		if acc.CTraderClientSecret != "" {
+			extra["client_secret"] = acc.CTraderClientSecret
+		}
+		creds := broker.Credentials{
+			Platform: "ctrader",
+			Login:    acc.CTraderAccountID,
+			Token:    acc.CTraderAccessToken,
+			Extra:    extra,
+		}
+		return c, creds, nil
+
+	default:
+		return nil, broker.Credentials{}, fmt.Errorf("broker tidak didukung: %s", acc.BrokerType)
+	}
+}
+
+// WorkerStatus adalah ringkasan status real-time 1 akun untuk UI lokal.
+type WorkerStatus struct {
+	ID              string    `json:"id"`
+	Label           string    `json:"label"`
+	BrokerType      string    `json:"broker_type"`
+	Enabled         bool      `json:"enabled"`
+	ServerConnected bool      `json:"server_connected"`
+	BrokerConnected bool      `json:"broker_connected"`
+	LatencyMS       int       `json:"latency_ms"`
+	Balance         float64   `json:"balance"`
+	Equity          float64   `json:"equity"`
+	OpenCount       int       `json:"open_count"`
+	LastHeartbeat   time.Time `json:"last_heartbeat,omitempty"`
+	LastError       string    `json:"last_error,omitempty"`
+}
+
+type trackedPosition struct {
+	ticket          string
+	symbol          string
+	side            string
+	openPrice       float64
+	initialSL       float64
+	lots            float64
+	beEnabled       bool
+	beTriggerR      float64
+	beDone          bool
+	partialEnabled  bool
+	partialPercent  int
+	partialTriggerR float64
+	partialDone     bool
+}
+
+type accountWorker struct {
+	acc     store.AccountConfig
+	api     *apiClient
+	factory BrokerFactory
+	logs    *RingLog
+	paused  *atomic.Bool
+	onToken func(id, accessToken, refreshToken string)
+
+	mu            sync.Mutex
+	brokerClient  broker.Client
+	brokerCreds   broker.Credentials
+	status        WorkerStatus
+	tracked       map[string]*trackedPosition
+	lastClosedChk int64
+}
+
+func newAccountWorker(
+	serverURL, deviceID, devName, clientType string,
+	acc store.AccountConfig,
+	factory BrokerFactory,
+	logs *RingLog,
+	paused *atomic.Bool,
+	onToken func(id, accessToken, refreshToken string),
+) *accountWorker {
+	return &accountWorker{
+		acc:     acc,
+		api:     newAPIClient(serverURL, acc.ConnectorToken, deviceID, devName, clientType),
+		factory: factory,
+		logs:    logs,
+		paused:  paused,
+		onToken: onToken,
+		tracked: make(map[string]*trackedPosition),
+		status: WorkerStatus{
+			ID:         acc.ID,
+			Label:      acc.Label,
+			BrokerType: acc.BrokerType,
+			Enabled:    acc.Enabled,
+		},
+		lastClosedChk: time.Now().Add(-15 * time.Minute).Unix(),
+	}
+}
+
+func (w *accountWorker) snapshot() WorkerStatus {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.status
+}
+
+func (w *accountWorker) setErr(msg string) {
+	w.mu.Lock()
+	w.status.LastError = msg
+	w.mu.Unlock()
+}
+
+func (w *accountWorker) ensureBroker(ctx context.Context) (broker.Client, error) {
+	w.mu.Lock()
+	existing := w.brokerClient
+	w.mu.Unlock()
+	if existing != nil && existing.Connected() {
+		return existing, nil
+	}
+
+	client, creds, err := w.factory(w.acc, func(accessToken, refreshToken string) {
+		if w.onToken != nil {
+			w.onToken(w.acc.ID, accessToken, refreshToken)
+		}
+	})
+	if err != nil {
+		w.setErr(err.Error())
+		return nil, err
+	}
+
+	connectCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := client.Connect(connectCtx, creds); err != nil {
+		w.mu.Lock()
+		w.status.BrokerConnected = false
+		w.status.LastError = err.Error()
+		w.mu.Unlock()
+		return nil, err
+	}
+
+	w.mu.Lock()
+	if w.brokerClient != nil && w.brokerClient != client {
+		_ = w.brokerClient.Close()
+	}
+	w.brokerClient = client
+	w.brokerCreds = creds
+	w.status.BrokerConnected = true
+	w.status.LastError = ""
+	w.mu.Unlock()
+	return client, nil
+}
+
+func (w *accountWorker) closeBroker() {
+	w.mu.Lock()
+	c := w.brokerClient
+	w.brokerClient = nil
+	w.status.BrokerConnected = false
+	w.mu.Unlock()
+	if c != nil {
+		_ = c.Close()
+	}
+}
+
+func (w *accountWorker) run(ctx context.Context) {
+	defer w.closeBroker()
+	if !w.acc.Enabled {
+		return
+	}
+
+	w.logs.Add("INFO", w.acc.Label, "Memulai konektor ("+w.acc.BrokerType+")")
+	// Hangatkan sesi broker & kirim heartbeat awal.
+	_, _ = w.ensureBroker(ctx)
+	w.sendHeartbeat(ctx)
+	w.syncClosedPositions(ctx)
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		w.heartbeatAndMonitorLoop(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		w.wsLoop(ctx)
+	}()
+	wg.Wait()
+	w.logs.Add("INFO", w.acc.Label, "Konektor berhenti bersih")
+}
+
+func (w *accountWorker) heartbeatAndMonitorLoop(ctx context.Context) {
+	hbTicker := time.NewTicker(20 * time.Second)
+	monTicker := time.NewTicker(4 * time.Second)
+	defer hbTicker.Stop()
+	defer monTicker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-hbTicker.C:
+			w.api.flushRetries(ctx)
+			w.sendHeartbeat(ctx)
+		case <-monTicker.C:
+			w.api.flushRetries(ctx)
+			w.monitorOpenPositions(ctx)
+		}
+	}
+}
+
+func (w *accountWorker) sendHeartbeat(ctx context.Context) {
+	var bal, eq float64
+	var openCount int
+	if c, err := w.ensureBroker(ctx); err == nil {
+		if snap, snapErr := c.Account(ctx); snapErr == nil {
+			bal = snap.Balance
+			eq = snap.Equity
+		}
+		if posList, posErr := c.ListPositions(ctx); posErr == nil {
+			openCount = len(posList)
+		}
+	}
+
+	w.mu.Lock()
+	prevLat := w.status.LatencyMS
+	w.mu.Unlock()
+
+	_, lat, err := w.api.Heartbeat(ctx, dto.ConnectorHeartbeatRequest{
+		DeviceName:         w.api.devName,
+		BrokerLogin:        w.acc.CTraderAccountID,
+		BrokerServer:       w.acc.BrokerType,
+		LatencyMS:          prevLat,
+		Balance:            bal,
+		Equity:             eq,
+		OpenPositionsCount: openCount,
+	})
+	w.mu.Lock()
+	if err != nil {
+		w.status.LastError = err.Error()
+	} else {
+		w.status.LatencyMS = lat
+		w.status.Balance = bal
+		w.status.Equity = eq
+		w.status.OpenCount = openCount
+		w.status.LastHeartbeat = time.Now().UTC()
+		w.status.LastError = ""
+	}
+	w.mu.Unlock()
+}
+
+func (w *accountWorker) wsLoop(ctx context.Context) {
+	backoff := time.Second
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		err := w.connectWSOnce(ctx)
+		w.mu.Lock()
+		w.status.ServerConnected = false
+		if err != nil && ctx.Err() == nil {
+			w.status.LastError = "WS putus: " + err.Error()
+		}
+		w.mu.Unlock()
+		if ctx.Err() != nil {
+			return
+		}
+
+		// Exponential backoff + jitter agar tidak menghantam server saat internet balik.
+		wait := backoff + time.Duration(rand.Intn(500))*time.Millisecond
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		if backoff < 30*time.Second {
+			backoff *= 2
+			if backoff > 30*time.Second {
+				backoff = 30 * time.Second
+			}
+		}
+	}
+}
+
+func (w *accountWorker) connectWSOnce(ctx context.Context) error {
+	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
+	conn, _, err := dialer.DialContext(ctx, w.api.wsURL(), w.api.headers())
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	w.mu.Lock()
+	w.status.ServerConnected = true
+	w.status.LastError = ""
+	w.mu.Unlock()
+	w.logs.Add("INFO", w.acc.Label, "WebSocket terhubung real-time ke server Rekavia")
+
+	// Tutup koneksi segera saat ctx dibatalkan agar ReadMessage tidak tertahan.
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = conn.Close()
+		case <-done:
+		}
+	}()
+
+	_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+	conn.SetPingHandler(func(appData string) error {
+		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+		return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(5*time.Second))
+	})
+
+	for {
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			return err
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
+
+		var frame struct {
+			Type string                         `json:"type"`
+			Data []dto.ConnectorCommandResponse `json:"data"`
+		}
+		if err := json.Unmarshal(msg, &frame); err != nil || frame.Type != "commands" {
+			continue
+		}
+		for _, cmd := range frame.Data {
+			w.handleCommand(ctx, cmd)
+		}
+	}
+}
+
+func (w *accountWorker) handleCommand(ctx context.Context, cmd dto.ConnectorCommandResponse) {
+	if cmd.Action != model.ConnectorActionOpen {
+		return
+	}
+	if w.paused.Load() {
+		w.logs.Add("WARN", w.acc.Label, "Eksekusi dijeda — perintah "+cmd.CommandID+" dilewati")
+		return
+	}
+
+	// 1. Atomic ACK ke server sebelum menyentuh broker.
+	if err := w.api.Ack(ctx, cmd.CommandID); err != nil {
+		w.logs.Add("WARN", w.acc.Label, "Perintah "+cmd.CommandID+" gagal diklaim: "+err.Error())
+		return
+	}
+
+	rawPayload, _ := json.Marshal(cmd.Payload)
+	var p dto.ConnectorOpenPayload
+	if err := json.Unmarshal(rawPayload, &p); err != nil {
+		w.api.Report(ctx, cmd.CommandID, dto.ConnectorCommandReportRequest{
+			Status:       model.ConnectorCmdRejected,
+			ErrorCode:    "BAD_PAYLOAD",
+			ErrorMessage: "format perintah tidak sah",
+		})
+		return
+	}
+
+	// 2. Jitter acak ringan untuk akun prop firm.
+	if p.JitterMS > 100 {
+		maxJ := p.JitterMS
+		if maxJ > 3000 {
+			maxJ = 3000
+		}
+		delay := time.Duration(rand.Intn(maxJ)) * time.Millisecond
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+	}
+
+	client, err := w.ensureBroker(ctx)
+	if err != nil {
+		w.api.Report(ctx, cmd.CommandID, dto.ConnectorCommandReportRequest{
+			Status:       model.ConnectorCmdRejected,
+			ErrorCode:    "BROKER_DISCONNECTED",
+			ErrorMessage: err.Error(),
+		})
+		return
+	}
+
+	lots := w.computeLots(ctx, client, p)
+	res, err := client.OpenPosition(ctx, broker.OpenRequest{
+		Symbol:     p.Symbol,
+		Side:       p.Side,
+		Lots:       lots,
+		StopLoss:   p.StopLoss,
+		TakeProfit: p.TakeProfit,
+		ClientID:   cmd.IdempotencyKey,
+	})
+	if err != nil {
+		w.logs.Add("ERROR", w.acc.Label, fmt.Sprintf("Order %s %s gagal: %v", p.Side, p.Symbol, err))
+		w.api.Report(ctx, cmd.CommandID, dto.ConnectorCommandReportRequest{
+			Status:       model.ConnectorCmdRejected,
+			ErrorCode:    "BROKER_REJECTED",
+			ErrorMessage: err.Error(),
+		})
+		return
+	}
+
+	w.mu.Lock()
+	w.tracked[res.Ticket] = &trackedPosition{
+		ticket:          res.Ticket,
+		symbol:          p.Symbol,
+		side:            strings.ToUpper(p.Side),
+		openPrice:       res.ExecutedPrice,
+		initialSL:       p.StopLoss,
+		lots:            res.Lots,
+		beEnabled:       p.Protection.BreakevenEnabled,
+		beTriggerR:      p.Protection.BreakevenTriggerR,
+		partialEnabled:  p.Protection.PartialCloseEnabled,
+		partialPercent:  p.Protection.PartialClosePercent,
+		partialTriggerR: p.Protection.PartialCloseTriggerR,
+	}
+	w.mu.Unlock()
+
+	w.logs.Add("INFO", w.acc.Label, fmt.Sprintf("OPEN %s %s %.2f lot @ %.5f (#%s)", p.Side, p.Symbol, res.Lots, res.ExecutedPrice, res.Ticket))
+	w.api.Report(ctx, cmd.CommandID, dto.ConnectorCommandReportRequest{
+		Status:        model.ConnectorCmdExecuted,
+		Ticket:        res.Ticket,
+		ExecutedPrice: res.ExecutedPrice,
+		Lots:          res.Lots,
+		StopLoss:      p.StopLoss,
+		TakeProfit:    p.TakeProfit,
+		RiskPercent:   p.RiskPercent,
+		OpenedAt:      time.Now().UTC().Unix(),
+	})
+}
+
+func (w *accountWorker) computeLots(ctx context.Context, client broker.Client, p dto.ConnectorOpenPayload) float64 {
+	if p.RiskMode == model.RiskModeLot && p.FixedLot > 0 {
+		return p.FixedLot
+	}
+	snap, err := client.Account(ctx)
+	if err != nil || snap.Equity <= 0 {
+		if p.FixedLot > 0 {
+			return p.FixedLot
+		}
+		return 0.01
+	}
+	spec, err := client.Symbol(ctx, p.Symbol)
+	if err != nil || spec.ValuePerLot <= 0 {
+		return 0.01
+	}
+	riskDist := math.Abs(p.EntryRef - p.StopLoss)
+	if riskDist <= 0 {
+		return 0.01
+	}
+	riskAmount := snap.Equity * (p.RiskPercent / 100.0)
+	raw := riskAmount / (riskDist * spec.ValuePerLot)
+	step := spec.LotStep
+	if step <= 0 {
+		step = 0.01
+	}
+	lots := math.Floor(raw/step+1e-9) * step
+	if spec.MinLot > 0 && lots < spec.MinLot {
+		lots = spec.MinLot
+	}
+	if spec.MaxLot > 0 && lots > spec.MaxLot {
+		lots = spec.MaxLot
+	}
+	return math.Round(lots*10000) / 10000
+}
+
+func (w *accountWorker) monitorOpenPositions(ctx context.Context) {
+	w.mu.Lock()
+	hasTracked := len(w.tracked) > 0
+	w.mu.Unlock()
+	if !hasTracked {
+		return
+	}
+
+	client, err := w.ensureBroker(ctx)
+	if err != nil {
+		return
+	}
+	liveList, err := client.ListPositions(ctx)
+	if err != nil {
+		return
+	}
+	liveByTicket := make(map[string]broker.PositionState, len(liveList))
+	for _, p := range liveList {
+		liveByTicket[p.Ticket] = p
+	}
+
+	w.mu.Lock()
+	snapshot := make([]*trackedPosition, 0, len(w.tracked))
+	for _, tp := range w.tracked {
+		snapshot = append(snapshot, tp)
+	}
+	w.mu.Unlock()
+
+	closedFound := false
+	for _, tp := range snapshot {
+		live, stillOpen := liveByTicket[tp.ticket]
+		if !stillOpen {
+			closedFound = true
+			continue
+		}
+		riskDist := math.Abs(tp.openPrice - tp.initialSL)
+		if riskDist <= 0 || live.CurrentPrice <= 0 {
+			continue
+		}
+		dir := 1.0
+		if tp.side == "SELL" {
+			dir = -1.0
+		}
+		curR := ((live.CurrentPrice - tp.openPrice) * dir) / riskDist
+
+		// Auto Break Even lokal
+		if tp.beEnabled && !tp.beDone && curR >= tp.beTriggerR {
+			if mod, ok := client.(broker.PositionManager); ok {
+				beSL := tp.openPrice
+				curTP := live.TakeProfit
+				var tpPtr *float64
+				if curTP > 0 {
+					tpPtr = &curTP
+				}
+				if err := mod.ModifyPositionSLTP(ctx, broker.ModifySLTPRequest{
+					Ticket:     tp.ticket,
+					Symbol:     tp.symbol,
+					StopLoss:   &beSL,
+					TakeProfit: tpPtr,
+				}); err == nil {
+					tp.beDone = true
+					w.logs.Add("INFO", w.acc.Label, fmt.Sprintf("Auto BE aktif #%s SL -> %.5f", tp.ticket, tp.openPrice))
+					w.api.SendEvent(ctx, dto.ConnectorEventRequest{
+						EventKey:   fmt.Sprintf("%s:BE:%d", tp.ticket, time.Now().Unix()),
+						EventType:  model.ConnectorEventBreakeven,
+						Ticket:     tp.ticket,
+						Symbol:     tp.symbol,
+						StopLoss:   tp.openPrice,
+						OccurredAt: time.Now().UTC().Unix(),
+					})
+				}
+			}
+		}
+
+		// Partial Close lokal
+		if tp.partialEnabled && !tp.partialDone && curR >= tp.partialTriggerR {
+			if mod, ok := client.(broker.PositionManager); ok {
+				closeLots := math.Round(live.Lots*(float64(tp.partialPercent)/100.0)*100) / 100
+				if closeLots > 0 && live.Lots-closeLots > 0 {
+					if res, err := mod.ClosePositionPartial(ctx, broker.PartialCloseRequest{
+						Ticket:         tp.ticket,
+						Symbol:         tp.symbol,
+						Side:           tp.side,
+						Lots:           closeLots,
+						IdempotencyKey: fmt.Sprintf("pc-%s-%d", tp.ticket, time.Now().Unix()),
+					}); err == nil {
+						tp.partialDone = true
+						rem := math.Round((live.Lots-res.ClosedLots)*10000) / 10000
+						w.logs.Add("INFO", w.acc.Label, fmt.Sprintf("Partial Close #%s %.2f lot", tp.ticket, res.ClosedLots))
+						w.api.SendEvent(ctx, dto.ConnectorEventRequest{
+							EventKey:      fmt.Sprintf("%s:PARTIAL:%d", tp.ticket, time.Now().Unix()),
+							EventType:     model.ConnectorEventPartialClose,
+							Ticket:        tp.ticket,
+							Symbol:        tp.symbol,
+							PartialLot:    res.ClosedLots,
+							RemainingLots: rem,
+							PartialPrice:  live.CurrentPrice,
+							OccurredAt:    time.Now().UTC().Unix(),
+						})
+					}
+				}
+			}
+		}
+	}
+
+	if closedFound {
+		w.syncClosedPositions(ctx)
+	}
+}
+
+func (w *accountWorker) syncClosedPositions(ctx context.Context) {
+	client, err := w.ensureBroker(ctx)
+	if err != nil {
+		return
+	}
+	liveList, err := client.ListPositions(ctx)
+	if err != nil {
+		return
+	}
+	openTickets := make([]string, 0, len(liveList))
+	openSet := make(map[string]bool, len(liveList))
+	for _, p := range liveList {
+		openTickets = append(openTickets, p.Ticket)
+		openSet[p.Ticket] = true
+	}
+
+	w.mu.Lock()
+	since := w.lastClosedChk
+	w.mu.Unlock()
+
+	closedList, err := client.ClosedSince(ctx, since)
+	if err != nil {
+		return
+	}
+	items := make([]dto.ConnectorClosedPositionItem, 0, len(closedList))
+	for _, cl := range closedList {
+		reason := model.PositionStatusClosedManual
+		switch cl.Reason {
+		case broker.CloseReasonTP:
+			reason = model.PositionStatusClosedTP
+		case broker.CloseReasonSL:
+			reason = model.PositionStatusClosedSL
+		}
+		items = append(items, dto.ConnectorClosedPositionItem{
+			Ticket:     cl.Ticket,
+			Reason:     reason,
+			ExitPrice:  cl.ExitPrice,
+			ProfitLoss: cl.Profit,
+			ClosedAt:   cl.ClosedAt,
+		})
+	}
+
+	if err := w.api.SyncPositions(ctx, dto.ConnectorPositionsSyncRequest{
+		OpenTickets: openTickets,
+		Closed:      items,
+	}); err == nil {
+		w.mu.Lock()
+		w.lastClosedChk = time.Now().Add(-2 * time.Minute).Unix()
+		for ticket := range w.tracked {
+			if !openSet[ticket] {
+				delete(w.tracked, ticket)
+			}
+		}
+		w.mu.Unlock()
+	}
+}

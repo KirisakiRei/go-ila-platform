@@ -88,8 +88,45 @@ export type LoginResult = {
 /** Hasil verifikasi 2FA: sama seperti login yang tuntas. */
 export type VerifyTwoFactorResult = LoginResult & { step: 'complete' }
 
-export type BrokerType = 'matchtrader' | 'ctrader'
+export type BrokerType = 'matchtrader' | 'ctrader' | 'mt5'
 export type AccountMode = 'manual' | 'auto'
+export type ExecutionVia = 'cloud' | 'connector' | 'connector_fallback_cloud'
+export type ConnectorStatus = 'online' | 'standby' | 'offline' | 'unconfigured'
+
+export type ConnectorHealth = {
+  status: ConnectorStatus
+  execution_via: ExecutionVia
+  is_prop_firm: boolean
+  has_token: boolean
+  client_type?: string
+  device_name?: string
+  client_version?: string
+  broker_login_bound?: string
+  broker_server?: string
+  latency_ms: number
+  balance: number
+  equity: number
+  open_positions_count: number
+  last_heartbeat_at?: string | null
+  has_fcm: boolean
+}
+
+export type CreateMT5AccountPayload = {
+  label: string
+  mode?: AccountMode
+  risk_mode?: RiskMode
+  risk_percent?: number
+  lot_size?: number
+  max_daily_trades?: number
+  is_prop_firm?: boolean
+}
+
+export type ConnectorTokenResult = {
+  account?: BrokerAccount
+  account_id: string
+  connector_token: string
+  magic_number: number
+}
 
 /** Mode risiko per akun: persentase ekuitas atau ukuran lot tetap. */
 export type RiskMode = 'percent' | 'lot'
@@ -172,8 +209,12 @@ export type BrokerAccount = {
   equity: number
   free_margin: number
   last_synced_at: string | null
+  execution_via?: ExecutionVia
+  is_prop_firm?: boolean
+  connector_type?: string
+  connector_magic?: number
+  connector_health?: ConnectorHealth
 }
-
 export type CreateAccountPayload = {
   broker_type: BrokerType
   label: string
@@ -182,6 +223,8 @@ export type CreateAccountPayload = {
   is_dry_run: boolean
   token: string
   base_url: string
+  is_prop_firm?: boolean
+  execution_via?: ExecutionVia
 }
 
 export type UpdateAccountPayload = {
@@ -201,6 +244,8 @@ export type UpdateAccountPayload = {
   /** Diisi hanya saat token broker diganti; kosong berarti token lama dipakai. */
   token?: string
   base_url?: string
+  is_prop_firm?: boolean
+  execution_via?: ExecutionVia
 }
 
 export type StrategyVersion = 'ila-2.0' | 'ila-3.0'

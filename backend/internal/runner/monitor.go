@@ -256,6 +256,11 @@ func (s *Service) syncPosition(ctx context.Context, pos *model.Position) bool {
 			"position_id", pos.ID, "account_id", pos.BrokerAccountID)
 		return false
 	}
+	// Akun MT5 dan akun yang sedang dipantau konektor lokal disinkronkan lewat
+	// /api/v1/connector/events & /positions/sync agar tidak membocorkan IP cloud.
+	if account.BrokerType == model.BrokerTypeMT5 || s.resolveExecutionRoute(ctx, account) == routeConnector {
+		return false
+	}
 
 	client, err := s.client(ctx, account)
 	if err != nil {

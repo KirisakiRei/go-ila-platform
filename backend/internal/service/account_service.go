@@ -103,6 +103,13 @@ type accountService struct {
 	switches AccountStrategyLister
 	// timeframes mematikan auto-eksekusi untuk pair yang di-uncheck dari akun.
 	timeframes AccountTimeframeAutoDisabler
+	// connectorSessions menyajikan status kesehatan konektor lokal per akun.
+	connectorSessions ConnectorSessionLister
+}
+
+// ConnectorSessionLister membaca sesi konektor lokal milik satu user.
+type ConnectorSessionLister interface {
+	ListSessionsByUser(ctx context.Context, userID string) ([]model.ConnectorSession, error)
 }
 
 // CTraderOAuthClient mendefinisikan kontrak komunikasi ke REST API cTrader Spotware.
@@ -167,6 +174,8 @@ type AccountServiceDeps struct {
 	Switches AccountStrategyLister
 	// Timeframes menyelaraskan toggle auto-eksekusi saat filter pair akun berubah.
 	Timeframes AccountTimeframeAutoDisabler
+	// ConnectorSessions menyajikan status kesehatan konektor lokal di daftar akun.
+	ConnectorSessions ConnectorSessionLister
 }
 
 // StrategyCatalog melaporkan ketersediaan strategi bagi user.
@@ -182,24 +191,25 @@ func NewAccountService(deps AccountServiceDeps) AccountService {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
 	return &accountService{
-		users:      deps.Users,
-		accounts:   deps.Accounts,
-		creds:      deps.Credentials,
-		subs:       deps.Subscriptions,
-		states:     deps.States,
-		audit:      deps.Audit,
-		sealer:     deps.Sealer,
-		strategies: deps.Strategies,
-		revoker:    deps.Revoker,
-		legal:      deps.Legal,
-		features:   deps.Features,
-		secret:     deps.FingerprintSecret,
-		clock:      clock,
-		ctrader:    deps.CTrader,
-		catalog:    deps.Catalog,
-		seeder:     deps.SwitchSeeder,
-		switches:   deps.Switches,
-		timeframes: deps.Timeframes,
+		users:             deps.Users,
+		accounts:          deps.Accounts,
+		creds:             deps.Credentials,
+		subs:              deps.Subscriptions,
+		states:            deps.States,
+		audit:             deps.Audit,
+		sealer:            deps.Sealer,
+		strategies:        deps.Strategies,
+		revoker:           deps.Revoker,
+		legal:             deps.Legal,
+		features:          deps.Features,
+		secret:            deps.FingerprintSecret,
+		clock:             clock,
+		ctrader:           deps.CTrader,
+		catalog:           deps.Catalog,
+		seeder:            deps.SwitchSeeder,
+		switches:          deps.Switches,
+		timeframes:        deps.Timeframes,
+		connectorSessions: deps.ConnectorSessions,
 	}
 }
 
@@ -238,9 +248,22 @@ func (s *accountService) List(ctx context.Context, userID string) ([]dto.Account
 		}
 	}
 
+	sessions := make(map[string]*model.ConnectorSession)
+	if s.connectorSessions != nil {
+		if rows, sessErr := s.connectorSessions.ListSessionsByUser(ctx, userID); sessErr == nil {
+			for i := range rows {
+				row := rows[i]
+				sessions[row.BrokerAccountID] = &row
+			}
+		}
+	}
+
 	out := make([]dto.AccountResponse, 0, len(accounts))
 	for i := range accounts {
-		out = append(out, s.toResponse(ctx, &accounts[i], states[accounts[i].ID]))
+		resp := s.toResponse(ctx, &accounts[i], states[accounts[i].ID])
+		health := BuildConnectorHealth(&accounts[i], sessions[accounts[i].ID], s.clock())
+		resp.ConnectorHealth = &health
+		out = append(out, resp)
 	}
 	return out, nil
 }
@@ -336,6 +359,15 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 			apperror.ErrBadRequest, model.MinMaxDailyTrades, model.MaxMaxDailyTrades)
 	}
 
+	execVia := strings.TrimSpace(req.ExecutionVia)
+	if execVia == "" {
+		if req.IsPropFirm {
+			execVia = model.ExecutionViaConnectorFallbackCloud
+		} else {
+			execVia = model.ExecutionViaCloud
+		}
+	}
+
 	account := &model.BrokerAccount{
 		UserID:               userID,
 		BrokerType:           brokerType,
@@ -352,7 +384,9 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 		PartialCloseTriggerR: model.DefaultPartialCloseTriggerR,
 		IsActive:             true,
 		// Opsi dry-run per akun ditiadakan: akun terhubung langsung mengeksekusi ke broker.
-		IsDryRun: false,
+		IsDryRun:     false,
+		ExecutionVia: execVia,
+		IsPropFirm:   req.IsPropFirm,
 	}
 
 	if account.Label == "" {
@@ -542,6 +576,17 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 			return nil, err
 		}
 		credentialRotated = true
+	}
+
+	if req.IsPropFirm != nil {
+		account.IsPropFirm = *req.IsPropFirm
+	}
+	if req.ExecutionVia != nil {
+		via := strings.TrimSpace(*req.ExecutionVia)
+		if account.BrokerType == model.BrokerTypeMT5 && via != model.ExecutionViaConnector {
+			return nil, fmt.Errorf("%w: akun MetaTrader 5 wajib menggunakan jalur konektor EA", apperror.ErrBadRequest)
+		}
+		account.ExecutionVia = via
 	}
 
 	if err := s.accounts.Update(ctx, account); err != nil {
@@ -941,6 +986,11 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		Equity:               state.Equity,
 		FreeMargin:           state.FreeMargin,
 		LastSyncedAt:         state.LastSyncedAt,
+		ExecutionVia:         account.ExecutionVia,
+		IsPropFirm:           account.IsPropFirm,
+		ConnectorType:        account.ConnectorType,
+		ConnectorMagic:       account.ConnectorMagic,
+		ConnectorHealth:      ptr(BuildConnectorHealth(account, nil, s.clock())),
 	}
 }
 

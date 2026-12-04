@@ -7,10 +7,12 @@ import {
   ExternalLink,
   HelpCircle,
   KeyRound,
+  MonitorSmartphone,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react'
 import { Alert, Button, Input, Label, Select } from '@/components/ui'
+import { Mt5SetupWizard } from '@/features/accounts/components/Mt5SetupWizard'
 import { accountApi, legalApi } from '@/lib/api'
 import { ApiError } from '@/lib/api-error'
 import { useCreateAccount } from '@/lib/queries'
@@ -33,7 +35,7 @@ type MatchTraderFormValues = z.input<typeof matchTraderSchema>
  */
 export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void }) {
   const isMobile = useIsMobile()
-  const [activeTab, setActiveTab] = useState<'ctrader' | 'matchtrader'>('ctrader')
+  const [activeTab, setActiveTab] = useState<'ctrader' | 'matchtrader' | 'mt5'>('ctrader')
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [ctraderLoading, setCtraderLoading] = useState(false)
   const [showGuide, setShowGuide] = useState(() => !isMobile)
@@ -166,7 +168,7 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
   return (
     <div className="space-y-4">
       {/* Tab Selector Platform Broker */}
-      <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-secondary/30 p-1">
+      <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-secondary/30 p-1">
         <button
           type="button"
           onClick={() => {
@@ -181,7 +183,7 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
         >
           <Sparkles className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">cTrader</span>
-          <span className="shrink-0 rounded-full bg-emerald-500/20 px-1.5 py-[1px] text-[9.5px] font-bold text-emerald-400">
+          <span className="hidden shrink-0 rounded-full bg-emerald-500/20 px-1.5 py-[1px] text-[9.5px] font-bold text-emerald-400 sm:inline">
             OAuth
           </span>
         </button>
@@ -200,13 +202,32 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
         >
           <KeyRound className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">Match-Trader</span>
-          <span className="hidden shrink-0 rounded-full bg-zinc-500/20 px-1.5 py-[1px] text-[9.5px] font-medium text-muted-foreground sm:inline">
-            Token
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('mt5')
+            setSubmitError(null)
+          }}
+          className={`flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-all ${
+            activeTab === 'mt5'
+              ? 'bg-foreground text-background shadow-sm'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <MonitorSmartphone className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">MT5</span>
+          <span className="hidden shrink-0 rounded-full bg-sky-500/20 px-1.5 py-[1px] text-[9.5px] font-bold text-sky-400 sm:inline">
+            EA
           </span>
         </button>
       </div>
 
       {submitError && <Alert variant="destructive">{submitError}</Alert>}
+
+      {/* --- KONTEN TAB 3: METATRADER 5 (EA WIZARD) --- */}
+      {activeTab === 'mt5' && <Mt5SetupWizard tier={tier} onDone={onDone} />}
 
       {/* --- KONTEN TAB 1: CTRADER (OAUTH) --- */}
       {activeTab === 'ctrader' && (

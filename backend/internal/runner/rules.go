@@ -35,11 +35,12 @@ const (
 	// Metode ini memang dimatikan pemilik akun, bukan soal tier.
 	RejectStrategyDisabled RejectReason = "Metode analisis ini sedang dimatikan untuk akun tersebut. Nyalakan di halaman Sinyal bila ingin dipantau."
 	// Pesan penolakan dibaca pengguna, jadi menyebut langkah berikutnya.
-	RejectLegalPending  RejectReason = "Ada dokumen wajib yang belum Anda setujui. Buka dashboard untuk menyetujuinya; setup tetap dipantau."
-	RejectAccountFrozen RejectReason = "Eksekusi di akun broker Anda sedang dibekukan. Hubungi dukungan untuk membukanya; setup dan notifikasi tetap berjalan."
-	RejectSuspended     RejectReason = "Akun sedang ditangguhkan karena pembayaran. Entry baru diblokir."
-	RejectAccountBanned RejectReason = "Akun diblokir. Hubungi dukungan untuk keterangan lebih lanjut."
-	RejectMarketClosed  RejectReason = "Pasar sedang tutup."
+	RejectLegalPending     RejectReason = "Ada dokumen wajib yang belum Anda setujui. Buka dashboard untuk menyetujuinya; setup tetap dipantau."
+	RejectAccountFrozen    RejectReason = "Eksekusi di akun broker Anda sedang dibekukan. Hubungi dukungan untuk membukanya; setup dan notifikasi tetap berjalan."
+	RejectSuspended        RejectReason = "Akun sedang ditangguhkan karena pembayaran. Entry baru diblokir."
+	RejectAccountBanned    RejectReason = "Akun diblokir. Hubungi dukungan untuk keterangan lebih lanjut."
+	RejectConnectorOffline RejectReason = "Konektor lokal (MT5 EA / Desktop / APK) sedang offline. Nyalakan konektor di perangkat Anda agar sinyal dapat dieksekusi."
+	RejectMarketClosed     RejectReason = "Pasar sedang tutup."
 	// Mode platform menahan entry baru tanpa menyentuh posisi berjalan.
 	RejectMaintenance RejectReason = "Sistem sedang dalam pemeliharaan. Setup tetap tampil, entry baru ditahan sementara."
 	RejectReadOnly    RejectReason = "Mode hanya-baca aktif. Setup tetap tampil, entry baru ditahan sementara."
@@ -605,7 +606,7 @@ func RejectGroupOf(reason RejectReason) RejectGroup {
 		return GroupPosisi
 
 	case RejectLegalPending, RejectAccountFrozen, RejectSuspended,
-		RejectAccountBanned, RejectDuplicate:
+		RejectAccountBanned, RejectDuplicate, RejectConnectorOffline:
 		return GroupAkun
 
 	case RejectEntitlement, RejectStrategyTier, RejectStrategyDisabled:

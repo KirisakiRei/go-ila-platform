@@ -111,9 +111,12 @@ func (t *transport) sendJSON(ctx context.Context, method, path string, body, out
 	return t.do(req, out)
 }
 
+const defaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 func (t *transport) setHeaders(req *http.Request) {
 	req.Header.Set("Authorization", "Bearer "+t.token)
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", defaultUserAgent)
 }
 
 // do mengeksekusi request dan menerjemahkan status error ke error domain.

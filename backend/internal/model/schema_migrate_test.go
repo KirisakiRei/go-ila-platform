@@ -39,6 +39,7 @@ func allModels() []any {
 		&model.BacktestRun{}, &model.BacktestTrade{}, &model.BacktestQuota{},
 		&model.WebPushVAPID{}, &model.WebPushSubscription{},
 		&model.AISession{}, &model.AIMessage{}, &model.AIUserMemory{},
+		&model.ConnectorSession{}, &model.ConnectorCommand{}, &model.ConnectorEventLog{},
 	}
 }
 

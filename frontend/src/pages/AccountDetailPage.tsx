@@ -240,7 +240,11 @@ export default function AccountDetailPage() {
                 <h1 className="truncate text-[15px] font-bold text-foreground">{account.label}</h1>
               </div>
               <Badge variant={account.broker_type === 'ctrader' ? 'solid' : 'outline'} className="shrink-0 text-[10px]">
-                {account.broker_type === 'ctrader' ? 'cTrader OAuth' : 'Match-Trader'}
+                {account.broker_type === 'ctrader'
+                  ? 'cTrader OAuth'
+                  : account.broker_type === 'mt5'
+                    ? 'MT5 EA'
+                    : 'Match-Trader'}
               </Badge>
             </div>
 
@@ -390,7 +394,11 @@ export default function AccountDetailPage() {
                 <StatusDot state={status} label={statusText} />
                 <h1 className="truncate text-lg font-bold text-foreground">{account.label}</h1>
                 <Badge variant={account.broker_type === 'ctrader' ? 'solid' : 'outline'}>
-                  {account.broker_type === 'ctrader' ? 'cTrader OAuth' : 'Match-Trader'}
+                  {account.broker_type === 'ctrader'
+                    ? 'cTrader OAuth'
+                    : account.broker_type === 'mt5'
+                      ? 'MT5 EA'
+                      : 'Match-Trader'}
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">

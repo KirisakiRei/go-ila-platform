@@ -119,6 +119,11 @@ type Config struct {
 	InternalSecret string
 	// RunnerBaseURL adalah alamat HTTP internal Runner.
 	RunnerBaseURL string
+	// BackendBaseURL adalah alamat HTTP internal backend-api (dipakai Runner untuk
+	// membangunkan koneksi WebSocket/Long-Poll konektor lokal).
+	BackendBaseURL string
+	// ConnectorDownloadsDir menyimpan binary konektor (.ex5, .exe, .apk) untuk user.
+	ConnectorDownloadsDir string
 
 	TelegramBotToken string
 	TelegramTimeout  time.Duration
@@ -226,6 +231,8 @@ func Load(service string) (*Config, error) {
 		PakasirWebhookKey:     env("PAKASIR_WEBHOOK_KEY", ""),
 		InternalSecret:        env("INTERNAL_SECRET", ""),
 		RunnerBaseURL:         env("RUNNER_BASE_URL", "http://runner:8081"),
+		BackendBaseURL:        env("BACKEND_BASE_URL", "http://backend-api:8080"),
+		ConnectorDownloadsDir: env("CONNECTOR_DOWNLOADS_DIR", "/app/connectors"),
 		TelegramBotToken:      env("TELEGRAM_BOT_TOKEN", ""),
 		TelegramTimeout:       envDuration("TELEGRAM_TIMEOUT", 10*time.Second),
 		TelegramBotUsername:   env("TELEGRAM_BOT_USERNAME", ""),

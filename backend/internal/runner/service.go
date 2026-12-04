@@ -130,6 +130,12 @@ type Options struct {
 		Claim(context.Context, time.Time, int) ([]repository.SignalEvalCandidate, error)
 		Save(context.Context, repository.SignalEvalCandidate, *model.UserSignalEval) error
 	}
+	// ConnectorRepo dipakai menaruh perintah untuk MT5 EA / Desktop / Android APK.
+	ConnectorRepo ConnectorRepoType
+	// BackendBaseURL & InternalSecret dipakai membangunkan hub WebSocket/Long-Poll
+	// pada container backend-api.
+	BackendBaseURL string
+	InternalSecret string
 }
 
 // PairGate memberi tahu Runner simbol mana yang masih boleh diminta ke engine.
@@ -1267,10 +1273,20 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 	//
 	// Snapshot ini juga dipakai calculateLot saat menghitung ukuran posisi,
 	// sehingga satu eksekusi hanya sekali membaca akun ke broker.
+	// Untuk akun yang memakai Local Connector aktif, evaluasi tidak memukul
+	// broker dari IP server agar tidak membocorkan IP cloud.
+	route := s.resolveExecutionRoute(ctx, account)
 	if !s.mustDryRun(ctx, &userSession{User: user}, account) {
-		if _, err := s.accountSnapshot(ctx, account); err != nil {
-			s.markBrokerDown(ctx, account, err)
-			return RejectAccountFrozen, nil
+		switch route {
+		case routeConnectorOffline:
+			return RejectConnectorOffline, nil
+		case routeConnector:
+			// Koneksi diverifikasi lewat sesi konektor; lot & slippage dicek lokal.
+		default:
+			if _, err := s.accountSnapshot(ctx, account); err != nil {
+				s.markBrokerDown(ctx, account, err)
+				return RejectAccountFrozen, nil
+			}
 		}
 	}
 
@@ -1307,8 +1323,9 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 		return reason, nil
 	}
 
-	// [5] Slippage guard, kecuali simulasi.
-	if s.opts.SlippageGuard && !s.mustDryRun(ctx, &userSession{User: user}, account) {
+	// [5] Slippage guard, kecuali simulasi atau eksekusi lewat konektor lokal
+	// (konektor mengecek slippage lokal tepat sebelum OrderSend).
+	if s.opts.SlippageGuard && route == routeCloud && !s.mustDryRun(ctx, &userSession{User: user}, account) {
 		if reason := s.checkSlippage(ctx, account, signal); reason != RejectNone {
 			return reason, nil
 		}
@@ -1447,6 +1464,22 @@ func (s *Service) execute(ctx context.Context, user *model.User, account *model.
 
 	dryRun := s.mustDryRun(ctx, &userSession{User: user}, account)
 	now := s.opts.Clock()
+
+	// Jalur Local Connector (MT5 EA / Desktop / Android APK): kirim perintah ke
+	// antrean konektor dan biarkan perangkat user mengeksekusi dari IP sendiri.
+	if !dryRun {
+		switch s.resolveExecutionRoute(ctx, account) {
+		case routeConnectorOffline:
+			s.failExecution(ctx, key, errors.New("konektor lokal sedang offline"))
+			return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectConnectorOffline)
+		case routeConnector:
+			if err := s.dispatchConnectorOpen(ctx, user, account, signal, key); err != nil {
+				s.failExecution(ctx, key, err)
+				return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectConnectorOffline)
+			}
+			return nil
+		}
+	}
 
 	position := &model.Position{
 		UserID:          user.ID,

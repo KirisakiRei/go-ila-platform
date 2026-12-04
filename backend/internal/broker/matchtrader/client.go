@@ -5,6 +5,8 @@ package matchtrader
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"net/http"
@@ -205,11 +207,12 @@ func (c *Client) OpenPosition(ctx context.Context, req broker.OpenRequest) (brok
 		return broker.OpenResult{}, err
 	}
 
+	// Comment sengaja dikosongkan agar order multi-user tidak membawa penanda
+	// sinyal/bot yang seragam.
 	body := openPositionRequest{
 		Symbol:   info.Symbol,
 		Side:     normalizeSide(req.Side),
 		Volume:   roundToStep(req.Lots, info.VolumeStep, info.VolumePrecision),
-		Comment:  truncateComment(req.Comment),
 		ClientId: clientIDOf(req),
 	}
 
@@ -595,29 +598,18 @@ func roundToStep(lots, step float64, precision int) float64 {
 	return roundTo(lots, precision)
 }
 
-// truncateComment membatasi komentar agar tidak ditolak broker.
-func truncateComment(s string) string {
-	const maxLen = 64
-	r := []rune(strings.TrimSpace(s))
-	if len(r) > maxLen {
-		return string(r[:maxLen])
-	}
-	return string(r)
-}
-
 // maxClientIDLen menjaga clientId tetap dalam batas broker.
 const maxClientIDLen = 35
 
-// clientIDOf memilih kunci idempotensi untuk order.
+// clientIDOf mengubah kunci idempotensi menjadi hex 32-karakter deterministik
+// agar tetap idempoten saat retry tanpa membocorkan pola sinyal bersama antar akun.
 func clientIDOf(req broker.OpenRequest) string {
 	id := strings.TrimSpace(req.ClientID)
 	if id == "" {
 		return ""
 	}
-	if len(id) > maxClientIDLen {
-		return id[:maxClientIDLen]
-	}
-	return id
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:16])
 }
 
 // FormatLot membantu log tanpa membocorkan kredensial.

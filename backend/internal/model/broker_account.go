@@ -20,6 +20,19 @@ const (
 	DefaultMaxDailyTrades = 2
 	MinMaxDailyTrades     = 1
 	MaxMaxDailyTrades     = 10
+
+	// Jalur eksekusi order per akun broker.
+	ExecutionViaCloud                  = "cloud"
+	ExecutionViaConnector              = "connector"
+	ExecutionViaConnectorFallbackCloud = "connector_fallback_cloud"
+
+	// Jenis broker tambahan untuk konektor lokal.
+	BrokerTypeMT5 = "mt5"
+
+	// Jenis klien konektor yang tersambung ke akun broker.
+	ConnectorTypeMT5EA   = "mt5_ea"
+	ConnectorTypeDesktop = "desktop"
+	ConnectorTypeAndroid = "android"
 )
 
 // BrokerAccount adalah akun broker milik user yang dihubungkan ke platform.
@@ -55,6 +68,13 @@ type BrokerAccount struct {
 	IsDryRun       bool       `gorm:"not null;default:false" json:"is_dry_run"`
 	LastVerifiedAt *time.Time `json:"last_verified_at"`
 	LastError      string     `gorm:"type:varchar(255)" json:"last_error"`
+
+	// Konfigurasi Local Connector (MT5 EA, Desktop Windows, Android APK).
+	ExecutionVia       string `gorm:"type:varchar(32);not null;default:cloud" json:"execution_via"`
+	IsPropFirm         bool   `gorm:"not null;default:false" json:"is_prop_firm"`
+	ConnectorType      string `gorm:"type:varchar(20);not null;default:''" json:"connector_type"`
+	ConnectorTokenHash string `gorm:"type:varchar(64);index" json:"-"`
+	ConnectorMagic     int64  `gorm:"not null;default:0" json:"connector_magic"`
 }
 
 // TableName menetapkan nama tabel.

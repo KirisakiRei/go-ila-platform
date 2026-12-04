@@ -12,6 +12,7 @@ import {
 } from '@/components/ui'
 import { AccountCard } from '@/features/accounts/components/AccountCard'
 import { AccountForm } from '@/features/accounts/components/AccountForm'
+import { AndroidConnectorBanner } from '@/features/accounts/components/AndroidConnectorBanner'
 import { useAccounts, useCTraderCallback } from '@/lib/queries'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
@@ -91,6 +92,8 @@ export default function AccountsPage() {
           ) : null
         }
       />
+
+      <AndroidConnectorBanner />
 
       {isLoading && <Skeleton className="h-40 w-full" />}
       {isError && <Alert variant="destructive">{(error as Error).message}</Alert>}

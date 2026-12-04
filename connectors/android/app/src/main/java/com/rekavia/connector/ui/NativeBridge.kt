@@ -1,0 +1,147 @@
+package com.rekavia.connector.ui
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.webkit.JavascriptInterface
+import androidx.browser.customtabs.CustomTabsIntent
+import com.rekavia.connector.security.SecureVaultPrefs
+import com.rekavia.connector.service.ConnectorForegroundService
+import mobilecore.Mobilecore
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Bridge aman antara dashboard web Rekavia (WebView) dan ConnectorForegroundService native.
+ * Seluruh operasi sensitif memeriksa origin halaman aktif agar situs pihak ketiga
+ * tidak pernah bisa memanggil kontrol konektor.
+ */
+class NativeBridge(
+    context: Context,
+    private val currentOriginProvider: () -> String?,
+    private val onRequestStartService: () -> Unit
+) {
+    private val appContext = context.applicationContext
+    private val prefs = SecureVaultPrefs(appContext)
+
+    private fun isTrustedOrigin(): Boolean {
+        val current = currentOriginProvider()?.trim()?.lowercase() ?: return false
+        val trusted = runCatching { Uri.parse(prefs.getServerUrl()).host?.lowercase() }.getOrNull()
+            ?: return false
+        val currentHost = runCatching { Uri.parse(current).host?.lowercase() }.getOrNull()
+            ?: return false
+        return currentHost == trusted || currentHost == "rekavia.com"
+    }
+
+    private fun jsonError(msg: String): String =
+        JSONObject().put("ok", false).put("error", msg).toString()
+
+    @JavascriptInterface
+    fun isAndroidApp(): Boolean = true
+
+    @JavascriptInterface
+    fun getStatusJson(): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        return runCatching { Mobilecore.statusJSON() }
+            .getOrElse { jsonError(it.message ?: "status error") }
+    }
+
+    @JavascriptInterface
+    fun startService(): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        onRequestStartService()
+        return JSONObject().put("ok", true).toString()
+    }
+
+    @JavascriptInterface
+    fun stopService(): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        ConnectorForegroundService.stop(appContext)
+        return JSONObject().put("ok", true).toString()
+    }
+
+    @JavascriptInterface
+    fun setPaused(paused: Boolean): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        Mobilecore.setPaused(paused)
+        return JSONObject().put("ok", true).put("paused", Mobilecore.isPaused()).toString()
+    }
+
+    @JavascriptInterface
+    fun upsertAccountJson(rawJson: String): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        return runCatching {
+            if (!Mobilecore.isRunning()) {
+                val dataDir = File(appContext.filesDir, "rekavia_connector").absolutePath
+                val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+                Mobilecore.start(
+                    dataDir,
+                    prefs.getServerUrl(),
+                    deviceName,
+                    prefs.getOrCreateVaultMasterKeyHex()
+                )
+                onRequestStartService()
+            }
+            val saved = Mobilecore.upsertAccountJSON(rawJson)
+            JSONObject().put("ok", true).put("account", JSONObject(saved)).toString()
+        }.getOrElse { jsonError(it.message ?: "gagal menyimpan akun") }
+    }
+
+    @JavascriptInterface
+    fun deleteAccount(id: String): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        return runCatching {
+            Mobilecore.deleteAccount(id)
+            JSONObject().put("ok", true).toString()
+        }.getOrElse { jsonError(it.message ?: "gagal menghapus akun") }
+    }
+
+    @JavascriptInterface
+    fun isBatteryOptimizationIgnored(): Boolean {
+        val pm = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(appContext.packageName)
+    }
+
+    @SuppressLint("BatteryLife")
+    @JavascriptInterface
+    fun requestIgnoreBatteryOptimization(): Boolean {
+        if (!isTrustedOrigin()) return false
+        if (isBatteryOptimizationIgnored()) return true
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${appContext.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            appContext.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    @JavascriptInterface
+    fun isAutoStartOnBoot(): Boolean =
+        if (isTrustedOrigin()) prefs.isAutoStartOnBoot() else false
+
+    @JavascriptInterface
+    fun setAutoStartOnBoot(enabled: Boolean): Boolean {
+        if (!isTrustedOrigin()) return false
+        prefs.setAutoStartOnBoot(enabled)
+        return true
+    }
+
+    @JavascriptInterface
+    fun openExternalUrl(url: String): Boolean {
+        if (!isTrustedOrigin()) return false
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        if (uri.scheme != "https") return false
+        return runCatching {
+            val customTabs = CustomTabsIntent.Builder().build()
+            customTabs.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            customTabs.launchUrl(appContext, uri)
+            true
+        }.getOrDefault(false)
+    }
+}

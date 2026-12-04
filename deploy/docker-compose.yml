@@ -61,6 +61,7 @@ services:
       LOG_DIR: /var/log/ila
       LOG_HARI: "30"
       LOG_BATAS_MB: "1024"
+      CONNECTOR_DOWNLOADS_DIR: /var/lib/ila/connectors
       # Batas lunak GC Go di bawah mem_limit (224m) agar lonjakan heap memicu GC
       # lebih agresif sebelum kernel Linux menjatuhkan SIGKILL (OOM).
       GOMEMLIMIT: "190MiB"
@@ -80,6 +81,7 @@ services:
         condition: service_completed_successfully
     volumes:
       - ${LOG_DIR_HOST:-/var/log/ila}:/var/log/ila
+      - ${CONNECTOR_DOWNLOADS_DIR_HOST:-/var/lib/ila/connectors}:/var/lib/ila/connectors:ro
     networks: [platform]
     # Hanya Caddy yang berbicara dengan backend-api.
     expose:
@@ -99,6 +101,7 @@ services:
     environment:
       SERVICE_ROLE: runner
       RUNNER_HTTP_PORT: "8081"
+      BACKEND_BASE_URL: http://backend-api:8080
       DB_MAX_OPEN_CONNS: "15"
       DB_MAX_IDLE_CONNS: "4"
       DB_DSN: postgres://${DB_USER:-ila}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:-ila}?sslmode=disable

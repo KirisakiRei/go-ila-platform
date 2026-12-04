@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"ila/backend/internal/broker"
@@ -203,6 +204,9 @@ func TestOpenPositionUsesRealFillPrice(t *testing.T) {
 	if captured.TPPrice == nil || *captured.TPPrice != 26792.64 {
 		t.Errorf("TP harus dibulatkan ke 2 digit: %v", captured.TPPrice)
 	}
+	if captured.Comment != "" {
+		t.Errorf("Comment harus kosong agar tidak membawa penanda bot, dapat %q", captured.Comment)
+	}
 }
 
 func TestCurrentPriceMid(t *testing.T) {
@@ -258,13 +262,44 @@ func TestSymbolUnavailable(t *testing.T) {
 	}
 }
 
-func TestTruncateComment(t *testing.T) {
-	long := ""
-	for i := 0; i < 100; i++ {
-		long += "a"
+func TestClientIDOfOpaqueAndIdempotent(t *testing.T) {
+	keyA := "exec:sig-2026-12-05-xauusd-buy-1234567890:acc-alpha-001"
+	keyB := "exec:sig-2026-12-05-xauusd-buy-1234567890:acc-beta-002"
+
+	idA1 := clientIDOf(broker.OpenRequest{ClientID: keyA})
+	idA2 := clientIDOf(broker.OpenRequest{ClientID: keyA})
+	idB := clientIDOf(broker.OpenRequest{ClientID: keyB})
+
+	if idA1 == "" || idA1 != idA2 {
+		t.Fatalf("clientIDOf harus deterministik: %q vs %q", idA1, idA2)
 	}
-	if got := len(truncateComment(long)); got != 64 {
-		t.Errorf("panjang komentar=%d, want 64", got)
+	if len(idA1) > maxClientIDLen {
+		t.Fatalf("panjang clientId=%d melebihi batas %d", len(idA1), maxClientIDLen)
+	}
+	if idA1 == idB {
+		t.Fatalf("dua akun pada sinyal sama tidak boleh menghasilkan clientId identik: %q", idA1)
+	}
+	if strings.Contains(idA1, "exec:") || strings.Contains(idA1, "sig-") {
+		t.Fatalf("clientId tidak boleh membocorkan pola sinyal: %q", idA1)
+	}
+	if got := clientIDOf(broker.OpenRequest{}); got != "" {
+		t.Fatalf("clientId kosong harus tetap kosong, dapat %q", got)
+	}
+}
+
+func TestTransportSetsNeutralUserAgent(t *testing.T) {
+	var gotUA string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUA = r.Header.Get("User-Agent")
+		_, _ = w.Write([]byte(`{"balance":1000,"equity":1000,"freeFunds":1000}`))
+	}))
+	defer srv.Close()
+
+	c := connectTest(t, srv, "good")
+	defer c.Close()
+
+	if gotUA == "" || strings.Contains(gotUA, "Go-http-client") {
+		t.Fatalf("User-Agent tidak boleh default Go-http-client, dapat %q", gotUA)
 	}
 }
 

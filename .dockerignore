@@ -19,11 +19,16 @@ docs/
 # Compiled local binaries & logs
 bin/
 *.exe
+*.apk
+*.aar
 *.test
 *.out
 *.log
 coverage.out
 coverage.html
+connectors/android/out/
+connectors/android/.gradle/
+connectors/android/app/build/
 
 # Local databases
 *.db
@@ -34,6 +39,7 @@ coverage.html
 frontend/node_modules
 frontend/dist
 frontend/.vite
+frontend/.vitest
 frontend/coverage
 frontend/.claude
 frontend/.devserver.log

@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Rekavia Desktop Connector</title>
+  <style>
+    :root { --bg:#0b0d10; --card:#13171d; --border:#242b35; --fg:#f1f5f9; --muted:#94a3b8; --green:#10b981; --amber:#f59e0b; --red:#ef4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--fg); font-size:13px; }
+    .wrap { max-width:920px; margin:0 auto; padding:20px 16px 40px; }
+    header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--border); padding-bottom:14px; margin-bottom:18px; }
+    h1 { margin:0; font-size:17px; }
+    .sub { color:var(--muted); font-size:12px; margin-top:2px; }
+    .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:14px; }
+    .card h2 { margin:0 0 10px; font-size:13.5px; }
+    button { cursor:pointer; border-radius:8px; border:1px solid var(--border); background:#1d242e; color:var(--fg); padding:7px 12px; font-size:12px; font-weight:600; }
+    button.primary { background:#f8fafc; color:#0b0d10; border-color:#f8fafc; }
+    button.danger { color:#fda4af; border-color:#7f1d1d; background:#2b1116; }
+    input, select { width:100%; background:#0e1217; color:var(--fg); border:1px solid var(--border); border-radius:8px; padding:7px 10px; font-size:12px; }
+    label { display:block; font-size:11px; color:var(--muted); margin-bottom:4px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; }
+    .pill { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; border:1px solid var(--border); }
+    .ok { color:#6ee7b7; border-color:#065f46; background:#064e3b44; }
+    .warn { color:#fcd34d; border-color:#92400e; background:#78350f44; }
+    .err { color:#fca5a5; border-color:#991b1b; background:#7f1d1d44; }
+    .acc { border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; align-items:center; }
+    .mono { font-family:ui-monospace,Consolas,monospace; }
+    .logs { background:#090b0e; border:1px solid var(--border); border-radius:8px; padding:10px; max-height:240px; overflow:auto; font-family:ui-monospace,Consolas,monospace; font-size:11px; line-height:1.5; }
+    .muted { color:var(--muted); }
+    .hide { display:none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Rekavia Desktop Connector</h1>
+        <div class="sub">Eksekusi lokal langsung dari IP Windows/VPS Anda · Enkripsi DPAPI · Zero Cloud Proxy</div>
+      </div>
+      <div class="row">
+        <span id="pauseBadge" class="pill ok">Auto-Execute Aktif</span>
+        <button id="togglePauseBtn" onclick="togglePause()">Jeda Eksekusi</button>
+        <button class="danger" onclick="shutdownApp()">Tutup Aplikasi</button>
+      </div>
+    </header>
+
+    <div class="card">
+      <h2>Akun Terhubung</h2>
+      <div id="accountsList" class="muted">Memuat status akun...</div>
+    </div>
+
+    <div class="card">
+      <h2>Tambah Akun Broker (cTrader / Match-Trader)</h2>
+      <form id="addForm" onsubmit="addAccount(event)">
+        <div class="grid">
+          <div>
+            <label>Platform Broker</label>
+            <select id="brokerType" onchange="onBrokerChange()">
+              <option value="ctrader">cTrader (Open API v2)</option>
+              <option value="matchtrader">Match-Trader (API Token)</option>
+            </select>
+          </div>
+          <div>
+            <label>Nama Label Akun</label>
+            <input id="label" placeholder="Contoh: FTMO cTrader 100K" required />
+          </div>
+          <div>
+            <label>Connector Token (dari rekavia.com/app/akun)</label>
+            <input id="connectorToken" type="password" placeholder="rkv_..." required />
+          </div>
+        </div>
+
+        <div id="mtFields" class="grid hide" style="margin-top:10px">
+          <div>
+            <label>Match-Trader Access Token</label>
+            <input id="mtToken" type="password" placeholder="Bearer token broker" />
+          </div>
+          <div>
+            <label>Base URL Broker (opsional)</label>
+            <input id="mtBaseURL" placeholder="Kosongkan untuk default" />
+          </div>
+        </div>
+
+        <div id="ctFields" class="grid" style="margin-top:10px">
+          <div>
+            <label>cTrader Account ID (ctidTraderAccountId)</label>
+            <input id="ctAccountId" placeholder="Contoh: 42310982" />
+          </div>
+          <div>
+            <label>cTrader Access Token</label>
+            <input id="ctAccessToken" type="password" placeholder="OAuth Access Token" />
+          </div>
+          <div>
+            <label>cTrader Refresh Token (opsional)</label>
+            <input id="ctRefreshToken" type="password" placeholder="Auto-refresh saat expired" />
+          </div>
+          <div>
+            <label>Lingkungan Akun</label>
+            <select id="ctLive">
+              <option value="false">Demo / Challenge</option>
+              <option value="true">Live / Funded</option>
+            </select>
+          </div>
+          <div>
+            <label>BYO Client ID (opsional — Prop Firm)</label>
+            <input id="ctClientId" placeholder="Kosongkan bila pakai default" />
+          </div>
+          <div>
+            <label>BYO Client Secret (opsional — Prop Firm)</label>
+            <input id="ctClientSecret" type="password" placeholder="Opsional" />
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:12px;justify-content:flex-end">
+          <button type="submit" class="primary">Simpan &amp; Aktifkan Konektor</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Log Aktivitas Real-Time (200 Terakhir)</h2>
+      <div id="logsBox" class="logs">Menunggu aktivitas...</div>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN = new URLSearchParams(location.search).get('token') || '';
+    let isPaused = false;
+
+    function api(path, opts = {}) {
+      return fetch(path, {
+        ...opts,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Local-Token': TOKEN,
+          ...(opts.headers || {}),
+        },
+      }).then(async (r) => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+        return data;
+      });
+    }
+
+    function onBrokerChange() {
+      const v = document.getElementById('brokerType').value;
+      document.getElementById('ctFields').classList.toggle('hide', v !== 'ctrader');
+      document.getElementById('mtFields').classList.toggle('hide', v !== 'matchtrader');
+    }
+
+    async function refresh() {
+      try {
+        const st = await api('/local/status');
+        isPaused = !!st.paused;
+        const badge = document.getElementById('pauseBadge');
+        badge.textContent = isPaused ? 'Auto-Execute Dijeda' : 'Auto-Execute Aktif';
+        badge.className = 'pill ' + (isPaused ? 'warn' : 'ok');
+        document.getElementById('togglePauseBtn').textContent = isPaused ? 'Lanjutkan Eksekusi' : 'Jeda Eksekusi';
+
+        const box = document.getElementById('accountsList');
+        if (!st.accounts || st.accounts.length === 0) {
+          box.innerHTML = '<span class="muted">Belum ada akun. Tambahkan akun cTrader atau Match-Trader di formulir bawah.</span>';
+        } else {
+          box.innerHTML = st.accounts.map((a) => {
+            const wsPill = a.server_connected
+              ? '<span class="pill ok">Server WS OK · ' + (a.latency_ms || 0) + 'ms</span>'
+              : '<span class="pill err">Server Putus</span>';
+            const brPill = a.broker_connected
+              ? '<span class="pill ok">Broker Warm</span>'
+              : '<span class="pill warn">Broker Menunggu</span>';
+            const errHtml = a.last_error ? '<div style="color:#fca5a5;font-size:11px;margin-top:4px">' + esc(a.last_error) + '</div>' : '';
+            return '<div class="acc"><div>'
+              + '<div><strong>' + esc(a.label) + '</strong> <span class="muted">(' + esc(a.broker_type) + ')</span></div>'
+              + '<div class="row" style="margin-top:5px">' + wsPill + brPill
+              + '<span class="mono muted">Equity: $' + Number(a.equity || 0).toFixed(2) + ' · Open: ' + (a.open_count || 0) + '</span></div>'
+              + errHtml + '</div>'
+              + '<button class="danger" onclick="delAcc(\'' + esc(a.id) + '\')">Hapus</button></div>';
+          }).join('');
+        }
+
+        const logsBox = document.getElementById('logsBox');
+        const logs = st.logs || [];
+        logsBox.innerHTML = logs.length === 0
+          ? '<span class="muted">Belum ada log.</span>'
+          : logs.slice().reverse().map((l) =>
+              '<div><span class="muted">' + esc((l.at || '').slice(11, 19)) + '</span> [' + esc(l.level) + '] <strong>' + esc(l.account || '') + '</strong> ' + esc(l.message) + '</div>'
+            ).join('');
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function addAccount(e) {
+      e.preventDefault();
+      const broker_type = document.getElementById('brokerType').value;
+      const body = {
+        label: document.getElementById('label').value.trim(),
+        broker_type,
+        connector_token: document.getElementById('connectorToken').value.trim(),
+        enabled: true,
+        matchtrader_token: document.getElementById('mtToken').value.trim(),
+        matchtrader_base_url: document.getElementById('mtBaseURL').value.trim(),
+        ctrader_account_id: document.getElementById('ctAccountId').value.trim(),
+        ctrader_access_token: document.getElementById('ctAccessToken').value.trim(),
+        ctrader_refresh_token: document.getElementById('ctRefreshToken').value.trim(),
+        ctrader_live: document.getElementById('ctLive').value === 'true',
+        ctrader_client_id: document.getElementById('ctClientId').value.trim(),
+        ctrader_client_secret: document.getElementById('ctClientSecret').value.trim(),
+      };
+      try {
+        await api('/local/accounts', { method: 'POST', body: JSON.stringify(body) });
+        document.getElementById('addForm').reset();
+        onBrokerChange();
+        refresh();
+      } catch (err) {
+        alert('Gagal menyimpan akun: ' + err.message);
+      }
+    }
+
+    async function delAcc(id) {
+      if (!confirm('Hapus akun dari konektor lokal ini?')) return;
+      await api('/local/accounts/' + encodeURIComponent(id), { method: 'DELETE' });
+      refresh();
+    }
+
+    async function togglePause() {
+      await api('/local/pause', { method: 'POST', body: JSON.stringify({ paused: !isPaused }) });
+      refresh();
+    }
+
+    async function shutdownApp() {
+      if (!confirm('Tutup Rekavia Desktop Connector? Auto-execute lokal akan berhenti.')) return;
+      await api('/local/shutdown', { method: 'POST' }).catch(() => {});
+      document.body.innerHTML = '<div class="wrap"><h2>Konektor ditutup bersih.</h2><p class="muted">Anda dapat menutup tab browser ini.</p></div>';
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    refresh();
+    setInterval(refresh, 2500);
+  </script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+# Build reproducible Rekavia Android APK (Go gomobile .aar + Kotlin Gradle)
+# Jalankan dari root repository `go-ila-platform`:
+#   docker build -f connectors/android/Dockerfile.build --output connectors/android/out .
+#
+# Hasil: connectors/android/out/Rekavia.apk
+
+FROM eclipse-temurin:17-jdk-jammy AS builder
+
+ARG GO_VERSION=1.24.1
+ARG GRADLE_VERSION=8.7
+ARG CMDLINE_TOOLS_VERSION=11076708
+ARG NDK_VERSION=26.3.11579264
+ARG BUILD_TASK=assembleDebug
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV ANDROID_HOME=/opt/android-sdk
+ENV ANDROID_SDK_ROOT=/opt/android-sdk
+ENV ANDROID_NDK_HOME=/opt/android-sdk/ndk/${NDK_VERSION}
+ENV GOROOT=/usr/local/go
+ENV GOPATH=/go
+ENV PATH=${GOROOT}/bin:${GOPATH}/bin:/opt/gradle-${GRADLE_VERSION}/bin:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${PATH}
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl git unzip xz-utils build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Go 1.24
+RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | tar -C /usr/local -xz
+
+# Install Gradle
+RUN curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VERSION}-bin.zip" -o /tmp/gradle.zip \
+    && unzip -q /tmp/gradle.zip -d /opt \
+    && rm -f /tmp/gradle.zip
+
+# Install Android SDK + NDK
+RUN mkdir -p "${ANDROID_HOME}/cmdline-tools" \
+    && curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_VERSION}_latest.zip" -o /tmp/cmdtools.zip \
+    && unzip -q /tmp/cmdtools.zip -d "${ANDROID_HOME}/cmdline-tools" \
+    && mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools" "${ANDROID_HOME}/cmdline-tools/latest" \
+    && rm -f /tmp/cmdtools.zip \
+    && yes | sdkmanager --licenses >/dev/null \
+    && sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;${NDK_VERSION}"
+
+# Install gomobile
+RUN go install golang.org/x/mobile/cmd/gomobile@latest \
+    && go install golang.org/x/mobile/cmd/gobind@latest \
+    && gomobile init
+
+WORKDIR /src
+COPY ila-strategy ./ila-strategy
+COPY backend ./backend
+COPY connectors/android ./connectors/android
+
+# 1) Compile Go Local Connector core -> rekavia-core.aar (arm64 + armv7)
+WORKDIR /src/backend
+RUN go get golang.org/x/mobile/bind \
+    && gomobile bind \
+        -target=android/arm64,android/arm \
+        -androidapi 26 \
+        -ldflags="-s -w" \
+        -o /src/connectors/android/app/libs/rekavia-core.aar \
+        ./pkg/mobilecore
+
+# 2) Build APK dengan Gradle
+WORKDIR /src/connectors/android
+RUN gradle --no-daemon ${BUILD_TASK} \
+    && mkdir -p /out \
+    && APK_PATH=$(find app/build/outputs/apk -name "*.apk" | head -n 1) \
+    && cp "${APK_PATH}" /out/Rekavia.apk
+
+FROM scratch AS artifact
+COPY --from=builder /out/Rekavia.apk /Rekavia.apk

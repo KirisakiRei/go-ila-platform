@@ -201,7 +201,10 @@ func main() {
 		Evaluations: repository.NewSignalEvalRepository(db),
 		// Tanpa ini gerbang strategi memakai env saja dan seluruh permintaan
 		// ILA 3.0 tersaring habis walau engine-nya sudah berjalan.
-		Settings: strategySettings,
+		Settings:       strategySettings,
+		ConnectorRepo:  repository.NewConnectorRepository(db),
+		BackendBaseURL: cfg.BackendBaseURL,
+		InternalSecret: cfg.InternalSecret,
 	}
 
 	svc := runner.NewService(store, registry, publisher, logger, opts)

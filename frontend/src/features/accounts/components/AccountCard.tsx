@@ -1,10 +1,23 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Settings } from 'lucide-react'
+import { ArrowRight, Check, Copy, Download, PlugZap, Settings } from 'lucide-react'
 import { Badge, Button, Input, Label, Modal, StatusDot } from '@/components/ui'
+import {
+  brokerDisplayName,
+  ConnectorHealthBadge,
+  effectiveExecutionVia,
+  isRunningCloudWithoutConnector,
+  PropFirmCloudWarning,
+} from '@/features/accounts/components/ConnectorHealthBadge'
+import { accountApi } from '@/lib/api'
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format'
-import { useDeleteAccount, useUpdateAccount } from '@/lib/queries'
-import type { BrokerAccount } from '@/types/api'
+import {
+  useDeleteAccount,
+  useRotateConnectorToken,
+  useUpdateAccount,
+  useUpdateExecutionMode,
+} from '@/lib/queries'
+import type { BrokerAccount, ConnectorTokenResult, ExecutionVia } from '@/types/api'
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -18,10 +31,18 @@ function Field({ label, value }: { label: string; value: string }) {
 /** AccountCard menampilkan satu akun broker beserta aksi yang tersedia. */
 export function AccountCard({ account }: { account: BrokerAccount }) {
   const update = useUpdateAccount()
+  const updateExecMode = useUpdateExecutionMode()
+  const rotateConnector = useRotateConnectorToken()
   const remove = useDeleteAccount()
   const [konfirmasiHapus, setKonfirmasiHapus] = useState(false)
   const [gantiToken, setGantiToken] = useState(false)
   const [token, setToken] = useState('')
+  const [modalKonektor, setModalKonektor] = useState(false)
+  const [connectorTokenRes, setConnectorTokenRes] = useState<ConnectorTokenResult | null>(null)
+  const [copiedConnToken, setCopiedConnToken] = useState(false)
+
+  const execVia = effectiveExecutionVia(account)
+  const showCloudWarning = account.is_active && isRunningCloudWithoutConnector(account)
 
   const simpanToken = () => {
     if (!token.trim()) return
@@ -53,12 +74,14 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
             <h3 className="truncate text-[13.5px] font-semibold sm:text-[14px]">{account.label}</h3>
           </div>
           <p className="text-[11.5px] text-muted-foreground sm:text-[12px]">
-            {account.broker_type} · {account.external_account_id || 'nomor belum terbaca'} ·{' '}
+            {brokerDisplayName(account.broker_type)} · {account.external_account_id || 'nomor belum terbaca'} ·{' '}
             {statusText}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          <ConnectorHealthBadge account={account} />
           <Badge variant="outline">{account.mode === 'auto' ? 'Auto' : 'Manual'}</Badge>
+          {account.is_prop_firm && <Badge variant="muted">Prop Firm</Badge>}
           {!account.is_active && <Badge variant="muted">Nonaktif</Badge>}
         </div>
       </header>
@@ -84,6 +107,47 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
           </p>
         )}
 
+        {showCloudWarning && <PropFirmCloudWarning isPropFirm={Boolean(account.is_prop_firm)} />}
+
+        {account.broker_type !== 'mt5' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2 text-[11.5px]">
+            <label className="flex cursor-pointer items-center gap-2 text-foreground">
+              <input
+                type="checkbox"
+                className="h-3.5 w-3.5 rounded border-border accent-foreground"
+                checked={Boolean(account.is_prop_firm)}
+                disabled={updateExecMode.isPending}
+                onChange={(e) =>
+                  updateExecMode.mutate({
+                    id: account.id,
+                    payload: { is_prop_firm: e.target.checked },
+                  })
+                }
+              />
+              <span>Tandai sebagai akun Prop Firm</span>
+            </label>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">Jalur eksekusi:</span>
+              <select
+                aria-label="Jalur eksekusi"
+                className="h-7 rounded-md border border-border bg-background px-2 text-[11px] font-medium text-foreground"
+                value={execVia}
+                disabled={updateExecMode.isPending}
+                onChange={(e) =>
+                  updateExecMode.mutate({
+                    id: account.id,
+                    payload: { execution_via: e.target.value as ExecutionVia },
+                  })
+                }
+              >
+                <option value="cloud">Server Cloud</option>
+                <option value="connector_fallback_cloud">Konektor (Fallback Cloud)</option>
+                <option value="connector">Wajib Konektor (Tolak jika Offline)</option>
+              </select>
+            </div>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 sm:pt-3">
           <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:gap-2">
             <Link
@@ -100,6 +164,18 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                 Ganti token
               </Button>
             )}
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 flex-1 text-xs sm:flex-none"
+              onClick={() => {
+                setConnectorTokenRes(null)
+                setModalKonektor(true)
+              }}
+            >
+              <PlugZap className="mr-1 h-3.5 w-3.5" />
+              <span>Konektor</span>
+            </Button>
 
             <Button
               size="sm"
@@ -132,6 +208,114 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
             Hapus Akun
           </Button>
         </div>
+
+        {/* Modal Token & Pengaturan Konektor Lokal */}
+        <Modal
+          open={modalKonektor}
+          onClose={() => {
+            setModalKonektor(false)
+            setConnectorTokenRes(null)
+          }}
+          title={`Konektor Lokal — ${account.label}`}
+          description="Terbitkan token baru untuk menyambungkan akun ini ke MT5 EA, Aplikasi Desktop Windows, atau Android APK."
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setModalKonektor(false)
+                  setConnectorTokenRes(null)
+                }}
+              >
+                Tutup
+              </Button>
+              <Button
+                size="sm"
+                isLoading={rotateConnector.isPending}
+                onClick={() =>
+                  rotateConnector.mutate(account.id, {
+                    onSuccess: (res) => setConnectorTokenRes(res),
+                  })
+                }
+              >
+                {account.connector_health?.has_token ? 'Buat Ulang Token' : 'Buat Token Konektor'}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-3 py-2 text-xs">
+            {connectorTokenRes ? (
+              <div className="space-y-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3">
+                <p className="font-semibold text-foreground">
+                  Token Konektor Baru (simpan sekarang, tampil sekali):
+                </p>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-[11px]">
+                  <span className="truncate">{connectorTokenRes.connector_token}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(connectorTokenRes.connector_token)
+                      setCopiedConnToken(true)
+                      setTimeout(() => setCopiedConnToken(false), 1800)
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded border border-border px-2 py-1 text-[11px] font-medium hover:bg-secondary"
+                  >
+                    {copiedConnToken ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                    <span>{copiedConnToken ? 'Tersalin' : 'Salin'}</span>
+                  </button>
+                </div>
+                {account.broker_type === 'mt5' && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <a
+                      href="/api/v1/connectors/downloads/mt5-ea"
+                      className="inline-flex items-center gap-1 rounded-lg bg-foreground px-2.5 py-1.5 text-[11px] font-semibold text-background"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>Download EA</span>
+                    </a>
+                    <a
+                      href={accountApi.mt5SetDownloadUrl(account.id, connectorTokenRes.connector_token)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-semibold text-foreground"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>Download .set</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-muted-foreground leading-relaxed">
+                Membuat ulang token akan otomatis memutus perangkat konektor lama agar tidak terjadi
+                order ganda. Tempel token yang muncul ke{' '}
+                <strong>
+                  {account.broker_type === 'mt5'
+                    ? 'EA RekaviaConnector di MT5'
+                    : 'Aplikasi Desktop Windows / Android APK Rekavia'}
+                </strong>
+                .
+              </p>
+            )}
+            {account.broker_type !== 'mt5' && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2.5">
+                <a
+                  href="/api/v1/connectors/downloads/desktop-win"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5 text-[11px] font-medium text-foreground hover:bg-secondary"
+                >
+                  <Download className="h-3 w-3" />
+                  <span>Download Desktop Windows (.exe)</span>
+                </a>
+                <a
+                  href="/api/v1/connectors/downloads/android-apk"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5 text-[11px] font-medium text-foreground hover:bg-secondary"
+                >
+                  <Download className="h-3 w-3" />
+                  <span>Download Android (.apk)</span>
+                </a>
+              </div>
+            )}
+          </div>
+        </Modal>
 
         {/* Modal Ganti Token */}
         <Modal

@@ -13,9 +13,14 @@ certs/
 # Binary
 bin/
 *.exe
+*.apk
+*.aar
 *.test
 *.out
 *.log
+connectors/android/out/
+connectors/android/.gradle/
+connectors/android/app/build/
 
 # Build frontend
 node_modules/

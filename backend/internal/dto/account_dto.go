@@ -20,6 +20,9 @@ type CreateAccountRequest struct {
 	Token string `json:"token"`
 	// BaseURL opsional bila broker memakai domain sendiri.
 	BaseURL string `json:"base_url" binding:"omitempty,url"`
+	// Penanda akun Prop Firm & jalur eksekusi (cloud / connector / connector_fallback_cloud).
+	IsPropFirm   bool   `json:"is_prop_firm"`
+	ExecutionVia string `json:"execution_via" binding:"omitempty,oneof=cloud connector connector_fallback_cloud"`
 }
 
 // UpdateAccountRequest mengubah pengaturan akun tanpa menyentuh kredensial.
@@ -40,8 +43,10 @@ type UpdateAccountRequest struct {
 	IsDryRun             *bool    `json:"is_dry_run"`
 	// Token bersifat opsional: diisi hanya saat kredensial broker berganti
 	// (mis. token MatchTrader kedaluwarsa). Kosong berarti token lama dipakai.
-	Token   *string `json:"token" binding:"omitempty,max=4000"`
-	BaseURL *string `json:"base_url" binding:"omitempty,max=200"`
+	Token        *string `json:"token" binding:"omitempty,max=4000"`
+	BaseURL      *string `json:"base_url" binding:"omitempty,max=200"`
+	IsPropFirm   *bool   `json:"is_prop_firm"`
+	ExecutionVia *string `json:"execution_via" binding:"omitempty,oneof=cloud connector connector_fallback_cloud"`
 }
 
 // AccountResponse adalah tampilan akun broker untuk dashboard.
@@ -69,11 +74,16 @@ type AccountResponse struct {
 	LastError            string     `json:"last_error"`
 
 	// Telemetry terakhir dari Runner.
-	Connected    bool       `json:"connected"`
-	Balance      float64    `json:"balance"`
-	Equity       float64    `json:"equity"`
-	FreeMargin   float64    `json:"free_margin"`
-	LastSyncedAt *time.Time `json:"last_synced_at"`
+	Connected       bool                     `json:"connected"`
+	Balance         float64                  `json:"balance"`
+	Equity          float64                  `json:"equity"`
+	FreeMargin      float64                  `json:"free_margin"`
+	LastSyncedAt    *time.Time               `json:"last_synced_at"`
+	ExecutionVia    string                   `json:"execution_via"`
+	IsPropFirm      bool                     `json:"is_prop_firm"`
+	ConnectorType   string                   `json:"connector_type,omitempty"`
+	ConnectorMagic  int64                    `json:"connector_magic,omitempty"`
+	ConnectorHealth *ConnectorHealthResponse `json:"connector_health,omitempty"`
 }
 
 // CreateSubscriptionRequest mengaktifkan satu pasangan (symbol, strategy).

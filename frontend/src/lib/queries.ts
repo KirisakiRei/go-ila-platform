@@ -20,7 +20,9 @@ import { tradingApi } from '@/lib/api'
 import type {
   BacktestCreatePayload,
   CreateAccountPayload,
+  CreateMT5AccountPayload,
   CreateSubscriptionPayload,
+  ExecutionVia,
   JournalEvalStatus,
   StrategyVersion,
   TimeframeSwitchItem,
@@ -89,6 +91,43 @@ export function useDeleteAccount() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.accounts })
       void qc.invalidateQueries({ queryKey: queryKeys.systemStatus })
+    },
+  })
+}
+
+export function useCreateMT5Account() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: CreateMT5AccountPayload) => accountApi.createMT5(payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.accounts })
+      void qc.invalidateQueries({ queryKey: queryKeys.systemStatus })
+    },
+  })
+}
+
+export function useUpdateExecutionMode() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: string
+      payload: { execution_via?: ExecutionVia; is_prop_firm?: boolean }
+    }) => accountApi.updateExecutionMode(id, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.accounts })
+    },
+  })
+}
+
+export function useRotateConnectorToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => accountApi.rotateConnectorToken(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.accounts })
     },
   })
 }
