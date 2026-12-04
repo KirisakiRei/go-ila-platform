@@ -78,8 +78,8 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
   const handleConnectCTrader = async () => {
     setSubmitError(null)
 
-    if (!isRiskAccepted && !acceptRisk) {
-      setSubmitError('Harap centang persetujuan Disclaimer Risiko Trading sebelum menghubungkan akun broker.')
+    if (!acceptRisk) {
+      setSubmitError('Centang persetujuan Disclaimer Risiko Trading sebelum menghubungkan akun.')
       return
     }
 
@@ -116,8 +116,8 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
   const onSubmitMatchTrader = handleSubmit(async (values) => {
     setSubmitError(null)
 
-    if (!isRiskAccepted && !acceptRisk) {
-      setSubmitError('Harap centang persetujuan Disclaimer Risiko Trading sebelum menghubungkan akun broker.')
+    if (!acceptRisk) {
+      setSubmitError('Centang persetujuan Disclaimer Risiko Trading sebelum menghubungkan akun.')
       return
     }
 
@@ -183,11 +183,7 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
         >
           <Sparkles className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">cTrader</span>
-          <span className="hidden shrink-0 rounded-full bg-emerald-500/20 px-1.5 py-[1px] text-[9.5px] font-bold text-emerald-400 sm:inline">
-            OAuth
-          </span>
         </button>
-
         <button
           type="button"
           onClick={() => {
@@ -203,7 +199,6 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
           <KeyRound className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">Match-Trader</span>
         </button>
-
         <button
           type="button"
           onClick={() => {
@@ -218,9 +213,6 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
         >
           <MonitorSmartphone className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">MT5</span>
-          <span className="hidden shrink-0 rounded-full bg-sky-500/20 px-1.5 py-[1px] text-[9.5px] font-bold text-sky-400 sm:inline">
-            EA
-          </span>
         </button>
       </div>
 
@@ -229,16 +221,17 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
       {/* --- KONTEN TAB 3: METATRADER 5 (EA WIZARD) --- */}
       {activeTab === 'mt5' && <Mt5SetupWizard tier={tier} onDone={onDone} />}
 
-      {/* --- KONTEN TAB 1: CTRADER (OAUTH) --- */}
+      {/* --- KONTEN TAB 1: CTRADER --- */}
       {activeTab === 'ctrader' && (
         <div className="space-y-4 text-xs">
-          <div className="rounded-xl border border-border bg-secondary/20 p-4 space-y-2">
+          <div className="rounded-xl border border-border bg-secondary/20 p-4 space-y-1.5">
             <div className="flex items-center gap-2 font-semibold text-foreground">
               <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Koneksi Resmi & Aman via Spotware cTrader ID</span>
+              <span>Login dengan akun cTrader</span>
             </div>
             <p className="text-muted-foreground leading-relaxed">
-              Anda tidak perlu menyalin token atau memasukkan kata sandi. Cukup otorisasi akses menggunakan akun Spotware cTrader Anda dalam 1 kali klik. Seluruh akun trading di bawah cTrader ID Anda akan otomatis tersambung.
+              Masuk lewat halaman resmi cTrader untuk menyambungkan akun trading Anda. Kata sandi
+              tetap berada di cTrader, dan seluruh akun di bawah ID tersebut langsung terbaca.
             </p>
           </div>
 
@@ -251,16 +244,16 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
                 onChange={(e) => setCtraderMode(e.target.value as 'manual' | 'auto')}
                 disabled={tier !== 'plus'}
               >
-                <option value="manual">Manual (Perlu Konfirmasi)</option>
-                <option value="auto">Otomatis (Langsung Eksekusi)</option>
+                <option value="manual">Manual, perlu konfirmasi</option>
+                <option value="auto">Otomatis, langsung eksekusi</option>
               </Select>
               {tier !== 'plus' && (
-                <p className="text-[11px] text-muted-foreground">Otomatis hanya untuk tier Plus.</p>
+                <p className="text-[11px] text-muted-foreground">Mode otomatis tersedia di paket Plus.</p>
               )}
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="ctrader-risk">Batas Risiko per Transaksi (%)</Label>
+              <Label htmlFor="ctrader-risk">Risiko per Trade (%)</Label>
               <Input
                 id="ctrader-risk"
                 type="number"
@@ -270,17 +263,16 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
                 value={ctraderRisk}
                 onChange={(e) => setCtraderRisk(Number(e.target.value))}
               />
-              <p className="text-[11px] text-muted-foreground">Rentang aman: 0,10% – 1,00%.</p>
+              <p className="text-[11px] text-muted-foreground">Rentang aman: 0,10% sampai 1,00%.</p>
             </div>
           </div>
 
-          {/* Kotak Persetujuan Disclaimer Risiko Trading (Wajib sebelum koneksi akun broker) */}
-          <div className="rounded-xl border border-border/80 bg-secondary/15 p-3 space-y-1.5">
+          {/* Persetujuan risiko trading: wajib dicentang langsung oleh pengguna */}
+          <div className="rounded-xl border border-border/80 bg-secondary/15 p-3">
             <label className="flex items-start gap-2.5 cursor-pointer">
               <input
                 type="checkbox"
-                checked={isRiskAccepted || acceptRisk}
-                disabled={isRiskAccepted}
+                checked={acceptRisk}
                 onChange={(e) => {
                   setAcceptRisk(e.target.checked)
                   if (e.target.checked) setSubmitError(null)
@@ -288,7 +280,7 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
                 className="mt-0.5 h-4 w-4 shrink-0 rounded accent-foreground"
               />
               <span className="text-[11.5px] leading-relaxed text-foreground">
-                Saya memahami risiko perdagangan derivatif dan menyetujui{' '}
+                Saya memahami risiko trading dan menyetujui{' '}
                 <a
                   href="/legal/risk"
                   target="_blank"
@@ -300,16 +292,11 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
                   <ExternalLink className="h-3 w-3" />
                 </a>
                 .
-                {isRiskAccepted && (
-                  <span className="ml-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
-                    (Sudah disetujui)
-                  </span>
-                )}
               </span>
             </label>
           </div>
 
-          <div className="pt-2">
+          <div className="pt-1">
             <Button
               className="w-full gap-2 font-semibold shadow-sm"
               size="lg"
@@ -317,20 +304,19 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
               isLoading={ctraderLoading}
               onClick={handleConnectCTrader}
             >
-              <span>Hubungkan via cTrader ID (OAuth)</span>
+              <span>Lanjutkan ke cTrader</span>
               <ExternalLink className="h-4 w-4" />
             </Button>
             <p className="mt-2 text-center text-[11px] text-muted-foreground">
-              Anda akan diarahkan ke laman login resmi Spotware cTrader ID.
+              Anda akan dialihkan ke halaman login resmi cTrader.
             </p>
           </div>
         </div>
       )}
 
-      {/* --- KONTEN TAB 2: MATCH-TRADER (TOKEN) --- */}
+      {/* --- KONTEN TAB 2: MATCH-TRADER --- */}
       {activeTab === 'matchtrader' && (
         <form onSubmit={onSubmitMatchTrader} className="flex flex-col gap-3.5 text-xs" noValidate>
-          {/* Panduan Pengambilan Token */}
           <div className="rounded-xl border border-border bg-secondary/20 p-3.5 space-y-2">
             <button
               type="button"
@@ -339,42 +325,42 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
             >
               <span className="flex items-center gap-1.5">
                 <HelpCircle className="h-3.5 w-3.5 text-foreground" />
-                Cara Mendapatkan Access Token Match-Trader
+                Cara ambil Access Token Match-Trader
               </span>
               <span className="text-[11px] text-muted-foreground font-normal">
-                {showGuide ? 'Sembunyikan' : 'Lihat Panduan'}
+                {showGuide ? 'Sembunyikan' : 'Lihat panduan'}
               </span>
             </button>
 
             {showGuide && (
               <ol className="list-decimal space-y-1 pl-4 pt-1 text-[11.5px] leading-relaxed text-muted-foreground">
-                <li>Buka aplikasi atau portal web platform <strong>Match-Trader</strong> broker Anda.</li>
-                <li>Masuk ke menu <strong>Profil / Pengaturan Akun</strong> di pojok kanan atas.</li>
-                <li>Cari tab <strong>API Access / Token</strong>, lalu buat atau salin token akses Anda.</li>
-                <li>Tempelkan token ke kolom formulir di bawah ini.</li>
+                <li>Buka web atau aplikasi Match-Trader dari broker Anda.</li>
+                <li>Masuk ke menu Profil atau Pengaturan Akun di pojok kanan atas.</li>
+                <li>Buka bagian API Access, lalu buat atau salin token Anda.</li>
+                <li>Tempel token tersebut pada kolom di bawah ini.</li>
               </ol>
             )}
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="label">Nama Label Akun</Label>
+            <Label htmlFor="label">Nama Akun</Label>
             <Input id="label" placeholder="Contoh: Akun Utama Match-Trader" {...register('label')} />
             {errors.label && <p className="text-[12px] text-destructive">{errors.label.message}</p>}
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="token">Access Token Match-Trader</Label>
+            <Label htmlFor="token">Access Token</Label>
             <Input
               id="token"
               type="password"
               autoComplete="off"
-              placeholder="Tempel token akses Match-Trader di sini"
+              placeholder="Tempel token Match-Trader di sini"
               className="font-mono"
               {...register('token')}
             />
             {errors.token && <p className="text-[12px] text-destructive">{errors.token.message}</p>}
             <p className="text-[11px] text-muted-foreground">
-              Token dienkripsi di server dan tidak dapat ditampilkan kembali.
+              Token disimpan terenkripsi dan tidak bisa dilihat ulang.
             </p>
           </div>
 
@@ -382,11 +368,11 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="mode">Mode Eksekusi</Label>
               <Select id="mode" {...register('mode')} disabled={tier !== 'plus'}>
-                <option value="manual">Manual (Perlu Konfirmasi)</option>
-                <option value="auto">Otomatis (Langsung Eksekusi)</option>
+                <option value="manual">Manual, perlu konfirmasi</option>
+                <option value="auto">Otomatis, langsung eksekusi</option>
               </Select>
               {tier !== 'plus' && (
-                <p className="text-[11px] text-muted-foreground">Otomatis hanya untuk tier Plus.</p>
+                <p className="text-[11px] text-muted-foreground">Mode otomatis tersedia di paket Plus.</p>
               )}
             </div>
 
@@ -406,13 +392,12 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
             </div>
           </div>
 
-          {/* Kotak Persetujuan Disclaimer Risiko Trading (Wajib sebelum koneksi akun broker) */}
-          <div className="rounded-xl border border-border/80 bg-secondary/15 p-3 space-y-1.5">
+          {/* Persetujuan risiko trading: wajib dicentang langsung oleh pengguna */}
+          <div className="rounded-xl border border-border/80 bg-secondary/15 p-3">
             <label className="flex items-start gap-2.5 cursor-pointer">
               <input
                 type="checkbox"
-                checked={isRiskAccepted || acceptRisk}
-                disabled={isRiskAccepted}
+                checked={acceptRisk}
                 onChange={(e) => {
                   setAcceptRisk(e.target.checked)
                   if (e.target.checked) setSubmitError(null)
@@ -420,7 +405,7 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
                 className="mt-0.5 h-4 w-4 shrink-0 rounded accent-foreground"
               />
               <span className="text-[11.5px] leading-relaxed text-foreground">
-                Saya memahami risiko perdagangan derivatif dan menyetujui{' '}
+                Saya memahami risiko trading dan menyetujui{' '}
                 <a
                   href="/legal/risk"
                   target="_blank"
@@ -432,17 +417,12 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
                   <ExternalLink className="h-3 w-3" />
                 </a>
                 .
-                {isRiskAccepted && (
-                  <span className="ml-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
-                    (Sudah disetujui)
-                  </span>
-                )}
               </span>
             </label>
           </div>
 
           <Button type="submit" size="lg" className="w-full mt-1" isLoading={isSubmitting}>
-            Hubungkan Akun Match-Trader
+            Hubungkan Match-Trader
           </Button>
         </form>
       )}

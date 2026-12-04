@@ -12,6 +12,7 @@ import type {
   ApprovalIssue,
   ApprovalResult,
   BrokerAccount,
+  ConnectorDownloadItem,
   ConnectorHealth,
   ConnectorTokenResult,
   CreateAccountPayload,
@@ -69,6 +70,7 @@ export const accountApi = {
     }),
   connectorHealth: (id: string) =>
     request<ConnectorHealth>(`/accounts/${encodeURIComponent(id)}/connector/health`),
+  connectorDownloads: () => request<ConnectorDownloadItem[]>('/connectors/downloads'),
   mt5SetDownloadUrl: (id: string, token?: string) => {
     const q = token ? `?token=${encodeURIComponent(token)}` : ''
     return `/api/v1/accounts/${encodeURIComponent(id)}/connector/mt5-set${q}`

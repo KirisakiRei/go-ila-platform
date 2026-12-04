@@ -13,6 +13,7 @@ import {
 import { AccountCard } from '@/features/accounts/components/AccountCard'
 import { AccountForm } from '@/features/accounts/components/AccountForm'
 import { AndroidConnectorBanner } from '@/features/accounts/components/AndroidConnectorBanner'
+import { ConnectorDownloadsCard } from '@/features/accounts/components/ConnectorDownloadsCard'
 import { useAccounts, useCTraderCallback } from '@/lib/queries'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
@@ -81,8 +82,8 @@ export default function AccountsPage() {
         title="Broker Accounts"
         description={
           limit === 0
-            ? 'Tier Free belum dapat menghubungkan akun broker. Tingkatkan ke Basic atau Plus untuk mulai.'
-            : `Tier ${tier} dapat menghubungkan ${limit} akun broker. Saat ini ${jumlah} terhubung.`
+            ? 'Upgrade ke paket Basic atau Plus untuk mulai menghubungkan akun broker.'
+            : `Terhubung ${jumlah} dari ${limit} akun pada paket ${tier}.`
         }
         actions={
           bisaTambah && !menambah ? (
@@ -94,6 +95,7 @@ export default function AccountsPage() {
       />
 
       <AndroidConnectorBanner />
+      {limit > 0 && <ConnectorDownloadsCard />}
 
       {isLoading && <Skeleton className="h-40 w-full" />}
       {isError && <Alert variant="destructive">{(error as Error).message}</Alert>}
@@ -102,7 +104,7 @@ export default function AccountsPage() {
         <Alert variant="default" className="border-border bg-secondary/50">
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 animate-ping rounded-full bg-emerald-500" />
-            <span className="text-xs font-semibold">Sedang menukar token dan mengimpor akun cTrader Anda...</span>
+            <span className="text-xs font-semibold">Menghubungkan akun cTrader Anda...</span>
           </div>
         </Alert>
       )}
@@ -121,14 +123,14 @@ export default function AccountsPage() {
           title="Belum ada akun terhubung"
           description={
             limit === 0
-              ? 'Hubungkan akun broker agar sinyal dapat dieksekusi.'
-              : 'Hubungkan akun cTrader (OAuth 1-klik) atau Match-Trader (Access Token) untuk memulai.'
+              ? 'Upgrade paket terlebih dahulu untuk menghubungkan akun broker.'
+              : 'Hubungkan akun cTrader, Match-Trader, atau MetaTrader 5 untuk mulai menerima eksekusi sinyal.'
           }
         />
       )}
 
       {data && data.length > 0 && (
-        <Section title="Akun Terhubung" description="Kredensial tersimpan terenkripsi.">
+        <Section title="Akun Terhubung" description="Kredensial broker disimpan terenkripsi.">
           <div className="flex flex-col gap-3">
             {data.map((account) => (
               <AccountCard key={account.id} account={account} />
@@ -143,7 +145,7 @@ export default function AccountsPage() {
         onClose={() => setMenambah(false)}
         size="lg"
         title="Hubungkan Akun Broker"
-        description="Pilih platform trading broker Anda (cTrader OAuth atau Match-Trader)."
+        description="Pilih platform broker yang ingin Anda hubungkan."
       >
         <div className="py-2">
           <AccountForm tier={tier} onDone={() => setMenambah(false)} />

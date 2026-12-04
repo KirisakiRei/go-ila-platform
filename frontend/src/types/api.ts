@@ -128,6 +128,13 @@ export type ConnectorTokenResult = {
   magic_number: number
 }
 
+export type ConnectorDownloadItem = {
+  id: 'mt5-ea' | 'desktop-win' | 'android-apk' | string
+  available: boolean
+  filename: string
+  download_url: string
+}
+
 /** Mode risiko per akun: persentase ekuitas atau ukuran lot tetap. */
 export type RiskMode = 'percent' | 'lot'
 

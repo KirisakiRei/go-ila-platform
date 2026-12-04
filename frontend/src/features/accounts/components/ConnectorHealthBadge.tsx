@@ -106,7 +106,7 @@ export function ConnectorHealthBadge({
       title="Eksekusi berjalan langsung dari server platform (Mode Cloud)"
     >
       <Cloud className="h-3 w-3 shrink-0" />
-      <span>{compact ? 'Cloud' : 'Mode Cloud (Tanpa Konektor)'}</span>
+      <span>{compact ? 'Cloud' : 'Mode Cloud'}</span>
     </span>
   )
 }
@@ -130,15 +130,14 @@ export function PropFirmCloudWarning({
       <p className="leading-relaxed">
         {isPropFirm ? (
           <>
-            <strong>Perhatian Prop Firm:</strong> Konektor belum aktif sehingga order tetap dikirim
-            dari server platform. Akun Prop Firm <strong>rawan pelanggaran IP / group trading</strong>{' '}
-            jika dieksekusi tanpa konektor lokal (MT5 EA / Desktop / APK).
+            Konektor belum aktif, jadi order masih dikirim dari server Rekavia. Untuk akun Prop
+            Firm, nyalakan konektor lokal agar order memakai IP perangkat Anda dan mengurangi risiko
+            pelanggaran IP.
           </>
         ) : (
           <>
-            Eksekusi saat ini berjalan langsung dari server platform (aman untuk broker personal).
-            Bila ini <strong>akun Prop Firm</strong>, nyalakan Konektor lokal agar order keluar dari
-            IP perangkat Anda sendiri dan terhindar dari risiko ban IP/group trading.
+            Order saat ini dikirim dari server Rekavia. Jika ini akun Prop Firm, nyalakan konektor
+            lokal supaya order keluar dari IP perangkat Anda sendiri.
           </>
         )}
       </p>

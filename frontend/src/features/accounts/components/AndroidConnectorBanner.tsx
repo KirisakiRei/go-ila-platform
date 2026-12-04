@@ -185,9 +185,9 @@ export function AndroidConnectorBanner() {
             <p className="text-xs text-muted-foreground">
               {status?.running
                 ? status.paused
-                  ? 'Aktif (Dijeda sementara — sinyal tidak dieksekusi)'
-                  : 'Aktif di latar belakang — eksekusi langsung dari IP HP ini'
-                : 'Belum aktif — nyalakan agar sinyal dieksekusi dari HP Anda'}
+                  ? 'Aktif, dijeda sementara. Sinyal tidak dieksekusi.'
+                  : 'Aktif di latar belakang. Order dijalankan langsung dari IP HP ini.'
+                : 'Belum aktif. Nyalakan agar sinyal dijalankan dari HP Anda.'}
             </p>
           </div>
         </div>

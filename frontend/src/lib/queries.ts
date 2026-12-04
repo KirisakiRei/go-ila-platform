@@ -122,6 +122,15 @@ export function useUpdateExecutionMode() {
   })
 }
 
+export function useConnectorDownloads(enabled = true) {
+  return useQuery({
+    queryKey: ['connector-downloads'] as const,
+    queryFn: () => accountApi.connectorDownloads(),
+    enabled,
+    staleTime: 60_000,
+  })
+}
+
 export function useRotateConnectorToken() {
   const qc = useQueryClient()
   return useMutation({

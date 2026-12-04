@@ -93,11 +93,11 @@ export function Mt5SetupWizard({
     e.preventDefault()
     setError(null)
     if (label.trim().length < 2) {
-      setError('Nama akun minimal 2 karakter (contoh: FTMO 100K).')
+      setError('Nama akun minimal 2 karakter.')
       return
     }
-    if (!isRiskAccepted && !acceptRisk) {
-      setError('Harap centang persetujuan Disclaimer Risiko Trading terlebih dahulu.')
+    if (!acceptRisk) {
+      setError('Centang persetujuan Disclaimer Risiko Trading sebelum menghubungkan akun.')
       return
     }
     try {
@@ -124,9 +124,9 @@ export function Mt5SetupWizard({
       {/* Stepper Ringkas */}
       <ol className="grid grid-cols-3 gap-1.5 text-[11px]">
         {[
-          { n: 1, title: '1. Buat Token' },
-          { n: 2, title: '2. Pasang di MT5' },
-          { n: 3, title: '3. Verifikasi Live' },
+          { n: 1, title: '1. Buat Koneksi' },
+          { n: 2, title: '2. Pasang EA' },
+          { n: 3, title: '3. Cek Koneksi' },
         ].map((item) => {
           const active = step === item.n
           const done = step > item.n || (item.n === 3 && isOnline)
@@ -156,12 +156,11 @@ export function Mt5SetupWizard({
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5 space-y-1.5">
             <div className="flex items-center gap-2 font-semibold text-foreground">
               <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Eksekusi 100% dari IP Perangkat Anda (Tanpa DLL)</span>
+              <span>Eksekusi langsung dari MT5 Anda</span>
             </div>
             <p className="text-muted-foreground leading-relaxed">
-              Order dikirim langsung oleh EA di MetaTrader 5 Windows/VPS milik Anda dengan Comment
-              kosong &amp; Magic Number unik. Hasil entry, BE, Partial Close, TP, dan SL tetap
-              tersinkron penuh ke jurnal Rekavia.
+              Order dijalankan langsung oleh EA di MetaTrader 5 PC atau VPS Anda memakai IP sendiri.
+              Hasil entry, TP, SL, dan penutupan posisi tetap tercatat otomatis di jurnal Rekavia.
             </p>
           </div>
 
@@ -184,12 +183,12 @@ export function Mt5SetupWizard({
                 onChange={(e) => setMode(e.target.value as 'manual' | 'auto')}
                 disabled={tier !== 'plus'}
               >
-                <option value="manual">Manual (Perlu Konfirmasi)</option>
-                <option value="auto">Otomatis (Langsung Eksekusi)</option>
+                <option value="manual">Manual, perlu konfirmasi</option>
+                <option value="auto">Otomatis, langsung eksekusi</option>
               </Select>
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="mt5-risk">Risiko / Trade (%)</Label>
+              <Label htmlFor="mt5-risk">Risiko per Trade (%)</Label>
               <Input
                 id="mt5-risk"
                 type="number"
@@ -209,37 +208,38 @@ export function Mt5SetupWizard({
               checked={isPropFirm}
               onChange={(e) => setIsPropFirm(e.target.checked)}
             />
-            <span>Ini akun Prop Firm (aktifkan jeda acak ringan anti-serempak)</span>
+            <span>Ini akun Prop Firm, aktifkan jeda acak ringan sebelum entry</span>
           </label>
 
-          {!isRiskAccepted && (
-            <div className="rounded-xl border border-border/80 bg-secondary/15 p-3">
-              <label className="flex items-start gap-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={acceptRisk}
-                  onChange={(e) => setAcceptRisk(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-border accent-foreground"
-                />
-                <span className="text-[11.5px] leading-relaxed text-muted-foreground">
-                  Saya telah memahami dan menyetujui{' '}
-                  <a
-                    href="/legal/risk"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-semibold text-foreground underline"
-                  >
-                    Disclaimer Risiko Trading
-                  </a>{' '}
-                  serta aturan masing-masing broker/prop firm.
-                </span>
-              </label>
-            </div>
-          )}
+          <div className="rounded-xl border border-border/80 bg-secondary/15 p-3">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={acceptRisk}
+                onChange={(e) => {
+                  setAcceptRisk(e.target.checked)
+                  if (e.target.checked) setError(null)
+                }}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-foreground"
+              />
+              <span className="text-[11.5px] leading-relaxed text-foreground">
+                Saya memahami risiko trading dan menyetujui{' '}
+                <a
+                  href="/legal/risk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold underline underline-offset-2"
+                >
+                  Disclaimer Risiko Trading
+                </a>
+                .
+              </span>
+            </label>
+          </div>
 
           <div className="flex justify-end">
             <Button type="submit" isLoading={createMT5.isPending}>
-              Buat Koneksi MT5 &amp; Ambil File EA
+              Buat Koneksi MT5
             </Button>
           </div>
         </form>
@@ -251,14 +251,14 @@ export function Mt5SetupWizard({
           {/* Token & Tombol Unduh */}
           <div className="rounded-xl border border-border bg-secondary/20 p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-foreground">Token Konektor (Tampil Sekali)</span>
+              <span className="font-semibold text-foreground">Token MT5 EA, simpan sekarang</span>
               <span className="font-mono text-[11px] text-muted-foreground">
-                Magic unik: #{created.magic_number}
+                Magic: #{created.magic_number}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-[11px]">
               <span className="truncate">{created.connector_token}</span>
-              <CopyChip value={created.connector_token} label="Copy Token" />
+              <CopyChip value={created.connector_token} label="Salin" />
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <a
@@ -266,28 +266,28 @@ export function Mt5SetupWizard({
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-foreground px-3 py-2 text-xs font-semibold text-background transition-colors hover:bg-foreground/90"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Download EA (RekaviaConnector)</span>
+                <span>Unduh File EA</span>
               </a>
               <a
                 href={accountApi.mt5SetDownloadUrl(created.account_id, created.connector_token)}
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
               >
                 <FileCode2 className="h-3.5 w-3.5" />
-                <span>Download Config Siap Pakai (.set)</span>
+                <span>Unduh Preset .set</span>
               </a>
             </div>
           </div>
 
-          {/* Checklist 3 Langkah Ringkas */}
           <div className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
-            <p className="font-semibold text-foreground">Panduan Pasang (1 Menit):</p>
+            <p className="font-semibold text-foreground">Cara pasang di MT5</p>
             <ol className="space-y-2 text-[11.5px] text-muted-foreground">
               <li className="flex gap-2">
                 <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
                   1
                 </span>
                 <span>
-                  Di MT5 buka <strong className="text-foreground">File → Open Data Folder → MQL5 → Experts</strong>, tempel file EA, lalu klik kanan <em>Expert Advisors → Refresh</em>.
+                  Di MT5 buka File, Open Data Folder, MQL5, lalu Experts. Tempel file EA di sana,
+                  kemudian klik kanan Expert Advisors dan pilih Refresh.
                 </span>
               </li>
               <li className="flex gap-2">
@@ -296,11 +296,12 @@ export function Mt5SetupWizard({
                 </span>
                 <div className="flex-1 space-y-1">
                   <span>
-                    Buka <strong className="text-foreground">Tools → Options → Expert Advisors</strong>, centang <em>Allow Algorithmic Trading</em> &amp; <em>Allow WebRequest</em>, lalu tambahkan URL:
+                    Buka Tools, Options, lalu tab Expert Advisors. Centang Allow Algorithmic Trading
+                    dan Allow WebRequest, lalu tambahkan alamat berikut:
                   </span>
                   <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/30 px-2 py-1 font-mono text-[11px] text-foreground">
                     <span>{WEBREQUEST_URL}</span>
-                    <CopyChip value={WEBREQUEST_URL} label="Copy URL" />
+                    <CopyChip value={WEBREQUEST_URL} label="Salin URL" />
                   </div>
                 </div>
               </li>
@@ -309,25 +310,26 @@ export function Mt5SetupWizard({
                   3
                 </span>
                 <span>
-                  Tarik <strong className="text-foreground">RekaviaConnector</strong> ke <strong>1 chart mana saja</strong> → tab <em>Inputs</em> → klik <strong>Load</strong> pilih file <code>.set</code> tadi (atau paste Token) → klik <strong>OK</strong>. <em>(1 chart otomatis mengeksekusi semua pair.)</em>
+                  Tarik RekaviaConnector ke satu chart mana saja, buka tab Inputs, klik Load untuk
+                  memilih file <code>.set</code> tadi, lalu klik OK. Satu chart sudah menangani
+                  semua pair.
                 </span>
               </li>
             </ol>
 
-            {/* Troubleshoot Ringkas */}
             <button
               type="button"
               onClick={() => setShowTroubleshoot((v) => !v)}
               className="flex items-center gap-1 pt-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
             >
               <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showTroubleshoot ? 'rotate-180' : ''}`} />
-              <span>Kendala umum?</span>
+              <span>Jika belum tersambung</span>
             </button>
             {showTroubleshoot && (
               <ul className="list-disc space-y-1 pl-4 text-[11px] text-muted-foreground">
-                <li>Pastikan tombol <strong>Algo Trading</strong> di toolbar atas MT5 menyala hijau.</li>
-                <li>Jika di tab Experts muncul <code>WebRequest error 4014</code>, cek kembali URL <code>https://rekavia.com</code> pada <em>Allow WebRequest</em>.</li>
-                <li>Pastikan simbol pair (mis. XAUUSD / GOLD / US100) sudah tampil di jendela <em>Market Watch</em> MT5.</li>
+                <li>Pastikan tombol Algo Trading di toolbar atas MT5 menyala hijau.</li>
+                <li>Jika muncul error 4014 di tab Experts, periksa lagi alamat <code>https://rekavia.com</code> pada daftar Allow WebRequest.</li>
+                <li>Pastikan pair yang Anda pakai tampil di Market Watch MT5.</li>
               </ul>
             )}
           </div>
@@ -335,7 +337,7 @@ export function Mt5SetupWizard({
           <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5">
             <div className="flex items-center gap-2 text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-foreground" />
-              <span>Menunggu heartbeat pertama dari MT5 Anda...</span>
+              <span>Menunggu sinyal koneksi pertama dari MT5...</span>
             </div>
             <Button type="button" size="sm" variant="outline" onClick={() => setStep(3)}>
               Cek Status
@@ -384,11 +386,11 @@ export function Mt5SetupWizard({
             <div className="rounded-xl border border-border bg-secondary/20 p-4 space-y-2">
               <div className="flex items-center gap-2 font-semibold text-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Belum menerima heartbeat dari MT5</span>
+                <span>MT5 belum tersambung</span>
               </div>
               <p className="text-muted-foreground">
-                Anda tetap bisa menutup jendela ini dan memasang EA nanti. Begitu EA dijalankan di
-                MT5, status pada Dashboard dan kartu akun otomatis berubah menjadi hijau.
+                Anda bisa menutup jendela ini dan memasang EA nanti. Begitu EA aktif di MT5, status
+                pada Dashboard dan kartu akun langsung berubah hijau.
               </p>
             </div>
           )}
