@@ -175,13 +175,13 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
             setActiveTab('ctrader')
             setSubmitError(null)
           }}
-          className={`flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-all ${
+          className={`flex min-w-0 items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11.5px] font-semibold transition-all sm:gap-1.5 sm:px-2 sm:text-xs ${
             activeTab === 'ctrader'
               ? 'bg-foreground text-background shadow-sm'
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          <Sparkles className="h-3.5 w-3.5 shrink-0" />
+          <Sparkles className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
           <span className="truncate">cTrader</span>
         </button>
         <button
@@ -190,13 +190,13 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
             setActiveTab('matchtrader')
             setSubmitError(null)
           }}
-          className={`flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-all ${
+          className={`flex min-w-0 items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11.5px] font-semibold transition-all sm:gap-1.5 sm:px-2 sm:text-xs ${
             activeTab === 'matchtrader'
               ? 'bg-foreground text-background shadow-sm'
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          <KeyRound className="h-3.5 w-3.5 shrink-0" />
+          <KeyRound className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
           <span className="truncate">Match-Trader</span>
         </button>
         <button
@@ -205,13 +205,13 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
             setActiveTab('mt5')
             setSubmitError(null)
           }}
-          className={`flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-all ${
+          className={`flex min-w-0 items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11.5px] font-semibold transition-all sm:gap-1.5 sm:px-2 sm:text-xs ${
             activeTab === 'mt5'
               ? 'bg-foreground text-background shadow-sm'
               : 'text-muted-foreground hover:text-foreground'
           }`}
         >
-          <MonitorSmartphone className="h-3.5 w-3.5 shrink-0" />
+          <MonitorSmartphone className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
           <span className="truncate">MT5</span>
         </button>
       </div>

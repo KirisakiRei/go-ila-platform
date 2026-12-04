@@ -133,7 +133,7 @@ export function Mt5SetupWizard({
           return (
             <li
               key={item.n}
-              className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 font-medium ${
+              className={`flex min-w-0 items-center justify-center gap-1 rounded-lg border px-1.5 py-1.5 font-medium sm:px-2 ${
                 done
                   ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                   : active
@@ -238,7 +238,7 @@ export function Mt5SetupWizard({
           </div>
 
           <div className="flex justify-end">
-            <Button type="submit" isLoading={createMT5.isPending}>
+            <Button type="submit" size="lg" className="w-full sm:w-auto" isLoading={createMT5.isPending}>
               Buat Koneksi MT5
             </Button>
           </div>
@@ -294,13 +294,13 @@ export function Mt5SetupWizard({
                 <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
                   2
                 </span>
-                <div className="flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1">
                   <span>
                     Buka Tools, Options, lalu tab Expert Advisors. Centang Allow Algorithmic Trading
                     dan Allow WebRequest, lalu tambahkan alamat berikut:
                   </span>
                   <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/30 px-2 py-1 font-mono text-[11px] text-foreground">
-                    <span>{WEBREQUEST_URL}</span>
+                    <span className="truncate">{WEBREQUEST_URL}</span>
                     <CopyChip value={WEBREQUEST_URL} label="Salin URL" />
                   </div>
                 </div>
@@ -334,12 +334,12 @@ export function Mt5SetupWizard({
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5">
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-foreground" />
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5">
+            <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-foreground" />
               <span>Menunggu sinyal koneksi pertama dari MT5...</span>
             </div>
-            <Button type="button" size="sm" variant="outline" onClick={() => setStep(3)}>
+            <Button type="button" size="sm" variant="outline" className="w-full sm:w-auto" onClick={() => setStep(3)}>
               Cek Status
             </Button>
           </div>

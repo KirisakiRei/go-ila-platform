@@ -68,12 +68,12 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
   return (
     <article className="overflow-hidden rounded-xl border border-border bg-card">
       <header className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-3.5 py-2.5 sm:px-4 sm:py-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex min-w-0 items-center gap-2">
             <StatusDot state={status} label={statusText} />
             <h3 className="truncate text-[13.5px] font-semibold sm:text-[14px]">{account.label}</h3>
           </div>
-          <p className="text-[11.5px] text-muted-foreground sm:text-[12px]">
+          <p className="truncate text-[11.5px] text-muted-foreground sm:text-[12px]">
             {brokerDisplayName(account.broker_type)} · {account.external_account_id || 'nomor belum terbaca'} ·{' '}
             {statusText}
           </p>
@@ -110,11 +110,11 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
         {showCloudWarning && <PropFirmCloudWarning isPropFirm={Boolean(account.is_prop_firm)} />}
 
         {account.broker_type !== 'mt5' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2 text-[11.5px]">
+          <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5 text-[11.5px] sm:flex-row sm:items-center sm:justify-between sm:py-2">
             <label className="flex cursor-pointer items-center gap-2 text-foreground">
               <input
                 type="checkbox"
-                className="h-3.5 w-3.5 rounded border-border accent-foreground"
+                className="h-4 w-4 shrink-0 rounded border-border accent-foreground sm:h-3.5 sm:w-3.5"
                 checked={Boolean(account.is_prop_firm)}
                 disabled={updateExecMode.isPending}
                 onChange={(e) =>
@@ -126,11 +126,11 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
               />
               <span>Tandai sebagai akun Prop Firm</span>
             </label>
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] text-muted-foreground">Jalur eksekusi:</span>
+            <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start">
+              <span className="shrink-0 text-[11px] text-muted-foreground">Jalur eksekusi:</span>
               <select
                 aria-label="Jalur eksekusi"
-                className="h-7 rounded-md border border-border bg-background px-2 text-[11px] font-medium text-foreground"
+                className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[11.5px] font-medium text-foreground sm:h-7 sm:flex-none sm:text-[11px]"
                 value={execVia}
                 disabled={updateExecMode.isPending}
                 onChange={(e) =>
@@ -148,55 +148,59 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 sm:pt-3">
-          <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto sm:gap-2">
+        <div className="flex flex-col gap-2 border-t border-border pt-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:pt-3">
+          <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
             <Link
               to={`/akun/${account.id}`}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-foreground px-3 py-1.5 text-xs font-semibold text-background transition-colors duration-150 hover:bg-foreground/90 active:scale-[0.98] sm:w-auto"
+              className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-foreground px-3 text-xs font-semibold text-background transition-colors duration-150 hover:bg-foreground/90 active:scale-[0.98] sm:h-8 sm:w-auto"
             >
               <Settings className="h-3.5 w-3.5" />
               <span>Detail &amp; Pengaturan</span>
               <ArrowRight className="h-3 w-3" />
             </Link>
 
-            {account.broker_type === 'matchtrader' && (
-              <Button size="sm" variant="outline" className="h-8 flex-1 text-xs sm:flex-none" onClick={() => setGantiToken(true)}>
-                Token Broker
+            <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2">
+              {account.broker_type === 'matchtrader' && (
+                <Button size="sm" variant="outline" className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto" onClick={() => setGantiToken(true)}>
+                  Token Broker
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto"
+                onClick={() => {
+                  setConnectorTokenRes(null)
+                  setModalKonektor(true)
+                }}
+              >
+                <KeyRound className="mr-1 h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  {account.broker_type === 'mt5' ? 'Token MT5 EA' : 'Token Konektor'}
+                </span>
               </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 flex-1 text-xs sm:flex-none"
-              onClick={() => {
-                setConnectorTokenRes(null)
-                setModalKonektor(true)
-              }}
-            >
-              <KeyRound className="mr-1 h-3.5 w-3.5" />
-              <span>{account.broker_type === 'mt5' ? 'Token MT5 EA' : 'Token Konektor'}</span>
-            </Button>
 
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 flex-1 text-xs sm:flex-none"
-              isLoading={update.isPending}
-              onClick={() =>
-                update.mutate({ id: account.id, payload: { is_active: !account.is_active } })
-              }
-            >
-              {account.is_active ? 'Nonaktifkan' : 'Aktifkan'}
-            </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto"
+                isLoading={update.isPending}
+                onClick={() =>
+                  update.mutate({ id: account.id, payload: { is_active: !account.is_active } })
+                }
+              >
+                {account.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+              </Button>
 
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-8 px-2.5 text-xs text-destructive hover:bg-destructive/10 sm:hidden"
-              onClick={() => setKonfirmasiHapus(true)}
-            >
-              Hapus
-            </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-9 w-full whitespace-nowrap border border-destructive/25 text-xs text-destructive hover:bg-destructive/10 sm:hidden"
+                onClick={() => setKonfirmasiHapus(true)}
+              >
+                Hapus Akun
+              </Button>
+            </div>
           </div>
 
           <Button
