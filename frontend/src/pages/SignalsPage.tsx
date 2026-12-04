@@ -403,10 +403,10 @@ export default function SignalsPage() {
           {/* Sinyal Aktif / Terakhir & Histori Setup (Histori collapse/expand halus) */}
           <div
             className={cn(
-              'grid grid-cols-1 gap-y-6 transition-[grid-template-columns,column-gap] duration-200 [transition-timing-function:var(--ease-out)] motion-reduce:transition-none lg:items-start',
+              'grid grid-cols-1 transition-[grid-template-columns,column-gap,row-gap] duration-200 [transition-timing-function:var(--ease-out)] motion-reduce:transition-none lg:items-start',
               historyOpen
-                ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-x-6'
-                : 'lg:grid-cols-[minmax(0,1fr)_0fr] lg:gap-x-0',
+                ? 'gap-y-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px] lg:gap-x-6'
+                : 'gap-y-0 lg:grid-cols-[minmax(0,1fr)_0px] xl:grid-cols-[minmax(0,1fr)_0px] lg:gap-x-0',
             )}
           >
             <div className="min-w-0">
@@ -456,14 +456,20 @@ export default function SignalsPage() {
               aria-hidden={!historyOpen}
               inert={!historyOpen ? true : undefined}
               className={cn(
-                'min-w-0 overflow-hidden transition-[opacity,transform] duration-200 [transition-timing-function:var(--ease-out)] motion-reduce:transition-none',
-                historyOpen
-                  ? 'translate-x-0 opacity-100'
-                  : 'pointer-events-none translate-x-3 opacity-0 max-lg:hidden',
+                'grid min-w-0 overflow-hidden transition-[grid-template-rows] duration-200 [transition-timing-function:var(--ease-out)] motion-reduce:transition-none',
+                historyOpen ? 'grid-rows-[1fr]' : 'pointer-events-none grid-rows-[0fr]',
               )}
             >
-              <div className="min-w-0 lg:min-w-[280px]">
-                <Section
+              <div className="min-h-0 overflow-hidden">
+                <div
+                  className={cn(
+                    'min-w-0 lg:w-[320px] xl:w-[360px] transition-[opacity,transform] [transition-timing-function:var(--ease-out)] motion-reduce:transition-none',
+                    historyOpen
+                      ? 'translate-x-0 opacity-100 duration-200 [transition-delay:40ms]'
+                      : 'translate-x-2 opacity-0 duration-100 [transition-delay:0ms]',
+                  )}
+                >
+                  <Section
                   title="Histori Setup Sinyal"
                   description={`${signalsRiwayat.length} setup ${activeSlotName ? `${activeSlotName} ` : ''}pada ${activePair} · klik untuk pratinjau chart`}
                   actions={
@@ -649,7 +655,8 @@ export default function SignalsPage() {
                     )}
                   </div>
                 )}
-                </Section>
+                  </Section>
+                </div>
               </div>
             </div>
           </div>

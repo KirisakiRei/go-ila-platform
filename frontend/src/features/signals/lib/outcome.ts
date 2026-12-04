@@ -15,7 +15,7 @@ export type SignalOutcomeDescriptor = {
 export const OUTCOME_BADGE_CLASS: Record<OutcomeTone, string> = {
   tp: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
   sl: 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400',
-  active: 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  active: 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300',
   ready: 'border-foreground bg-foreground text-background',
   neutral: 'border-border bg-secondary/70 text-foreground',
   muted: 'border-border/80 bg-secondary/40 text-muted-foreground',

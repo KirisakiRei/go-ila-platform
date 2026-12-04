@@ -174,13 +174,6 @@ export default function PositionsPage() {
         description="Rekam jejak trading dari sinyal ILA: posisi berjalan, hasil yang sudah ditutup, dan peluang yang terlewat."
       />
 
-      {/* --- Ringkasan performa ------------------------------------------- */}
-      {data ? (
-        <JournalSummary stats={data.stats} />
-      ) : isLoading ? (
-        <Skeleton className="h-24 w-full" />
-      ) : null}
-
       {/* --- Toolbar Akun Broker & Panel Filter (collapsible) -------------- */}
       <Card className="p-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -351,6 +344,13 @@ export default function PositionsPage() {
           </div>
         )}
       </Card>
+
+      {/* --- Ringkasan performa ------------------------------------------- */}
+      {data ? (
+        <JournalSummary stats={data.stats} />
+      ) : isLoading ? (
+        <Skeleton className="h-24 w-full" />
+      ) : null}
 
       {/* --- Tab ----------------------------------------------------------- */}
       {isMobile ? (
