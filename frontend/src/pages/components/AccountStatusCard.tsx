@@ -21,7 +21,7 @@ const TIER_META: Record<Tier, { label: string; badgeVariant: 'muted' | 'outline'
   plus: {
     label: 'Paket Plus',
     badgeVariant: 'solid',
-    description: 'Fitur terlengkap, 2 akun broker, eksekusi otomatis, akses penuh ILA 2.0 & ILA 3.0.',
+    description: 'Fitur terlengkap, 3 akun broker, eksekusi otomatis, akses penuh ILA 2.0 & ILA 3.0.',
   },
 }
 

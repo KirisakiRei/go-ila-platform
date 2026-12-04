@@ -1108,7 +1108,7 @@ func (s *accountService) tierSymbolLimit(ctx context.Context, tier string) int {
 func defaultAccountLimit(tier string) int {
 	switch tier {
 	case model.TierPlus:
-		return 2
+		return 3
 	case model.TierBasic:
 		return 1
 	default:

@@ -76,7 +76,7 @@ const ClaimStaleAfter = 5 * time.Minute
 
 // maxAccountsPerUser membatasi akun yang boleh menerima order dari satu sinyal.
 // Satu sinyal melahirkan satu order; akun pertama yang lolos evaluasi dipakai.
-const maxAccountsPerUser = 2
+const maxAccountsPerUser = 3
 
 // Options mengatur perilaku Runner.
 type Options struct {

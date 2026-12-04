@@ -17,7 +17,7 @@ import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
 
 /** Batas akun per tier, mengikuti aturan backend. */
-const LIMIT: Record<string, number> = { free: 0, basic: 1, plus: 2 }
+const LIMIT: Record<string, number> = { free: 0, basic: 1, plus: 3 }
 
 export default function AccountsPage() {
   const { user } = useAuthContext()

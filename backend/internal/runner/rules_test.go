@@ -376,8 +376,8 @@ func TestMaxAccountsPerTier(t *testing.T) {
 	if MaxAccounts("basic") != 1 {
 		t.Fatal("basic hanya satu akun")
 	}
-	if MaxAccounts("plus") != 2 {
-		t.Fatal("plus maksimal dua akun")
+	if MaxAccounts("plus") != 3 {
+		t.Fatal("plus maksimal tiga akun")
 	}
 }
 

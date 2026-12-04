@@ -334,12 +334,12 @@ func TestBasicMaksimalSatuAkun(t *testing.T) {
 	}
 }
 
-func TestPlusMaksimalDuaAkun(t *testing.T) {
+func TestPlusMaksimalTigaAkun(t *testing.T) {
 	user := newTestUser("plus")
 	svc, _, _ := newTestAccountService(t, user, &fakeStrategies{ila3: "general"})
 
-	for i := 0; i < 2; i++ {
-		// Dua akun nyata memakai token berbeda: satu token = satu akun.
+	for i := 0; i < 3; i++ {
+		// Tiga akun nyata memakai token berbeda: satu token = satu akun.
 		if _, err := svc.Create(context.Background(), userIDTest, dto.CreateAccountRequest{
 			BrokerType: "matchtrader", Token: sampleToken + "-akun-" + string(rune('1'+i)),
 		}); err != nil {
@@ -348,9 +348,9 @@ func TestPlusMaksimalDuaAkun(t *testing.T) {
 	}
 
 	if _, err := svc.Create(context.Background(), userIDTest, dto.CreateAccountRequest{
-		BrokerType: "matchtrader", Token: sampleToken + "-akun-3",
+		BrokerType: "matchtrader", Token: sampleToken + "-akun-4",
 	}); err == nil {
-		t.Fatal("akun ketiga seharusnya ditolak")
+		t.Fatal("akun keempat pada tier Plus seharusnya ditolak")
 	}
 }
 

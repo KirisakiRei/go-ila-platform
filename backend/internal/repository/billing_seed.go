@@ -63,7 +63,7 @@ func SeedPlans(ctx context.Context, db *gorm.DB) error {
 			model.FeatureMaxTotalRisk: "5",
 		},
 		model.TierPlus: {
-			model.FeatureAccountLimit: "2",
+			model.FeatureAccountLimit: "3",
 			model.FeatureMaxSymbols:   "8",
 			model.FeatureAutoExecute:  "true",
 			model.FeatureSignalDelay:  "0",

@@ -528,7 +528,7 @@ func StrategyKnown(strategy string) bool {
 func MaxAccounts(tier string) int {
 	switch tier {
 	case "plus":
-		return 2
+		return 3
 	case "basic":
 		return 1
 	default:
