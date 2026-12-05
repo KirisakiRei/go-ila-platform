@@ -89,10 +89,25 @@ export function ConnectorHealthBadge({
           'inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 font-medium text-rose-700 dark:text-rose-300',
           compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]',
         )}
-        title="Nyalakan konektor lokal di perangkat Anda agar sinyal dapat dieksekusi"
+        title="Perangkat lokal sedang offline. Eksekusi dijeda sampai konektor kembali aktif."
       >
         <WifiOff className="h-3 w-3 shrink-0" />
-        <span>{clientLabel} Offline</span>
+        <span>{compact ? `${clientLabel} Offline` : `${clientLabel} Offline · Dijeda`}</span>
+      </span>
+    )
+  }
+
+  if (via === 'connector_fallback_cloud' && (health?.has_token || Boolean(clientType))) {
+    return (
+      <span
+        className={cn(
+          'inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 font-medium text-amber-800 dark:text-amber-300',
+          compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]',
+        )}
+        title="Perangkat lokal sedang offline; server ILA otomatis mengambil alih eksekusi dan proteksi posisi."
+      >
+        <Cloud className="h-3 w-3 shrink-0" />
+        <span>{compact ? 'Cadangan Server' : 'Offline · Berjalan di Server'}</span>
       </span>
     )
   }
@@ -103,10 +118,10 @@ export function ConnectorHealthBadge({
         'inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 font-medium text-amber-800 dark:text-amber-300',
         compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]',
       )}
-      title="Eksekusi berjalan langsung dari server platform (Mode Cloud)"
+      title="Eksekusi berjalan langsung dari server ILA"
     >
       <Cloud className="h-3 w-3 shrink-0" />
-      <span>{compact ? 'Cloud' : 'Mode Cloud'}</span>
+      <span>{compact ? 'Server' : 'Berjalan di Server'}</span>
     </span>
   )
 }
@@ -130,14 +145,14 @@ export function PropFirmCloudWarning({
       <p className="leading-relaxed">
         {isPropFirm ? (
           <>
-            Konektor belum aktif, jadi order masih dikirim dari server Rekavia. Untuk akun Prop
-            Firm, nyalakan konektor lokal agar order memakai IP perangkat Anda dan mengurangi risiko
-            pelanggaran IP.
+            Perangkat lokal belum aktif, sehingga order masih keluar dari server ILA. Untuk akun
+            Prop Firm, aktifkan konektor di PC/HP Anda dan matikan Cadangan Server Otomatis agar IP
+            eksekusi tetap konsisten.
           </>
         ) : (
           <>
-            Order saat ini dikirim dari server Rekavia. Jika ini akun Prop Firm, nyalakan konektor
-            lokal supaya order keluar dari IP perangkat Anda sendiri.
+            Order saat ini berjalan dari server ILA. Jika ini akun Prop Firm, aktifkan konektor di
+            PC/HP supaya order keluar dari IP perangkat Anda sendiri.
           </>
         )}
       </p>

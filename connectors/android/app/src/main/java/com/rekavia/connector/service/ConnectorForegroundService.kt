@@ -62,7 +62,7 @@ class ConnectorForegroundService : Service() {
         }
 
         prefs.setServiceDesired(true)
-        startInForeground("Menghubungkan ke server Rekavia...")
+        startInForeground("Menghubungkan ke server ILA Platform...")
 
         serviceScope.launch {
             try {
@@ -168,7 +168,7 @@ class ConnectorForegroundService : Service() {
 
         return NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Rekavia Local Connector")
+            .setContentTitle("ILA Platform Connector")
             .setContentText(contentText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

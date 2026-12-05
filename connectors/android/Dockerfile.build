@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Build reproducible Rekavia Android APK (Go gomobile .aar + Kotlin Gradle)
 # Jalankan dari root repository `go-ila-platform`:
 #   docker build -f connectors/android/Dockerfile.build --output connectors/android/out .
@@ -61,9 +62,11 @@ RUN go get golang.org/x/mobile/bind \
         -o /src/connectors/android/app/libs/rekavia-core.aar \
         ./pkg/mobilecore
 
-# 2) Build APK dengan Gradle
+# 2) Build APK dengan Gradle (mendukung signed release via BuildKit secret)
 WORKDIR /src/connectors/android
-RUN gradle --no-daemon ${BUILD_TASK} \
+RUN --mount=type=cache,target=/root/.gradle \
+    --mount=type=secret,id=android_keystore,target=/run/secrets/ila-release.keystore \
+    sh -c 'if [ -f /run/secrets/ila-release.keystore ]; then export ILA_KEYSTORE_PATH=/run/secrets/ila-release.keystore; fi && gradle --no-daemon "${BUILD_TASK}"' \
     && mkdir -p /out \
     && APK_PATH=$(find app/build/outputs/apk -name "*.apk" | head -n 1) \
     && cp "${APK_PATH}" /out/Rekavia.apk

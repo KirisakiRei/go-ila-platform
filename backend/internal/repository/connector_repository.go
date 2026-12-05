@@ -30,6 +30,7 @@ type ConnectorRepository interface {
 	ListPendingCommands(ctx context.Context, accountID string, now time.Time) ([]model.ConnectorCommand, error)
 	ClaimCommand(ctx context.Context, cmdID, accountID, deviceID string, now time.Time) (*model.ConnectorCommand, bool, error)
 	CompleteCommand(ctx context.Context, cmdID, accountID, status, resultJSON string) error
+	ExpireDuePendingCommands(ctx context.Context, now time.Time) ([]model.ConnectorCommand, error)
 	FindCommand(ctx context.Context, cmdID, accountID string) (*model.ConnectorCommand, error)
 
 	RecordEventIfNew(ctx context.Context, entry *model.ConnectorEventLog) (bool, error)
@@ -224,6 +225,34 @@ func (r *connectorRepository) CompleteCommand(ctx context.Context, cmdID, accoun
 			"result_json": resultJSON,
 		})
 	return res.Error
+}
+
+// ExpireDuePendingCommands menandai perintah PENDING yang telah melewati expires_at
+// menjadi EXPIRED secara atomik per baris agar tidak diproses ganda oleh runner lain.
+func (r *connectorRepository) ExpireDuePendingCommands(ctx context.Context, now time.Time) ([]model.ConnectorCommand, error) {
+	var due []model.ConnectorCommand
+	if err := r.db.WithContext(ctx).
+		Where("status = ? AND expires_at <= ?", model.ConnectorCmdPending, now).
+		Order("created_at ASC").
+		Limit(50).
+		Find(&due).Error; err != nil {
+		return nil, fmt.Errorf("membaca perintah konektor kedaluwarsa: %w", err)
+	}
+	expired := make([]model.ConnectorCommand, 0, len(due))
+	for _, cmd := range due {
+		res := r.db.WithContext(ctx).
+			Model(&model.ConnectorCommand{}).
+			Where("id = ? AND status = ?", cmd.ID, model.ConnectorCmdPending).
+			Update("status", model.ConnectorCmdExpired)
+		if res.Error != nil {
+			return expired, fmt.Errorf("menandai perintah kedaluwarsa: %w", res.Error)
+		}
+		if res.RowsAffected > 0 {
+			cmd.Status = model.ConnectorCmdExpired
+			expired = append(expired, cmd)
+		}
+	}
+	return expired, nil
 }
 
 func (r *connectorRepository) FindCommand(ctx context.Context, cmdID, accountID string) (*model.ConnectorCommand, error) {

@@ -8,6 +8,8 @@ deploy/certs/
 *.pem
 *.key
 *.crt
+*.keystore
+*.jks
 
 # Git & documentation/plans not needed in container build
 .git

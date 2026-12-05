@@ -20,10 +20,24 @@ android {
         buildConfig = true
     }
 
+    val ksPath = System.getenv("ILA_KEYSTORE_PATH")
+    val ksFile = if (!ksPath.isNullOrBlank()) file(ksPath) else file("../ila-release.keystore")
+    if (ksFile.exists()) {
+        signingConfigs {
+            create("release") {
+                storeFile = ksFile
+                storePassword = System.getenv("ILA_KEYSTORE_PASSWORD") ?: "ilaplatform-release"
+                keyAlias = System.getenv("ILA_KEY_ALIAS") ?: "ila"
+                keyPassword = System.getenv("ILA_KEY_PASSWORD") ?: storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

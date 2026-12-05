@@ -1463,7 +1463,6 @@ func (s *Service) execute(ctx context.Context, user *model.User, account *model.
 	}
 
 	dryRun := s.mustDryRun(ctx, &userSession{User: user}, account)
-	now := s.opts.Clock()
 
 	// Jalur Local Connector (MT5 EA / Desktop / Android APK): kirim perintah ke
 	// antrean konektor dan biarkan perangkat user mengeksekusi dari IP sendiri.
@@ -1481,6 +1480,19 @@ func (s *Service) execute(ctx context.Context, user *model.User, account *model.
 		}
 	}
 
+	return s.executeBrokerOrder(ctx, user, account, signal, key, dryRun, isAuto)
+}
+
+func (s *Service) executeBrokerOrder(
+	ctx context.Context,
+	user *model.User,
+	account *model.BrokerAccount,
+	signal *model.Signal,
+	key string,
+	dryRun bool,
+	isAuto bool,
+) error {
+	now := s.opts.Clock()
 	position := &model.Position{
 		UserID:          user.ID,
 		BrokerAccountID: account.ID,

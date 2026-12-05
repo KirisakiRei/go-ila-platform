@@ -8,6 +8,8 @@ ssh/
 *.pem
 *.key
 *.crt
+*.keystore
+*.jks
 certs/
 
 # Binary

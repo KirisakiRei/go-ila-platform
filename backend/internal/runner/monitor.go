@@ -84,6 +84,8 @@ func closeReasonFromStatus(status string) broker.CloseReason {
 // Runner tidak menutup posisi berdasarkan feed lokal: status tutup selalu
 // berasal dari laporan broker (plans/05 §10).
 func (s *Service) MonitorPositions(ctx context.Context) {
+	s.reconcileExpiredConnectorCommands(ctx)
+
 	positions, err := s.store.ListOpenPositions(ctx)
 	if err != nil {
 		s.logger.Error("gagal membaca posisi terbuka", "error", err.Error())
@@ -477,6 +479,11 @@ func (s *Service) Reconcile(ctx context.Context) {
 	for accountID, items := range byAccount {
 		account, err := s.store.FindBrokerAccount(ctx, accountID, items[0].UserID)
 		if err != nil {
+			continue
+		}
+		// Akun MT5 dan akun yang sedang dipantau konektor lokal tidak boleh dipukul
+		// dari IP server saat rekonsiliasi startup.
+		if account.BrokerType == model.BrokerTypeMT5 || s.resolveExecutionRoute(ctx, account) == routeConnector {
 			continue
 		}
 

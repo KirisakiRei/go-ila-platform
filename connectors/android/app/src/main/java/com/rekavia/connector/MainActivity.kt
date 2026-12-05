@@ -4,10 +4,12 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -67,6 +69,10 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(bridge, "RekaviaNative")
 
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    currentUrl = url
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     currentUrl = url
                 }
@@ -76,10 +82,17 @@ class MainActivity : AppCompatActivity() {
                     request: WebResourceRequest?
                 ): Boolean {
                     val uri = request?.url ?: return false
+                    val scheme = uri.scheme?.lowercase().orEmpty()
+                    if (scheme != "https" && !(BuildConfig.DEBUG && scheme == "http")) {
+                        return true
+                    }
                     val host = uri.host?.lowercase().orEmpty()
-                    // OAuth cTrader wajib dibuka di Chrome Custom Tabs (bukan WebView)
-                    // agar patuh kebijakan keamanan OAuth Spotware.
-                    if (host.endsWith("ctrader.com") || host.endsWith("spotware.com")) {
+                    val trustedHost = runCatching { Uri.parse(prefs.getServerUrl()).host?.lowercase() }
+                        .getOrNull().orEmpty()
+                    // Seluruh halaman pihak ketiga (termasuk OAuth cTrader/Spotware) dibuka di
+                    // Chrome Custom Tabs agar WebView yang membawa NativeBridge tidak pernah
+                    // memuat origin eksternal.
+                    if (host != trustedHost && host != "rekavia.com") {
                         openInCustomTab(uri)
                         return true
                     }
@@ -154,6 +167,11 @@ class MainActivity : AppCompatActivity() {
         runCatching {
             CustomTabsIntent.Builder().build().launchUrl(this, uri)
         }
+    }
+
+    override fun onPause() {
+        runCatching { CookieManager.getInstance().flush() }
+        super.onPause()
     }
 
     override fun onDestroy() {

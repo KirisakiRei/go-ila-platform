@@ -38,6 +38,9 @@ const META: Record<
 export function ConnectorDownloadsCard() {
   const { data: downloads } = useConnectorDownloads(true)
   const isInsideDesktop = Boolean(getDesktopBridge())
+  const isInsideAndroid =
+    typeof window !== 'undefined' && Boolean(window.RekaviaNative)
+  const isInsideConnectorApp = isInsideDesktop || isInsideAndroid
   const [guideState, setGuideState] = useState<{
     kind: ConnectorGuideKind
     available: boolean
@@ -71,14 +74,14 @@ export function ConnectorDownloadsCard() {
         <h2 className="text-sm font-semibold text-foreground">Aplikasi Local Connector</h2>
         <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
           Pasang sekali di PC atau HP Anda untuk menjalankan semua akun broker dari IP sendiri.
-          {!isInsideDesktop && (
+          {!isInsideConnectorApp && (
             <>
               {' '}
               Untuk menyambungkan akun, klik{' '}
               <span className="inline-flex items-center gap-0.5 font-medium text-foreground">
                 <KeyRound className="h-3 w-3" /> Token Konektor
               </span>{' '}
-              atau masuk lewat aplikasi Desktop.
+              atau masuk lewat aplikasi Desktop/Android.
             </>
           )}
         </p>
@@ -92,7 +95,9 @@ export function ConnectorDownloadsCard() {
               kind: 'desktop-win' as ConnectorGuideKind,
             }
             const Icon = info.icon
-            const alreadyInstalledHere = isInsideDesktop && item.id === 'desktop-win'
+            const alreadyInstalledHere =
+              (isInsideDesktop && item.id === 'desktop-win') ||
+              (isInsideAndroid && item.id === 'android-apk')
 
             return (
               <div

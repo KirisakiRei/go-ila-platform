@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import androidx.browser.customtabs.CustomTabsIntent
+import com.rekavia.connector.BuildConfig
 import com.rekavia.connector.security.SecureVaultPrefs
 import com.rekavia.connector.service.ConnectorForegroundService
 import mobilecore.Mobilecore
@@ -29,11 +30,15 @@ class NativeBridge(
     private val prefs = SecureVaultPrefs(appContext)
 
     private fun isTrustedOrigin(): Boolean {
-        val current = currentOriginProvider()?.trim()?.lowercase() ?: return false
+        val current = currentOriginProvider()?.trim() ?: return false
+        val parsed = runCatching { Uri.parse(current) }.getOrNull() ?: return false
+        val scheme = parsed.scheme?.lowercase() ?: return false
+        if (scheme != "https" && !(BuildConfig.DEBUG && scheme == "http")) {
+            return false
+        }
         val trusted = runCatching { Uri.parse(prefs.getServerUrl()).host?.lowercase() }.getOrNull()
             ?: return false
-        val currentHost = runCatching { Uri.parse(current).host?.lowercase() }.getOrNull()
-            ?: return false
+        val currentHost = parsed.host?.lowercase() ?: return false
         return currentHost == trusted || currentHost == "rekavia.com"
     }
 
@@ -84,9 +89,9 @@ class NativeBridge(
                     deviceName,
                     prefs.getOrCreateVaultMasterKeyHex()
                 )
-                onRequestStartService()
             }
             val saved = Mobilecore.upsertAccountJSON(rawJson)
+            onRequestStartService()
             JSONObject().put("ok", true).put("account", JSONObject(saved)).toString()
         }.getOrElse { jsonError(it.message ?: "gagal menyimpan akun") }
     }

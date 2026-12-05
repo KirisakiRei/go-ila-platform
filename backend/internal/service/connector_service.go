@@ -799,10 +799,15 @@ func (s *connectorService) BootstrapAccount(ctx context.Context, userID, account
 		return nil, err
 	}
 	account.ConnectorTokenHash = HashConnectorToken(rawToken)
-	// Otomatis alihkan akun yang masih mode cloud ke jalur konektor dengan cadangan cloud
-	// agar langsung memakai perangkat lokal saat aktif.
+	// Otomatis alihkan akun yang masih mode cloud ke jalur konektor lokal:
+	// akun biasa memakai cadangan server otomatis, sedangkan akun Prop Firm
+	// default ketat (tanpa cadangan server) agar IP tidak loncat saat perangkat offline.
 	if account.ExecutionVia == "" || account.ExecutionVia == model.ExecutionViaCloud {
-		account.ExecutionVia = model.ExecutionViaConnectorFallbackCloud
+		if account.IsPropFirm {
+			account.ExecutionVia = model.ExecutionViaConnector
+		} else {
+			account.ExecutionVia = model.ExecutionViaConnectorFallbackCloud
+		}
 	}
 	if err := s.repo.UpdateAccountConnectorFields(ctx, account); err != nil {
 		return nil, err
@@ -875,6 +880,11 @@ func (s *connectorService) UpdateExecutionMode(ctx context.Context, userID, acco
 	}
 	if req.IsPropFirm != nil {
 		account.IsPropFirm = *req.IsPropFirm
+		// Saat akun baru ditandai Prop Firm tanpa memilih jalur eksplisit,
+		// matikan cadangan server otomatis agar IP eksekusi tidak berubah tiba-tiba.
+		if req.ExecutionVia == nil && account.IsPropFirm && account.ExecutionVia == model.ExecutionViaConnectorFallbackCloud {
+			account.ExecutionVia = model.ExecutionViaConnector
+		}
 	}
 	if err := s.repo.UpdateAccountConnectorFields(ctx, account); err != nil {
 		return nil, err

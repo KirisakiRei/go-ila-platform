@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Rekavia</string>
-    <string name="notif_channel_name">Rekavia Local Connector</string>
+    <string name="app_name">ILA Platform</string>
+    <string name="notif_channel_name">ILA Platform Connector</string>
     <string name="notif_channel_desc">Menjaga koneksi sinyal real-time ke broker dari IP perangkat Anda.</string>
 </resources>

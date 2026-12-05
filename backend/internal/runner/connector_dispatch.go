@@ -187,5 +187,63 @@ func (s *Service) notifyConnector(ctx context.Context, accountID string) {
 	_ = resp.Body.Close()
 }
 
+// reconcileExpiredConnectorCommands menangani perintah OPEN yang tidak sempat
+// diambil konektor lokal sampai TTL habis (mis. perangkat mati mendadak < 45 detik).
+// Jika akun mengaktifkan cadangan server (connector_fallback_cloud) dan bukan MT5,
+// order dilanjutkan lewat server setelah memeriksa batas slippage.
+func (s *Service) reconcileExpiredConnectorCommands(ctx context.Context) {
+	if s.opts.ConnectorRepo == nil {
+		return
+	}
+	expired, err := s.opts.ConnectorRepo.ExpireDuePendingCommands(ctx, s.opts.Clock())
+	if err != nil {
+		s.logger.Warn("gagal memeriksa perintah konektor kedaluwarsa", "error", err.Error())
+		return
+	}
+	for _, cmd := range expired {
+		if cmd.Action != model.ConnectorActionOpen {
+			continue
+		}
+		account, accErr := s.store.FindBrokerAccount(ctx, cmd.BrokerAccountID, cmd.UserID)
+		if accErr != nil || account == nil {
+			s.failExecution(ctx, cmd.IdempotencyKey, errors.New("perintah konektor kedaluwarsa"))
+			continue
+		}
+		canFallback := account.IsActive &&
+			account.BrokerType != model.BrokerTypeMT5 &&
+			strings.TrimSpace(account.ExecutionVia) == model.ExecutionViaConnectorFallbackCloud
+		if !canFallback {
+			s.failExecution(ctx, cmd.IdempotencyKey, errors.New("perintah konektor lokal kedaluwarsa"))
+			_ = s.rejectAccount(ctx, cmd.UserID, cmd.BrokerAccountID, cmd.SignalID, RejectConnectorOffline)
+			continue
+		}
+
+		user, uErr := s.store.FindUserByID(ctx, cmd.UserID)
+		signal, sigErr := s.store.FindSignal(ctx, cmd.SignalID)
+		if uErr != nil || sigErr != nil || user == nil || signal == nil || IsTerminal(signal.Status) {
+			s.failExecution(ctx, cmd.IdempotencyKey, errors.New("sinyal tidak lagi aktif saat cadangan server dijalankan"))
+			_ = s.rejectAccount(ctx, cmd.UserID, cmd.BrokerAccountID, cmd.SignalID, RejectConnectorOffline)
+			continue
+		}
+		if s.opts.SlippageGuard {
+			if reason := s.checkSlippage(ctx, account, signal); reason != RejectNone {
+				s.failExecution(ctx, cmd.IdempotencyKey, errors.New("cadangan server dibatalkan: "+string(reason)))
+				_ = s.rejectAccount(ctx, cmd.UserID, cmd.BrokerAccountID, cmd.SignalID, reason)
+				continue
+			}
+		}
+
+		s.logger.Info("mengalihkan perintah konektor kedaluwarsa ke cadangan server",
+			"evt", "connector.fallback_cloud",
+			"account_id", account.ID,
+			"signal_id", signal.SignalID,
+			"command_id", cmd.ID)
+		if err := s.executeBrokerOrder(ctx, user, account, signal, cmd.IdempotencyKey, false, account.Mode == "auto"); err != nil {
+			s.logger.Warn("cadangan server gagal mengeksekusi perintah kedaluwarsa",
+				"account_id", account.ID, "signal_id", signal.SignalID, "error", err.Error())
+		}
+	}
+}
+
 // ConnectorRepoType adalah alias agar Options tetap ringkas dibaca.
 type ConnectorRepoType = repository.ConnectorRepository

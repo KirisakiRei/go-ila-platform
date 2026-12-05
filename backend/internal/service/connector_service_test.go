@@ -412,4 +412,31 @@ func TestConnectorService_BootstrapAccount(t *testing.T) {
 	if _, err := svc.BootstrapAccount(ctx, user.ID, mt5Acc.ID); !errors.Is(err, apperror.ErrBadRequest) {
 		t.Fatalf("seharusnya ErrBadRequest untuk akun MT5, dapat %v", err)
 	}
+
+	// 4. Menandai akun sebagai Prop Firm otomatis mematikan cadangan server (connector_fallback_cloud -> connector)
+	propTrue := true
+	health, err := svc.UpdateExecutionMode(ctx, user.ID, ctAcc.ID, dto.UpdateExecutionModeRequest{
+		IsPropFirm: &propTrue,
+	})
+	if err != nil {
+		t.Fatalf("UpdateExecutionMode prop firm gagal: %v", err)
+	}
+	if !health.IsPropFirm || health.ExecutionVia != model.ExecutionViaConnector {
+		t.Fatalf("akun Prop Firm seharusnya default ke %q, dapat %+v", model.ExecutionViaConnector, health)
+	}
+
+	// 5. Akun Prop Firm yang di-bootstrap dari mode cloud langsung ketat (connector, bukan fallback cloud)
+	cloudVia := model.ExecutionViaCloud
+	if _, err := svc.UpdateExecutionMode(ctx, user.ID, ctAcc.ID, dto.UpdateExecutionModeRequest{
+		ExecutionVia: &cloudVia,
+	}); err != nil {
+		t.Fatalf("reset cloud gagal: %v", err)
+	}
+	if _, err := svc.BootstrapAccount(ctx, user.ID, ctAcc.ID); err != nil {
+		t.Fatalf("BootstrapAccount prop firm gagal: %v", err)
+	}
+	reloadedProp, err := connRepo.FindAccountByID(ctx, ctAcc.ID)
+	if err != nil || reloadedProp.ExecutionVia != model.ExecutionViaConnector {
+		t.Fatalf("bootstrap akun Prop Firm seharusnya %q, dapat %q (err=%v)", model.ExecutionViaConnector, reloadedProp.ExecutionVia, err)
+	}
 }

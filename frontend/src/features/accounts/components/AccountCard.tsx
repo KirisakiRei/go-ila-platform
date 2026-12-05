@@ -19,7 +19,7 @@ import {
   useUpdateAccount,
   useUpdateExecutionMode,
 } from '@/lib/queries'
-import type { BrokerAccount, ConnectorTokenResult, ExecutionVia } from '@/types/api'
+import type { BrokerAccount, ConnectorTokenResult } from '@/types/api'
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -198,44 +198,83 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
 
         {showCloudWarning && <PropFirmCloudWarning isPropFirm={Boolean(account.is_prop_firm)} />}
 
-        {account.broker_type !== 'mt5' && (
-          <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5 text-[11.5px] sm:flex-row sm:items-center sm:justify-between sm:py-2">
-            <label className="flex cursor-pointer items-center gap-2 text-foreground">
-              <input
-                type="checkbox"
-                className="h-4 w-4 shrink-0 rounded border-border accent-foreground sm:h-3.5 sm:w-3.5"
-                checked={Boolean(account.is_prop_firm)}
-                disabled={updateExecMode.isPending}
-                onChange={(e) =>
-                  updateExecMode.mutate({
-                    id: account.id,
-                    payload: { is_prop_firm: e.target.checked },
-                  })
-                }
-              />
-              <span>Tandai sebagai akun Prop Firm</span>
-            </label>
-            <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start">
-              <span className="shrink-0 text-[11px] text-muted-foreground">Jalur eksekusi:</span>
-              <select
-                aria-label="Jalur eksekusi"
-                className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[11.5px] font-medium text-foreground sm:h-7 sm:flex-none sm:text-[11px]"
-                value={execVia}
-                disabled={updateExecMode.isPending}
-                onChange={(e) =>
-                  updateExecMode.mutate({
-                    id: account.id,
-                    payload: { execution_via: e.target.value as ExecutionVia },
-                  })
-                }
-              >
-                <option value="cloud">Server Cloud</option>
-                <option value="connector_fallback_cloud">Konektor, cadangan Cloud</option>
-                <option value="connector">Wajib Konektor</option>
-              </select>
+        {account.broker_type !== 'mt5' && (() => {
+          const usesConnector =
+            execVia !== 'cloud' || localLinked || Boolean(account.connector_health?.has_token)
+          const fallbackEnabled = execVia === 'connector_fallback_cloud'
+          return (
+            <div className="flex flex-col gap-2.5 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5 text-[11.5px]">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <label className="flex cursor-pointer items-center gap-2 text-foreground">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 shrink-0 rounded border-border accent-foreground sm:h-3.5 sm:w-3.5"
+                    checked={Boolean(account.is_prop_firm)}
+                    disabled={updateExecMode.isPending}
+                    onChange={(e) =>
+                      updateExecMode.mutate({
+                        id: account.id,
+                        payload: { is_prop_firm: e.target.checked },
+                      })
+                    }
+                  />
+                  <span>Tandai sebagai akun Prop Firm</span>
+                </label>
+
+                {usesConnector ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={fallbackEnabled}
+                    disabled={updateExecMode.isPending}
+                    onClick={() =>
+                      updateExecMode.mutate({
+                        id: account.id,
+                        payload: {
+                          execution_via: fallbackEnabled ? 'connector' : 'connector_fallback_cloud',
+                        },
+                      })
+                    }
+                    className="flex w-full items-center justify-between gap-2.5 text-left transition-opacity disabled:opacity-60 sm:w-auto sm:justify-end"
+                  >
+                    <span className="font-medium text-foreground">Cadangan Server Otomatis</span>
+                    <span
+                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ${
+                        fallbackEnabled ? 'bg-foreground' : 'bg-muted-foreground/30'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-3.5 w-3.5 rounded-full bg-background shadow-sm transition-transform duration-150 ${
+                          fallbackEnabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                        }`}
+                      />
+                    </span>
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-muted-foreground">
+                    Eksekusi saat ini berjalan di server ILA
+                  </span>
+                )}
+              </div>
+
+              {usesConnector && (
+                <div className="space-y-1 border-t border-border/50 pt-2 text-[11px] leading-relaxed text-muted-foreground">
+                  <p>
+                    {fallbackEnabled
+                      ? 'Saat PC/HP mati atau tidak terhubung, server ILA otomatis mengambil alih eksekusi dan proteksi posisi.'
+                      : 'Eksekusi hanya berjalan dari perangkat lokal. Jika offline, sinyal dilewati untuk menjaga konsistensi IP.'}
+                  </p>
+                  {account.is_prop_firm && fallbackEnabled && (
+                    <p className="font-medium text-amber-700 dark:text-amber-300">
+                      Akun Prop Firm: mengaktifkan cadangan server dapat mengubah alamat IP eksekusi
+                      saat perangkat offline.
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          )
+        })()}
 
         <div className="flex flex-col gap-2 border-t border-border pt-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:pt-3">
           <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
