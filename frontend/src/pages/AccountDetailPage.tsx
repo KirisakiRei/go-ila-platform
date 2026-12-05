@@ -5,6 +5,7 @@ import {
   Calculator,
   Check,
   Laptop,
+  Plus,
   RotateCcw,
   Save,
   Search,
@@ -46,6 +47,7 @@ import {
   useAccountPairs,
   useDeleteAccount,
   usePositions,
+  useStrategies,
   useSubscriptions,
   useUpdateAccount,
   useUpdateAccountPairs,
@@ -54,16 +56,30 @@ import { formatDateTime, formatMoney, formatNumber } from '@/lib/format'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
 import { useIsTabletOrMobile } from '@/lib/use-mobile-viewport'
+import { ConnectorHealthBadge } from '@/features/accounts/components/ConnectorHealthBadge'
 import { RiskSimulatorPanel } from '@/features/accounts/components/RiskSimulatorPanel'
+import { PengaturanPairModal } from '@/features/signals/components/PengaturanPairModal'
+import { WatchlistManagerModal } from '@/features/signals/components/WatchlistManagerModal'
 import type { BrokerAccount, PairItem, RiskMode } from '@/types/api'
 
-type MobileAccountSub = 'risiko' | 'simulasi' | 'pair' | 'riwayat'
+type MobileAccountSub = 'risiko' | 'pair' | 'riwayat'
+type DesktopAccountTab = 'risk' | 'pairs' | 'history'
 
-function parseMobileSub(raw: string | null): MobileAccountSub | null {
-  if (raw === 'risiko' || raw === 'simulasi' || raw === 'pair' || raw === 'riwayat') {
+function parseMobileSub(raw: string | null, tabRaw: string | null): MobileAccountSub | null {
+  if (raw === 'risiko' || raw === 'pair' || raw === 'riwayat') {
     return raw
   }
+  if (tabRaw === 'pairs') return 'pair'
+  if (tabRaw === 'history') return 'riwayat'
+  if (tabRaw === 'risk') return 'risiko'
   return null
+}
+
+function parseDesktopTab(raw: string | null, subRaw: string | null): DesktopAccountTab {
+  if (raw === 'risk' || raw === 'pairs' || raw === 'history') return raw
+  if (subRaw === 'pair') return 'pairs'
+  if (subRaw === 'riwayat') return 'history'
+  return 'risk'
 }
 
 export default function AccountDetailPage() {
@@ -74,18 +90,40 @@ export default function AccountDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const { data: accounts, isLoading: accountsLoading } = useAccounts()
+  const { data: strategies } = useStrategies()
   const account = accounts?.find((a) => a.id === id)
-
-  const [activeTab, setActiveTab] = useState<'risk' | 'pairs' | 'history'>('risk')
+  const adaIla3 = useMemo(
+    () => (strategies ?? []).some((s) => s.version === 'ila-3.0' && s.allowed),
+    [strategies],
+  )
+  const activeTab = parseDesktopTab(searchParams.get('tab'), searchParams.get('sub'))
+  const setActiveTab = (next: DesktopAccountTab) => {
+    const params = new URLSearchParams(searchParams)
+    if (next === 'risk') params.delete('tab')
+    else params.set('tab', next)
+    params.delete('sub')
+    setSearchParams(params, { replace: true })
+  }
+  const deepLinkPair = searchParams.get('pair')?.toUpperCase() || null
+  const deepLinkStrategy =
+    searchParams.get('strategy') === 'ila-3.0' && adaIla3 ? 'ila-3.0' : 'ila-2.0'
+  const clearDeepLinkPair = () => {
+    if (!searchParams.has('pair') && !searchParams.has('strategy')) return
+    const params = new URLSearchParams(searchParams)
+    params.delete('pair')
+    params.delete('strategy')
+    setSearchParams(params, { replace: true })
+  }
   const [konfirmasiHapus, setKonfirmasiHapus] = useState(false)
-
   const remove = useDeleteAccount()
-  const mobileSub = parseMobileSub(searchParams.get('sub'))
-
+  const mobileSub = parseMobileSub(searchParams.get('sub'), searchParams.get('tab'))
   const setMobileSub = (next: MobileAccountSub | null) => {
     const params = new URLSearchParams(searchParams)
     if (next) params.set('sub', next)
     else params.delete('sub')
+    params.delete('tab')
+    params.delete('pair')
+    params.delete('strategy')
     setSearchParams(params)
   }
 
@@ -171,23 +209,18 @@ export default function AccountDetailPage() {
     if (mobileSub) {
       const subMeta: Record<MobileAccountSub, { title: string; desc: string }> = {
         risiko: {
-          title: 'Manajemen Risiko & Mode',
-          desc: `Atur mode eksekusi dan batas risiko untuk ${account.label}.`,
-        },
-        simulasi: {
-          title: 'Kalkulator Simulasi Risiko',
-          desc: 'Pratinjau ukuran lot dan nominal risiko berdasarkan jarak Stop Loss.',
+          title: 'Risiko & Mode',
+          desc: `Atur mode eksekusi, batas risiko, simulasi lot, dan proteksi untuk ${account.label}.`,
         },
         pair: {
-          title: 'Filter Pair Eksekusi',
-          desc: 'Pilih instrumen yang diizinkan dieksekusi pada akun broker ini.',
+          title: 'Pengaturan Pair',
+          desc: 'Centang pair yang aktif lalu klik ikon gear untuk atur pantau & eksekusi otomatis.',
         },
         riwayat: {
           title: 'Riwayat Order Akun',
           desc: 'Daftar tiket transaksi dan hasil eksekusi terbaru.',
         },
       }
-
       return (
         <div className="space-y-4">
           <MobileSubpageHeader
@@ -196,26 +229,20 @@ export default function AccountDetailPage() {
             title={subMeta[mobileSub].title}
             description={subMeta[mobileSub].desc}
           />
-
           {mobileSub === 'risiko' && (
-            <TabRiskSettings key={account.id} account={account} tier={user?.tier ?? 'free'} hideSimulator />
+            <TabRiskSettings key={account.id} account={account} tier={user?.tier ?? 'free'} />
           )}
-          {mobileSub === 'simulasi' && (
-            <Card>
-              <CardContent className="p-3.5">
-                <RiskSimulatorPanel
-                  accountId={account.id}
-                  defaultEquity={account.equity}
-                  riskMode={account.risk_mode ?? 'percent'}
-                  riskPercent={account.risk_percent}
-                  lotSize={account.lot_size ?? 0.01}
-                />
-              </CardContent>
-            </Card>
+          {mobileSub === 'pair' && (
+            <TabPairFilter
+              accountId={account.id}
+              accountLabel={account.label}
+              adaIla3={adaIla3}
+              initialConfigPair={deepLinkPair}
+              initialConfigStrategy={deepLinkStrategy}
+              onCloseDeepLinkPair={clearDeepLinkPair}
+            />
           )}
-          {mobileSub === 'pair' && <TabPairFilter accountId={account.id} />}
           {mobileSub === 'riwayat' && <TabOrderHistory accountId={account.id} compactMobile />}
-
           {deleteModal}
         </div>
       )
@@ -257,6 +284,7 @@ export default function AccountDetailPage() {
               <Badge variant="outline" className="text-[10px]">
                 {account.mode === 'auto' ? 'Auto' : 'Manual'}
               </Badge>
+              <ConnectorHealthBadge account={account} compact />
               {!account.is_active && (
                 <Badge
                   variant="outline"
@@ -316,8 +344,8 @@ export default function AccountDetailPage() {
         <MobileMenuGroup title="Pengaturan & Operasional">
           <MobileMenuRow
             icon={Sliders}
-            label="Manajemen Risiko & Mode"
-            description="Mode manual/otomatis, batas risiko, & status aktif"
+            label="Risiko & Mode"
+            description="Mode manual/otomatis, risiko, simulasi lot, & proteksi"
             badge={
               <Badge variant="outline" className="text-[10px]">
                 {riskLabel}
@@ -326,15 +354,9 @@ export default function AccountDetailPage() {
             onClick={() => setMobileSub('risiko')}
           />
           <MobileMenuRow
-            icon={Calculator}
-            label="Kalkulator Simulasi Risiko"
-            description="Hitung estimasi lot & nominal risiko per pair"
-            onClick={() => setMobileSub('simulasi')}
-          />
-          <MobileMenuRow
             icon={Settings}
-            label="Filter Pair Eksekusi"
-            description="Pilih instrumen trading yang diizinkan akun ini"
+            label="Pengaturan Pair"
+            description="Pilih pair, metode analisis, & toggle pantau/eksekusi"
             onClick={() => setMobileSub('pair')}
           />
           <MobileMenuRow
@@ -407,6 +429,7 @@ export default function AccountDetailPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <ConnectorHealthBadge account={account} />
               <Badge variant="outline">{account.mode === 'auto' ? 'Auto' : 'Manual'}</Badge>
               {!account.is_active && (
                 <Badge
@@ -478,9 +501,8 @@ export default function AccountDetailPage() {
           }`}
         >
           <Sliders className="h-3.5 w-3.5 shrink-0" />
-          <span>1. Risk Management & Settings</span>
+          <span>Risiko & Mode</span>
         </button>
-
         <button
           type="button"
           onClick={() => setActiveTab('pairs')}
@@ -491,9 +513,8 @@ export default function AccountDetailPage() {
           }`}
         >
           <Settings className="h-3.5 w-3.5 shrink-0" />
-          <span>2. Filter Pair Eksekusi</span>
+          <span>Pengaturan Pair</span>
         </button>
-
         <button
           type="button"
           onClick={() => setActiveTab('history')}
@@ -504,13 +525,21 @@ export default function AccountDetailPage() {
           }`}
         >
           <Laptop className="h-3.5 w-3.5 shrink-0" />
-          <span>3. Riwayat Order</span>
+          <span>Riwayat Order</span>
         </button>
       </div>
-
       {/* Konten Tab Aktif */}
       {activeTab === 'risk' && <TabRiskSettings key={account.id} account={account} tier={user?.tier ?? 'free'} />}
-      {activeTab === 'pairs' && <TabPairFilter accountId={account.id} />}
+      {activeTab === 'pairs' && (
+        <TabPairFilter
+          accountId={account.id}
+          accountLabel={account.label}
+          adaIla3={adaIla3}
+          initialConfigPair={deepLinkPair}
+          initialConfigStrategy={deepLinkStrategy}
+          onCloseDeepLinkPair={clearDeepLinkPair}
+        />
+      )}
       {activeTab === 'history' && <TabOrderHistory accountId={account.id} />}
 
       {deleteModal}
@@ -1232,14 +1261,36 @@ function TabRiskSettings({
   )
 }
 
-/** TAB 2: FILTER PAIR EKSEKUSI */
-function TabPairFilter({ accountId }: { accountId: string }) {
+/** TAB 2: PENGATURAN PAIR (CENTANG + GEAR PANTAU & EKSEKUSI PER AKUN) */
+function TabPairFilter({
+  accountId,
+  accountLabel,
+  adaIla3,
+  initialConfigPair,
+  initialConfigStrategy = 'ila-2.0',
+  onCloseDeepLinkPair,
+}: {
+  accountId: string
+  accountLabel: string
+  adaIla3: boolean
+  initialConfigPair?: string | null
+  initialConfigStrategy?: 'ila-2.0' | 'ila-3.0'
+  onCloseDeepLinkPair?: () => void
+}) {
   const { data, isLoading, isError, error } = useAccountPairs(accountId)
   const { data: subscriptions, isLoading: loadingSubs } = useSubscriptions()
   const updatePairs = useUpdateAccountPairs()
   const [pilihanLokal, setPilihanLokal] = useState<string[] | null>(null)
   const [search, setSearch] = useState('')
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const [manualConfigPair, setManualConfigPair] = useState<string | null>(null)
+  const [watchlistOpen, setWatchlistOpen] = useState(false)
+
+  const activeConfigPair = manualConfigPair ?? initialConfigPair ?? null
+  const closeConfigPair = () => {
+    setManualConfigPair(null)
+    onCloseDeepLinkPair?.()
+  }
 
   const watchlistSymbols = useMemo(() => {
     const set = new Set<string>()
@@ -1259,7 +1310,6 @@ function TabPairFilter({ accountId }: { accountId: string }) {
         }
       }
     }
-
     return Array.from(watchlistSymbols)
       .sort()
       .map((sym) => katalogBySymbol.get(sym) ?? { symbol: sym, name: sym })
@@ -1267,11 +1317,8 @@ function TabPairFilter({ accountId }: { accountId: string }) {
 
   const selectedSymbols = useMemo(() => {
     const raw = pilihanLokal ?? data?.selected ?? []
-    return raw
-      .map((s) => s.toUpperCase())
-      .filter((s) => watchlistSymbols.has(s))
+    return raw.map((s) => s.toUpperCase()).filter((s) => watchlistSymbols.has(s))
   }, [pilihanLokal, data?.selected, watchlistSymbols])
-  const setSelectedSymbols = setPilihanLokal
 
   const filteredPairs = useMemo(() => {
     if (!search.trim()) return allPairs
@@ -1284,158 +1331,216 @@ function TabPairFilter({ accountId }: { accountId: string }) {
     )
   }, [allPairs, search])
 
+  const persistSelection = async (next: string[], feedback?: string) => {
+    setNotice(null)
+    setPilihanLokal(next)
+    try {
+      await updatePairs.mutateAsync({ id: accountId, symbols: next })
+      setPilihanLokal(null)
+      if (feedback) setNotice({ kind: 'success', text: feedback })
+    } catch (err) {
+      setPilihanLokal(null)
+      setNotice({
+        kind: 'error',
+        text: err instanceof ApiError ? err.message : 'Gagal menyimpan pengaturan pair.',
+      })
+    }
+  }
+
   const toggleSymbol = (symbol: string) => {
     const canonical = symbol.toUpperCase()
-    setSelectedSymbols((prev) => {
-      const current = (prev ?? data?.selected ?? [])
-        .map((s) => s.toUpperCase())
-        .filter((s) => watchlistSymbols.has(s))
-      return current.includes(canonical)
-        ? current.filter((s) => s !== canonical)
-        : [...current, canonical]
-    })
+    const next = selectedSymbols.includes(canonical)
+      ? selectedSymbols.filter((s) => s !== canonical)
+      : [...selectedSymbols, canonical]
+    void persistSelection(next)
   }
 
   const selectAll = () => {
-    setSelectedSymbols(allPairs.map((p) => p.symbol))
+    void persistSelection(
+      allPairs.map((p) => p.symbol.toUpperCase()),
+      'Semua pair watchlist diaktifkan untuk akun ini.',
+    )
   }
 
   const deselectAll = () => {
-    setSelectedSymbols([])
-  }
-
-  const handleSavePairs = async () => {
-    setNotice(null)
-    try {
-      await updatePairs.mutateAsync({
-        id: accountId,
-        symbols: selectedSymbols,
-      })
-      setPilihanLokal(null)
-      setNotice('Pilihan pair untuk akun ini berhasil diperbarui.')
-    } catch (err) {
-      setNotice(err instanceof ApiError ? err.message : 'Gagal menyimpan pilihan pair.')
-    }
+    void persistSelection([], 'Semua pair dinonaktifkan untuk akun ini.')
   }
 
   const loadingAll = isLoading || loadingSubs
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle className="text-sm font-semibold">Filter Pair Eksekusi untuk Akun Ini</CardTitle>
-            <CardDescription className="text-xs">
-              Menampilkan pair yang terdaftar di Watchlist Pair. Centang pair yang boleh dimainkan oleh akun ini.
-            </CardDescription>
+    <>
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <CardTitle className="text-sm font-semibold">Pengaturan Pair Akun</CardTitle>
+              <CardDescription className="mt-0.5 text-xs">
+                Centang pair yang dimainkan akun ini, lalu klik ikon gear untuk mengatur metode ILA
+                dan toggle Pantau / Eksekusi tiap time cycle. Perubahan tersimpan otomatis.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setWatchlistOpen(true)}
+                className="gap-1.5 text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Kelola Watchlist
+              </Button>
+              {allPairs.length > 0 && (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={updatePairs.isPending}
+                    onClick={selectAll}
+                    className="text-xs"
+                  >
+                    Pilih Semua
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={updatePairs.isPending}
+                    onClick={deselectAll}
+                    className="text-xs"
+                  >
+                    Batal Pilih
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
-          {allPairs.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={selectAll} className="text-xs">
-                Pilih Semua
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={deselectAll} className="text-xs">
-                Batal Pilih
-              </Button>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {notice && (
+            <Alert variant={notice.kind === 'error' ? 'destructive' : 'success'} className="text-xs">
+              {notice.text}
+            </Alert>
+          )}
+          {loadingAll && <Skeleton className="h-48 w-full" />}
+          {isError && <Alert variant="destructive">{(error as Error).message}</Alert>}
+          {!loadingAll && allPairs.length === 0 && (
+            <div className="rounded-xl border border-dashed border-border bg-secondary/20 px-4 py-8 text-center">
+              <p className="text-xs font-medium text-foreground">Belum ada pair di Watchlist.</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Tambahkan pair yang ingin dipantau terlebih dahulu agar dapat diaktifkan untuk akun
+                ini.
+              </p>
+              <div className="mt-3">
+                <Button size="sm" variant="outline" onClick={() => setWatchlistOpen(true)}>
+                  <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  Tambah Watchlist Pair
+                </Button>
+              </div>
             </div>
           )}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {notice && (
-          <Alert variant={notice.includes('Gagal') ? 'destructive' : 'success'} className="text-xs">
-            {notice}
-          </Alert>
-        )}
-
-        {loadingAll && <Skeleton className="h-48 w-full" />}
-        {isError && <Alert variant="destructive">{(error as Error).message}</Alert>}
-
-        {!loadingAll && allPairs.length === 0 && (
-          <div className="rounded-xl border border-dashed border-border bg-secondary/20 px-4 py-8 text-center">
-            <p className="text-xs font-medium text-foreground">Belum ada pair di Watchlist Pair.</p>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              Tambahkan pair yang ingin dipantau terlebih dahulu agar dapat dipilih untuk akun ini.
-            </p>
-            <div className="mt-3">
-              <Button size="sm" variant="outline" asChild>
-                <Link to="/strategi">Buka Watchlist Pair</Link>
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {!loadingAll && allPairs.length > 0 && (
-          <>
-            {allPairs.length > 6 && (
-              <div className="relative">
-                <Search className="absolute left-3 top-3 h-3.5 w-3.5 text-muted-foreground" />
-                <Input
-                  placeholder="Cari simbol pair (misal: XAUUSD, EURUSD)..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="pl-9"
-                />
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3">
-              {filteredPairs.map((pair) => {
-                const isSelected = selectedSymbols.includes(pair.symbol.toUpperCase())
-                return (
-                  <button
-                    key={pair.symbol}
-                    type="button"
-                    onClick={() => toggleSymbol(pair.symbol)}
-                    className={`flex min-w-0 items-center justify-between gap-2 rounded-xl border p-3 text-left transition-all ${
-                      isSelected
-                        ? 'border-foreground bg-secondary/60 shadow-sm'
-                        : 'border-border bg-card hover:border-foreground/30'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-bold text-foreground">{pair.symbol}</p>
-                      <p className="truncate text-[11px] text-muted-foreground">{pair.name}</p>
-                    </div>
+          {!loadingAll && allPairs.length > 0 && (
+            <>
+              {allPairs.length > 6 && (
+                <div className="relative">
+                  <Search className="absolute left-3 top-3 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input
+                    placeholder="Cari simbol pair (misal: XAUUSD, EURUSD)..."
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredPairs.map((pair) => {
+                  const canonical = pair.symbol.toUpperCase()
+                  const isSelected = selectedSymbols.includes(canonical)
+                  return (
                     <div
-                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                      key={pair.symbol}
+                      className={`flex min-w-0 items-center gap-2 rounded-xl border p-2.5 transition-all ${
                         isSelected
-                          ? 'border-foreground bg-foreground text-background'
-                          : 'border-input'
+                          ? 'border-foreground bg-secondary/50 shadow-xs'
+                          : 'border-border bg-card hover:border-foreground/30'
                       }`}
                     >
-                      {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
+                      <button
+                        type="button"
+                        disabled={updatePairs.isPending}
+                        onClick={() => toggleSymbol(pair.symbol)}
+                        aria-pressed={isSelected}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                      >
+                        <span
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                            isSelected
+                              ? 'border-foreground bg-foreground text-background'
+                              : 'border-input bg-background'
+                          }`}
+                        >
+                          {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-bold text-foreground">
+                            {pair.symbol}
+                          </span>
+                          <span className="block truncate text-[11px] text-muted-foreground">
+                            {isSelected ? 'Aktif · klik gear untuk atur' : pair.name}
+                          </span>
+                        </span>
+                      </button>
+
+                      {isSelected && (
+                        <button
+                          type="button"
+                          onClick={() => setManualConfigPair(canonical)}
+                          aria-label={`Konfigurasi pantau dan eksekusi ${pair.symbol}`}
+                          title={`Atur metode, pantau, & eksekusi ${pair.symbol}`}
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground shadow-xs transition-colors hover:bg-secondary active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Settings className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
-                  </button>
-                )
-              })}
-            </div>
+                  )
+                })}
+              </div>
+              {filteredPairs.length === 0 && (
+                <p className="py-6 text-center text-xs text-muted-foreground">
+                  Tidak ada simbol pair yang sesuai pencarian.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                <span>
+                  Aktif: <strong className="text-foreground">{selectedSymbols.length}</strong> dari{' '}
+                  {allPairs.length} pair watchlist
+                </span>
+                <span className="text-[11px]">
+                  {updatePairs.isPending ? 'Menyimpan perubahan…' : 'Perubahan tersimpan otomatis'}
+                </span>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
-            {filteredPairs.length === 0 && (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                Tidak ada simbol pair yang sesuai pencarian.
-              </p>
-            )}
+      {activeConfigPair && (
+        <PengaturanPairModal
+          open
+          onClose={closeConfigPair}
+          symbol={activeConfigPair}
+          initialStrategy={initialConfigStrategy}
+          adaIla3={adaIla3}
+          accountId={accountId}
+          accountLabel={accountLabel}
+        />
+      )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-              <span className="text-xs text-muted-foreground">
-                Terpilih: <strong>{selectedSymbols.length}</strong> dari {allPairs.length} pair watchlist
-              </span>
-              <Button
-                size="sm"
-                isLoading={updatePairs.isPending}
-                onClick={handleSavePairs}
-                className="w-full gap-1.5 sm:w-auto"
-              >
-                <Save className="h-3.5 w-3.5" />
-                Simpan Pemilihan Pair
-              </Button>
-            </div>
-          </>
-        )}
-      </CardContent>
-    </Card>
+      <WatchlistManagerModal open={watchlistOpen} onClose={() => setWatchlistOpen(false)} />
+    </>
   )
 }
 

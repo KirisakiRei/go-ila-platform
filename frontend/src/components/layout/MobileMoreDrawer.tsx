@@ -3,10 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import {
   BarChart3,
   BookOpen,
-  Bot,
   Bug,
   CreditCard,
   FlaskConical,
+  HelpCircle,
   LogOut,
   MessageSquareText,
   Radio,
@@ -27,11 +27,20 @@ type MobileMoreDrawerProps = {
   open: boolean
   onClose: () => void
   user: User
-  /** Saat invite only, menu Subscription disembunyikan. */
+  /** Saat invite only atau native app, menu Subscription disembunyikan. */
   inviteOnly?: boolean
+  hideOnboarding?: boolean
+  onStartTour?: () => void
 }
 
-export function MobileMoreDrawer({ open, onClose, user, inviteOnly = false }: MobileMoreDrawerProps) {
+export function MobileMoreDrawer({
+  open,
+  onClose,
+  user,
+  inviteOnly = false,
+  hideOnboarding = false,
+  onStartTour,
+}: MobileMoreDrawerProps) {
   const signOut = useSignOut()
   const navigate = useNavigate()
 
@@ -89,19 +98,28 @@ export function MobileMoreDrawer({ open, onClose, user, inviteOnly = false }: Mo
 
         {/* Drawer Body Links */}
         <div className="space-y-4 overflow-y-auto px-4 py-4 pb-[calc(1.75rem+env(safe-area-inset-bottom))]">
-          <MobileMenuGroup title="Trading & Ekosistem">
+          <MobileMenuGroup title="Trading">
             <MobileMenuRow
               icon={Radio}
-              label="Signals & Radar"
-              description="Pantauan struktur pasar & sinyal ILA realtime"
+              label="Radar & Sinyal"
+              description="Watchlist pair, struktur pasar, & sinyal ILA realtime"
               onClick={() => go('/sinyal')}
             />
             <MobileMenuRow
               icon={BarChart3}
-              label="Posisi Trading"
-              description="Jurnal eksekusi, riwayat order, & evaluasi setup"
+              label="Posisi & Eksekusi"
+              description="Posisi berjalan, riwayat order, & evaluasi setup"
               onClick={() => go('/posisi')}
             />
+            <MobileMenuRow
+              icon={Wallet}
+              label="Akun Broker"
+              description="Koneksi broker, risiko, & pengaturan pair per akun"
+              onClick={() => go('/akun')}
+            />
+          </MobileMenuGroup>
+
+          <MobileMenuGroup title="Analisis">
             <MobileMenuRow
               icon={BookOpen}
               label="Jurnal"
@@ -109,16 +127,10 @@ export function MobileMoreDrawer({ open, onClose, user, inviteOnly = false }: Mo
               onClick={() => go('/jurnal')}
             />
             <MobileMenuRow
-              icon={Wallet}
-              label="Akun Broker"
-              description="Kelola koneksi cTrader & Match-Trader"
-              onClick={() => go('/akun')}
-            />
-            <MobileMenuRow
-              icon={Bot}
-              label="Watchlist Pair"
-              description="Pilih instrumen trading yang dipantau"
-              onClick={() => go('/strategi')}
+              icon={FlaskConical}
+              label="Backtest"
+              description="Simulasi historis aturan trading ILA"
+              onClick={() => go('/backtest')}
             />
             <MobileMenuRow
               icon={MessageSquareText}
@@ -126,19 +138,13 @@ export function MobileMoreDrawer({ open, onClose, user, inviteOnly = false }: Mo
               description="Asisten analisis New ILA 2.0 & data akun"
               onClick={() => go('/asisten')}
             />
-            <MobileMenuRow
-              icon={FlaskConical}
-              label="Backtest"
-              description="Simulasi historis aturan trading ILA"
-              onClick={() => go('/backtest')}
-            />
           </MobileMenuGroup>
 
-          <MobileMenuGroup title="Akun & Layanan">
+          <MobileMenuGroup title="Akun & Bantuan">
             {!inviteOnly && (
               <MobileMenuRow
                 icon={CreditCard}
-                label="Subscription & Billing"
+                label="Langganan"
                 description="Kelola paket langganan & riwayat tagihan"
                 onClick={() => go('/langganan')}
               />
@@ -148,8 +154,8 @@ export function MobileMoreDrawer({ open, onClose, user, inviteOnly = false }: Mo
               label="Pengaturan"
               description={
                 isNativeConnectorApp()
-                  ? 'Profil, notifikasi Telegram, & preferensi'
-                  : 'Profil, notifikasi push/Telegram, & preferensi'
+                  ? 'Profil, notifikasi aplikasi & Telegram, keamanan'
+                  : 'Profil, notifikasi push/Telegram, keamanan'
               }
               onClick={() => go('/pengaturan')}
             />
@@ -159,12 +165,25 @@ export function MobileMoreDrawer({ open, onClose, user, inviteOnly = false }: Mo
               description="Kata sandi, verifikasi 2FA, & sesi perangkat"
               onClick={() => go('/pengaturan/keamanan')}
             />
-            <MobileMenuRow
-              icon={Sparkles}
-              label="Onboarding"
-              description="Daftar langkah persiapan awal akun"
-              onClick={() => go('/mulai')}
-            />
+            {!hideOnboarding && (
+              <MobileMenuRow
+                icon={Sparkles}
+                label="Onboarding"
+                description="Daftar langkah persiapan awal akun"
+                onClick={() => go('/mulai')}
+              />
+            )}
+            {onStartTour && (
+              <MobileMenuRow
+                icon={HelpCircle}
+                label="Panduan & Tour"
+                description="Putar ulang tur interaktif pengenalan fitur"
+                onClick={() => {
+                  onClose()
+                  onStartTour()
+                }}
+              />
+            )}
             <MobileMenuRow
               icon={Bug}
               label="Laporkan Bug"

@@ -90,7 +90,7 @@ export function DashboardQuickActions({ onOpenMore, onOpenOnboarding }: Dashboar
 
           {/* 4. Watchlist */}
           <Link
-            to="/strategi"
+            to="/sinyal?watchlist=1"
             className="flex flex-col items-center gap-1 text-center transition-transform active:scale-95 group"
           >
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-secondary text-foreground transition-colors group-hover:bg-secondary/80">

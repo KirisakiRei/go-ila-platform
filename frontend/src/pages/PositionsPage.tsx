@@ -353,51 +353,52 @@ export default function PositionsPage() {
       ) : null}
 
       {/* --- Tab ----------------------------------------------------------- */}
-      {isMobile ? (
-        <MobileSegmentedTabs<Tab>
-          ariaLabel="Kategori jurnal eksekusi"
-          value={tab}
-          onChange={(next) => {
-            setTab(next)
-            paginasiMobile.setPage(1)
-          }}
-          options={[
-            { id: 'aktif', label: 'Aktif', count: aktif.length },
-            { id: 'riwayat', label: 'Riwayat', count: riwayat.length },
-            { id: 'terlewat', label: 'Terlewat', count: skipped_meta?.total ?? skipped.length },
-          ]}
-        />
-      ) : (
-        <div className="flex flex-wrap gap-1 border-b border-border">
-          {TABS.map((item) => {
-            const jumlah =
-              item.id === 'aktif'
-                ? aktif.length
-                : item.id === 'riwayat'
-                  ? riwayat.length
-                  : (skipped_meta?.total ?? skipped.length)
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                aria-selected={tab === item.id}
-                role="tab"
-                className={cn(
-                  '-mb-px border-b-2 px-3 py-2 text-[12.5px] font-medium transition-colors',
-                  tab === item.id
-                    ? 'border-foreground text-foreground'
-                    : 'border-transparent text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {item.label}
-                <span className="ml-1.5 tabular text-[11px] text-muted-foreground">{jumlah}</span>
-              </button>
-            )
-          })}
-        </div>
-      )}
+      <div data-tour="positions-tabs">
+        {isMobile ? (
+          <MobileSegmentedTabs<Tab>
+            ariaLabel="Kategori jurnal eksekusi"
+            value={tab}
+            onChange={(next) => {
+              setTab(next)
+              paginasiMobile.setPage(1)
+            }}
+            options={[
+              { id: 'aktif', label: 'Aktif', count: aktif.length },
+              { id: 'riwayat', label: 'Riwayat', count: riwayat.length },
+              { id: 'terlewat', label: 'Terlewat', count: skipped_meta?.total ?? skipped.length },
+            ]}
+          />
+        ) : (
+          <div className="flex flex-wrap gap-1 border-b border-border">
+            {TABS.map((item) => {
+              const jumlah =
+                item.id === 'aktif'
+                  ? aktif.length
+                  : item.id === 'riwayat'
+                    ? riwayat.length
+                    : (skipped_meta?.total ?? skipped.length)
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  aria-selected={tab === item.id}
+                  role="tab"
+                  className={cn(
+                    '-mb-px border-b-2 px-3 py-2 text-[12.5px] font-medium transition-colors',
+                    tab === item.id
+                      ? 'border-foreground text-foreground'
+                      : 'border-transparent text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {item.label}
+                  <span className="ml-1.5 tabular text-[11px] text-muted-foreground">{jumlah}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
 
       <p className="text-[11px] text-muted-foreground">
         {TABS.find((item) => item.id === tab)?.keterangan}

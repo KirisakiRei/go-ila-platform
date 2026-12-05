@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { PUSH_STATUS_QUERY_KEY } from '@/features/notifications/PushNotificationPanel'
 import { ThemeSegmentedControl } from '@/components/layout/ThemeToggle'
+import { useTour } from '@/features/tour'
 import { getAppPlatform, isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
 import { pushApi } from '@/lib/push-notifications'
 import { useSignOut, useAuthContext } from '@/features/auth/hooks/use-auth'
@@ -109,7 +110,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 export function SettingsMobileView() {
   const { user } = useAuthContext()
   const signOut = useSignOut()
-
+  const { startTour } = useTour()
   const nativeApp = isNativeConnectorApp()
   const platform = getAppPlatform()
   const { data: onboarding } = useQuery({
@@ -227,8 +228,8 @@ export function SettingsMobileView() {
         <MenuRow
           icon={Bot}
           label="Watchlist Pair"
-          description="Instrumen dan metode analisis ILA"
-          to="/strategi"
+          description="Kelola instrumen yang dipantau radar"
+          to="/sinyal?watchlist=1"
         />
       </Group>
 
@@ -257,6 +258,12 @@ export function SettingsMobileView() {
 
       {/* Grup Tentang */}
       <Group title="Tentang">
+        <MenuRow
+          icon={Sparkles}
+          label="Putar Ulang Tour Panduan"
+          description="Kenali alur radar, akun broker, & posisi secara interaktif"
+          onClick={startTour}
+        />
         <MenuRow
           icon={HelpCircle}
           label="Pusat Bantuan"

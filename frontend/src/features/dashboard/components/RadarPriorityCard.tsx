@@ -64,7 +64,7 @@ export function RadarPriorityCard() {
               Tambahkan pair untuk mulai memantau Time Cycle &amp; LTF CISD.
             </p>
             <Link
-              to="/strategi"
+              to="/sinyal?watchlist=1"
               className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-foreground hover:underline"
             >
               Atur Watchlist Pair

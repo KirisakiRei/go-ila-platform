@@ -417,7 +417,7 @@ describe('PengaturanPairModal', () => {
     expect(watchToggle).toHaveAttribute('aria-checked', 'true')
     expect(execToggle).toBeDisabled()
     expect(execToggle).toHaveAttribute('aria-checked', 'false')
-    expect(screen.getByText(/tidak dicentang di Filter Pair Eksekusi/i)).toBeInTheDocument()
+    expect(screen.getByText(/belum dicentang di Pengaturan Pair akun ini/i)).toBeInTheDocument()
   })
 })
 

@@ -220,12 +220,18 @@ export default function SecuritySettingsPage() {
         title="Kata Sandi & Email"
         description="Kata sandi, verifikasi email, dan autentikasi dua faktor (2FA)."
       />
-      <div className="flex flex-col gap-4">
-        <EmailVerificationCard />
-        <PasswordCard />
-        <TwoFactorCard />
-      </div>
+      <SecurityContent />
     </>
+  )
+}
+
+export function SecurityContent() {
+  return (
+    <div className="flex flex-col gap-4">
+      <EmailVerificationCard />
+      <PasswordCard />
+      <TwoFactorCard />
+    </div>
   )
 }
 

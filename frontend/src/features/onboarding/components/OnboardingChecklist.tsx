@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check, CheckCircle2, Send } from 'lucide-react'
 import { authApi } from '@/lib/auth-api'
+import { isNativeConnectorApp } from '@/lib/platform'
+import { useAccounts } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui'
 import type { OnboardingState } from '@/types/api'
@@ -29,20 +31,20 @@ const STEP_META: Record<string, StepMeta> = {
   },
   pilih_strategi: {
     title: 'Pilih Watchlist Pair',
-    hint: 'Tentukan instrumen pair dan metode analisis ILA yang ingin Anda pantau.',
-    actionLabel: 'Pilih pair',
-    href: '/strategi',
+    hint: 'Tentukan instrumen pair yang ingin Anda pantau di Radar & Sinyal.',
+    actionLabel: 'Kelola watchlist',
+    href: '/sinyal?watchlist=1',
   },
   hubungkan_telegram: {
-    title: 'Hubungkan Telegram',
-    hint: 'Terima peringatan real-time dan konfirmasi entry sinyal lewat Telegram bot.',
-    actionLabel: 'Buka pengaturan Telegram',
-    href: '/pengaturan',
+    title: 'Aktifkan Notifikasi & Telegram',
+    hint: 'Terima peringatan sinyal siap entry dan perubahan status akun secara real-time.',
+    actionLabel: 'Buka notifikasi',
+    href: '/pengaturan/notifikasi',
   },
   setel_risiko: {
-    title: 'Setel Aturan Risiko',
-    hint: 'Tetapkan persentase risiko per trade atau ukuran lot untuk akun trading Anda.',
-    actionLabel: 'Atur risiko broker',
+    title: 'Setel Risiko & Pair Akun',
+    hint: 'Tetapkan batas risiko per trade, proteksi posisi, serta pilih pair yang dieksekusi.',
+    actionLabel: 'Atur akun broker',
     href: '/akun',
   },
 }
@@ -55,7 +57,10 @@ type OnboardingChecklistProps = {
 export function OnboardingChecklist({ data, onNavigate }: OnboardingChecklistProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { data: accounts } = useAccounts()
   const [resendNotice, setResendNotice] = useState<string | null>(null)
+  const firstAccountId = accounts?.[0]?.id
+  const nativeApp = isNativeConnectorApp()
 
   const resend = useMutation({
     mutationFn: () => authApi.resendVerification(),
@@ -92,12 +97,21 @@ export function OnboardingChecklist({ data, onNavigate }: OnboardingChecklistPro
       <div className="space-y-2.5">
         {data.steps.map((stepKey, index) => {
           const isDone = Boolean(stepDoneMap[stepKey])
-          const meta = STEP_META[stepKey] ?? {
+          const baseMeta = STEP_META[stepKey] ?? {
             title: stepKey,
             hint: '',
             actionLabel: 'Buka',
             href: '/',
           }
+          const meta: StepMeta =
+            stepKey === 'setel_risiko' && firstAccountId
+              ? { ...baseMeta, href: `/akun/${firstAccountId}` }
+              : stepKey === 'hubungkan_telegram' && nativeApp
+                ? {
+                    ...baseMeta,
+                    title: 'Atur Notifikasi Aplikasi & Telegram',
+                  }
+                : baseMeta
 
           return (
             <div

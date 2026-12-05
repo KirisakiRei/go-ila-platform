@@ -108,11 +108,30 @@ function TelegramCard() {
   )
 }
 
+export function NotifikasiContent() {
+  const nativeApp = isNativeConnectorApp()
+  return (
+    <div className="flex flex-col gap-4">
+      {nativeApp && <NativeNotificationPanel />}
+      <TelegramCard />
+      {!nativeApp && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Web Push</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <PushNotificationPanel />
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  )
+}
+
 /**
- * NotifikasiPage menyatukan pengaturan Telegram dan Web Push dalam satu halaman ringkas.
+ * NotifikasiPage menyatukan pengaturan Telegram dan Web Push/Native dalam satu halaman ringkas.
  */
 export default function NotifikasiPage() {
-  const nativeApp = isNativeConnectorApp()
   const platform = getAppPlatform()
   return (
     <>
@@ -135,20 +154,7 @@ export default function NotifikasiPage() {
               : 'Atur saluran alert Telegram dan Web Push.'
         }
       />
-      <div className="flex flex-col gap-4">
-        {nativeApp && <NativeNotificationPanel />}
-        <TelegramCard />
-        {!nativeApp && (
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm">Web Push</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <PushNotificationPanel />
-            </CardContent>
-          </Card>
-        )}
-      </div>
+      <NotifikasiContent />
     </>
   )
 }

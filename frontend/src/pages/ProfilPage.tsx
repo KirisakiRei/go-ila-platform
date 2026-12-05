@@ -23,6 +23,47 @@ function Baris({ label, nilai }: { label: string; nilai: string }) {
   )
 }
 
+export function ProfilContent({ onOpenSecurity }: { onOpenSecurity?: () => void } = {}) {
+  const { data, isLoading } = useQuery({ queryKey: ['auth', 'me'], queryFn: authApi.me })
+
+  if (isLoading) {
+    return <Skeleton className="h-56 w-full rounded-2xl" />
+  }
+
+  return (
+    <Card className="p-4">
+      <Baris label="Nama" nilai={data?.name ?? ''} />
+      <Baris label="Nama pengguna" nilai={data?.username ? `@${data.username}` : ''} />
+      <Baris label="Email" nilai={data?.email ?? ''} />
+      <Baris label="Telepon" nilai={data?.phone ?? ''} />
+      <Baris label="Paket" nilai={TIER_LABEL[data?.tier ?? ''] ?? data?.tier ?? ''} />
+      <Baris label="Terdaftar" nilai={data?.created_at ? formatDate(data.created_at) : ''} />
+      <div className="flex items-center justify-between pt-3">
+        <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          {data?.email_verified_at ? 'Email terverifikasi' : 'Email belum terverifikasi'}
+        </span>
+        {onOpenSecurity ? (
+          <button
+            type="button"
+            onClick={onOpenSecurity}
+            className="text-[11.5px] font-semibold text-foreground underline underline-offset-2"
+          >
+            Kelola keamanan
+          </button>
+        ) : (
+          <Link
+            to="/pengaturan/keamanan"
+            className="text-[11.5px] font-semibold text-foreground underline underline-offset-2"
+          >
+            Kelola keamanan
+          </Link>
+        )}
+      </div>
+    </Card>
+  )
+}
+
 /**
  * ProfilPage menampilkan data akun.
  *
@@ -30,8 +71,6 @@ function Baris({ label, nilai }: { label: string; nilai: string }) {
  * yang tidak bisa menyimpan lebih buruk daripada tidak ada formulir.
  */
 export default function ProfilPage() {
-  const { data, isLoading } = useQuery({ queryKey: ['auth', 'me'], queryFn: authApi.me })
-
   return (
     <>
       <div className="mb-2">
@@ -44,31 +83,7 @@ export default function ProfilPage() {
         </Link>
       </div>
       <PageHeader title="Profil & Akun" description="Data diri dan informasi kontak akun Anda." />
-
-      {isLoading ? (
-        <Skeleton className="h-56 w-full rounded-2xl" />
-      ) : (
-        <Card className="p-4">
-          <Baris label="Nama" nilai={data?.name ?? ''} />
-          <Baris label="Nama pengguna" nilai={data?.username ? `@${data.username}` : ''} />
-          <Baris label="Email" nilai={data?.email ?? ''} />
-          <Baris label="Telepon" nilai={data?.phone ?? ''} />
-          <Baris label="Paket" nilai={TIER_LABEL[data?.tier ?? ''] ?? data?.tier ?? ''} />
-          <Baris label="Terdaftar" nilai={data?.created_at ? formatDate(data.created_at) : ''} />
-          <div className="flex items-center justify-between pt-3">
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              {data?.email_verified_at ? 'Email terverifikasi' : 'Email belum terverifikasi'}
-            </span>
-            <Link
-              to="/pengaturan/keamanan"
-              className="text-[11.5px] font-semibold text-foreground underline underline-offset-2"
-            >
-              Kelola keamanan
-            </Link>
-          </div>
-        </Card>
-      )}
+      <ProfilContent />
     </>
   )
 }

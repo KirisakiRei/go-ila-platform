@@ -130,7 +130,7 @@ export function DashboardRadarHero() {
             Tambahkan instrumen seperti XAUUSD atau EURUSD di Watchlist Pair agar radar aktif.
           </p>
           <Link
-            to="/strategi"
+            to="/sinyal?watchlist=1"
             className="mt-3 inline-flex items-center gap-1 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background"
           >
             + Kelola Watchlist

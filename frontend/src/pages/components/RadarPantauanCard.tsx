@@ -89,7 +89,7 @@ export function RadarPantauanCard() {
           description="Tambahkan instrumen ke Watchlist Pair untuk memantau sinyal dan setup pasar secara real-time."
           action={
             <Button asChild variant="outline" size="sm">
-              <Link to="/strategi">Kelola Watchlist</Link>
+              <Link to="/sinyal?watchlist=1">Kelola Watchlist</Link>
             </Button>
           }
         />

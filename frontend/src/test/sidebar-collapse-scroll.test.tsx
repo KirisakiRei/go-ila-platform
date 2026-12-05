@@ -91,7 +91,7 @@ describe('Sidebar Fixed & Collapse/Expand (User & Admin)', () => {
     expect(aside).toHaveClass('lg:w-64')
 
     // Teks menu terlihat saat expanded
-    expect(screen.getByText('Signals & Radar')).toBeInTheDocument()
+    expect(screen.getByText('Radar & Sinyal')).toBeInTheDocument()
 
     // Cari tombol ciutkan (PanelLeftClose)
     const collapseBtn = screen.getByRole('button', { name: /ciutkan bilah navigasi/i })

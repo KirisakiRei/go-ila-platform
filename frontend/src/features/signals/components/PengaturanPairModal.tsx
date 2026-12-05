@@ -19,7 +19,9 @@ const METODE_LABEL: Record<Metode, string> = {
 
 /**
  * PengaturanPairModal menyatukan saklar aktif/nonaktif metode dan toggle
- * Pantau/Eksekusi tiap Time Cycle dalam satu modal bersih (bukan tabel lebar).
+ * Pantau/Eksekusi tiap Time Cycle dalam satu modal bersih.
+ * Jika `accountId` diberikan, modal hanya menampilkan konfigurasi khusus untuk
+ * satu akun broker tersebut (dipakai dari Tab Pengaturan Pair di Detail Akun).
  */
 export function PengaturanPairModal({
   open,
@@ -27,12 +29,16 @@ export function PengaturanPairModal({
   symbol,
   initialStrategy,
   adaIla3,
+  accountId,
+  accountLabel,
 }: {
   open: boolean
   onClose: () => void
   symbol: string
   initialStrategy: Metode
   adaIla3: boolean
+  accountId?: string
+  accountLabel?: string
 }) {
   const [selectedTab, setSelectedTab] = useState<Metode | null>(null)
   const tab: Metode = !adaIla3 ? 'ila-2.0' : (selectedTab ?? initialStrategy)
@@ -56,9 +62,13 @@ export function PengaturanPairModal({
   const ubahTf = useSetTimeframeSwitch(symbol)
 
   const tabs: Metode[] = adaIla3 ? ['ila-2.0', 'ila-3.0'] : ['ila-2.0']
-  const accounts = stratMatrix?.accounts ?? []
+  const allAccounts = stratMatrix?.accounts ?? []
+  const accounts = accountId
+    ? allAccounts.filter((a) => a.account_id === accountId)
+    : allAccounts
   const tfGroup = tfMatrix?.groups?.find((g) => g.strategy === tab)
   const autoAllowed = Boolean(tfMatrix?.auto_allowed)
+  const isSingleAccount = Boolean(accountId)
 
   const toggleTf = (
     account: { account_id: string; pairs: TimeframeSwitchItem[] },
@@ -79,8 +89,12 @@ export function PengaturanPairModal({
       open={open}
       onClose={handleClose}
       size="lg"
-      title={`Pengaturan ${symbol}`}
-      description="Aktifkan metode analisis dan atur toggle pantau serta eksekusi otomatis per time cycle untuk tiap akun."
+      title={accountLabel ? `Konfigurasi ${symbol} — ${accountLabel}` : `Pengaturan ${symbol}`}
+      description={
+        isSingleAccount
+          ? 'Atur metode analisis serta toggle pantau dan eksekusi otomatis per time cycle khusus akun ini.'
+          : 'Aktifkan metode analisis dan atur toggle pantau serta eksekusi otomatis per time cycle untuk tiap akun.'
+      }
     >
       {/* Tab Metode: ILA 2.0 vs ILA 3.0 */}
       <div
@@ -121,7 +135,9 @@ export function PengaturanPairModal({
         </div>
       ) : accounts.length === 0 ? (
         <div className="rounded-xl border border-border bg-secondary/20 px-4 py-6 text-center text-xs text-muted-foreground">
-          Belum ada akun broker terhubung. Hubungkan akun terlebih dahulu untuk mengatur {symbol}.
+          {isSingleAccount
+            ? `Data pengaturan ${symbol} untuk akun ini belum tersedia. Muat ulang halaman atau coba sesaat lagi.`
+            : `Belum ada akun broker terhubung. Hubungkan akun terlebih dahulu untuk mengatur ${symbol}.`}
         </div>
       ) : (
         <div className="space-y-3.5">
@@ -135,7 +151,7 @@ export function PengaturanPairModal({
               ubahTf.isPending &&
               ubahTf.variables?.accountID === account.account_id &&
               ubahTf.variables?.strategy === tab
-            const namaAkun = account.label || 'Akun Broker'
+            const namaAkun = account.label || accountLabel || 'Akun Broker'
 
             return (
               <div
@@ -164,7 +180,6 @@ export function PengaturanPairModal({
                       )}
                     </div>
                   </div>
-
                   <div className="ml-auto flex shrink-0 items-center gap-2.5">
                     <span className="text-[11px] font-medium text-muted-foreground">
                       {metodeNyala ? `${METODE_LABEL[tab]} Aktif` : `${METODE_LABEL[tab]} Nonaktif`}
@@ -186,11 +201,14 @@ export function PengaturanPairModal({
                 {/* Daftar Time Cycle (Toggle Pantau & Eksekusi) */}
                 {!metodeNyala ? (
                   <div className="px-3.5 py-4 text-xs text-muted-foreground">
-                    Aktifkan saklar <span className="font-semibold text-foreground">{METODE_LABEL[tab]}</span> di atas untuk memilih time cycle yang dipantau dan dieksekusi pada akun ini.
+                    Aktifkan saklar{' '}
+                    <span className="font-semibold text-foreground">{METODE_LABEL[tab]}</span> di
+                    atas untuk memilih time cycle yang dipantau dan dieksekusi pada akun ini.
                   </div>
                 ) : !tfAccount || tfAccount.pairs.length === 0 ? (
                   <div className="px-3.5 py-4 text-xs text-muted-foreground">
-                    Daftar time cycle {METODE_LABEL[tab]} sedang diselaraskan dengan engine. Coba muat ulang sesaat lagi.
+                    Daftar time cycle {METODE_LABEL[tab]} sedang diselaraskan dengan engine. Coba
+                    muat ulang sesaat lagi.
                   </div>
                 ) : (
                   <div className="divide-y divide-border/60">
@@ -248,7 +266,7 @@ export function PengaturanPairModal({
                                   disabled={!pair.watch || !pairDiizinkan}
                                   title={
                                     !pairDiizinkan
-                                      ? `${symbol} tidak dicentang di Filter Pair Eksekusi`
+                                      ? `${symbol} tidak dicentang di Pengaturan Pair akun ini`
                                       : !pair.watch
                                         ? 'Nyalakan Pantau lebih dulu'
                                         : undefined
@@ -269,8 +287,8 @@ export function PengaturanPairModal({
 
                     {autoAllowed && !pairDiizinkan && (
                       <div className="bg-secondary/20 px-3.5 py-2 text-[11px] text-muted-foreground">
-                        Eksekusi otomatis nonaktif karena {symbol} tidak dicentang di Filter Pair
-                        Eksekusi akun ini. Setelan pantau tetap mengikuti pilihan Anda.
+                        Eksekusi otomatis nonaktif karena {symbol} belum dicentang di Pengaturan Pair
+                        akun ini. Setelan pantau tetap mengikuti pilihan Anda.
                       </div>
                     )}
 

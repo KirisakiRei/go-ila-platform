@@ -1,12 +1,14 @@
-import { useEffect, useState, useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useEffect, useState, useMemo, useCallback } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowUpRight,
   BarChart3,
   Bot,
+  Info,
   PanelRightClose,
   PanelRightOpen,
+  Plus,
   Settings,
   TrendingDown,
   TrendingUp,
@@ -25,6 +27,7 @@ import {
   TradeStatusGroup,
 } from '@/components/ui'
 import {
+  useAccounts,
   usePositions,
   useSignals,
   useStrategies,
@@ -55,7 +58,11 @@ import {
 import { slotPalingDekat, stageOf, type SlotStage } from '@/features/signals/lib/slot-stage'
 import { CallEntryAlertBanner } from '@/features/signals/components/CallEntryAlertBanner'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
-import { PengaturanPairModal } from '@/features/signals/components/PengaturanPairModal'
+import { SignalAccountPickerModal } from '@/features/signals/components/SignalAccountPickerModal'
+import {
+  MethodGuideModal,
+  WatchlistManagerModal,
+} from '@/features/signals/components/WatchlistManagerModal'
 import { TimeframeRadarMatrix } from '@/features/signals/components/TimeframeRadarMatrix'
 import { TradingRadarChart } from '@/features/charts/TradingRadarChart'
 import { TimeframeBadge } from '@/features/signals/components/TimeframeBadge'
@@ -94,14 +101,14 @@ function useIsDesktopViewport(): boolean {
 
 export default function SignalsPage() {
   const isDesktop = useIsDesktopViewport()
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const pairParam = params.get('pair')
-
+  const { data: accounts } = useAccounts()
   const { data: signals, isLoading: loadingSignals, isFetching, refetch } = useSignals(100)
   const { data: positions, isLoading: loadingPositions } = usePositions(100)
   const { data: subscriptions, isLoading: loadingSubs } = useSubscriptions()
   const { data: strategies } = useStrategies()
-
   /**
    * ILA 3.0 hanya ditampilkan bagi tier yang berhak. Bagi pengguna lain seluruh
    * jejak metode ini disembunyikan agar fitur berbayar tidak terbocorkan.
@@ -110,12 +117,22 @@ export default function SignalsPage() {
     () => (strategies ?? []).some((s) => s.version === 'ila-3.0' && s.allowed),
     [strategies],
   )
-
   const [activeStrategyFilter, setActiveStrategyFilter] = useState<'ila-2.0' | 'ila-3.0'>('ila-2.0')
   const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(null)
   const [snapshotSignal, setSnapshotSignal] = useState<Signal | null>(null)
   const [historyOpen, setHistoryOpen] = useState(true)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [accountPickerOpen, setAccountPickerOpen] = useState(false)
+  const [watchlistOpenState, setWatchlistOpenState] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const watchlistOpen = watchlistOpenState || params.get('watchlist') === '1'
+  const closeWatchlist = () => {
+    setWatchlistOpenState(false)
+    if (params.has('watchlist')) {
+      const next = new URLSearchParams(params)
+      next.delete('watchlist')
+      setParams(next, { replace: true })
+    }
+  }
 
   const cleanSignals = useMemo(() => dedupeSetupSignals(signals ?? []), [signals])
 
@@ -240,13 +257,53 @@ export default function SignalsPage() {
     }
   }
 
-  // Buka modal pengaturan saat tombol "Aktifkan pemantauan" di radar diklik.
+  const goToAccountPairSettings = useCallback(
+    (accountId: string, symbol: string) => {
+      const qs = new URLSearchParams({
+        tab: 'pairs',
+        pair: symbol.toUpperCase(),
+        strategy: activeStrategyFilter,
+      })
+      navigate(`/akun/${accountId}?${qs.toString()}`)
+    },
+    [activeStrategyFilter, navigate],
+  )
+
+  const handleOpenSettings = useCallback(() => {
+    if (!activePair) return
+    const list = accounts ?? []
+    const onlyAccount = list.length === 1 ? list[0] : undefined
+    if (onlyAccount) {
+      goToAccountPairSettings(onlyAccount.id, activePair)
+      return
+    }
+    setAccountPickerOpen(true)
+  }, [accounts, activePair, goToAccountPairSettings])
+
+  // Buka alur pengaturan akun saat tombol "Aktifkan pemantauan" di radar diklik.
   useEffect(() => {
     if (!activePair) return
-    const onOpenSettings = () => setSettingsOpen(true)
+    const onOpenSettings = () => handleOpenSettings()
     window.addEventListener('ila:open-timeframe-settings', onOpenSettings)
     return () => window.removeEventListener('ila:open-timeframe-settings', onOpenSettings)
-  }, [activePair])
+  }, [activePair, handleOpenSettings])
+
+  const sharedModals = (
+    <>
+      {activePair && (
+        <SignalAccountPickerModal
+          open={accountPickerOpen}
+          onClose={() => setAccountPickerOpen(false)}
+          symbol={activePair}
+          accounts={accounts ?? []}
+          onSelectAccount={(accountId) => goToAccountPairSettings(accountId, activePair)}
+          onGoToAccounts={() => navigate('/akun')}
+        />
+      )}
+      <WatchlistManagerModal open={watchlistOpen} onClose={closeWatchlist} />
+      <MethodGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+    </>
+  )
 
   if (!isDesktop) {
     return (
@@ -278,37 +335,51 @@ export default function SignalsPage() {
           }}
           snapshotSignal={snapshotSignal}
           onSelectSnapshot={setSnapshotSignal}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={handleOpenSettings}
+          onOpenWatchlist={() => setWatchlistOpenState(true)}
+          onOpenGuide={() => setGuideOpen(true)}
         />
-        {activePair && (
-          <PengaturanPairModal
-            open={settingsOpen}
-            onClose={() => setSettingsOpen(false)}
-            symbol={activePair}
-            initialStrategy={activeStrategyFilter}
-            adaIla3={adaIla3}
-          />
-        )}
+        {sharedModals}
       </>
     )
   }
-
   return (
     <div className="space-y-6">
         <PageHeader
-          title={activePair ? `Signals — ${activePair}` : 'Signals & Radar'}
+          title={activePair ? `Radar & Sinyal — ${activePair}` : 'Radar & Sinyal'}
           description={
             activePair
               ? `Ringkasan sinyal aktif${adaIla3 ? ', analisis per metode (ILA 2.0 & ILA 3.0),' : ''} serta riwayat eksekusi order pada pair ${activePair}.`
-              : 'Pusat sinyal dan radar pergerakan pasar untuk seluruh watchlist pair Anda.'
+              : 'Pusat sinyal, watchlist pair, dan radar pergerakan pasar secara real-time.'
           }
           actions={
-            <div className="flex items-center gap-2">
+            <div data-tour="signals-watchlist" className="flex flex-wrap items-center gap-2">
               {activePair && (
                 <Button variant="outline" size="sm" onClick={handleBackToPairs} className="gap-1.5 text-xs">
                   <ArrowLeft className="h-3.5 w-3.5" />
                   Semua Pair
                 </Button>
+              )}
+              {!activePair && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setGuideOpen(true)}
+                    className="gap-1.5 text-xs"
+                  >
+                    <Info className="h-3.5 w-3.5" />
+                    Alur Metode
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => setWatchlistOpenState(true)}
+                    className="gap-1.5 text-xs"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Kelola Watchlist
+                  </Button>
+                </>
               )}
               <Button
                 variant="outline"
@@ -323,7 +394,7 @@ export default function SignalsPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setSettingsOpen(true)}
+                  onClick={handleOpenSettings}
                   className="gap-1.5 text-xs"
                 >
                   <Settings className="h-3.5 w-3.5" />
@@ -768,15 +839,6 @@ export default function SignalsPage() {
               </div>
             )}
           </Section>
-
-          {/* Modal Pengaturan Metode & Time Cycle per Akun */}
-          <PengaturanPairModal
-            open={settingsOpen}
-            onClose={() => setSettingsOpen(false)}
-            symbol={activePair}
-            initialStrategy={activeStrategyFilter}
-            adaIla3={adaIla3}
-          />
         </div>
       ) : (
         /* OVERVIEW GRID VIEW PER PAIR */
@@ -787,12 +849,13 @@ export default function SignalsPage() {
                 <Bot className="mx-auto h-10 w-10 text-muted-foreground/60" />
                 <h3 className="mt-3 text-base font-semibold">Watchlist Pair Kosong</h3>
                 <p className="mx-auto mt-1 max-w-sm text-xs text-muted-foreground">
-                  Tambahkan simbol instrumen (misal XAUUSD, EURUSD) pada halaman Watchlist Pair agar sinyal trading
-                  otomatis muncul di sini.
+                  Tambahkan simbol instrumen (misal XAUUSD, EURUSD) ke Watchlist agar radar dan
+                  sinyal trading otomatis muncul di sini.
                 </p>
                 <div className="mt-5">
-                  <Button size="sm" asChild>
-                    <Link to="/strategi">Kelola Watchlist Pair</Link>
+                  <Button size="sm" onClick={() => setWatchlistOpenState(true)}>
+                    <Plus className="mr-1.5 h-3.5 w-3.5" />
+                    Kelola Watchlist Pair
                   </Button>
                 </div>
               </CardContent>
@@ -824,6 +887,7 @@ export default function SignalsPage() {
           )}
         </div>
       )}
+      {sharedModals}
     </div>
   )
 }

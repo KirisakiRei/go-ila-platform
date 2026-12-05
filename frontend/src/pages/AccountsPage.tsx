@@ -80,21 +80,23 @@ export default function AccountsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Broker Accounts"
-        description={
-          limit === 0
-            ? 'Upgrade ke paket Basic atau Plus untuk mulai menghubungkan akun broker.'
-            : `Terhubung ${jumlah} dari ${limit} akun pada paket ${tier}.`
-        }
-        actions={
-          bisaTambah && !menambah ? (
-            <Button size="sm" onClick={() => setMenambah(true)}>
-              + Hubungkan Akun
-            </Button>
-          ) : null
-        }
-      />
+      <div data-tour="accounts-hub">
+        <PageHeader
+          title="Akun Broker"
+          description={
+            limit === 0
+              ? 'Upgrade ke paket Basic atau Plus untuk mulai menghubungkan akun broker.'
+              : `Terhubung ${jumlah} dari ${limit} akun pada paket ${tier}.`
+          }
+          actions={
+            bisaTambah && !menambah ? (
+              <Button size="sm" onClick={() => setMenambah(true)}>
+                + Hubungkan Akun
+              </Button>
+            ) : null
+          }
+        />
+      </div>
 
       <DesktopConnectorBanner />
       <AndroidConnectorBanner />

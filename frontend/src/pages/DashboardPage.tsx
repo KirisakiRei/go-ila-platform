@@ -377,7 +377,9 @@ export default function DashboardPage() {
         <ActionableSignalBanner />
 
         {/* Baris 1: 4 Kartu KPI (2x2 kompak di HP/tablet, 4x1 di xl) */}
-        <DashboardKpiStrip accountId={selectedAccountId} account={selectedAccount} />
+        <div data-tour="dashboard-summary">
+          <DashboardKpiStrip accountId={selectedAccountId} account={selectedAccount} />
+        </div>
 
         {/* Baris 2: Kurva Performa (7) + Radar Terpanas (5) */}
         <div className="grid gap-3.5 sm:gap-4 lg:grid-cols-12 lg:gap-5">

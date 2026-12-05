@@ -16,7 +16,6 @@ import RegisterPage from '@/pages/RegisterPage'
 import ResetPasswordPage from '@/pages/ResetPasswordPage'
 import SettingsPage from '@/pages/SettingsPage'
 import SignalsPage from '@/pages/SignalsPage'
-import StrategiesPage from '@/pages/StrategiesPage'
 import AccountsPage from '@/pages/AccountsPage'
 import AccountDetailPage from '@/pages/AccountDetailPage'
 import BillingPage from '@/pages/BillingPage'
@@ -298,9 +297,7 @@ export function AppRoutes() {
           path="/strategi"
           element={
             <RequireAuth>
-              <ShellPage>
-                <StrategiesPage />
-              </ShellPage>
+              <Navigate to="/sinyal?watchlist=1" replace />
             </RequireAuth>
           }
         />

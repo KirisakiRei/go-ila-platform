@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BarChart3,
   BookOpen,
-  Bot,
   Bug,
   CreditCard,
   FlaskConical,
+  HelpCircle,
   LayoutDashboard,
   LogOut,
   MessageSquareText,
@@ -23,9 +23,10 @@ import { Badge, Button } from '@/components/ui'
 import { Logo } from '@/components/brand/Logo'
 import { useSignOut } from '@/features/auth/hooks/use-auth'
 import { UserBanners } from '@/components/layout/UserBanners'
+import { accountFlowApi } from '@/lib/auth-api'
 import { isNativeConnectorApp } from '@/lib/platform'
 import { LegalReconsentGate } from '@/features/auth/components/LegalReconsentGate'
-import { OnboardingModal } from '@/features/onboarding'
+import { TourProvider, useTour } from '@/features/tour'
 import { MobileTopBar } from '@/components/layout/MobileTopBar'
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
 import { MobileMoreDrawer } from '@/components/layout/MobileMoreDrawer'
@@ -40,18 +41,20 @@ const TIER_LABEL: Record<Tier, string> = { free: 'Free', basic: 'Basic', plus: '
 const TITLES: Record<string, string> = {
   '/dashboard': 'Dashboard',
   '/': 'Dashboard',
-  '/sinyal': 'Signals & Radar',
-  '/posisi': 'Positions',
+  '/sinyal': 'Radar & Sinyal',
+  '/posisi': 'Posisi & Eksekusi',
   '/jurnal': 'Jurnal',
-  '/akun': 'Broker Accounts',
-  '/strategi': 'Watchlist Pair',
+  '/akun': 'Akun Broker',
   '/asisten': 'ILA AI',
   '/backtest': 'Backtest ILA 2.0',
-  '/backtest/riwayat': 'Riwayat backtest',
-  '/langganan': 'Subscription & Billing',
+  '/backtest/riwayat': 'Riwayat Backtest',
+  '/langganan': 'Langganan',
   '/langganan/bayar': 'Checkout Langganan',
-  '/pengaturan': 'Settings',
-  '/pengaturan/keamanan': 'Security Settings',
+  '/pengaturan': 'Pengaturan',
+  '/pengaturan/notifikasi': 'Notifikasi',
+  '/pengaturan/profil': 'Profil & Akun',
+  '/pengaturan/keamanan': 'Keamanan',
+  '/pengaturan/perangkat': 'Perangkat & Sesi',
   '/mulai': 'Onboarding',
   '/laporkan-bug': 'Laporkan Bug',
   '/laporkan-bug/riwayat': 'Riwayat Laporan',
@@ -72,34 +75,33 @@ type NavGroup = {
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    label: 'Menu Utama',
+    label: 'Utama',
     items: [
       { to: '/dashboard', label: 'Dashboard', short: 'Dashboard', icon: LayoutDashboard, end: true },
       { to: '/mulai', label: 'Onboarding', short: 'Onboarding', icon: Sparkles },
     ],
   },
   {
-    label: 'Trading & Radar',
+    label: 'Trading',
     items: [
-      { to: '/sinyal', label: 'Signals & Radar', short: 'Signals', icon: Radio },
-      { to: '/posisi', label: 'Positions', short: 'Positions', icon: BarChart3 },
+      { to: '/sinyal', label: 'Radar & Sinyal', short: 'Radar', icon: Radio },
+      { to: '/posisi', label: 'Posisi & Eksekusi', short: 'Posisi', icon: BarChart3 },
+      { to: '/akun', label: 'Akun Broker', short: 'Akun', icon: Wallet },
+    ],
+  },
+  {
+    label: 'Analisis',
+    items: [
       { to: '/jurnal', label: 'Jurnal', short: 'Jurnal', icon: BookOpen },
-      { to: '/akun', label: 'Broker Accounts', short: 'Accounts', icon: Wallet },
-      { to: '/strategi', label: 'Watchlist Pair', short: 'Watchlist', icon: Bot },
-      { to: '/asisten', label: 'ILA AI', short: 'ILA AI', icon: MessageSquareText },
       { to: '/backtest', label: 'Backtest', short: 'Backtest', icon: FlaskConical },
+      { to: '/asisten', label: 'ILA AI', short: 'ILA AI', icon: MessageSquareText },
     ],
   },
   {
-    label: 'Akun & Billing',
+    label: 'Akun',
     items: [
-      { to: '/langganan', label: 'Subscription & Billing', short: 'Billing', icon: CreditCard },
-      { to: '/pengaturan', label: 'Settings & Security', short: 'Settings', icon: Settings },
-    ],
-  },
-  {
-    label: 'Bantuan',
-    items: [
+      { to: '/langganan', label: 'Langganan', short: 'Billing', icon: CreditCard },
+      { to: '/pengaturan', label: 'Pengaturan', short: 'Pengaturan', icon: Settings },
       { to: '/laporkan-bug', label: 'Laporkan Bug', short: 'Lapor', icon: Bug },
     ],
   },
@@ -109,25 +111,42 @@ type AppShellProps = { user: User; children: ReactNode }
 
 /**
  * Kerangka aplikasi pelanggan:
- * - Sidebar desktop fixed di kiri (tidak terikut scroll halaman utama).
- * - Mendukung mode collapse / expand dengan transisi mulus dan penyimpanan preferensi lokal.
- * - Bilah judul desktop tetap sticky di atas.
- * - Pada layar ponsel/tablet (< lg), beralih ke MobileTopBar & MobileBottomNav.
+ * - Membungkus halaman dengan TourProvider agar panduan interaktif dapat dijalankan
+ *   otomatis untuk pengguna baru atau diputar ulang kapan saja dari bilah atas.
  */
 export function AppShell({ user, children }: AppShellProps) {
+  return (
+    <TourProvider userId={user.id}>
+      <AppShellInner user={user}>{children}</AppShellInner>
+    </TourProvider>
+  )
+}
+
+function AppShellInner({ user, children }: AppShellProps) {
   useApplyUserDashboardTheme()
   const signOut = useSignOut()
   const queryClient = useQueryClient()
+  const { startTour } = useTour()
   const { pathname } = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const inviteOnly = useInviteOnly()
+  const nativeApp = isNativeConnectorApp()
+  const { data: onboarding } = useQuery({
+    queryKey: ['me', 'onboarding'],
+    queryFn: accountFlowApi.onboarding,
+    staleTime: 60 * 1000,
+  })
+  const onboardingDone = Boolean(onboarding?.done)
+
   const title =
     TITLES[pathname] ??
-    (pathname.startsWith('/jurnal/')
-      ? 'Detail Jurnal'
-      : pathname.startsWith('/backtest/')
-        ? 'Detail Backtest'
-        : 'ILA Bot')
+    (pathname.startsWith('/akun/')
+      ? 'Detail Akun Broker'
+      : pathname.startsWith('/jurnal/')
+        ? 'Detail Jurnal'
+        : pathname.startsWith('/backtest/')
+          ? 'Detail Backtest'
+          : 'ILA Platform')
 
   // State sidebar collapse / expand (tersimpan di localStorage)
   const [isCollapsed, setIsCollapsed] = useState(() => {
@@ -193,23 +212,26 @@ export function AppShell({ user, children }: AppShellProps) {
     }
   }, [queryClient])
 
-  // Menu billing hanya berguna bila ada yang bisa dibeli. Saat invite only,
-  // kelompoknya hilang sama sekali supaya tidak ada pintu mati di sidebar.
-  const navGroups = inviteOnly
-    ? NAV_GROUPS.map((group) =>
-        group.label === 'Akun & Billing'
-          ? { ...group, label: 'Akun', items: group.items.filter((item) => item.to !== '/langganan') }
-          : group,
-      ).filter((group) => group.items.length > 0)
-    : NAV_GROUPS
+  // Sembunyikan menu Langganan saat invite-only/native dan sembunyikan Onboarding saat sudah selesai.
+  const hideBilling = inviteOnly || nativeApp
+  const navGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => {
+      if (hideBilling && item.to === '/langganan') return false
+      if (onboardingDone && item.to === '/mulai') return false
+      return true
+    }),
+  })).filter((group) => group.items.length > 0)
 
   return (
     <div className="flex min-h-screen w-full flex-col overflow-x-clip lg:flex-row">
       <LegalReconsentGate />
-      {!pathname.startsWith('/approve') && <OnboardingModal />}
-
-      {/* Top Bar khusus tampilan Mobile (< lg) */}
-      <MobileTopBar user={user} onOpenMenu={() => setMobileMenuOpen(true)} />
+      {/* Top Bar khusus tampilan Mobile & Tablet (< lg) */}
+      <MobileTopBar
+        user={user}
+        onOpenMenu={() => setMobileMenuOpen(true)}
+        onStartTour={startTour}
+      />
 
       {/* Sidebar tetap di kiri untuk layar Desktop (>= lg) — Fixed & tidak terikut scroll */}
       <aside
@@ -350,6 +372,15 @@ export function AppShell({ user, children }: AppShellProps) {
           <div className="flex items-center gap-2">
             <span className="text-[12px] text-muted-foreground">{user.email}</span>
             <Badge variant="muted">{TIER_LABEL[user.tier]}</Badge>
+            <button
+              type="button"
+              onClick={startTour}
+              title="Panduan & Tour Interaktif"
+              aria-label="Mulai Panduan & Tour"
+              className="flex h-8 w-8 items-center justify-center rounded-md border border-border/80 bg-card/60 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <HelpCircle className="h-4 w-4" aria-hidden="true" />
+            </button>
             <ThemeIconButton className="border border-border/80 bg-card/60" />
             <Button variant="ghost" size="sm" onClick={signOut}>
               Keluar
@@ -373,7 +404,9 @@ export function AppShell({ user, children }: AppShellProps) {
         open={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
         user={user}
-        inviteOnly={inviteOnly}
+        inviteOnly={hideBilling}
+        hideOnboarding={onboardingDone}
+        onStartTour={startTour}
       />
     </div>
   )

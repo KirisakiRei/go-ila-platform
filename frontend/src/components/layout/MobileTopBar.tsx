@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Bell, Menu, User as UserIcon } from 'lucide-react'
+import { Bell, HelpCircle, Menu, User as UserIcon } from 'lucide-react'
 import { ThemeIconButton } from '@/components/layout/ThemeToggle'
 import type { Tier, User } from '@/types/api'
 
@@ -8,9 +8,10 @@ const TIER_LABEL: Record<Tier, string> = { free: 'Free', basic: 'Basic', plus: '
 type MobileTopBarProps = {
   user: User
   onOpenMenu: () => void
+  onStartTour?: () => void
 }
 
-export function MobileTopBar({ user, onOpenMenu }: MobileTopBarProps) {
+export function MobileTopBar({ user, onOpenMenu, onStartTour }: MobileTopBarProps) {
   const tierName = TIER_LABEL[user.tier] ?? 'Free'
 
   return (
@@ -34,8 +35,20 @@ export function MobileTopBar({ user, onOpenMenu }: MobileTopBarProps) {
         </Link>
       </div>
 
-      {/* Kanan: Tema + Notifikasi (menuju Sinyal) + Avatar Profil (menuju Pengaturan) */}
-      <div className="flex items-center gap-1.5">
+      {/* Kanan: Panduan (?) + Tema + Notifikasi (menuju Sinyal) + Avatar Profil (menuju Pengaturan) */}
+      <div className="flex items-center gap-1">
+        {onStartTour && (
+          <button
+            type="button"
+            onClick={onStartTour}
+            aria-label="Mulai Panduan & Tour"
+            title="Panduan & Tour Interaktif"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <HelpCircle className="h-[1.125rem] w-[1.125rem]" />
+          </button>
+        )}
+
         <ThemeIconButton className="h-9 w-9" />
 
         <Link

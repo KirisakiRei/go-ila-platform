@@ -4,7 +4,9 @@ import {
   BarChart3,
   ChevronRight,
   Clock,
+  Info,
   Layers,
+  Plus,
   Radio,
   RotateCw,
   Settings,
@@ -65,8 +67,9 @@ type SignalsMobileViewProps = {
   snapshotSignal?: Signal | null
   onSelectSnapshot?: (signal: Signal | null) => void
   onOpenSettings?: () => void
+  onOpenWatchlist?: () => void
+  onOpenGuide?: () => void
 }
-
 export function SignalsMobileView({
   signals = [],
   allPairs,
@@ -87,6 +90,8 @@ export function SignalsMobileView({
   snapshotSignal = null,
   onSelectSnapshot,
   onOpenSettings,
+  onOpenWatchlist,
+  onOpenGuide,
 }: SignalsMobileViewProps) {
   const [activeTab, setActiveTab] = useState<TabFilter>('all')
   const [pairSection, setPairSection] = useState<PairSection>('radar')
@@ -499,8 +504,11 @@ export function SignalsMobileView({
 
   return (
     <div className="flex flex-col gap-3.5 lg:hidden">
-      {/* 1. Header: Live Radar Status + Refetch Button */}
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card p-3.5 shadow-xs">
+      {/* 1. Header: Live Radar Status + Watchlist + Refetch Button */}
+      <div
+        data-tour="signals-watchlist"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-3.5 shadow-xs"
+      >
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-background">
             <Radio className="h-[1.125rem] w-[1.125rem] animate-pulse" />
@@ -508,7 +516,7 @@ export function SignalsMobileView({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <h2 className="truncate text-sm font-bold tracking-tight text-foreground">
-                {activePair ? `Radar · ${activePair}` : 'Signals & Radar'}
+                {activePair ? `Radar · ${activePair}` : 'Radar & Sinyal'}
               </h2>
               <span className="flex h-2 w-2 shrink-0 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20" />
             </div>
@@ -517,8 +525,28 @@ export function SignalsMobileView({
             </p>
           </div>
         </div>
-
         <div className="flex shrink-0 items-center gap-1.5">
+          {!activePair && onOpenGuide && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onOpenGuide}
+              className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+              aria-label="Alur Metode Analisis"
+            >
+              <Info className="h-4 w-4" />
+            </Button>
+          )}
+          {!activePair && onOpenWatchlist && (
+            <Button
+              size="sm"
+              onClick={onOpenWatchlist}
+              className="h-8 gap-1 px-2.5 text-xs font-semibold"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Watchlist</span>
+            </Button>
+          )}
           {activePair && (
             <Button
               variant="outline"
