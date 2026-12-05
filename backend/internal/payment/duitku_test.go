@@ -61,10 +61,13 @@ func TestDuitkuCreateDirectTransaction_QRISAndVA(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListPaymentMethods error: %v", err)
 	}
-	if len(methods) != 7 {
-		t.Fatalf("jumlah metode = %d, ingin 7", len(methods))
+	if len(methods) != 5 {
+		t.Fatalf("jumlah metode = %d, ingin 5 (QRIS SP + 4 VA)", len(methods))
 	}
 	for _, m := range methods {
+		if m.Code == "DA" || m.Code == "SA" {
+			t.Fatalf("channel e-wallet %s seharusnya nonaktif", m.Code)
+		}
 		if m.Code == "SP" && (m.FeeIDR != 0 || m.FeeByCustomer) {
 			t.Fatalf("QRIS SP harus gratis bagi customer, dapat fee=%d feeByCustomer=%v", m.FeeIDR, m.FeeByCustomer)
 		}
@@ -108,6 +111,14 @@ func TestDuitkuCreateDirectTransaction_QRISAndVA(t *testing.T) {
 	}
 	if vaTxn.VANumber != "7007014001444348" || vaTxn.FeeIDR != 4000 {
 		t.Fatalf("hasil VA tidak sesuai: %+v", vaTxn)
+	}
+	// Channel e-wallet nonaktif (DA/SA) wajib ditolak pada inquiry.
+	if _, err := gw.CreateDirectTransaction(context.Background(), CreateInput{
+		InvoiceNumber: "ILA-2026-000003",
+		AmountIDR:     299000,
+		PaymentMethod: "DA",
+	}); err == nil {
+		t.Fatal("channel e-wallet DA seharusnya ditolak saat nonaktif")
 	}
 }
 
@@ -244,7 +255,7 @@ func TestDuitkuLiveSandbox(t *testing.T) {
 	}
 
 	stamp := time.Now().Unix()
-	channels := []string{"SP", "BC", "BR", "BV", "M2", "DA", "SA"}
+	channels := []string{"SP", "BC", "BR", "BV", "M2"}
 	t.Logf("=== CREATE DIRECT TRANSACTION (v2/inquiry) + TRANSACTION STATUS ===")
 	for _, code := range channels {
 		orderID := fmt.Sprintf("ILA-SBX-%d-%s", stamp, code)

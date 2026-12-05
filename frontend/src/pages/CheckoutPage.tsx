@@ -440,7 +440,8 @@ export default function CheckoutPage() {
                     <CardTitle className="text-sm font-semibold">Pilih Metode Pembayaran</CardTitle>
                   </div>
                   <CardDescription className="text-xs">
-                    QRIS bebas biaya layanan. Virtual Account &amp; E-Wallet menampilkan biaya kanal secara transparan.
+                    QRIS bebas biaya layanan (mendukung DANA, ShopeePay, GoPay, OVO &amp; m-banking). Virtual Account
+                    menampilkan biaya kanal secara transparan.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">

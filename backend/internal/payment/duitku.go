@@ -74,22 +74,8 @@ var duitkuAllowedChannels = []duitkuChannelMeta{
 		FeeByCustomer: true,
 		ExpiryMinutes: 1440,
 	},
-	{
-		Code:          "DA",
-		Name:          "DANA",
-		Category:      "ewallet",
-		Description:   "Bayar langsung lewat aplikasi DANA",
-		FeeByCustomer: true,
-		ExpiryMinutes: 1440,
-	},
-	{
-		Code:          "SA",
-		Name:          "ShopeePay",
-		Category:      "ewallet",
-		Description:   "Bayar langsung lewat aplikasi Shopee / ShopeePay",
-		FeeByCustomer: true,
-		ExpiryMinutes: 15,
-	},
+	// E-Wallet (DA/SA) dinonaktifkan sementara agar seluruh checkout 100% white-label;
+	// pengguna DANA & ShopeePay tetap dapat membayar gratis lewat QRIS (SP).
 }
 
 func findDuitkuChannel(code string) (duitkuChannelMeta, bool) {

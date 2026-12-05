@@ -190,8 +190,8 @@ export default function AdminPaymentSandboxPage() {
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              Uji coba langsung seluruh 7 channel Duitku Sandbox memakai UI white-label kita tanpa memengaruhi tagihan
-              pelanggan atau membuka halaman bayar ke publik.
+              Uji coba langsung seluruh 5 channel aktif Duitku Sandbox (QRIS + 4 Bank VA) memakai UI white-label kita
+              tanpa memengaruhi tagihan pelanggan atau membuka halaman bayar ke publik.
             </p>
           </div>
           {overview.data?.callback_url && (

@@ -35,8 +35,6 @@ const SAMPLE_METHODS = [
   { code: 'BR', name: 'BRI Virtual Account (BRIVA)', category: 'va', description: 'BRIVA', fee_idr: 3000, fee_by_customer: true },
   { code: 'BV', name: 'BSI Virtual Account', category: 'va', description: 'BSI VA', fee_idr: 3000, fee_by_customer: true },
   { code: 'M2', name: 'Mandiri Virtual Account', category: 'va', description: 'Mandiri VA', fee_idr: 4000, fee_by_customer: true },
-  { code: 'DA', name: 'DANA', category: 'ewallet', description: 'DANA', fee_idr: 4500, fee_by_customer: true },
-  { code: 'SA', name: 'ShopeePay', category: 'ewallet', description: 'ShopeePay', fee_idr: 4500, fee_by_customer: true },
 ]
 
 describe('CheckoutPage Duitku White-Label', () => {
@@ -91,7 +89,7 @@ describe('CheckoutPage Duitku White-Label', () => {
     expect(screen.getAllByText('Gratis biaya layanan').length).toBeGreaterThan(0)
     expect(screen.getAllByText('BCA Virtual Account').length).toBeGreaterThan(0)
     expect(screen.getAllByText('BSI Virtual Account').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('DANA').length).toBeGreaterThan(0)
+    expect(screen.queryByText('DANA')).toBeNull()
 
     // Pilih BCA Virtual Account (desktop button).
     const bcaButtons = screen.getAllByRole('button', { name: /BCA Virtual Account/i })

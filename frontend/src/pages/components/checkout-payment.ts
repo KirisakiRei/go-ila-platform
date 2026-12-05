@@ -27,13 +27,13 @@ export type CheckoutInvoiceState = {
   paid_at?: TimePair | null
 }
 
-/** Daftar 7 channel Duitku yang diaktifkan; dipakai sebagai fallback saat API metode belum menjawab. */
+/** Daftar 5 channel Duitku aktif (QRIS + 4 VA); fallback saat API metode belum menjawab. */
 export const FALLBACK_PAYMENT_METHODS: PaymentMethodOption[] = [
   {
     code: 'SP',
     name: 'QRIS (ShopeePay)',
     category: 'qris',
-    description: 'Scan dari semua e-wallet & m-banking berlogo QRIS',
+    description: 'Scan dari semua e-wallet (DANA, ShopeePay, GoPay, OVO) & m-banking',
     fee_idr: 0,
     fee_by_customer: false,
   },
@@ -66,22 +66,6 @@ export const FALLBACK_PAYMENT_METHODS: PaymentMethodOption[] = [
     name: 'Mandiri Virtual Account',
     category: 'va',
     description: "Transfer otomatis via Livin' by Mandiri atau ATM Mandiri",
-    fee_idr: 0,
-    fee_by_customer: true,
-  },
-  {
-    code: 'DA',
-    name: 'DANA',
-    category: 'ewallet',
-    description: 'Lanjutkan otorisasi pembayaran langsung di aplikasi DANA',
-    fee_idr: 0,
-    fee_by_customer: true,
-  },
-  {
-    code: 'SA',
-    name: 'ShopeePay',
-    category: 'ewallet',
-    description: 'Lanjutkan otorisasi pembayaran langsung di aplikasi ShopeePay',
     fee_idr: 0,
     fee_by_customer: true,
   },
