@@ -584,7 +584,7 @@ export function SignalsMobileView({
 
       {/* 2. Chip Filter Pair (Wrap Rapi — Bebas Horizontal Scroll) */}
       {allPairs.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div data-tour="signals-grid" className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={onBackToPairs}
@@ -885,7 +885,9 @@ export function SignalsMobileView({
           )}
         </div>
       ) : (
-        signalListBlock
+        <div data-tour={allPairs.length === 0 ? 'signals-grid' : undefined} className="space-y-3">
+          {signalListBlock}
+        </div>
       )}
     </div>
   )

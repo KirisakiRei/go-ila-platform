@@ -68,7 +68,8 @@ describe('TourProvider & TourOverlay', () => {
 
     // Lanjut ke langkah 2
     fireEvent.click(screen.getByRole('button', { name: /Mulai Tour/i }))
-    expect(await screen.findByText('Ringkasan & Kondisi Harian')).toBeInTheDocument()
+    expect(await screen.findByText('Ringkasan Saldo & Performa')).toBeInTheDocument()
+    expect(screen.getByText('Dashboard')).toBeInTheDocument()
 
     // Kembali ke langkah 1 lalu lewati
     fireEvent.click(screen.getByRole('button', { name: /Kembali/i }))
@@ -187,5 +188,58 @@ describe('PengaturanPairModal mode satu akun', () => {
     expect(screen.getByText('Konfigurasi XAUUSD — Akun Utama')).toBeInTheDocument()
     expect(await screen.findByText('Akun Utama')).toBeInTheDocument()
     expect(screen.queryByText('Akun Kedua')).not.toBeInTheDocument()
+  })
+
+  it('menampilkan Mode Pantau tanpa kolom Eksekusi saat user belum punya akun broker', async () => {
+    vi.spyOn(strategySwitchApi, 'matrix').mockResolvedValue({
+      symbol: 'EURUSD',
+      accounts: [
+        {
+          account_id: 'u:11111111222233334444555555555555',
+          label: 'Pantau Radar',
+          broker_type: 'watch',
+          is_dry_run: false,
+          is_active: true,
+          strategies: { 'ila-2.0': true, 'ila-3.0': false },
+          allowed: { 'ila-2.0': true, 'ila-3.0': false },
+        },
+      ],
+    })
+    vi.spyOn(timeframeSwitchApi, 'matrix').mockResolvedValue({
+      symbol: 'EURUSD',
+      auto_allowed: false,
+      tersedia: { 'ila-2.0': [{ htf: 'H4', ltf: 'M15', label: 'H4 · M15' }] },
+      groups: [
+        {
+          strategy: 'ila-2.0',
+          accounts: [
+            {
+              account_id: 'u:11111111222233334444555555555555',
+              label: 'Pantau Radar',
+              pair_allowed: false,
+              pairs: [{ htf: 'H4', ltf: 'M15', watch: false, auto: false }],
+            },
+          ],
+        },
+      ],
+    })
+
+    const qc = makeQueryClient()
+    render(
+      <QueryClientProvider client={qc}>
+        <PengaturanPairModal
+          open
+          onClose={() => {}}
+          symbol="EURUSD"
+          initialStrategy="ila-2.0"
+          adaIla3={false}
+        />
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('Pantau Radar')).toBeInTheDocument()
+    expect(screen.getByText('Mode Pantau')).toBeInTheDocument()
+    expect(screen.queryByText('Eksekusi')).not.toBeInTheDocument()
+    expect(screen.getByText(/Mode pantau tanpa broker/i)).toBeInTheDocument()
   })
 })

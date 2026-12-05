@@ -299,3 +299,81 @@ func TestTimeframeMatrixDanSet_MenghormatiFilterPairAkun(t *testing.T) {
 		t.Fatalf("mengubah watch tanpa auto harus diizinkan: %v", err)
 	}
 }
+
+func TestTimeframeSwitch_ModeTanpaBrokerDanBerhentiSaatAdaBroker(t *testing.T) {
+	accounts := &fakeStrategyLister{}
+	strats := &fakeStrategyRepo{}
+	repo := &fakeTimeframeRepo{}
+	tierFeature := &fakeTierFeature{values: map[string]map[string]string{
+		model.TierPlus: {model.FeatureAutoExecute: "true"},
+	}}
+	svc := NewTimeframeSwitchService(
+		accounts,
+		strats,
+		repo,
+		nil,
+		nil,
+		func(_ context.Context, _ string) (string, error) { return model.TierPlus, nil },
+		tierFeature,
+	)
+
+	scopeID := model.UserWatchScopeID("u-nobroker")
+	matrix, err := svc.Matrix(context.Background(), "u-nobroker", "EURUSD")
+	if err != nil {
+		t.Fatalf("Matrix tanpa broker: %v", err)
+	}
+	if matrix.AutoAllowed {
+		t.Fatal("user tanpa broker tidak boleh auto_allowed=true")
+	}
+	if len(matrix.Groups) == 0 || len(matrix.Groups[0].Akun) != 1 {
+		t.Fatalf("harus ada 1 scope pantau virtual, dapat groups=%+v", matrix.Groups)
+	}
+	if matrix.Groups[0].Akun[0].AccountID != scopeID {
+		t.Fatalf("account_id = %q, ingin %q", matrix.Groups[0].Akun[0].AccountID, scopeID)
+	}
+	for _, p := range matrix.Groups[0].Akun[0].Pairs {
+		if p.Watch || p.Auto {
+			t.Fatalf("default pair baru harus watch=false auto=false, dapat %+v", p)
+		}
+	}
+
+	// User tanpa broker boleh menyalakan Pantau (watch=true, auto=false).
+	if _, err := svc.Set(context.Background(), "u-nobroker", scopeID, "EURUSD", dto.UpdateTimeframeSwitchRequest{
+		Strategy: "ila-2.0",
+		Pairs:    []dto.TimeframeSwitchItem{{Htf: "H4", Ltf: "M15", Watch: true, Auto: false}},
+	}); err != nil {
+		t.Fatalf("Set pantau tanpa broker seharusnya berhasil: %v", err)
+	}
+
+	// Auto tanpa broker harus ditolak.
+	if _, err := svc.Set(context.Background(), "u-nobroker", scopeID, "EURUSD", dto.UpdateTimeframeSwitchRequest{
+		Strategy: "ila-2.0",
+		Pairs:    []dto.TimeframeSwitchItem{{Htf: "H4", Ltf: "M15", Watch: true, Auto: true}},
+	}); err == nil {
+		t.Fatal("Set auto=true tanpa broker harus ditolak")
+	}
+
+	// Begitu user menambah 1 akun broker nyata, mode tanpa broker tidak lagi berlaku.
+	accounts.accounts = []model.BrokerAccount{{
+		Base:       model.Base{ID: "acc-real-1"},
+		UserID:     "u-nobroker",
+		Label:      "Broker Nyata",
+		BrokerType: "matchtrader",
+		IsActive:   true,
+	}}
+	matrixAfter, err := svc.Matrix(context.Background(), "u-nobroker", "EURUSD")
+	if err != nil {
+		t.Fatalf("Matrix setelah punya broker: %v", err)
+	}
+	if len(matrixAfter.Groups) > 0 && len(matrixAfter.Groups[0].Akun) > 0 {
+		if matrixAfter.Groups[0].Akun[0].AccountID == scopeID {
+			t.Fatal("scope tanpa broker tidak boleh muncul lagi setelah user punya akun broker")
+		}
+	}
+	if _, err := svc.Set(context.Background(), "u-nobroker", scopeID, "EURUSD", dto.UpdateTimeframeSwitchRequest{
+		Strategy: "ila-2.0",
+		Pairs:    []dto.TimeframeSwitchItem{{Htf: "H4", Ltf: "M15", Watch: true, Auto: false}},
+	}); err == nil {
+		t.Fatal("Set pada scope tanpa broker harus ditolak setelah user punya akun broker")
+	}
+}

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"ila/backend/internal/model"
 	"sort"
 	"time"
 )
@@ -162,9 +163,20 @@ func (s *Service) metodeMenyala(ctx context.Context, userID, symbol string) []st
 		}
 	}
 
-	// Tidak ada akun aktif: tetap minta feed metode bawaan supaya dasbor tetap
-	// punya data saat akun baru ditambahkan.
-	if !adaAkunAktif {
+	// Tidak ada akun broker sama sekali: cek saklar scope pantau tanpa broker.
+	if len(accounts) == 0 {
+		if metode, diatur := saklar[model.UserWatchScopeID(userID)]; diatur {
+			for strategy, aktif := range metode {
+				if aktif {
+					menyala[strategy] = true
+				}
+			}
+		} else {
+			menyala["ila-2.0"] = true
+		}
+	} else if !adaAkunAktif {
+		// Semua akun broker nonaktif: tetap minta feed metode bawaan supaya dasbor
+		// punya data saat akun diaktifkan kembali.
 		menyala["ila-2.0"] = true
 	}
 

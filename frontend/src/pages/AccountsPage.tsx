@@ -124,24 +124,28 @@ export default function AccountsPage() {
       )}
 
       {data?.length === 0 && !isLoading && (
-        <EmptyState
-          title="Belum ada akun terhubung"
-          description={
-            limit === 0
-              ? 'Upgrade paket terlebih dahulu untuk menghubungkan akun broker.'
-              : 'Hubungkan akun cTrader, Match-Trader, atau MetaTrader 5 untuk mulai menerima eksekusi sinyal.'
-          }
-        />
+        <div data-tour="accounts-list">
+          <EmptyState
+            title="Belum ada akun terhubung"
+            description={
+              limit === 0
+                ? 'Upgrade paket terlebih dahulu untuk menghubungkan akun broker.'
+                : 'Hubungkan akun cTrader, Match-Trader, atau MetaTrader 5 untuk mulai menerima eksekusi sinyal.'
+            }
+          />
+        </div>
       )}
 
       {data && data.length > 0 && (
-        <Section title="Akun Terhubung" description="Kredensial broker disimpan terenkripsi.">
-          <div className="flex flex-col gap-3">
-            {data.map((account) => (
-              <AccountCard key={account.id} account={account} />
-            ))}
-          </div>
-        </Section>
+        <div data-tour="accounts-list">
+          <Section title="Akun Terhubung" description="Kredensial broker disimpan terenkripsi.">
+            <div className="flex flex-col gap-3">
+              {data.map((account) => (
+                <AccountCard key={account.id} account={account} />
+              ))}
+            </div>
+          </Section>
+        </div>
       )}
 
       {/* Modal Tambah Akun Broker */}

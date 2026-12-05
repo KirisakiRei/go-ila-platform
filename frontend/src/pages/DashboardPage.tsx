@@ -386,7 +386,7 @@ export default function DashboardPage() {
           <div className="min-w-0 lg:col-span-7">
             <PerformanceCurveCard accountId={selectedAccountId} />
           </div>
-          <div className="min-w-0 lg:col-span-5">
+          <div data-tour="dashboard-radar" className="min-w-0 lg:col-span-5">
             <RadarPriorityCard />
           </div>
         </div>

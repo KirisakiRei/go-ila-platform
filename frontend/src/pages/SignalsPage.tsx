@@ -58,6 +58,7 @@ import {
 import { slotPalingDekat, stageOf, type SlotStage } from '@/features/signals/lib/slot-stage'
 import { CallEntryAlertBanner } from '@/features/signals/components/CallEntryAlertBanner'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
+import { PengaturanPairModal } from '@/features/signals/components/PengaturanPairModal'
 import { SignalAccountPickerModal } from '@/features/signals/components/SignalAccountPickerModal'
 import {
   MethodGuideModal,
@@ -122,6 +123,7 @@ export default function SignalsPage() {
   const [snapshotSignal, setSnapshotSignal] = useState<Signal | null>(null)
   const [historyOpen, setHistoryOpen] = useState(true)
   const [accountPickerOpen, setAccountPickerOpen] = useState(false)
+  const [watchModalOpen, setWatchModalOpen] = useState(false)
   const [watchlistOpenState, setWatchlistOpenState] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
   const watchlistOpen = watchlistOpenState || params.get('watchlist') === '1'
@@ -272,6 +274,10 @@ export default function SignalsPage() {
   const handleOpenSettings = useCallback(() => {
     if (!activePair) return
     const list = accounts ?? []
+    if (list.length === 0) {
+      setWatchModalOpen(true)
+      return
+    }
     const onlyAccount = list.length === 1 ? list[0] : undefined
     if (onlyAccount) {
       goToAccountPairSettings(onlyAccount.id, activePair)
@@ -291,14 +297,23 @@ export default function SignalsPage() {
   const sharedModals = (
     <>
       {activePair && (
-        <SignalAccountPickerModal
-          open={accountPickerOpen}
-          onClose={() => setAccountPickerOpen(false)}
-          symbol={activePair}
-          accounts={accounts ?? []}
-          onSelectAccount={(accountId) => goToAccountPairSettings(accountId, activePair)}
-          onGoToAccounts={() => navigate('/akun')}
-        />
+        <>
+          <PengaturanPairModal
+            open={watchModalOpen}
+            onClose={() => setWatchModalOpen(false)}
+            symbol={activePair}
+            initialStrategy={activeStrategyFilter}
+            adaIla3={adaIla3}
+          />
+          <SignalAccountPickerModal
+            open={accountPickerOpen}
+            onClose={() => setAccountPickerOpen(false)}
+            symbol={activePair}
+            accounts={accounts ?? []}
+            onSelectAccount={(accountId) => goToAccountPairSettings(accountId, activePair)}
+            onGoToAccounts={() => navigate('/akun')}
+          />
+        </>
       )}
       <WatchlistManagerModal open={watchlistOpen} onClose={closeWatchlist} />
       <MethodGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
@@ -842,7 +857,7 @@ export default function SignalsPage() {
         </div>
       ) : (
         /* OVERVIEW GRID VIEW PER PAIR */
-        <div className="space-y-6">
+        <div data-tour="signals-grid" className="space-y-6">
           {allPairs.length === 0 ? (
             <Card>
               <CardContent className="py-12 text-center">
@@ -957,6 +972,7 @@ function PairOverviewCard({
   const tabAktif =
     metodeTampil.find((m) => m.strategy === tabPilihan) ?? metodeTampil[0] ?? null
   const terdekat = tabAktif ? slotPalingDekat(tabAktif.slots, tabAktif.strategy) : null
+  const pantauBelumAktif = hasActiveSub && !loadingStrat && !loadingTf && !tabAktif
 
   return (
     <Card className="flex flex-col overflow-hidden border-border bg-card transition-colors duration-150 hover:border-foreground/30">
@@ -969,13 +985,23 @@ function PairOverviewCard({
             <div>
               <CardTitle className="text-base font-bold tracking-tight">{symbol}</CardTitle>
               <p className="text-[11px] text-muted-foreground">
-                {hasActiveSub ? 'Dipantau aktif' : 'Riwayat arsip'}
+                {!hasActiveSub
+                  ? 'Riwayat arsip'
+                  : pantauBelumAktif
+                    ? 'Pantau belum aktif'
+                    : 'Dipantau aktif'}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
             {hasActiveSub && (
-              <span className="flex h-2 w-2 rounded-full bg-emerald-500" title="Aktif dipantau" />
+              <span
+                className={cn(
+                  'flex h-2 w-2 rounded-full',
+                  pantauBelumAktif ? 'bg-amber-500/80' : 'bg-emerald-500',
+                )}
+                title={pantauBelumAktif ? 'Pantau belum aktif' : 'Aktif dipantau'}
+              />
             )}
             <Badge variant="outline" className="text-[10px]">
               {setupCount} Setup
@@ -983,13 +1009,15 @@ function PairOverviewCard({
           </div>
         </div>
       </CardHeader>
-
       <CardContent className="space-y-3 pt-3.5">
         {loadingStrat || loadingTf ? (
           <Skeleton className="h-24 w-full rounded-lg" />
         ) : !tabAktif ? (
-          <div className="rounded-lg border border-dashed border-border/80 bg-secondary/20 px-3 py-5 text-center text-xs text-muted-foreground">
-            Belum ada metode atau time cycle yang dipantau.
+          <div className="rounded-lg border border-dashed border-border/80 bg-secondary/20 px-3 py-4 text-center">
+            <p className="text-xs font-semibold text-foreground">Pantau belum aktif</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              Buka detail pair lalu aktifkan time cycle di Pengaturan.
+            </p>
           </div>
         ) : (
           <div className="space-y-2.5">

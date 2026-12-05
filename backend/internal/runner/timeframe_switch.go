@@ -65,8 +65,10 @@ func (s *Service) putuskanTimeframe(ctx context.Context, accountID, symbol, stra
 
 	perMetode, ada := switches[accountID]
 	if !ada {
-		// Belum pernah diatur: jangan ubah perilaku akun ini.
-		return TimeframeIkuti
+		// Pair belum pernah dinyalakan pantauannya pada akun/scope ini:
+		// default OFF (abaikan) agar pair baru di watchlist tidak langsung
+		// memicu pantauan maupun eksekusi tanpa persetujuan user.
+		return TimeframeAbaikan
 	}
 	pasangan, ada := perMetode[strategy]
 	if !ada {

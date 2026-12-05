@@ -69,6 +69,8 @@ export function PengaturanPairModal({
   const tfGroup = tfMatrix?.groups?.find((g) => g.strategy === tab)
   const autoAllowed = Boolean(tfMatrix?.auto_allowed)
   const isSingleAccount = Boolean(accountId)
+  const isWatchOnlyScope =
+    !isSingleAccount && accounts.length === 1 && accounts[0]?.broker_type === 'watch'
 
   const toggleTf = (
     account: { account_id: string; pairs: TimeframeSwitchItem[] },
@@ -93,7 +95,9 @@ export function PengaturanPairModal({
       description={
         isSingleAccount
           ? 'Atur metode analisis serta toggle pantau dan eksekusi otomatis per time cycle khusus akun ini.'
-          : 'Aktifkan metode analisis dan atur toggle pantau serta eksekusi otomatis per time cycle untuk tiap akun.'
+          : isWatchOnlyScope
+            ? 'Aktifkan metode analisis dan pilih time cycle yang ingin dipantau. Hubungkan akun broker untuk eksekusi otomatis.'
+            : 'Aktifkan metode analisis dan atur toggle pantau serta eksekusi otomatis per time cycle untuk tiap akun.'
       }
     >
       {/* Tab Metode: ILA 2.0 vs ILA 3.0 */}
@@ -152,6 +156,7 @@ export function PengaturanPairModal({
               ubahTf.variables?.accountID === account.account_id &&
               ubahTf.variables?.strategy === tab
             const namaAkun = account.label || accountLabel || 'Akun Broker'
+            const isVirtualWatch = account.broker_type === 'watch'
 
             return (
               <div
@@ -165,9 +170,15 @@ export function PengaturanPairModal({
                       <span className="truncate text-xs font-bold text-foreground">
                         {namaAkun}
                       </span>
-                      <span className="text-[10px] uppercase text-muted-foreground">
-                        {account.broker_type}
-                      </span>
+                      {isVirtualWatch ? (
+                        <Badge variant="outline" className="text-[9.5px]">
+                          Mode Pantau
+                        </Badge>
+                      ) : (
+                        <span className="text-[10px] uppercase text-muted-foreground">
+                          {account.broker_type}
+                        </span>
+                      )}
                       {account.is_dry_run && (
                         <Badge variant="muted" className="text-[9.5px]">
                           Simulasi
@@ -294,7 +305,9 @@ export function PengaturanPairModal({
 
                     {!autoAllowed && (
                       <div className="bg-secondary/10 px-3.5 py-2 text-[11px] text-muted-foreground">
-                        Eksekusi otomatis tidak tersedia pada paket saat ini.
+                        {isVirtualWatch
+                          ? 'Mode pantau tanpa broker — hubungkan akun broker di menu Akun Broker untuk mengaktifkan eksekusi otomatis.'
+                          : 'Eksekusi otomatis tidak tersedia pada paket saat ini.'}
                       </div>
                     )}
                   </div>

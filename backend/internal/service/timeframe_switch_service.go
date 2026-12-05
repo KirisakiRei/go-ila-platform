@@ -107,24 +107,30 @@ func (s *timeframeSwitchService) Matrix(ctx context.Context, userID, symbol stri
 	if err != nil {
 		return nil, err
 	}
-
+	noBrokerMode := len(accounts) == 0
+	if noBrokerMode {
+		accounts = []model.BrokerAccount{{
+			Base:       model.Base{ID: model.UserWatchScopeID(userID)},
+			UserID:     userID,
+			Label:      "Pantau Radar",
+			BrokerType: "watch",
+			IsActive:   true,
+		}}
+	}
 	tersedia, err := s.pasanganTersedia(ctx)
 	if err != nil {
 		return nil, err
 	}
-
 	existing, err := s.timeframes.ListByUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-
 	// Saring lewat metode yang dinyalakan akun: saklar timeframe hanya bermakna
 	// untuk metode yang benar-benar dijalankan.
-	methoden, err := s.metodePerAkun(ctx, userID)
+	methoden, err := s.metodePerAkun(ctx, userID, symbol, accounts, noBrokerMode)
 	if err != nil {
 		return nil, err
 	}
-
 	// Indeks saklar: akun|metode|htf|ltf -> baris.
 	indeks := make(map[string]model.AccountPairTimeframe, len(existing))
 	for _, row := range existing {
@@ -134,11 +140,13 @@ func (s *timeframeSwitchService) Matrix(ctx context.Context, userID, symbol stri
 		key := row.BrokerAccountID + "|" + row.Strategy + "|" + row.Htf + "|" + row.Ltf
 		indeks[key] = row
 	}
-
-	autoAllowed := s.autoDiizinkan(ctx, userID)
-
+	autoAllowed := !noBrokerMode && s.autoDiizinkan(ctx, userID)
 	allowedByAccount := make(map[string]bool, len(accounts))
 	for _, account := range accounts {
+		if noBrokerMode {
+			allowedByAccount[account.ID] = false
+			continue
+		}
 		ok, err := s.pairDiizinkan(ctx, userID, account.ID, symbol)
 		if err != nil {
 			return nil, err
@@ -200,23 +208,46 @@ func (s *timeframeSwitchService) Set(ctx context.Context, userID, accountID, sym
 		return nil, fmt.Errorf("%w: metode %s tidak dikenal", apperror.ErrBadRequest, strategy)
 	}
 
-	account, err := s.accounts.FindByID(ctx, accountID)
-	if err != nil || account == nil || account.UserID != userID {
-		return nil, apperror.ErrNotFound
+	noBrokerMode := accountID == model.UserWatchScopeID(userID)
+	var scopeAccounts []model.BrokerAccount
+	if noBrokerMode {
+		// Scope pantau tanpa broker hanya sah saat user belum memiliki akun broker.
+		list, err := s.accounts.ListByUser(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if len(list) > 0 {
+			return nil, apperror.ErrNotFound
+		}
+		scopeAccounts = []model.BrokerAccount{{
+			Base:       model.Base{ID: accountID},
+			UserID:     userID,
+			Label:      "Pantau Radar",
+			BrokerType: "watch",
+			IsActive:   true,
+		}}
+	} else {
+		account, err := s.accounts.FindByID(ctx, accountID)
+		if err != nil || account == nil || account.UserID != userID {
+			return nil, apperror.ErrNotFound
+		}
+		scopeAccounts = []model.BrokerAccount{*account}
 	}
-
-	methoden, err := s.metodePerAkun(ctx, userID)
+	methoden, err := s.metodePerAkun(ctx, userID, symbol, scopeAccounts, noBrokerMode)
 	if err != nil {
 		return nil, err
 	}
 	if !berisi(methoden, strategy) {
 		return nil, fmt.Errorf("%w: metode %s tidak aktif untuk akun ini", apperror.ErrForbidden, strategy)
 	}
-
-	autoAllowed := s.autoDiizinkan(ctx, userID)
-	pairAllowed, err := s.pairDiizinkan(ctx, userID, accountID, symbol)
-	if err != nil {
-		return nil, err
+	autoAllowed := !noBrokerMode && s.autoDiizinkan(ctx, userID)
+	pairAllowed := false
+	if !noBrokerMode {
+		var err error
+		pairAllowed, err = s.pairDiizinkan(ctx, userID, accountID, symbol)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	rows := make([]repository.TimeframeSwitch, 0, len(req.Pairs))
@@ -350,18 +381,37 @@ func (s *timeframeSwitchService) pasanganTersedia(ctx context.Context) (map[stri
 }
 
 // metodePerAkun mengembalikan metode yang menyala pada minimal satu akun.
-func (s *timeframeSwitchService) metodePerAkun(ctx context.Context, userID string) ([]string, error) {
+// Khusus mode tanpa broker (0 akun), bila user belum pernah menyimpan baris
+// saklar metode pada simbol ini, ILA 2.0 tetap dianggap menyala secara default
+// (mengikuti perilaku StrategySwitchService.Matrix) agar daftar time cycle
+// langsung bisa dinyalakan di UI.
+func (s *timeframeSwitchService) metodePerAkun(ctx context.Context, userID, symbol string, accounts []model.BrokerAccount, noBrokerMode bool) ([]string, error) {
 	rows, err := s.strategies.ListByUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	menyala := make(map[string]bool, 2)
+	adaBarisSimbol := make(map[string]bool, 2)
+	scopeIDs := make(map[string]bool, len(accounts))
+	for _, acc := range accounts {
+		scopeIDs[acc.ID] = true
+	}
 	for _, row := range rows {
+		if len(scopeIDs) > 0 && !scopeIDs[row.BrokerAccountID] {
+			continue
+		}
+		if strings.EqualFold(row.Symbol, symbol) {
+			adaBarisSimbol[row.Strategy] = true
+		}
 		if row.IsEnabled {
 			menyala[row.Strategy] = true
 		}
 	}
-
+	// Pada mode tanpa broker, bila belum pernah diatur di account_pair_strategy,
+	// ILA 2.0 terbuka secara bawaan supaya user bisa langsung menyalakan toggle Pantau.
+	if noBrokerMode && !adaBarisSimbol["ila-2.0"] {
+		menyala["ila-2.0"] = true
+	}
 	out := make([]string, 0, 2)
 	for _, strategy := range []string{"ila-2.0", "ila-3.0"} {
 		if menyala[strategy] {

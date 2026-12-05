@@ -398,9 +398,10 @@ export function MethodGuideModal({
     <Modal
       open={open}
       onClose={onClose}
-      size="lg"
+      size="2xl"
+      className="sm:max-w-3xl"
       title="Alur Metode Analisis ILA"
-      description="Ringkasan kerangka analisis yang digunakan radar untuk menyaring setup."
+      description="Panduan alur setup yang digunakan radar untuk menyaring peluang entry."
     >
       {isLoading ? (
         <Skeleton className="h-40 w-full rounded-xl" />
@@ -429,8 +430,10 @@ export function MethodGuideModal({
             </div>
           )}
 
-          {info && (
-            <div className="space-y-3">
+          {activeVersion === 'ila-2.0' ? (
+            <Ila2FlowGuide />
+          ) : (
+            info && (
               <div className="rounded-xl border border-border bg-secondary/30 p-3.5">
                 <div className="flex items-center gap-2">
                   <Info className="h-4 w-4 text-foreground" />
@@ -445,9 +448,7 @@ export function MethodGuideModal({
                   Cocok untuk: {info.cocok}
                 </p>
               </div>
-
-              {activeVersion === 'ila-2.0' && <Ila2FlowGuide />}
-            </div>
+            )
           )}
         </div>
       )}

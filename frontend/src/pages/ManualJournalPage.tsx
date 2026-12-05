@@ -187,10 +187,11 @@ export default function ManualJournalPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Jurnal"
-        description="Catatan trade manual & kalender P&L · WIB"
-        actions={
+      <div data-tour="journal-header">
+        <PageHeader
+          title="Jurnal"
+          description="Catatan trade manual & kalender P&L · WIB"
+          actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
@@ -207,8 +208,8 @@ export default function ManualJournalPage() {
             </Button>
           </div>
         }
-      />
-
+        />
+      </div>
       {(error || dataError) && (
         <Alert variant="destructive">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -815,13 +815,23 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 	}
 
 	accounts, err := s.store.ListBrokerAccountsByUser(ctx, userID)
-	if err != nil || len(accounts) == 0 {
-		// Pengguna tanpa akun broker tetap menerima sinyal sesuai langganan simbolnya.
-		return true
+	if err != nil {
+		return false
 	}
-
-	// Jika pengguna memiliki akun broker, periksa apakah ada minimal satu akun aktif
-	// yang mengizinkan metode dan memantau timeframe sinyal ini.
+	if len(accounts) == 0 {
+		// User tanpa akun broker: ikuti setelan pantau khusus scope user (`u:<userID>`).
+		// Jika fitur timeframe switch mati, tetap izinkan sesuai langganan simbol.
+		if !s.timeframeSwitchActive(ctx) {
+			return true
+		}
+		scopeID := model.UserWatchScopeID(userID)
+		if !s.akunMengizinkanMetode(ctx, scopeID, signal.Symbol, signal.StrategyVersion) {
+			return false
+		}
+		return s.putuskanTimeframe(ctx, scopeID, signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf) != TimeframeAbaikan
+	}
+	// Begitu user memiliki minimal satu akun broker, logic pantau tanpa broker
+	// tidak lagi berjalan: evaluasi murni berdasarkan akun broker aktif milik user.
 	for _, acc := range accounts {
 		if !acc.IsActive || acc.IsFrozen {
 			continue

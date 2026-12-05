@@ -1223,6 +1223,10 @@ func (r *runnerRepository) TimeframeSwitches(ctx context.Context, symbol string)
 	var rows []model.AccountPairTimeframe
 	err := r.db.WithContext(ctx).
 		Where("symbol = ? AND deleted_at IS NULL", symbol).
+		Where(
+			"broker_account_id NOT LIKE ? OR NOT EXISTS (SELECT 1 FROM broker_accounts ba WHERE ba.user_id = account_pair_timeframe.user_id AND ba.deleted_at IS NULL)",
+			model.UserWatchScopePrefix+"%",
+		).
 		Find(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("membaca saklar timeframe: %w", err)

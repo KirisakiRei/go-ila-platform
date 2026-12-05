@@ -276,7 +276,7 @@ export type StrategyVersion = 'ila-2.0' | 'ila-3.0'
 export type StrategySwitchAccount = {
   account_id: string
   label: string
-  broker_type: BrokerType
+  broker_type: BrokerType | 'watch'
   is_active: boolean
   is_dry_run: boolean
   /** Nama metode -> saklar menyala. */

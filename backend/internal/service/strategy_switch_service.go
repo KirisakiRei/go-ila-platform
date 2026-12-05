@@ -77,6 +77,16 @@ func (s *strategySwitchService) Matrix(ctx context.Context, userID, symbol strin
 	if err != nil {
 		return nil, err
 	}
+	if len(accounts) == 0 {
+		// User belum memiliki akun broker: sediakan scope virtual khusus pantau radar.
+		accounts = []model.BrokerAccount{{
+			Base:       model.Base{ID: model.UserWatchScopeID(userID)},
+			UserID:     userID,
+			Label:      "Pantau Radar",
+			BrokerType: "watch",
+			IsActive:   true,
+		}}
+	}
 
 	rows, err := s.strategies.ListByUser(ctx, userID)
 	if err != nil {
@@ -148,12 +158,25 @@ func (s *strategySwitchService) Set(ctx context.Context, userID, accountID, symb
 		return nil, fmt.Errorf("%w: simbol wajib diisi", apperror.ErrBadRequest)
 	}
 
-	account, err := s.accounts.FindByID(ctx, accountID)
-	if err != nil {
-		return nil, err
-	}
-	if account.UserID != userID {
-		return nil, apperror.ErrNotFound
+	targetAccountID := accountID
+	if accountID == model.UserWatchScopeID(userID) {
+		// Scope pantau tanpa broker hanya berlaku selama user belum punya akun broker.
+		list, err := s.accounts.ListByUser(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if len(list) > 0 {
+			return nil, apperror.ErrNotFound
+		}
+	} else {
+		account, err := s.accounts.FindByID(ctx, accountID)
+		if err != nil {
+			return nil, err
+		}
+		if account.UserID != userID {
+			return nil, apperror.ErrNotFound
+		}
+		targetAccountID = account.ID
 	}
 
 	diminta := map[string]bool{}
@@ -174,7 +197,7 @@ func (s *strategySwitchService) Set(ctx context.Context, userID, accountID, symb
 		}
 	}
 
-	if err := s.strategies.Replace(ctx, account.ID, userID, symbol, diminta); err != nil {
+	if err := s.strategies.Replace(ctx, targetAccountID, userID, symbol, diminta); err != nil {
 		return nil, err
 	}
 

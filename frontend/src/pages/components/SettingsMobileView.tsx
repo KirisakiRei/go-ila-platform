@@ -134,7 +134,7 @@ export function SettingsMobileView() {
   return (
     <div className="flex flex-col gap-3.5 pb-2 lg:hidden">
       {/* Header */}
-      <div>
+      <div data-tour="settings-hub">
         <h1 className="text-lg font-bold tracking-tight text-foreground">Pengaturan</h1>
         <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
           Kelola akun, notifikasi, dan keamanan Anda.

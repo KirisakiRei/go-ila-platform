@@ -154,8 +154,8 @@ export function TourOverlay({
   if (typeof document === 'undefined') return null
 
   const isMobile = viewport.w < 640
-  const cardWidth = Math.min(380, viewport.w - VIEWPORT_MARGIN * 2)
-  const estimatedCardHeight = 230
+  const cardWidth = Math.min(410, viewport.w - VIEWPORT_MARGIN * 2)
+  const estimatedCardHeight = step.points && step.points.length > 0 ? 310 : 235
 
   // Hitung koordinat kartu tooltip secara adaptif (desktop, tablet, mobile)
   let cardStyle: React.CSSProperties
@@ -298,50 +298,69 @@ export function TourOverlay({
             }
             transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
             style={cardStyle}
-            className="fixed z-10 overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
+            className="fixed z-10 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
           >
             {/* Header langkah & tombol tutup */}
             <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-secondary/35 px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-foreground text-background">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-foreground text-background">
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
-                <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
-                  Langkah {stepIndex + 1} dari {totalSteps}
+                <span className="truncate rounded-md border border-border bg-background/80 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
+                  {step.section}
+                </span>
+                <span className="shrink-0 text-[11px] font-semibold tabular-nums tracking-wide text-muted-foreground">
+                  {stepIndex + 1} / {totalSteps}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={onSkip}
                 aria-label="Lewati panduan"
-                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {/* Konten langkah */}
-            <div className="space-y-2 px-4 py-3.5">
+            <div className="space-y-2.5 px-4 py-3.5">
               <h3 className="text-[15px] font-bold tracking-tight text-foreground">
                 {step.title}
               </h3>
               <p className="text-[12.5px] leading-relaxed text-muted-foreground">
                 {step.description}
               </p>
+              {step.points && step.points.length > 0 && (
+                <ul className="space-y-1.5 rounded-xl border border-border/70 bg-secondary/25 px-3 py-2.5">
+                  {step.points.map((point) => (
+                    <li
+                      key={point}
+                      className="flex items-start gap-2 text-[11.5px] leading-relaxed text-foreground/90"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="mt-[6px] h-1.5 w-1.5 shrink-0 rounded-full bg-foreground/70"
+                      />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {step.hint && (
-                <p className="text-[11px] font-medium text-muted-foreground/80">{step.hint}</p>
+                <p className="text-[11px] font-medium text-muted-foreground/85">{step.hint}</p>
               )}
             </div>
 
             {/* Indikator progres titik + tombol navigasi */}
             <div className="flex items-center justify-between gap-2 border-t border-border/80 bg-secondary/20 px-4 py-3">
-              <div className="flex items-center gap-1.5" aria-hidden="true">
+              <div className="flex items-center gap-1" aria-hidden="true">
                 {Array.from({ length: totalSteps }).map((_, idx) => (
                   <span
                     key={idx}
                     className={
                       idx === stepIndex
-                        ? 'h-1.5 w-5 rounded-full bg-foreground transition-all duration-200'
+                        ? 'h-1.5 w-4 rounded-full bg-foreground transition-all duration-200'
                         : idx < stepIndex
                           ? 'h-1.5 w-1.5 rounded-full bg-foreground/50 transition-all duration-200'
                           : 'h-1.5 w-1.5 rounded-full bg-muted-foreground/30 transition-all duration-200'

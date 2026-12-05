@@ -74,16 +74,18 @@ export default function SettingsPage() {
       {/* Tampilan Desktop (>= lg) — 2 Kolom Bertab Tanpa Bolak-Balik Sub-Halaman */}
       {!isTabletOrMobile && (
         <div className="hidden flex-col gap-6 lg:flex">
-          <PageHeader
-            title="Pengaturan"
-            description="Notifikasi, profil akun, tampilan, keamanan, dan sesi perangkat dalam satu tempat."
-            actions={
-              <Button variant="outline" size="sm" onClick={startTour} className="gap-1.5 text-xs">
-                <HelpCircle className="h-3.5 w-3.5" />
-                Putar Ulang Tour
-              </Button>
-            }
-          />
+          <div data-tour="settings-hub">
+            <PageHeader
+              title="Pengaturan"
+              description="Notifikasi, profil akun, tampilan, keamanan, dan sesi perangkat dalam satu tempat."
+              actions={
+                <Button variant="outline" size="sm" onClick={startTour} className="gap-1.5 text-xs">
+                  <HelpCircle className="h-3.5 w-3.5" />
+                  Putar Ulang Tour
+                </Button>
+              }
+            />
+          </div>
 
           <div className="grid items-start gap-6 lg:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[250px_minmax(0,1fr)]">
             <nav

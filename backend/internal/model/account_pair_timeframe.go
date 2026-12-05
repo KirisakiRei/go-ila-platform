@@ -1,5 +1,27 @@
 package model
 
+import "strings"
+
+// UserWatchScopePrefix menandai baris pantauan khusus pengguna yang belum
+// memiliki akun broker. Begitu pengguna menghubungkan minimal satu akun broker,
+// runner dan UI sepenuhnya beralih ke pengaturan per akun broker.
+const UserWatchScopePrefix = "u:"
+
+// UserWatchScopeID membentuk ID virtual deterministik (maks 34 karakter, muat
+// di kolom varchar(36)) untuk menyimpan setelan pantau user tanpa akun broker.
+func UserWatchScopeID(userID string) string {
+	clean := strings.ReplaceAll(strings.TrimSpace(userID), "-", "")
+	if len(clean) > 34 {
+		clean = clean[:34]
+	}
+	return UserWatchScopePrefix + clean
+}
+
+// IsUserWatchScope melaporkan apakah sebuah ID adalah scope pantau tanpa broker.
+func IsUserWatchScope(accountID string) bool {
+	return strings.HasPrefix(accountID, UserWatchScopePrefix)
+}
+
 // AccountPairTimeframe adalah pengaturan pantau dan auto-eksekusi untuk satu
 // pasangan timeframe pada satu akun.
 //
