@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ShieldCheck, Wallet } from 'lucide-react'
+import { ExternalLink, ShieldCheck, Wallet } from 'lucide-react'
 import { adminPaymentGatewayApi } from '@/lib/admin-api'
 import { formatIDR } from '@/features/admin/lib/format'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
@@ -230,17 +230,26 @@ export default function AdminPaymentSandboxPage() {
         </div>
       ) : viewMode !== 'form' && activeInvoice ? (
         <div className="space-y-3">
-          {statusQuery.data && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 px-4 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/20 px-4 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-muted-foreground">
                 Respon live <span className="font-mono text-foreground">transactionStatus</span> Duitku:
               </span>
               <span className="font-mono font-semibold text-foreground">
-                code={statusQuery.data.raw_status} ({statusQuery.data.status_message || statusQuery.data.status})
-                {statusQuery.data.reference ? ` · ref=${statusQuery.data.reference}` : ''}
+                {statusQuery.data
+                  ? `code=${statusQuery.data.raw_status} (${statusQuery.data.status_message || statusQuery.data.status})${statusQuery.data.reference ? ` · ref=${statusQuery.data.reference}` : ''}`
+                  : 'Menunggu respon…'}
               </span>
             </div>
-          )}
+            {viewMode === 'pending' && activeInvoice.payment_url && (
+              <Button size="sm" variant="outline" className="h-7 gap-1.5 text-[11px] font-semibold" asChild>
+                <a href={activeInvoice.payment_url} target="_blank" rel="noopener noreferrer">
+                  Buka Simulator Bayar Duitku
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </Button>
+            )}
+          </div>
           <CheckoutPaymentView
             mode={viewMode}
             invoice={activeInvoice}
