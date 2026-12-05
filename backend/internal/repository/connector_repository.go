@@ -124,21 +124,26 @@ func (r *connectorRepository) ListSessionsByUser(ctx context.Context, userID str
 func (r *connectorRepository) UpsertSession(ctx context.Context, session *model.ConnectorSession) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var existing model.ConnectorSession
-		err := tx.Where("broker_account_id = ?", session.BrokerAccountID).First(&existing).Error
+		// Unscoped agar baris soft-deleted lama (jika ada) dihidupkan kembali,
+		// bukan menabrak uniqueIndex broker_account_id saat INSERT.
+		err := tx.Unscoped().Where("broker_account_id = ?", session.BrokerAccountID).First(&existing).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return tx.Create(session).Error
 		}
+		wasDeleted := existing.DeletedAt.Valid
+		existing.DeletedAt = gorm.DeletedAt{}
+		existing.UserID = session.UserID
 		existing.DeviceID = session.DeviceID
 		existing.DeviceName = session.DeviceName
 		existing.ClientType = session.ClientType
 		existing.ClientVersion = session.ClientVersion
-		if session.BrokerLoginBound != "" {
+		if wasDeleted || session.BrokerLoginBound != "" {
 			existing.BrokerLoginBound = session.BrokerLoginBound
 		}
-		if session.BrokerServer != "" {
+		if wasDeleted || session.BrokerServer != "" {
 			existing.BrokerServer = session.BrokerServer
 		}
 		existing.LastHeartbeatAt = session.LastHeartbeatAt
@@ -146,13 +151,13 @@ func (r *connectorRepository) UpsertSession(ctx context.Context, session *model.
 		existing.Balance = session.Balance
 		existing.Equity = session.Equity
 		existing.OpenPositionsCount = session.OpenPositionsCount
-		if session.SymbolsJSON != "" && session.SymbolsJSON != "[]" {
+		if wasDeleted || (session.SymbolsJSON != "" && session.SymbolsJSON != "[]") {
 			existing.SymbolsJSON = session.SymbolsJSON
 		}
-		if session.FCMToken != "" {
+		if wasDeleted || session.FCMToken != "" {
 			existing.FCMToken = session.FCMToken
 		}
-		return tx.Save(&existing).Error
+		return tx.Unscoped().Save(&existing).Error
 	})
 }
 
@@ -165,7 +170,10 @@ func (r *connectorRepository) UpdateSessionFCMToken(ctx context.Context, account
 }
 
 func (r *connectorRepository) DeleteSessionByAccount(ctx context.Context, accountID string) error {
+	// Hard-delete sesi lama agar tidak meninggalkan baris soft-deleted yang
+	// mengunci uniqueIndex broker_account_id saat perangkat baru menyambung.
 	return r.db.WithContext(ctx).
+		Unscoped().
 		Where("broker_account_id = ?", accountID).
 		Delete(&model.ConnectorSession{}).Error
 }

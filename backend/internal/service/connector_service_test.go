@@ -439,4 +439,28 @@ func TestConnectorService_BootstrapAccount(t *testing.T) {
 	if err != nil || reloadedProp.ExecutionVia != model.ExecutionViaConnector {
 		t.Fatalf("bootstrap akun Prop Firm seharusnya %q, dapat %q (err=%v)", model.ExecutionViaConnector, reloadedProp.ExecutionVia, err)
 	}
+
+	// 6. Heartbeat -> Bootstrap ulang (hapus sesi lama) -> Heartbeat perangkat baru tidak boleh gagal unique key
+	if _, err := svc.Heartbeat(ctx, reloadedProp, "device-pc", "desktop", "1.0.0", "127.0.0.1", dto.ConnectorHeartbeatRequest{
+		DeviceName: "PC-1",
+	}); err != nil {
+		t.Fatalf("heartbeat awal gagal: %v", err)
+	}
+	// Simulasikan baris soft-deleted lama yang tertinggal di DB sebelum perbaikan Unscoped
+	if err := db.Where("broker_account_id = ?", ctAcc.ID).Delete(&model.ConnectorSession{}).Error; err != nil {
+		t.Fatalf("simulasi soft-delete gagal: %v", err)
+	}
+	if _, err := svc.Heartbeat(ctx, reloadedProp, "device-hp", "android", "1.0.0", "127.0.0.1", dto.ConnectorHeartbeatRequest{
+		DeviceName: "Android-1",
+	}); err != nil {
+		t.Fatalf("heartbeat setelah soft-delete sesi lama tidak boleh gagal: %v", err)
+	}
+	if _, err := svc.BootstrapAccount(ctx, user.ID, ctAcc.ID); err != nil {
+		t.Fatalf("bootstrap ulang gagal: %v", err)
+	}
+	if _, err := svc.Heartbeat(ctx, reloadedProp, "device-hp-2", "android", "1.0.0", "127.0.0.1", dto.ConnectorHeartbeatRequest{
+		DeviceName: "Android-2",
+	}); err != nil {
+		t.Fatalf("heartbeat setelah bootstrap ulang gagal: %v", err)
+	}
 }
