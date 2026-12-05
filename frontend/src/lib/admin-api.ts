@@ -226,6 +226,64 @@ export const adminInvoiceApi = {
   ) => request<void>(`${ADMIN}/invoices/${id}/refund`, { method: 'POST', body: payload }),
 }
 
+export type AdminGatewayOverview = {
+  provider: string
+  env: string
+  ready: boolean
+  is_sandbox: boolean
+  callback_url?: string
+  methods: {
+    code: string
+    name: string
+    category: 'qris' | 'va' | 'ewallet'
+    description: string
+    fee_idr: number
+    fee_by_customer: boolean
+    image_url?: string
+  }[]
+}
+
+export type AdminSandboxCheckoutResult = {
+  invoice_number: string
+  total_idr: number
+  fee_idr?: number
+  payment_method?: string
+  payment_url?: string
+  va_number?: string
+  qr_string?: string
+  expires_at?: TimePair
+  status: string
+}
+
+export type AdminSandboxStatus = {
+  order_id: string
+  reference?: string
+  amount_idr: number
+  fee_idr: number
+  status: string
+  raw_status: string
+  status_message?: string
+}
+
+export const adminPaymentGatewayApi = {
+  overview: (amount = 299000) =>
+    request<AdminGatewayOverview>(`${ADMIN}/payment-gateway/overview`, {
+      query: { amount: String(amount) },
+    }),
+  sandboxCheckout: (payload: {
+    amount_idr: number
+    payment_method: string
+    customer_email?: string
+    customer_name?: string
+  }) =>
+    request<AdminSandboxCheckoutResult>(`${ADMIN}/payment-gateway/sandbox-checkout`, {
+      method: 'POST',
+      body: payload,
+    }),
+  sandboxStatus: (orderId: string) =>
+    request<AdminSandboxStatus>(`${ADMIN}/payment-gateway/sandbox-status/${encodeURIComponent(orderId)}`),
+}
+
 export const adminCreditCodeApi = {
   list: (query?: Record<string, string | undefined>) =>
     request<CreditCodeItem[]>(`${ADMIN}/credit-codes`, { query }),

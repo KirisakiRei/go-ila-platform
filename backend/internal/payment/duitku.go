@@ -107,6 +107,7 @@ func findDuitkuChannel(code string) (duitkuChannelMeta, bool) {
 // Menggunakan HMAC-SHA256 (standar resmi Duitku per April 2026) dan signatureVersion "2"
 // untuk request transaksi serta verifikasi balik ke transactionStatus saat callback masuk.
 type Duitku struct {
+	Env          string
 	BaseURL      string
 	MerchantCode string
 	APIKey       string
@@ -118,15 +119,20 @@ type Duitku struct {
 
 // NewDuitku menyusun adapter Duitku berdasarkan environment (sandbox/production).
 func NewDuitku(env, baseURL, merchantCode, apiKey, callbackURL, returnURL string) *Duitku {
+	resolvedEnv := "sandbox"
+	if strings.EqualFold(strings.TrimSpace(env), "production") {
+		resolvedEnv = "production"
+	}
 	resolvedBase := strings.TrimSpace(baseURL)
 	if resolvedBase == "" {
-		if strings.EqualFold(strings.TrimSpace(env), "production") {
+		if resolvedEnv == "production" {
 			resolvedBase = duitkuProductionBaseURL
 		} else {
 			resolvedBase = duitkuSandboxBaseURL
 		}
 	}
 	return &Duitku{
+		Env:          resolvedEnv,
 		BaseURL:      strings.TrimRight(resolvedBase, "/"),
 		MerchantCode: strings.TrimSpace(merchantCode),
 		APIKey:       strings.TrimSpace(apiKey),
@@ -145,6 +151,11 @@ func (d *Duitku) Name() string {
 // Ready menandai apakah merchant code dan API key sudah terisi.
 func (d *Duitku) Ready() bool {
 	return d.MerchantCode != "" && d.APIKey != ""
+}
+
+// IsSandbox melaporkan apakah gateway berjalan di lingkungan sandbox Duitku.
+func (d *Duitku) IsSandbox() bool {
+	return strings.ToLower(strings.TrimSpace(d.Env)) != "production"
 }
 
 func (d *Duitku) signHMAC(plain string) string {

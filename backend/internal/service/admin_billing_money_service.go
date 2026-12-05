@@ -2,13 +2,17 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
 	"ila/backend/internal/audit"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
+	"ila/backend/internal/payment"
 	"ila/backend/internal/repository"
 	"ila/backend/pkg/apperror"
 )
@@ -358,4 +362,138 @@ func truncateNote(note string) string {
 		return note[:500]
 	}
 	return note
+}
+
+// PaymentGatewayOverview menampilkan ringkasan gateway aktif dan daftar metode
+// beserta biaya layanan langsung di panel admin.
+func (s *adminBillingService) PaymentGatewayOverview(ctx context.Context, amountIDR int64) (*dto.AdminGatewayOverview, error) {
+	if amountIDR <= 0 {
+		amountIDR = 299000
+	}
+	out := &dto.AdminGatewayOverview{
+		Provider: "manual",
+		Env:      "none",
+		Methods:  []payment.PaymentMethodOption{},
+	}
+	if s.gateway != nil {
+		out.Provider = s.gateway.Name()
+	}
+	if duitku, ok := s.gateway.(*payment.Duitku); ok {
+		out.Env = duitku.Env
+		out.Ready = duitku.Ready()
+		out.IsSandbox = duitku.IsSandbox()
+		out.CallbackURL = duitku.CallbackURL
+	}
+	if lister, ok := s.gateway.(payment.MethodLister); ok {
+		methods, err := lister.ListPaymentMethods(ctx, amountIDR)
+		if err != nil {
+			return nil, err
+		}
+		out.Methods = methods
+	}
+	return out, nil
+}
+
+// CreateSandboxPayment membuat satu transaksi uji coba ke Duitku Sandbox dari
+// dashboard admin tanpa menyentuh tabel invoice pelanggan dan selalu menolak
+// bila gateway sedang di mode produksi.
+func (s *adminBillingService) CreateSandboxPayment(ctx context.Context, actor AdminActor, req dto.AdminSandboxCheckoutRequest) (*dto.CheckoutResult, error) {
+	duitku, ok := s.gateway.(*payment.Duitku)
+	if !ok || !duitku.IsSandbox() {
+		return nil, errors.Join(apperror.ErrForbidden, errors.New("simulasi hanya diizinkan saat gateway Duitku berada di mode sandbox"))
+	}
+	if !duitku.Ready() {
+		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("kredensial Duitku sandbox belum lengkap"))
+	}
+	var raw [3]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return nil, err
+	}
+	now := s.now()
+	orderID := "ILA-SBX-" + now.Format("20060102") + "-" + strings.ToUpper(hex.EncodeToString(raw[:]))
+	email := strings.TrimSpace(req.CustomerEmail)
+	if email == "" {
+		email = "sandbox-admin@rekavia.com"
+	}
+	name := strings.TrimSpace(req.CustomerName)
+	if name == "" {
+		name = "Admin Sandbox ILA"
+	}
+	method := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
+	txn, err := duitku.CreateDirectTransaction(ctx, payment.CreateInput{
+		InvoiceNumber:  orderID,
+		AmountIDR:      req.AmountIDR,
+		PaymentMethod:  method,
+		CustomerEmail:  email,
+		CustomerName:   name,
+		ProductDetails: "Uji Coba Sandbox ILA (" + method + ")",
+	})
+	if err != nil {
+		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("gagal membuat transaksi sandbox Duitku"), err)
+	}
+	if err := s.audit.Record(ctx, AuditEntry{
+		ActorID: actor.ID, Action: audit.InvoiceCreate,
+		TargetType: "sandbox_payment", TargetID: orderID,
+		Reason:    "tes sandbox payment gateway dari panel admin",
+		RequestID: actor.RequestID,
+		After: map[string]any{
+			"order_id": orderID, "amount_idr": req.AmountIDR,
+			"payment_method": txn.PaymentMethod, "fee_idr": txn.FeeIDR,
+		},
+	}); err != nil {
+		return nil, err
+	}
+	return &dto.CheckoutResult{
+		InvoiceNumber: orderID,
+		TotalIDR:      req.AmountIDR,
+		FeeIDR:        txn.FeeIDR,
+		PaymentMethod: txn.PaymentMethod,
+		PaymentURL:    txn.PaymentURL,
+		VANumber:      txn.VANumber,
+		QRString:      txn.QRString,
+		ExpiresAt:     dto.NewTimePair(txn.ExpiresAt),
+		Status:        model.InvoicePending,
+	}, nil
+}
+
+// CheckSandboxStatus memeriksa status transaksi ILA-SBX-* langsung ke Duitku Sandbox.
+func (s *adminBillingService) CheckSandboxStatus(ctx context.Context, orderID string) (*dto.AdminSandboxStatusResponse, error) {
+	cleanID := strings.TrimSpace(orderID)
+	if !strings.HasPrefix(cleanID, "ILA-SBX-") {
+		return nil, validation("nomor transaksi sandbox tidak valid")
+	}
+	duitku, ok := s.gateway.(*payment.Duitku)
+	if !ok || !duitku.IsSandbox() {
+		return nil, errors.Join(apperror.ErrForbidden, errors.New("cek status sandbox hanya tersedia di mode sandbox"))
+	}
+	st, err := duitku.CheckTransactionStatus(ctx, cleanID)
+	if err != nil {
+		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("gagal memeriksa status ke Duitku Sandbox"), err)
+	}
+	amt, _ := parseAdminAmount(st.Amount)
+	fee, _ := parseAdminAmount(st.Fee)
+	return &dto.AdminSandboxStatusResponse{
+		OrderID:       cleanID,
+		Reference:     st.Reference,
+		AmountIDR:     amt,
+		FeeIDR:        fee,
+		Status:        duitku.MapStatus(st.StatusCode),
+		RawStatus:     st.StatusCode,
+		StatusMessage: st.StatusMessage,
+	}, nil
+}
+
+func parseAdminAmount(raw string) (int64, error) {
+	clean := strings.TrimSpace(raw)
+	if clean == "" {
+		return 0, nil
+	}
+	if i, err := strconv.ParseInt(clean, 10, 64); err == nil {
+		return i, nil
+	}
+	f, err := strconv.ParseFloat(clean, 64)
+	if err != nil {
+		return 0, err
+	}
+	return int64(f), nil
 }

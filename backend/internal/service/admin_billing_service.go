@@ -33,6 +33,10 @@ type AdminBillingService interface {
 	Invoices(ctx context.Context, status, q string, limit int) ([]dto.AdminInvoiceItem, error)
 	MarkInvoicePaid(ctx context.Context, actor AdminActor, id string, req dto.ManualPaymentRequest) error
 	RefundPayment(ctx context.Context, actor AdminActor, id string, req dto.RefundRequest) error
+	// Payment gateway & uji coba sandbox khusus admin (aman meski INVITE_ONLY=true).
+	PaymentGatewayOverview(ctx context.Context, amountIDR int64) (*dto.AdminGatewayOverview, error)
+	CreateSandboxPayment(ctx context.Context, actor AdminActor, req dto.AdminSandboxCheckoutRequest) (*dto.CheckoutResult, error)
+	CheckSandboxStatus(ctx context.Context, orderID string) (*dto.AdminSandboxStatusResponse, error)
 }
 
 // billingStore adalah kebutuhan kelola uang di sisi admin.

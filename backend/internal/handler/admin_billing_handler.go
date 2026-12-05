@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -50,6 +51,9 @@ func (h *AdminBillingHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 	g.GET("/invoices", guard(http.MethodGet, "/invoices", authz.BillingView), h.Invoices)
 	g.POST("/invoices/:id/mark-paid", guard(http.MethodPost, "/invoices/:id/mark-paid", authz.BillingManual), h.MarkPaid)
 	g.POST("/invoices/:id/refund", guard(http.MethodPost, "/invoices/:id/refund", authz.BillingRefund), h.Refund)
+	g.GET("/payment-gateway/overview", guard(http.MethodGet, "/payment-gateway/overview", authz.BillingView), h.GatewayOverview)
+	g.POST("/payment-gateway/sandbox-checkout", guard(http.MethodPost, "/payment-gateway/sandbox-checkout", authz.BillingManual), h.SandboxCheckout)
+	g.GET("/payment-gateway/sandbox-status/:orderId", guard(http.MethodGet, "/payment-gateway/sandbox-status/:orderId", authz.BillingView), h.SandboxStatus)
 }
 
 // Plans menangani GET /api/v1/admin/plans.
@@ -241,4 +245,45 @@ func (h *AdminBillingHandler) Refund(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Refund dicatat", nil)
+}
+
+// GatewayOverview menangani GET /api/v1/admin/payment-gateway/overview?amount=299000.
+func (h *AdminBillingHandler) GatewayOverview(c *gin.Context) {
+	var amountIDR int64
+	if raw := c.Query("amount"); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
+			amountIDR = parsed
+		}
+	}
+	out, err := h.billing.PaymentGatewayOverview(c.Request.Context(), amountIDR)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Ringkasan gateway pembayaran", out)
+}
+
+// SandboxCheckout menangani POST /api/v1/admin/payment-gateway/sandbox-checkout.
+func (h *AdminBillingHandler) SandboxCheckout(c *gin.Context) {
+	var req dto.AdminSandboxCheckoutRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	res, err := h.billing.CreateSandboxPayment(c.Request.Context(), h.actor(c), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.Created(c, "Transaksi sandbox dibuat", res)
+}
+
+// SandboxStatus menangani GET /api/v1/admin/payment-gateway/sandbox-status/:orderId.
+func (h *AdminBillingHandler) SandboxStatus(c *gin.Context) {
+	res, err := h.billing.CheckSandboxStatus(c.Request.Context(), c.Param("orderId"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Status transaksi sandbox", res)
 }

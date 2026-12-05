@@ -9,6 +9,7 @@ const AdminMaintenancePage = lazy(() => import('@/pages/admin/AdminMaintenancePa
 const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminSettingsPage'))
 const AdminInvoicesPage = lazy(() => import('@/pages/admin/AdminInvoicesPage'))
 const AdminPlansPage = lazy(() => import('@/pages/admin/AdminPlansPage'))
+const AdminPaymentSandboxPage = lazy(() => import('@/pages/admin/AdminPaymentSandboxPage'))
 const AdminCouponsPage = lazy(() => import('@/pages/admin/AdminCouponsPage'))
 const AdminCreditCodesPage = lazy(() => import('@/pages/admin/AdminCreditCodesPage'))
 const AdminTrialsPage = lazy(() => import('@/pages/admin/AdminTrialsPage'))
@@ -52,10 +53,11 @@ export function AdminBillingHub() {
   return (
     <AdminTabbedHub
       title="Tagihan & Paket"
-      description="Kelola daftar invoice pelanggan serta konfigurasi paket dan harga berlangganan."
+      description="Kelola daftar invoice pelanggan, konfigurasi paket, serta uji coba payment gateway sandbox."
       tabs={[
         { id: 'tagihan', label: 'Tagihan', permission: 'billing.view', render: () => <AdminInvoicesPage /> },
         { id: 'paket', label: 'Paket & Harga', permission: 'billing.plan', render: () => <AdminPlansPage /> },
+        { id: 'sandbox', label: 'Sandbox Pembayaran', permission: 'billing.view', render: () => <AdminPaymentSandboxPage /> },
       ]}
     />
   )

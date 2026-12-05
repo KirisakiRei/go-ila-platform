@@ -577,6 +577,9 @@ func (s *billingService) InvoiceByNumber(ctx context.Context, userID, number str
 }
 
 func (s *billingService) PaymentMethods(ctx context.Context, amountIDR int64) ([]payment.PaymentMethodOption, error) {
+	if s.gate != nil && s.gate.InviteOnly(ctx) {
+		return []payment.PaymentMethodOption{}, nil
+	}
 	if lister, ok := s.gateway.(payment.MethodLister); ok {
 		return lister.ListPaymentMethods(ctx, amountIDR)
 	}

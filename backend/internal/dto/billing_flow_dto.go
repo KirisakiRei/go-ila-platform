@@ -1,5 +1,7 @@
 package dto
 
+import "ila/backend/internal/payment"
+
 // CheckoutRequest adalah permintaan membuat tagihan.
 type CheckoutRequest struct {
 	PlanCode      string `json:"plan_code" binding:"required,max=20"`
@@ -87,4 +89,33 @@ type AdminInvoiceItem struct {
 	CreatedAt   TimePair  `json:"created_at"`
 	PaidAt      *TimePair `json:"paid_at,omitempty"`
 	ExpiresAt   TimePair  `json:"expires_at"`
+}
+
+// AdminGatewayOverview menampilkan status gateway aktif & kanal bayar di panel admin.
+type AdminGatewayOverview struct {
+	Provider    string                        `json:"provider"`
+	Env         string                        `json:"env"`
+	Ready       bool                          `json:"ready"`
+	IsSandbox   bool                          `json:"is_sandbox"`
+	CallbackURL string                        `json:"callback_url,omitempty"`
+	Methods     []payment.PaymentMethodOption `json:"methods"`
+}
+
+// AdminSandboxCheckoutRequest membuat transaksi uji coba sandbox khusus dari panel admin.
+type AdminSandboxCheckoutRequest struct {
+	AmountIDR     int64  `json:"amount_idr" binding:"required,min=10000,max=50000000"`
+	PaymentMethod string `json:"payment_method" binding:"required,max=20"`
+	CustomerEmail string `json:"customer_email" binding:"omitempty,email,max=160"`
+	CustomerName  string `json:"customer_name" binding:"omitempty,max=100"`
+}
+
+// AdminSandboxStatusResponse melaporkan hasil cek status transaksi sandbox langsung dari Duitku.
+type AdminSandboxStatusResponse struct {
+	OrderID       string `json:"order_id"`
+	Reference     string `json:"reference,omitempty"`
+	AmountIDR     int64  `json:"amount_idr"`
+	FeeIDR        int64  `json:"fee_idr"`
+	Status        string `json:"status"`
+	RawStatus     string `json:"raw_status"`
+	StatusMessage string `json:"status_message,omitempty"`
 }
