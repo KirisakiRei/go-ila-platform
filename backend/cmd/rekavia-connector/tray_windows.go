@@ -72,6 +72,7 @@ const (
 	menuIDStartMin  = 1004
 	menuIDShortcuts = 1005
 	menuIDQuit      = 1006
+	menuIDUpdate    = 1007
 )
 
 type point struct {
@@ -105,6 +106,8 @@ type trayCallbacks struct {
 	isStartMin      func() bool
 	toggleStartMin  func()
 	createShortcuts func()
+	updateMenuLabel func() string
+	onUpdateAction  func()
 	onQuit          func()
 }
 
@@ -260,6 +263,11 @@ func (tc *trayController) showContextMenu() {
 	appendItem(minFlags, menuIDStartMin, "Mulai di System Tray")
 
 	appendItem(mfString, menuIDShortcuts, "Buat Shortcut Desktop dan Start Menu")
+	if tc.cb.updateMenuLabel != nil {
+		if lbl := tc.cb.updateMenuLabel(); lbl != "" {
+			appendItem(mfString, menuIDUpdate, lbl)
+		}
+	}
 	appendItem(mfSeparator, 0, "")
 	appendItem(mfString, menuIDQuit, "Keluar Total")
 
@@ -295,6 +303,10 @@ func (tc *trayController) showContextMenu() {
 	case menuIDShortcuts:
 		tc.cb.createShortcuts()
 		tc.showBalloon("Shortcut Dibuat", "Shortcut ILA Platform sudah ditambahkan ke Desktop dan Start Menu.")
+	case menuIDUpdate:
+		if tc.cb.onUpdateAction != nil {
+			tc.cb.onUpdateAction()
+		}
 	case menuIDQuit:
 		tc.exiting.Store(true)
 		tc.removeIcon()

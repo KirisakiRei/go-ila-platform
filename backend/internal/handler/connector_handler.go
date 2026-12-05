@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -412,6 +413,26 @@ func (h *ConnectorHandler) ListDownloads(c *gin.Context) {
 		})
 	}
 	httpx.OK(c, "Daftar unduhan konektor", items)
+}
+
+// LatestManifest menangani GET /api/v1/connectors/latest untuk auto-updater Desktop & Android.
+func (h *ConnectorHandler) LatestManifest(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	dir := h.downloadsDir
+	if dir == "" {
+		dir = "/app/connectors"
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		httpx.OK(c, "Manifest versi konektor", gin.H{})
+		return
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		httpx.OK(c, "Manifest versi konektor", gin.H{})
+		return
+	}
+	httpx.OK(c, "Manifest versi konektor", manifest)
 }
 
 // DownloadArtifact menangani GET /api/v1/connectors/downloads/:artifact.

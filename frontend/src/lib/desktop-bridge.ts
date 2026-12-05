@@ -37,6 +37,15 @@ export interface DesktopAppSettings {
   app_version: string
 }
 
+export interface DesktopUpdateState {
+  current_version: string
+  latest_version?: string
+  notes?: string
+  status: 'idle' | 'checking' | 'downloading' | 'ready' | 'up_to_date' | 'error'
+  progress: number
+  error?: string
+}
+
 export interface RekaviaDesktopBridge {
   isDesktopApp(): boolean
   getStatus(): Promise<DesktopStatusPayload>
@@ -49,6 +58,9 @@ export interface RekaviaDesktopBridge {
   createShortcuts(): Promise<{ ok: boolean; error?: string }>
   openExternal(url: string): Promise<boolean>
   quitApp(): Promise<void>
+  getUpdateState?: () => Promise<DesktopUpdateState>
+  checkForUpdates?: () => Promise<DesktopUpdateState>
+  restartToUpdate?: () => Promise<{ ok: boolean; error?: string }>
 }
 
 declare global {

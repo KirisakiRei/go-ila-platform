@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 import com.rekavia.connector.security.SecureVaultPrefs
 import com.rekavia.connector.service.ConnectorForegroundService
 import com.rekavia.connector.ui.NativeBridge
+import com.rekavia.connector.updater.AppUpdater
 
 /**
  * UI tipis berbasis WebView yang memuat dashboard web Rekavia (/app) dan
@@ -124,6 +125,9 @@ class MainActivity : AppCompatActivity() {
         val initialUrl = deepLinkUrl ?: "${prefs.getServerUrl()}/app/"
         currentUrl = initialUrl
         wv.loadUrl(initialUrl)
+
+        // Cek pembaruan APK di latar belakang saat aplikasi dibuka.
+        AppUpdater.checkAsync(applicationContext, prefs.getServerUrl())
     }
 
     override fun onNewIntent(intent: Intent) {

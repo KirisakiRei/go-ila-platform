@@ -638,6 +638,12 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Jalur internal dari Runner untuk membangunkan koneksi konektor lokal.
 	r.POST("/internal/connector/notify", connectorHandler.InternalNotify)
 
+	// Manifest versi & unduhan binary konektor (publik agar auto-updater Desktop/Android
+	// bisa mengunduh di background tanpa cookie sesi; binary tidak memuat rahasia apa pun).
+	connDownloadsLimiter := middleware.NewRateLimiter(30, time.Minute)
+	r.GET("/api/v1/connectors/latest", middleware.RateLimitByIP(connDownloadsLimiter), connectorHandler.LatestManifest)
+	r.GET("/api/v1/connectors/downloads/:artifact", middleware.RateLimitByIP(connDownloadsLimiter), connectorHandler.DownloadArtifact)
+
 	// Protokol Local Connector (MT5 EA, Desktop Windows, Android APK).
 	// Diautentikasi lewat Bearer token konektor (SHA-256), bukan cookie sesi.
 	connAPI := r.Group("/api/v1/connector")
@@ -727,7 +733,6 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		me.GET("/accounts/:id/connector/health", connectorHandler.GetHealth)
 		me.GET("/accounts/:id/connector/mt5-set", connectorHandler.DownloadMT5Set)
 		me.GET("/connectors/downloads", connectorHandler.ListDownloads)
-		me.GET("/connectors/downloads/:artifact", connectorHandler.DownloadArtifact)
 
 		// Langganan simbol dan pilihan strategi.
 		me.GET("/subscriptions", accountHandler.ListSubscriptions)

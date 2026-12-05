@@ -12,6 +12,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.rekavia.connector.BuildConfig
 import com.rekavia.connector.security.SecureVaultPrefs
 import com.rekavia.connector.service.ConnectorForegroundService
+import com.rekavia.connector.updater.AppUpdater
 import mobilecore.Mobilecore
 import org.json.JSONObject
 import java.io.File
@@ -135,6 +136,26 @@ class NativeBridge(
         if (!isTrustedOrigin()) return false
         prefs.setAutoStartOnBoot(enabled)
         return true
+    }
+
+    @JavascriptInterface
+    fun getUpdateStateJson(): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        return AppUpdater.getStateJson()
+    }
+
+    @JavascriptInterface
+    fun checkForUpdates(): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        AppUpdater.checkAsync(appContext, prefs.getServerUrl())
+        return AppUpdater.getStateJson()
+    }
+
+    @JavascriptInterface
+    fun downloadAndInstallUpdate(): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        AppUpdater.downloadAndInstallAsync(appContext, prefs.getServerUrl())
+        return AppUpdater.getStateJson()
     }
 
     @JavascriptInterface

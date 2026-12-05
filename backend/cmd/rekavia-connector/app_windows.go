@@ -71,7 +71,25 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	defer w.Destroy()
 
 	hwnd := uintptr(w.Window())
-	tray := installTray(hwnd, trayCallbacks{
+	var tray *trayController
+	quitClean := func() {
+		if tray != nil {
+			tray.exiting.Store(true)
+			tray.removeIcon()
+		}
+		cancel()
+		w.Terminate()
+	}
+
+	updater := newDesktopUpdater(dataDir, snap.ServerURL, nil, func(version string) {
+		if tray != nil {
+			tray.updateTooltip("ILA Platform — Update v" + version + " siap")
+			tray.showBalloon("Pembaruan Siap", "ILA Platform v"+version+" sudah terunduh. Klik Restart untuk Update.")
+		}
+	})
+	updater.Start(ctx)
+
+	tray = installTray(hwnd, trayCallbacks{
 		isPaused: func() bool { return mgr.Paused() },
 		togglePaused: func() {
 			mgr.SetPaused(!mgr.Paused())
@@ -87,10 +105,32 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		createShortcuts: func() {
 			_ = createShortcuts()
 		},
-		onQuit: func() {
-			cancel()
-			w.Terminate()
+		updateMenuLabel: func() string {
+			st := updater.State()
+			if st.Status == "ready" && st.LatestVersion != "" {
+				return "Restart untuk Update (v" + st.LatestVersion + ")"
+			}
+			if st.Status == "downloading" {
+				return fmt.Sprintf("Mengunduh Update (%d%%)...", st.Progress)
+			}
+			return "Cek Pembaruan"
 		},
+		onUpdateAction: func() {
+			st := updater.State()
+			if st.Status == "ready" {
+				if err := updater.ApplyAndRestart(quitClean); err != nil {
+					tray.showBalloon("Gagal Memasang Update", err.Error())
+				}
+				return
+			}
+			go func() {
+				res := updater.CheckAndDownload(ctx)
+				if res.Status == "up_to_date" && tray != nil {
+					tray.showBalloon("ILA Platform", "Aplikasi sudah memakai versi terbaru (v"+desktopAppVersion+").")
+				}
+			}()
+		},
+		onQuit: quitClean,
 	})
 	defer tray.removeIcon()
 
@@ -162,9 +202,24 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 			HasDesktopShortcut: hasDesktopShortcut(),
 			HasStartMenu:       hasStartMenuShortcut(),
 			ServerURL:          s.ServerURL,
-			AppVersion:         "1.1.0",
+			AppVersion:         desktopAppVersion,
 		})
 		return string(b)
+	})
+	_ = w.Bind("__ilaGetUpdateState", func() string {
+		b, _ := json.Marshal(updater.State())
+		return string(b)
+	})
+	_ = w.Bind("__ilaCheckForUpdates", func() string {
+		st := updater.CheckAndDownload(ctx)
+		b, _ := json.Marshal(st)
+		return string(b)
+	})
+	_ = w.Bind("__ilaRestartToUpdate", func() string {
+		if err := updater.ApplyAndRestart(quitClean); err != nil {
+			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
+		}
+		return `{"ok":true}`
 	})
 
 	_ = w.Bind("__ilaSetAutoStartup", func(enabled bool) string {
@@ -215,7 +270,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	initScript := fmt.Sprintf(`(function(){
 		var host = (window.location && window.location.hostname || '').toLowerCase();
 		var trusted = (host === %q || host === 'rekavia.com' || host === 'localhost' || host === '127.0.0.1');
-		var fns = ['__ilaGetStatus','__ilaSetPaused','__ilaUpsertAccount','__ilaDeleteAccount','__ilaGetSettings','__ilaSetAutoStartup','__ilaSetStartMinimized','__ilaCreateShortcuts','__ilaOpenExternal','__ilaQuitApp'];
+		var fns = ['__ilaGetStatus','__ilaSetPaused','__ilaUpsertAccount','__ilaDeleteAccount','__ilaGetSettings','__ilaSetAutoStartup','__ilaSetStartMinimized','__ilaCreateShortcuts','__ilaOpenExternal','__ilaQuitApp','__ilaGetUpdateState','__ilaCheckForUpdates','__ilaRestartToUpdate'];
 		if (!trusted) {
 			fns.forEach(function(k){ try { delete window[k]; } catch(e){} });
 			return;
@@ -236,7 +291,10 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 				setStartMinimized: function(v){ return refs.__ilaSetStartMinimized(!!v).then(function(s){ return JSON.parse(s); }); },
 				createShortcuts: function(){ return refs.__ilaCreateShortcuts().then(function(s){ return JSON.parse(s); }); },
 				openExternal: function(u){ return refs.__ilaOpenExternal(String(u || '')); },
-				quitApp: function(){ return refs.__ilaQuitApp(); }
+				quitApp: function(){ return refs.__ilaQuitApp(); },
+				getUpdateState: function(){ return refs.__ilaGetUpdateState().then(function(s){ return JSON.parse(s); }); },
+				checkForUpdates: function(){ return refs.__ilaCheckForUpdates().then(function(s){ return JSON.parse(s); }); },
+				restartToUpdate: function(){ return refs.__ilaRestartToUpdate().then(function(s){ return JSON.parse(s); }); }
 			})
 		});
 	})();`, allowedHost)

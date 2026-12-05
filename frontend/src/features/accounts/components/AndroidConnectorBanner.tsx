@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { BatteryCharging, Pause, Play, Power, ShieldAlert, Smartphone, Trash2 } from 'lucide-react'
+import {
+  BatteryCharging,
+  Download,
+  Pause,
+  Play,
+  Power,
+  RefreshCw,
+  ShieldAlert,
+  Smartphone,
+  Trash2,
+} from 'lucide-react'
 import { Alert, Button, Input } from '@/components/ui'
 import { accountApi } from '@/lib/api'
 import { queryKeys } from '@/lib/queries'
@@ -24,6 +34,17 @@ interface NativeStatusPayload {
   accounts?: NativeWorkerStatus[]
 }
 
+interface NativeUpdateState {
+  current_version: string
+  current_version_code?: number
+  latest_version?: string
+  latest_version_code?: number
+  notes?: string
+  status: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'up_to_date' | 'error'
+  progress: number
+  error?: string
+}
+
 interface RekaviaNativeBridge {
   isAndroidApp(): boolean
   getStatusJson(): string
@@ -36,6 +57,9 @@ interface RekaviaNativeBridge {
   requestIgnoreBatteryOptimization(): boolean
   isAutoStartOnBoot(): boolean
   setAutoStartOnBoot(enabled: boolean): boolean
+  getUpdateStateJson?: () => string
+  checkForUpdates?: () => string
+  downloadAndInstallUpdate?: () => string
 }
 
 declare global {
@@ -57,6 +81,7 @@ export function AndroidConnectorBanner() {
   const qc = useQueryClient()
   const bridge = getBridge()
   const [status, setStatus] = useState<NativeStatusPayload | null>(null)
+  const [updateState, setUpdateState] = useState<NativeUpdateState | null>(null)
   const [batteryOk, setBatteryOk] = useState(true)
   const [autoBoot, setAutoBoot] = useState(false)
   const [showGuide, setShowGuide] = useState(false)
@@ -90,14 +115,23 @@ export function AndroidConnectorBanner() {
     } catch {
       // abaikan bila versi APK lama
     }
+    try {
+      if (typeof b.getUpdateStateJson === 'function') {
+        const up = JSON.parse(b.getUpdateStateJson()) as NativeUpdateState
+        setUpdateState(up)
+      }
+    } catch {
+      // abaikan bila versi APK belum mendukung auto-updater
+    }
   }, [])
 
   useEffect(() => {
     if (!bridge) return
     refresh()
-    const timer = window.setInterval(refresh, 3000)
+    const intervalMs = updateState?.status === 'downloading' ? 1000 : 3000
+    const timer = window.setInterval(refresh, intervalMs)
     return () => window.clearInterval(timer)
-  }, [bridge, refresh])
+  }, [bridge, refresh, updateState?.status])
 
   if (!bridge) return null
 
@@ -125,6 +159,34 @@ export function AndroidConnectorBanner() {
     const next = !autoBoot
     bridge.setAutoStartOnBoot(next)
     setAutoBoot(next)
+  }
+
+  const handleCheckUpdate = () => {
+    if (typeof bridge.checkForUpdates !== 'function') return
+    setNotice(null)
+    bridge.checkForUpdates()
+    window.setTimeout(() => {
+      refresh()
+      try {
+        if (typeof bridge.getUpdateStateJson === 'function') {
+          const st = JSON.parse(bridge.getUpdateStateJson()) as NativeUpdateState
+          if (st.status === 'up_to_date') {
+            setNotice(`Aplikasi Android sudah versi terbaru (v${st.current_version}).`)
+          } else if (st.status === 'error' && st.error) {
+            setNotice(st.error)
+          }
+        }
+      } catch {
+        // abaikan
+      }
+    }, 1500)
+  }
+
+  const handleDownloadUpdate = () => {
+    if (typeof bridge.downloadAndInstallUpdate !== 'function') return
+    setNotice(null)
+    bridge.downloadAndInstallUpdate()
+    window.setTimeout(refresh, 300)
   }
 
   const handleSaveAccount = (e: React.FormEvent) => {
@@ -223,6 +285,50 @@ export function AndroidConnectorBanner() {
         </div>
       </div>
 
+      {updateState &&
+        (updateState.status === 'available' ||
+          updateState.status === 'downloading' ||
+          updateState.status === 'ready') && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs">
+            <div className="min-w-0">
+              <p className="font-semibold text-emerald-800 dark:text-emerald-200">
+                {updateState.status === 'downloading'
+                  ? `Mengunduh pembaruan v${updateState.latest_version} (${updateState.progress}%)...`
+                  : updateState.status === 'ready'
+                    ? `Pembaruan v${updateState.latest_version} siap dipasang`
+                    : `Pembaruan v${updateState.latest_version} tersedia`}
+              </p>
+              {updateState.error ? (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">{updateState.error}</p>
+              ) : updateState.notes ? (
+                <p className="truncate text-[11px] text-emerald-700/80 dark:text-emerald-300/80">
+                  {updateState.notes}
+                </p>
+              ) : null}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              disabled={updateState.status === 'downloading'}
+              className="h-8 shrink-0 text-xs"
+              onClick={handleDownloadUpdate}
+            >
+              {updateState.status === 'ready' ? (
+                <>
+                  <RefreshCw className="mr-1 h-3.5 w-3.5" />
+                  <span>Pasang Update</span>
+                </>
+              ) : (
+                <>
+                  <Download className="mr-1 h-3.5 w-3.5" />
+                  <span>{updateState.status === 'downloading' ? `${updateState.progress}%` : 'Update Sekarang'}</span>
+                </>
+              )}
+            </Button>
+          </div>
+        )}
+
       {!batteryOk && (
         <Alert variant="warning" className="mt-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -251,7 +357,16 @@ export function AndroidConnectorBanner() {
           <input type="checkbox" checked={autoBoot} onChange={handleToggleAutoBoot} />
           <span>Otomatis nyala setelah HP restart</span>
         </label>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {typeof bridge.checkForUpdates === 'function' && (
+            <button
+              type="button"
+              className="underline decoration-dotted hover:text-foreground text-muted-foreground"
+              onClick={handleCheckUpdate}
+            >
+              {updateState?.status === 'checking' ? 'Mengecek...' : 'Cek Update'}
+            </button>
+          )}
           <button
             type="button"
             className="underline decoration-dotted hover:text-foreground text-muted-foreground"

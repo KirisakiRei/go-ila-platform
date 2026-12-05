@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   CheckCircle2,
   ChevronDown,
+  Download,
   FolderPlus,
   Laptop,
   Pause,
   Play,
   Power,
+  RefreshCw,
   Settings2,
 } from 'lucide-react'
 import { Alert, Button } from '@/components/ui'
@@ -14,6 +16,7 @@ import {
   getDesktopBridge,
   type DesktopAppSettings,
   type DesktopStatusPayload,
+  type DesktopUpdateState,
 } from '@/lib/desktop-bridge'
 
 /**
@@ -24,6 +27,7 @@ export function DesktopConnectorBanner() {
   const bridge = getDesktopBridge()
   const [status, setStatus] = useState<DesktopStatusPayload | null>(null)
   const [settings, setSettings] = useState<DesktopAppSettings | null>(null)
+  const [updateState, setUpdateState] = useState<DesktopUpdateState | null>(null)
   const [openSettings, setOpenSettings] = useState(false)
   const [openLogs, setOpenLogs] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -36,6 +40,10 @@ export function DesktopConnectorBanner() {
       const [st, cfg] = await Promise.all([b.getStatus(), b.getSettings()])
       setStatus(st)
       setSettings(cfg)
+      if (typeof b.getUpdateState === 'function') {
+        const up = await b.getUpdateState()
+        setUpdateState(up)
+      }
     } catch {
       // abaikan sementara jika RPC sedang memuat ulang
     }
@@ -109,6 +117,40 @@ export function DesktopConnectorBanner() {
     await bridge.quitApp()
   }
 
+  const handleCheckUpdate = async () => {
+    if (typeof bridge.checkForUpdates !== 'function') return
+    setBusy(true)
+    setNotice(null)
+    try {
+      const st = await bridge.checkForUpdates()
+      setUpdateState(st)
+      if (st.status === 'up_to_date') {
+        setNotice(`ILA Platform Desktop sudah versi terbaru (v${st.current_version}).`)
+      } else if (st.status === 'ready' && st.latest_version) {
+        setNotice(`Update v${st.latest_version} siap dipasang. Klik Restart untuk Update.`)
+      } else if (st.status === 'error' && st.error) {
+        setNotice(st.error)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleRestartToUpdate = async () => {
+    if (typeof bridge.restartToUpdate !== 'function') return
+    setBusy(true)
+    setNotice(null)
+    try {
+      const res = await bridge.restartToUpdate()
+      if (!res.ok) {
+        setNotice(res.error || 'Gagal memasang pembaruan.')
+        setBusy(false)
+      }
+    } catch {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="mb-4 rounded-xl border border-emerald-500/30 bg-card p-3.5 shadow-sm sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -143,6 +185,25 @@ export function DesktopConnectorBanner() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {updateState?.status === 'ready' && updateState.latest_version && (
+            <Button
+              type="button"
+              size="sm"
+              variant="default"
+              disabled={busy}
+              className="h-8 text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
+              onClick={() => void handleRestartToUpdate()}
+            >
+              <RefreshCw className="mr-1 h-3.5 w-3.5" />
+              <span>Restart untuk Update (v{updateState.latest_version})</span>
+            </Button>
+          )}
+          {updateState?.status === 'downloading' && (
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-secondary/40 px-2.5 text-[11px] font-medium text-muted-foreground">
+              <Download className="h-3 w-3 animate-bounce" />
+              <span>Mengunduh update {updateState.progress}%</span>
+            </span>
+          )}
           <Button
             type="button"
             size="sm"
@@ -258,7 +319,7 @@ export function DesktopConnectorBanner() {
             </Button>
           </div>
 
-          <div className="flex items-center justify-between pt-0.5 text-[11px] text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-muted-foreground">
             <button
               type="button"
               onClick={() => setOpenLogs((v) => !v)}
@@ -266,7 +327,19 @@ export function DesktopConnectorBanner() {
             >
               {openLogs ? 'Sembunyikan log aktivitas lokal' : 'Lihat log aktivitas lokal'}
             </button>
-            <span>Versi {settings.app_version}</span>
+            <div className="flex items-center gap-3">
+              {typeof bridge.checkForUpdates === 'function' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleCheckUpdate()}
+                  className="underline decoration-dotted hover:text-foreground disabled:opacity-50"
+                >
+                  {updateState?.status === 'checking' ? 'Mengecek...' : 'Cek Pembaruan'}
+                </button>
+              )}
+              <span>Versi {settings.app_version}</span>
+            </div>
           </div>
 
           {openLogs && (
