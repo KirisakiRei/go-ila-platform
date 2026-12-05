@@ -1362,10 +1362,6 @@ function TabPairFilter({
     )
   }
 
-  const deselectAll = () => {
-    void persistSelection([], 'Semua pair dinonaktifkan untuk akun ini.')
-  }
-
   const loadingAll = isLoading || loadingSubs
 
   return (
@@ -1392,28 +1388,16 @@ function TabPairFilter({
                 Kelola Watchlist
               </Button>
               {allPairs.length > 0 && (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={updatePairs.isPending}
-                    onClick={selectAll}
-                    className="text-xs"
-                  >
-                    Pilih Semua
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={updatePairs.isPending}
-                    onClick={deselectAll}
-                    className="text-xs"
-                  >
-                    Batal Pilih
-                  </Button>
-                </>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={updatePairs.isPending}
+                  onClick={selectAll}
+                  className="text-xs"
+                >
+                  Pilih Semua
+                </Button>
               )}
             </div>
           </div>

@@ -876,7 +876,14 @@ export default function SignalsPage() {
               </CardContent>
             </Card>
           ) : (
-            <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div
+              className={cn(
+                'grid items-stretch gap-4',
+                allPairs.length === 2 || allPairs.length === 4
+                  ? 'sm:grid-cols-2'
+                  : 'sm:grid-cols-2 lg:grid-cols-3',
+              )}
+            >
               {allPairs.map((symbol) => {
                 const pairSigs = cleanSignals.filter((s) => s.symbol.toUpperCase() === symbol)
                 const pairSetupCount = pairSigs.filter((s) => !isRadarProgressSignal(s)).length
@@ -975,7 +982,7 @@ function PairOverviewCard({
   const pantauBelumAktif = hasActiveSub && !loadingStrat && !loadingTf && !tabAktif
 
   return (
-    <Card className="flex flex-col overflow-hidden border-border bg-card transition-colors duration-150 hover:border-foreground/30">
+    <Card className="flex h-full flex-col overflow-hidden border-border bg-card transition-colors duration-150 hover:border-foreground/30">
       <CardHeader className="border-b border-border/80 pb-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -1009,18 +1016,18 @@ function PairOverviewCard({
           </div>
         </div>
       </CardHeader>
-      <CardContent className="space-y-3 pt-3.5">
+      <CardContent className="flex flex-1 flex-col gap-3 pt-3.5">
         {loadingStrat || loadingTf ? (
           <Skeleton className="h-24 w-full rounded-lg" />
         ) : !tabAktif ? (
-          <div className="rounded-lg border border-dashed border-border/80 bg-secondary/20 px-3 py-4 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-border/80 bg-secondary/20 px-4 py-6 text-center">
             <p className="text-xs font-semibold text-foreground">Pantau belum aktif</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 max-w-[240px] text-[11px] leading-relaxed text-muted-foreground">
               Buka detail pair lalu aktifkan time cycle di Pengaturan.
             </p>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="flex-1 space-y-2.5">
             {/* Mini-tab di dalam kartu (hanya muncul bila kedua metode aktif & punya cycle dipantau) */}
             {metodeTampil.length > 1 ? (
               <div
@@ -1085,7 +1092,7 @@ function PairOverviewCard({
           </div>
         )}
 
-        <div className="flex items-center justify-between border-t border-border/50 pt-2.5 text-[11px] text-muted-foreground">
+        <div className="mt-auto flex items-center justify-between border-t border-border/50 pt-2.5 text-[11px] text-muted-foreground">
           <span className="flex items-center gap-1">
             <BarChart3 className="h-3.5 w-3.5" />
             {orderCount} Eksekusi Order

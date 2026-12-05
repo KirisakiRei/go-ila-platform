@@ -145,14 +145,12 @@ export function PropFirmCloudWarning({
       <p className="leading-relaxed">
         {isPropFirm ? (
           <>
-            Perangkat lokal belum aktif, sehingga order masih keluar dari server ILA. Untuk akun
-            Prop Firm, aktifkan konektor di PC/HP Anda dan matikan Cadangan Server Otomatis agar IP
-            eksekusi tetap konsisten.
+            Konektor lokal belum aktif. Untuk akun Prop Firm, aktifkan konektor di PC atau HP Anda
+            dan matikan Cadangan Otomatis.
           </>
         ) : (
           <>
-            Order saat ini berjalan dari server ILA. Jika ini akun Prop Firm, aktifkan konektor di
-            PC/HP supaya order keluar dari IP perangkat Anda sendiri.
+            Eksekusi berjalan via cloud. Untuk akun Prop Firm, aktifkan konektor di PC atau HP Anda.
           </>
         )}
       </p>

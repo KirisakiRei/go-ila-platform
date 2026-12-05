@@ -4,8 +4,6 @@ import { Card, CardContent, Skeleton, StatusDot } from '@/components/ui'
 import {
   brokerDisplayName,
   ConnectorHealthBadge,
-  isRunningCloudWithoutConnector,
-  PropFirmCloudWarning,
 } from '@/features/accounts/components/ConnectorHealthBadge'
 import { useAccounts, useSystemStatus } from '@/lib/queries'
 import { formatMoney } from '@/lib/format'
@@ -163,16 +161,6 @@ export function BrokerStatusCard({
               )
             })}
           </div>
-        )}
-
-        {/* Peringatan Prop Firm bila ada akun aktif berjalan via Cloud tanpa konektor */}
-        {list.some((acc) => acc.is_active && isRunningCloudWithoutConnector(acc)) && (
-          <PropFirmCloudWarning
-            compact
-            isPropFirm={list.some(
-              (acc) => acc.is_active && acc.is_prop_firm && isRunningCloudWithoutConnector(acc),
-            )}
-          />
         )}
 
         {/* Footer koneksi Engine */}

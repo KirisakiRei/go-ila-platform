@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   KeyRound,
@@ -56,6 +57,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
   const bootstrapConnector = useBootstrapConnector()
   const disconnectSession = useDisconnectConnectorSession()
   const remove = useDeleteAccount()
+  const [expanded, setExpanded] = useState(false)
   const [konfirmasiHapus, setKonfirmasiHapus] = useState(false)
   const [gantiToken, setGantiToken] = useState(false)
   const [token, setToken] = useState('')
@@ -267,243 +269,264 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
           </p>
         )}
 
-        {showCloudWarning && <PropFirmCloudWarning isPropFirm={Boolean(account.is_prop_firm)} />}
+        {/* Baris Aksi Utama (selalu terlihat saat collapse maupun expand) */}
+        <div className="flex flex-col gap-1.5 border-t border-border pt-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:pt-3">
+          <Link
+            to={`/akun/${account.id}`}
+            className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-foreground px-3 text-xs font-semibold text-background transition-colors duration-150 hover:bg-foreground/90 active:scale-[0.98] sm:h-8 sm:w-auto"
+          >
+            <Settings className="h-3.5 w-3.5" />
+            <span>Detail &amp; Pengaturan</span>
+            <ArrowRight className="h-3 w-3" />
+          </Link>
 
-        {account.broker_type !== 'mt5' && (() => {
-          const usesConnector =
-            execVia !== 'cloud' || localLinked || Boolean(account.connector_health?.has_token)
-          const fallbackEnabled = execVia === 'connector_fallback_cloud'
-          return (
-            <div className="flex flex-col gap-2.5 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5 text-[11.5px]">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <label className="flex cursor-pointer items-center gap-2 text-foreground">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 shrink-0 rounded border-border accent-foreground sm:h-3.5 sm:w-3.5"
-                    checked={Boolean(account.is_prop_firm)}
-                    disabled={updateExecMode.isPending}
-                    onChange={(e) =>
-                      updateExecMode.mutate({
-                        id: account.id,
-                        payload: { is_prop_firm: e.target.checked },
-                      })
-                    }
-                  />
-                  <span>Tandai sebagai akun Prop Firm</span>
-                </label>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary active:scale-[0.98] sm:h-8 sm:w-auto"
+          >
+            <span>{expanded ? 'Tutup Opsi' : 'Opsi & Konektor'}</span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 text-muted-foreground transition-transform duration-200 ${
+                expanded ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
 
-                {usesConnector ? (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={fallbackEnabled}
-                    disabled={updateExecMode.isPending}
-                    onClick={() =>
-                      updateExecMode.mutate({
-                        id: account.id,
-                        payload: {
-                          execution_via: fallbackEnabled ? 'connector' : 'connector_fallback_cloud',
-                        },
-                      })
-                    }
-                    className="flex w-full items-center justify-between gap-2.5 text-left transition-opacity disabled:opacity-60 sm:w-auto sm:justify-end"
-                  >
-                    <span className="font-medium text-foreground">Cadangan Server Otomatis</span>
-                    <span
-                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ${
-                        fallbackEnabled ? 'bg-foreground' : 'bg-muted-foreground/30'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-3.5 w-3.5 rounded-full bg-background shadow-sm transition-transform duration-150 ${
-                          fallbackEnabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
-                        }`}
+        {/* Bagian Expand: Prop Firm, Cadangan Otomatis, & Tombol Aksi Lanjutan */}
+        {expanded && (
+          <div className="flex flex-col gap-2.5 border-t border-border/70 pt-2.5 sm:gap-3 sm:pt-3">
+            {showCloudWarning && <PropFirmCloudWarning isPropFirm={Boolean(account.is_prop_firm)} />}
+
+            {account.broker_type !== 'mt5' && (() => {
+              const usesConnector =
+                execVia !== 'cloud' || localLinked || Boolean(account.connector_health?.has_token)
+              const fallbackEnabled = execVia === 'connector_fallback_cloud'
+              return (
+                <div className="flex flex-col gap-2.5 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5 text-[11.5px]">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <label className="flex cursor-pointer items-center gap-2 text-foreground">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 shrink-0 rounded border-border accent-foreground sm:h-3.5 sm:w-3.5"
+                        checked={Boolean(account.is_prop_firm)}
+                        disabled={updateExecMode.isPending}
+                        onChange={(e) =>
+                          updateExecMode.mutate({
+                            id: account.id,
+                            payload: { is_prop_firm: e.target.checked },
+                          })
+                        }
                       />
-                    </span>
-                  </button>
-                ) : (
-                  <span className="text-[11px] text-muted-foreground">
-                    Eksekusi saat ini berjalan di server ILA
-                  </span>
-                )}
-              </div>
+                      <span>Tandai sebagai akun Prop Firm</span>
+                    </label>
 
-              {usesConnector && (
-                <div className="space-y-1 border-t border-border/50 pt-2 text-[11px] leading-relaxed text-muted-foreground">
-                  <p>
-                    {fallbackEnabled
-                      ? 'Saat PC/HP mati atau tidak terhubung, server ILA otomatis mengambil alih eksekusi dan proteksi posisi.'
-                      : 'Eksekusi hanya berjalan dari perangkat lokal. Jika offline, sinyal dilewati untuk menjaga konsistensi IP.'}
-                  </p>
-                  {account.is_prop_firm && fallbackEnabled && (
-                    <p className="font-medium text-amber-700 dark:text-amber-300">
-                      Akun Prop Firm: mengaktifkan cadangan server dapat mengubah alamat IP eksekusi
-                      saat perangkat offline.
-                    </p>
+                    {usesConnector ? (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={fallbackEnabled}
+                        disabled={updateExecMode.isPending}
+                        onClick={() =>
+                          updateExecMode.mutate({
+                            id: account.id,
+                            payload: {
+                              execution_via: fallbackEnabled ? 'connector' : 'connector_fallback_cloud',
+                            },
+                          })
+                        }
+                        className="flex w-full items-center justify-between gap-2.5 text-left transition-opacity disabled:opacity-60 sm:w-auto sm:justify-end"
+                      >
+                        <span className="font-medium text-foreground">Cadangan Server Otomatis</span>
+                        <span
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ${
+                            fallbackEnabled ? 'bg-foreground' : 'bg-muted-foreground/30'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 rounded-full bg-background shadow-sm transition-transform duration-150 ${
+                              fallbackEnabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground">
+                        Eksekusi saat ini berjalan via cloud
+                      </span>
+                    )}
+                  </div>
+
+                  {usesConnector && (
+                    <div className="space-y-1 border-t border-border/50 pt-2 text-[11px] leading-relaxed text-muted-foreground">
+                      <p>
+                        {fallbackEnabled
+                          ? 'Saat PC/HP mati atau tidak terhubung, cadangan otomatis mengambil alih eksekusi dan proteksi posisi.'
+                          : 'Eksekusi hanya berjalan dari perangkat lokal. Jika offline, sinyal dilewati untuk menjaga konsistensi koneksi.'}
+                      </p>
+                      {account.is_prop_firm && fallbackEnabled && (
+                        <p className="font-medium text-amber-700 dark:text-amber-300">
+                          Akun Prop Firm: cadangan otomatis dapat mengganti jalur koneksi saat
+                          perangkat lokal offline.
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
-          )
-        })()}
+              )
+            })()}
 
-        <div className="flex flex-col gap-2 border-t border-border pt-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:pt-3">
-          <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
-            <Link
-              to={`/akun/${account.id}`}
-              className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-foreground px-3 text-xs font-semibold text-background transition-colors duration-150 hover:bg-foreground/90 active:scale-[0.98] sm:h-8 sm:w-auto"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              <span>Detail &amp; Pengaturan</span>
-              <ArrowRight className="h-3 w-3" />
-            </Link>
-
-            <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2">
-              {canOneClickLocal &&
-                (localLinked ? (
-                  <>
-                    <span className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 sm:h-8 sm:w-auto">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">
-                        {desktopBridge ? 'Aktif di PC Ini' : 'Aktif di HP Ini'}
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2">
+                {canOneClickLocal &&
+                  (localLinked ? (
+                    <>
+                      <span className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 sm:h-8 sm:w-auto">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">
+                          {desktopBridge ? 'Aktif di PC Ini' : 'Aktif di HP Ini'}
+                        </span>
                       </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        isLoading={localBusy}
+                        className="h-9 w-full whitespace-nowrap border-destructive/30 text-xs text-destructive hover:bg-destructive/10 sm:h-8 sm:w-auto"
+                        onClick={() => void handleDisconnectLocal()}
+                      >
+                        <Unlink className="mr-1 h-3.5 w-3.5 shrink-0" />
+                        <span>Lepas</span>
+                      </Button>
+                    </>
+                  ) : activeElsewhere ? (
+                    <span
+                      className="inline-flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-2.5 text-xs font-medium text-muted-foreground sm:h-8 sm:w-auto"
+                      title={`Sedang aktif di ${remoteDeviceLabel}. Lepas dari ${remoteDeviceLabel} atau website terlebih dahulu.`}
+                    >
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Aktif di {remoteDeviceLabel}</span>
                     </span>
+                  ) : (
                     <Button
                       size="sm"
-                      variant="outline"
+                      variant="default"
                       isLoading={localBusy}
-                      className="h-9 w-full whitespace-nowrap border-destructive/30 text-xs text-destructive hover:bg-destructive/10 sm:h-8 sm:w-auto"
-                      onClick={() => void handleDisconnectLocal()}
+                      className="h-9 w-full whitespace-nowrap text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] sm:h-8 sm:w-auto"
+                      onClick={() => void handleConnectLocal()}
                     >
-                      <Unlink className="mr-1 h-3.5 w-3.5 shrink-0" />
-                      <span>Lepas</span>
+                      {desktopBridge ? (
+                        <Laptop className="mr-1 h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <Smartphone className="mr-1 h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {desktopBridge ? 'Aktifkan di PC Ini' : 'Aktifkan di HP Ini'}
+                      </span>
                     </Button>
-                  </>
-                ) : activeElsewhere ? (
-                  <span
-                    className="inline-flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-2.5 text-xs font-medium text-muted-foreground sm:h-8 sm:w-auto"
-                    title={`Sedang aktif di ${remoteDeviceLabel}. Lepas dari ${remoteDeviceLabel} atau website terlebih dahulu.`}
-                  >
-                    <Lock className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">Aktif di {remoteDeviceLabel}</span>
-                  </span>
-                ) : (
+                  ))}
+                {canRemoteDisconnectFromWeb && (
                   <Button
                     size="sm"
-                    variant="default"
+                    variant="outline"
                     isLoading={localBusy}
-                    className="h-9 w-full whitespace-nowrap text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] sm:h-8 sm:w-auto"
-                    onClick={() => void handleConnectLocal()}
+                    className="h-9 w-full whitespace-nowrap border-destructive/30 text-xs text-destructive hover:bg-destructive/10 sm:h-8 sm:w-auto"
+                    onClick={() => void handleRemoteDisconnect()}
                   >
-                    {desktopBridge ? (
-                      <Laptop className="mr-1 h-3.5 w-3.5 shrink-0" />
-                    ) : (
-                      <Smartphone className="mr-1 h-3.5 w-3.5 shrink-0" />
-                    )}
-                    <span className="truncate">
-                      {desktopBridge ? 'Aktifkan di PC Ini' : 'Aktifkan di HP Ini'}
-                    </span>
+                    <Unlink className="mr-1 h-3.5 w-3.5 shrink-0" />
+                    <span>Putuskan {remoteDeviceLabel}</span>
                   </Button>
-                ))}
-              {canRemoteDisconnectFromWeb && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  isLoading={localBusy}
-                  className="h-9 w-full whitespace-nowrap border-destructive/30 text-xs text-destructive hover:bg-destructive/10 sm:h-8 sm:w-auto"
-                  onClick={() => void handleRemoteDisconnect()}
-                >
-                  <Unlink className="mr-1 h-3.5 w-3.5 shrink-0" />
-                  <span>Putuskan {remoteDeviceLabel}</span>
-                </Button>
-              )}
-              {account.broker_type === 'matchtrader' && (
-                <Button size="sm" variant="outline" className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto" onClick={() => setGantiToken(true)}>
-                  Token Broker
-                </Button>
-              )}
-              {canOneClickMT5 &&
-                (health?.status === 'online' ? (
-                  <>
-                    <span className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 sm:h-8 sm:w-auto">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">Aktif di MT5</span>
-                    </span>
+                )}
+                {account.broker_type === 'matchtrader' && (
+                  <Button size="sm" variant="outline" className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto" onClick={() => setGantiToken(true)}>
+                    Token Broker
+                  </Button>
+                )}
+                {canOneClickMT5 &&
+                  (health?.status === 'online' ? (
+                    <>
+                      <span className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 sm:h-8 sm:w-auto">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">Aktif di MT5</span>
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto"
+                        onClick={() => setModalMt5Auto(true)}
+                      >
+                        <Terminal className="mr-1 h-3.5 w-3.5 shrink-0" />
+                        <span>Pasang Ulang</span>
+                      </Button>
+                    </>
+                  ) : (
                     <Button
                       size="sm"
-                      variant="outline"
-                      className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto"
+                      variant="default"
+                      className="h-9 w-full whitespace-nowrap text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] sm:h-8 sm:w-auto"
                       onClick={() => setModalMt5Auto(true)}
                     >
                       <Terminal className="mr-1 h-3.5 w-3.5 shrink-0" />
-                      <span>Pasang Ulang</span>
+                      <span className="truncate">Pasang ke MT5</span>
                     </Button>
-                  </>
-                ) : (
+                  ))}
+                {!canOneClickLocal && !canOneClickMT5 && !(androidBridge && account.broker_type === 'mt5') && (
                   <Button
                     size="sm"
-                    variant="default"
-                    className="h-9 w-full whitespace-nowrap text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] sm:h-8 sm:w-auto"
-                    onClick={() => setModalMt5Auto(true)}
+                    variant="outline"
+                    className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto"
+                    onClick={() => {
+                      setConnectorTokenRes(null)
+                      setModalKonektor(true)
+                    }}
                   >
-                    <Terminal className="mr-1 h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">Pasang ke MT5</span>
+                    <KeyRound className="mr-1 h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {account.broker_type === 'mt5' ? 'Token MT5 EA' : 'Token Konektor'}
+                    </span>
                   </Button>
-                ))}
-              {!canOneClickLocal && !canOneClickMT5 && !(androidBridge && account.broker_type === 'mt5') && (
+                )}
+                {androidBridge && account.broker_type === 'mt5' && (
+                  <span className="inline-flex h-9 w-full items-center justify-center rounded-lg border border-border/70 bg-secondary/30 px-2.5 text-[11px] font-medium text-muted-foreground sm:h-8 sm:w-auto">
+                    MT5 EA dikelola di PC/Web
+                  </span>
+                )}
+
                 <Button
                   size="sm"
                   variant="outline"
                   className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto"
-                  onClick={() => {
-                    setConnectorTokenRes(null)
-                    setModalKonektor(true)
-                  }}
+                  isLoading={update.isPending}
+                  onClick={() =>
+                    update.mutate({ id: account.id, payload: { is_active: !account.is_active } })
+                  }
                 >
-                  <KeyRound className="mr-1 h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">
-                    {account.broker_type === 'mt5' ? 'Token MT5 EA' : 'Token Konektor'}
-                  </span>
+                  {account.is_active ? 'Nonaktifkan' : 'Aktifkan'}
                 </Button>
-              )}
-              {androidBridge && account.broker_type === 'mt5' && (
-                <span className="inline-flex h-9 w-full items-center justify-center rounded-lg border border-border/70 bg-secondary/30 px-2.5 text-[11px] font-medium text-muted-foreground sm:h-8 sm:w-auto">
-                  MT5 EA dikelola di PC/Web
-                </span>
-              )}
 
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto"
-                isLoading={update.isPending}
-                onClick={() =>
-                  update.mutate({ id: account.id, payload: { is_active: !account.is_active } })
-                }
-              >
-                {account.is_active ? 'Nonaktifkan' : 'Aktifkan'}
-              </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-9 w-full whitespace-nowrap border border-destructive/25 text-xs text-destructive hover:bg-destructive/10 odd:col-span-2 sm:hidden"
+                  onClick={() => setKonfirmasiHapus(true)}
+                >
+                  Hapus Akun
+                </Button>
+              </div>
 
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-9 w-full whitespace-nowrap border border-destructive/25 text-xs text-destructive hover:bg-destructive/10 sm:hidden"
+                className="hidden text-destructive hover:bg-destructive/10 sm:inline-flex"
                 onClick={() => setKonfirmasiHapus(true)}
               >
                 Hapus Akun
               </Button>
             </div>
           </div>
-
-          <Button
-            size="sm"
-            variant="ghost"
-            className="hidden text-destructive hover:bg-destructive/10 sm:inline-flex"
-            onClick={() => setKonfirmasiHapus(true)}
-          >
-            Hapus Akun
-          </Button>
-        </div>
+        )}
 
         {/* Modal Token & Pengaturan Konektor Lokal */}
         <Modal

@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { CheckCircle2, Download, HelpCircle, KeyRound, Laptop, Smartphone, Terminal } from 'lucide-react'
+import { CheckCircle2, ChevronDown, Download, HelpCircle, Laptop, Smartphone, Terminal } from 'lucide-react'
 import {
   ConnectorGuideModal,
   type ConnectorGuideKind,
 } from '@/features/accounts/components/ConnectorGuideModal'
 import { getDesktopBridge } from '@/lib/desktop-bridge'
 import { useConnectorDownloads } from '@/lib/queries'
+import { cn } from '@/lib/utils'
 
 const META: Record<
   string,
@@ -40,7 +41,7 @@ export function ConnectorDownloadsCard() {
   const isInsideDesktop = Boolean(getDesktopBridge())
   const isInsideAndroid =
     typeof window !== 'undefined' && Boolean(window.RekaviaNative)
-  const isInsideConnectorApp = isInsideDesktop || isInsideAndroid
+  const [expanded, setExpanded] = useState(false)
   const [guideState, setGuideState] = useState<{
     kind: ConnectorGuideKind
     available: boolean
@@ -70,104 +71,121 @@ export function ConnectorDownloadsCard() {
 
   return (
     <>
-      <div className="mb-4 rounded-xl border border-border bg-card p-3.5 sm:p-4">
-        <h2 className="text-sm font-semibold text-foreground">Aplikasi Local Connector</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground leading-relaxed">
-          Pasang sekali di PC atau HP Anda untuk menjalankan semua akun broker dari IP sendiri.
-          {!isInsideConnectorApp && (
-            <>
-              {' '}
-              Untuk menyambungkan akun, klik{' '}
-              <span className="inline-flex items-center gap-0.5 font-medium text-foreground">
-                <KeyRound className="h-3 w-3" /> Token Konektor
-              </span>{' '}
-              atau masuk lewat aplikasi Desktop/Android.
-            </>
-          )}
-        </p>
+      <div className="mb-4 overflow-hidden rounded-xl border border-border bg-card">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors hover:bg-secondary/30 sm:px-4"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-foreground">Aplikasi Local Connector</h2>
+              <span className="hidden rounded-md border border-border bg-secondary/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-block">
+                {items.length} perangkat
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Jalankan eksekusi order langsung dari PC, VPS, atau HP Anda.
+            </p>
+          </div>
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground">
+            <ChevronDown
+              className={cn(
+                'h-4 w-4 transition-transform duration-200',
+                expanded && 'rotate-180',
+              )}
+              aria-hidden="true"
+            />
+          </span>
+        </button>
 
-        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {items.map((item) => {
-            const info = META[item.id] ?? {
-              title: item.id,
-              subtitle: item.filename,
-              icon: Download,
-              kind: 'desktop-win' as ConnectorGuideKind,
-            }
-            const Icon = info.icon
-            const alreadyInstalledHere =
-              (isInsideDesktop && item.id === 'desktop-win') ||
-              (isInsideAndroid && item.id === 'android-apk')
+        {expanded && (
+          <div className="border-t border-border/70 px-3.5 pb-3.5 pt-3 sm:px-4 sm:pb-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {items.map((item) => {
+                const info = META[item.id] ?? {
+                  title: item.id,
+                  subtitle: item.filename,
+                  icon: Download,
+                  kind: 'desktop-win' as ConnectorGuideKind,
+                }
+                const Icon = info.icon
+                const alreadyInstalledHere =
+                  (isInsideDesktop && item.id === 'desktop-win') ||
+                  (isInsideAndroid && item.id === 'android-apk')
 
-            return (
-              <div
-                key={item.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-secondary/20 px-3 py-2.5"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                    <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="truncate">{info.title}</span>
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-secondary/20 px-3 py-2.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{info.title}</span>
+                      </div>
+                      <p className="truncate text-[11px] text-muted-foreground">{info.subtitle}</p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {/* Tombol Panduan dengan tooltip origin-aware (hover desktop + klik semua perangkat) */}
+                      <div className="group/tip relative">
+                        <button
+                          type="button"
+                          aria-label={`Panduan ${info.title}`}
+                          onClick={() =>
+                            setGuideState({
+                              kind: info.kind,
+                              available: item.available,
+                              triggeredByDownload: false,
+                            })
+                          }
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-[transform,color,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-secondary hover:text-foreground active:scale-[0.97]"
+                        >
+                          <HelpCircle className="h-3.5 w-3.5" />
+                        </button>
+                        <span
+                          role="tooltip"
+                          className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1.5 hidden -translate-x-1/2 origin-bottom scale-[0.97] whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[10.5px] font-medium text-background opacity-0 shadow-md transition-[transform,opacity] duration-125 ease-[cubic-bezier(0.23,1,0.32,1)] sm:block group-hover/tip:scale-100 group-hover/tip:opacity-100 group-focus-within/tip:scale-100 group-focus-within/tip:opacity-100"
+                        >
+                          Lihat panduan pasang
+                        </span>
+                      </div>
+
+                      {alreadyInstalledHere ? (
+                        <span className="inline-flex h-8 items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Terpasang</span>
+                        </span>
+                      ) : item.available ? (
+                        <a
+                          href={item.download_url}
+                          onClick={() =>
+                            setGuideState({
+                              kind: info.kind,
+                              available: true,
+                              triggeredByDownload: true,
+                            })
+                          }
+                          className="inline-flex h-8 items-center gap-1 rounded-md bg-foreground px-3 text-[11.5px] font-semibold text-background transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:opacity-90 active:scale-[0.97]"
+                          title={`Unduh ${item.filename}`}
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>Unduh</span>
+                        </a>
+                      ) : (
+                        <span className="inline-flex h-8 items-center rounded-md border border-border px-2.5 text-[10.5px] font-medium text-muted-foreground">
+                          Segera hadir
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <p className="truncate text-[11px] text-muted-foreground">{info.subtitle}</p>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {/* Tombol Panduan dengan tooltip origin-aware (hover desktop + klik semua perangkat) */}
-                  <div className="group/tip relative">
-                    <button
-                      type="button"
-                      aria-label={`Panduan ${info.title}`}
-                      onClick={() =>
-                        setGuideState({
-                          kind: info.kind,
-                          available: item.available,
-                          triggeredByDownload: false,
-                        })
-                      }
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-[transform,color,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-secondary hover:text-foreground active:scale-[0.97]"
-                    >
-                      <HelpCircle className="h-3.5 w-3.5" />
-                    </button>
-                    <span
-                      role="tooltip"
-                      className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-1.5 hidden -translate-x-1/2 origin-bottom scale-[0.97] whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[10.5px] font-medium text-background opacity-0 shadow-md transition-[transform,opacity] duration-125 ease-[cubic-bezier(0.23,1,0.32,1)] sm:block group-hover/tip:scale-100 group-hover/tip:opacity-100 group-focus-within/tip:scale-100 group-focus-within/tip:opacity-100"
-                    >
-                      Lihat panduan pasang
-                    </span>
-                  </div>
-
-                  {alreadyInstalledHere ? (
-                    <span className="inline-flex h-8 items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Terpasang</span>
-                    </span>
-                  ) : item.available ? (
-                    <a
-                      href={item.download_url}
-                      onClick={() =>
-                        setGuideState({
-                          kind: info.kind,
-                          available: true,
-                          triggeredByDownload: true,
-                        })
-                      }
-                      className="inline-flex h-8 items-center gap-1 rounded-md bg-foreground px-3 text-[11.5px] font-semibold text-background transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:opacity-90 active:scale-[0.97]"
-                      title={`Unduh ${item.filename}`}
-                    >
-                      <Download className="h-3 w-3" />
-                      <span>Unduh</span>
-                    </a>
-                  ) : (
-                    <span className="inline-flex h-8 items-center rounded-md border border-border px-2.5 text-[10.5px] font-medium text-muted-foreground">
-                      Segera hadir
-                    </span>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       <ConnectorGuideModal
