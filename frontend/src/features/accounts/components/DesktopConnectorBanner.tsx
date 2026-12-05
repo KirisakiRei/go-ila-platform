@@ -52,7 +52,9 @@ export function DesktopConnectorBanner() {
 
   if (!bridge) return null
 
-  const onlineCount = (status?.accounts ?? []).filter((a) => a.connected).length
+  const onlineCount = (status?.accounts ?? []).filter(
+    (a) => Boolean(a.server_connected || a.connected),
+  ).length
   const totalLocal = (status?.accounts ?? []).length
 
   const handleTogglePause = async () => {

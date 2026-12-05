@@ -1,6 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check, Copy, Download, KeyRound, Laptop, Settings, Smartphone } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  KeyRound,
+  Laptop,
+  Settings,
+  Smartphone,
+  Unlink,
+} from 'lucide-react'
 import { Badge, Button, Input, Label, Modal, StatusDot } from '@/components/ui'
 import {
   brokerDisplayName,
@@ -13,8 +25,10 @@ import { accountApi } from '@/lib/api'
 import { bootstrapToLocalConfig, getDesktopBridge } from '@/lib/desktop-bridge'
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format'
 import {
+  queryKeys,
   useBootstrapConnector,
   useDeleteAccount,
+  useDisconnectConnectorSession,
   useRotateConnectorToken,
   useUpdateAccount,
   useUpdateExecutionMode,
@@ -32,10 +46,12 @@ function Field({ label, value }: { label: string; value: string }) {
 
 /** AccountCard menampilkan satu akun broker beserta aksi yang tersedia. */
 export function AccountCard({ account }: { account: BrokerAccount }) {
+  const qc = useQueryClient()
   const update = useUpdateAccount()
   const updateExecMode = useUpdateExecutionMode()
   const rotateConnector = useRotateConnectorToken()
   const bootstrapConnector = useBootstrapConnector()
+  const disconnectSession = useDisconnectConnectorSession()
   const remove = useDeleteAccount()
   const [konfirmasiHapus, setKonfirmasiHapus] = useState(false)
   const [gantiToken, setGantiToken] = useState(false)
@@ -82,21 +98,10 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
     }
   }, [account.id, androidBridge, canOneClickLocal, desktopBridge])
 
-  const handleOneClickToggleLocal = async () => {
+  const handleConnectLocal = async () => {
     setLocalNotice(null)
     setLocalBusy(true)
     try {
-      if (localLinked) {
-        if (desktopBridge) {
-          await desktopBridge.deleteAccount(account.id)
-        } else if (androidBridge) {
-          androidBridge.deleteAccount(account.id)
-        }
-        setLocalLinked(false)
-        setLocalNotice('Akun dilepas dari perangkat ini.')
-        return
-      }
-
       const boot = await bootstrapConnector.mutateAsync(account.id)
       const cfg = bootstrapToLocalConfig(boot)
       if (desktopBridge) {
@@ -116,9 +121,34 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
         }
       }
       setLocalLinked(true)
-      setLocalNotice('Tersambung ke perangkat ini. Status akan berubah hijau dalam beberapa detik.')
+      setLocalNotice('Tersambung ke perangkat ini. Status server diperbarui otomatis.')
+      window.setTimeout(() => void qc.invalidateQueries({ queryKey: queryKeys.accounts }), 1500)
+      window.setTimeout(() => void qc.invalidateQueries({ queryKey: queryKeys.accounts }), 4500)
     } catch (err) {
       setLocalNotice(err instanceof Error ? err.message : 'Gagal menyambungkan akun ke perangkat ini.')
+    } finally {
+      setLocalBusy(false)
+    }
+  }
+
+  const handleDisconnectLocal = async () => {
+    setLocalNotice(null)
+    setLocalBusy(true)
+    try {
+      if (desktopBridge) {
+        await desktopBridge.deleteAccount(account.id)
+      } else if (androidBridge) {
+        androidBridge.deleteAccount(account.id)
+      }
+      setLocalLinked(false)
+      try {
+        await disconnectSession.mutateAsync(account.id)
+      } catch {
+        void qc.invalidateQueries({ queryKey: queryKeys.accounts })
+      }
+      setLocalNotice('Akun dilepas dari perangkat ini dan sesi server sudah diputus.')
+    } catch (err) {
+      setLocalNotice(err instanceof Error ? err.message : 'Gagal melepas akun dari perangkat ini.')
     } finally {
       setLocalBusy(false)
     }
@@ -288,34 +318,44 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
             </Link>
 
             <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-2">
-              {canOneClickLocal && (
-                <Button
-                  size="sm"
-                  variant={localLinked ? 'outline' : 'default'}
-                  isLoading={localBusy}
-                  className={`h-9 w-full whitespace-nowrap text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] sm:h-8 sm:w-auto ${
-                    localLinked
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300'
-                      : ''
-                  }`}
-                  onClick={() => void handleOneClickToggleLocal()}
-                >
-                  {desktopBridge ? (
-                    <Laptop className="mr-1 h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <Smartphone className="mr-1 h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {localLinked
-                      ? desktopBridge
-                        ? 'Aktif di PC Ini'
-                        : 'Aktif di HP Ini'
-                      : desktopBridge
-                        ? 'Aktifkan di PC Ini'
-                        : 'Aktifkan di HP Ini'}
-                  </span>
-                </Button>
-              )}
+              {canOneClickLocal &&
+                (localLinked ? (
+                  <>
+                    <span className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 sm:h-8 sm:w-auto">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        {desktopBridge ? 'Aktif di PC Ini' : 'Aktif di HP Ini'}
+                      </span>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      isLoading={localBusy}
+                      className="h-9 w-full whitespace-nowrap border-destructive/30 text-xs text-destructive hover:bg-destructive/10 sm:h-8 sm:w-auto"
+                      onClick={() => void handleDisconnectLocal()}
+                    >
+                      <Unlink className="mr-1 h-3.5 w-3.5 shrink-0" />
+                      <span>Lepas</span>
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="default"
+                    isLoading={localBusy}
+                    className="h-9 w-full whitespace-nowrap text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] sm:h-8 sm:w-auto"
+                    onClick={() => void handleConnectLocal()}
+                  >
+                    {desktopBridge ? (
+                      <Laptop className="mr-1 h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <Smartphone className="mr-1 h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {desktopBridge ? 'Aktifkan di PC Ini' : 'Aktifkan di HP Ini'}
+                    </span>
+                  </Button>
+                ))}
 
               {account.broker_type === 'matchtrader' && (
                 <Button size="sm" variant="outline" className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto" onClick={() => setGantiToken(true)}>

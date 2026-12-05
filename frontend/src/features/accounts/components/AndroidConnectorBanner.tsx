@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { BatteryCharging, Pause, Play, Power, ShieldAlert, Smartphone, Trash2 } from 'lucide-react'
 import { Alert, Button, Input } from '@/components/ui'
+import { accountApi } from '@/lib/api'
+import { queryKeys } from '@/lib/queries'
 
 interface NativeWorkerStatus {
   id: string
   label: string
   broker_type: string
   enabled: boolean
+  server_connected?: boolean
+  broker_connected?: boolean
   connected?: boolean
   latency_ms?: number
   last_error?: string
@@ -49,6 +54,7 @@ function getBridge(): RekaviaNativeBridge | null {
  * dari dalam aplikasi Android APK (window.RekaviaNative). Tidak muncul di browser biasa.
  */
 export function AndroidConnectorBanner() {
+  const qc = useQueryClient()
   const bridge = getBridge()
   const [status, setStatus] = useState<NativeStatusPayload | null>(null)
   const [batteryOk, setBatteryOk] = useState(true)
@@ -168,8 +174,14 @@ export function AndroidConnectorBanner() {
     }
   }
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     bridge.deleteAccount(id)
+    try {
+      await accountApi.disconnectConnectorSession(id)
+    } catch {
+      // sesi server akan kedaluwarsa otomatis jika jaringan sedang putus
+    }
+    void qc.invalidateQueries({ queryKey: queryKeys.accounts })
     window.setTimeout(refresh, 400)
   }
 
@@ -181,12 +193,12 @@ export function AndroidConnectorBanner() {
         <div className="flex items-center gap-2">
           <Smartphone className="h-4 w-4 text-emerald-500" />
           <div>
-            <p className="text-sm font-semibold">Rekavia Android Local Connector</p>
+            <p className="text-sm font-semibold">ILA Platform Connector</p>
             <p className="text-xs text-muted-foreground">
               {status?.running
                 ? status.paused
-                  ? 'Aktif, dijeda sementara. Sinyal tidak dieksekusi.'
-                  : 'Aktif di latar belakang. Order dijalankan langsung dari IP HP ini.'
+                  ? 'Dijeda sementara. Sinyal tidak dieksekusi.'
+                  : 'Aktif - auto eksekusi dari connector.'
                 : 'Belum aktif. Nyalakan agar sinyal dijalankan dari HP Anda.'}
             </p>
           </div>
@@ -265,36 +277,45 @@ export function AndroidConnectorBanner() {
 
       {accounts.length > 0 && (
         <div className="mt-3 space-y-1.5">
-          {accounts.map((acc) => (
-            <div
-              key={acc.id}
-              className="flex items-center justify-between rounded-lg border border-border/70 px-3 py-2 text-xs"
-            >
-              <div>
-                <span className="font-medium">{acc.label || acc.broker_type}</span>{' '}
-                <span className="text-muted-foreground">({acc.broker_type})</span>
-                <span
-                  className={
-                    acc.connected
-                      ? 'ml-2 text-emerald-600 dark:text-emerald-400'
-                      : 'ml-2 text-amber-600 dark:text-amber-400'
-                  }
-                >
-                  {acc.connected
-                    ? `Online${acc.latency_ms ? ` · ${acc.latency_ms}ms` : ''}`
-                    : acc.last_error || 'Menyambungkan...'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleDelete(acc.id)}
-                className="text-muted-foreground hover:text-destructive"
-                title="Hapus dari perangkat ini"
+          {accounts.map((acc) => {
+            const serverOk = Boolean(acc.server_connected || acc.connected)
+            const brokerOk = Boolean(acc.broker_connected)
+            const statusLabel = serverOk
+              ? brokerOk
+                ? `Tersambung · Server & Broker${acc.latency_ms ? ` · ${acc.latency_ms}ms` : ''}`
+                : acc.last_error
+                  ? `Server OK · Broker: ${acc.last_error}`
+                  : `Server Tersambung${acc.latency_ms ? ` · ${acc.latency_ms}ms` : ''}`
+              : acc.last_error || 'Menyambungkan...'
+            return (
+              <div
+                key={acc.id}
+                className="flex items-center justify-between rounded-lg border border-border/70 px-3 py-2 text-xs"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
+                <div className="min-w-0">
+                  <span className="font-medium">{acc.label || acc.broker_type}</span>{' '}
+                  <span className="text-muted-foreground">({acc.broker_type})</span>
+                  <span
+                    className={
+                      serverOk
+                        ? 'ml-2 font-medium text-emerald-600 dark:text-emerald-400'
+                        : 'ml-2 text-amber-600 dark:text-amber-400'
+                    }
+                  >
+                    {statusLabel}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleDelete(acc.id)}
+                  className="ml-2 shrink-0 text-muted-foreground hover:text-destructive"
+                  title="Lepas akun dari HP ini"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )
+          })}
         </div>
       )}
 

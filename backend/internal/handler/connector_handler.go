@@ -313,6 +313,15 @@ func (h *ConnectorHandler) Bootstrap(c *gin.Context) {
 	httpx.OK(c, "Konfigurasi konektor lokal siap dipasang", res)
 }
 
+// DisconnectSession menangani DELETE /api/v1/accounts/:id/connector/session.
+func (h *ConnectorHandler) DisconnectSession(c *gin.Context) {
+	if err := h.svc.DisconnectSession(c.Request.Context(), middleware.CurrentUserID(c), c.Param("id")); err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Sesi konektor dilepas", nil)
+}
+
 // UpdateExecutionMode menangani PATCH /api/v1/accounts/:id/execution-mode.
 func (h *ConnectorHandler) UpdateExecutionMode(c *gin.Context) {
 	var req dto.UpdateExecutionModeRequest

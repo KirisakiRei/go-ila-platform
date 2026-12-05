@@ -722,6 +722,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		me.POST("/accounts/mt5", connectorHandler.CreateMT5)
 		me.POST("/accounts/:id/connector/token", connectorHandler.RotateToken)
 		me.POST("/accounts/:id/connector/bootstrap", connectorHandler.Bootstrap)
+		me.DELETE("/accounts/:id/connector/session", connectorHandler.DisconnectSession)
 		me.PATCH("/accounts/:id/execution-mode", connectorHandler.UpdateExecutionMode)
 		me.GET("/accounts/:id/connector/health", connectorHandler.GetHealth)
 		me.GET("/accounts/:id/connector/mt5-set", connectorHandler.DownloadMT5Set)

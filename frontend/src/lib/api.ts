@@ -65,6 +65,10 @@ export const accountApi = {
     request<ConnectorBootstrapResult>(`/accounts/${encodeURIComponent(id)}/connector/bootstrap`, {
       method: 'POST',
     }),
+  disconnectConnectorSession: (id: string) =>
+    request<null>(`/accounts/${encodeURIComponent(id)}/connector/session`, {
+      method: 'DELETE',
+    }),
   updateExecutionMode: (
     id: string,
     payload: { execution_via?: ExecutionVia; is_prop_firm?: boolean },

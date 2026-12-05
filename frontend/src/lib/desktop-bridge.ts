@@ -5,6 +5,8 @@ export interface DesktopWorkerStatus {
   label: string
   broker_type: string
   enabled: boolean
+  server_connected?: boolean
+  broker_connected?: boolean
   connected?: boolean
   latency_ms?: number
   last_error?: string

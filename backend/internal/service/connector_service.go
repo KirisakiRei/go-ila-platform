@@ -53,6 +53,7 @@ type ConnectorService interface {
 	CreateMT5Account(ctx context.Context, userID string, req dto.CreateMT5AccountRequest) (*dto.ConnectorTokenResponse, error)
 	RotateConnectorToken(ctx context.Context, userID, accountID string) (*dto.ConnectorTokenResponse, error)
 	BootstrapAccount(ctx context.Context, userID, accountID string) (*dto.ConnectorBootstrapResponse, error)
+	DisconnectSession(ctx context.Context, userID, accountID string) error
 	UpdateExecutionMode(ctx context.Context, userID, accountID string, req dto.UpdateExecutionModeRequest) (*dto.ConnectorHealthResponse, error)
 	GetHealth(ctx context.Context, userID, accountID string) (*dto.ConnectorHealthResponse, error)
 	BuildMT5SetContent(ctx context.Context, userID, accountID, rawToken, serverURL string) (string, string, error)
@@ -860,6 +861,17 @@ func (s *connectorService) BootstrapAccount(ctx context.Context, userID, account
 	}
 
 	return resp, nil
+}
+
+func (s *connectorService) DisconnectSession(ctx context.Context, userID, accountID string) error {
+	account, err := s.repo.FindAccountByID(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if account.UserID != userID {
+		return apperror.ErrNotFound
+	}
+	return s.repo.DeleteSessionByAccount(ctx, account.ID)
 }
 
 func (s *connectorService) UpdateExecutionMode(ctx context.Context, userID, accountID string, req dto.UpdateExecutionModeRequest) (*dto.ConnectorHealthResponse, error) {

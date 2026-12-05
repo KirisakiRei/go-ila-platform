@@ -141,6 +141,16 @@ export function useRotateConnectorToken() {
   })
 }
 
+export function useDisconnectConnectorSession() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => accountApi.disconnectConnectorSession(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.accounts })
+    },
+  })
+}
+
 export function useBootstrapConnector() {
   const qc = useQueryClient()
   return useMutation({
