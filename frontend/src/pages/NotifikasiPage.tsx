@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, CheckCircle2 } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, PageHeader, Skeleton } from '@/components/ui'
-import { isNativeConnectorApp } from '@/lib/platform'
+import { getAppPlatform, isNativeConnectorApp } from '@/lib/platform'
+import { NativeNotificationPanel } from '@/features/notifications/NativeNotificationPanel'
 import { PushNotificationPanel } from '@/features/notifications/PushNotificationPanel'
 import { accountFlowApi } from '@/lib/auth-api'
 import { ApiError } from '@/lib/api-error'
@@ -112,6 +113,7 @@ function TelegramCard() {
  */
 export default function NotifikasiPage() {
   const nativeApp = isNativeConnectorApp()
+  const platform = getAppPlatform()
   return (
     <>
       <div className="mb-2">
@@ -126,12 +128,15 @@ export default function NotifikasiPage() {
       <PageHeader
         title="Notifikasi"
         description={
-          nativeApp
-            ? 'Atur saluran alert Telegram untuk sinyal dan eksekusi.'
-            : 'Atur saluran alert Telegram dan Web Push.'
+          platform === 'desktop'
+            ? 'Atur notifikasi Desktop (Windows) dan alert Telegram.'
+            : platform === 'android'
+              ? 'Atur notifikasi aplikasi Android dan alert Telegram.'
+              : 'Atur saluran alert Telegram dan Web Push.'
         }
       />
       <div className="flex flex-col gap-4">
+        {nativeApp && <NativeNotificationPanel />}
         <TelegramCard />
         {!nativeApp && (
           <Card>

@@ -159,6 +159,68 @@ class NativeBridge(
     }
 
     @JavascriptInterface
+    fun getNotificationPrefsJson(): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        return JSONObject()
+            .put("enabled", prefs.isNotifEnabled())
+            .put("signals", prefs.isNotifSignals())
+            .put("positions", prefs.isNotifPositions())
+            .put("connection", prefs.isNotifConnection())
+            .put("sound", prefs.isNotifSound())
+            .toString()
+    }
+
+    @JavascriptInterface
+    fun setNotificationPrefsJson(rawJson: String): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        return runCatching {
+            val obj = JSONObject(rawJson)
+            val enabled = obj.optBoolean("enabled", prefs.isNotifEnabled())
+            val signals = obj.optBoolean("signals", prefs.isNotifSignals())
+            val positions = obj.optBoolean("positions", prefs.isNotifPositions())
+            val connection = obj.optBoolean("connection", prefs.isNotifConnection())
+            val sound = obj.optBoolean("sound", prefs.isNotifSound())
+            prefs.setNotificationPrefs(enabled, signals, positions, connection, sound)
+            JSONObject()
+                .put("ok", true)
+                .put(
+                    "prefs",
+                    JSONObject()
+                        .put("enabled", enabled)
+                        .put("signals", signals)
+                        .put("positions", positions)
+                        .put("connection", connection)
+                        .put("sound", sound)
+                )
+                .toString()
+        }.getOrElse { jsonError(it.message ?: "gagal menyimpan pengaturan notifikasi") }
+    }
+
+    @JavascriptInterface
+    fun sendTestNotification(): String {
+        if (!isTrustedOrigin()) return jsonError("untrusted origin")
+        return runCatching {
+            ConnectorForegroundService.showTestAlert(appContext)
+            JSONObject().put("ok", true).toString()
+        }.getOrElse { jsonError(it.message ?: "gagal mengirim notifikasi uji") }
+    }
+
+    @JavascriptInterface
+    fun openNotificationSettings(): Boolean {
+        if (!isTrustedOrigin()) return false
+        ConnectorForegroundService.ensureAlertChannel(appContext)
+        val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName)
+            putExtra(Settings.EXTRA_CHANNEL_ID, ConnectorForegroundService.ALERT_CHANNEL_ID)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            appContext.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    @JavascriptInterface
     fun openExternalUrl(url: String): Boolean {
         if (!isTrustedOrigin()) return false
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false

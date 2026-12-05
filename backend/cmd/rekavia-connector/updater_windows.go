@@ -53,10 +53,11 @@ func newDesktopUpdater(dataDir, serverURL string, logs *engine.RingLog, onReady 
 
 func (u *desktopUpdater) Start(ctx context.Context) {
 	go func() {
+		u.cleanupOldUpdates("")
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(4 * time.Second):
+		case <-time.After(8 * time.Second):
 		}
 		u.CheckAndDownload(ctx)
 
@@ -239,7 +240,29 @@ func (u *desktopUpdater) CheckAndDownload(ctx context.Context) desktopUpdateStat
 		_ = os.Remove(partPath)
 		return u.setError("Gagal menyiapkan berkas pembaruan")
 	}
+	u.cleanupOldUpdates(targetPath)
 	return u.markReady(entry.Version, entry.Notes, targetPath, expectedHash)
+}
+
+// cleanupOldUpdates menghapus sisa berkas unduhan versi lama atau .part di folder updates
+// agar penyimpanan lokal tidak menumpuk dari pembaruan sebelumnya.
+func (u *desktopUpdater) cleanupOldUpdates(keepPath string) {
+	updatesDir := filepath.Join(u.dataDir, "updates")
+	entries, err := os.ReadDir(updatesDir)
+	if err != nil {
+		return
+	}
+	keepNorm := strings.ToLower(filepath.Clean(keepPath))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		full := filepath.Join(updatesDir, entry.Name())
+		if keepPath != "" && strings.EqualFold(filepath.Clean(full), keepNorm) {
+			continue
+		}
+		_ = os.Remove(full)
+	}
 }
 
 // ApplyAndRestart menukar binary yang sedang berjalan setelah proses ini keluar

@@ -2,18 +2,23 @@ import { Link } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { PageHeader, Section } from '@/components/ui'
 import { ThemeSegmentedControl } from '@/components/layout/ThemeToggle'
-import { isNativeConnectorApp } from '@/lib/platform'
+import { getAppPlatform } from '@/lib/platform'
 import { useIsTabletOrMobile } from '@/lib/use-mobile-viewport'
 import { SettingsMobileView } from '@/pages/components/SettingsMobileView'
 
 export default function SettingsPage() {
   const isTabletOrMobile = useIsTabletOrMobile()
-  const nativeApp = isNativeConnectorApp()
+  const platform = getAppPlatform()
   const menuPengaturan = [
     {
       to: '/pengaturan/notifikasi',
       judul: 'Notifikasi',
-      isi: nativeApp ? 'Alert Telegram' : 'Telegram dan Web Push',
+      isi:
+        platform === 'desktop'
+          ? 'Notifikasi Desktop dan Telegram'
+          : platform === 'android'
+            ? 'Notifikasi Android dan Telegram'
+            : 'Telegram dan Web Push',
     },
     { to: '/pengaturan/profil', judul: 'Profil & Akun', isi: 'Data diri dan informasi kontak' },
     { to: '/pengaturan/keamanan', judul: 'Kata Sandi & Email', isi: 'Kata sandi, verifikasi email, dan 2FA' },

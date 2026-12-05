@@ -61,6 +61,10 @@ interface RekaviaNativeBridge {
   getUpdateStateJson?: () => string
   checkForUpdates?: () => string
   downloadAndInstallUpdate?: () => string
+  getNotificationPrefsJson?: () => string
+  setNotificationPrefsJson?: (rawJson: string) => string
+  sendTestNotification?: () => string
+  openNotificationSettings?: () => boolean
 }
 
 declare global {

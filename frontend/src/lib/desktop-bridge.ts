@@ -99,6 +99,14 @@ export interface MT5BrowseResult {
   error?: string
 }
 
+export interface NativeNotificationPrefs {
+  enabled: boolean
+  signals: boolean
+  positions: boolean
+  connection: boolean
+  sound: boolean
+}
+
 export interface RekaviaDesktopBridge {
   isDesktopApp(): boolean
   getStatus(): Promise<DesktopStatusPayload>
@@ -117,6 +125,11 @@ export interface RekaviaDesktopBridge {
   discoverMT5?: () => Promise<MT5DiscoverResult>
   browseMT5Folder?: () => Promise<MT5BrowseResult>
   installMT5?: (payload: MT5InstallPayload) => Promise<MT5InstallResult>
+  getNotificationPrefs?: () => Promise<NativeNotificationPrefs>
+  setNotificationPrefs?: (
+    prefs: NativeNotificationPrefs,
+  ) => Promise<{ ok: boolean; prefs?: NativeNotificationPrefs; error?: string }>
+  sendTestNotification?: () => Promise<{ ok: boolean; error?: string }>
 }
 
 declare global {

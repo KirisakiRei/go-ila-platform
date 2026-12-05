@@ -67,7 +67,8 @@ type toastWindow struct {
 // Windows (gaya Telegram Desktop) pada UI thread terpisah agar aman dipanggil dari
 // goroutine manapun tanpa mengganggu WebView2 maupun mencuri fokus jendela aktif.
 type desktopToastManager struct {
-	onClick func(url string)
+	onClick         func(url string)
+	shouldPlaySound func() bool
 
 	mu        sync.Mutex
 	hostHWND  uintptr
@@ -91,11 +92,12 @@ var (
 	toastHostClass  = syscall.StringToUTF16Ptr("ILADesktopToastHostClass")
 )
 
-func newDesktopToastManager(onClick func(url string)) *desktopToastManager {
+func newDesktopToastManager(onClick func(url string), shouldPlaySound func() bool) *desktopToastManager {
 	tm := &desktopToastManager{
-		onClick: onClick,
-		byHWND:  make(map[uintptr]*toastWindow),
-		readyCh: make(chan struct{}),
+		onClick:         onClick,
+		shouldPlaySound: shouldPlaySound,
+		byHWND:          make(map[uintptr]*toastWindow),
+		readyCh:         make(chan struct{}),
 	}
 	activeToastMgr = tm
 	go tm.uiLoop()
@@ -259,7 +261,9 @@ func (tm *desktopToastManager) drainPendingOnUIThread() {
 	}
 	if len(batch) > 0 {
 		tm.relayoutOnUIThread()
-		procToastMessageBeep.Call(mbIconAsterisk)
+		if tm.shouldPlaySound == nil || tm.shouldPlaySound() {
+			procToastMessageBeep.Call(mbIconAsterisk)
+		}
 	}
 }
 

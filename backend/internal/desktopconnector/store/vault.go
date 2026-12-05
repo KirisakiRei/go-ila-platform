@@ -33,13 +33,34 @@ type AccountConfig struct {
 	CTraderClientSecret string `json:"ctrader_client_secret,omitempty"`
 }
 
+// NotificationPrefs menyimpan preferensi notifikasi native lokal di perangkat.
+type NotificationPrefs struct {
+	Enabled    bool `json:"enabled"`
+	Signals    bool `json:"signals"`
+	Positions  bool `json:"positions"`
+	Connection bool `json:"connection"`
+	Sound      bool `json:"sound"`
+}
+
+// DefaultNotificationPrefs mengembalikan pengaturan notifikasi bawaan (semua aktif).
+func DefaultNotificationPrefs() NotificationPrefs {
+	return NotificationPrefs{
+		Enabled:    true,
+		Signals:    true,
+		Positions:  true,
+		Connection: true,
+		Sound:      true,
+	}
+}
+
 // VaultData adalah isi utuh brankas lokal terenkripsi.
 type VaultData struct {
-	ServerURL            string          `json:"server_url"`
-	DeviceID             string          `json:"device_id"`
-	StartMinimized       bool            `json:"start_minimized,omitempty"`
-	ShortcutsInitialized bool            `json:"shortcuts_initialized,omitempty"`
-	Accounts             []AccountConfig `json:"accounts"`
+	ServerURL            string             `json:"server_url"`
+	DeviceID             string             `json:"device_id"`
+	StartMinimized       bool               `json:"start_minimized,omitempty"`
+	ShortcutsInitialized bool               `json:"shortcuts_initialized,omitempty"`
+	Notifications        *NotificationPrefs `json:"notifications,omitempty"`
+	Accounts             []AccountConfig    `json:"accounts"`
 }
 
 // Vault mengelola penyimpanan terenkripsi di %LOCALAPPDATA%\RekaviaConnector
@@ -130,6 +151,23 @@ func (v *Vault) SetStartMinimized(enabled bool) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.data.StartMinimized = enabled
+	return v.saveLocked()
+}
+
+func (v *Vault) NotificationPrefs() NotificationPrefs {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.data.Notifications == nil {
+		return DefaultNotificationPrefs()
+	}
+	return *v.data.Notifications
+}
+
+func (v *Vault) SetNotificationPrefs(prefs NotificationPrefs) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	cp := prefs
+	v.data.Notifications = &cp
 	return v.saveLocked()
 }
 

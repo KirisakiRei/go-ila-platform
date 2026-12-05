@@ -18,7 +18,7 @@ import {
 } from 'lucide-react'
 import { PUSH_STATUS_QUERY_KEY } from '@/features/notifications/PushNotificationPanel'
 import { ThemeSegmentedControl } from '@/components/layout/ThemeToggle'
-import { isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
+import { getAppPlatform, isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
 import { pushApi } from '@/lib/push-notifications'
 import { useSignOut, useAuthContext } from '@/features/auth/hooks/use-auth'
 import { accountFlowApi } from '@/lib/auth-api'
@@ -111,6 +111,7 @@ export function SettingsMobileView() {
   const signOut = useSignOut()
 
   const nativeApp = isNativeConnectorApp()
+  const platform = getAppPlatform()
   const { data: onboarding } = useQuery({
     queryKey: ['me', 'onboarding'],
     queryFn: accountFlowApi.onboarding,
@@ -189,8 +190,14 @@ export function SettingsMobileView() {
         <MenuRow
           icon={Bell}
           label="Notifikasi"
-          description={nativeApp ? 'Alert Telegram' : 'Telegram dan Web Push'}
-          trailing={notifAktif ? 'Aktif' : 'Belum'}
+          description={
+            platform === 'desktop'
+              ? 'Notifikasi Desktop dan Telegram'
+              : platform === 'android'
+                ? 'Notifikasi Android dan Telegram'
+                : 'Telegram dan Web Push'
+          }
+          trailing={nativeApp || notifAktif ? 'Aktif' : 'Belum'}
           to="/pengaturan/notifikasi"
         />
         {!inviteOnly && (

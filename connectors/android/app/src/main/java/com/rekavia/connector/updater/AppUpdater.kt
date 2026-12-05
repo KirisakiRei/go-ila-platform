@@ -173,6 +173,7 @@ object AppUpdater {
                         setError("Gagal menyiapkan berkas APK")
                         return@launch
                     }
+                    cleanupOldApks(appCtx, targetFile.name)
 
                     synchronized(lock) {
                         readyFilePath = targetFile.absolutePath
@@ -220,6 +221,7 @@ object AppUpdater {
             val sizeBytes = apk.optLong("size_bytes", 0L)
 
             if (verCode <= BuildConfig.VERSION_CODE || ver.isBlank()) {
+                cleanupOldApks(appCtx, null)
                 setUpToDate()
                 return
             }
@@ -233,6 +235,7 @@ object AppUpdater {
             }
 
             val cached = File(File(appCtx.cacheDir, "updates"), "ILAPlatform-$verCode.apk")
+            cleanupOldApks(appCtx, cached.name)
             val alreadyReady = cached.exists() && fileMatchesSha256(cached, sha)
 
             synchronized(lock) {
@@ -256,6 +259,19 @@ object AppUpdater {
             setError("Tidak dapat mengecek pembaruan")
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /** Menghapus berkas APK unduhan versi lama atau .part di cache agar tidak menumpuk. */
+    private fun cleanupOldApks(appCtx: Context, keepFileName: String?) {
+        runCatching {
+            val updatesDir = File(appCtx.cacheDir, "updates")
+            if (!updatesDir.exists() || !updatesDir.isDirectory) return
+            updatesDir.listFiles()?.forEach { f ->
+                if (!f.isFile) return@forEach
+                if (keepFileName != null && f.name == keepFileName) return@forEach
+                f.delete()
+            }
         }
     }
 

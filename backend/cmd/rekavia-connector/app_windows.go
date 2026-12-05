@@ -78,17 +78,45 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	hwnd := uintptr(w.Window())
 	var tray *trayController
 
-	toasts := newDesktopToastManager(func(_ string) {
-		if tray != nil {
-			tray.showMainWindow()
+	shouldDeliverAlert := func(ev engine.AlertEvent) bool {
+		prefs := vault.NotificationPrefs()
+		if !prefs.Enabled {
+			return false
 		}
-	})
+		tag := strings.ToLower(strings.TrimSpace(ev.Tag))
+		urlPath := strings.ToLower(strings.TrimSpace(ev.URL))
+		if strings.HasPrefix(tag, "test:") || strings.HasPrefix(tag, "update:") {
+			return true
+		}
+		if strings.HasPrefix(tag, "conn:") || strings.HasPrefix(tag, "mt5:") || strings.HasPrefix(tag, "connector:") {
+			return prefs.Connection
+		}
+		if strings.HasPrefix(tag, "ila-pos-") || strings.HasPrefix(tag, "pos-") || strings.Contains(urlPath, "/posisi") || strings.Contains(urlPath, "/jurnal") {
+			return prefs.Positions
+		}
+		return prefs.Signals
+	}
+
+	toasts := newDesktopToastManager(
+		func(_ string) {
+			if tray != nil {
+				tray.showMainWindow()
+			}
+		},
+		func() bool {
+			return vault.NotificationPrefs().Sound
+		},
+	)
 	mgr.SetAlertHandler(func(ev engine.AlertEvent) {
-		toasts.Show(ev)
+		if shouldDeliverAlert(ev) {
+			toasts.Show(ev)
+		}
 	})
 
 	bridge := newMT5Bridge(allowedHost, nil, func(ev engine.AlertEvent) {
-		toasts.Show(ev)
+		if shouldDeliverAlert(ev) {
+			toasts.Show(ev)
+		}
 	})
 	go bridge.Run(ctx)
 
@@ -326,6 +354,34 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		return string(b)
 	})
 
+	_ = w.Bind("__ilaGetNotificationPrefs", func() string {
+		b, _ := json.Marshal(vault.NotificationPrefs())
+		return string(b)
+	})
+
+	_ = w.Bind("__ilaSetNotificationPrefs", func(rawJSON string) string {
+		prefs := vault.NotificationPrefs()
+		if err := json.Unmarshal([]byte(rawJSON), &prefs); err != nil {
+			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
+		}
+		if err := vault.SetNotificationPrefs(prefs); err != nil {
+			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
+		}
+		out, _ := json.Marshal(map[string]any{"ok": true, "prefs": prefs})
+		return string(out)
+	})
+
+	_ = w.Bind("__ilaSendTestNotification", func() string {
+		toasts.Show(engine.AlertEvent{
+			Title: "Tes Notifikasi Desktop",
+			Body:  "Notifikasi ILA Platform aktif dan siap menerima alert trading serta status broker.",
+			Level: "success",
+			URL:   "/app/pengaturan/notifikasi",
+			Tag:   "test:desktop",
+		})
+		return `{"ok":true}`
+	})
+
 	_ = w.Bind("__ilaQuitApp", func() {
 		quitClean()
 	})
@@ -335,7 +391,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	initScript := fmt.Sprintf(`(function(){
 		var host = (window.location && window.location.hostname || '').toLowerCase();
 		var trusted = (host === %q || host === 'rekavia.com' || host === 'localhost' || host === '127.0.0.1');
-		var fns = ['__ilaGetStatus','__ilaSetPaused','__ilaUpsertAccount','__ilaDeleteAccount','__ilaGetSettings','__ilaSetAutoStartup','__ilaSetStartMinimized','__ilaCreateShortcuts','__ilaOpenExternal','__ilaQuitApp','__ilaGetUpdateState','__ilaCheckForUpdates','__ilaRestartToUpdate','__ilaDiscoverMT5','__ilaBrowseMT5Folder','__ilaInstallMT5'];
+		var fns = ['__ilaGetStatus','__ilaSetPaused','__ilaUpsertAccount','__ilaDeleteAccount','__ilaGetSettings','__ilaSetAutoStartup','__ilaSetStartMinimized','__ilaCreateShortcuts','__ilaOpenExternal','__ilaQuitApp','__ilaGetUpdateState','__ilaCheckForUpdates','__ilaRestartToUpdate','__ilaDiscoverMT5','__ilaBrowseMT5Folder','__ilaInstallMT5','__ilaGetNotificationPrefs','__ilaSetNotificationPrefs','__ilaSendTestNotification'];
 		if (!trusted) {
 			fns.forEach(function(k){ try { delete window[k]; } catch(e){} });
 			return;
@@ -362,7 +418,10 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 				restartToUpdate: function(){ return refs.__ilaRestartToUpdate().then(function(s){ return JSON.parse(s); }); },
 				discoverMT5: function(){ return refs.__ilaDiscoverMT5().then(function(s){ return JSON.parse(s); }); },
 				browseMT5Folder: function(){ return refs.__ilaBrowseMT5Folder().then(function(s){ return JSON.parse(s); }); },
-				installMT5: function(obj){ return refs.__ilaInstallMT5(typeof obj === 'string' ? obj : JSON.stringify(obj)).then(function(s){ return JSON.parse(s); }); }
+				installMT5: function(obj){ return refs.__ilaInstallMT5(typeof obj === 'string' ? obj : JSON.stringify(obj)).then(function(s){ return JSON.parse(s); }); },
+				getNotificationPrefs: function(){ return refs.__ilaGetNotificationPrefs().then(function(s){ return JSON.parse(s); }); },
+				setNotificationPrefs: function(obj){ return refs.__ilaSetNotificationPrefs(typeof obj === 'string' ? obj : JSON.stringify(obj)).then(function(s){ return JSON.parse(s); }); },
+				sendTestNotification: function(){ return refs.__ilaSendTestNotification().then(function(s){ return JSON.parse(s); }); }
 			})
 		});
 	})();`, allowedHost)

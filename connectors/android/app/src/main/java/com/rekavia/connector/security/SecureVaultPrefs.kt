@@ -67,11 +67,52 @@ class SecureVaultPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_SERVICE_DESIRED, desired).apply()
     }
 
+    fun isNotifEnabled(): Boolean = prefs.getBoolean(KEY_NOTIF_ENABLED, true)
+    fun isNotifSignals(): Boolean = prefs.getBoolean(KEY_NOTIF_SIGNALS, true)
+    fun isNotifPositions(): Boolean = prefs.getBoolean(KEY_NOTIF_POSITIONS, true)
+    fun isNotifConnection(): Boolean = prefs.getBoolean(KEY_NOTIF_CONNECTION, true)
+    fun isNotifSound(): Boolean = prefs.getBoolean(KEY_NOTIF_SOUND, true)
+
+    fun setNotificationPrefs(
+        enabled: Boolean,
+        signals: Boolean,
+        positions: Boolean,
+        connection: Boolean,
+        sound: Boolean
+    ) {
+        prefs.edit()
+            .putBoolean(KEY_NOTIF_ENABLED, enabled)
+            .putBoolean(KEY_NOTIF_SIGNALS, signals)
+            .putBoolean(KEY_NOTIF_POSITIONS, positions)
+            .putBoolean(KEY_NOTIF_CONNECTION, connection)
+            .putBoolean(KEY_NOTIF_SOUND, sound)
+            .apply()
+    }
+
+    fun shouldShowAlert(tag: String, urlPath: String): Boolean {
+        if (!isNotifEnabled()) return false
+        val t = tag.trim().lowercase()
+        val u = urlPath.trim().lowercase()
+        if (t.startsWith("test:") || t.startsWith("update:")) return true
+        if (t.startsWith("conn:") || t.startsWith("mt5:") || t.startsWith("connector:")) {
+            return isNotifConnection()
+        }
+        if (t.startsWith("ila-pos-") || t.startsWith("pos-") || u.contains("/posisi") || u.contains("/jurnal")) {
+            return isNotifPositions()
+        }
+        return isNotifSignals()
+    }
+
     companion object {
         private const val PREFS_FILE = "rekavia_connector_keystore"
         private const val KEY_VAULT_MASTER = "vault_master_key_hex"
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_AUTO_START_BOOT = "auto_start_boot"
         private const val KEY_SERVICE_DESIRED = "service_desired"
+        private const val KEY_NOTIF_ENABLED = "notif_enabled"
+        private const val KEY_NOTIF_SIGNALS = "notif_signals"
+        private const val KEY_NOTIF_POSITIONS = "notif_positions"
+        private const val KEY_NOTIF_CONNECTION = "notif_connection"
+        private const val KEY_NOTIF_SOUND = "notif_sound"
     }
 }

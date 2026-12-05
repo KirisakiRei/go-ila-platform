@@ -351,9 +351,45 @@ class ConnectorForegroundService : Service() {
             val title = obj.optString("title", "ILA Platform").trim().ifEmpty { "ILA Platform" }
             val body = obj.optString("body", "").trim()
             val tag = obj.optString("tag", "").trim()
+            val urlPath = obj.optString("url", "").trim()
             if (body.isEmpty() && title == "ILA Platform") return
+            if (!prefs.shouldShowAlert(tag, urlPath)) return
+            dispatchAlertNotification(applicationContext, title, body, tag, prefs.isNotifSound())
+        }
+    }
 
-            val openIntent = Intent(applicationContext, MainActivity::class.java).apply {
+    companion object {
+        private const val CHANNEL_ID = "rekavia_connector_channel"
+        const val ALERT_CHANNEL_ID = "ila_alerts_channel"
+        private const val NOTIFICATION_ID = 4102
+        private const val ALERT_ID_BASE = 5000
+        private val alertSeq = AtomicInteger(0)
+
+        fun ensureAlertChannel(context: Context) {
+            val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(ALERT_CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "Notifikasi Trading & Konektor",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Peringatan sinyal trading, eksekusi order, dan status koneksi broker."
+                enableVibration(true)
+                setShowBadge(true)
+            }
+            nm.createNotificationChannel(channel)
+        }
+
+        fun dispatchAlertNotification(
+            context: Context,
+            title: String,
+            body: String,
+            tag: String,
+            withSound: Boolean
+        ) {
+            val appCtx = context.applicationContext
+            ensureAlertChannel(appCtx)
+            val openIntent = Intent(appCtx, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val notifId = if (tag.isNotEmpty()) {
@@ -362,16 +398,16 @@ class ConnectorForegroundService : Service() {
                 ALERT_ID_BASE + (alertSeq.incrementAndGet() % 1000)
             }
             val openPending = PendingIntent.getActivity(
-                applicationContext,
+                appCtx,
                 notifId,
                 openIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val largeIcon = runCatching {
-                BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
+                BitmapFactory.decodeResource(appCtx.resources, R.mipmap.ic_launcher)
             }.getOrNull()
 
-            val notif = NotificationCompat.Builder(applicationContext, ALERT_CHANNEL_ID)
+            val builder = NotificationCompat.Builder(appCtx, ALERT_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_ila)
                 .setLargeIcon(largeIcon)
                 .setContentTitle(title)
@@ -380,21 +416,27 @@ class ConnectorForegroundService : Service() {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setContentIntent(openPending)
-                .build()
+            if (withSound) {
+                builder.setDefaults(NotificationCompat.DEFAULT_ALL)
+            } else {
+                builder.setSilent(true)
+            }
 
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(notifId, notif)
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.notify(notifId, builder.build())
         }
-    }
 
-    companion object {
-        private const val CHANNEL_ID = "rekavia_connector_channel"
-        private const val ALERT_CHANNEL_ID = "ila_alerts_channel"
-        private const val NOTIFICATION_ID = 4102
-        private const val ALERT_ID_BASE = 5000
-        private val alertSeq = AtomicInteger(0)
+        fun showTestAlert(context: Context) {
+            val prefs = SecureVaultPrefs(context.applicationContext)
+            dispatchAlertNotification(
+                context = context.applicationContext,
+                title = "Tes Notifikasi Android",
+                body = "Notifikasi ILA Platform aktif dan siap menerima alert trading serta status broker.",
+                tag = "test:android",
+                withSound = prefs.isNotifSound()
+            )
+        }
 
         const val ACTION_START = "com.rekavia.connector.action.START"
         const val ACTION_STOP = "com.rekavia.connector.action.STOP"
