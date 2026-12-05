@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">ILA Platform</string>
     <string name="notif_channel_name">ILA Platform Connector</string>
-    <string name="notif_channel_desc">Menjaga koneksi sinyal real-time ke broker dari IP perangkat Anda.</string>
+    <string name="notif_channel_desc">Status koneksi ILA Platform Connector.</string>
 </resources>

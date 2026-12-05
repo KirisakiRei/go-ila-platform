@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -54,15 +55,15 @@ class ConnectorForegroundService : Service() {
                 val nextPaused = !Mobilecore.isPaused()
                 Mobilecore.setPaused(nextPaused)
                 updateNotification(
-                    if (nextPaused) "Dijeda sementara (sinyal tidak dieksekusi)"
-                    else "Aktif — menunggu sinyal real-time"
+                    if (nextPaused) "Dijeda sementara"
+                    else "Aktif - auto eksekusi dari connector"
                 )
                 return START_STICKY
             }
         }
 
         prefs.setServiceDesired(true)
-        startInForeground("Menghubungkan ke server ILA Platform...")
+        startInForeground("Menghubungkan ke ILA Platform...")
 
         serviceScope.launch {
             try {
@@ -82,13 +83,13 @@ class ConnectorForegroundService : Service() {
                 }
 
                 val statusText = if (Mobilecore.isPaused()) {
-                    "Dijeda sementara (sinyal tidak dieksekusi)"
+                    "Dijeda sementara"
                 } else {
-                    "Aktif — siap eksekusi dari IP perangkat Anda"
+                    "Aktif - auto eksekusi dari connector"
                 }
                 updateNotification(statusText)
             } catch (e: Exception) {
-                updateNotification("Gagal memuat konektor: ${e.message ?: "unknown"}")
+                updateNotification("Koneksi terputus, mencoba ulang...")
             }
         }
 
@@ -165,9 +166,13 @@ class ConnectorForegroundService : Service() {
         )
 
         val pauseLabel = if (Mobilecore.isPaused()) "Lanjutkan" else "Jeda"
+        val largeIcon = runCatching {
+            BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
+        }.getOrNull()
 
         return NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setSmallIcon(R.drawable.ic_stat_ila)
+            .setLargeIcon(largeIcon)
             .setContentTitle("ILA Platform Connector")
             .setContentText(contentText)
             .setOngoing(true)

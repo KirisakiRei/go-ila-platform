@@ -50,19 +50,23 @@ RUN go install golang.org/x/mobile/cmd/gomobile@latest \
 WORKDIR /src
 COPY ila-strategy ./ila-strategy
 COPY backend ./backend
-COPY connectors/android ./connectors/android
 
-# 1) Compile Go Local Connector core -> rekavia-core.aar (arm64 + armv7)
+# 1) Compile Go Local Connector core -> /tmp/rekavia-core.aar (arm64 + armv7)
 WORKDIR /src/backend
 RUN go get golang.org/x/mobile/bind \
     && gomobile bind \
         -target=android/arm64,android/arm \
         -androidapi 26 \
         -ldflags="-s -w" \
-        -o /src/connectors/android/app/libs/rekavia-core.aar \
+        -o /tmp/rekavia-core.aar \
         ./pkg/mobilecore
 
-# 2) Build APK dengan Gradle (mendukung signed release via BuildKit secret)
+# 2) Salin source Android setelah Go .aar agar perubahan UI/ikon tidak memicu ulang gomobile
+WORKDIR /src
+COPY connectors/android ./connectors/android
+RUN mkdir -p /src/connectors/android/app/libs && cp /tmp/rekavia-core.aar /src/connectors/android/app/libs/rekavia-core.aar
+
+# 3) Build APK dengan Gradle (mendukung signed release via BuildKit secret)
 WORKDIR /src/connectors/android
 RUN --mount=type=cache,target=/root/.gradle \
     --mount=type=secret,id=android_keystore,target=/run/secrets/ila-release.keystore \
