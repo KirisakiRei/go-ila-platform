@@ -4,8 +4,139 @@
 #ifndef __REKAVIA_HTTP_CLIENT_MQH__
 #define __REKAVIA_HTTP_CLIENT_MQH__
 
-#define REKAVIA_CLIENT_VERSION "1.0.0"
+#define REKAVIA_CLIENT_VERSION "1.1.0"
 #define MAX_RETRY_QUEUE        64
+#define REKAVIA_BRIDGE_DIR     "rekavia_bridge"
+
+bool g_autoLocalBridge = true;
+uint g_bridgeSeq       = 0;
+
+bool IsLocalBridgeAlive()
+{
+   string alivePath = REKAVIA_BRIDGE_DIR + "\\bridge_alive.txt";
+   if(!FileIsExist(alivePath, FILE_COMMON))
+      return false;
+   int h = FileOpen(alivePath, FILE_COMMON | FILE_READ | FILE_BIN | FILE_SHARE_READ);
+   if(h == INVALID_HANDLE)
+      return false;
+   uchar buf[];
+   uint size = (uint)FileSize(h);
+   if(size == 0 || size > 64)
+   {
+      FileClose(h);
+      return false;
+   }
+   ArrayResize(buf, (int)size);
+   uint rd = FileReadArray(h, buf, 0, (int)size);
+   FileClose(h);
+   if(rd == 0)
+      return false;
+   string raw = CharArrayToString(buf, 0, (int)rd, CP_UTF8);
+   StringTrimLeft(raw);
+   StringTrimRight(raw);
+   long ts = StringToInteger(raw);
+   if(ts <= 0)
+      return false;
+   long diff = (long)TimeGMT() - ts;
+   if(diff < 0)
+      diff = -diff;
+   return diff <= 15;
+}
+
+int ConnectorHTTPViaBridge(
+   const string baseURL,
+   const string token,
+   const string deviceID,
+   const string method,
+   const string path,
+   const string body,
+   const int    timeoutMS,
+   string       &respBody,
+   int          &latencyMS
+)
+{
+   g_bridgeSeq++;
+   string loginStr = IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN));
+   string reqID    = loginStr + "_" + IntegerToString((long)GetTickCount()) + "_" + IntegerToString((long)g_bridgeSeq);
+   string tmpPath  = REKAVIA_BRIDGE_DIR + "\\req_" + reqID + ".tmp";
+   string reqPath  = REKAVIA_BRIDGE_DIR + "\\req_" + reqID + ".req";
+   string respPath = REKAVIA_BRIDGE_DIR + "\\resp_" + reqID + ".res";
+
+   string payload =
+      method + "\n" +
+      baseURL + "\n" +
+      path + "\n" +
+      token + "\n" +
+      deviceID + "\n" +
+      "MT5-" + loginStr + "\n" +
+      IntegerToString(timeoutMS) + "\n" +
+      body;
+
+   uchar bytes[];
+   int n = StringToCharArray(payload, bytes, 0, WHOLE_ARRAY, CP_UTF8);
+   if(n > 0 && bytes[n - 1] == 0)
+      ArrayResize(bytes, n - 1);
+
+   int h = FileOpen(tmpPath, FILE_COMMON | FILE_WRITE | FILE_BIN);
+   if(h == INVALID_HANDLE)
+      return -2;
+   if(ArraySize(bytes) > 0)
+      FileWriteArray(h, bytes, 0, ArraySize(bytes));
+   FileClose(h);
+
+   if(!FileMove(tmpPath, FILE_COMMON, reqPath, FILE_COMMON | FILE_REWRITE))
+   {
+      FileDelete(tmpPath, FILE_COMMON);
+      return -2;
+   }
+
+   uint t0 = GetTickCount();
+   uint maxWait = (uint)(timeoutMS > 0 ? timeoutMS + 3000 : 8000);
+   while(!IsStopped())
+   {
+      if(FileIsExist(respPath, FILE_COMMON))
+      {
+         int rh = FileOpen(respPath, FILE_COMMON | FILE_READ | FILE_BIN | FILE_SHARE_READ);
+         if(rh != INVALID_HANDLE)
+         {
+            uint rsize = (uint)FileSize(rh);
+            uchar rbuf[];
+            if(rsize > 0)
+            {
+               ArrayResize(rbuf, (int)rsize);
+               FileReadArray(rh, rbuf, 0, (int)rsize);
+            }
+            FileClose(rh);
+            FileDelete(respPath, FILE_COMMON);
+
+            latencyMS = (int)(GetTickCount() - t0);
+            string rawResp = rsize > 0 ? CharArrayToString(rbuf, 0, (int)rsize, CP_UTF8) : "";
+            int nl = StringFind(rawResp, "\n");
+            if(nl < 0)
+            {
+               respBody = rawResp;
+               int codeOnly = (int)StringToInteger(rawResp);
+               return codeOnly > 0 ? codeOnly : -2;
+            }
+            string statusLine = StringSubstr(rawResp, 0, nl);
+            StringTrimRight(statusLine);
+            int code = (int)StringToInteger(statusLine);
+            respBody = StringSubstr(rawResp, nl + 1);
+            return code;
+         }
+      }
+      if(GetTickCount() - t0 >= maxWait)
+      {
+         FileDelete(reqPath, FILE_COMMON);
+         latencyMS = (int)(GetTickCount() - t0);
+         respBody = "Local bridge timeout";
+         return -2;
+      }
+      Sleep(20);
+   }
+   FileDelete(reqPath, FILE_COMMON);
+   return -2;
+}
 
 struct RetryItem
 {
@@ -58,6 +189,13 @@ int ConnectorHTTP(
    int          &latencyMS
 )
 {
+   if(g_autoLocalBridge && IsLocalBridgeAlive())
+   {
+      int bStatus = ConnectorHTTPViaBridge(baseURL, token, deviceID, method, path, body, timeoutMS, respBody, latencyMS);
+      if(bStatus > 0)
+         return bStatus;
+   }
+
    string url = baseURL + path;
    string headers =
       "Authorization: Bearer " + token + "\r\n" +

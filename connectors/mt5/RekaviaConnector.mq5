@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "Rekavia"
-#property version   "1.00"
+#property version   "1.10"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -18,6 +18,7 @@ input string InpServerURL               = "https://rekavia.com"; // URL Server R
 input long   InpMagicNumber             = 0;                     // Magic Number unik akun (dari file .set)
 input int    InpMaxJitterMs             = 1500;                  // Jeda acak ringan (ms) anti-serempak (0..3000)
 input bool   InpAllowCustomPrefixSuffix = true;                  // Cocokkan suffix simbol broker otomatis (.r, .raw, GOLD, dll.)
+input bool   InpAutoLocalBridge         = true;                  // Otomatis lewat ILA Desktop Bridge (tanpa setting WebRequest)
 
 #define MAX_TRACKED_POSITIONS 64
 
@@ -169,7 +170,7 @@ void SendHeartbeat(const bool includeSymbols)
    if(code == 200)
    {
       g_lastLatencyMS = lat;
-      g_lastHeartbeat = TimeCurrent();
+      g_lastHeartbeat = TimeGMT();
    }
    else if(code == 409)
    {
@@ -185,7 +186,7 @@ void SendHeartbeat(const bool includeSymbols)
    }
    else if(code == -1)
    {
-      Print("[Rekavia] Gagal WebRequest: pastikan URL ", g_baseURL, " sudah masuk Tools -> Options -> Expert Advisors -> Allow WebRequest.");
+      Print("[Rekavia] Gagal koneksi: buka aplikasi ILA Platform Desktop di PC ini, atau tambahkan ", g_baseURL, " ke Tools -> Options -> Expert Advisors -> Allow WebRequest.");
    }
 }
 
@@ -249,7 +250,7 @@ void SendPositionsSync()
    int lat = 0;
    int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/positions/sync", body, 5000, resp, lat);
    if(code >= 200 && code < 300)
-      g_lastSync = TimeCurrent();
+      g_lastSync = TimeGMT();
 }
 
 //+------------------------------------------------------------------+
@@ -515,6 +516,8 @@ int OnInit()
       Print("[Rekavia] Aktifkan tombol Algo Trading pada toolbar MT5 dan centang Allow Algo Trading pada tab Common.");
    }
 
+   g_autoLocalBridge = InpAutoLocalBridge;
+   MathSrand(GetTickCount());
    g_baseURL = InpServerURL;
    while(StringLen(g_baseURL) > 0 && StringSubstr(g_baseURL, StringLen(g_baseURL) - 1, 1) == "/")
       g_baseURL = StringSubstr(g_baseURL, 0, StringLen(g_baseURL) - 1);
@@ -550,7 +553,7 @@ void OnTimer()
 
    FlushRetryQueue(g_baseURL, InpConnectorToken, g_deviceID);
 
-   datetime now = TimeCurrent();
+   datetime now = TimeGMT();
    if(now - g_lastHeartbeat >= 20)
       SendHeartbeat(false);
    if(now - g_lastSync >= 60)

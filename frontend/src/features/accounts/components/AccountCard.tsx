@@ -12,6 +12,7 @@ import {
   Lock,
   Settings,
   Smartphone,
+  Terminal,
   Unlink,
 } from 'lucide-react'
 import { Badge, Button, Input, Label, Modal, StatusDot } from '@/components/ui'
@@ -22,6 +23,7 @@ import {
   isRunningCloudWithoutConnector,
   PropFirmCloudWarning,
 } from '@/features/accounts/components/ConnectorHealthBadge'
+import { Mt5OneClickModal } from '@/features/accounts/components/Mt5OneClickModal'
 import { accountApi } from '@/lib/api'
 import { bootstrapToLocalConfig, getDesktopBridge } from '@/lib/desktop-bridge'
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format'
@@ -58,6 +60,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
   const [gantiToken, setGantiToken] = useState(false)
   const [token, setToken] = useState('')
   const [modalKonektor, setModalKonektor] = useState(false)
+  const [modalMt5Auto, setModalMt5Auto] = useState(false)
   const [connectorTokenRes, setConnectorTokenRes] = useState<ConnectorTokenResult | null>(null)
   const [copiedConnToken, setCopiedConnToken] = useState(false)
   const [localLinked, setLocalLinked] = useState(false)
@@ -69,6 +72,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
     typeof window !== 'undefined' && window.RekaviaNative ? window.RekaviaNative : null
   const isNativeApp = Boolean(desktopBridge || androidBridge)
   const canOneClickLocal = account.broker_type !== 'mt5' && isNativeApp
+  const canOneClickMT5 = account.broker_type === 'mt5' && Boolean(desktopBridge)
   const health = account.connector_health
   const remoteClientType = health?.client_type || account.connector_type || ''
   const remoteDeviceLabel =
@@ -418,7 +422,35 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                   Token Broker
                 </Button>
               )}
-              {!canOneClickLocal && !(androidBridge && account.broker_type === 'mt5') && (
+              {canOneClickMT5 &&
+                (health?.status === 'online' ? (
+                  <>
+                    <span className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 sm:h-8 sm:w-auto">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Aktif di MT5</span>
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto"
+                      onClick={() => setModalMt5Auto(true)}
+                    >
+                      <Terminal className="mr-1 h-3.5 w-3.5 shrink-0" />
+                      <span>Pasang Ulang</span>
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="default"
+                    className="h-9 w-full whitespace-nowrap text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] sm:h-8 sm:w-auto"
+                    onClick={() => setModalMt5Auto(true)}
+                  >
+                    <Terminal className="mr-1 h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Pasang ke MT5</span>
+                  </Button>
+                ))}
+              {!canOneClickLocal && !canOneClickMT5 && !(androidBridge && account.broker_type === 'mt5') && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -560,6 +592,15 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
             )}
           </div>
         </Modal>
+
+        {canOneClickMT5 && (
+          <Mt5OneClickModal
+            open={modalMt5Auto}
+            onClose={() => setModalMt5Auto(false)}
+            accountId={account.id}
+            accountLabel={account.label}
+          />
+        )}
 
         {/* Modal Ganti Token */}
         <Modal

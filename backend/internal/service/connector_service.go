@@ -942,7 +942,7 @@ func (s *connectorService) BuildMT5SetContent(ctx context.Context, userID, accou
 		safeLabel = "mt5"
 	}
 	content := fmt.Sprintf(
-		"; Rekavia MT5 Connector Config (%s)\r\nInpConnectorToken=%s\r\nInpServerURL=%s\r\nInpMagicNumber=%d\r\nInpMaxJitterMs=1500\r\nInpAllowCustomPrefixSuffix=true\r\n",
+		"; Rekavia MT5 Connector Config (%s)\r\nInpConnectorToken=%s\r\nInpServerURL=%s\r\nInpMagicNumber=%d\r\nInpMaxJitterMs=1500\r\nInpAllowCustomPrefixSuffix=true\r\nInpAutoLocalBridge=true\r\n",
 		account.Label,
 		strings.TrimSpace(rawToken),
 		strings.TrimRight(strings.TrimSpace(serverURL), "/"),

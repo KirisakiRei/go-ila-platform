@@ -9,11 +9,14 @@ import {
   FileCode2,
   Loader2,
   ShieldCheck,
+  Terminal,
   Wifi,
 } from 'lucide-react'
 import { Alert, Button, Input, Label, Select } from '@/components/ui'
+import { Mt5OneClickModal } from '@/features/accounts/components/Mt5OneClickModal'
 import { accountApi, legalApi } from '@/lib/api'
 import { ApiError } from '@/lib/api-error'
+import { getDesktopBridge } from '@/lib/desktop-bridge'
 import { formatMoney } from '@/lib/format'
 import { useCreateMT5Account } from '@/lib/queries'
 import type { ConnectorHealth, ConnectorTokenResult, Tier } from '@/types/api'
@@ -62,6 +65,9 @@ export function Mt5SetupWizard({
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<ConnectorTokenResult | null>(null)
   const [showTroubleshoot, setShowTroubleshoot] = useState(false)
+  const [showManualSteps, setShowManualSteps] = useState(() => !getDesktopBridge())
+  const [openAutoModal, setOpenAutoModal] = useState(false)
+  const isDesktop = Boolean(getDesktopBridge())
 
   const legalQuery = useQuery({
     queryKey: ['me', 'legal'],
@@ -248,91 +254,149 @@ export function Mt5SetupWizard({
       {/* STEP 2: PASANG EA DI MT5 WINDOWS */}
       {step === 2 && created && (
         <div className="space-y-3.5">
-          {/* Token & Tombol Unduh */}
-          <div className="rounded-xl border border-border bg-secondary/20 p-3.5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-foreground">Token MT5 EA, simpan sekarang</span>
-              <span className="font-mono text-[11px] text-muted-foreground">
-                Magic: #{created.magic_number}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-[11px]">
-              <span className="truncate">{created.connector_token}</span>
-              <CopyChip value={created.connector_token} label="Salin" />
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <a
-                href="/api/v1/connectors/downloads/mt5-ea"
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-foreground px-3 py-2 text-xs font-semibold text-background transition-colors hover:bg-foreground/90"
+          {isDesktop && (
+            <div className="rounded-xl border border-foreground/20 bg-secondary/30 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-foreground">
+                  Pemasangan Otomatis 1 Klik (Desktop)
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  Magic: #{created.magic_number}
+                </span>
+              </div>
+              <p className="text-[11.5px] text-muted-foreground">
+                Deteksi MetaTrader 5 di PC ini, salin file EA & preset token, aktifkan Algo
+                Trading, lalu buka chart secara otomatis — tanpa perlu atur WebRequest manual.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                className="w-full sm:w-auto"
+                onClick={() => setOpenAutoModal(true)}
               >
-                <Download className="h-3.5 w-3.5" />
-                <span>Unduh File EA</span>
-              </a>
-              <a
-                href={accountApi.mt5SetDownloadUrl(created.account_id, created.connector_token)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
-              >
-                <FileCode2 className="h-3.5 w-3.5" />
-                <span>Unduh Preset .set</span>
-              </a>
+                <Terminal className="mr-1.5 h-3.5 w-3.5" />
+                <span>Pasang Otomatis ke MT5</span>
+              </Button>
             </div>
-          </div>
+          )}
 
-          <div className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
-            <p className="font-semibold text-foreground">Cara pasang di MT5</p>
-            <ol className="space-y-2 text-[11.5px] text-muted-foreground">
-              <li className="flex gap-2">
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
-                  1
-                </span>
-                <span>
-                  Di MT5 buka File, Open Data Folder, MQL5, lalu Experts. Tempel file EA di sana,
-                  kemudian klik kanan Expert Advisors dan pilih Refresh.
-                </span>
-              </li>
-              <li className="flex gap-2">
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
-                  2
-                </span>
-                <div className="min-w-0 flex-1 space-y-1">
-                  <span>
-                    Buka Tools, Options, lalu tab Expert Advisors. Centang Allow Algorithmic Trading
-                    dan Allow WebRequest, lalu tambahkan alamat berikut:
-                  </span>
-                  <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/30 px-2 py-1 font-mono text-[11px] text-foreground">
-                    <span className="truncate">{WEBREQUEST_URL}</span>
-                    <CopyChip value={WEBREQUEST_URL} label="Salin URL" />
-                  </div>
-                </div>
-              </li>
-              <li className="flex gap-2">
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
-                  3
-                </span>
-                <span>
-                  Tarik RekaviaConnector ke satu chart mana saja, buka tab Inputs, klik Load untuk
-                  memilih file <code>.set</code> tadi, lalu klik OK. Satu chart sudah menangani
-                  semua pair.
-                </span>
-              </li>
-            </ol>
-
+          {isDesktop && (
             <button
               type="button"
-              onClick={() => setShowTroubleshoot((v) => !v)}
-              className="flex items-center gap-1 pt-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+              onClick={() => setShowManualSteps((v) => !v)}
+              className="flex items-center gap-1 text-[11.5px] font-semibold text-muted-foreground hover:text-foreground"
             >
-              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showTroubleshoot ? 'rotate-180' : ''}`} />
-              <span>Jika belum tersambung</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${showManualSteps ? 'rotate-180' : ''}`}
+              />
+              <span>Atau pasang manual (untuk VPS / PC lain)</span>
             </button>
-            {showTroubleshoot && (
-              <ul className="list-disc space-y-1 pl-4 text-[11px] text-muted-foreground">
-                <li>Pastikan tombol Algo Trading di toolbar atas MT5 menyala hijau.</li>
-                <li>Jika muncul error 4014 di tab Experts, periksa lagi alamat <code>https://rekavia.com</code> pada daftar Allow WebRequest.</li>
-                <li>Pastikan pair yang Anda pakai tampil di Market Watch MT5.</li>
-              </ul>
-            )}
-          </div>
+          )}
+
+          {showManualSteps && (
+            <>
+              {/* Token & Tombol Unduh */}
+              <div className="rounded-xl border border-border bg-secondary/20 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">Token MT5 EA, simpan sekarang</span>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    Magic: #{created.magic_number}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-[11px]">
+                  <span className="truncate">{created.connector_token}</span>
+                  <CopyChip value={created.connector_token} label="Salin" />
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <a
+                    href="/api/v1/connectors/downloads/mt5-ea"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-foreground px-3 py-2 text-xs font-semibold text-background transition-colors hover:bg-foreground/90"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Unduh File EA</span>
+                  </a>
+                  <a
+                    href={accountApi.mt5SetDownloadUrl(created.account_id, created.connector_token)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
+                  >
+                    <FileCode2 className="h-3.5 w-3.5" />
+                    <span>Unduh Preset .set</span>
+                  </a>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
+                <p className="font-semibold text-foreground">Cara pasang di MT5</p>
+                <ol className="space-y-2 text-[11.5px] text-muted-foreground">
+                  <li className="flex gap-2">
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
+                      1
+                    </span>
+                    <span>
+                      Di MT5 buka File, Open Data Folder, MQL5, lalu Experts. Tempel file EA di sana,
+                      kemudian klik kanan Expert Advisors dan pilih Refresh.
+                    </span>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
+                      2
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <span>
+                        Buka Tools, Options, lalu tab Expert Advisors. Centang Allow Algorithmic Trading
+                        dan Allow WebRequest, lalu tambahkan alamat berikut:
+                      </span>
+                      <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/30 px-2 py-1 font-mono text-[11px] text-foreground">
+                        <span className="truncate">{WEBREQUEST_URL}</span>
+                        <CopyChip value={WEBREQUEST_URL} label="Salin URL" />
+                      </div>
+                    </div>
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
+                      3
+                    </span>
+                    <span>
+                      Tarik RekaviaConnector ke satu chart mana saja, buka tab Inputs, klik Load untuk
+                      memilih file <code>.set</code> tadi, lalu klik OK. Satu chart sudah menangani
+                      semua pair.
+                    </span>
+                  </li>
+                </ol>
+
+                <button
+                  type="button"
+                  onClick={() => setShowTroubleshoot((v) => !v)}
+                  className="flex items-center gap-1 pt-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                >
+                  <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showTroubleshoot ? 'rotate-180' : ''}`} />
+                  <span>Jika belum tersambung</span>
+                </button>
+                {showTroubleshoot && (
+                  <ul className="list-disc space-y-1 pl-4 text-[11px] text-muted-foreground">
+                    <li>Pastikan tombol Algo Trading di toolbar atas MT5 menyala hijau.</li>
+                    <li>Jika muncul error 4014 di tab Experts, periksa lagi alamat <code>https://rekavia.com</code> pada daftar Allow WebRequest.</li>
+                    <li>Pastikan pair yang Anda pakai tampil di Market Watch MT5.</li>
+                  </ul>
+                )}
+              </div>
+            </>
+          )}
+
+          {isDesktop && (
+            <Mt5OneClickModal
+              open={openAutoModal}
+              onClose={() => setOpenAutoModal(false)}
+              accountId={created.account_id}
+              accountLabel={label.trim() || 'MT5'}
+              initialToken={created.connector_token}
+              initialMagic={created.magic_number}
+              onConnected={() => {
+                setOpenAutoModal(false)
+                setStep(3)
+              }}
+            />
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5">
             <div className="flex min-w-0 items-center gap-2 text-muted-foreground">

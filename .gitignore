@@ -15,6 +15,7 @@ certs/
 # Binary
 bin/
 *.exe
+*.ex5
 *.apk
 *.aar
 *.test

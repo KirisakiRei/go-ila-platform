@@ -70,9 +70,18 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	}
 	defer w.Destroy()
 
+	allowedHost := "rekavia.com"
+	if parsed, err := url.Parse(snap.ServerURL); err == nil && parsed.Hostname() != "" {
+		allowedHost = strings.ToLower(parsed.Hostname())
+	}
+
+	bridge := newMT5Bridge(allowedHost, nil)
+	go bridge.Run(ctx)
+
 	hwnd := uintptr(w.Window())
 	var tray *trayController
 	quitClean := func() {
+		bridge.Stop()
 		if tray != nil {
 			tray.exiting.Store(true)
 			tray.removeIcon()
@@ -106,7 +115,11 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 			_ = createShortcuts()
 		},
 		listAccounts: func() []engine.WorkerStatus {
-			return mgr.Statuses()
+			list := mgr.Statuses()
+			if mt5List := bridge.ActiveStatuses(); len(mt5List) > 0 {
+				list = append(list, mt5List...)
+			}
+			return list
 		},
 		updateMenuLabel: func() string {
 			st := updater.State()
@@ -256,24 +269,54 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		return cmd.Start() == nil
 	})
 
-	_ = w.Bind("__ilaQuitApp", func() {
-		tray.exiting.Store(true)
-		tray.removeIcon()
-		cancel()
-		w.Terminate()
+	_ = w.Bind("__ilaDiscoverMT5", func() string {
+		res := DiscoverMT5Terminals()
+		b, _ := json.Marshal(res)
+		return string(b)
 	})
 
-	allowedHost := "rekavia.com"
-	if parsed, err := url.Parse(snap.ServerURL); err == nil && parsed.Hostname() != "" {
-		allowedHost = strings.ToLower(parsed.Hostname())
-	}
+	_ = w.Bind("__ilaBrowseMT5Folder", func() string {
+		dir, cancelled, err := BrowseMT5Folder()
+		if err != nil {
+			b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
+			return string(b)
+		}
+		if cancelled {
+			return `{"ok":false,"cancelled":true}`
+		}
+		term, err := InspectMT5Portable(dir)
+		if err != nil {
+			b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
+			return string(b)
+		}
+		b, _ := json.Marshal(map[string]any{"ok": true, "terminal": term})
+		return string(b)
+	})
+
+	_ = w.Bind("__ilaInstallMT5", func(rawJSON string) string {
+		var payload MT5InstallPayload
+		if err := json.Unmarshal([]byte(rawJSON), &payload); err != nil {
+			b, _ := json.Marshal(MT5InstallResult{OK: false, Error: "Payload konfigurasi MT5 tidak valid: " + err.Error()})
+			return string(b)
+		}
+		if strings.TrimSpace(payload.ServerURL) == "" {
+			payload.ServerURL = vault.Snapshot().ServerURL
+		}
+		res := InstallMT5EA(ctx, payload, allowedHost)
+		b, _ := json.Marshal(res)
+		return string(b)
+	})
+
+	_ = w.Bind("__ilaQuitApp", func() {
+		quitClean()
+	})
 
 	// Ekspos window.RekaviaDesktop HANYA pada host server tepercaya; hapus binding global
 	// pada halaman eksternal (mis. halaman login OAuth cTrader).
 	initScript := fmt.Sprintf(`(function(){
 		var host = (window.location && window.location.hostname || '').toLowerCase();
 		var trusted = (host === %q || host === 'rekavia.com' || host === 'localhost' || host === '127.0.0.1');
-		var fns = ['__ilaGetStatus','__ilaSetPaused','__ilaUpsertAccount','__ilaDeleteAccount','__ilaGetSettings','__ilaSetAutoStartup','__ilaSetStartMinimized','__ilaCreateShortcuts','__ilaOpenExternal','__ilaQuitApp','__ilaGetUpdateState','__ilaCheckForUpdates','__ilaRestartToUpdate'];
+		var fns = ['__ilaGetStatus','__ilaSetPaused','__ilaUpsertAccount','__ilaDeleteAccount','__ilaGetSettings','__ilaSetAutoStartup','__ilaSetStartMinimized','__ilaCreateShortcuts','__ilaOpenExternal','__ilaQuitApp','__ilaGetUpdateState','__ilaCheckForUpdates','__ilaRestartToUpdate','__ilaDiscoverMT5','__ilaBrowseMT5Folder','__ilaInstallMT5'];
 		if (!trusted) {
 			fns.forEach(function(k){ try { delete window[k]; } catch(e){} });
 			return;
@@ -297,7 +340,10 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 				quitApp: function(){ return refs.__ilaQuitApp(); },
 				getUpdateState: function(){ return refs.__ilaGetUpdateState().then(function(s){ return JSON.parse(s); }); },
 				checkForUpdates: function(){ return refs.__ilaCheckForUpdates().then(function(s){ return JSON.parse(s); }); },
-				restartToUpdate: function(){ return refs.__ilaRestartToUpdate().then(function(s){ return JSON.parse(s); }); }
+				restartToUpdate: function(){ return refs.__ilaRestartToUpdate().then(function(s){ return JSON.parse(s); }); },
+				discoverMT5: function(){ return refs.__ilaDiscoverMT5().then(function(s){ return JSON.parse(s); }); },
+				browseMT5Folder: function(){ return refs.__ilaBrowseMT5Folder().then(function(s){ return JSON.parse(s); }); },
+				installMT5: function(obj){ return refs.__ilaInstallMT5(typeof obj === 'string' ? obj : JSON.stringify(obj)).then(function(s){ return JSON.parse(s); }); }
 			})
 		});
 	})();`, allowedHost)

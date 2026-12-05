@@ -616,6 +616,8 @@ func (p *trayPopup) paint() {
 				brokerTag = "Match-Trader"
 			case "ctrader":
 				brokerTag = "cTrader"
+			case "mt5", "mt5_ea":
+				brokerTag = "MT5 EA"
 			}
 			leftLabel := fmt.Sprintf("%s · %s", label, brokerTag)
 			drawText(p.fontReg, colText, leftLabel, winRect{rowR.Left + p.sc(24), rowR.Top, rowR.Right - p.sc(92), rowR.Bottom}, dtLeft|dtSingleLine|dtVCenter|dtEndEllipsis)

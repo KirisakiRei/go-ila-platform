@@ -46,6 +46,59 @@ export interface DesktopUpdateState {
   error?: string
 }
 
+export interface MT5TerminalInfo {
+  id: string
+  name: string
+  install_dir: string
+  data_dir: string
+  portable: boolean
+  login: string
+  server: string
+  has_login: boolean
+  experts_enabled: boolean
+  ea_installed: boolean
+  running: boolean
+  default_symbol: string
+}
+
+export interface MT5DiscoverResult {
+  ok: boolean
+  terminals: MT5TerminalInfo[]
+  error?: string
+}
+
+export interface MT5InstallPayload {
+  data_dir: string
+  install_dir: string
+  portable: boolean
+  account_id: string
+  account_label: string
+  connector_token: string
+  magic_number: number
+  server_url?: string
+  restart_mt5?: boolean
+}
+
+export interface MT5InstallResult {
+  ok: boolean
+  error?: string
+  broker_name?: string
+  login?: string
+  server?: string
+  has_login?: boolean
+  symbol?: string
+  restarted?: boolean
+  preset_file?: string
+  message?: string
+}
+
+export interface MT5BrowseResult {
+  ok: boolean
+  cancelled?: boolean
+  terminal?: MT5TerminalInfo
+  error?: string
+}
+
 export interface RekaviaDesktopBridge {
   isDesktopApp(): boolean
   getStatus(): Promise<DesktopStatusPayload>
@@ -61,6 +114,9 @@ export interface RekaviaDesktopBridge {
   getUpdateState?: () => Promise<DesktopUpdateState>
   checkForUpdates?: () => Promise<DesktopUpdateState>
   restartToUpdate?: () => Promise<{ ok: boolean; error?: string }>
+  discoverMT5?: () => Promise<MT5DiscoverResult>
+  browseMT5Folder?: () => Promise<MT5BrowseResult>
+  installMT5?: (payload: MT5InstallPayload) => Promise<MT5InstallResult>
 }
 
 declare global {

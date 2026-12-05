@@ -1,0 +1,418 @@
+//go:build windows
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"ila/backend/internal/desktopconnector/engine"
+)
+
+const (
+	mt5BridgeMaxBodyBytes = 256 * 1024
+	mt5BridgeMaxTimeoutMS = 25000
+	mt5BridgeMinTimeoutMS = 1000
+	mt5BridgeStaleAfter   = 60 * time.Second
+)
+
+type mt5BridgeReq struct {
+	Method     string
+	BaseURL    string
+	Path       string
+	Token      string
+	DeviceID   string
+	DeviceName string
+	TimeoutMS  int
+	Body       string
+}
+
+type mt5LivePeer struct {
+	DeviceName string
+	Login      string
+	Server     string
+	LatencyMS  int
+	Balance    float64
+	Equity     float64
+	OpenCount  int
+	LastSeen   time.Time
+}
+
+// mt5Bridge melayani permintaan HTTP dari RekaviaConnector.ex5 melalui folder
+// FILE_COMMON MetaTrader 5 (rekavia_bridge\) sehingga EA tidak membutuhkan
+// DLL maupun pengaturan manual Allow WebRequest di MT5.
+type mt5Bridge struct {
+	dir         string
+	allowedHost string
+	logs        *engine.RingLog
+	client      *http.Client
+
+	mu    sync.RWMutex
+	peers map[string]*mt5LivePeer
+}
+
+func mt5CommonBridgeDir() string {
+	appData := strings.TrimSpace(os.Getenv("APPDATA"))
+	if appData == "" {
+		home, _ := os.UserHomeDir()
+		appData = filepath.Join(home, "AppData", "Roaming")
+	}
+	return filepath.Join(appData, "MetaQuotes", "Terminal", "Common", "Files", "rekavia_bridge")
+}
+
+func newMT5Bridge(allowedHost string, logs *engine.RingLog) *mt5Bridge {
+	return &mt5Bridge{
+		dir:         mt5CommonBridgeDir(),
+		allowedHost: strings.ToLower(strings.TrimSpace(allowedHost)),
+		logs:        logs,
+		client: &http.Client{
+			Transport: &http.Transport{
+				MaxIdleConns:        16,
+				MaxIdleConnsPerHost: 8,
+				IdleConnTimeout:     90 * time.Second,
+			},
+		},
+		peers: make(map[string]*mt5LivePeer),
+	}
+}
+
+func (b *mt5Bridge) Run(ctx context.Context) {
+	if err := os.MkdirAll(b.dir, 0o700); err != nil {
+		if b.logs != nil {
+			b.logs.Add("warn", "MT5 Bridge", "Gagal menyiapkan folder bridge: "+err.Error())
+		}
+		return
+	}
+
+	b.writeAlive()
+	pollTicker := time.NewTicker(25 * time.Millisecond)
+	aliveTicker := time.NewTicker(3 * time.Second)
+	cleanTicker := time.NewTicker(30 * time.Second)
+	defer func() {
+		pollTicker.Stop()
+		aliveTicker.Stop()
+		cleanTicker.Stop()
+		b.removeAlive()
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-aliveTicker.C:
+			b.writeAlive()
+		case <-cleanTicker.C:
+			b.cleanupStaleFiles()
+		case <-pollTicker.C:
+			b.scanRequests(ctx)
+		}
+	}
+}
+
+func (b *mt5Bridge) Stop() {
+	b.removeAlive()
+}
+
+func (b *mt5Bridge) writeAlive() {
+	_ = os.MkdirAll(b.dir, 0o700)
+	tmp := filepath.Join(b.dir, "bridge_alive.tmp")
+	dst := filepath.Join(b.dir, "bridge_alive.txt")
+	data := []byte(strconv.FormatInt(time.Now().UTC().Unix(), 10))
+	if err := os.WriteFile(tmp, data, 0o600); err == nil {
+		_ = os.Rename(tmp, dst)
+	}
+}
+
+func (b *mt5Bridge) removeAlive() {
+	_ = os.Remove(filepath.Join(b.dir, "bridge_alive.txt"))
+}
+
+func (b *mt5Bridge) scanRequests(ctx context.Context) {
+	entries, err := os.ReadDir(b.dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, "req_") || !strings.HasSuffix(name, ".req") {
+			continue
+		}
+		reqID := strings.TrimSuffix(strings.TrimPrefix(name, "req_"), ".req")
+		if reqID == "" || strings.ContainsAny(reqID, `/\..`) {
+			continue
+		}
+		reqPath := filepath.Join(b.dir, name)
+		procPath := filepath.Join(b.dir, "proc_"+reqID+".tmp")
+		// Claim atomik agar tidak diproses dua goroutine sekaligus.
+		if err := os.Rename(reqPath, procPath); err != nil {
+			continue
+		}
+		go b.handleClaimedRequest(ctx, reqID, procPath)
+	}
+}
+
+func (b *mt5Bridge) handleClaimedRequest(ctx context.Context, reqID, procPath string) {
+	raw, err := os.ReadFile(procPath)
+	// Hapus segera agar token tidak tersisa di disk.
+	_ = os.Remove(procPath)
+	if err != nil {
+		b.writeResponse(reqID, 502, `{"success":false,"message":"gagal membaca permintaan bridge"}`)
+		return
+	}
+
+	req, err := parseBridgeRequest(raw, b.allowedHost)
+	if err != nil {
+		b.writeResponse(reqID, 400, fmt.Sprintf(`{"success":false,"message":%q}`, err.Error()))
+		return
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(req.TimeoutMS)*time.Millisecond)
+	defer cancel()
+
+	var bodyReader io.Reader
+	if req.Body != "" {
+		bodyReader = strings.NewReader(req.Body)
+	}
+	targetURL := strings.TrimRight(req.BaseURL, "/") + req.Path
+	httpReq, err := http.NewRequestWithContext(reqCtx, req.Method, targetURL, bodyReader)
+	if err != nil {
+		b.writeResponse(reqID, 400, `{"success":false,"message":"URL permintaan tidak valid"}`)
+		return
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+req.Token)
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	if req.DeviceID != "" {
+		httpReq.Header.Set("X-Device-Id", req.DeviceID)
+	}
+	httpReq.Header.Set("X-Client-Type", "mt5_ea")
+	httpReq.Header.Set("X-Client-Version", "1.1.0")
+	if req.DeviceName != "" {
+		httpReq.Header.Set("X-Device-Name", req.DeviceName)
+	}
+
+	start := time.Now()
+	resp, err := b.client.Do(httpReq)
+	latencyMS := int(time.Since(start).Milliseconds())
+	if err != nil {
+		b.writeResponse(reqID, 502, fmt.Sprintf(`{"success":false,"message":%q}`, err.Error()))
+		return
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+	if err != nil {
+		b.writeResponse(reqID, 502, `{"success":false,"message":"gagal membaca respons server"}`)
+		return
+	}
+
+	if resp.StatusCode == http.StatusOK && strings.HasPrefix(req.Path, "/api/v1/connector/heartbeat") {
+		b.recordHeartbeat(req, latencyMS)
+	}
+
+	b.writeResponse(reqID, resp.StatusCode, string(respBytes))
+}
+
+func (b *mt5Bridge) writeResponse(reqID string, status int, body string) {
+	tmp := filepath.Join(b.dir, "resp_"+reqID+".tmp")
+	dst := filepath.Join(b.dir, "resp_"+reqID+".res")
+	var buf bytes.Buffer
+	buf.WriteString(strconv.Itoa(status))
+	buf.WriteByte('\n')
+	buf.WriteString(body)
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err == nil {
+		_ = os.Rename(tmp, dst)
+	}
+}
+
+func (b *mt5Bridge) recordHeartbeat(req *mt5BridgeReq, latencyMS int) {
+	var hb struct {
+		Login     any     `json:"login"`
+		Server    string  `json:"server"`
+		Balance   float64 `json:"balance"`
+		Equity    float64 `json:"equity"`
+		OpenCount int     `json:"open_count"`
+	}
+	_ = json.Unmarshal([]byte(req.Body), &hb)
+
+	key := req.DeviceName
+	if key == "" {
+		key = req.DeviceID
+	}
+	if key == "" {
+		key = "MT5"
+	}
+
+	loginStr := ""
+	if hb.Login != nil {
+		loginStr = fmt.Sprint(hb.Login)
+	}
+
+	b.mu.Lock()
+	_, existed := b.peers[key]
+	b.peers[key] = &mt5LivePeer{
+		DeviceName: key,
+		Login:      loginStr,
+		Server:     strings.TrimSpace(hb.Server),
+		LatencyMS:  latencyMS,
+		Balance:    hb.Balance,
+		Equity:     hb.Equity,
+		OpenCount:  hb.OpenCount,
+		LastSeen:   time.Now(),
+	}
+	b.mu.Unlock()
+
+	if !existed && b.logs != nil {
+		info := key
+		if hb.Server != "" {
+			info += " (" + hb.Server + ")"
+		}
+		b.logs.Add("info", "MT5 Bridge", "Terhubung dengan "+info)
+	}
+}
+
+// ActiveStatuses mengembalikan daftar MT5 EA yang sedang aktif lewat Local Bridge
+// dalam 60 detik terakhir agar ikut tampil di System Tray popup.
+func (b *mt5Bridge) ActiveStatuses() []engine.WorkerStatus {
+	if b == nil {
+		return nil
+	}
+	cutoff := time.Now().Add(-60 * time.Second)
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	out := make([]engine.WorkerStatus, 0, len(b.peers))
+	for _, p := range b.peers {
+		if p.LastSeen.Before(cutoff) {
+			continue
+		}
+		label := p.DeviceName
+		if p.Server != "" {
+			label = p.DeviceName + " · " + p.Server
+		}
+		out = append(out, engine.WorkerStatus{
+			ID:              "mt5:" + p.DeviceName,
+			Label:           label,
+			BrokerType:      "mt5",
+			Enabled:         true,
+			ServerConnected: true,
+			BrokerConnected: true,
+			LatencyMS:       p.LatencyMS,
+			Balance:         p.Balance,
+			Equity:          p.Equity,
+			OpenCount:       p.OpenCount,
+		})
+	}
+	return out
+}
+
+func (b *mt5Bridge) cleanupStaleFiles() {
+	entries, err := os.ReadDir(b.dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-mt5BridgeStaleAfter)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if name == "bridge_alive.txt" {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if info.ModTime().Before(cutoff) {
+			_ = os.Remove(filepath.Join(b.dir, name))
+		}
+	}
+}
+
+func isTrustedConnectorHost(rawURL, allowedHost string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	scheme := strings.ToLower(u.Scheme)
+	if host == "localhost" || host == "127.0.0.1" {
+		return scheme == "http" || scheme == "https"
+	}
+	if scheme != "https" {
+		return false
+	}
+	if host == "rekavia.com" || (allowedHost != "" && host == strings.ToLower(allowedHost)) {
+		return true
+	}
+	return false
+}
+
+func parseBridgeRequest(raw []byte, allowedHost string) (*mt5BridgeReq, error) {
+	if len(raw) == 0 {
+		return nil, errors.New("permintaan kosong")
+	}
+	if len(raw) > mt5BridgeMaxBodyBytes {
+		return nil, errors.New("ukuran permintaan melebihi batas")
+	}
+	parts := strings.SplitN(string(raw), "\n", 8)
+	if len(parts) < 7 {
+		return nil, errors.New("format permintaan bridge tidak lengkap")
+	}
+	method := strings.ToUpper(strings.TrimSpace(parts[0]))
+	if method != http.MethodGet && method != http.MethodPost {
+		return nil, fmt.Errorf("metode HTTP tidak diizinkan: %s", method)
+	}
+	baseURL := strings.TrimSpace(parts[1])
+	if !isTrustedConnectorHost(baseURL, allowedHost) {
+		return nil, errors.New("tujuan server tidak tepercaya")
+	}
+	path := strings.TrimSpace(parts[2])
+	if !strings.HasPrefix(path, "/api/v1/connector/") || strings.Contains(path, "..") {
+		return nil, errors.New("path endpoint tidak diizinkan")
+	}
+	token := strings.TrimSpace(parts[3])
+	if len(token) < 8 {
+		return nil, errors.New("token konektor tidak valid")
+	}
+	deviceID := strings.TrimSpace(parts[4])
+	deviceName := strings.TrimSpace(parts[5])
+	timeoutMS, _ := strconv.Atoi(strings.TrimSpace(parts[6]))
+	if timeoutMS < mt5BridgeMinTimeoutMS {
+		timeoutMS = 5000
+	}
+	if timeoutMS > mt5BridgeMaxTimeoutMS {
+		timeoutMS = mt5BridgeMaxTimeoutMS
+	}
+	body := ""
+	if len(parts) == 8 {
+		body = parts[7]
+	}
+
+	return &mt5BridgeReq{
+		Method:     method,
+		BaseURL:    baseURL,
+		Path:       path,
+		Token:      token,
+		DeviceID:   deviceID,
+		DeviceName: deviceName,
+		TimeoutMS:  timeoutMS,
+		Body:       body,
+	}, nil
+}
