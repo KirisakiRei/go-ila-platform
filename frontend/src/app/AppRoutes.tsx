@@ -44,32 +44,35 @@ const BacktestEntryPage = lazy(() => import('@/pages/BacktestEntryPage'))
 const LegalCenterPage = lazy(() => import('@/pages/public/legal/LegalCenterPage'))
 
 const AdminLoginPage = lazy(() => import('@/pages/admin/AdminLoginPage'))
-const AdminAuditPage = lazy(() => import('@/pages/admin/AdminAuditPage'))
-const AdminCmsPage = lazy(() => import('@/pages/admin/AdminCmsPage'))
-const AdminPageContentPage = lazy(() => import('@/pages/admin/AdminPageContentPage'))
-const AdminLegalPage = lazy(() => import('@/pages/admin/AdminLegalPage'))
-const AdminBrokerHealthPage = lazy(() => import('@/pages/admin/AdminBrokerHealthPage'))
-const AdminEnginePage = lazy(() => import('@/pages/admin/AdminEnginePage'))
-const AdminHealthPage = lazy(() => import('@/pages/admin/AdminHealthPage'))
-const AdminRunnerPage = lazy(() => import('@/pages/admin/AdminRunnerPage'))
-const AdminMaintenancePage = lazy(() => import('@/pages/admin/AdminMaintenancePage'))
-const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminSettingsPage'))
-const AdminSupportPage = lazy(() => import('@/pages/admin/AdminSupportPage'))
-const AdminCouponsPage = lazy(() => import('@/pages/admin/AdminCouponsPage'))
-const AdminCreditCodesPage = lazy(() => import('@/pages/admin/AdminCreditCodesPage'))
-const AdminInvoicesPage = lazy(() => import('@/pages/admin/AdminInvoicesPage'))
-const AdminTrialsPage = lazy(() => import('@/pages/admin/AdminTrialsPage'))
 const AdminHomePage = lazy(() => import('@/pages/admin/AdminHomePage'))
-const AdminPlansPage = lazy(() => import('@/pages/admin/AdminPlansPage'))
 const AdminPairsPage = lazy(() => import('@/pages/admin/AdminPairsPage'))
 const AdminReportsPage = lazy(() => import('@/pages/admin/AdminReportsPage'))
-const AdminRbacPage = lazy(() => import('@/pages/admin/AdminRbacPage'))
 const AdminSignalsPage = lazy(() => import('@/pages/admin/AdminSignalsPage'))
 const AdminSignalTracePage = lazy(() => import('@/pages/admin/AdminSignalTracePage'))
 const AdminUserDetailPage = lazy(() => import('@/pages/admin/AdminUserDetailPage'))
 const AdminUsersPage = lazy(() => import('@/pages/admin/AdminUsersPage'))
 const AdminInvitesPage = lazy(() => import('@/pages/admin/AdminInvitesPage'))
-const AdminBugReportsPage = lazy(() => import('@/pages/admin/AdminBugReportsPage'))
+const AdminSystemHealthHub = lazy(() =>
+  import('@/pages/admin/AdminHubPages').then((m) => ({ default: m.AdminSystemHealthHub })),
+)
+const AdminSystemControlHub = lazy(() =>
+  import('@/pages/admin/AdminHubPages').then((m) => ({ default: m.AdminSystemControlHub })),
+)
+const AdminBillingHub = lazy(() =>
+  import('@/pages/admin/AdminHubPages').then((m) => ({ default: m.AdminBillingHub })),
+)
+const AdminPromoHub = lazy(() =>
+  import('@/pages/admin/AdminHubPages').then((m) => ({ default: m.AdminPromoHub })),
+)
+const AdminContentHub = lazy(() =>
+  import('@/pages/admin/AdminHubPages').then((m) => ({ default: m.AdminContentHub })),
+)
+const AdminSupportHub = lazy(() =>
+  import('@/pages/admin/AdminHubPages').then((m) => ({ default: m.AdminSupportHub })),
+)
+const AdminAuditAccessHub = lazy(() =>
+  import('@/pages/admin/AdminHubPages').then((m) => ({ default: m.AdminAuditAccessHub })),
+)
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuthContext()
@@ -519,14 +522,7 @@ export function AppRoutes() {
             </AdminPage>
           }
         />
-        <Route
-          path="/admin/paket"
-          element={
-            <AdminPage>
-              <AdminPlansPage />
-            </AdminPage>
-          }
-        />
+        <Route path="/admin/paket" element={<Navigate to="/admin/tagihan?tab=paket" replace />} />
         <Route
           path="/admin/pairs"
           element={
@@ -539,7 +535,7 @@ export function AppRoutes() {
           path="/admin/kupon"
           element={
             <AdminPage>
-              <AdminCouponsPage />
+              <AdminPromoHub />
             </AdminPage>
           }
         />
@@ -547,33 +543,22 @@ export function AppRoutes() {
           path="/admin/tagihan"
           element={
             <AdminPage>
-              <AdminInvoicesPage />
+              <AdminBillingHub />
             </AdminPage>
           }
         />
-        <Route
-          path="/admin/trial"
-          element={
-            <AdminPage>
-              <AdminTrialsPage />
-            </AdminPage>
-          }
-        />
+        <Route path="/admin/trial" element={<Navigate to="/admin/kupon?tab=trial" replace />} />
         <Route
           path="/admin/laporan-bug"
           element={
             <AdminPage>
-              <AdminBugReportsPage />
+              <AdminSupportHub />
             </AdminPage>
           }
         />
         <Route
           path="/admin/kode-kredit"
-          element={
-            <AdminPage>
-              <AdminCreditCodesPage />
-            </AdminPage>
-          }
+          element={<Navigate to="/admin/kupon?tab=kredit" replace />}
         />
         <Route
           path="/admin/laporan"
@@ -587,91 +572,62 @@ export function AppRoutes() {
           path="/admin/audit"
           element={
             <AdminPage>
-              <AdminAuditPage />
+              <AdminAuditAccessHub />
             </AdminPage>
           }
         />
         <Route
           path="/admin/pengaturan-sistem"
-          element={
-            <AdminPage>
-              <AdminSettingsPage />
-            </AdminPage>
-          }
+          element={<Navigate to="/admin/pemeliharaan?tab=flags" replace />}
         />
         <Route
           path="/admin/kesehatan"
           element={
             <AdminPage>
-              <AdminHealthPage />
+              <AdminSystemHealthHub />
             </AdminPage>
           }
         />
         <Route
           path="/admin/engine"
-          element={
-            <AdminPage>
-              <AdminEnginePage />
-            </AdminPage>
-          }
+          element={<Navigate to="/admin/kesehatan?tab=engine" replace />}
         />
         <Route
           path="/admin/runner"
-          element={
-            <AdminPage>
-              <AdminRunnerPage />
-            </AdminPage>
-          }
+          element={<Navigate to="/admin/kesehatan?tab=runner" replace />}
         />
         <Route
           path="/admin/kesehatan-broker"
-          element={
-            <AdminPage>
-              <AdminBrokerHealthPage />
-            </AdminPage>
-          }
+          element={<Navigate to="/admin/kesehatan?tab=broker" replace />}
         />
         <Route
           path="/admin/pemeliharaan"
           element={
             <AdminPage>
-              <AdminMaintenancePage />
+              <AdminSystemControlHub />
             </AdminPage>
           }
         />
         <Route
           path="/admin/dukungan"
-          element={
-            <AdminPage>
-              <AdminSupportPage />
-            </AdminPage>
-          }
+          element={<Navigate to="/admin/laporan-bug?tab=dukungan" replace />}
         />
         <Route
           path="/admin/konten"
           element={
             <AdminPage>
-              <AdminCmsPage />
+              <AdminContentHub />
             </AdminPage>
           }
         />
         <Route
           path="/admin/konten/legal"
-          element={
-            <AdminPage>
-              <AdminLegalPage />
-            </AdminPage>
-          }
+          element={<Navigate to="/admin/konten?tab=legal" replace />}
         />
         <Route
           path="/admin/konten/halaman"
-          element={
-            <AdminPage>
-              <AdminPageContentPage />
-            </AdminPage>
-          }
+          element={<Navigate to="/admin/konten?tab=halaman" replace />}
         />
-
         {/* Panel sinyal: daftar dan telusur perjalanan sinyal. */}
         <Route
           path="/admin/sinyal"
@@ -693,18 +649,7 @@ export function AppRoutes() {
             </AdminPage>
           }
         />
-
-        {/* RBAC: dua tab (role dan user) di satu halaman. */}
-        <Route
-          path="/admin/rbac"
-          element={
-            <AdminPage>
-              <RequireAdminPermission permission="role.view">
-                <AdminRbacPage />
-              </RequireAdminPermission>
-            </AdminPage>
-          }
-        />
+        <Route path="/admin/rbac" element={<Navigate to="/admin/audit?tab=rbac" replace />} />
 
         {/* Dokumen legal boleh dibaca tanpa masuk. */}
         <Route path="/legal" element={<LegalCenterPage />} />

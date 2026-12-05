@@ -22,7 +22,7 @@ export default function AdminEnginePage() {
   return (
     <>
       <PageHeader
-        title="Analysis Engines"
+        title="Engine Analisis"
         description="Status laporan telemetri engine. Status Stale menandakan tidak ada heartbeat lebih dari 3 menit."
       />
 

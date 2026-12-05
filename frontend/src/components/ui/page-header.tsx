@@ -1,5 +1,20 @@
-import type * as React from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+
+const PageHeaderCompactContext = createContext(false)
+
+/**
+ * PageHeaderCompactProvider mengubah PageHeader di dalamnya menjadi sub-header
+ * ringkas (tanpa judul H1 duplikat), sambil tetap mempertahankan description
+ * dan tombol actions saat halaman di-embed ke dalam tab hub admin.
+ */
+export function PageHeaderCompactProvider({ children }: { children: ReactNode }) {
+  return (
+    <PageHeaderCompactContext.Provider value={true}>
+      {children}
+    </PageHeaderCompactContext.Provider>
+  )
+}
 
 /**
  * PageHeader menyeragamkan judul halaman: judul, keterangan, dan aksi.
@@ -13,9 +28,30 @@ export function PageHeader({
 }: {
   title: string
   description?: string
-  actions?: React.ReactNode
+  actions?: ReactNode
   className?: string
 }) {
+  const compact = useContext(PageHeaderCompactContext)
+
+  if (compact) {
+    if (!description && !actions) return null
+    return (
+      <div
+        className={cn(
+          'flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3',
+          className,
+        )}
+      >
+        {description ? (
+          <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">{description}</p>
+        ) : (
+          <span />
+        )}
+        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      </div>
+    )
+  }
+
   return (
     <header
       className={cn(
@@ -46,8 +82,8 @@ export function Section({
 }: {
   title: string
   description?: string
-  actions?: React.ReactNode
-  children: React.ReactNode
+  actions?: ReactNode
+  children: ReactNode
   className?: string
 }) {
   return (
