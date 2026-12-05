@@ -241,14 +241,38 @@ export default function AdminPaymentSandboxPage() {
                   : 'Menunggu respon…'}
               </span>
             </div>
-            {viewMode === 'pending' && activeInvoice.payment_url && (
-              <Button size="sm" variant="outline" className="h-7 gap-1.5 text-[11px] font-semibold" asChild>
-                <a href={activeInvoice.payment_url} target="_blank" rel="noopener noreferrer">
-                  Buka Simulator Bayar Duitku
+            <div className="flex flex-wrap items-center gap-2">
+              {viewMode === 'pending' && activeInvoice.va_number && (
+                <Button size="sm" variant="outline" className="h-7 gap-1.5 text-[11px] font-semibold" asChild>
+                  <a
+                    href="https://sandbox.duitku.com/payment/demo/demosuccesstransaction.aspx"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Buka Simulator VA Duitku
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </Button>
+              )}
+              {viewMode === 'pending' && !activeInvoice.va_number && !activeInvoice.qr_string && activeInvoice.payment_url && (
+                <Button size="sm" variant="outline" className="h-7 gap-1.5 text-[11px] font-semibold" asChild>
+                  <a href={activeInvoice.payment_url} target="_blank" rel="noopener noreferrer">
+                    Buka Sandbox E-Wallet
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" className="h-7 gap-1 text-[11px]" asChild>
+                <a
+                  href="https://sandbox.duitku.com/merchant/Report"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Laporan Duitku
                   <ExternalLink className="h-3 w-3" />
                 </a>
               </Button>
-            )}
+            </div>
           </div>
           <CheckoutPaymentView
             mode={viewMode}
