@@ -148,6 +148,33 @@ export function AppShell({ user, children }: AppShellProps) {
 
   const toggleSidebar = () => setIsCollapsed((prev) => !prev)
 
+  // Saat aplikasi kembali ke foreground (Android APK, Windows Desktop tray, atau tab web)
+  // atau jaringan pulih, segera segarkan status akun, posisi, sinyal, dan sistem.
+  useEffect(() => {
+    let lastRefreshAt = 0
+    const refreshLiveQueries = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      const now = Date.now()
+      if (now - lastRefreshAt < 2000) return
+      lastRefreshAt = now
+      void queryClient.invalidateQueries({ queryKey: ['accounts'], refetchType: 'active' })
+      void queryClient.invalidateQueries({ queryKey: ['system', 'status'], refetchType: 'active' })
+      void queryClient.invalidateQueries({ queryKey: ['positions'], refetchType: 'active' })
+      void queryClient.invalidateQueries({ queryKey: ['signals'], refetchType: 'active' })
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refreshLiveQueries()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('focus', refreshLiveQueries)
+    window.addEventListener('online', refreshLiveQueries)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('focus', refreshLiveQueries)
+      window.removeEventListener('online', refreshLiveQueries)
+    }
+  }, [queryClient])
+
   // Saat Service Worker menerima Web Push di latar belakang (khusus browser web),
   // segarkan data sinyal dan posisi seketika tanpa menunggu jeda polling.
   useEffect(() => {
