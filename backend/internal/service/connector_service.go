@@ -61,6 +61,8 @@ type ConnectorService interface {
 	// Jalur internal (dipanggil Runner via backend-api).
 	Notify(accountID string)
 	Subscribe(accountID string) (<-chan struct{}, func())
+	BroadcastAlert(userID string, ev connector.AlertEvent)
+	SubscribeAlerts(userID string) (<-chan connector.AlertEvent, func())
 }
 
 // CredentialOpener membuka amplop kredensial terenkripsi milik akun broker.
@@ -957,6 +959,14 @@ func (s *connectorService) Notify(accountID string) {
 
 func (s *connectorService) Subscribe(accountID string) (<-chan struct{}, func()) {
 	return s.hub.Subscribe(accountID)
+}
+
+func (s *connectorService) BroadcastAlert(userID string, ev connector.AlertEvent) {
+	s.hub.BroadcastAlert(userID, ev)
+}
+
+func (s *connectorService) SubscribeAlerts(userID string) (<-chan connector.AlertEvent, func()) {
+	return s.hub.SubscribeAlerts(userID)
 }
 
 func toCommandResponse(cmd *model.ConnectorCommand) dto.ConnectorCommandResponse {

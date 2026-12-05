@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
 
+	"ila/backend/internal/connector"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/middleware"
 	"ila/backend/internal/model"
@@ -183,6 +184,9 @@ func (h *ConnectorHandler) WS(c *gin.Context) {
 	ch, unsub := h.svc.Subscribe(account.ID)
 	defer unsub()
 
+	alertCh, unsubAlerts := h.svc.SubscribeAlerts(account.UserID)
+	defer unsubAlerts()
+
 	pingTicker := time.NewTicker(pingPeriod)
 	defer pingTicker.Stop()
 
@@ -192,6 +196,14 @@ func (h *ConnectorHandler) WS(c *gin.Context) {
 			return
 		case <-ch:
 			if !pushPending() {
+				return
+			}
+		case ev := <-alertCh:
+			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := conn.WriteJSON(gin.H{
+				"type": "alert",
+				"data": ev,
+			}); err != nil {
 				return
 			}
 		case <-pingTicker.C:
@@ -473,5 +485,39 @@ func (h *ConnectorHandler) InternalNotify(c *gin.Context) {
 		return
 	}
 	h.svc.Notify(strings.TrimSpace(body.AccountID))
+	c.Status(http.StatusNoContent)
+}
+
+// InternalAlert menangani POST /internal/connector/alert (dari Runner ke backend-api)
+// untuk meneruskan notifikasi trading ke aplikasi Desktop & Android secara real-time.
+func (h *ConnectorHandler) InternalAlert(c *gin.Context) {
+	if h.internalSecret == "" {
+		c.Error(apperror.ErrForbidden)
+		return
+	}
+	given := strings.TrimSpace(c.GetHeader("X-Internal-Secret"))
+	if subtle.ConstantTimeCompare([]byte(given), []byte(h.internalSecret)) != 1 {
+		c.Error(apperror.ErrUnauthorized)
+		return
+	}
+	var body struct {
+		UserID string `json:"user_id" binding:"required"`
+		Title  string `json:"title" binding:"required"`
+		Body   string `json:"body"`
+		Level  string `json:"level"`
+		URL    string `json:"url"`
+		Tag    string `json:"tag"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	h.svc.BroadcastAlert(strings.TrimSpace(body.UserID), connector.AlertEvent{
+		Title: strings.TrimSpace(body.Title),
+		Body:  strings.TrimSpace(body.Body),
+		Level: strings.TrimSpace(body.Level),
+		URL:   strings.TrimSpace(body.URL),
+		Tag:   strings.TrimSpace(body.Tag),
+	})
 	c.Status(http.StatusNoContent)
 }

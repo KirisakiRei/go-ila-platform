@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -121,6 +123,38 @@ func main() {
 		Subject:       cfg.VAPIDSubject,
 	})
 	pushNotifier := pushnotify.New(pushRepo, notifRepo, vapidSvc, nil, logger, 2)
+	if base := strings.TrimRight(strings.TrimSpace(cfg.BackendBaseURL), "/"); base != "" && strings.TrimSpace(cfg.InternalSecret) != "" {
+		nativeAlertHTTP := &http.Client{Timeout: 2 * time.Second}
+		secret := strings.TrimSpace(cfg.InternalSecret)
+		pushNotifier.SetNativeAlertSink(func(ctx context.Context, userID string, payload service.WebPushPayload) {
+			level := "info"
+			if strings.Contains(payload.Title, "Target Tercapai") || strings.Contains(payload.Title, "Tereksekusi") || strings.Contains(payload.Title, "Dibuka") || strings.Contains(payload.Title, "Partial Close") || strings.Contains(payload.Title, "Break Even") {
+				level = "success"
+			} else if strings.Contains(payload.Title, "Stop Loss") {
+				level = "warning"
+			}
+			raw, _ := json.Marshal(map[string]string{
+				"user_id": userID,
+				"title":   payload.Title,
+				"body":    payload.Body,
+				"level":   level,
+				"url":     payload.URL,
+				"tag":     payload.Tag,
+			})
+			reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, base+"/internal/connector/alert", bytes.NewReader(raw))
+			if err != nil {
+				return
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Internal-Secret", secret)
+			resp, err := nativeAlertHTTP.Do(req)
+			if err == nil && resp != nil {
+				_ = resp.Body.Close()
+			}
+		})
+	}
 	defer pushNotifier.Close()
 
 	// Peringatan gangguan platform ke admin; anti-banjir 15 menit per pemicu.

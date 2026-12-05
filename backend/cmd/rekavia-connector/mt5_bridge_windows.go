@@ -57,6 +57,7 @@ type mt5Bridge struct {
 	dir         string
 	allowedHost string
 	logs        *engine.RingLog
+	onAlert     func(engine.AlertEvent)
 	client      *http.Client
 
 	mu    sync.RWMutex
@@ -72,11 +73,12 @@ func mt5CommonBridgeDir() string {
 	return filepath.Join(appData, "MetaQuotes", "Terminal", "Common", "Files", "rekavia_bridge")
 }
 
-func newMT5Bridge(allowedHost string, logs *engine.RingLog) *mt5Bridge {
+func newMT5Bridge(allowedHost string, logs *engine.RingLog, onAlert func(engine.AlertEvent)) *mt5Bridge {
 	return &mt5Bridge{
 		dir:         mt5CommonBridgeDir(),
 		allowedHost: strings.ToLower(strings.TrimSpace(allowedHost)),
 		logs:        logs,
+		onAlert:     onAlert,
 		client: &http.Client{
 			Transport: &http.Transport{
 				MaxIdleConns:        16,
@@ -99,7 +101,7 @@ func (b *mt5Bridge) Run(ctx context.Context) {
 	b.writeAlive()
 	pollTicker := time.NewTicker(25 * time.Millisecond)
 	aliveTicker := time.NewTicker(3 * time.Second)
-	cleanTicker := time.NewTicker(30 * time.Second)
+	cleanTicker := time.NewTicker(15 * time.Second)
 	defer func() {
 		pollTicker.Stop()
 		aliveTicker.Stop()
@@ -115,6 +117,7 @@ func (b *mt5Bridge) Run(ctx context.Context) {
 			b.writeAlive()
 		case <-cleanTicker.C:
 			b.cleanupStaleFiles()
+			b.checkStalePeers()
 		case <-pollTicker.C:
 			b.scanRequests(ctx)
 		}
@@ -277,12 +280,53 @@ func (b *mt5Bridge) recordHeartbeat(req *mt5BridgeReq, latencyMS int) {
 	}
 	b.mu.Unlock()
 
-	if !existed && b.logs != nil {
+	if !existed {
 		info := key
 		if hb.Server != "" {
 			info += " (" + hb.Server + ")"
 		}
-		b.logs.Add("info", "MT5 Bridge", "Terhubung dengan "+info)
+		if b.logs != nil {
+			b.logs.Add("info", "MT5 Bridge", "Terhubung dengan "+info)
+		}
+		if b.onAlert != nil {
+			go b.onAlert(engine.AlertEvent{
+				Title: "MT5 Terhubung",
+				Body:  info + " online dan siap eksekusi.",
+				Level: "success",
+				URL:   "/app/akun",
+				Tag:   "mt5:" + key + ":up",
+			})
+		}
+	}
+}
+
+func (b *mt5Bridge) checkStalePeers() {
+	cutoff := time.Now().Add(-55 * time.Second)
+	var dropped []*mt5LivePeer
+	b.mu.Lock()
+	for k, p := range b.peers {
+		if p.LastSeen.Before(cutoff) {
+			dropped = append(dropped, p)
+			delete(b.peers, k)
+		}
+	}
+	b.mu.Unlock()
+
+	if b.onAlert == nil {
+		return
+	}
+	for _, p := range dropped {
+		info := p.DeviceName
+		if p.Server != "" {
+			info += " (" + p.Server + ")"
+		}
+		go b.onAlert(engine.AlertEvent{
+			Title: "MT5 Terputus",
+			Body:  info + " tidak merespons — periksa terminal MetaTrader 5.",
+			Level: "warning",
+			URL:   "/app/akun",
+			Tag:   "mt5:" + p.DeviceName + ":down",
+		})
 	}
 }
 

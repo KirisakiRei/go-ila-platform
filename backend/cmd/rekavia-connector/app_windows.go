@@ -75,13 +75,26 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		allowedHost = strings.ToLower(parsed.Hostname())
 	}
 
-	bridge := newMT5Bridge(allowedHost, nil)
-	go bridge.Run(ctx)
-
 	hwnd := uintptr(w.Window())
 	var tray *trayController
+
+	toasts := newDesktopToastManager(func(_ string) {
+		if tray != nil {
+			tray.showMainWindow()
+		}
+	})
+	mgr.SetAlertHandler(func(ev engine.AlertEvent) {
+		toasts.Show(ev)
+	})
+
+	bridge := newMT5Bridge(allowedHost, nil, func(ev engine.AlertEvent) {
+		toasts.Show(ev)
+	})
+	go bridge.Run(ctx)
+
 	quitClean := func() {
 		bridge.Stop()
+		toasts.Stop()
 		if tray != nil {
 			tray.exiting.Store(true)
 			tray.removeIcon()
@@ -93,8 +106,14 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	updater := newDesktopUpdater(dataDir, snap.ServerURL, nil, func(version string) {
 		if tray != nil {
 			tray.updateTooltip("ILA Platform — Update v" + version + " siap")
-			tray.showBalloon("Pembaruan Siap", "ILA Platform v"+version+" sudah terunduh. Klik Restart untuk Update.")
 		}
+		toasts.Show(engine.AlertEvent{
+			Title: "Pembaruan Siap (v" + version + ")",
+			Body:  "ILA Platform v" + version + " sudah terunduh. Klik Restart untuk Update.",
+			Level: "info",
+			URL:   "/app/akun",
+			Tag:   "update:" + version,
+		})
 	})
 	updater.Start(ctx)
 

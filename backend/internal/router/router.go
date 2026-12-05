@@ -635,8 +635,9 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		pageHandler.PublicRegister(publicStatus.Group(""))
 	}
 
-	// Jalur internal dari Runner untuk membangunkan koneksi konektor lokal.
+	// Jalur internal dari Runner untuk membangunkan koneksi konektor lokal & kirim alert native.
 	r.POST("/internal/connector/notify", connectorHandler.InternalNotify)
+	r.POST("/internal/connector/alert", connectorHandler.InternalAlert)
 
 	// Manifest versi & unduhan binary konektor (publik agar auto-updater Desktop/Android
 	// bisa mengunduh di background tanpa cookie sesi; binary tidak memuat rahasia apa pun).

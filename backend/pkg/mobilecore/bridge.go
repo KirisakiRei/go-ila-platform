@@ -27,10 +27,45 @@ type runtimeState struct {
 	dataDir string
 }
 
+// AlertListener diterima dari Kotlin Android untuk menampilkan notifikasi native
+// setiap kali status koneksi broker berubah atau alert sinyal/order masuk.
+type AlertListener interface {
+	OnAlert(payloadJSON string)
+}
+
 var (
-	mu    sync.Mutex
-	state *runtimeState
+	mu            sync.Mutex
+	state         *runtimeState
+	alertListener AlertListener
 )
+
+// SetAlertListener mendaftarkan (atau menghapus dengan nil) penerima notifikasi Android.
+func SetAlertListener(listener AlertListener) {
+	mu.Lock()
+	alertListener = listener
+	cur := state
+	mu.Unlock()
+
+	if cur != nil && cur.manager != nil {
+		attachMobileAlertHandler(cur.manager)
+	}
+}
+
+func attachMobileAlertHandler(mgr *engine.Manager) {
+	mgr.SetAlertHandler(func(ev engine.AlertEvent) {
+		mu.Lock()
+		l := alertListener
+		mu.Unlock()
+		if l == nil {
+			return
+		}
+		b, err := json.Marshal(ev)
+		if err != nil {
+			return
+		}
+		l.OnAlert(string(b))
+	})
+}
 
 type statusPayload struct {
 	Running   bool                  `json:"running"`
@@ -103,6 +138,7 @@ func startInternal(dataDir, serverURL, deviceName, masterKeyHex string, factory 
 		name = "Android-Device"
 	}
 	mgr.SetIdentity("android", name)
+	attachMobileAlertHandler(mgr)
 	mgr.Start(context.Background())
 
 	state = &runtimeState{

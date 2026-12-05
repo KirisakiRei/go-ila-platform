@@ -43,7 +43,7 @@ type VAPIDProvider interface {
 	EnsureVAPID(ctx context.Context) (service.VAPIDKeyPair, error)
 }
 
-// Notifier menjalankan antrean worker terbatas untuk Web Push.
+// Notifier menjalankan antrean worker terbatas untuk Web Push & penerusan alert native.
 type Notifier struct {
 	pushRepo      repository.WebPushRepository
 	notifRepo     repository.NotificationRepository
@@ -51,10 +51,21 @@ type Notifier struct {
 	client        *webpush.Client
 	logger        *slog.Logger
 	skipHostCheck bool
+	onNativeAlert func(ctx context.Context, userID string, payload service.WebPushPayload)
 
 	queue chan Job
 	wg    sync.WaitGroup
 	once  sync.Once
+}
+
+// SetNativeAlertSink memasang callback opsional untuk meneruskan setiap notifikasi
+// trading ke aplikasi Desktop & Android (via WebSocket konektor) meskipun user tidak
+// memiliki langganan Web Push browser.
+func (n *Notifier) SetNativeAlertSink(fn func(ctx context.Context, userID string, payload service.WebPushPayload)) {
+	if n == nil {
+		return
+	}
+	n.onNativeAlert = fn
 }
 
 // New menyiapkan Notifier Web Push dengan jumlah worker tetap.
@@ -132,6 +143,32 @@ func (n *Notifier) worker() {
 }
 
 func (n *Notifier) deliver(ctx context.Context, job Job) {
+	var builtPayload *service.WebPushPayload
+	ensurePayload := func() service.WebPushPayload {
+		if builtPayload != nil {
+			return *builtPayload
+		}
+		p := job.Build(ctx)
+		p.Title = telegram.Sanitize(strings.TrimSpace(p.Title))
+		p.Body = telegram.Sanitize(strings.TrimSpace(p.Body))
+		if p.Timestamp == 0 {
+			p.Timestamp = time.Now().UTC().UnixMilli()
+		}
+		if p.Kind == "" {
+			p.Kind = string(job.Kind)
+		}
+		builtPayload = &p
+		return p
+	}
+
+	// Teruskan ke aplikasi Desktop/Android native walaupun user tidak mengaktifkan Web Push PWA.
+	if n.onNativeAlert != nil {
+		p := ensurePayload()
+		if p.Title != "" || p.Body != "" {
+			n.onNativeAlert(ctx, job.UserID, p)
+		}
+	}
+
 	if err := n.pushRepo.EnsureSchema(ctx); err != nil {
 		n.logger.Warn("skema Web Push belum siap", "error", err.Error())
 		return
@@ -180,20 +217,12 @@ func (n *Notifier) deliver(ctx context.Context, job Job) {
 		return
 	}
 
-	payload := job.Build(ctx)
-	payload.Title = telegram.Sanitize(strings.TrimSpace(payload.Title))
-	payload.Body = telegram.Sanitize(strings.TrimSpace(payload.Body))
+	payload := ensurePayload()
 	if payload.Title == "" && payload.Body == "" {
 		if n.notifRepo != nil {
 			_ = n.notifRepo.MarkMessageSent(ctx, msgKey)
 		}
 		return
-	}
-	if payload.Timestamp == 0 {
-		payload.Timestamp = time.Now().UTC().UnixMilli()
-	}
-	if payload.Kind == "" {
-		payload.Kind = string(job.Kind)
 	}
 
 	rawJSON, err := json.Marshal(payload)

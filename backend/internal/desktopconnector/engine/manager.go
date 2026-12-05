@@ -3,11 +3,23 @@ package engine
 import (
 	"context"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"ila/backend/internal/desktopconnector/store"
 )
+
+// AlertEvent merepresentasikan satu notifikasi native (Desktop Toast / Android Notification)
+// baik dari perubahan status koneksi broker maupun event trading real-time dari server.
+type AlertEvent struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Level string `json:"level,omitempty"` // info | success | warning | error
+	URL   string `json:"url,omitempty"`
+	Tag   string `json:"tag,omitempty"`
+}
 
 // Manager mengorkestrasi seluruh worker akun pada Desktop Connector dengan
 // lifecycle context terstruktur (zero goroutine leak saat reload atau keluar).
@@ -19,11 +31,13 @@ type Manager struct {
 	devName    string
 	clientType string
 
-	mu      sync.Mutex
-	rootCtx context.Context
-	cancel  context.CancelFunc
-	workers map[string]*managedWorker
-	wg      sync.WaitGroup
+	mu           sync.Mutex
+	rootCtx      context.Context
+	cancel       context.CancelFunc
+	workers      map[string]*managedWorker
+	wg           sync.WaitGroup
+	onAlert      func(AlertEvent)
+	recentAlerts map[string]time.Time
 }
 
 type managedWorker struct {
@@ -43,13 +57,59 @@ func NewManager(vault *store.Vault, factory BrokerFactory, logs *RingLog) *Manag
 		host = "Windows-PC"
 	}
 	return &Manager{
-		vault:      vault,
-		factory:    factory,
-		logs:       logs,
-		devName:    host,
-		clientType: "desktop",
-		workers:    make(map[string]*managedWorker),
+		vault:        vault,
+		factory:      factory,
+		logs:         logs,
+		devName:      host,
+		clientType:   "desktop",
+		workers:      make(map[string]*managedWorker),
+		recentAlerts: make(map[string]time.Time),
 	}
+}
+
+// SetAlertHandler mendaftarkan penerima notifikasi native untuk Desktop/Android.
+func (m *Manager) SetAlertHandler(fn func(AlertEvent)) {
+	m.mu.Lock()
+	m.onAlert = fn
+	m.mu.Unlock()
+}
+
+// EmitAlert menyalurkan notifikasi ke handler dengan deduplikasi singkat per Tag
+// agar satu sinyal pada multi-akun tidak memicu notifikasi ganda.
+func (m *Manager) EmitAlert(ev AlertEvent) {
+	ev.Title = strings.TrimSpace(ev.Title)
+	ev.Body = strings.TrimSpace(ev.Body)
+	if ev.Title == "" && ev.Body == "" {
+		return
+	}
+	if ev.Level == "" {
+		ev.Level = "info"
+	}
+
+	m.mu.Lock()
+	fn := m.onAlert
+	if fn == nil {
+		m.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	if ev.Tag != "" {
+		if prev, ok := m.recentAlerts[ev.Tag]; ok && now.Sub(prev) < 4*time.Second {
+			m.mu.Unlock()
+			return
+		}
+		m.recentAlerts[ev.Tag] = now
+		if len(m.recentAlerts) > 64 {
+			for k, ts := range m.recentAlerts {
+				if now.Sub(ts) > 15*time.Second {
+					delete(m.recentAlerts, k)
+				}
+			}
+		}
+	}
+	m.mu.Unlock()
+
+	go fn(ev)
 }
 
 // SetIdentity mengatur jenis klien ("desktop" / "android") dan nama perangkat.
@@ -88,11 +148,28 @@ func (m *Manager) Stop() {
 }
 
 func (m *Manager) SetPaused(p bool) {
-	m.paused.Store(p)
+	prev := m.paused.Swap(p)
+	if prev == p {
+		return
+	}
 	if p {
 		m.logs.Add("WARN", "Sistem", "Auto-Execute dijeda sementara")
+		m.EmitAlert(AlertEvent{
+			Title: "Konektor Dijeda",
+			Body:  "Auto-eksekusi dari perangkat ini dijeda sementara.",
+			Level: "warning",
+			URL:   "/app/akun",
+			Tag:   "connector:paused",
+		})
 	} else {
 		m.logs.Add("INFO", "Sistem", "Auto-Execute dilanjutkan")
+		m.EmitAlert(AlertEvent{
+			Title: "Konektor Aktif Kembali",
+			Body:  "Auto-eksekusi dari perangkat ini telah dilanjutkan.",
+			Level: "success",
+			URL:   "/app/akun",
+			Tag:   "connector:resumed",
+		})
 	}
 }
 
@@ -138,6 +215,7 @@ func (m *Manager) Reload() {
 			func(id, accessToken, refreshToken string) {
 				_ = m.vault.UpdateCTraderTokens(id, accessToken, refreshToken)
 			},
+			m.EmitAlert,
 		)
 		m.workers[acc.ID] = &managedWorker{worker: w, cancel: wCancel}
 		m.wg.Add(1)

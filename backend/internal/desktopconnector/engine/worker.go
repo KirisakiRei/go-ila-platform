@@ -109,6 +109,7 @@ type accountWorker struct {
 	logs    *RingLog
 	paused  *atomic.Bool
 	onToken func(id, accessToken, refreshToken string)
+	onAlert func(AlertEvent)
 
 	mu            sync.Mutex
 	brokerClient  broker.Client
@@ -116,6 +117,7 @@ type accountWorker struct {
 	status        WorkerStatus
 	tracked       map[string]*trackedPosition
 	lastClosedChk int64
+	connNotif     int // 0=initial, 1=online, 2=offline
 }
 
 func newAccountWorker(
@@ -125,6 +127,7 @@ func newAccountWorker(
 	logs *RingLog,
 	paused *atomic.Bool,
 	onToken func(id, accessToken, refreshToken string),
+	onAlert func(AlertEvent),
 ) *accountWorker {
 	return &accountWorker{
 		acc:     acc,
@@ -133,6 +136,7 @@ func newAccountWorker(
 		logs:    logs,
 		paused:  paused,
 		onToken: onToken,
+		onAlert: onAlert,
 		tracked: make(map[string]*trackedPosition),
 		status: WorkerStatus{
 			ID:         acc.ID,
@@ -141,6 +145,65 @@ func newAccountWorker(
 			Enabled:    acc.Enabled,
 		},
 		lastClosedChk: time.Now().Add(-15 * time.Minute).Unix(),
+	}
+}
+
+func (w *accountWorker) emitAlert(ev AlertEvent) {
+	if w.onAlert != nil {
+		w.onAlert(ev)
+	}
+}
+
+func (w *accountWorker) friendlyBroker() string {
+	switch strings.ToLower(w.acc.BrokerType) {
+	case "matchtrader":
+		return "Match-Trader"
+	case "ctrader":
+		return "cTrader"
+	default:
+		return w.acc.BrokerType
+	}
+}
+
+func (w *accountWorker) notifyConnChangeLocked(ctx context.Context, online bool, reason string) {
+	if ctx.Err() != nil {
+		return
+	}
+	if online {
+		if w.connNotif == 1 {
+			return
+		}
+		w.connNotif = 1
+		label := w.acc.Label
+		if label == "" {
+			label = w.friendlyBroker()
+		}
+		w.emitAlert(AlertEvent{
+			Title: label + " Terhubung",
+			Body:  w.friendlyBroker() + " online dan siap auto-eksekusi.",
+			Level: "success",
+			URL:   "/app/akun",
+			Tag:   "conn:" + w.acc.ID + ":up",
+		})
+		return
+	}
+	if w.connNotif == 1 {
+		w.connNotif = 2
+		label := w.acc.Label
+		if label == "" {
+			label = w.friendlyBroker()
+		}
+		body := "Koneksi terputus — mencoba menyambung ulang..."
+		if reason != "" {
+			body = reason
+		}
+		w.emitAlert(AlertEvent{
+			Title: label + " Terputus",
+			Body:  body,
+			Level: "warning",
+			URL:   "/app/akun",
+			Tag:   "conn:" + w.acc.ID + ":down",
+		})
 	}
 }
 
@@ -289,6 +352,9 @@ func (w *accountWorker) sendHeartbeat(ctx context.Context) {
 		w.status.OpenCount = openCount
 		w.status.LastHeartbeat = time.Now().UTC()
 		w.status.LastError = ""
+		if w.status.ServerConnected && w.status.BrokerConnected {
+			w.notifyConnChangeLocked(ctx, true, "")
+		}
 	}
 	w.mu.Unlock()
 }
@@ -304,6 +370,7 @@ func (w *accountWorker) wsLoop(ctx context.Context) {
 		w.status.ServerConnected = false
 		if err != nil && ctx.Err() == nil {
 			w.status.LastError = "WS putus: " + err.Error()
+			w.notifyConnChangeLocked(ctx, false, "Koneksi ke server terputus — mencoba menyambung ulang...")
 		}
 		w.mu.Unlock()
 		if ctx.Err() != nil {
@@ -337,6 +404,9 @@ func (w *accountWorker) connectWSOnce(ctx context.Context) error {
 	w.mu.Lock()
 	w.status.ServerConnected = true
 	w.status.LastError = ""
+	if w.status.BrokerConnected {
+		w.notifyConnChangeLocked(ctx, true, "")
+	}
 	w.mu.Unlock()
 	w.logs.Add("INFO", w.acc.Label, "WebSocket terhubung real-time ke server Rekavia")
 
@@ -364,15 +434,26 @@ func (w *accountWorker) connectWSOnce(ctx context.Context) error {
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(60 * time.Second))
 
-		var frame struct {
-			Type string                         `json:"type"`
-			Data []dto.ConnectorCommandResponse `json:"data"`
+		var env struct {
+			Type string          `json:"type"`
+			Data json.RawMessage `json:"data"`
 		}
-		if err := json.Unmarshal(msg, &frame); err != nil || frame.Type != "commands" {
+		if err := json.Unmarshal(msg, &env); err != nil {
 			continue
 		}
-		for _, cmd := range frame.Data {
-			w.handleCommand(ctx, cmd)
+		switch env.Type {
+		case "commands":
+			var cmds []dto.ConnectorCommandResponse
+			if err := json.Unmarshal(env.Data, &cmds); err == nil {
+				for _, cmd := range cmds {
+					w.handleCommand(ctx, cmd)
+				}
+			}
+		case "alert":
+			var ev AlertEvent
+			if err := json.Unmarshal(env.Data, &ev); err == nil {
+				w.emitAlert(ev)
+			}
 		}
 	}
 }
