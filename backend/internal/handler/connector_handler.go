@@ -412,6 +412,14 @@ func (h *ConnectorHandler) DownloadArtifact(c *gin.Context) {
 		c.Error(fmt.Errorf("%w: file konektor belum tersedia di server", apperror.ErrNotFound))
 		return
 	}
+	switch strings.ToLower(filepath.Ext(filename)) {
+	case ".apk":
+		c.Header("Content-Type", "application/vnd.android.package-archive")
+	case ".exe":
+		c.Header("Content-Type", "application/vnd.microsoft.portable-executable")
+	default:
+		c.Header("Content-Type", "application/octet-stream")
+	}
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	c.File(path)
 }
