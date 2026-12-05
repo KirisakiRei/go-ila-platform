@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"ila/backend/internal/model"
 	"ila/backend/pkg/apperror"
@@ -31,7 +32,10 @@ func (r *creditCodeRepository) Redeem(ctx context.Context, userID, code string, 
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var row model.CreditCode
-		err := tx.Where("code = ? AND deleted_at IS NULL", code).Limit(1).Find(&row).Error
+		// Kunci baris kode kredit agar batas MaxRedemptions global tidak tembus
+		// saat banyak pengguna menukar kode yang sama secara bersamaan.
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("code = ? AND deleted_at IS NULL", code).Limit(1).Find(&row).Error
 		if err != nil {
 			return fmt.Errorf("membaca kode kredit: %w", err)
 		}

@@ -9,6 +9,7 @@ import (
 	"ila/backend/internal/audit"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
+	"ila/backend/internal/repository"
 	"ila/backend/pkg/apperror"
 )
 
@@ -141,67 +142,124 @@ func (s *adminBillingService) MarkInvoicePaid(ctx context.Context, actor AdminAc
 	if err := ValidateReason(audit.InvoiceMarkPaid, req.Note); err != nil {
 		return err
 	}
-	invoice, err := s.store.FindInvoiceByID(ctx, id)
-	if err != nil {
-		return err
-	}
+
 	now := s.now()
-	if invoice.Status == model.InvoicePaid {
-		return errors.Join(apperror.ErrConflict, errors.New("invoice sudah lunas"))
-	}
-	if invoice.Status == model.InvoiceRefunded || invoice.Status == model.InvoiceCancelled {
-		return errors.Join(apperror.ErrConflict, errors.New("invoice tidak dapat dilunasi pada status ini"))
-	}
-	// Tagihan yang sudah lewat tenggat diterbitkan ulang, bukan dilunasi:
-	// periode yang tercatat di invoice lama sudah tidak berlaku.
-	if invoice.Status == model.InvoiceExpired || (!invoice.ExpiresAt.IsZero() && now.After(invoice.ExpiresAt)) {
-		return errors.Join(apperror.ErrConflict, errors.New("invoice sudah kedaluwarsa; terbitkan tagihan baru"))
-	}
-	// Nominal manual tidak boleh kurang dari tagihan: kekurangan bayar tetap
-	// ditolak seperti pada webhook.
-	if req.AmountIDR < invoice.TotalIDR {
-		return validation("nominal pembayaran kurang dari total tagihan")
+	var (
+		paidNumber string
+		paidPlan   string
+		paidUserID string
+		paidStart  time.Time
+		paidEnd    time.Time
+		activated  bool
+	)
+
+	applyManual := func(store billingStore, extendInTx bool) error {
+		var (
+			invoice *model.Invoice
+			err     error
+		)
+		if locker, ok := store.(interface {
+			FindInvoiceByIDForUpdate(ctx context.Context, id string) (*model.Invoice, error)
+		}); ok {
+			invoice, err = locker.FindInvoiceByIDForUpdate(ctx, id)
+		} else {
+			invoice, err = store.FindInvoiceByID(ctx, id)
+		}
+		if err != nil {
+			return err
+		}
+		if invoice.Status == model.InvoicePaid {
+			return errors.Join(apperror.ErrConflict, errors.New("invoice sudah lunas"))
+		}
+		if invoice.Status == model.InvoiceRefunded || invoice.Status == model.InvoiceCancelled {
+			return errors.Join(apperror.ErrConflict, errors.New("invoice tidak dapat dilunasi pada status ini"))
+		}
+		// Tagihan yang sudah lewat tenggat diterbitkan ulang, bukan dilunasi:
+		// periode yang tercatat di invoice lama sudah tidak berlaku.
+		if invoice.Status == model.InvoiceExpired || (!invoice.ExpiresAt.IsZero() && now.After(invoice.ExpiresAt)) {
+			return errors.Join(apperror.ErrConflict, errors.New("invoice sudah kedaluwarsa; terbitkan tagihan baru"))
+		}
+		// Nominal manual tidak boleh kurang dari tagihan: kekurangan bayar tetap
+		// ditolak seperti pada webhook.
+		if req.AmountIDR < invoice.TotalIDR {
+			return validation("nominal pembayaran kurang dari total tagihan")
+		}
+		txnID := "manual-" + invoice.Number
+		if _, err := store.SavePayment(ctx, &model.Payment{
+			InvoiceID: invoice.ID, Gateway: "manual",
+			GatewayTxnID: txnID, AmountIDR: req.AmountIDR,
+			Status: model.InvoicePaid, SignatureValid: false,
+			RawPayload: truncateNote(req.Note), ReceivedAt: now,
+		}); err != nil {
+			return err
+		}
+		start := invoice.PeriodStart
+		if start.IsZero() {
+			start = now
+		}
+		end := invoice.PeriodEnd
+		if !end.After(start) {
+			end = start.AddDate(0, 1, 0)
+		}
+		invoice.Status = model.InvoicePaid
+		invoice.PaidAt = &now
+		invoice.Gateway = "manual"
+		invoice.GatewayRef = txnID
+		invoice.PeriodStart = start
+		invoice.PeriodEnd = end
+		invoice.UpdatedAt = now
+		if err := store.UpdateInvoice(ctx, invoice); err != nil {
+			return err
+		}
+		paidNumber = invoice.Number
+		paidPlan = invoice.PlanCode
+		paidUserID = invoice.UserID
+		paidStart = start
+		paidEnd = end
+
+		if extendInTx {
+			if txStore, ok := store.(repository.BillingStore); ok {
+				if err := txStore.ExtendTier(ctx, invoice.UserID, invoice.PlanCode, start, end); err != nil {
+					return err
+				}
+				if err := txStore.UpsertSubscription(ctx, &model.SubscriptionRecord{
+					UserID: invoice.UserID, PlanCode: invoice.PlanCode, Status: model.SubStatusActive,
+					CurrentPeriodStart: start, CurrentPeriodEnd: end,
+					CreatedAt: now, UpdatedAt: now,
+				}); err != nil {
+					return err
+				}
+				activated = true
+			}
+		}
+		return nil
 	}
 
-	txnID := "manual-" + invoice.Number
-	if _, err := s.store.SavePayment(ctx, &model.Payment{
-		InvoiceID: invoice.ID, Gateway: "manual",
-		GatewayTxnID: txnID, AmountIDR: req.AmountIDR,
-		Status: model.InvoicePaid, SignatureValid: false,
-		RawPayload: truncateNote(req.Note), ReceivedAt: now,
-	}); err != nil {
-		return err
+	if txCapable, ok := s.store.(repository.BillingTx); ok {
+		if err := txCapable.RunInTx(ctx, func(tx repository.BillingStore) error {
+			return applyManual(tx, true)
+		}); err != nil {
+			return err
+		}
+	} else {
+		if err := applyManual(s.store, false); err != nil {
+			return err
+		}
 	}
 
-	start := invoice.PeriodStart
-	if start.IsZero() {
-		start = now
-	}
-	end := invoice.PeriodEnd
-	if !end.After(start) {
-		end = start.AddDate(0, 1, 0)
-	}
-	invoice.Status = model.InvoicePaid
-	invoice.PaidAt = &now
-	invoice.Gateway = "manual"
-	invoice.GatewayRef = txnID
-	invoice.PeriodStart = start
-	invoice.PeriodEnd = end
-	invoice.UpdatedAt = now
-	if err := s.store.UpdateInvoice(ctx, invoice); err != nil {
-		return err
-	}
-	if err := s.subsaver.ActivatePlan(ctx, invoice.UserID, invoice.PlanCode, start, end); err != nil {
-		return err
+	if !activated {
+		if err := s.subsaver.ActivatePlan(ctx, paidUserID, paidPlan, paidStart, paidEnd); err != nil {
+			return err
+		}
 	}
 
 	return s.audit.Record(ctx, AuditEntry{
 		ActorID: actor.ID, Action: audit.InvoiceMarkPaid,
-		TargetType: "invoice", TargetID: invoice.ID, Reason: req.Note, RequestID: actor.RequestID,
+		TargetType: "invoice", TargetID: id, Reason: req.Note, RequestID: actor.RequestID,
 		Before: map[string]any{"status": model.InvoicePending},
 		After: map[string]any{
 			"status": model.InvoicePaid, "amount_idr": req.AmountIDR,
-			"number": invoice.Number, "plan": invoice.PlanCode, "user_id": invoice.UserID,
+			"number": paidNumber, "plan": paidPlan, "user_id": paidUserID,
 		},
 	})
 }

@@ -2,6 +2,8 @@ package repository
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -24,18 +26,79 @@ func NewBillingRepository(db *gorm.DB) *billingRepository {
 	return &billingRepository{db: db}
 }
 
-// NextInvoiceNumber menyusun nomor ILA-<tahun>-<urut 6 digit>.
-// Urutan diambil dari jumlah invoice tahun berjalan dan diacak ulang saat bentrok.
-func (r *billingRepository) NextInvoiceNumber(ctx context.Context, at time.Time) (string, error) {
-	var total int64
-	year := at.Format("2006")
-	prefix := "ILA-" + year + "-"
-	err := r.db.WithContext(ctx).Model(&model.Invoice{}).
-		Where("number LIKE ?", prefix+"%").Count(&total).Error
-	if err != nil {
-		return "", fmt.Errorf("menghitung nomor invoice: %w", err)
+// RunInTx mengeksekusi fn di dalam satu transaksi database.
+func (r *billingRepository) RunInTx(ctx context.Context, fn func(tx BillingStore) error) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return fn(NewBillingStore(tx))
+	})
+}
+
+// NextInvoiceNumber menyusun nomor unik ILA-YYYYMMDD-XXXXXX memakai crypto/rand
+// agar dua checkout serentak tidak pernah berebut angka urutan yang sama.
+func (r *billingRepository) NextInvoiceNumber(_ context.Context, at time.Time) (string, error) {
+	var raw [3]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("membuat nomor invoice acak: %w", err)
 	}
-	return prefix + fmt.Sprintf("%06d", total+1), nil
+	return "ILA-" + at.UTC().Format("20060102") + "-" + strings.ToUpper(hex.EncodeToString(raw[:])), nil
+}
+
+// FindReusablePendingInvoice mencari invoice pending milik pengguna yang masih
+// aktif dengan parameter identik agar klik ganda tidak melahirkan tagihan kembar.
+func (r *billingRepository) FindReusablePendingInvoice(
+	ctx context.Context,
+	userID, planCode, paymentMethod, couponCode string,
+	minExpiresAt time.Time,
+) (*model.Invoice, error) {
+	var invoice model.Invoice
+	err := r.db.WithContext(ctx).
+		Where(
+			"user_id = ? AND plan_code = ? AND payment_method = ? AND coupon_code = ? AND status = ? AND expires_at > ? AND (qr_string <> '' OR va_number <> '' OR payment_url <> '')",
+			userID, planCode, paymentMethod, couponCode, model.InvoicePending, minExpiresAt,
+		).
+		Order("created_at DESC").
+		Limit(1).
+		Find(&invoice).Error
+	if err != nil {
+		return nil, fmt.Errorf("mencari invoice pending aktif: %w", err)
+	}
+	if invoice.ID == "" {
+		return nil, nil
+	}
+	return &invoice, nil
+}
+
+// FindInvoiceByNumberForUpdate mengunci baris invoice (SELECT ... FOR UPDATE)
+// di dalam transaksi agar webhook serentak dan mark-paid admin tidak balapan.
+func (r *billingRepository) FindInvoiceByNumberForUpdate(ctx context.Context, number string) (*model.Invoice, error) {
+	var invoice model.Invoice
+	err := r.db.WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("number = ?", number).
+		First(&invoice).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrNotFound
+		}
+		return nil, fmt.Errorf("mengunci invoice: %w", err)
+	}
+	return &invoice, nil
+}
+
+// FindInvoiceByIDForUpdate mengunci baris invoice berdasarkan ID di dalam transaksi.
+func (r *billingRepository) FindInvoiceByIDForUpdate(ctx context.Context, id string) (*model.Invoice, error) {
+	var invoice model.Invoice
+	err := r.db.WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", id).
+		First(&invoice).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrNotFound
+		}
+		return nil, fmt.Errorf("mengunci invoice: %w", err)
+	}
+	return &invoice, nil
 }
 
 func (r *billingRepository) CreateInvoice(ctx context.Context, invoice *model.Invoice) error {

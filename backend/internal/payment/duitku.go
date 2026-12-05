@@ -421,9 +421,9 @@ func decodeDuitkuCallback(body []byte) (*duitkuCallback, error) {
 	}, nil
 }
 
-// VerifyWebhook memeriksa tanda tangan HMAC-SHA256 (V2 dan fallback V1) dengan
+// VerifyWebhook memeriksa tanda tangan HMAC-SHA256 V2 (tanpa fallback V1) dengan
 // constant-time comparison, lalu melakukan verifikasi balik ke endpoint
-// transactionStatus Duitku agar callback palsu tidak pernah melunasi tagihan.
+// transactionStatus Duitku untuk memastikan status, nominal, dan referensi cocok.
 func (d *Duitku) VerifyWebhook(ctx context.Context, _ map[string]string, body []byte) error {
 	if !d.Ready() {
 		return ErrDisabled
@@ -438,16 +438,18 @@ func (d *Duitku) VerifyWebhook(ctx context.Context, _ map[string]string, body []
 	if cb.MerchantCode != d.MerchantCode {
 		return errors.New("merchantCode callback tidak cocok")
 	}
-
 	got := strings.ToLower(strings.TrimSpace(cb.Signature))
 	sigV2 := d.signHMAC(
 		cb.MerchantCode + cb.Amount + cb.MerchantOrderID +
 			cb.Reference + cb.PaymentCode + cb.ResultCode + cb.PublisherOrderID,
 	)
-	sigV1 := d.signHMAC(cb.MerchantCode + cb.Amount + cb.MerchantOrderID)
+	if !hmac.Equal([]byte(got), []byte(sigV2)) {
+		return errors.New("tanda tangan callback duitku v2 tidak sah")
+	}
 
-	if !hmac.Equal([]byte(got), []byte(sigV2)) && !hmac.Equal([]byte(got), []byte(sigV1)) {
-		return errors.New("tanda tangan callback duitku tidak sah")
+	cbAmount, err := parseAmountString(cb.Amount)
+	if err != nil || cbAmount <= 0 {
+		return errors.New("nominal callback duitku tidak valid")
 	}
 
 	// Verifikasi balik langsung ke server Duitku (transactionStatus).
@@ -457,6 +459,19 @@ func (d *Duitku) VerifyWebhook(ctx context.Context, _ map[string]string, body []
 	}
 	if cb.ResultCode == "00" && status.StatusCode != "00" {
 		return fmt.Errorf("status transaksi duitku belum lunas (code=%s)", status.StatusCode)
+	}
+	// Tolak callback gagal bila server Duitku sebenarnya melaporkan transaksi sudah lunas.
+	if cb.ResultCode == "01" && status.StatusCode == "00" {
+		return errors.New("status callback gagal bertentangan dengan server duitku")
+	}
+	if status.Amount != "" {
+		serverAmount, err := parseAmountString(status.Amount)
+		if err != nil || serverAmount != cbAmount {
+			return fmt.Errorf("nominal callback (%d) tidak cocok dengan server duitku (%s)", cbAmount, status.Amount)
+		}
+	}
+	if cb.Reference != "" && status.Reference != "" && strings.TrimSpace(cb.Reference) != strings.TrimSpace(status.Reference) {
+		return errors.New("referensi callback tidak cocok dengan server duitku")
 	}
 	return nil
 }

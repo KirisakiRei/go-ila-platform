@@ -99,6 +99,27 @@ export function getCategoryLabel(category: PaymentCategory): string {
   return 'Virtual Account'
 }
 
+export function getChannelShortLabel(code?: string): string {
+  switch ((code ?? '').toUpperCase()) {
+    case 'SP':
+      return 'QRIS'
+    case 'BC':
+      return 'BCA'
+    case 'BR':
+      return 'BRI'
+    case 'BV':
+      return 'BSI'
+    case 'M2':
+      return 'MDR'
+    case 'DA':
+      return 'DANA'
+    case 'SA':
+      return 'SPAY'
+    default:
+      return (code ?? 'PAY').toUpperCase().slice(0, 4)
+  }
+}
+
 export function formatFeeDisplay(method: PaymentMethodOption): { label: string; isFree: boolean } {
   if (!method.fee_by_customer) {
     return { label: 'Gratis biaya layanan', isFree: true }

@@ -9,6 +9,11 @@ import (
 	"ila/backend/internal/model"
 )
 
+// BillingTx menjalankan rangkaian mutasi billing dalam satu transaksi basis data.
+type BillingTx interface {
+	RunInTx(ctx context.Context, fn func(tx BillingStore) error) error
+}
+
 // BillingStore adalah seluruh data yang dibutuhkan alur uang: invoice,
 // pembayaran, langganan, dan voucher saldo. Satu nilai untuk admin dan
 // pengguna agar tidak ada dua jalur yang bisa berbeda hasilnya.
@@ -19,7 +24,10 @@ type BillingStore interface {
 	NextInvoiceNumber(ctx context.Context, at time.Time) (string, error)
 	CreateInvoice(ctx context.Context, invoice *model.Invoice) error
 	FindInvoiceByNumber(ctx context.Context, number string) (*model.Invoice, error)
+	FindInvoiceByNumberForUpdate(ctx context.Context, number string) (*model.Invoice, error)
 	FindInvoiceByID(ctx context.Context, id string) (*model.Invoice, error)
+	FindInvoiceByIDForUpdate(ctx context.Context, id string) (*model.Invoice, error)
+	FindReusablePendingInvoice(ctx context.Context, userID, planCode, paymentMethod, couponCode string, minExpiresAt time.Time) (*model.Invoice, error)
 	UpdateInvoice(ctx context.Context, invoice *model.Invoice) error
 	ListInvoices(ctx context.Context, userID string, limit int) ([]model.Invoice, error)
 	SavePayment(ctx context.Context, payment *model.Payment) (bool, error)
@@ -74,6 +82,13 @@ func NewBillingStore(db *gorm.DB) *billingStore {
 		pricing:           NewPricingRepository(db),
 		codes:             NewCreditCodeRepository(db),
 	}
+}
+
+// RunInTx mengeksekusi fn di dalam satu transaksi database.
+func (s *billingStore) RunInTx(ctx context.Context, fn func(tx BillingStore) error) error {
+	return s.billingRepository.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return fn(NewBillingStore(tx))
+	})
 }
 
 // ActiveOverride membaca kampanye harga yang sedang berlaku.

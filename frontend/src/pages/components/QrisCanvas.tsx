@@ -1,19 +1,34 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
-import { Building2, Download, QrCode, Smartphone } from 'lucide-react'
+import { Download, QrCode } from 'lucide-react'
 import { Button, Skeleton } from '@/components/ui'
-import type { PaymentCategory } from '@/pages/components/checkout-payment'
+import { cn } from '@/lib/utils'
+import { getChannelShortLabel } from '@/pages/components/checkout-payment'
 
-export function PaymentCategoryIcon({
-  category,
-  className = 'h-4 w-4',
+/** Lencana singkat kanal bayar (QRIS / BCA / BRI / BSI / MDR / DANA / SPAY) agar langsung terbaca. */
+export function PaymentChannelBadge({
+  code,
+  active = false,
+  className,
 }: {
-  category: PaymentCategory
+  code?: string
+  active?: boolean
   className?: string
 }) {
-  if (category === 'qris') return <QrCode className={className} />
-  if (category === 'ewallet') return <Smartphone className={className} />
-  return <Building2 className={className} />
+  const label = getChannelShortLabel(code)
+  return (
+    <span
+      className={cn(
+        'flex h-9 w-11 shrink-0 items-center justify-center rounded-lg border font-mono text-[10.5px] font-bold tracking-tight transition-colors',
+        active
+          ? 'border-foreground bg-foreground text-background'
+          : 'border-border bg-secondary/70 text-foreground',
+        className,
+      )}
+    >
+      {label}
+    </span>
+  )
 }
 
 type QrisCanvasProps = {

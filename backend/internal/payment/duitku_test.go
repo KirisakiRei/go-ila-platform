@@ -3,9 +3,11 @@ package payment
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"testing"
 	"time"
 
@@ -150,10 +152,47 @@ func TestDuitkuVerifyAndParseWebhook(t *testing.T) {
 		t.Fatalf("event tidak sesuai: %+v", ev)
 	}
 
-	// Signature palsu harus ditolak.
+	// Signature palsu wajib ditolak.
 	form.Set("signature", "deadbeef")
 	if err := gw.VerifyWebhook(context.Background(), nil, []byte(form.Encode())); err == nil {
 		t.Fatal("signature palsu seharusnya ditolak")
+	}
+
+	// Signature V1 (tanpa reference/paymentCode/resultCode) wajib ditolak (ketat V2 saja).
+	sigV1 := gw.signHMAC("DS12345" + "299000" + "ILA-2026-000010")
+	form.Set("signature", sigV1)
+	if err := gw.VerifyWebhook(context.Background(), nil, []byte(form.Encode())); err == nil {
+		t.Fatal("signature v1 seharusnya ditolak karena kita ketat memakai v2")
+	}
+
+	// Nominal berbeda antara callback dan server Duitku wajib ditolak.
+	sigTampered := gw.signHMAC("DS12345" + "10000" + "ILA-2026-000010" + "REF-999" + "SP" + "00" + "PUB-1")
+	tampered := url.Values{}
+	tampered.Set("merchantCode", "DS12345")
+	tampered.Set("amount", "10000")
+	tampered.Set("merchantOrderId", "ILA-2026-000010")
+	tampered.Set("paymentCode", "SP")
+	tampered.Set("resultCode", "00")
+	tampered.Set("reference", "REF-999")
+	tampered.Set("publisherOrderId", "PUB-1")
+	tampered.Set("signature", sigTampered)
+	if err := gw.VerifyWebhook(context.Background(), nil, []byte(tampered.Encode())); err == nil {
+		t.Fatal("nominal callback yang berbeda dari server duitku seharusnya ditolak")
+	}
+
+	// Referensi berbeda antara callback dan server Duitku wajib ditolak.
+	sigBadRef := gw.signHMAC("DS12345" + "299000" + "ILA-2026-000010" + "REF-PALSU" + "SP" + "00" + "PUB-1")
+	badRef := url.Values{}
+	badRef.Set("merchantCode", "DS12345")
+	badRef.Set("amount", "299000")
+	badRef.Set("merchantOrderId", "ILA-2026-000010")
+	badRef.Set("paymentCode", "SP")
+	badRef.Set("resultCode", "00")
+	badRef.Set("reference", "REF-PALSU")
+	badRef.Set("publisherOrderId", "PUB-1")
+	badRef.Set("signature", sigBadRef)
+	if err := gw.VerifyWebhook(context.Background(), nil, []byte(badRef.Encode())); err == nil {
+		t.Fatal("referensi callback yang berbeda dari server duitku seharusnya ditolak")
 	}
 }
 
@@ -170,5 +209,65 @@ func TestNewFromConfigDuitku(t *testing.T) {
 	}
 	if gw.Name() != ProviderDuitku {
 		t.Fatalf("gateway = %q, ingin duitku", gw.Name())
+	}
+}
+
+// TestDuitkuLiveSandbox menembak server sandbox Duitku sungguhan untuk semua 7 channel.
+// Hanya berjalan bila DUITKU_LIVE_SANDBOX=1 agar tidak memanggil jaringan di unit test rutin.
+func TestDuitkuLiveSandbox(t *testing.T) {
+	if os.Getenv("DUITKU_LIVE_SANDBOX") != "1" {
+		t.Skip("set DUITKU_LIVE_SANDBOX=1 untuk tes live ke Duitku Sandbox")
+	}
+	merchant := os.Getenv("DUITKU_MERCHANT_CODE")
+	apiKey := os.Getenv("DUITKU_API_KEY")
+	if merchant == "" || apiKey == "" {
+		t.Fatal("DUITKU_MERCHANT_CODE dan DUITKU_API_KEY wajib diisi")
+	}
+	gw := NewDuitku(
+		"sandbox",
+		"",
+		merchant,
+		apiKey,
+		"https://rekavia.com/api/v1/webhook/payment",
+		"https://rekavia.com/langganan",
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	methods, err := gw.ListPaymentMethods(ctx, 299000)
+	if err != nil {
+		t.Fatalf("ListPaymentMethods gagal: %v", err)
+	}
+	t.Logf("=== GET PAYMENT METHODS (amount=299000) ===")
+	for _, m := range methods {
+		t.Logf("  [%s] %-28s cat=%-7s fee=%d feeByCustomer=%v img=%v", m.Code, m.Name, m.Category, m.FeeIDR, m.FeeByCustomer, m.ImageURL != "")
+	}
+
+	stamp := time.Now().Unix()
+	channels := []string{"SP", "BC", "BR", "BV", "M2", "DA", "SA"}
+	t.Logf("=== CREATE DIRECT TRANSACTION (v2/inquiry) + TRANSACTION STATUS ===")
+	for _, code := range channels {
+		orderID := fmt.Sprintf("ILA-SBX-%d-%s", stamp, code)
+		txn, err := gw.CreateDirectTransaction(ctx, CreateInput{
+			InvoiceNumber:  orderID,
+			AmountIDR:      299000,
+			PaymentMethod:  code,
+			CustomerEmail:  "sandbox-test@rekavia.com",
+			CustomerName:   "Tester ILA",
+			ProductDetails: "Tes Sandbox ILA Basic",
+		})
+		if err != nil {
+			t.Errorf("[%s] CreateDirectTransaction GAGAL: %v", code, err)
+			continue
+		}
+		st, stErr := gw.CheckTransactionStatus(ctx, orderID)
+		stInfo := "err"
+		if stErr == nil && st != nil {
+			stInfo = fmt.Sprintf("code=%s msg=%s amt=%s fee=%s", st.StatusCode, st.StatusMessage, st.Amount, st.Fee)
+		} else if stErr != nil {
+			stInfo = stErr.Error()
+		}
+		t.Logf("  [%s] OK ref=%s fee=%d va=%q qrLen=%d url=%v | status=(%s)",
+			code, txn.Reference, txn.FeeIDR, txn.VANumber, len(txn.QRString), txn.PaymentURL != "", stInfo)
 	}
 }

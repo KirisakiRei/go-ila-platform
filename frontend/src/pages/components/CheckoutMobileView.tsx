@@ -29,7 +29,7 @@ import {
   type CheckoutInvoiceState,
   type PaymentMethodOption,
 } from '@/pages/components/checkout-payment'
-import { PaymentCategoryIcon, QrisCanvas } from '@/pages/components/QrisCanvas'
+import { PaymentChannelBadge, QrisCanvas } from '@/pages/components/QrisCanvas'
 
 type CheckoutMode = 'form' | 'pending' | 'receipt' | 'expired'
 
@@ -258,16 +258,7 @@ export function CheckoutMobileView({
                             )}
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
-                              <span
-                                className={cn(
-                                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border',
-                                  isSelected
-                                    ? 'border-foreground bg-foreground text-background'
-                                    : 'border-border bg-secondary text-foreground',
-                                )}
-                              >
-                                <PaymentCategoryIcon category={method.category} className="h-4 w-4" />
-                              </span>
+                              <PaymentChannelBadge code={method.code} active={isSelected} className="h-8 w-10 text-[10px]" />
                               <div className="min-w-0">
                                 <p className="truncate text-[12px] font-semibold text-foreground">{method.name}</p>
                                 <p className="truncate text-[10.5px] text-muted-foreground">{method.description}</p>
@@ -464,9 +455,11 @@ export function CheckoutMobileView({
           <div className="rounded-2xl border border-border bg-card p-3.5 shadow-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-secondary text-foreground">
-                  <PaymentCategoryIcon category={invoiceMethod.category} className="h-4 w-4" />
-                </span>
+                <PaymentChannelBadge
+                  code={invoice.payment_method ?? invoiceMethod.code}
+                  active
+                  className="h-8 w-10 text-[10px]"
+                />
                 <p className="text-[12px] font-semibold text-foreground">{invoiceMethod.name}</p>
               </div>
               <span className="rounded-md border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -578,7 +571,10 @@ export function CheckoutMobileView({
               </Button>
             </div>
             <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
-              Status diperbarui otomatis setelah pembayaran diterima.
+              Status diperbarui otomatis ·{' '}
+              <button type="button" onClick={onResetInvoice} className="font-semibold text-foreground underline">
+                Ganti metode
+              </button>
             </p>
           </div>
         </>

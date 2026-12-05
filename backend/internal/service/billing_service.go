@@ -98,7 +98,26 @@ func (s *billingService) SetAccessGate(gate AccessGate) {
 	s.gate = gate
 }
 
-// Checkout membuat invoice dan meminta URL pembayaran.
+// runBillingTx menjalankan fn di dalam satu transaksi database jika store
+// mendukungnya (PostgreSQL); pada mock in-memory tetap berjalan langsung.
+func (s *billingService) runBillingTx(ctx context.Context, fn func(store BillingStore, coupons couponLookup) error) error {
+	if txCapable, ok := s.store.(repository.BillingTx); ok {
+		return txCapable.RunInTx(ctx, func(tx repository.BillingStore) error {
+			return fn(tx, tx)
+		})
+	}
+	return fn(s.store, s.coupons)
+}
+
+type reusableInvoiceFinder interface {
+	FindReusablePendingInvoice(ctx context.Context, userID, planCode, paymentMethod, couponCode string, minExpiresAt time.Time) (*model.Invoice, error)
+}
+
+type invoiceForUpdateFinder interface {
+	FindInvoiceByNumberForUpdate(ctx context.Context, number string) (*model.Invoice, error)
+}
+
+// Checkout membuat invoice dan meminta data pembayaran ke gateway.
 func (s *billingService) Checkout(ctx context.Context, userID string, req dto.CheckoutRequest) (*dto.CheckoutResult, error) {
 	// Mode undangan menutup pembayaran lebih dulu: tidak ada tagihan yang
 	// boleh lahir selagi platform tertutup (plans/11 Fase I).
@@ -127,6 +146,36 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 	}
 
 	now := s.now()
+	methodCode := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
+	if methodCode == "" {
+		if _, ok := s.gateway.(payment.DirectGateway); ok {
+			methodCode = "SP"
+		}
+	}
+
+	// Cegah tagihan kembar akibat klik ganda: jika pengguna sudah punya invoice
+	// pending yang masih berlaku (>5 menit) dengan parameter identik, kembalikan
+	// tagihan tersebut tanpa membuat transaksi baru atau memotong kredit ulang.
+	if quote.Total > 0 && !req.UseCredit {
+		if finder, ok := s.store.(reusableInvoiceFinder); ok {
+			if existing, err := finder.FindReusablePendingInvoice(
+				ctx, userID, quote.PlanCode, methodCode, quote.CouponCode, now.Add(5*time.Minute),
+			); err == nil && existing != nil {
+				return &dto.CheckoutResult{
+					InvoiceNumber: existing.Number,
+					TotalIDR:      existing.TotalIDR,
+					FeeIDR:        existing.FeeIDR,
+					PaymentMethod: existing.PaymentMethod,
+					PaymentURL:    existing.PaymentURL,
+					VANumber:      existing.VANumber,
+					QRString:      existing.QRString,
+					ExpiresAt:     dto.NewTimePair(existing.ExpiresAt),
+					Status:        existing.Status,
+				}, nil
+			}
+		}
+	}
+
 	// Periode dihitung sekali di sini dan dipakai lagi saat pembayaran tuntas,
 	// sehingga angka yang tertera di invoice sama dengan hak yang diberikan.
 	// Perpanjangan menyambung periode berjalan, bukan menimpanya.
@@ -136,7 +185,6 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 	}
 	periodEnd := periodStart.AddDate(0, 1, 0)
 	expiresAt := now.Add(24 * time.Hour)
-
 	number, err := s.store.NextInvoiceNumber(ctx, now)
 	if err != nil {
 		return nil, err
@@ -164,7 +212,7 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 			txn, err = direct.CreateDirectTransaction(ctx, payment.CreateInput{
 				InvoiceNumber:  number,
 				AmountIDR:      quote.Total,
-				PaymentMethod:  req.PaymentMethod,
+				PaymentMethod:  methodCode,
 				CustomerEmail:  customerEmail,
 				CustomerName:   customerName,
 				ProductDetails: "Langganan ILA Platform (" + strings.ToUpper(quote.PlanCode) + ")",
@@ -192,36 +240,48 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		paymentURL = txn.PaymentURL
 	}
 
-	if err := s.store.CreateInvoice(ctx, invoice); err != nil {
+	// Simpan invoice, pemakaian kupon, potongan kredit, dan aktivasi (bila total 0)
+	// secara atomik dalam satu transaksi DB agar tidak pernah terjadi split state.
+	var auditEntry *AuditEntry
+	if err := s.runBillingTx(ctx, func(store BillingStore, coupons couponLookup) error {
+		if err := store.CreateInvoice(ctx, invoice); err != nil {
+			return err
+		}
+		if quote.CouponCode != "" {
+			coupon, err := coupons.FindCouponByCode(ctx, quote.CouponCode)
+			if err != nil {
+				return err
+			}
+			if err := store.SaveRedemption(ctx, &model.CouponRedemption{
+				CouponID: coupon.ID, UserID: userID, InvoiceID: invoice.ID,
+				DiscountIDR: quote.Discount, RedeemedAt: now,
+			}); err != nil {
+				return err
+			}
+		}
+		if quote.CreditUsed > 0 {
+			invoiceID := invoice.ID
+			if _, err := store.ApplyCredit(ctx, &repository.ApplyCreditInput{
+				UserID: userID, DeltaIDR: -quote.CreditUsed, Kind: model.CreditKindUsed,
+				InvoiceID: &invoiceID, Reason: "pemakaian kredit pada invoice " + number,
+			}); err != nil {
+				return err
+			}
+		}
+		if quote.Total == 0 {
+			entry, err := s.activateWithStore(ctx, store, invoice, now)
+			if err != nil {
+				return err
+			}
+			auditEntry = entry
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	// Kupon dicatat saat invoice terbit dengan nilai yang sudah dibekukan.
-	if quote.CouponCode != "" {
-		coupon, err := s.coupons.FindCouponByCode(ctx, quote.CouponCode)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.store.SaveRedemption(ctx, &model.CouponRedemption{
-			CouponID: coupon.ID, UserID: userID, InvoiceID: invoice.ID,
-			DiscountIDR: quote.Discount, RedeemedAt: now,
-		}); err != nil {
-			return nil, err
-		}
-	}
-
-	if quote.CreditUsed > 0 {
-		invoiceID := invoice.ID
-		if _, err := s.store.ApplyCredit(ctx, &repository.ApplyCreditInput{
-			UserID: userID, DeltaIDR: -quote.CreditUsed, Kind: model.CreditKindUsed,
-			InvoiceID: &invoiceID, Reason: "pemakaian kredit pada invoice " + number,
-		}); err != nil {
-			return nil, err
-		}
-	}
-
-	if quote.Total == 0 {
-		if err := s.activate(ctx, invoice, now); err != nil {
+	if auditEntry != nil {
+		if err := s.audit.Record(ctx, *auditEntry); err != nil {
 			return nil, err
 		}
 	}
@@ -240,69 +300,109 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 }
 
 // HandleWebhook memproses webhook dengan tujuh langkah berurutan (plans/08 §5.1).
+// Langkah mutasi DB (3-7) berjalan dalam satu transaksi dengan kunci baris
+// FOR UPDATE agar webhook ganda / mark-paid admin tidak pernah memicu double ledger
+// maupun orphan payment.
 func (s *billingService) HandleWebhook(ctx context.Context, header map[string]string, body []byte) error {
-	// 1. Verifikasi tanda tangan lebih dulu: tidak ada pemrosesan sebelum sah.
+	// 1. Verifikasi tanda tangan & status di gateway (di luar transaksi DB).
 	if err := s.gateway.VerifyWebhook(ctx, header, body); err != nil {
 		if errors.Is(err, payment.ErrDisabled) {
 			return errors.Join(apperror.ErrServiceUnavailable, errors.New("gateway belum dikonfigurasi"))
 		}
 		return errors.Join(apperror.ErrUnauthorized, errors.New("tanda tangan webhook tidak sah"))
 	}
-
 	// 2. Urai isi webhook.
 	event, err := s.gateway.ParseWebhook(body)
 	if err != nil {
 		return errors.Join(apperror.ErrBadRequest, err)
 	}
 
-	// 3. Temukan invoice.
-	invoice, err := s.store.FindInvoiceByNumber(ctx, event.InvoiceNumber)
-	if err != nil {
+	var auditEntry *AuditEntry
+	if err := s.runBillingTx(ctx, func(store BillingStore, _ couponLookup) error {
+		// 3. Temukan & kunci baris invoice (FOR UPDATE) agar eksklusif.
+		var (
+			invoice *model.Invoice
+			findErr error
+		)
+		if locker, ok := store.(invoiceForUpdateFinder); ok {
+			invoice, findErr = locker.FindInvoiceByNumberForUpdate(ctx, event.InvoiceNumber)
+		} else {
+			invoice, findErr = store.FindInvoiceByNumber(ctx, event.InvoiceNumber)
+		}
+		if findErr != nil {
+			return findErr
+		}
+
+		// 4. Catat pembayaran secara idempoten. Bila gagal di langkah berikut,
+		// seluruh transaksi rollback sehingga retry gateway tetap bisa memproses.
+		isNew, err := store.SavePayment(ctx, &model.Payment{
+			InvoiceID: invoice.ID, Gateway: s.gateway.Name(),
+			GatewayTxnID: event.TransactionID, AmountIDR: event.AmountIDR,
+			Status: event.Status, SignatureValid: true,
+			RawPayload: truncateRaw(body), ReceivedAt: s.now(),
+		})
+		if err != nil {
+			return err
+		}
+		if !isNew {
+			return nil
+		}
+
+		// 5. Status yang tidak dikenal tidak pernah dianggap lunas.
+		switch event.Status {
+		case payment.StatusPaid:
+			// lanjut ke pemeriksaan nominal
+		case payment.StatusExpired, payment.StatusCancelled:
+			entry, err := s.closeInvoiceWithStore(ctx, store, invoice, event.Status)
+			if err != nil {
+				return err
+			}
+			auditEntry = entry
+			return nil
+		default:
+			return nil
+		}
+
+		// 6. Nominal harus cukup; kurang bayar tidak menaikkan tier.
+		if event.AmountIDR < invoice.TotalIDR {
+			return nil
+		}
+
+		// 7. Tandai lunas dan aktifkan langganan dalam transaksi yang sama.
+		entry, err := s.activateWithStore(ctx, store, invoice, s.now())
+		if err != nil {
+			return err
+		}
+		auditEntry = entry
+		return nil
+	}); err != nil {
 		return err
 	}
 
-	// 4. Catat pembayaran. Duplikat tidak menambah periode dua kali.
-	isNew, err := s.store.SavePayment(ctx, &model.Payment{
-		InvoiceID: invoice.ID, Gateway: s.gateway.Name(),
-		GatewayTxnID: event.TransactionID, AmountIDR: event.AmountIDR,
-		Status: event.Status, SignatureValid: true,
-		RawPayload: truncateRaw(body), ReceivedAt: s.now(),
-	})
-	if err != nil {
-		return err
+	if auditEntry != nil {
+		return s.audit.Record(ctx, *auditEntry)
 	}
-	if !isNew {
-		// Webhook yang sama sudah diproses: selesai tanpa efek.
-		return nil
-	}
-
-	// 5. Status yang tidak dikenal tidak pernah dianggap lunas.
-	// Status mati (kedaluwarsa/batal) dicerminkan ke invoice agar daftar
-	// tagihan tidak bertentangan dengan kenyataan di gateway.
-	switch event.Status {
-	case payment.StatusPaid:
-		// lanjut ke pemeriksaan nominal
-	case payment.StatusExpired, payment.StatusCancelled:
-		return s.closeInvoice(ctx, invoice, event.Status)
-	default:
-		return nil
-	}
-
-	// 6. Nominal harus cukup; kurang bayar tidak menaikkan tier.
-	if event.AmountIDR < invoice.TotalIDR {
-		return nil
-	}
-
-	// 7. Tandai lunas dan aktifkan langganan dalam satu alur.
-	return s.activate(ctx, invoice, s.now())
+	return nil
 }
 
-// closeInvoice mencatat invoice yang mati di sisi gateway.
+// closeInvoice menutup invoice pending memakai store utama (dipakai juga oleh unit test).
+func (s *billingService) closeInvoice(ctx context.Context, invoice *model.Invoice, status string) error {
+	entry, err := s.closeInvoiceWithStore(ctx, s.store, invoice, status)
+	if err != nil {
+		return err
+	}
+	if entry != nil {
+		return s.audit.Record(ctx, *entry)
+	}
+	return nil
+}
+
+// closeInvoiceWithStore mencatat invoice yang mati di sisi gateway.
 // Hanya invoice pending yang berubah: invoice lunas tidak boleh dibatalkan
 // oleh webhook yang datang terlambat.
-func (s *billingService) closeInvoice(ctx context.Context, invoice *model.Invoice, status string) error {
+func (s *billingService) closeInvoiceWithStore(ctx context.Context, store BillingStore, invoice *model.Invoice, status string) (*AuditEntry, error) {
 	if invoice.Status != model.InvoicePending {
-		return nil
+		return nil, nil
 	}
 	target := model.InvoiceCancelled
 	if status == payment.StatusExpired {
@@ -310,23 +410,23 @@ func (s *billingService) closeInvoice(ctx context.Context, invoice *model.Invoic
 	}
 	invoice.Status = target
 	invoice.UpdatedAt = s.now()
-	if err := s.store.UpdateInvoice(ctx, invoice); err != nil {
-		return err
+	if err := store.UpdateInvoice(ctx, invoice); err != nil {
+		return nil, err
 	}
-	return s.audit.Record(ctx, AuditEntry{
+	return &AuditEntry{
 		ActorType: "system", Action: audit.InvoiceVoid,
 		Reason:     "gateway melaporkan tagihan " + status,
 		TargetType: "invoice", TargetID: invoice.ID,
 		After: map[string]any{"number": invoice.Number, "status": target},
-	})
+	}, nil
 }
 
-// activate menandai invoice lunas dan memperpanjang langganan.
-func (s *billingService) activate(ctx context.Context, invoice *model.Invoice, now time.Time) error {
+// activateWithStore menandai invoice lunas dan memperpanjang langganan di dalam
+// store/transaksi yang diberikan.
+func (s *billingService) activateWithStore(ctx context.Context, store BillingStore, invoice *model.Invoice, now time.Time) (*AuditEntry, error) {
 	if invoice.Status == model.InvoicePaid {
-		return nil
+		return nil, nil
 	}
-
 	// Periode sudah dibekukan saat invoice terbit. Menghitung ulang di sini
 	// akan membuat hak berbeda dari yang tertulis di invoice, terutama bila
 	// pembayaran datang beberapa jam kemudian.
@@ -338,35 +438,32 @@ func (s *billingService) activate(ctx context.Context, invoice *model.Invoice, n
 	if !end.After(start) {
 		end = start.AddDate(0, 1, 0)
 	}
-
 	invoice.Status = model.InvoicePaid
 	invoice.PaidAt = &now
 	invoice.PeriodStart = start
 	invoice.PeriodEnd = end
 	invoice.UpdatedAt = now
-	if err := s.store.UpdateInvoice(ctx, invoice); err != nil {
-		return err
+	if err := store.UpdateInvoice(ctx, invoice); err != nil {
+		return nil, err
 	}
-
-	if err := s.store.ExtendTier(ctx, invoice.UserID, invoice.PlanCode, start, end); err != nil {
-		return err
+	if err := store.ExtendTier(ctx, invoice.UserID, invoice.PlanCode, start, end); err != nil {
+		return nil, err
 	}
-	if err := s.store.UpsertSubscription(ctx, &model.SubscriptionRecord{
+	if err := store.UpsertSubscription(ctx, &model.SubscriptionRecord{
 		UserID: invoice.UserID, PlanCode: invoice.PlanCode, Status: model.SubStatusActive,
 		CurrentPeriodStart: start, CurrentPeriodEnd: end,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
-		return err
+		return nil, err
 	}
-
-	return s.audit.Record(ctx, AuditEntry{
+	return &AuditEntry{
 		ActorType: "system", Action: audit.InvoicePaid,
 		TargetType: "invoice", TargetID: invoice.ID,
 		After: map[string]any{
 			"number": invoice.Number, "total_idr": invoice.TotalIDR,
 			"plan": invoice.PlanCode, "user_id": invoice.UserID,
 		},
-	})
+	}, nil
 }
 
 // RedeemCredit menukar kode kredit. Penukaran ganda ditolak repository, bukan
