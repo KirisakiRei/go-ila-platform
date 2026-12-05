@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, CheckCircle2 } from 'lucide-react'
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, PageHeader, Skeleton } from '@/components/ui'
+import { isNativeConnectorApp } from '@/lib/platform'
 import { PushNotificationPanel } from '@/features/notifications/PushNotificationPanel'
 import { accountFlowApi } from '@/lib/auth-api'
 import { ApiError } from '@/lib/api-error'
@@ -110,6 +111,7 @@ function TelegramCard() {
  * NotifikasiPage menyatukan pengaturan Telegram dan Web Push dalam satu halaman ringkas.
  */
 export default function NotifikasiPage() {
+  const nativeApp = isNativeConnectorApp()
   return (
     <>
       <div className="mb-2">
@@ -123,18 +125,24 @@ export default function NotifikasiPage() {
       </div>
       <PageHeader
         title="Notifikasi"
-        description="Atur saluran alert Telegram dan Web Push."
+        description={
+          nativeApp
+            ? 'Atur saluran alert Telegram untuk sinyal dan eksekusi.'
+            : 'Atur saluran alert Telegram dan Web Push.'
+        }
       />
       <div className="flex flex-col gap-4">
         <TelegramCard />
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm">Web Push</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <PushNotificationPanel />
-          </CardContent>
-        </Card>
+        {!nativeApp && (
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm">Web Push</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <PushNotificationPanel />
+            </CardContent>
+          </Card>
+        )}
       </div>
     </>
   )

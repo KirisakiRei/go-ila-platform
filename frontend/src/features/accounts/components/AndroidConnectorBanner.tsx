@@ -9,9 +9,9 @@ import {
   RefreshCw,
   ShieldAlert,
   Smartphone,
-  Trash2,
+  Unlink,
 } from 'lucide-react'
-import { Alert, Button, Input } from '@/components/ui'
+import { Alert, Button } from '@/components/ui'
 import { accountApi } from '@/lib/api'
 import { queryKeys } from '@/lib/queries'
 
@@ -57,6 +57,7 @@ interface RekaviaNativeBridge {
   requestIgnoreBatteryOptimization(): boolean
   isAutoStartOnBoot(): boolean
   setAutoStartOnBoot(enabled: boolean): boolean
+  openExternalUrl?: (url: string) => boolean
   getUpdateStateJson?: () => string
   checkForUpdates?: () => string
   downloadAndInstallUpdate?: () => string
@@ -74,7 +75,7 @@ function getBridge(): RekaviaNativeBridge | null {
 }
 
 /**
- * Panel kontrol Android Local Connector yang hanya tampil saat dashboard dibuka
+ * Panel kontrol Android Connector yang hanya tampil saat dashboard dibuka
  * dari dalam aplikasi Android APK (window.RekaviaNative). Tidak muncul di browser biasa.
  */
 export function AndroidConnectorBanner() {
@@ -85,20 +86,7 @@ export function AndroidConnectorBanner() {
   const [batteryOk, setBatteryOk] = useState(true)
   const [autoBoot, setAutoBoot] = useState(false)
   const [showGuide, setShowGuide] = useState(false)
-  const [showAdd, setShowAdd] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
-
-  const [brokerType, setBrokerType] = useState<'matchtrader' | 'ctrader'>('matchtrader')
-  const [label, setLabel] = useState('')
-  const [connectorToken, setConnectorToken] = useState('')
-  const [mtToken, setMtToken] = useState('')
-  const [mtBaseUrl, setMtBaseUrl] = useState('')
-  const [ctAccountId, setCtAccountId] = useState('')
-  const [ctAccessToken, setCtAccessToken] = useState('')
-  const [ctRefreshToken, setCtRefreshToken] = useState('')
-  const [ctLive, setCtLive] = useState(false)
-  const [ctClientId, setCtClientId] = useState('')
-  const [ctClientSecret, setCtClientSecret] = useState('')
 
   const refresh = useCallback(() => {
     const b = getBridge()
@@ -189,53 +177,6 @@ export function AndroidConnectorBanner() {
     window.setTimeout(refresh, 300)
   }
 
-  const handleSaveAccount = (e: React.FormEvent) => {
-    e.preventDefault()
-    setNotice(null)
-    const payload =
-      brokerType === 'matchtrader'
-        ? {
-            label: label.trim() || 'Match-Trader HP',
-            broker_type: 'matchtrader',
-            connector_token: connectorToken.trim(),
-            matchtrader_token: mtToken.trim(),
-            matchtrader_base_url: mtBaseUrl.trim() || undefined,
-            enabled: true,
-          }
-        : {
-            label: label.trim() || 'cTrader HP',
-            broker_type: 'ctrader',
-            connector_token: connectorToken.trim(),
-            ctrader_account_id: ctAccountId.trim(),
-            ctrader_access_token: ctAccessToken.trim(),
-            ctrader_refresh_token: ctRefreshToken.trim(),
-            ctrader_live: ctLive,
-            ctrader_client_id: ctClientId.trim() || undefined,
-            ctrader_client_secret: ctClientSecret.trim() || undefined,
-            enabled: true,
-          }
-
-    try {
-      const res = JSON.parse(bridge.upsertAccountJson(JSON.stringify(payload))) as {
-        ok?: boolean
-        error?: string
-      }
-      if (!res.ok) {
-        setNotice(res.error || 'Gagal menyimpan akun ke konektor HP.')
-        return
-      }
-      setConnectorToken('')
-      setMtToken('')
-      setCtAccessToken('')
-      setCtRefreshToken('')
-      setShowAdd(false)
-      setNotice('Akun tersimpan terenkripsi di Android Keystore & mulai terhubung.')
-      window.setTimeout(refresh, 500)
-    } catch {
-      setNotice('Gagal membaca respons konektor lokal.')
-    }
-  }
-
   const handleDelete = async (id: string) => {
     bridge.deleteAccount(id)
     try {
@@ -251,24 +192,25 @@ export function AndroidConnectorBanner() {
 
   return (
     <div className="mb-4 rounded-xl border border-border bg-card p-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Smartphone className="h-4 w-4 text-emerald-500" />
-          <div>
-            <p className="text-sm font-semibold">ILA Platform Connector</p>
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+            <Smartphone className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground">ILA Platform Connector</p>
             <p className="text-xs text-muted-foreground">
               {status?.running
                 ? status.paused
                   ? 'Dijeda sementara. Sinyal tidak dieksekusi.'
                   : 'Aktif - auto eksekusi dari connector.'
-                : 'Belum aktif. Nyalakan agar sinyal dijalankan dari HP Anda.'}
+                : 'Belum aktif. Klik Aktifkan di HP Ini pada akun broker di bawah.'}
             </p>
           </div>
         </div>
-
         <div className="flex flex-wrap items-center gap-2">
           {status?.running && (
-            <Button type="button" size="sm" variant="outline" onClick={handleTogglePause}>
+            <Button type="button" size="sm" variant="outline" className="h-9 text-xs" onClick={handleTogglePause}>
               {status.paused ? <Play className="mr-1 h-3.5 w-3.5" /> : <Pause className="mr-1 h-3.5 w-3.5" />}
               {status.paused ? 'Lanjutkan' : 'Jeda'}
             </Button>
@@ -277,10 +219,11 @@ export function AndroidConnectorBanner() {
             type="button"
             size="sm"
             variant={status?.running ? 'outline' : 'default'}
+            className="h-9 text-xs"
             onClick={handleToggleService}
           >
             <Power className="mr-1 h-3.5 w-3.5" />
-            {status?.running ? 'Matikan' : 'Nyalakan Konektor'}
+            {status?.running ? 'Matikan' : 'Nyalakan'}
           </Button>
         </div>
       </div>
@@ -289,7 +232,7 @@ export function AndroidConnectorBanner() {
         (updateState.status === 'available' ||
           updateState.status === 'downloading' ||
           updateState.status === 'ready') && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-xs">
             <div className="min-w-0">
               <p className="font-semibold text-emerald-800 dark:text-emerald-200">
                 {updateState.status === 'downloading'
@@ -311,7 +254,7 @@ export function AndroidConnectorBanner() {
               size="sm"
               variant="default"
               disabled={updateState.status === 'downloading'}
-              className="h-8 shrink-0 text-xs"
+              className="h-9 shrink-0 text-xs"
               onClick={handleDownloadUpdate}
             >
               {updateState.status === 'ready' ? (
@@ -338,7 +281,7 @@ export function AndroidConnectorBanner() {
                 Penghemat baterai Android masih membatasi aplikasi ini. Izinkan latar belakang agar koneksi tidak putus saat layar mati.
               </span>
             </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleBatteryPermission}>
+            <Button type="button" size="sm" variant="outline" className="h-9 text-xs" onClick={handleBatteryPermission}>
               <BatteryCharging className="mr-1 h-3.5 w-3.5" />
               Izinkan Background
             </Button>
@@ -350,44 +293,6 @@ export function AndroidConnectorBanner() {
         <Alert variant="default" className="mt-3 text-xs">
           {notice}
         </Alert>
-      )}
-
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-xs">
-        <label className="flex cursor-pointer items-center gap-2 text-muted-foreground">
-          <input type="checkbox" checked={autoBoot} onChange={handleToggleAutoBoot} />
-          <span>Otomatis nyala setelah HP restart</span>
-        </label>
-        <div className="flex flex-wrap items-center gap-3">
-          {typeof bridge.checkForUpdates === 'function' && (
-            <button
-              type="button"
-              className="underline decoration-dotted hover:text-foreground text-muted-foreground"
-              onClick={handleCheckUpdate}
-            >
-              {updateState?.status === 'checking' ? 'Mengecek...' : 'Cek Update'}
-            </button>
-          )}
-          <button
-            type="button"
-            className="underline decoration-dotted hover:text-foreground text-muted-foreground"
-            onClick={() => setShowGuide((v) => !v)}
-          >
-            {showGuide ? 'Tutup Panduan HP' : 'Panduan Xiaomi/OPPO/Vivo/Samsung'}
-          </button>
-          <Button type="button" size="sm" variant="outline" onClick={() => setShowAdd((v) => !v)}>
-            {showAdd ? 'Batal' : '+ Tambah ke Konektor HP'}
-          </Button>
-        </div>
-      </div>
-
-      {showGuide && (
-        <div className="mt-3 rounded-lg bg-secondary/40 p-3 text-xs text-muted-foreground space-y-1">
-          <p className="font-medium text-foreground">Pengaturan Anti-Doze per Merek HP:</p>
-          <p>• <strong>Xiaomi / Redmi / POCO:</strong> Info Aplikasi → Penghemat Baterai → <em>Tanpa pembatasan</em> + aktifkan <em>Mulai otomatis</em>.</p>
-          <p>• <strong>OPPO / Realme:</strong> Baterai → Optimalkan penggunaan baterai → Rekavia → <em>Jangan optimalkan</em>.</p>
-          <p>• <strong>Vivo:</strong> Baterai → Konsumsi daya latar belakang → Rekavia → <em>Konsumsi tinggi</em>.</p>
-          <p>• <strong>Samsung:</strong> Aplikasi → Rekavia → Baterai → <em>Tidak dibatasi</em>.</p>
-        </div>
       )}
 
       {accounts.length > 0 && (
@@ -405,28 +310,38 @@ export function AndroidConnectorBanner() {
             return (
               <div
                 key={acc.id}
-                className="flex items-center justify-between rounded-lg border border-border/70 px-3 py-2 text-xs"
+                className="flex items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2 text-xs"
               >
-                <div className="min-w-0">
-                  <span className="font-medium">{acc.label || acc.broker_type}</span>{' '}
-                  <span className="text-muted-foreground">({acc.broker_type})</span>
+                <div className="flex min-w-0 items-center gap-2">
                   <span
-                    className={
-                      serverOk
-                        ? 'ml-2 font-medium text-emerald-600 dark:text-emerald-400'
-                        : 'ml-2 text-amber-600 dark:text-amber-400'
-                    }
-                  >
-                    {statusLabel}
-                  </span>
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      serverOk ? 'bg-emerald-500' : 'bg-amber-500'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-foreground">
+                      {acc.label || acc.broker_type}{' '}
+                      <span className="font-normal text-muted-foreground">({acc.broker_type})</span>
+                    </div>
+                    <div
+                      className={`truncate text-[11px] ${
+                        serverOk
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {statusLabel}
+                    </div>
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => void handleDelete(acc.id)}
-                  className="ml-2 shrink-0 text-muted-foreground hover:text-destructive"
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-destructive/25 px-2.5 text-[11px] font-medium text-destructive transition-colors hover:bg-destructive/10"
                   title="Lepas akun dari HP ini"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Unlink className="h-3 w-3" />
+                  <span>Lepas</span>
                 </button>
               </div>
             )
@@ -434,98 +349,45 @@ export function AndroidConnectorBanner() {
         </div>
       )}
 
-      {showAdd && (
-        <form onSubmit={handleSaveAccount} className="mt-3 space-y-2.5 rounded-lg border border-border/70 p-3 text-xs">
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={brokerType === 'matchtrader' ? 'default' : 'outline'}
-              onClick={() => setBrokerType('matchtrader')}
-            >
-              Match-Trader
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={brokerType === 'ctrader' ? 'default' : 'outline'}
-              onClick={() => setBrokerType('ctrader')}
-            >
-              cTrader
-            </Button>
-          </div>
-
-          <Input
-            placeholder="Label akun (mis. PropFirm 50K)"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-xs">
+        <label className="flex cursor-pointer items-center gap-2 text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={autoBoot}
+            onChange={handleToggleAutoBoot}
+            className="h-4 w-4 rounded accent-foreground"
           />
-          <Input
-            required
-            type="password"
-            placeholder="Connector Token (dari tombol Konektor di kartu akun)"
-            value={connectorToken}
-            onChange={(e) => setConnectorToken(e.target.value)}
-          />
-
-          {brokerType === 'matchtrader' ? (
-            <>
-              <Input
-                required
-                type="password"
-                placeholder="Match-Trader Access Token"
-                value={mtToken}
-                onChange={(e) => setMtToken(e.target.value)}
-              />
-              <Input
-                placeholder="Base URL Match-Trader (opsional)"
-                value={mtBaseUrl}
-                onChange={(e) => setMtBaseUrl(e.target.value)}
-              />
-            </>
-          ) : (
-            <>
-              <Input
-                required
-                placeholder="cTrader Account ID (angka)"
-                value={ctAccountId}
-                onChange={(e) => setCtAccountId(e.target.value)}
-              />
-              <Input
-                required
-                type="password"
-                placeholder="cTrader Access Token"
-                value={ctAccessToken}
-                onChange={(e) => setCtAccessToken(e.target.value)}
-              />
-              <Input
-                type="password"
-                placeholder="cTrader Refresh Token (opsional)"
-                value={ctRefreshToken}
-                onChange={(e) => setCtRefreshToken(e.target.value)}
-              />
-              <Input
-                placeholder="BYO cTrader Client ID (opsional, disarankan Prop Firm)"
-                value={ctClientId}
-                onChange={(e) => setCtClientId(e.target.value)}
-              />
-              <Input
-                type="password"
-                placeholder="BYO cTrader Client Secret (opsional)"
-                value={ctClientSecret}
-                onChange={(e) => setCtClientSecret(e.target.value)}
-              />
-              <label className="flex items-center gap-2 text-muted-foreground">
-                <input type="checkbox" checked={ctLive} onChange={(e) => setCtLive(e.target.checked)} />
-                <span>Akun Live (kosongkan jika Demo)</span>
-              </label>
-            </>
+          <span>Otomatis nyala setelah HP restart</span>
+        </label>
+        <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-muted-foreground">
+          {typeof bridge.checkForUpdates === 'function' && (
+            <button
+              type="button"
+              className="underline decoration-dotted hover:text-foreground"
+              onClick={handleCheckUpdate}
+            >
+              {updateState?.status === 'checking' ? 'Mengecek...' : 'Cek Update'}
+            </button>
           )}
+          <button
+            type="button"
+            className="underline decoration-dotted hover:text-foreground"
+            onClick={() => setShowGuide((v) => !v)}
+          >
+            {showGuide ? 'Tutup Panduan HP' : 'Panduan Baterai HP'}
+          </button>
+          {updateState?.current_version && <span>v{updateState.current_version}</span>}
+        </div>
+      </div>
 
-          <Button type="submit" size="sm" className="w-full">
-            Simpan ke Konektor HP (Terenkripsi)
-          </Button>
-        </form>
+      {showGuide && (
+        <div className="mt-3 space-y-1 rounded-lg bg-secondary/40 p-3 text-xs text-muted-foreground">
+          <p className="font-medium text-foreground">Pengaturan Anti-Doze per Merek HP:</p>
+          <p>• <strong>Xiaomi / Redmi / POCO:</strong> Info Aplikasi → Penghemat Baterai → <em>Tanpa pembatasan</em> + aktifkan <em>Mulai otomatis</em>.</p>
+          <p>• <strong>OPPO / Realme:</strong> Baterai → Optimalkan penggunaan baterai → ILA Platform → <em>Jangan optimalkan</em>.</p>
+          <p>• <strong>Vivo:</strong> Baterai → Konsumsi daya latar belakang → ILA Platform → <em>Konsumsi tinggi</em>.</p>
+          <p>• <strong>Samsung:</strong> Aplikasi → ILA Platform → Baterai → <em>Tidak dibatasi</em>.</p>
+        </div>
       )}
     </div>
   )

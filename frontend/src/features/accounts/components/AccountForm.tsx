@@ -15,6 +15,7 @@ import { Alert, Button, Input, Label, Select } from '@/components/ui'
 import { Mt5SetupWizard } from '@/features/accounts/components/Mt5SetupWizard'
 import { accountApi, legalApi } from '@/lib/api'
 import { ApiError } from '@/lib/api-error'
+import { getAppPlatform, isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
 import { useCreateAccount } from '@/lib/queries'
 import { useIsMobile } from '@/lib/use-mobile-viewport'
 import type { Tier } from '@/types/api'
@@ -35,6 +36,8 @@ type MatchTraderFormValues = z.input<typeof matchTraderSchema>
  */
 export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void }) {
   const isMobile = useIsMobile()
+  const isAndroidApp = getAppPlatform() === 'android'
+  const nativeApp = isNativeConnectorApp()
   const [activeTab, setActiveTab] = useState<'ctrader' | 'matchtrader' | 'mt5'>('ctrader')
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [ctraderLoading, setCtraderLoading] = useState(false)
@@ -168,7 +171,11 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
   return (
     <div className="space-y-4">
       {/* Tab Selector Platform Broker */}
-      <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-secondary/30 p-1">
+      <div
+        className={`grid gap-1 rounded-xl border border-border bg-secondary/30 p-1 ${
+          isAndroidApp ? 'grid-cols-2' : 'grid-cols-3'
+        }`}
+      >
         <button
           type="button"
           onClick={() => {
@@ -199,21 +206,23 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
           <KeyRound className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
           <span className="truncate">Match-Trader</span>
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('mt5')
-            setSubmitError(null)
-          }}
-          className={`flex min-w-0 items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11.5px] font-semibold transition-all sm:gap-1.5 sm:px-2 sm:text-xs ${
-            activeTab === 'mt5'
-              ? 'bg-foreground text-background shadow-sm'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <MonitorSmartphone className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
-          <span className="truncate">MT5</span>
-        </button>
+        {!isAndroidApp && (
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('mt5')
+              setSubmitError(null)
+            }}
+            className={`flex min-w-0 items-center justify-center gap-1 rounded-lg px-1.5 py-2 text-[11.5px] font-semibold transition-all sm:gap-1.5 sm:px-2 sm:text-xs ${
+              activeTab === 'mt5'
+                ? 'bg-foreground text-background shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <MonitorSmartphone className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
+            <span className="truncate">MT5</span>
+          </button>
+        )}
       </div>
 
       {submitError && <Alert variant="destructive">{submitError}</Alert>}
@@ -286,7 +295,13 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
                   target="_blank"
                   rel="noreferrer"
                   className="font-semibold underline underline-offset-2 hover:text-primary inline-flex items-center gap-0.5"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (nativeApp) {
+                      e.preventDefault()
+                      openExternalSafe('/legal/risk')
+                    }
+                  }}
                 >
                   Disclaimer Risiko Trading
                   <ExternalLink className="h-3 w-3" />
@@ -295,7 +310,6 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
               </span>
             </label>
           </div>
-
           <div className="pt-1">
             <Button
               className="w-full gap-2 font-semibold shadow-sm"
@@ -411,7 +425,13 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
                   target="_blank"
                   rel="noreferrer"
                   className="font-semibold underline underline-offset-2 hover:text-primary inline-flex items-center gap-0.5"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (nativeApp) {
+                      e.preventDefault()
+                      openExternalSafe('/legal/risk')
+                    }
+                  }}
                 >
                   Disclaimer Risiko Trading
                   <ExternalLink className="h-3 w-3" />

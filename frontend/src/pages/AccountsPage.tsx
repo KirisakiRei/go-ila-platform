@@ -15,6 +15,7 @@ import { AccountForm } from '@/features/accounts/components/AccountForm'
 import { AndroidConnectorBanner } from '@/features/accounts/components/AndroidConnectorBanner'
 import { ConnectorDownloadsCard } from '@/features/accounts/components/ConnectorDownloadsCard'
 import { DesktopConnectorBanner } from '@/features/accounts/components/DesktopConnectorBanner'
+import { isNativeConnectorApp } from '@/lib/platform'
 import { useAccounts, useCTraderCallback } from '@/lib/queries'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
@@ -97,7 +98,7 @@ export default function AccountsPage() {
 
       <DesktopConnectorBanner />
       <AndroidConnectorBanner />
-      {limit > 0 && <ConnectorDownloadsCard />}
+      {limit > 0 && !isNativeConnectorApp() && <ConnectorDownloadsCard />}
 
       {isLoading && <Skeleton className="h-40 w-full" />}
       {isError && <Alert variant="destructive">{(error as Error).message}</Alert>}

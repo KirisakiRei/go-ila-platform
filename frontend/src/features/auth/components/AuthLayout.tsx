@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
+import { isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
 import { useApplyUserDashboardTheme } from '@/lib/theme'
 
 type CandleBar = {
@@ -238,32 +239,40 @@ function MobileBackdrop() {
  */
 export function AuthLayout({ children, footer }: { children: ReactNode; footer: ReactNode }) {
   useApplyUserDashboardTheme()
-
+  const nativeApp = isNativeConnectorApp()
   return (
     <div className="relative flex h-[100dvh] w-full justify-center overflow-hidden bg-white text-foreground dark:bg-[#0c0c0e] sm:bg-[#f6f6f7] dark:sm:bg-[#09090b]">
       <DesktopBackdrop />
-
       <div className="relative z-10 flex h-full w-full max-w-[480px] flex-col overflow-hidden bg-white dark:bg-[#0c0c0e] sm:border-x sm:border-zinc-200/85 dark:sm:border-white/[0.08]">
         <header className="relative z-10 flex shrink-0 items-center justify-between gap-3 border-b border-zinc-200/80 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-4 dark:border-white/[0.08] sm:px-10 sm:py-6">
-          <a href="/" className="group inline-flex min-w-0 items-center gap-2.5">
-            <Logo
-              alt=""
-              className="h-5 w-auto shrink-0 transition-transform duration-150 group-hover:scale-105 sm:h-6"
-            />
-            <span className="truncate text-[14px] font-semibold tracking-tight text-foreground sm:text-[15px]">
-              Imaginary Liquidity
-            </span>
-          </a>
-
-          <a
-            href="/"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-md py-1 text-[12.5px] font-medium text-muted-foreground transition-colors hover:text-foreground sm:text-[13px]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            Beranda
-          </a>
+          {nativeApp ? (
+            <div className="inline-flex min-w-0 items-center gap-2.5">
+              <Logo alt="" className="h-5 w-auto shrink-0 sm:h-6" />
+              <span className="truncate text-[14px] font-semibold tracking-tight text-foreground sm:text-[15px]">
+                ILA Platform
+              </span>
+            </div>
+          ) : (
+            <a href="/" className="group inline-flex min-w-0 items-center gap-2.5">
+              <Logo
+                alt=""
+                className="h-5 w-auto shrink-0 transition-transform duration-150 group-hover:scale-105 sm:h-6"
+              />
+              <span className="truncate text-[14px] font-semibold tracking-tight text-foreground sm:text-[15px]">
+                Imaginary Liquidity
+              </span>
+            </a>
+          )}
+          {!nativeApp && (
+            <a
+              href="/"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md py-1 text-[12.5px] font-medium text-muted-foreground transition-colors hover:text-foreground sm:text-[13px]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Beranda
+            </a>
+          )}
         </header>
-
         <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-none px-5 py-5 sm:px-10 sm:py-8">
           <MobileBackdrop />
           <div className="relative z-10 my-auto w-full">
@@ -275,19 +284,42 @@ export function AuthLayout({ children, footer }: { children: ReactNode; footer: 
             )}
           </div>
         </main>
-
         <footer className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[11px] text-muted-foreground dark:border-white/[0.08] sm:px-10 sm:py-5 sm:text-[11.5px]">
           <span>© {new Date().getFullYear()} Imaginary Liquidity</span>
           <nav aria-label="Tautan legal" className="flex items-center gap-2">
-            <a href="/legal/privacy" className="transition-colors hover:text-foreground">
-              Privasi
-            </a>
-            <span aria-hidden="true" className="text-muted-foreground/50">
-              ·
-            </span>
-            <a href="/legal/risk" className="transition-colors hover:text-foreground">
-              Disclaimer Risiko
-            </a>
+            {nativeApp ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openExternalSafe('/legal/privacy')}
+                  className="transition-colors hover:text-foreground"
+                >
+                  Privasi
+                </button>
+                <span aria-hidden="true" className="text-muted-foreground/50">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openExternalSafe('/legal/risk')}
+                  className="transition-colors hover:text-foreground"
+                >
+                  Disclaimer Risiko
+                </button>
+              </>
+            ) : (
+              <>
+                <a href="/legal/privacy" className="transition-colors hover:text-foreground">
+                  Privasi
+                </a>
+                <span aria-hidden="true" className="text-muted-foreground/50">
+                  ·
+                </span>
+                <a href="/legal/risk" className="transition-colors hover:text-foreground">
+                  Disclaimer Risiko
+                </a>
+              </>
+            )}
           </nav>
         </footer>
       </div>

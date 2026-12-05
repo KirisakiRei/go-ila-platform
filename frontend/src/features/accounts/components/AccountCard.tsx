@@ -9,6 +9,7 @@ import {
   Download,
   KeyRound,
   Laptop,
+  Lock,
   Settings,
   Smartphone,
   Unlink,
@@ -66,7 +67,24 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
   const desktopBridge = getDesktopBridge()
   const androidBridge =
     typeof window !== 'undefined' && window.RekaviaNative ? window.RekaviaNative : null
-  const canOneClickLocal = account.broker_type !== 'mt5' && Boolean(desktopBridge || androidBridge)
+  const isNativeApp = Boolean(desktopBridge || androidBridge)
+  const canOneClickLocal = account.broker_type !== 'mt5' && isNativeApp
+  const health = account.connector_health
+  const remoteClientType = health?.client_type || account.connector_type || ''
+  const remoteDeviceLabel =
+    remoteClientType === 'android'
+      ? 'Android'
+      : remoteClientType === 'desktop'
+        ? 'Desktop'
+        : remoteClientType === 'mt5_ea'
+          ? 'MT5 EA'
+          : 'perangkat lain'
+  // Cegah bentrok antar-perangkat: jika sesi sedang online di perangkat lain,
+  // nonaktifkan aktivasi di perangkat ini sampai dilepas dari perangkat aktif atau web.
+  const activeElsewhere =
+    canOneClickLocal && !localLinked && health?.status === 'online'
+  const canRemoteDisconnectFromWeb =
+    !isNativeApp && account.broker_type !== 'mt5' && health?.status === 'online'
 
   useEffect(() => {
     if (!canOneClickLocal) return
@@ -154,6 +172,19 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
     }
   }
 
+  const handleRemoteDisconnect = async () => {
+    setLocalNotice(null)
+    setLocalBusy(true)
+    try {
+      await disconnectSession.mutateAsync(account.id)
+      setLocalNotice(`Sesi konektor di ${remoteDeviceLabel} telah diputus.`)
+    } catch (err) {
+      setLocalNotice(err instanceof Error ? err.message : 'Gagal memutus sesi konektor.')
+    } finally {
+      setLocalBusy(false)
+    }
+  }
+
   const execVia = effectiveExecutionVia(account)
   const showCloudWarning = account.is_active && isRunningCloudWithoutConnector(account)
 
@@ -223,6 +254,12 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
         {localNotice && (
           <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] text-emerald-800 dark:text-emerald-200">
             {localNotice}
+          </p>
+        )}
+        {activeElsewhere && (
+          <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
+            Akun ini sedang aktif di <span className="font-semibold text-foreground">{remoteDeviceLabel}</span>
+            {health?.device_name ? ` (${health.device_name})` : ''}. Lepas dulu dari perangkat tersebut atau lewat website sebelum memindahkan ke sini.
           </p>
         )}
 
@@ -338,6 +375,14 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                       <span>Lepas</span>
                     </Button>
                   </>
+                ) : activeElsewhere ? (
+                  <span
+                    className="inline-flex h-9 w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-2.5 text-xs font-medium text-muted-foreground sm:h-8 sm:w-auto"
+                    title={`Sedang aktif di ${remoteDeviceLabel}. Lepas dari ${remoteDeviceLabel} atau website terlebih dahulu.`}
+                  >
+                    <Lock className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Aktif di {remoteDeviceLabel}</span>
+                  </span>
                 ) : (
                   <Button
                     size="sm"
@@ -356,13 +401,24 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                     </span>
                   </Button>
                 ))}
-
+              {canRemoteDisconnectFromWeb && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  isLoading={localBusy}
+                  className="h-9 w-full whitespace-nowrap border-destructive/30 text-xs text-destructive hover:bg-destructive/10 sm:h-8 sm:w-auto"
+                  onClick={() => void handleRemoteDisconnect()}
+                >
+                  <Unlink className="mr-1 h-3.5 w-3.5 shrink-0" />
+                  <span>Putuskan {remoteDeviceLabel}</span>
+                </Button>
+              )}
               {account.broker_type === 'matchtrader' && (
                 <Button size="sm" variant="outline" className="h-9 w-full whitespace-nowrap text-xs sm:h-8 sm:w-auto" onClick={() => setGantiToken(true)}>
                   Token Broker
                 </Button>
               )}
-              {!canOneClickLocal && (
+              {!canOneClickLocal && !(androidBridge && account.broker_type === 'mt5') && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -377,6 +433,11 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                     {account.broker_type === 'mt5' ? 'Token MT5 EA' : 'Token Konektor'}
                   </span>
                 </Button>
+              )}
+              {androidBridge && account.broker_type === 'mt5' && (
+                <span className="inline-flex h-9 w-full items-center justify-center rounded-lg border border-border/70 bg-secondary/30 px-2.5 text-[11px] font-medium text-muted-foreground sm:h-8 sm:w-auto">
+                  MT5 EA dikelola di PC/Web
+                </span>
               )}
 
               <Button

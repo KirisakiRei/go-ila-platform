@@ -105,6 +105,9 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		createShortcuts: func() {
 			_ = createShortcuts()
 		},
+		listAccounts: func() []engine.WorkerStatus {
+			return mgr.Statuses()
+		},
 		updateMenuLabel: func() string {
 			st := updater.State()
 			if st.Status == "ready" && st.LatestVersion != "" {

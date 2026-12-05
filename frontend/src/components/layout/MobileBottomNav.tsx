@@ -1,9 +1,9 @@
 import { NavLink } from 'react-router-dom'
 import {
   BarChart3,
+  BookOpen,
   CreditCard,
   LayoutDashboard,
-  MessageSquareText,
   Radio,
   Settings,
 } from 'lucide-react'
@@ -18,7 +18,7 @@ const BOTTOM_NAV_ITEMS = [
 ]
 
 type MobileBottomNavProps = {
-  /** Saat invite only, tab Billing diganti ILA AI agar tidak ada pintu mati dan asisten mudah dijangkau. */
+  /** Saat invite only, tab Billing diganti Jurnal agar catatan trading mudah dijangkau. */
   inviteOnly?: boolean
 }
 
@@ -26,7 +26,7 @@ export function MobileBottomNav({ inviteOnly = false }: MobileBottomNavProps) {
   const items = inviteOnly
     ? BOTTOM_NAV_ITEMS.map((item) =>
         item.to === '/langganan'
-          ? { to: '/asisten', label: 'ILA AI', icon: MessageSquareText }
+          ? { to: '/jurnal', label: 'Jurnal', icon: BookOpen }
           : item,
       )
     : BOTTOM_NAV_ITEMS

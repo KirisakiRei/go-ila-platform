@@ -23,6 +23,7 @@ import { Badge, Button } from '@/components/ui'
 import { Logo } from '@/components/brand/Logo'
 import { useSignOut } from '@/features/auth/hooks/use-auth'
 import { UserBanners } from '@/components/layout/UserBanners'
+import { isNativeConnectorApp } from '@/lib/platform'
 import { LegalReconsentGate } from '@/features/auth/components/LegalReconsentGate'
 import { OnboardingModal } from '@/features/onboarding'
 import { MobileTopBar } from '@/components/layout/MobileTopBar'
@@ -147,9 +148,10 @@ export function AppShell({ user, children }: AppShellProps) {
 
   const toggleSidebar = () => setIsCollapsed((prev) => !prev)
 
-  // Saat Service Worker menerima Web Push di latar belakang, segarkan data
-  // sinyal dan posisi seketika tanpa menunggu jeda polling.
+  // Saat Service Worker menerima Web Push di latar belakang (khusus browser web),
+  // segarkan data sinyal dan posisi seketika tanpa menunggu jeda polling.
   useEffect(() => {
+    if (isNativeConnectorApp()) return
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
     const onMessage = (event: MessageEvent) => {
       if (event.data && typeof event.data === 'object' && event.data.type === 'ILA_PUSH_EVENT') {

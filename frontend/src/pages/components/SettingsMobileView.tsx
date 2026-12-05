@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { PUSH_STATUS_QUERY_KEY } from '@/features/notifications/PushNotificationPanel'
 import { ThemeSegmentedControl } from '@/components/layout/ThemeToggle'
+import { isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
 import { pushApi } from '@/lib/push-notifications'
 import { useSignOut, useAuthContext } from '@/features/auth/hooks/use-auth'
 import { accountFlowApi } from '@/lib/auth-api'
@@ -109,6 +110,7 @@ export function SettingsMobileView() {
   const { user } = useAuthContext()
   const signOut = useSignOut()
 
+  const nativeApp = isNativeConnectorApp()
   const { data: onboarding } = useQuery({
     queryKey: ['me', 'onboarding'],
     queryFn: accountFlowApi.onboarding,
@@ -116,10 +118,10 @@ export function SettingsMobileView() {
   const { data: pushStatus } = useQuery({
     queryKey: PUSH_STATUS_QUERY_KEY,
     queryFn: pushApi.status,
+    enabled: !nativeApp,
   })
-
   const isTelegramConnected = Boolean(onboarding?.telegram_linked)
-  const pushDeviceCount = pushStatus?.subscriptions?.length ?? 0
+  const pushDeviceCount = nativeApp ? 0 : (pushStatus?.subscriptions?.length ?? 0)
   const notifAktif = isTelegramConnected || pushDeviceCount > 0
 
   const profile: User | null = user ?? null
@@ -187,7 +189,7 @@ export function SettingsMobileView() {
         <MenuRow
           icon={Bell}
           label="Notifikasi"
-          description="Telegram dan Web Push"
+          description={nativeApp ? 'Alert Telegram' : 'Telegram dan Web Push'}
           trailing={notifAktif ? 'Aktif' : 'Belum'}
           to="/pengaturan/notifikasi"
         />
@@ -252,13 +254,15 @@ export function SettingsMobileView() {
           icon={HelpCircle}
           label="Pusat Bantuan"
           description="Panduan setup broker dan bot Telegram"
-          href="/bantuan"
+          href={nativeApp ? undefined : '/bantuan'}
+          onClick={nativeApp ? () => openExternalSafe('/bantuan') : undefined}
         />
         <MenuRow
           icon={FileText}
           label="Legal & Risiko"
           description="Ketentuan layanan dan disclaimer trading"
-          to="/legal"
+          href={nativeApp ? undefined : '/legal/risk'}
+          onClick={nativeApp ? () => openExternalSafe('/legal/risk') : undefined}
         />
       </Group>
 

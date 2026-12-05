@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { Badge, Button, MobileMenuGroup, MobileMenuRow } from '@/components/ui'
 import { useSignOut } from '@/features/auth/hooks/use-auth'
+import { isNativeConnectorApp } from '@/lib/platform'
 import type { Tier, User } from '@/types/api'
 
 const TIER_LABEL: Record<Tier, string> = { free: 'Free', basic: 'Basic', plus: 'Plus' }
@@ -145,7 +146,11 @@ export function MobileMoreDrawer({ open, onClose, user, inviteOnly = false }: Mo
             <MobileMenuRow
               icon={Settings}
               label="Pengaturan"
-              description="Profil, notifikasi push/Telegram, & preferensi"
+              description={
+                isNativeConnectorApp()
+                  ? 'Profil, notifikasi Telegram, & preferensi'
+                  : 'Profil, notifikasi push/Telegram, & preferensi'
+              }
               onClick={() => go('/pengaturan')}
             />
             <MobileMenuRow

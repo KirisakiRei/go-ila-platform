@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"unsafe"
+
+	"ila/backend/internal/desktopconnector/engine"
 )
 
 var (
@@ -106,6 +108,7 @@ type trayCallbacks struct {
 	isStartMin      func() bool
 	toggleStartMin  func()
 	createShortcuts func()
+	listAccounts    func() []engine.WorkerStatus
 	updateMenuLabel func() string
 	onUpdateAction  func()
 	onQuit          func()
@@ -207,6 +210,7 @@ func (tc *trayController) showBalloon(title, message string) {
 }
 
 func (tc *trayController) removeIcon() {
+	destroyCustomTrayPopup()
 	var nid notifyIconDataW
 	nid.cbSize = uint32(unsafe.Sizeof(nid))
 	nid.hWnd = tc.hwnd
@@ -225,6 +229,10 @@ func (tc *trayController) hideMainWindow() {
 }
 
 func (tc *trayController) showContextMenu() {
+	showCustomTrayPopup(tc)
+}
+
+func (tc *trayController) showNativeContextMenu() {
 	hMenu, _, _ := procCreatePopupMenu.Call()
 	if hMenu == 0 {
 		return
