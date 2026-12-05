@@ -297,6 +297,7 @@ export default function BillingPage() {
                         <TableHead className="text-right">Total Biaya</TableHead>
                         <TableHead>Status Pembayaran</TableHead>
                         <TableHead>Waktu Terbit (WIB)</TableHead>
+                        <TableHead className="text-right">Aksi</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -317,6 +318,17 @@ export default function BillingPage() {
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
                             {formatInvoice(row.created_at.wib)}
+                          </TableCell>
+                          <TableCell className="text-right text-xs">
+                            {row.status === 'pending' ? (
+                              <Button size="sm" variant="outline" asChild className="h-7 px-2.5 text-[11px]">
+                                <Link to={`/langganan/bayar?invoice=${encodeURIComponent(row.number)}`}>
+                                  Lanjutkan Bayar
+                                </Link>
+                              </Button>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
                           </TableCell>
                         </TableRow>
                       ))}

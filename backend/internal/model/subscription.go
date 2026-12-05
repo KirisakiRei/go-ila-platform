@@ -44,28 +44,33 @@ func (SubscriptionRecord) TableName() string {
 // Invoice adalah bukti tagihan. Nilai harga disalin saat terbit sehingga
 // perubahan harga berikutnya tidak mengubah dokumen lama.
 type Invoice struct {
-	ID          string     `gorm:"primaryKey;type:varchar(36)" json:"id"`
-	Number      string     `gorm:"type:varchar(30);uniqueIndex;not null" json:"number"`
-	UserID      string     `gorm:"type:varchar(36);index;not null" json:"user_id"`
-	PlanCode    string     `gorm:"type:varchar(20);not null" json:"plan_code"`
-	AmountIDR   int64      `gorm:"not null;column:amount_idr" json:"amount_idr"`
-	DiscountIDR int64      `gorm:"not null;default:0;column:discount_idr" json:"discount_idr"`
-	CreditIDR   int64      `gorm:"not null;default:0;column:credit_idr" json:"credit_idr"`
-	TaxRate     float64    `gorm:"type:numeric(5,2);not null;default:0" json:"tax_rate"`
-	TaxIDR      int64      `gorm:"not null;default:0;column:tax_idr" json:"tax_idr"`
-	TotalIDR    int64      `gorm:"not null;column:total_idr" json:"total_idr"`
-	Status      string     `gorm:"type:varchar(20);index;not null" json:"status"`
-	CouponCode  string     `gorm:"type:varchar(40)" json:"coupon_code"`
-	PeriodStart time.Time  `json:"period_start"`
-	PeriodEnd   time.Time  `json:"period_end"`
-	ExpiresAt   time.Time  `json:"expires_at"`
-	PaidAt      *time.Time `json:"paid_at"`
-	Gateway     string     `gorm:"type:varchar(30);not null;default:''" json:"gateway"`
-	GatewayRef  string     `gorm:"type:varchar(120);not null;default:''" json:"gateway_ref"`
-	IssuerName  string     `gorm:"type:varchar(160);not null;default:''" json:"issuer_name"`
-	IssuerTaxID string     `gorm:"type:varchar(40);not null;default:''" json:"issuer_tax_id"`
-	CreatedAt   time.Time  `gorm:"index" json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	ID            string     `gorm:"primaryKey;type:varchar(36)" json:"id"`
+	Number        string     `gorm:"type:varchar(30);uniqueIndex;not null" json:"number"`
+	UserID        string     `gorm:"type:varchar(36);index;not null" json:"user_id"`
+	PlanCode      string     `gorm:"type:varchar(20);not null" json:"plan_code"`
+	AmountIDR     int64      `gorm:"not null;column:amount_idr" json:"amount_idr"`
+	DiscountIDR   int64      `gorm:"not null;default:0;column:discount_idr" json:"discount_idr"`
+	CreditIDR     int64      `gorm:"not null;default:0;column:credit_idr" json:"credit_idr"`
+	TaxRate       float64    `gorm:"type:numeric(5,2);not null;default:0" json:"tax_rate"`
+	TaxIDR        int64      `gorm:"not null;default:0;column:tax_idr" json:"tax_idr"`
+	TotalIDR      int64      `gorm:"not null;column:total_idr" json:"total_idr"`
+	Status        string     `gorm:"type:varchar(20);index;not null" json:"status"`
+	CouponCode    string     `gorm:"type:varchar(40)" json:"coupon_code"`
+	PeriodStart   time.Time  `json:"period_start"`
+	PeriodEnd     time.Time  `json:"period_end"`
+	ExpiresAt     time.Time  `json:"expires_at"`
+	PaidAt        *time.Time `json:"paid_at"`
+	Gateway       string     `gorm:"type:varchar(30);not null;default:''" json:"gateway"`
+	GatewayRef    string     `gorm:"type:varchar(120);not null;default:''" json:"gateway_ref"`
+	PaymentMethod string     `gorm:"type:varchar(20);not null;default:''" json:"payment_method"`
+	PaymentURL    string     `gorm:"type:varchar(500);not null;default:''" json:"payment_url"`
+	VANumber      string     `gorm:"type:varchar(64);not null;default:''" json:"va_number"`
+	QRString      string     `gorm:"type:text;not null;default:''" json:"qr_string"`
+	FeeIDR        int64      `gorm:"not null;default:0;column:fee_idr" json:"fee_idr"`
+	IssuerName    string     `gorm:"type:varchar(160);not null;default:''" json:"issuer_name"`
+	IssuerTaxID   string     `gorm:"type:varchar(40);not null;default:''" json:"issuer_tax_id"`
+	CreatedAt     time.Time  `gorm:"index" json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 // TableName menetapkan nama tabel.

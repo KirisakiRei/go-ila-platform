@@ -108,12 +108,18 @@ type Config struct {
 
 	// Gateway pembayaran. Kunci tidak pernah dikirim ke klien; hanya dipakai
 	// server untuk membuat tagihan dan memeriksa tanda tangan webhook.
-	// PaymentProvider memilih adapter gateway pembayaran (pakasir/manual).
-	PaymentProvider   string
-	PakasirBaseURL    string
-	PakasirSlug       string
-	PakasirAPIKey     string
-	PakasirWebhookKey string
+	// PaymentProvider memilih adapter gateway pembayaran (pakasir/duitku/manual).
+	PaymentProvider    string
+	PakasirBaseURL     string
+	PakasirSlug        string
+	PakasirAPIKey      string
+	PakasirWebhookKey  string
+	DuitkuEnv          string
+	DuitkuBaseURL      string
+	DuitkuMerchantCode string
+	DuitkuAPIKey       string
+	DuitkuCallbackURL  string
+	DuitkuReturnURL    string
 
 	// InternalSecret melindungi endpoint internal Runner dari pemanggil liar.
 	InternalSecret string
@@ -229,6 +235,12 @@ func Load(service string) (*Config, error) {
 		PakasirSlug:           env("PAKASIR_SLUG", ""),
 		PakasirAPIKey:         env("PAKASIR_API_KEY", ""),
 		PakasirWebhookKey:     env("PAKASIR_WEBHOOK_KEY", ""),
+		DuitkuEnv:             env("DUITKU_ENV", "sandbox"),
+		DuitkuBaseURL:         env("DUITKU_BASE_URL", ""),
+		DuitkuMerchantCode:    env("DUITKU_MERCHANT_CODE", ""),
+		DuitkuAPIKey:          env("DUITKU_API_KEY", ""),
+		DuitkuCallbackURL:     env("DUITKU_CALLBACK_URL", ""),
+		DuitkuReturnURL:       env("DUITKU_RETURN_URL", ""),
 		InternalSecret:        env("INTERNAL_SECRET", ""),
 		RunnerBaseURL:         env("RUNNER_BASE_URL", "http://runner:8081"),
 		BackendBaseURL:        env("BACKEND_BASE_URL", "http://backend-api:8080"),

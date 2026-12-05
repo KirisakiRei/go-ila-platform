@@ -19,9 +19,49 @@ const (
 
 // Transaction adalah hasil pembuatan tagihan di gateway.
 type Transaction struct {
-	Reference  string
-	PaymentURL string
-	ExpiresAt  time.Time
+	Reference     string
+	PaymentURL    string
+	PaymentMethod string
+	VANumber      string
+	QRString      string
+	FeeIDR        int64
+	ExpiresAt     time.Time
+}
+
+// CreateInput membawa detail lengkap untuk gateway white-label / direct API
+// (seperti Duitku v2/inquiry) yang membutuhkan metode bayar dan identitas pelanggan.
+type CreateInput struct {
+	InvoiceNumber  string
+	AmountIDR      int64
+	PaymentMethod  string
+	CustomerEmail  string
+	CustomerName   string
+	ProductDetails string
+	ExpiryMinutes  int
+}
+
+// DirectGateway adalah ekstensi opsional untuk gateway yang mendukung
+// pembuatan tagihan langsung per metode pembayaran (VA / QRIS / E-Wallet).
+type DirectGateway interface {
+	CreateDirectTransaction(ctx context.Context, input CreateInput) (*Transaction, error)
+}
+
+// PaymentMethodOption menjelaskan satu channel pembayaran yang bisa dipilih
+// pelanggan pada halaman checkout kustom.
+type PaymentMethodOption struct {
+	Code          string `json:"code"`
+	Name          string `json:"name"`
+	Category      string `json:"category"` // "qris" | "va" | "ewallet"
+	Description   string `json:"description"`
+	FeeIDR        int64  `json:"fee_idr"`
+	FeeByCustomer bool   `json:"fee_by_customer"`
+	ImageURL      string `json:"image_url,omitempty"`
+}
+
+// MethodLister adalah ekstensi opsional untuk gateway yang menyediakan daftar
+// metode pembayaran beserta biaya layanannya secara dinamis.
+type MethodLister interface {
+	ListPaymentMethods(ctx context.Context, amountIDR int64) ([]PaymentMethodOption, error)
 }
 
 // WebhookEvent adalah isi webhook yang sudah diurai.

@@ -2,34 +2,46 @@ package dto
 
 // CheckoutRequest adalah permintaan membuat tagihan.
 type CheckoutRequest struct {
-	PlanCode   string `json:"plan_code" binding:"required,max=20"`
-	CouponCode string `json:"coupon_code" binding:"omitempty,max=40"`
-	UseCredit  bool   `json:"use_credit"`
+	PlanCode      string `json:"plan_code" binding:"required,max=20"`
+	CouponCode    string `json:"coupon_code" binding:"omitempty,max=40"`
+	UseCredit     bool   `json:"use_credit"`
+	PaymentMethod string `json:"payment_method" binding:"omitempty,max=20"`
 }
 
-// CheckoutResult adalah tautan pembayaran yang dikembalikan ke pengguna.
+// CheckoutResult adalah data pembayaran yang dikembalikan ke pengguna.
+// Untuk QRIS/VA direct API (Duitku), UI menampilkan qr_string atau va_number
+// langsung tanpa redirect ke halaman luar.
 type CheckoutResult struct {
 	InvoiceNumber string   `json:"invoice_number"`
 	TotalIDR      int64    `json:"total_idr"`
+	FeeIDR        int64    `json:"fee_idr,omitempty"`
+	PaymentMethod string   `json:"payment_method,omitempty"`
 	PaymentURL    string   `json:"payment_url,omitempty"`
+	VANumber      string   `json:"va_number,omitempty"`
+	QRString      string   `json:"qr_string,omitempty"`
 	ExpiresAt     TimePair `json:"expires_at"`
 	Status        string   `json:"status"`
 }
 
 // InvoiceItem adalah satu tagihan di riwayat pengguna.
 type InvoiceItem struct {
-	ID          string    `json:"id"`
-	Number      string    `json:"number"`
-	PlanCode    string    `json:"plan_code"`
-	AmountIDR   int64     `json:"amount_idr"`
-	DiscountIDR int64     `json:"discount_idr"`
-	CreditIDR   int64     `json:"credit_idr"`
-	TotalIDR    int64     `json:"total_idr"`
-	Status      string    `json:"status"`
-	CouponCode  string    `json:"coupon_code,omitempty"`
-	CreatedAt   TimePair  `json:"created_at"`
-	PaidAt      *TimePair `json:"paid_at,omitempty"`
-	ExpiresAt   TimePair  `json:"expires_at"`
+	ID            string    `json:"id"`
+	Number        string    `json:"number"`
+	PlanCode      string    `json:"plan_code"`
+	AmountIDR     int64     `json:"amount_idr"`
+	DiscountIDR   int64     `json:"discount_idr"`
+	CreditIDR     int64     `json:"credit_idr"`
+	FeeIDR        int64     `json:"fee_idr,omitempty"`
+	TotalIDR      int64     `json:"total_idr"`
+	Status        string    `json:"status"`
+	CouponCode    string    `json:"coupon_code,omitempty"`
+	PaymentMethod string    `json:"payment_method,omitempty"`
+	PaymentURL    string    `json:"payment_url,omitempty"`
+	VANumber      string    `json:"va_number,omitempty"`
+	QRString      string    `json:"qr_string,omitempty"`
+	CreatedAt     TimePair  `json:"created_at"`
+	PaidAt        *TimePair `json:"paid_at,omitempty"`
+	ExpiresAt     TimePair  `json:"expires_at"`
 }
 
 // SubscriptionItem adalah langganan aktif pengguna.

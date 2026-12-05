@@ -23,6 +23,8 @@ type BillingService interface {
 	Checkout(ctx context.Context, userID string, req dto.CheckoutRequest) (*dto.CheckoutResult, error)
 	HandleWebhook(ctx context.Context, header map[string]string, body []byte) error
 	Invoices(ctx context.Context, userID string) ([]dto.InvoiceItem, error)
+	InvoiceByNumber(ctx context.Context, userID, number string) (*dto.InvoiceItem, error)
+	PaymentMethods(ctx context.Context, amountIDR int64) ([]payment.PaymentMethodOption, error)
 	Subscription(ctx context.Context, userID string) (*dto.SubscriptionItem, error)
 	RunGraceSweep(ctx context.Context) (int, error)
 	RedeemCredit(ctx context.Context, userID string, code string) (*dto.CreditSummary, error)
@@ -106,6 +108,7 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 
 	// Pembayaran dikunci sampai email terbukti: tanpa itu, akun hasil salah
 	// ketik akan menerima invoice yang tidak bisa dipulihkan (plans/17 §2.5).
+	var customerEmail, customerName string
 	if s.users != nil {
 		user, err := s.users.FindByID(ctx, userID)
 		if err != nil {
@@ -114,6 +117,8 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		if user.EmailVerifiedAt == nil {
 			return nil, ErrEmailNotVerified
 		}
+		customerEmail = user.Email
+		customerName = user.Name
 	}
 
 	quote, err := s.pricing.Quote(ctx, userID, req.PlanCode, req.CouponCode, req.UseCredit)
@@ -151,7 +156,22 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		invoice.Status = model.InvoicePaid
 		invoice.PaidAt = &now
 	} else {
-		txn, err := s.gateway.CreateTransaction(ctx, number, quote.Total)
+		var (
+			txn *payment.Transaction
+			err error
+		)
+		if direct, ok := s.gateway.(payment.DirectGateway); ok {
+			txn, err = direct.CreateDirectTransaction(ctx, payment.CreateInput{
+				InvoiceNumber:  number,
+				AmountIDR:      quote.Total,
+				PaymentMethod:  req.PaymentMethod,
+				CustomerEmail:  customerEmail,
+				CustomerName:   customerName,
+				ProductDetails: "Langganan ILA Platform (" + strings.ToUpper(quote.PlanCode) + ")",
+			})
+		} else {
+			txn, err = s.gateway.CreateTransaction(ctx, number, quote.Total)
+		}
 		if err != nil {
 			// Pesan ke pengguna tetap umum, tetapi penyebabnya harus ikut
 			// terbawa: tanpa itu kegagalan gateway tidak bisa ditelusuri
@@ -163,6 +183,11 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 			)
 		}
 		invoice.GatewayRef = txn.Reference
+		invoice.PaymentMethod = txn.PaymentMethod
+		invoice.PaymentURL = txn.PaymentURL
+		invoice.VANumber = txn.VANumber
+		invoice.QRString = txn.QRString
+		invoice.FeeIDR = txn.FeeIDR
 		invoice.ExpiresAt = txn.ExpiresAt
 		paymentURL = txn.PaymentURL
 	}
@@ -204,7 +229,11 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 	return &dto.CheckoutResult{
 		InvoiceNumber: number,
 		TotalIDR:      quote.Total,
+		FeeIDR:        invoice.FeeIDR,
+		PaymentMethod: invoice.PaymentMethod,
 		PaymentURL:    paymentURL,
+		VANumber:      invoice.VANumber,
+		QRString:      invoice.QRString,
 		ExpiresAt:     dto.NewTimePair(invoice.ExpiresAt),
 		Status:        invoice.Status,
 	}, nil
@@ -438,11 +467,32 @@ func (s *billingService) RunGraceSweep(ctx context.Context) (int, error) {
 	return int(expired) + len(started) + len(downgraded), nil
 }
 
+func (s *billingService) InvoiceByNumber(ctx context.Context, userID, number string) (*dto.InvoiceItem, error) {
+	inv, err := s.store.FindInvoiceByNumber(ctx, strings.TrimSpace(number))
+	if err != nil {
+		return nil, err
+	}
+	if inv.UserID != userID {
+		return nil, apperror.ErrNotFound
+	}
+	item := toInvoiceItem(*inv)
+	return &item, nil
+}
+
+func (s *billingService) PaymentMethods(ctx context.Context, amountIDR int64) ([]payment.PaymentMethodOption, error) {
+	if lister, ok := s.gateway.(payment.MethodLister); ok {
+		return lister.ListPaymentMethods(ctx, amountIDR)
+	}
+	return []payment.PaymentMethodOption{}, nil
+}
+
 func toInvoiceItem(row model.Invoice) dto.InvoiceItem {
 	return dto.InvoiceItem{
 		ID: row.ID, Number: row.Number, PlanCode: row.PlanCode,
 		AmountIDR: row.AmountIDR, DiscountIDR: row.DiscountIDR, CreditIDR: row.CreditIDR,
-		TotalIDR: row.TotalIDR, Status: row.Status, CouponCode: row.CouponCode,
+		FeeIDR: row.FeeIDR, TotalIDR: row.TotalIDR, Status: row.Status, CouponCode: row.CouponCode,
+		PaymentMethod: row.PaymentMethod, PaymentURL: row.PaymentURL,
+		VANumber: row.VANumber, QRString: row.QRString,
 		CreatedAt: dto.NewTimePair(row.CreatedAt), PaidAt: dto.NewTimePairPtr(row.PaidAt),
 		ExpiresAt: dto.NewTimePair(row.ExpiresAt),
 	}

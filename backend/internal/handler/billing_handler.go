@@ -1,8 +1,10 @@
 package handler
 
 import (
-	"github.com/gin-gonic/gin"
 	"io"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
 
 	"ila/backend/internal/dto"
 	"ila/backend/internal/middleware"
@@ -22,10 +24,38 @@ func NewBillingHandler(billing service.BillingService) *BillingHandler {
 
 // RegisterUser memasang route billing untuk pengguna yang sudah masuk.
 func (h *BillingHandler) RegisterUser(g *gin.RouterGroup) {
+	g.GET("/billing/payment-methods", h.PaymentMethods)
 	g.POST("/billing/checkout", h.Checkout)
 	g.GET("/billing/invoices", h.Invoices)
+	g.GET("/billing/invoices/:number", h.InvoiceDetail)
 	g.GET("/billing/subscription", h.Subscription)
 	g.POST("/billing/credit/redeem", h.RedeemCredit)
+}
+
+// PaymentMethods menangani GET /api/v1/billing/payment-methods?amount=299000.
+func (h *BillingHandler) PaymentMethods(c *gin.Context) {
+	var amountIDR int64
+	if raw := c.Query("amount"); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
+			amountIDR = parsed
+		}
+	}
+	items, err := h.billing.PaymentMethods(c.Request.Context(), amountIDR)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Daftar metode pembayaran", items)
+}
+
+// InvoiceDetail menangani GET /api/v1/billing/invoices/:number untuk polling status.
+func (h *BillingHandler) InvoiceDetail(c *gin.Context) {
+	item, err := h.billing.InvoiceByNumber(c.Request.Context(), middleware.CurrentUserID(c), c.Param("number"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Detail tagihan", item)
 }
 
 // Checkout menangani POST /api/v1/billing/checkout.
