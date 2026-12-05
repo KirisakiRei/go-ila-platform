@@ -294,34 +294,19 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 	// 3. Pilih simbol chart yang pasti valid di broker ini.
 	symbol := detectMT5ChartSymbol(dataDir)
 
-	// 4. Tulis startup config MT5.
+	// 4. Siapkan folder config dan baca info login/profil aktif sebelum restart.
 	configDir := filepath.Join(dataDir, "config")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder config MT5: " + err.Error()}
 	}
-	startupIniPath := filepath.Join(configDir, "rekavia_autostart.ini")
-	startupContent := fmt.Sprintf(
-		"[Experts]\r\n"+
-			"Enabled=1\r\n"+
-			"AllowLiveTrading=1\r\n"+
-			"AllowDllImport=0\r\n\r\n"+
-			"[StartUp]\r\n"+
-			"Expert=RekaviaConnector\r\n"+
-			"ExpertParameters=%s\r\n"+
-			"Symbol=%s\r\n"+
-			"Period=H1\r\n",
-		presetName,
-		symbol,
-	)
-	if err := os.WriteFile(startupIniPath, encodeUTF16LEBOM(startupContent), 0o600); err != nil {
-		return MT5InstallResult{OK: false, Error: "Gagal menulis startup config MT5: " + err.Error()}
-	}
-
-	// Baca info login sebelum restart.
-	login, server := "", ""
+	login, server, profileName := "", "", "Default"
 	commonIniPath := filepath.Join(configDir, "common.ini")
 	if rawCommon, err := os.ReadFile(commonIniPath); err == nil {
-		login, server, _ = parseCommonIni(decodeTextAuto(rawCommon))
+		decoded := decodeTextAuto(rawCommon)
+		login, server, _ = parseCommonIni(decoded)
+		if p := parseCommonIniProfile(decoded); p != "" {
+			profileName = p
+		}
 	}
 
 	shouldRestart := true
@@ -331,7 +316,8 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 
 	restarted := false
 	if shouldRestart {
-		// 5. Tutup MT5 secara halus (WM_CLOSE) jika sedang berjalan agar tidak menimpa common.ini.
+		// 5. Tutup MT5 secara halus (WM_CLOSE) jika sedang berjalan agar tidak menimpa
+		// common.ini maupun profil chart saat keluar.
 		exeNorm := strings.ToLower(filepath.Clean(exePath))
 		if pids := findRunningMT5Processes()[exeNorm]; len(pids) > 0 {
 			if !gracefulCloseProcesses(pids, 8*time.Second) {
@@ -340,8 +326,8 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 					Error: "MetaTrader 5 tidak merespons penutupan otomatis. Tutup MT5 secara manual lalu klik Pasang lagi.",
 				}
 			}
-			// Beri jeda singkat agar MT5 selesai flush file config ke disk.
-			time.Sleep(400 * time.Millisecond)
+			// Beri jeda singkat agar MT5 selesai flush profil chart & common.ini ke disk.
+			time.Sleep(500 * time.Millisecond)
 		}
 
 		// 6. Pastikan Algo Trading aktif pada common.ini tanpa merusak baris lain (termasuk WebRequestUrl hex).
@@ -349,12 +335,21 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 			updated := ensureCommonIniExpertsEnabled(decodeTextAuto(rawCommon))
 			_ = os.WriteFile(commonIniPath, encodeUTF16LEBOM(updated), 0o644)
 			login, server, _ = parseCommonIni(updated)
+			if p := parseCommonIniProfile(updated); p != "" {
+				profileName = p
+			}
 		}
 
-		// 7. Jalankan ulang MT5 dengan /config agar chart & EA langsung aktif.
-		args := []string{"/config:" + startupIniPath}
+		// 7. Sematkan EA secara PERMANEN ke profil chart aktif (MQL5\Profiles\Charts\<ProfileLast>\)
+		// agar tetap menempel walau MT5 ditutup dan dibuka biasa dari shortcut Windows.
+		if err := upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL, req.MagicNumber); err != nil {
+			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart MT5: " + err.Error()}
+		}
+
+		// 8. Jalankan ulang MT5 secara normal (tanpa /config: sementara) agar langsung memuat profil permanen.
+		var args []string
 		if req.Portable {
-			args = append([]string{"/portable"}, args...)
+			args = append(args, "/portable")
 		}
 		cmd := exec.Command(exePath, args...)
 		cmd.Dir = installDir
@@ -362,13 +357,17 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 			return MT5InstallResult{OK: false, Error: "EA sudah dipasang, tapi gagal membuka MetaTrader 5: " + err.Error()}
 		}
 		restarted = true
+	} else {
+		if err := upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL, req.MagicNumber); err != nil {
+			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart MT5: " + err.Error()}
+		}
 	}
 
 	brokerName := filepath.Base(filepath.Clean(installDir))
 	hasLogin := login != "" && login != "0"
-	msg := "EA terpasang dan MetaTrader 5 dibuka ulang dengan Algo Trading aktif."
+	msg := "EA terpasang permanen di profil chart dan MetaTrader 5 dibuka ulang dengan Algo Trading aktif."
 	if !hasLogin {
-		msg = "EA terpasang dan MT5 dibuka. Silakan login ke akun broker di MT5 agar koneksi menjadi hijau."
+		msg = "EA terpasang permanen di MT5. Silakan login ke akun broker di MT5 agar koneksi menjadi hijau."
 	}
 
 	return MT5InstallResult{
@@ -465,6 +464,226 @@ func extractSymbolFromChart(content string) string {
 		}
 	}
 	return ""
+}
+
+func parseCommonIniProfile(content string) string {
+	section := ""
+	for _, rawLine := range strings.Split(content, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section = strings.ToLower(strings.TrimSpace(line[1 : len(line)-1]))
+			continue
+		}
+		if section != "charts" {
+			continue
+		}
+		eq := strings.IndexByte(line, '=')
+		if eq <= 0 {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(line[:eq]), "profilelast") {
+			val := strings.TrimSpace(line[eq+1:])
+			if val != "" && !strings.ContainsAny(val, `/\..`) {
+				return val
+			}
+		}
+	}
+	return ""
+}
+
+func buildMT5ExpertBlock(token, serverURL string, magicNumber int64) string {
+	return fmt.Sprintf(
+		"<expert>\r\n"+
+			"name=RekaviaConnector\r\n"+
+			"path=Experts\\RekaviaConnector.ex5\r\n"+
+			"expertmode=1\r\n"+
+			"<inputs>\r\n"+
+			"InpConnectorToken=%s\r\n"+
+			"InpServerURL=%s\r\n"+
+			"InpMagicNumber=%d\r\n"+
+			"InpMaxJitterMs=1500\r\n"+
+			"InpAllowCustomPrefixSuffix=true\r\n"+
+			"InpAutoLocalBridge=true\r\n"+
+			"</inputs>\r\n"+
+			"</expert>",
+		strings.TrimSpace(token),
+		strings.TrimRight(strings.TrimSpace(serverURL), "/"),
+		magicNumber,
+	)
+}
+
+func buildPermanentMT5ChartContent(symbol, token, serverURL string, magicNumber int64) string {
+	chartID := time.Now().UTC().UnixNano() / 100
+	expertBlock := buildMT5ExpertBlock(token, serverURL, magicNumber)
+	return fmt.Sprintf(
+		"<chart>\r\n"+
+			"id=%d\r\n"+
+			"symbol=%s\r\n"+
+			"period_type=1\r\n"+
+			"period_size=1\r\n"+
+			"scale=16\r\n"+
+			"mode=1\r\n"+
+			"grid=1\r\n"+
+			"scroll=1\r\n"+
+			"shift=1\r\n"+
+			"shift_size=20.000000\r\n"+
+			"ticker=1\r\n"+
+			"bidline=1\r\n"+
+			"tradelines=1\r\n"+
+			"window_left=0\r\n"+
+			"window_top=0\r\n"+
+			"window_right=960\r\n"+
+			"window_bottom=540\r\n"+
+			"window_type=3\r\n"+
+			"background_color=0\r\n"+
+			"foreground_color=16777215\r\n"+
+			"barup_color=65280\r\n"+
+			"bardown_color=65280\r\n"+
+			"bullcandle_color=0\r\n"+
+			"bearcandle_color=16777215\r\n"+
+			"chartline_color=65280\r\n"+
+			"volumes_color=3329330\r\n"+
+			"grid_color=10061943\r\n"+
+			"bidline_color=10061943\r\n"+
+			"askline_color=255\r\n"+
+			"lastline_color=49152\r\n"+
+			"stops_color=255\r\n"+
+			"windows_total=1\r\n"+
+			"<window>\r\n"+
+			"height=100.000000\r\n"+
+			"objects=0\r\n"+
+			"<indicator>\r\n"+
+			"name=Main\r\n"+
+			"path=\r\n"+
+			"apply=1\r\n"+
+			"show_data=1\r\n"+
+			"scale_inherit=0\r\n"+
+			"scale_line=0\r\n"+
+			"scale_line_percent=50\r\n"+
+			"scale_line_value=0.000000\r\n"+
+			"scale_fix_min=0\r\n"+
+			"scale_fix_min_val=0.000000\r\n"+
+			"scale_fix_max=0\r\n"+
+			"scale_fix_max_val=0.000000\r\n"+
+			"expertmode=0\r\n"+
+			"fixed_height=-1\r\n"+
+			"</indicator>\r\n"+
+			"</window>\r\n"+
+			"%s\r\n"+
+			"</chart>\r\n",
+		chartID,
+		symbol,
+		expertBlock,
+	)
+}
+
+func replaceOrAppendExpertBlock(chartContent, expertBlock string) string {
+	normalized := strings.ReplaceAll(chartContent, "\r\n", "\n")
+	startIdx := strings.Index(strings.ToLower(normalized), "<expert>")
+	endIdx := strings.Index(strings.ToLower(normalized), "</expert>")
+	if startIdx >= 0 && endIdx > startIdx {
+		replaced := normalized[:startIdx] + expertBlock + normalized[endIdx+len("</expert>"):]
+		return strings.ReplaceAll(replaced, "\n", "\r\n")
+	}
+	closeChart := strings.LastIndex(strings.ToLower(normalized), "</chart>")
+	if closeChart >= 0 {
+		inserted := normalized[:closeChart] + expertBlock + "\n" + normalized[closeChart:]
+		return strings.ReplaceAll(inserted, "\n", "\r\n")
+	}
+	return strings.ReplaceAll(normalized, "\n", "\r\n")
+}
+
+// upsertPermanentMT5Chart memasang atau memperbarui chart khusus RekaviaConnector
+// di MQL5\Profiles\Charts\<profileName>\ serta order.wnd sehingga EA tetap aktif
+// permanen walaupun MT5 ditutup lalu dibuka kembali dari shortcut Windows.
+func upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL string, magicNumber int64) error {
+	if strings.TrimSpace(profileName) == "" {
+		profileName = "Default"
+	}
+	profileDir := filepath.Join(dataDir, "MQL5", "Profiles", "Charts", profileName)
+	if err := os.MkdirAll(profileDir, 0o755); err != nil {
+		return err
+	}
+
+	expertBlock := buildMT5ExpertBlock(token, serverURL, magicNumber)
+
+	entries, err := os.ReadDir(profileDir)
+	if err != nil {
+		return err
+	}
+
+	existingNames := make(map[string]bool)
+	existingRekaviaFile := ""
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		lower := strings.ToLower(name)
+		if !strings.HasSuffix(lower, ".chr") {
+			continue
+		}
+		existingNames[lower] = true
+		raw, err := os.ReadFile(filepath.Join(profileDir, name))
+		if err != nil {
+			continue
+		}
+		txt := decodeTextAuto(raw)
+		if strings.Contains(strings.ToLower(txt), "name=rekaviaconnector") {
+			existingRekaviaFile = name
+			updated := replaceOrAppendExpertBlock(txt, expertBlock)
+			if err := os.WriteFile(filepath.Join(profileDir, name), encodeUTF16LEBOM(updated), 0o600); err != nil {
+				return err
+			}
+			break
+		}
+	}
+
+	targetFile := existingRekaviaFile
+	if targetFile == "" {
+		for idx := 1; idx <= 99; idx++ {
+			candidate := fmt.Sprintf("chart%02d.chr", idx)
+			if !existingNames[strings.ToLower(candidate)] {
+				targetFile = candidate
+				break
+			}
+		}
+		if targetFile == "" {
+			targetFile = "chart99.chr"
+		}
+		content := buildPermanentMT5ChartContent(symbol, token, serverURL, magicNumber)
+		if err := os.WriteFile(filepath.Join(profileDir, targetFile), encodeUTF16LEBOM(content), 0o600); err != nil {
+			return err
+		}
+	}
+
+	// Pastikan targetFile terdaftar di order.wnd agar MT5 pasti membukanya.
+	orderPath := filepath.Join(profileDir, "order.wnd")
+	var orderLines []string
+	foundInOrder := false
+	if rawOrder, err := os.ReadFile(orderPath); err == nil {
+		for _, line := range strings.Split(strings.ReplaceAll(decodeTextAuto(rawOrder), "\r\n", "\n"), "\n") {
+			t := strings.TrimSpace(line)
+			if t == "" {
+				continue
+			}
+			if strings.EqualFold(t, targetFile) {
+				foundInOrder = true
+			}
+			orderLines = append(orderLines, t)
+		}
+	}
+	if !foundInOrder {
+		orderLines = append(orderLines, targetFile)
+		orderText := strings.Join(orderLines, "\r\n") + "\r\n"
+		if err := os.WriteFile(orderPath, encodeUTF16LEBOM(orderText), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func parseCommonIni(content string) (login, server string, expertsEnabled bool) {

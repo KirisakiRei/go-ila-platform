@@ -3,6 +3,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -61,5 +63,54 @@ func TestParseBridgeRequestSecurityBoundary(t *testing.T) {
 		if _, err := parseBridgeRequest([]byte(tc.raw), "rekavia.com"); err == nil {
 			t.Fatalf("case %q should be rejected", tc.name)
 		}
+	}
+}
+
+func TestUpsertPermanentMT5ChartCreatesAndUpdatesIdempotently(t *testing.T) {
+	tmp := t.TempDir()
+	profileDir := filepath.Join(tmp, "MQL5", "Profiles", "Charts", "Default")
+	if err := os.MkdirAll(profileDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Buat 2 chart milik pengguna yang tidak boleh disentuh.
+	_ = os.WriteFile(filepath.Join(profileDir, "chart01.chr"), encodeUTF16LEBOM("<chart>\r\nsymbol=XAUUSD\r\n</chart>\r\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(profileDir, "chart02.chr"), encodeUTF16LEBOM("<chart>\r\nsymbol=EURUSD\r\n</chart>\r\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(profileDir, "order.wnd"), encodeUTF16LEBOM("chart01.chr\r\nchart02.chr\r\n"), 0o644)
+
+	// Pasang pertama kali -> harus membuat chart03.chr dan menambahkannya ke order.wnd.
+	if err := upsertPermanentMT5Chart(tmp, "Default", "XAUUSD", "rkv_tok_awal_1234", "https://rekavia.com", 778899); err != nil {
+		t.Fatalf("first upsert failed: %v", err)
+	}
+	c3Raw, err := os.ReadFile(filepath.Join(profileDir, "chart03.chr"))
+	if err != nil {
+		t.Fatalf("expected chart03.chr to be created: %v", err)
+	}
+	c3 := decodeTextAuto(c3Raw)
+	if !strings.Contains(c3, "name=RekaviaConnector") || !strings.Contains(c3, "InpConnectorToken=rkv_tok_awal_1234") || !strings.Contains(c3, "expertmode=1") {
+		t.Fatalf("chart03.chr missing expected expert block:\n%s", c3)
+	}
+	ordRaw, _ := os.ReadFile(filepath.Join(profileDir, "order.wnd"))
+	if !strings.Contains(decodeTextAuto(ordRaw), "chart03.chr") {
+		t.Fatalf("order.wnd missing chart03.chr: %s", decodeTextAuto(ordRaw))
+	}
+
+	// Pasang ulang dengan token baru -> harus memperbarui chart03.chr, BUKAN membuat chart04.chr.
+	if err := upsertPermanentMT5Chart(tmp, "Default", "XAUUSD", "rkv_tok_baru_9999", "https://rekavia.com", 778899); err != nil {
+		t.Fatalf("second upsert failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(profileDir, "chart04.chr")); err == nil {
+		t.Fatalf("re-install must not create duplicate chart04.chr")
+	}
+	c3UpdatedRaw, _ := os.ReadFile(filepath.Join(profileDir, "chart03.chr"))
+	c3Updated := decodeTextAuto(c3UpdatedRaw)
+	if !strings.Contains(c3Updated, "InpConnectorToken=rkv_tok_baru_9999") || strings.Contains(c3Updated, "rkv_tok_awal_1234") {
+		t.Fatalf("chart03.chr was not updated with new token:\n%s", c3Updated)
+	}
+}
+
+func TestParseCommonIniProfile(t *testing.T) {
+	ini := "[Common]\r\nLogin=680526\r\n[Charts]\r\nProfileLast=MyProfile\r\n"
+	if got := parseCommonIniProfile(ini); got != "MyProfile" {
+		t.Fatalf("want MyProfile, got %q", got)
 	}
 }
