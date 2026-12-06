@@ -25,6 +25,7 @@ type PublicPlan struct {
 	Features       map[string]string `json:"features"`
 	ILA3ComingSoon bool              `json:"ila3_coming_soon"`
 	Active         bool              `json:"active"`
+	IsPublic       bool              `json:"is_public"`
 }
 
 // QuoteRequest adalah permintaan hitung harga.
@@ -40,6 +41,7 @@ type PlanRequest struct {
 	PriceIDR    int64             `json:"price_idr" binding:"required,min=0"`
 	Description string            `json:"description" binding:"max=255"`
 	IsActive    *bool             `json:"is_active"`
+	IsPublic    *bool             `json:"is_public"`
 	Features    map[string]string `json:"features"`
 	Reason      string            `json:"reason" binding:"required,max=500"`
 }

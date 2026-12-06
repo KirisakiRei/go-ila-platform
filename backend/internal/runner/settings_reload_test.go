@@ -90,3 +90,17 @@ func TestReloadTanpaPaketPenyediaTidakMengubahTahap(t *testing.T) {
 		t.Fatalf("tahap = %q, ingin tetap %q", got, runner.ILA3General)
 	}
 }
+
+func TestReloadMembacaTierUltimateDanPioneer(t *testing.T) {
+	katalog := fakeKatalog{
+		model.TierPioneer: {
+			model.FeatureStrategies: "ila-2.0,ila-3.0",
+			model.FeatureILA3Status: "general",
+		},
+	}
+	s := runner.NewSettings(runner.ILA3Off)
+	s.Reload(context.Background(), katalog)
+	if got := s.ILA3Avail(); got != runner.ILA3General {
+		t.Fatalf("tahap = %q, ingin %q dari tier pioneer", got, runner.ILA3General)
+	}
+}

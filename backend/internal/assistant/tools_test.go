@@ -118,8 +118,9 @@ func TestExecuteTool_SubscribeAndUnsubscribe(t *testing.T) {
 
 func TestExecuteTool_CandlesUnavailableHonest(t *testing.T) {
 	deps := ToolDeps{
-		Candles: &fakeCandles{err: errors.New("feed timeout")},
-		Pairs:   fakePairs{},
+		Accounts: &fakeAccounts{subs: []dto.SubscriptionResponse{{ID: "sub-xau", Symbol: "XAUUSD", IsActive: true}}},
+		Candles:  &fakeCandles{err: errors.New("feed timeout")},
+		Pairs:    fakePairs{},
 	}
 	res := ExecuteTool(context.Background(), deps, "u1", "inspect_trade_candles", `{"symbol":"GOLD","timeframe":"M15"}`)
 	if !res.OK {
@@ -155,7 +156,11 @@ func (fakeJournal) Stats(_ context.Context, _ string, _ repository.JournalFilter
 }
 
 func TestExecuteTool_JournalIncludesSourceSignalID(t *testing.T) {
-	deps := ToolDeps{Journal: fakeJournal{}, Pairs: fakePairs{}}
+	deps := ToolDeps{
+		Accounts: &fakeAccounts{subs: []dto.SubscriptionResponse{{ID: "sub-xau", Symbol: "XAUUSD", IsActive: true}}},
+		Journal:  fakeJournal{},
+		Pairs:    fakePairs{},
+	}
 	res := ExecuteTool(context.Background(), deps, "u1", "get_positions_and_journal", `{"symbol":"XAUUSD"}`)
 	if !res.OK {
 		t.Fatalf("journal tool gagal: %+v", res)
@@ -176,6 +181,7 @@ func TestExecuteTool_JournalIncludesSourceSignalID(t *testing.T) {
 
 func TestExecuteTool_CandlesIncludeDirectionType(t *testing.T) {
 	deps := ToolDeps{
+		Accounts: &fakeAccounts{subs: []dto.SubscriptionResponse{{ID: "sub-xau", Symbol: "XAUUSD", IsActive: true}}},
 		Candles: &fakeCandles{
 			candles: []market.Candle{
 				{Time: 1795434300, Open: 3621.14, High: 3621.805, Low: 3616.08, Close: 3617.745},
@@ -204,7 +210,11 @@ func TestExecuteTool_CandlesIncludeDirectionType(t *testing.T) {
 }
 
 func TestExecuteTool_SkippedSimulationCleanLabels(t *testing.T) {
-	deps := ToolDeps{Journal: fakeJournalWithSkipped{}, Pairs: fakePairs{}}
+	deps := ToolDeps{
+		Accounts: &fakeAccounts{subs: []dto.SubscriptionResponse{{ID: "sub-xau", Symbol: "XAUUSD", IsActive: true}}},
+		Journal:  fakeJournalWithSkipped{},
+		Pairs:    fakePairs{},
+	}
 	res := ExecuteTool(context.Background(), deps, "u1", "get_positions_and_journal", `{"status":"SKIPPED"}`)
 	if !res.OK {
 		t.Fatalf("journal skipped tool gagal: %+v", res)

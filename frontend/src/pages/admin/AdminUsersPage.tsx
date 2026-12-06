@@ -25,6 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui'
+import { ALL_TIERS, tierLabel } from '@/lib/tier'
 import type { AdminCreateUserPayload, AdminUserListItem } from '@/types/admin'
 import type { Tier } from '@/types/api'
 
@@ -34,8 +35,6 @@ const STATUS_LABEL: Record<string, string> = {
   banned: 'Diblokir',
   deleted: 'Dihapus',
 }
-
-const TIER_LABEL: Record<string, string> = { free: 'Free', basic: 'Basic', plus: 'Plus' }
 
 /**
  * AdminUsersPage menampilkan pelanggan dengan pencarian dan filter.
@@ -171,9 +170,11 @@ export default function AdminUsersPage() {
             }}
           >
             <option value="">Semua tier</option>
-            <option value="free">Free</option>
-            <option value="basic">Basic</option>
-            <option value="plus">Plus</option>
+            {ALL_TIERS.map((t) => (
+              <option key={t} value={t}>
+                {tierLabel(t)}
+              </option>
+            ))}
           </Select>
           <Select
             aria-label="Filter akun broker"
@@ -280,7 +281,7 @@ export default function AdminUsersPage() {
                   </TableCell>
                   <TableCell>
                     <Badge variant={row.tier === 'free' ? 'outline' : 'default'}>
-                      {TIER_LABEL[row.tier] ?? row.tier}
+                      {tierLabel(row.tier)}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-[12px]">
@@ -441,9 +442,12 @@ function CreateCustomerModal({
             value={tier}
             onChange={(event) => setTier(event.target.value as Tier)}
           >
-            <option value="free">Free</option>
-            <option value="basic">Basic</option>
-            <option value="plus">Plus</option>
+            {ALL_TIERS.map((t) => (
+              <option key={t} value={t}>
+                {tierLabel(t)}
+                {t === 'pioneer' ? ' (Undangan Khusus)' : ''}
+              </option>
+            ))}
           </Select>
         </div>
 

@@ -124,7 +124,7 @@ type UserActionRequest struct {
 
 // UserTierRequest mengubah tier manual.
 type UserTierRequest struct {
-	Tier   string `json:"tier" binding:"required,oneof=free basic plus"`
+	Tier   string `json:"tier" binding:"required,oneof=free basic plus ultimate pioneer"`
 	Reason string `json:"reason" binding:"required,max=500"`
 	// Days mengisi masa berlaku bila tier bukan free. 0 berarti tanpa batas.
 	Days int `json:"days" binding:"omitempty,min=0,max=3650"`
@@ -160,7 +160,7 @@ type AdminCreateUserRequest struct {
 	Email    string `json:"email" binding:"required,email,max=150"`
 	Username string `json:"username" binding:"omitempty,min=3,max=32"`
 	Password string `json:"password" binding:"required,min=8,max=72"`
-	Tier     string `json:"tier" binding:"required,oneof=free basic plus"`
+	Tier     string `json:"tier" binding:"required,oneof=free basic plus ultimate pioneer"`
 }
 
 // AdminTrialItem adalah satu baris halaman uji coba admin.

@@ -121,6 +121,7 @@ export type PublicPlan = {
   features: Record<string, string>
   ila3_coming_soon: boolean
   active: boolean
+  is_public?: boolean
 }
 
 /** AdminInvoiceItem adalah tagihan lintas pengguna di panel admin. */

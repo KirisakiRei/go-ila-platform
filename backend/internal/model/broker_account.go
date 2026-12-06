@@ -20,6 +20,9 @@ const (
 	DefaultMaxDailyTrades = 2
 	MinMaxDailyTrades     = 1
 	MaxMaxDailyTrades     = 10
+	// DefaultMaxWinStop adalah bawaan jumlah win sebelum akun dikunci untuk sisa hari WIB.
+	// Nilai 0 menonaktifkan kunci otomatis berdasarkan win (tetap dibatasi kuota trade harian).
+	DefaultMaxWinStop = 1
 
 	// Jalur eksekusi order per akun broker.
 	ExecutionViaCloud                  = "cloud"
@@ -52,6 +55,9 @@ type BrokerAccount struct {
 
 	// MaxDailyTrades adalah batas eksekusi harian per akun broker (default 2).
 	MaxDailyTrades int `gorm:"not null;default:2" json:"max_daily_trades"`
+	// MaxWinStop menghentikan trading akun untuk sisa hari WIB setelah mencapai
+	// N kali win (nil = bawaan 1; 0 = nonaktif, tetap terikat batas kuota trade harian).
+	MaxWinStop *int `gorm:"column:max_win_stop" json:"max_win_stop,omitempty"`
 
 	// Pengaturan proteksi posisi otomatis (per akun broker).
 	// Default nonaktif agar akun eksisting tidak berubah perilakunya.
@@ -80,6 +86,17 @@ type BrokerAccount struct {
 // TableName menetapkan nama tabel.
 func (BrokerAccount) TableName() string {
 	return "broker_account"
+}
+
+// EffectiveMaxWinStop mengembalikan batas win-stop efektif (nil -> bawaan 1, 0 -> nonaktif).
+func (a *BrokerAccount) EffectiveMaxWinStop() int {
+	if a == nil || a.MaxWinStop == nil {
+		return DefaultMaxWinStop
+	}
+	if *a.MaxWinStop < 0 {
+		return 0
+	}
+	return *a.MaxWinStop
 }
 
 // Credential menyimpan blob kredensial yang sudah terenkripsi.

@@ -82,9 +82,11 @@ type BacktestRunResponse struct {
 
 	// Strategi dan versinya ditampilkan agar hasil lama tidak tertukar dengan
 	// hasil setelah aturan berubah.
-	Strategi   string `json:"strategi"`
-	Versi      string `json:"versi"`
-	KodeCommit string `json:"kode_commit,omitempty"`
+	Strategi      string `json:"strategi"`
+	Versi         string `json:"versi"`
+	EngineVersion string `json:"engine_version,omitempty"`
+	CacheHit      bool   `json:"cache_hit,omitempty"`
+	KodeCommit    string `json:"kode_commit,omitempty"`
 }
 
 // BacktestStatsDTO adalah angka ringkas satu run.

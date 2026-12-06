@@ -336,3 +336,25 @@ func TestUnknownReasonCategoryRejected(t *testing.T) {
 		t.Fatal("kategori alasan tak dikenal harus ditolak")
 	}
 }
+
+func TestChangeTierToPioneerAndUltimate(t *testing.T) {
+	store := newFakeUserStore()
+	store.put("u1", "inner@contoh.id", model.UserStatusActive, model.TierPlus, "user")
+	rec := &fakeAdminAudit{}
+	svc := newTestUserService(store, rec)
+
+	if err := svc.ChangeTier(context.Background(), AdminActor{ID: "adm"}, "u1", dto.UserTierRequest{
+		Tier:   model.TierPioneer,
+		Reason: "inner circle early adopter",
+		Days:   0,
+	}); err != nil {
+		t.Fatalf("ubah tier ke pioneer gagal: %v", err)
+	}
+	if err := svc.ChangeTier(context.Background(), AdminActor{ID: "adm"}, "u1", dto.UserTierRequest{
+		Tier:   model.TierUltimate,
+		Reason: "uji tier ultimate 30 hari",
+		Days:   30,
+	}); err != nil {
+		t.Fatalf("ubah tier ke ultimate gagal: %v", err)
+	}
+}

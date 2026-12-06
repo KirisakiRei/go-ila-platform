@@ -17,11 +17,9 @@ import { ConnectorDownloadsCard } from '@/features/accounts/components/Connector
 import { DesktopConnectorBanner } from '@/features/accounts/components/DesktopConnectorBanner'
 import { isNativeConnectorApp } from '@/lib/platform'
 import { useAccounts, useCTraderCallback } from '@/lib/queries'
+import { tierLabel, tierMaxAccounts } from '@/lib/tier'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
-
-/** Batas akun per tier, mengikuti aturan backend. */
-const LIMIT: Record<string, number> = { free: 0, basic: 1, plus: 3 }
 
 export default function AccountsPage() {
   const { user } = useAuthContext()
@@ -74,7 +72,7 @@ export default function AccountsPage() {
   }, [searchParams, setSearchParams, ctraderCallback])
 
   const tier = user?.tier ?? 'free'
-  const limit = LIMIT[tier] ?? 0
+  const limit = tierMaxAccounts(tier)
   const jumlah = data?.length ?? 0
   const bisaTambah = jumlah < limit
 
@@ -85,8 +83,8 @@ export default function AccountsPage() {
           title="Akun Broker"
           description={
             limit === 0
-              ? 'Upgrade ke paket Basic atau Plus untuk mulai menghubungkan akun broker.'
-              : `Terhubung ${jumlah} dari ${limit} akun pada paket ${tier}.`
+              ? 'Upgrade ke paket Basic atau lebih tinggi untuk mulai menghubungkan akun broker.'
+              : `Terhubung ${jumlah} dari ${limit} akun pada paket ${tierLabel(tier)}.`
           }
           actions={
             bisaTambah && !menambah ? (
@@ -100,7 +98,7 @@ export default function AccountsPage() {
 
       <DesktopConnectorBanner />
       <AndroidConnectorBanner />
-      {limit > 0 && !isNativeConnectorApp() && <ConnectorDownloadsCard />}
+      {limit > 0 && !isNativeConnectorApp() && <ConnectorDownloadsCard tier={tier} />}
 
       {isLoading && <Skeleton className="h-40 w-full" />}
       {isError && <Alert variant="destructive">{(error as Error).message}</Alert>}
@@ -164,7 +162,7 @@ export default function AccountsPage() {
       {!bisaTambah && limit > 0 && (
         <p className="flex items-center gap-2 text-[12px] text-muted-foreground">
           <StatusDot state="idle" label="batas tercapai" />
-          Batas akun untuk tier {tier} sudah tercapai.
+          Batas akun untuk paket {tierLabel(tier)} sudah tercapai.
         </p>
       )}
     </>

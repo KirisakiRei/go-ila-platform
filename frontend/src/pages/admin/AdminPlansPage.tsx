@@ -87,37 +87,83 @@ export default function AdminPlansPage() {
 
       {notice && <Alert>{notice}</Alert>}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        {data.map((plan) => (
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {data.map((plan) => {
+          const isPrivate = plan.is_public === false || plan.code === 'pioneer'
+          return (
           <Card key={plan.code}>
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
                 <CardTitle>{plan.name}</CardTitle>
-                <Badge variant={plan.active ? 'solid' : 'default'}>
-                  {plan.active ? 'Aktif' : 'Nonaktif'}
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  {isPrivate && (
+                    <Badge variant="outline" className="text-[10px]">
+                      Privat
+                    </Badge>
+                  )}
+                  <Badge variant={plan.active ? 'solid' : 'default'}>
+                    {plan.active ? 'Aktif' : 'Nonaktif'}
+                  </Badge>
+                </div>
               </div>
               <CardDescription>{plan.description}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-              <p className="text-lg font-semibold tabular-nums">{formatIDR(plan.price_idr)}</p>
+              <p className="text-lg font-semibold tabular-nums">
+                {plan.code === 'pioneer' ? 'Undangan Khusus' : formatIDR(plan.price_idr)}
+              </p>
 
-              <dl className="flex flex-col gap-1 text-[12px] text-muted-foreground">
+              <dl className="flex flex-col gap-1 text-[12px] text-muted-foreground tabular-nums">
                 <div className="flex justify-between">
                   <dt>Batas akun</dt>
                   <dd>{plan.features.account_limit ?? '—'}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt>Simbol</dt>
-                  <dd>{plan.features.max_symbols ?? '—'}</dd>
+                  <dt>Pair / Cycle</dt>
+                  <dd>
+                    {plan.features.max_symbols ?? '—'} pair
+                    {plan.features.max_cycles ? ` (${plan.features.max_cycles} cycle)` : ''}
+                  </dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt>Limit trade / hari</dt>
+                  <dd>{plan.features.max_daily_trades ?? '—'}</dd>
                 </div>
                 <div className="flex justify-between">
                   <dt>Eksekusi otomatis</dt>
                   <dd>{plan.features.auto_execute === 'true' ? 'Ya' : 'Tidak'}</dd>
                 </div>
                 <div className="flex justify-between">
+                  <dt>Local Connector</dt>
+                  <dd>{plan.features.local_connector === 'true' ? 'Ya' : 'Tidak'}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt>Backtest / hari</dt>
+                  <dd>
+                    {plan.features.backtest_enabled === 'true'
+                      ? `${plan.features.backtest_daily_quota ?? '—'}×`
+                      : 'Tidak'}
+                  </dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt>ILA AI / hari</dt>
+                  <dd>
+                    {Number(plan.features.ai_daily_quota ?? 0) > 0
+                      ? `${plan.features.ai_daily_quota} chat`
+                      : 'Tidak'}
+                  </dd>
+                </div>
+                <div className="flex justify-between">
                   <dt>ILA 3.0</dt>
-                  <dd>{plan.ila3_coming_soon ? 'Segera hadir' : 'Tersedia'}</dd>
+                  <dd>
+                    {plan.features.max_symbols_ila3 !== undefined
+                      ? Number(plan.features.max_symbols_ila3) > 0
+                        ? `${plan.features.max_symbols_ila3} pair`
+                        : 'Tidak'
+                      : plan.ila3_coming_soon
+                        ? 'Segera hadir'
+                        : 'Tersedia'}
+                  </dd>
                 </div>
               </dl>
 
@@ -138,7 +184,8 @@ export default function AdminPlansPage() {
               )}
             </CardContent>
           </Card>
-        ))}
+          )
+        })}
       </div>
 
       <Modal

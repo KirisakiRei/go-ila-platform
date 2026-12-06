@@ -5,25 +5,7 @@ import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { useTrial, useSystemStatus } from '@/lib/queries'
 import { useInviteOnly } from '@/lib/use-invite-only'
 import { formatDate } from '@/lib/format'
-import type { Tier } from '@/types/api'
-
-const TIER_META: Record<Tier, { label: string; badgeVariant: 'muted' | 'outline' | 'solid'; description: string }> = {
-  free: {
-    label: 'Free Tier',
-    badgeVariant: 'muted',
-    description: 'Akses pemantauan sinyal dasar dalam mode simulasi.',
-  },
-  basic: {
-    label: 'Paket Basic',
-    badgeVariant: 'outline',
-    description: 'Sinyal real-time tanpa jeda, 1 akun broker Match-Trader, strategi ILA 2.0.',
-  },
-  plus: {
-    label: 'Paket Plus',
-    badgeVariant: 'solid',
-    description: 'Fitur terlengkap, 3 akun broker, eksekusi otomatis, akses penuh ILA 2.0 & ILA 3.0.',
-  },
-}
+import { canAutoExecute, normalizeTier, TIER_SUMMARY } from '@/lib/tier'
 
 export function AccountStatusCard() {
   const { user } = useAuthContext()
@@ -33,8 +15,8 @@ export function AccountStatusCard() {
 
   if (!user) return null
 
-  const tier = user.tier ?? 'free'
-  const meta = TIER_META[tier] ?? TIER_META.free
+  const tier = normalizeTier(user.tier)
+  const meta = TIER_SUMMARY[tier]
   const isTrialActive = Boolean(trial.data?.active)
   const isTrialUsed = Boolean(trial.data?.used)
 
@@ -45,7 +27,7 @@ export function AccountStatusCard() {
       <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <div className="flex items-start gap-3.5">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-foreground text-background shadow-sm">
-            {tier === 'plus' ? (
+            {canAutoExecute(tier) ? (
               <Zap className="h-5 w-5" />
             ) : isTrialActive ? (
               <Sparkles className="h-5 w-5" />
@@ -57,7 +39,7 @@ export function AccountStatusCard() {
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold tracking-tight">{user.name}</h3>
-              <Badge variant={meta.badgeVariant}>{meta.label}</Badge>
+              <Badge variant={meta.badgeVariant}>Paket {meta.label}</Badge>
               {isTrialActive && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                   <Sparkles className="h-3 w-3" />

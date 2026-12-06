@@ -26,16 +26,19 @@ type fakePricingStore struct {
 func newFakePricingStore() *fakePricingStore {
 	return &fakePricingStore{
 		plans: map[string]model.Plan{
-			model.TierFree:  {Code: model.TierFree, Name: "Free", PriceIDR: 0, IsActive: true},
-			model.TierBasic: {Code: model.TierBasic, Name: "Basic", PriceIDR: 666000, IsActive: true},
-			model.TierPlus:  {Code: model.TierPlus, Name: "Plus", PriceIDR: 999000, IsActive: true},
+			model.TierFree:     {Code: model.TierFree, Name: "Free", PriceIDR: 0, IsActive: true, IsPublic: true},
+			model.TierBasic:    {Code: model.TierBasic, Name: "Basic", PriceIDR: 666000, IsActive: true, IsPublic: true},
+			model.TierPlus:     {Code: model.TierPlus, Name: "Plus", PriceIDR: 999000, IsActive: true, IsPublic: true},
+			model.TierUltimate: {Code: model.TierUltimate, Name: "Ultimate", PriceIDR: 235000, IsActive: true, IsPublic: true},
+			model.TierPioneer:  {Code: model.TierPioneer, Name: "Pioneer", PriceIDR: 0, IsActive: true, IsPublic: false},
 		},
 		features: map[string]map[string]string{},
 		// Pagar harga tidak boleh kosong: paket berbayar tanpa batas bawah
 		// ditolak, jadi fikstur memberi batas yang wajar.
 		guard: map[string]int64{
-			model.TierBasic: 100000,
-			model.TierPlus:  150000,
+			model.TierBasic:    100000,
+			model.TierPlus:     150000,
+			model.TierUltimate: 120000,
 		},
 		coupons: map[string]model.Coupon{},
 	}
@@ -281,5 +284,38 @@ func TestPagarHargaKosongMenolakPaketBerbayar(t *testing.T) {
 	_, err := svc.Quote(context.Background(), "u1", model.TierBasic, "", false)
 	if err == nil {
 		t.Fatal("paket berbayar tanpa batas bawah harus ditolak")
+	}
+}
+
+func TestPrivatePlanHiddenFromPublicCatalogAndRejectedInQuote(t *testing.T) {
+	store := newFakePricingStore()
+	svc := NewPricingService(store)
+
+	publicPlans, err := svc.Plans(context.Background())
+	if err != nil {
+		t.Fatalf("Plans gagal: %v", err)
+	}
+	for _, p := range publicPlans {
+		if p.Code == model.TierPioneer {
+			t.Fatal("paket privat pioneer tidak boleh tampil di daftar publik")
+		}
+	}
+
+	allPlans, err := svc.AllPlans(context.Background())
+	if err != nil {
+		t.Fatalf("AllPlans gagal: %v", err)
+	}
+	foundPioneer := false
+	for _, p := range allPlans {
+		if p.Code == model.TierPioneer && !p.IsPublic {
+			foundPioneer = true
+		}
+	}
+	if !foundPioneer {
+		t.Fatal("AllPlans (panel admin) harus menyertakan paket pioneer dengan is_public=false")
+	}
+
+	if _, err := svc.Quote(context.Background(), "u1", model.TierPioneer, "", false); err == nil {
+		t.Fatal("Quote untuk paket privat pioneer harus ditolak")
 	}
 }

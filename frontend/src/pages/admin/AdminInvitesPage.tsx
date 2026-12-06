@@ -10,6 +10,7 @@ import {
 } from '@/lib/invite-api'
 import { Can } from '@/features/admin/components/Can'
 import { formatDate, formatDateTime } from '@/lib/format'
+import { ALL_TIERS, tierLabel } from '@/lib/tier'
 import {
   Alert,
   Badge,
@@ -532,9 +533,12 @@ function SetujuiPermohonanModal({
                 value={tier}
                 onChange={(e) => setTier(e.target.value)}
               >
-                <option value="plus">Plus</option>
-                <option value="basic">Basic</option>
-                <option value="free">Free</option>
+                {ALL_TIERS.map((t) => (
+                  <option key={t} value={t}>
+                    {tierLabel(t)}
+                    {t === 'pioneer' ? ' (Undangan Khusus)' : ''}
+                  </option>
+                ))}
               </Select>
             </div>
             <div className="flex flex-col gap-1">
@@ -621,9 +625,12 @@ function BuatUndanganModal({
           <div className="flex flex-col gap-1">
             <Label htmlFor="tier-undangan">Tier akun</Label>
             <Select id="tier-undangan" value={tier} onChange={(e) => setTier(e.target.value)}>
-              <option value="plus">Plus</option>
-              <option value="basic">Basic</option>
-              <option value="free">Free</option>
+              {ALL_TIERS.map((t) => (
+                <option key={t} value={t}>
+                  {tierLabel(t)}
+                  {t === 'pioneer' ? ' (Undangan Khusus)' : ''}
+                </option>
+              ))}
             </Select>
           </div>
           <div className="flex flex-col gap-1">

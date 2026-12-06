@@ -172,8 +172,9 @@ func TestSinyalBiasaTetapPakaiWaktuTerbit(t *testing.T) {
 	}
 }
 
-// TestFreeDelayMenahanSinyalBaru memastikan sinyal belum terlihat sebelum 15 menit.
-func TestFreeDelayMenahanSinyalBaru(t *testing.T) {
+// TestFreeTanpaDelayLangsungTampil memastikan tier Free melihat sinyal real-time
+// tanpa jeda sesuai Plan 30 (pembedaan ada di limit 1 pair & 2 cycle).
+func TestFreeTanpaDelayLangsungTampil(t *testing.T) {
 	now := time.Date(2026, 11, 6, 10, 0, 0, 0, time.UTC)
 	signals := []model.Signal{newSignal("sig-1", now.Add(-5*time.Minute), now.Add(30*time.Minute))}
 
@@ -183,13 +184,16 @@ func TestFreeDelayMenahanSinyalBaru(t *testing.T) {
 	if err != nil {
 		t.Fatalf("signals: %v", err)
 	}
-	if len(list) != 0 {
-		t.Fatalf("sinyal Free seharusnya belum tampil, dapat %d", len(list))
+	if len(list) != 1 {
+		t.Fatalf("sinyal Free seharusnya langsung tampil tanpa delay, dapat %d", len(list))
+	}
+	if list[0].Delayed {
+		t.Error("sinyal Free tidak boleh bertanda delayed")
 	}
 }
 
 // TestFreeRadarStatusTidakTertunda memastikan status pemantauan radar (WAIT_*)
-// langsung tampil untuk pengguna Free tanpa tertahan jeda 15 menit.
+// langsung tampil untuk pengguna Free tanpa tertunda.
 func TestFreeRadarStatusTidakTertunda(t *testing.T) {
 	now := time.Date(2026, 11, 6, 10, 0, 0, 0, time.UTC)
 	radarSig := newSignal("sig-radar", now.Add(-time.Minute), now.Add(4*time.Minute))
@@ -206,44 +210,6 @@ func TestFreeRadarStatusTidakTertunda(t *testing.T) {
 	}
 	if list[0].Delayed {
 		t.Error("status radar tidak boleh bertanda delayed")
-	}
-}
-
-// TestFreeMenampilkanSetelahDelay memastikan sinyal muncul setelah jeda lewat.
-func TestFreeMenampilkanSetelahDelay(t *testing.T) {
-	published := time.Date(2026, 11, 6, 10, 0, 0, 0, time.UTC)
-	now := published.Add(16 * time.Minute)
-	signals := []model.Signal{newSignal("sig-1", published, published.Add(60*time.Minute))}
-
-	svc := newTradingServiceFor(t, newTestUser("free"), signals, now)
-
-	list, err := svc.Signals(context.Background(), userIDTest, 0)
-	if err != nil {
-		t.Fatalf("signals: %v", err)
-	}
-	if len(list) != 1 {
-		t.Fatalf("sinyal seharusnya tampil, dapat %d", len(list))
-	}
-	if !list[0].Delayed {
-		t.Error("sinyal Free seharusnya bertanda delayed")
-	}
-}
-
-// TestFreeSinyalKedaluwarsaSebelumDelayTidakTampil menjaga aturan plans/14 §3.1.
-func TestFreeSinyalKedaluwarsaSebelumDelayTidakTampil(t *testing.T) {
-	published := time.Date(2026, 11, 6, 10, 0, 0, 0, time.UTC)
-	now := published.Add(20 * time.Minute)
-	// TTL hanya 10 menit: habis sebelum jeda 15 menit selesai.
-	signals := []model.Signal{newSignal("sig-1", published, published.Add(10*time.Minute))}
-
-	svc := newTradingServiceFor(t, newTestUser("free"), signals, now)
-
-	list, err := svc.Signals(context.Background(), userIDTest, 0)
-	if err != nil {
-		t.Fatalf("signals: %v", err)
-	}
-	if len(list) != 0 {
-		t.Fatal("sinyal yang TTL habis sebelum delay tidak boleh tampil")
 	}
 }
 

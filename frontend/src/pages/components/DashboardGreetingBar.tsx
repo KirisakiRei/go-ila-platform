@@ -1,8 +1,6 @@
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { useSystemStatus } from '@/lib/queries'
-import type { Tier } from '@/types/api'
-
-const TIER_LABEL: Record<Tier, string> = { free: 'FREE', basic: 'BASIC', plus: 'PLUS' }
+import { normalizeTier, TIER_LABEL_UPPER } from '@/lib/tier'
 
 export function DashboardGreetingBar() {
   const { user } = useAuthContext()
@@ -10,8 +8,8 @@ export function DashboardGreetingBar() {
 
   if (!user) return null
 
-  const tier = (user.tier ?? 'free') as Tier
-  const tierName = TIER_LABEL[tier] ?? 'FREE'
+  const tier = normalizeTier(user.tier)
+  const tierName = TIER_LABEL_UPPER[tier]
 
   const connectedBrokers = status?.brokers?.connected ?? 0
   const totalBrokers = status?.brokers?.total ?? 0

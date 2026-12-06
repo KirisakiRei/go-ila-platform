@@ -95,21 +95,27 @@ func TestTengahMalamBerikutnyaMemakaiZonaHarian(t *testing.T) {
 	}
 }
 
-// TestHakTierMenentukanKuota memastikan batas per paket sesuai keputusan:
-// free satu, basic tiga, plus dua puluh.
+// TestHakTierMenentukanKuota memastikan batas per paket sesuai keputusan 5 tier:
+// free/basic tidak berhak (0), plus 10, ultimate 20, pioneer 30.
 func TestHakTierMenentukanKuota(t *testing.T) {
 	kasus := []struct {
-		tier  string
-		kuota int
-		bulan int
+		tier    string
+		allowed bool
+		kuota   int
+		bulan   int
 	}{
-		{model.TierFree, KuotaHarianFree, BatasBulanFree},
-		{model.TierBasic, KuotaHarianBasic, BatasBulanBasic},
-		{model.TierPlus, KuotaHarianPlus, BatasBulanPlus},
+		{model.TierFree, false, KuotaHarianFree, BatasBulanFree},
+		{model.TierBasic, false, KuotaHarianBasic, BatasBulanBasic},
+		{model.TierPlus, true, KuotaHarianPlus, BatasBulanPlus},
+		{model.TierUltimate, true, KuotaHarianUltimate, BatasBulanPlus},
+		{model.TierPioneer, true, KuotaHarianPioneer, BatasBulanPlus},
 	}
 	for _, satu := range kasus {
-		if satu.kuota != kuotaUntukTier(satu.tier) {
-			t.Fatalf("%s: kuota %d, harap %d", satu.tier, kuotaUntukTier(satu.tier), satu.kuota)
+		if got := model.DefaultTierBacktestEnabled(satu.tier); got != satu.allowed {
+			t.Fatalf("%s: allowed=%v, harap %v", satu.tier, got, satu.allowed)
+		}
+		if got := model.DefaultTierBacktestDailyQuota(satu.tier); got != satu.kuota {
+			t.Fatalf("%s: kuota %d, harap %d", satu.tier, got, satu.kuota)
 		}
 		if satu.bulan != batasBulanUntukTier(satu.tier) {
 			t.Fatalf("%s: batas bulan %d, harap %d", satu.tier, batasBulanUntukTier(satu.tier), satu.bulan)
@@ -117,21 +123,9 @@ func TestHakTierMenentukanKuota(t *testing.T) {
 	}
 }
 
-// kuotaUntukTier memetakan tier ke jatah harian seperti yang dipakai service.
-func kuotaUntukTier(tier string) int {
-	switch tier {
-	case model.TierPlus:
-		return KuotaHarianPlus
-	case model.TierBasic:
-		return KuotaHarianBasic
-	default:
-		return KuotaHarianFree
-	}
-}
-
 func batasBulanUntukTier(tier string) int {
 	switch tier {
-	case model.TierPlus:
+	case model.TierPlus, model.TierUltimate, model.TierPioneer:
 		return BatasBulanPlus
 	case model.TierBasic:
 		return BatasBulanBasic

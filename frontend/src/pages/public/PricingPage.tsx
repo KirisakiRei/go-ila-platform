@@ -79,7 +79,7 @@ export default function PricingPage() {
   })
   const page = usePageContent('harga')
 
-  const plans = plansQuery.data ?? []
+  const plans = (plansQuery.data ?? []).filter((p) => p.code !== 'pioneer')
   const sections = page.data?.sections ?? []
   const faqSection = sections.find((section) => section.kind === 'faq')
   const noteSection = sections.find((section) => section.kind === 'callout')
@@ -189,7 +189,7 @@ export default function PricingPage() {
             Katalog paket belum tersedia saat ini. Silakan periksa kembali sebentar lagi.
           </p>
         ) : (
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className={plans.length >= 4 ? 'grid gap-4 md:grid-cols-2 lg:grid-cols-4' : 'grid gap-4 lg:grid-cols-3'}>
             {plans.map((plan) => {
               const highlight = plan.code === 'plus'
               const benefits = formatPlanBenefits(plan)

@@ -283,6 +283,10 @@ func (s *timeframeSwitchService) Set(ctx context.Context, userID, accountID, sym
 		})
 	}
 
+	if err := s.pastikanBatasCycle(ctx, userID, accountID, symbol, strategy, rows); err != nil {
+		return nil, err
+	}
+
 	if err := s.timeframes.Replace(ctx, accountID, userID, symbol, strategy, rows); err != nil {
 		return nil, err
 	}
@@ -440,6 +444,54 @@ func (s *timeframeSwitchService) autoDiizinkan(ctx context.Context, userID strin
 		return false
 	}
 	return value
+}
+
+func (s *timeframeSwitchService) pastikanBatasCycle(
+	ctx context.Context,
+	userID, accountID, symbol, strategy string,
+	rows []repository.TimeframeSwitch,
+) error {
+	if s.tierOf == nil {
+		return nil
+	}
+	tier, err := s.tierOf(ctx, userID)
+	if err != nil || tier == "" {
+		return nil
+	}
+	fallback := model.DefaultTierMaxCycles(tier)
+	limit := fallback
+	if s.tierFeature != nil {
+		raw := s.tierFeature.Feature(ctx, tier, model.FeatureMaxCycles, strconv.Itoa(fallback))
+		if v, parseErr := strconv.Atoi(strings.TrimSpace(raw)); parseErr == nil && v >= 0 {
+			limit = v
+		}
+	}
+	if limit <= 0 {
+		return nil
+	}
+
+	watched := make(map[string]struct{})
+	for _, r := range rows {
+		if r.Watch {
+			watched[normPair(r.Htf, r.Ltf)] = struct{}{}
+		}
+	}
+	// Hitung juga cycle aktif dari strategi lain pada akun & pair yang sama.
+	if existing, listErr := s.timeframes.ListByUser(ctx, userID); listErr == nil {
+		for _, ex := range existing {
+			if ex.BrokerAccountID == accountID &&
+				strings.EqualFold(ex.Symbol, symbol) &&
+				ex.Strategy != strategy &&
+				ex.IsWatch {
+				watched[normPair(ex.Htf, ex.Ltf)] = struct{}{}
+			}
+		}
+	}
+	if len(watched) > limit {
+		return fmt.Errorf("%w: tier %s hanya mengizinkan maksimal %d cycle aktif per pair",
+			apperror.ErrForbidden, tier, limit)
+	}
+	return nil
 }
 
 func berisi(list []string, value string) bool {

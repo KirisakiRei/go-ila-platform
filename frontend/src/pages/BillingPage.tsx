@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Check, Sparkles, Tag } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Crown, Sparkles, Tag } from 'lucide-react'
 import { request } from '@/lib/http'
 import { publicPlanApi } from '@/lib/admin-api'
+import { tierLabel, TIER_SUMMARY } from '@/lib/tier'
 import { formatIDR, formatInvoice } from '@/features/admin/lib/format'
 import {
   Alert,
@@ -90,6 +91,14 @@ export default function BillingPage() {
   })
 
   const currentTier = user?.tier ?? 'free'
+  const isPioneer = currentTier === 'pioneer'
+  const visiblePlans = (plans.data ?? []).filter((p) => p.code !== 'pioneer')
+  const upgradeTarget =
+    currentTier === 'basic'
+      ? 'plus'
+      : currentTier === 'plus' || currentTier === 'ultimate'
+        ? 'ultimate'
+        : 'basic'
 
   return (
     <>
@@ -98,7 +107,7 @@ export default function BillingPage() {
         userName={user?.name ?? 'Pengguna ILA'}
         userEmail={user?.email ?? ''}
         currentTier={currentTier}
-        plans={plans.data ?? []}
+        plans={visiblePlans}
         plansLoading={plans.isLoading}
         subscription={subscription.data ?? null}
         invoices={invoices.data ?? []}
@@ -125,8 +134,37 @@ export default function BillingPage() {
           }
         />
 
+        {/* Status Khusus Pioneer (Inner Circle / Invite Only) */}
+        {isPioneer && (
+          <Card className="border-foreground/30 bg-gradient-to-r from-card to-secondary/40">
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-foreground text-background">
+                  <Crown className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold tracking-tight text-foreground">
+                      Paket Pioneer (Undangan Khusus)
+                    </h3>
+                    <Badge variant="solid" className="text-[10px]">
+                      Inner Circle
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {TIER_SUMMARY.pioneer.description}
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-lg border border-border bg-background/80 px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
+                Akses penuh aktif · tidak perlu checkout
+              </span>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Langganan Aktif */}
-        {subscription.data && (
+        {!isPioneer && subscription.data && (
           <Card className="border-border bg-gradient-to-r from-card to-secondary/30">
             <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
               <div className="flex items-center gap-3">
@@ -136,7 +174,7 @@ export default function BillingPage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-semibold tracking-tight">
-                      Langganan Aktif: Paket {subscription.data.plan_code.toUpperCase()}
+                      Langganan Aktif: Paket {tierLabel(subscription.data.plan_code)}
                     </h3>
                     <Badge variant="solid" className="text-[10px]">Aktif</Badge>
                   </div>
@@ -150,8 +188,8 @@ export default function BillingPage() {
               </div>
 
               <Button size="sm" variant="outline" asChild className="gap-1 text-xs">
-                <Link to="/langganan/bayar?paket=plus">
-                  Upgrade Paket
+                <Link to={`/langganan/bayar?paket=${upgradeTarget}`}>
+                  {currentTier === 'ultimate' ? 'Perpanjang Paket' : 'Upgrade Paket'}
                   <ArrowRight className="h-3 w-3" />
                 </Link>
               </Button>
@@ -169,41 +207,53 @@ export default function BillingPage() {
           </div>
 
           {plans.isLoading ? (
-            <div className="grid gap-4 sm:grid-cols-3">
-              {[1, 2, 3].map((i) => (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+              {[1, 2, 3, 4].map((i) => (
                 <Skeleton key={i} className="h-96 w-full rounded-2xl" />
               ))}
             </div>
           ) : (
-            <div className="grid gap-4 lg:grid-cols-3">
-              {(plans.data ?? []).map((plan) => {
+            <div
+              className={
+                visiblePlans.length >= 4
+                  ? 'grid gap-4 md:grid-cols-2 xl:grid-cols-4'
+                  : 'grid gap-4 lg:grid-cols-3'
+              }
+            >
+              {visiblePlans.map((plan) => {
                 const isCurrent = currentTier === plan.code
-                const isPlus = plan.code === 'plus'
+                const isHighlight = plan.code === 'plus'
+                const isUltimate = plan.code === 'ultimate'
                 const benefits = formatPlanBenefits(plan)
 
                 return (
                   <div
                     key={plan.code}
                     className={
-                      isPlus
-                        ? 'relative flex flex-col justify-between rounded-2xl border-2 border-foreground bg-card p-6 shadow-sm'
-                        : 'relative flex flex-col justify-between rounded-2xl border border-border bg-card p-6 transition-colors hover:border-foreground/30'
+                      isHighlight
+                        ? 'relative flex flex-col justify-between rounded-2xl border-2 border-foreground bg-card p-5 shadow-sm'
+                        : 'relative flex flex-col justify-between rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/30'
                     }
                   >
                     <div className="space-y-4">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <h3 className="text-base font-bold text-foreground">{plan.name}</h3>
                             {plan.ila3_coming_soon && <Badge variant="outline">ILA 3.0 Segera</Badge>}
                           </div>
-                          <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                             {getPlanAudience(plan)}
                           </p>
                         </div>
 
-                        {isPlus && (
-                          <span className="rounded-full bg-foreground px-2.5 py-0.5 text-[10px] font-semibold text-background">
+                        {isHighlight && (
+                          <span className="shrink-0 rounded-full bg-foreground px-2.5 py-0.5 text-[10px] font-semibold text-background">
+                            Populer
+                          </span>
+                        )}
+                        {isUltimate && (
+                          <span className="shrink-0 rounded-full border border-border bg-secondary px-2.5 py-0.5 text-[10px] font-semibold text-foreground">
                             Terlengkap
                           </span>
                         )}
@@ -212,12 +262,14 @@ export default function BillingPage() {
                       <div className="border-t border-border pt-4">
                         <div className="flex items-baseline gap-1">
                           <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
-                            {formatIDR(plan.price_idr)}
+                            {plan.code === 'free' ? 'Gratis' : formatIDR(plan.price_idr)}
                           </span>
-                          <span className="text-xs text-muted-foreground">/ 30 hari</span>
+                          {plan.code !== 'free' && (
+                            <span className="text-xs text-muted-foreground">/ 30 hari</span>
+                          )}
                         </div>
                         <p className="mt-1 text-[11px] text-muted-foreground">
-                          {plan.code === 'free' ? 'Akses selamanya tanpa biaya' : 'Pembayaran per bulan, batalkan kapan saja'}
+                          {plan.code === 'free' ? 'Akses selamanya tanpa biaya' : 'Pembayaran per 30 hari, tanpa perpanjangan otomatis'}
                         </p>
                       </div>
 
@@ -238,7 +290,11 @@ export default function BillingPage() {
                     </div>
 
                     <div className="mt-6 border-t border-border pt-4">
-                      {isCurrent ? (
+                      {isPioneer ? (
+                        <Button className="w-full" size="sm" variant="outline" disabled>
+                          Tercakup di Pioneer
+                        </Button>
+                      ) : isCurrent ? (
                         <Button className="w-full" size="sm" variant="outline" disabled>
                           Paket Anda Saat Ini
                         </Button>
@@ -250,7 +306,7 @@ export default function BillingPage() {
                         <Button
                           className="w-full gap-1.5 font-semibold"
                           size="sm"
-                          variant={isPlus ? 'default' : 'outline'}
+                          variant={isHighlight || isUltimate ? 'default' : 'outline'}
                           asChild
                         >
                           <Link to={`/langganan/bayar?paket=${plan.code}`}>

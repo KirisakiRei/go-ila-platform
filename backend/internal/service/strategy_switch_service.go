@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"ila/backend/internal/dto"
@@ -40,10 +41,12 @@ type switchEntitlements interface {
 }
 
 type strategySwitchService struct {
-	accounts   switchAccountReader
-	strategies repository.AccountPairStrategyRepository
-	catalog    PairCatalogService
-	features   switchEntitlements
+	accounts    switchAccountReader
+	strategies  repository.AccountPairStrategyRepository
+	catalog     PairCatalogService
+	features    switchEntitlements
+	tierOf      func(ctx context.Context, userID string) (string, error)
+	tierFeature TierFeatureReader
 }
 
 // NewStrategySwitchService merangkai layanan saklar metode.
@@ -58,6 +61,19 @@ func NewStrategySwitchService(
 		strategies: strategies,
 		catalog:    catalog,
 		features:   features,
+	}
+}
+
+// SetStrategySwitchLimits memasang pembaca tier & katalog fitur untuk menegakkan
+// batas jumlah pair ILA 3.0 per tier (mis. maksimal 1 pair pada Basic).
+func SetStrategySwitchLimits(
+	target StrategySwitchService,
+	tierOf func(ctx context.Context, userID string) (string, error),
+	tierFeature TierFeatureReader,
+) {
+	if svc, ok := target.(*strategySwitchService); ok {
+		svc.tierOf = tierOf
+		svc.tierFeature = tierFeature
 	}
 }
 
@@ -191,9 +207,14 @@ func (s *strategySwitchService) Set(ctx context.Context, userID, accountID, symb
 	}
 
 	// ILA 3.0 tetap dijaga hak akses walau saklarnya dimatikan.
-	if _, ada := diminta["ila-3.0"]; ada {
+	if enabled, ada := diminta["ila-3.0"]; ada {
 		if err := s.pastikanHakIla3(ctx, userID); err != nil {
 			return nil, err
+		}
+		if enabled {
+			if err := s.pastikanKuotaPairIla3(ctx, userID, symbol); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -216,7 +237,7 @@ func (s *strategySwitchService) pastikanHakIla3(ctx context.Context, userID stri
 	for _, item := range list {
 		if item.Version == "ila-3.0" {
 			if !item.Allowed {
-				return fmt.Errorf("%w: ILA 3.0 tersedia untuk tier Plus", apperror.ErrForbidden)
+				return fmt.Errorf("%w: ILA 3.0 tersedia mulai tier Basic", apperror.ErrForbidden)
 			}
 			if !item.Available {
 				return fmt.Errorf("%w: ILA 3.0 belum tersedia", apperror.ErrForbidden)
@@ -227,11 +248,57 @@ func (s *strategySwitchService) pastikanHakIla3(ctx context.Context, userID stri
 	return fmt.Errorf("%w: ILA 3.0 tidak tersedia", apperror.ErrForbidden)
 }
 
+func (s *strategySwitchService) batasPairIla3(ctx context.Context, userID string) (string, int, bool) {
+	if s.tierOf == nil {
+		return "", 0, false
+	}
+	tier, err := s.tierOf(ctx, userID)
+	if err != nil || tier == "" {
+		return "", 0, false
+	}
+	fallback := model.DefaultTierMaxSymbolsILA3(tier)
+	if s.tierFeature == nil {
+		return tier, fallback, true
+	}
+	raw := s.tierFeature.Feature(ctx, tier, model.FeatureMaxSymbolsILA3, strconv.Itoa(fallback))
+	v, parseErr := strconv.Atoi(strings.TrimSpace(raw))
+	if parseErr != nil || v < 0 {
+		return tier, fallback, true
+	}
+	return tier, v, true
+}
+
+func (s *strategySwitchService) pastikanKuotaPairIla3(ctx context.Context, userID, symbol string) error {
+	tier, limit, enforced := s.batasPairIla3(ctx, userID)
+	if !enforced {
+		return nil
+	}
+	if limit <= 0 {
+		return fmt.Errorf("%w: ILA 3.0 tidak tersedia pada tier %s", apperror.ErrForbidden, tier)
+	}
+	rows, err := s.strategies.ListByUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	aktif := make(map[string]struct{})
+	for _, row := range rows {
+		if row.Strategy == "ila-3.0" && row.IsEnabled {
+			aktif[strings.ToUpper(strings.TrimSpace(row.Symbol))] = struct{}{}
+		}
+	}
+	if _, sudah := aktif[symbol]; sudah {
+		return nil
+	}
+	if len(aktif) >= limit {
+		return fmt.Errorf("%w: tier %s hanya mengizinkan maksimal %d pair untuk ILA 3.0", apperror.ErrForbidden, tier, limit)
+	}
+	return nil
+}
+
 // EnsureDefaults membuat saklar bawaan: ILA 2.0 menyala, ILA 3.0 hanya bila
-// pengguna berhak.
+// pengguna berhak dan belum mencapai batas pair ILA 3.0 tier-nya.
 func (s *strategySwitchService) EnsureDefaults(ctx context.Context, userID, symbol string) error {
 	symbol = strings.ToUpper(strings.TrimSpace(symbol))
-
 	accounts, err := s.accounts.ListByUser(ctx, userID)
 	if err != nil {
 		return err
@@ -245,6 +312,11 @@ func (s *strategySwitchService) EnsureDefaults(ctx context.Context, userID, symb
 					ila3Boleh = true
 				}
 			}
+		}
+	}
+	if ila3Boleh {
+		if err := s.pastikanKuotaPairIla3(ctx, userID, symbol); err != nil {
+			ila3Boleh = false
 		}
 	}
 

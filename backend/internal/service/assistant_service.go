@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,15 +33,20 @@ type AssistantMessageView struct {
 
 // AssistantSessionView adalah ringkasan sesi tunggal ILA AI untuk user.
 type AssistantSessionView struct {
-	Enabled            bool                   `json:"enabled"`
-	SessionID          string                 `json:"session_id,omitempty"`
-	LastMessageAt      *time.Time             `json:"last_message_at,omitempty"`
-	LastCompactedAt    *time.Time             `json:"last_compacted_at,omitempty"`
-	CompactedBeforeSeq int64                  `json:"compacted_before_seq"`
-	ActiveMessageCount int64                  `json:"active_message_count"`
-	HasSummary         bool                   `json:"has_summary"`
-	HasMore            bool                   `json:"has_more"`
-	Messages           []AssistantMessageView `json:"messages"`
+	Enabled             bool                   `json:"enabled"`
+	Allowed             bool                   `json:"allowed"`
+	LockedReason        string                 `json:"locked_reason,omitempty"`
+	DailyQuotaLimit     int                    `json:"daily_quota_limit"`
+	DailyQuotaUsed      int                    `json:"daily_quota_used"`
+	DailyQuotaRemaining int                    `json:"daily_quota_remaining"`
+	SessionID           string                 `json:"session_id,omitempty"`
+	LastMessageAt       *time.Time             `json:"last_message_at,omitempty"`
+	LastCompactedAt     *time.Time             `json:"last_compacted_at,omitempty"`
+	CompactedBeforeSeq  int64                  `json:"compacted_before_seq"`
+	ActiveMessageCount  int64                  `json:"active_message_count"`
+	HasSummary          bool                   `json:"has_summary"`
+	HasMore             bool                   `json:"has_more"`
+	Messages            []AssistantMessageView `json:"messages"`
 }
 
 // AssistantServiceDeps mengumpulkan seluruh dependensi ILA AI Assistant.
@@ -97,11 +104,90 @@ func (s *assistantService) lockUser(userID string) func() {
 	return mu.Unlock
 }
 
+type assistantAccess struct {
+	Allowed    bool
+	Tier       string
+	DailyLimit int
+}
+
+func (s *assistantService) accessFor(ctx context.Context, userID string) (assistantAccess, error) {
+	if s.deps.Tools.Users == nil {
+		return assistantAccess{Allowed: true, DailyLimit: 0}, nil
+	}
+	user, err := s.deps.Tools.Users.FindByID(ctx, userID)
+	if err != nil {
+		return assistantAccess{}, err
+	}
+	if user == nil {
+		return assistantAccess{}, apperror.ErrNotFound
+	}
+	if user.Role == "admin" || user.Role == "superadmin" {
+		return assistantAccess{Allowed: true, Tier: model.TierPioneer, DailyLimit: 0}, nil
+	}
+	tier := effectiveTier(user, s.deps.Clock())
+	allowed := model.DefaultTierReasonAI(tier)
+	if s.deps.Tools.Features != nil {
+		fallback := "false"
+		if allowed {
+			fallback = "true"
+		}
+		raw := strings.ToLower(strings.TrimSpace(s.deps.Tools.Features.Feature(ctx, tier, model.FeatureReasonAI, fallback)))
+		allowed = raw == "true" || raw == "1"
+	}
+	limit := model.DefaultTierAIDailyQuota(tier)
+	if s.deps.Tools.Features != nil {
+		raw := strings.TrimSpace(s.deps.Tools.Features.Feature(ctx, tier, model.FeatureAIDailyQuota, strconv.Itoa(limit)))
+		if parsed, parseErr := strconv.Atoi(raw); parseErr == nil && parsed >= 0 {
+			limit = parsed
+		}
+	}
+	if !allowed {
+		limit = 0
+	}
+	return assistantAccess{Allowed: allowed, Tier: tier, DailyLimit: limit}, nil
+}
+
+func (s *assistantService) quotaView(ctx context.Context, userID string, access assistantAccess) (limit, used, remaining int) {
+	if !access.Allowed {
+		return 0, 0, 0
+	}
+	if access.DailyLimit <= 0 {
+		return 0, 0, -1
+	}
+	dayWIB := timezone.DayKey(s.deps.Clock())
+	rem, err := s.deps.Repo.RemainingDailyQuota(ctx, userID, dayWIB, access.DailyLimit)
+	if err != nil {
+		return access.DailyLimit, 0, access.DailyLimit
+	}
+	u := access.DailyLimit - rem
+	if u < 0 {
+		u = 0
+	}
+	return access.DailyLimit, u, rem
+}
+
 func (s *assistantService) GetSession(ctx context.Context, userID string, beforeSeq int64, limit int) (*AssistantSessionView, error) {
 	if !s.Enabled() {
 		return &AssistantSessionView{
 			Enabled:  false,
+			Allowed:  false,
 			Messages: []AssistantMessageView{},
+		}, nil
+	}
+
+	access, err := s.accessFor(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !access.Allowed {
+		return &AssistantSessionView{
+			Enabled:             true,
+			Allowed:             false,
+			LockedReason:        "ILA AI tersedia mulai paket Basic ke atas. Silakan upgrade paket Anda.",
+			DailyQuotaLimit:     0,
+			DailyQuotaUsed:      0,
+			DailyQuotaRemaining: 0,
+			Messages:            []AssistantMessageView{},
 		}, nil
 	}
 
@@ -117,23 +203,35 @@ func (s *assistantService) GetSession(ctx context.Context, userID string, before
 	if err != nil {
 		return nil, err
 	}
+	qLimit, qUsed, qRem := s.quotaView(ctx, userID, access)
 
 	return &AssistantSessionView{
-		Enabled:            true,
-		SessionID:          sess.ID,
-		LastMessageAt:      sess.LastMessageAt,
-		LastCompactedAt:    sess.LastCompactedAt,
-		CompactedBeforeSeq: sess.CompactedBeforeSeq,
-		ActiveMessageCount: activeCount,
-		HasSummary:         strings.TrimSpace(sess.RollingSummary) != "",
-		HasMore:            hasMore,
-		Messages:           toAssistantMessageViews(msgs),
+		Enabled:             true,
+		Allowed:             true,
+		DailyQuotaLimit:     qLimit,
+		DailyQuotaUsed:      qUsed,
+		DailyQuotaRemaining: qRem,
+		SessionID:           sess.ID,
+		LastMessageAt:       sess.LastMessageAt,
+		LastCompactedAt:     sess.LastCompactedAt,
+		CompactedBeforeSeq:  sess.CompactedBeforeSeq,
+		ActiveMessageCount:  activeCount,
+		HasSummary:          strings.TrimSpace(sess.RollingSummary) != "",
+		HasMore:             hasMore,
+		Messages:            toAssistantMessageViews(msgs),
 	}, nil
 }
 
 func (s *assistantService) CompactSession(ctx context.Context, userID string) (*AssistantSessionView, error) {
 	if !s.Enabled() {
 		return nil, fmt.Errorf("%w: asisten AI belum diaktifkan", apperror.ErrBadRequest)
+	}
+	access, err := s.accessFor(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !access.Allowed {
+		return nil, fmt.Errorf("%w: ILA AI hanya tersedia mulai paket Basic ke atas", apperror.ErrForbidden)
 	}
 
 	unlock := s.lockUser(userID)
@@ -178,22 +276,34 @@ func (s *assistantService) CompactSession(ctx context.Context, userID string) (*
 		return nil, err
 	}
 
+	qLimit, qUsed, qRem := s.quotaView(ctx, userID, access)
 	return &AssistantSessionView{
-		Enabled:            true,
-		SessionID:          sess.ID,
-		LastMessageAt:      sess.LastMessageAt,
-		LastCompactedAt:    sess.LastCompactedAt,
-		CompactedBeforeSeq: sess.CompactedBeforeSeq,
-		ActiveMessageCount: activeCount,
-		HasSummary:         strings.TrimSpace(sess.RollingSummary) != "",
-		HasMore:            hasMore,
-		Messages:           toAssistantMessageViews(msgs),
+		Enabled:             true,
+		Allowed:             true,
+		DailyQuotaLimit:     qLimit,
+		DailyQuotaUsed:      qUsed,
+		DailyQuotaRemaining: qRem,
+		SessionID:           sess.ID,
+		LastMessageAt:       sess.LastMessageAt,
+		LastCompactedAt:     sess.LastCompactedAt,
+		CompactedBeforeSeq:  sess.CompactedBeforeSeq,
+		ActiveMessageCount:  activeCount,
+		HasSummary:          strings.TrimSpace(sess.RollingSummary) != "",
+		HasMore:             hasMore,
+		Messages:            toAssistantMessageViews(msgs),
 	}, nil
 }
 
 func (s *assistantService) ChatStream(ctx context.Context, userID, userText string, emit func(assistant.StreamEvent) error) error {
 	if !s.Enabled() {
 		return fmt.Errorf("%w: ILA AI belum diaktifkan oleh admin", apperror.ErrBadRequest)
+	}
+	access, err := s.accessFor(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if !access.Allowed {
+		return fmt.Errorf("%w: ILA AI hanya tersedia mulai paket Basic ke atas. Silakan upgrade paket Anda", apperror.ErrForbidden)
 	}
 	userText = strings.TrimSpace(userText)
 	if userText == "" || len([]rune(userText)) > 2000 {
@@ -209,6 +319,25 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 	defer unlock()
 
 	now := s.deps.Clock()
+	dayWIB := timezone.DayKey(now)
+	claimedQuota := false
+	if access.DailyLimit > 0 {
+		if err := s.deps.Repo.ClaimDailyQuota(ctx, userID, dayWIB, access.DailyLimit); err != nil {
+			if errors.Is(err, repository.ErrAIQuotaExceeded) {
+				return fmt.Errorf("%w: jatah chat ILA AI hari ini (%d pesan) sudah habis. Kuota akan reset pukul 00:00 WIB", apperror.ErrTooManyRequests, access.DailyLimit)
+			}
+			return err
+		}
+		claimedQuota = true
+	}
+	committed := false
+	defer func() {
+		if claimedQuota && !committed {
+			if refErr := s.deps.Repo.RefundDailyQuota(context.WithoutCancel(ctx), userID, dayWIB); refErr != nil {
+				s.deps.Logger.Warn("gagal mengembalikan kuota chat AI", "user_id", userID, "error", refErr.Error())
+			}
+		}
+	}()
 	sess, err := s.deps.Repo.GetOrCreateSession(ctx, userID)
 	if err != nil {
 		return err
@@ -409,6 +538,7 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 	if err != nil {
 		return err
 	}
+	committed = true
 	last := saved[len(saved)-1]
 	return emit(assistant.StreamEvent{
 		Type:    "done",

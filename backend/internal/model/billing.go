@@ -10,6 +10,7 @@ type Plan struct {
 	PriceIDR    int64     `gorm:"not null;default:0;column:price_idr" json:"price_idr"`
 	Interval    string    `gorm:"type:varchar(20);not null;default:monthly" json:"interval"`
 	IsActive    bool      `gorm:"not null;default:true" json:"is_active"`
+	IsPublic    bool      `gorm:"not null;default:true" json:"is_public"`
 	SortOrder   int       `gorm:"not null;default:0" json:"sort_order"`
 	Description string    `gorm:"type:varchar(255);not null;default:''" json:"description"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -47,6 +48,15 @@ const (
 	// dalam persen. Mencegah user memecah risiko ke banyak akun hingga melewati
 	// kendali platform.
 	FeatureMaxTotalRisk = "max_total_risk"
+	// Kunci fitur restrukturisasi 5 tier (plans/30).
+	FeatureMaxCycles          = "max_cycles"
+	FeatureMaxSymbolsILA3     = "max_symbols_ila3"
+	FeatureMaxDailyTrades     = "max_daily_trades"
+	FeatureDailyTradeWarnAt   = "daily_trade_warn_at"
+	FeatureLocalConnector     = "local_connector"
+	FeatureBacktestEnabled    = "backtest_enabled"
+	FeatureBacktestDailyQuota = "backtest_daily_quota"
+	FeatureAIDailyQuota       = "ai_daily_quota"
 )
 
 // PriceOverride adalah harga kampanye untuk satu paket.

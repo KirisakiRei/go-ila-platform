@@ -106,7 +106,7 @@ func NewAdminBillingService(store billingStore, recorder AdminAudit, subs Subscr
 }
 
 func (s *adminBillingService) Plans(ctx context.Context) ([]dto.PublicPlan, error) {
-	return NewPricingService(s.store).Plans(ctx)
+	return NewPricingService(s.store).AllPlans(ctx)
 }
 
 func (s *adminBillingService) UpdatePlan(ctx context.Context, actor AdminActor, code string, req dto.PlanRequest) error {
@@ -126,7 +126,7 @@ func (s *adminBillingService) UpdatePlan(ctx context.Context, actor AdminActor, 
 		}
 	}
 
-	before := map[string]any{"price_idr": plan.PriceIDR, "name": plan.Name, "is_active": plan.IsActive}
+	before := map[string]any{"price_idr": plan.PriceIDR, "name": plan.Name, "is_active": plan.IsActive, "is_public": plan.IsPublic}
 
 	updated := *plan
 	updated.Name = strings.TrimSpace(req.Name)
@@ -135,6 +135,10 @@ func (s *adminBillingService) UpdatePlan(ctx context.Context, actor AdminActor, 
 	if req.IsActive != nil {
 		updated.IsActive = *req.IsActive
 	}
+	if req.IsPublic != nil {
+		updated.IsPublic = *req.IsPublic
+	}
+
 	if err := s.store.SavePlan(ctx, &updated, req.Features); err != nil {
 		return err
 	}
@@ -143,7 +147,7 @@ func (s *adminBillingService) UpdatePlan(ctx context.Context, actor AdminActor, 
 		ActorID: actor.ID, Action: audit.PlanPriceChange,
 		TargetType: "plan", TargetID: code, Reason: req.Reason, RequestID: actor.RequestID,
 		Before: before,
-		After:  map[string]any{"price_idr": req.PriceIDR, "name": updated.Name, "is_active": updated.IsActive},
+		After:  map[string]any{"price_idr": req.PriceIDR, "name": updated.Name, "is_active": updated.IsActive, "is_public": updated.IsPublic},
 	})
 }
 

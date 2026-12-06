@@ -12,9 +12,11 @@
  */
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Clock, History } from 'lucide-react'
-import { Button, EmptyState, PageHeader, Section, Skeleton } from '@/components/ui'
+import { ArrowRight, Clock, History, Lock } from 'lucide-react'
+import { Button, Card, CardContent, EmptyState, PageHeader, Section, Skeleton } from '@/components/ui'
+import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { useBacktestRun, useBacktestTrades, usePairCatalog } from '@/lib/queries'
+import { canUseBacktest, tierLabel } from '@/lib/tier'
 import type { BacktestStatus } from '@/types/api'
 import { BacktestForm } from '@/features/backtest/components/BacktestForm'
 import { BacktestSummary } from '@/features/backtest/components/BacktestSummary'
@@ -22,6 +24,10 @@ import { BacktestTradeTable } from '@/features/backtest/components/BacktestTrade
 import { labelRingkas } from '@/features/backtest/lib/status'
 
 export default function BacktestPage() {
+  const { user } = useAuthContext()
+  const tier = user?.tier ?? 'free'
+  const allowed = canUseBacktest(tier)
+
   const { data: katalog } = usePairCatalog()
   const symbols = katalog?.symbols ?? []
 
@@ -32,11 +38,47 @@ export default function BacktestPage() {
   // diset lewat effect, supaya tidak ada render ganda saat katalog tiba.
   const symbolAktif = symbol || symbols[0] || ''
 
-  const run = useBacktestRun(runID)
+  const run = useBacktestRun(allowed ? runID : null)
   const selesai = run.data?.status === 'done'
-  const { data: trades } = useBacktestTrades(runID, selesai)
+  const { data: trades } = useBacktestTrades(allowed ? runID : null, selesai)
 
   const judulHasil = useMemo(() => (run.data ? labelRingkas(run.data) : undefined), [run.data])
+
+  if (!allowed) {
+    return (
+      <div className="flex flex-col gap-6">
+        <PageHeader
+          title="Backtest"
+          description="Uji metode ILA 2.0 pada data historis: seluruh tahapan dari radar sampai hasil, beserta statistik dan kurva ekuitasnya."
+        />
+        <Card className="border-border bg-card">
+          <CardContent className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3.5">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary/50 text-muted-foreground">
+                <Lock className="h-4.5 w-4.5" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold text-foreground">
+                  Backtest historis tersedia mulai paket Plus
+                </h2>
+                <p className="max-w-xl text-xs leading-relaxed text-muted-foreground">
+                  Paket Anda saat ini ({tierLabel(tier)}) belum mencakup akses backtest. Upgrade ke{' '}
+                  <strong className="font-medium text-foreground">Plus</strong> (10×/hari) atau{' '}
+                  <strong className="font-medium text-foreground">Ultimate</strong> (20×/hari, reset 00:00 WIB) untuk menguji strategi pada data historis lengkap.
+                </p>
+              </div>
+            </div>
+            <Button asChild size="sm" className="shrink-0 gap-1.5">
+              <Link to="/langganan">
+                Upgrade ke Plus
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col gap-6">

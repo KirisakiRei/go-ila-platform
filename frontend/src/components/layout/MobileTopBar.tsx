@@ -1,9 +1,8 @@
 import { Link } from 'react-router-dom'
 import { Bell, HelpCircle, Menu, User as UserIcon } from 'lucide-react'
 import { ThemeIconButton } from '@/components/layout/ThemeToggle'
-import type { Tier, User } from '@/types/api'
-
-const TIER_LABEL: Record<Tier, string> = { free: 'Free', basic: 'Basic', plus: 'Plus' }
+import { tierLabel } from '@/lib/tier'
+import type { User } from '@/types/api'
 
 type MobileTopBarProps = {
   user: User
@@ -12,7 +11,7 @@ type MobileTopBarProps = {
 }
 
 export function MobileTopBar({ user, onOpenMenu, onStartTour }: MobileTopBarProps) {
-  const tierName = TIER_LABEL[user.tier] ?? 'Free'
+  const tierName = tierLabel(user.tier)
 
   return (
     <header className="sticky top-0 z-40 flex h-14 w-full items-center justify-between border-b border-border bg-card/90 px-4 backdrop-blur-md lg:hidden">

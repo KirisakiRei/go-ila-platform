@@ -402,3 +402,20 @@ func TestPeriksaTidakMembocorkanEmail(t *testing.T) {
 		t.Fatal("email_terkunci seharusnya true")
 	}
 }
+
+func TestUndanganTierPioneerDanUltimate(t *testing.T) {
+	for _, tier := range []string{model.TierUltimate, model.TierPioneer} {
+		store := newInviteStoreTiruan()
+		auth := &authTiruan{}
+		svc := NewInviteService(store, auth, nil)
+
+		created := buatUndangan(t, svc, dto.CreateInviteRequest{MaxUses: 1, Tier: tier})
+		user, err := svc.Klaim(context.Background(), created.Code, payloadDaftar(tier+"@contoh.id"))
+		if err != nil {
+			t.Fatalf("Klaim tier %s gagal: %v", tier, err)
+		}
+		if user.Tier != tier {
+			t.Fatalf("tier = %q, ingin %q", user.Tier, tier)
+		}
+	}
+}

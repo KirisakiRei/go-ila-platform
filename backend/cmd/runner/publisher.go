@@ -623,6 +623,36 @@ func (p *runnerPublisher) PublishPositionPartialClose(
 	}
 }
 
+// PublishDailyTradeWarning mengirim peringatan risiko saat akun mencapai ambang
+// peringatan harian (mis. trade ke-3 pada tier Ultimate).
+func (p *runnerPublisher) PublishDailyTradeWarning(ctx context.Context, userID, accountID string, tradeCount, maxTrades int) {
+	day := runner.DayKey(time.Now())
+	label := p.namaBroker(ctx, accountID, userID)
+	if p.notifier != nil {
+		p.notifier.Enqueue(userID, "daily-warn:"+accountID+":"+day, func(_ string) telegram.Message {
+			return telegram.FormatDailyTradeWarningMessage(label, tradeCount, maxTrades, telegram.AppURL(p.baseURL, "/posisi"))
+		})
+	}
+	if p.push != nil {
+		p.push.Enqueue(pushnotify.Job{
+			UserID:     userID,
+			MessageKey: "wp:daily-warn:" + accountID + ":" + day,
+			Kind:       pushnotify.KindEntry,
+			TTLSeconds: 43200,
+			Topic:      "daily-warn-" + accountID,
+			Build: func(_ context.Context) service.WebPushPayload {
+				return service.WebPushPayload{
+					Title: fmt.Sprintf("⚠️ Peringatan Risiko (%d/%d Trade)", tradeCount, maxTrades),
+					Body:  fmt.Sprintf("%s telah mencapai %d dari %d trade hari ini. Jaga disiplin risiko.", label, tradeCount, maxTrades),
+					URL:   "/app/posisi",
+					Tag:   "ila-daily-warn-" + accountID + "-" + day,
+					Kind:  "entry",
+				}
+			},
+		})
+	}
+}
+
 func (p *runnerPublisher) enqueueReadyWebPush(userID string, signal *model.Signal, slotKey, status string) {
 	if signal == nil {
 		return

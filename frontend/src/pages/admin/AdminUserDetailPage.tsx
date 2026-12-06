@@ -38,9 +38,8 @@ import type {
   AdminUserDetail,
   UserActionPayload,
 } from '@/types/admin'
+import { ALL_TIERS, tierLabel } from '@/lib/tier'
 import type { Tier } from '@/types/api'
-
-const TIER_LABEL: Record<string, string> = { free: 'Free', basic: 'Basic', plus: 'Plus' }
 
 const STATUS_TEXT: Record<string, string> = {
   active: 'Aktif',
@@ -131,7 +130,7 @@ export default function AdminUserDetailPage() {
         <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Tier">
             <Badge variant={user.tier === 'free' ? 'default' : 'solid'}>
-              {TIER_LABEL[user.tier] ?? user.tier}
+              {tierLabel(user.tier)}
             </Badge>
           </Field>
           <Field label="Status">
@@ -378,9 +377,12 @@ function UserActions({ user, onDone }: { user: AdminUserDetail; onDone: () => vo
               <div className="flex flex-col gap-1">
                 <Label htmlFor="tier-select">Tier baru</Label>
                 <Select id="tier-select" value={tier} onChange={(event) => setTier(event.target.value as Tier)}>
-                  <option value="free">Free</option>
-                  <option value="basic">Basic</option>
-                  <option value="plus">Plus</option>
+                  {ALL_TIERS.map((t) => (
+                    <option key={t} value={t}>
+                      {tierLabel(t)}
+                      {t === 'pioneer' ? ' (Undangan Khusus)' : ''}
+                    </option>
+                  ))}
                 </Select>
               </div>
             )}

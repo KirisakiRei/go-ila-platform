@@ -39,6 +39,17 @@ type ToolDeps struct {
 		Subscribe(ctx context.Context, userID string, req dto.CreateSubscriptionRequest) (*dto.SubscriptionResponse, error)
 		Unsubscribe(ctx context.Context, userID, subscriptionID string) error
 	}
+	WatchTimeframes interface {
+		ListByUser(ctx context.Context, userID string) ([]model.AccountPairTimeframe, error)
+	}
+	Backtest interface {
+		Kuota(ctx context.Context, userID string) (dto.BacktestQuotaResponse, error)
+		Riwayat(ctx context.Context, userID string, limit, offset int) ([]dto.BacktestRunResponse, int64, error)
+		Ambil(ctx context.Context, userID, id string) (dto.BacktestRunDetailResponse, error)
+		TradeDaftar(ctx context.Context, userID, id string, limit, offset int) ([]dto.BacktestTradeDTO, int64, error)
+		Buat(ctx context.Context, userID string, req dto.BacktestCreateRequest) (dto.BacktestRunResponse, error)
+		TryFillFromCache(ctx context.Context, userID, runID string) (*dto.BacktestRunResponse, bool, error)
+	}
 	Pairs interface {
 		Catalog(ctx context.Context) (dto.PairCatalogResponse, error)
 		ResolveSymbol(ctx context.Context, symbol string) (string, error)
@@ -164,6 +175,41 @@ func ToolDefinitions() []ToolDefinition {
 				}`),
 			},
 		},
+		{
+			Type: "function",
+			Function: ToolFunctionSchema{
+				Name:        "get_backtest_summary",
+				Description: "Membaca daftar atau detail hasil backtest milik pengguna untuk pair yang aktif dipantau (paket Plus ke atas), lengkap dengan statistik performa (win rate, total R, max drawdown, profit factor, pola loss).",
+				Parameters: json.RawMessage(`{
+					"type": "object",
+					"properties": {
+						"run_id": {"type": "string", "description": "ID run backtest spesifik (opsional)"},
+						"symbol": {"type": "string", "description": "Filter simbol pair yang sedang dipantau (opsional)"},
+						"limit": {"type": "integer", "description": "Maksimal jumlah riwayat run (default 5, maks 10)"}
+					}
+				}`),
+			},
+		},
+		{
+			Type: "function",
+			Function: ToolFunctionSchema{
+				Name:        "run_backtest",
+				Description: "Menjalankan simulasi backtest ILA 2.0 untuk pair yang aktif dipantau (paket Plus ke atas, memotong kuota backtest harian). Bila rentang historis sudah ada di cache, ringkasan hasil langsung dikembalikan; bila belum, masuk antrean latar.",
+				Parameters: json.RawMessage(`{
+					"type": "object",
+					"properties": {
+						"symbol": {"type": "string", "description": "Simbol pair yang sedang dipantau, mis. XAUUSD"},
+						"htf": {"type": "string", "description": "Timeframe besar: W, D1, H4, H1, M15"},
+						"ltf": {"type": "string", "description": "Timeframe kecil pasangannya: H4, H1, M15, M5, M1"},
+						"from_date": {"type": "string", "description": "Tanggal mulai (YYYY-MM-DD atau ISO-8601)"},
+						"to_date": {"type": "string", "description": "Tanggal akhir (YYYY-MM-DD atau ISO-8601)"},
+						"equity": {"type": "number", "description": "Modal awal opsional (default 10000)"},
+						"risk_percent": {"type": "number", "description": "Risiko per trade dalam persen opsional (default 0.5, maks 5)"}
+					},
+					"required": ["symbol", "htf", "ltf", "from_date", "to_date"]
+				}`),
+			},
+		},
 	}
 }
 
@@ -214,6 +260,16 @@ func ToolStartLabel(name, rawArgs string) string {
 			return fmt.Sprintf("Menghapus %s dari pantauan...", sym)
 		}
 		return "Menghapus pair dari pantauan..."
+	case "get_backtest_summary":
+		if sym != "" {
+			return fmt.Sprintf("Membaca rangkuman backtest %s...", sym)
+		}
+		return "Membaca rangkuman backtest..."
+	case "run_backtest":
+		if sym != "" {
+			return fmt.Sprintf("Menjalankan backtest %s...", sym)
+		}
+		return "Menjalankan simulasi backtest..."
 	default:
 		return "Menjalankan pemeriksaan data..."
 	}
@@ -228,7 +284,7 @@ func ExecuteTool(ctx context.Context, deps ToolDeps, userID, name, rawArgs strin
 	case "get_positions_and_journal":
 		return execGetPositionsAndJournal(ctx, deps, userID, rawArgs)
 	case "inspect_trade_candles":
-		return execInspectTradeCandles(ctx, deps, rawArgs)
+		return execInspectTradeCandles(ctx, deps, userID, rawArgs)
 	case "get_watchlist_and_quotas":
 		return execGetWatchlistAndQuotas(ctx, deps, userID)
 	case "get_available_pairs":
@@ -237,9 +293,134 @@ func ExecuteTool(ctx context.Context, deps ToolDeps, userID, name, rawArgs strin
 		return execSubscribePair(ctx, deps, userID, rawArgs)
 	case "unsubscribe_pair":
 		return execUnsubscribePair(ctx, deps, userID, rawArgs)
+	case "get_backtest_summary":
+		return execGetBacktestSummary(ctx, deps, userID, rawArgs)
+	case "run_backtest":
+		return execRunBacktest(ctx, deps, userID, rawArgs)
 	default:
 		return toolErr("UNKNOWN_TOOL", fmt.Sprintf("Tool %q tidak dikenal.", name), "Tool tidak tersedia")
 	}
+}
+
+// watchedSymbolSet mengembalikan himpunan simbol yang benar-benar aktif dipantau
+// user saat ini (terdaftar di watchlist aktif dan, bila ada saklar timeframe,
+// minimal satu cycle memiliki is_watch = true). Fail-closed jika layanan akun tidak ada.
+func watchedSymbolSet(ctx context.Context, deps ToolDeps, userID string) (map[string]bool, error) {
+	if deps.Accounts == nil {
+		return map[string]bool{}, nil
+	}
+	subs, err := deps.Accounts.ListSubscriptions(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	watched := make(map[string]bool, len(subs))
+	for _, s := range subs {
+		if s.IsActive {
+			sym := strings.ToUpper(strings.TrimSpace(s.Symbol))
+			if sym != "" {
+				watched[sym] = true
+			}
+		}
+	}
+	if deps.WatchTimeframes != nil && len(watched) > 0 {
+		rows, tfErr := deps.WatchTimeframes.ListByUser(ctx, userID)
+		if tfErr == nil && len(rows) > 0 {
+			hasRows := make(map[string]bool)
+			hasActiveWatch := make(map[string]bool)
+			for _, r := range rows {
+				sym := strings.ToUpper(strings.TrimSpace(r.Symbol))
+				if sym == "" {
+					continue
+				}
+				hasRows[sym] = true
+				if r.IsWatch {
+					hasActiveWatch[sym] = true
+				}
+			}
+			for sym := range watched {
+				if hasRows[sym] && !hasActiveWatch[sym] {
+					delete(watched, sym)
+				}
+			}
+		}
+	}
+	return watched, nil
+}
+
+func pairNotWatchedErr(symbol string) ToolExecResult {
+	sym := strings.ToUpper(strings.TrimSpace(symbol))
+	msg := fmt.Sprintf(
+		"Pair %s belum diaktifkan di daftar pantau Anda, sehingga ILA AI tidak dapat menganalisis atau menjawab data pasar untuk pair tersebut. Aktifkan pantauan pair ini terlebih dahulu.",
+		sym,
+	)
+	return toolErr("PAIR_NOT_WATCHED", msg, fmt.Sprintf("%s belum dipantau", sym))
+}
+
+// requireWatchedSymbol menegakkan aturan watchlist keras lintas seluruh tier:
+// simbol wajib aktif di daftar pantau user sebelum data pasar/sinyal/backtest boleh diakses.
+func requireWatchedSymbol(ctx context.Context, deps ToolDeps, userID, symbol string) (*ToolExecResult, map[string]bool) {
+	watched, err := watchedSymbolSet(ctx, deps, userID)
+	if err != nil {
+		res := toolErr("QUERY_FAILED", "Gagal memeriksa daftar pantau Anda.", "Gagal cek watchlist")
+		return &res, nil
+	}
+	sym := strings.ToUpper(strings.TrimSpace(symbol))
+	if sym == "" || !watched[sym] {
+		res := pairNotWatchedErr(sym)
+		return &res, watched
+	}
+	return nil, watched
+}
+
+func effectiveTierForTool(ctx context.Context, deps ToolDeps, userID string) (string, bool) {
+	now := time.Now().UTC()
+	if deps.Clock != nil {
+		now = deps.Clock()
+	}
+	if deps.Users == nil {
+		return model.TierFree, false
+	}
+	u, err := deps.Users.FindByID(ctx, userID)
+	if err != nil || u == nil {
+		return model.TierFree, false
+	}
+	if u.Role == "admin" || u.Role == "superadmin" {
+		return model.TierPioneer, true
+	}
+	switch {
+	case u.TrialExpiresAt != nil && now.Before(*u.TrialExpiresAt):
+		return model.TierTrial, false
+	case u.TierExpiresAt != nil && now.After(*u.TierExpiresAt):
+		return model.TierFree, false
+	case u.Tier != "":
+		return u.Tier, false
+	default:
+		return model.TierFree, false
+	}
+}
+
+func requireBacktestTier(ctx context.Context, deps ToolDeps, userID string) *ToolExecResult {
+	if deps.Users == nil {
+		return nil
+	}
+	tier, isAdmin := effectiveTierForTool(ctx, deps, userID)
+	if isAdmin {
+		return nil
+	}
+	allowed := model.DefaultTierBacktestEnabled(tier)
+	if deps.Features != nil {
+		fallback := "false"
+		if allowed {
+			fallback = "true"
+		}
+		raw := strings.ToLower(strings.TrimSpace(deps.Features.Feature(ctx, tier, model.FeatureBacktestEnabled, fallback)))
+		allowed = raw == "true" || raw == "1"
+	}
+	if !allowed {
+		res := toolErr("FORBIDDEN", "Fitur backtest hanya tersedia mulai paket Plus ke atas. Silakan upgrade paket Anda terlebih dahulu.", "Backtest khusus Plus+")
+		return &res
+	}
+	return nil
 }
 
 func resolveSymbolHint(ctx context.Context, deps ToolDeps, raw string) string {
@@ -286,12 +467,31 @@ func execGetSignals(ctx context.Context, deps ToolDeps, userID, rawArgs string) 
 		if err != nil {
 			return toolErr("SIGNAL_NOT_FOUND", "Sinyal dengan ID tersebut tidak ditemukan. Jangan memotong ID; cari ulang memakai parameter symbol saja untuk melihat daftar sinyal terbaru.", "Sinyal tidak ditemukan")
 		}
+		if denied, _ := requireWatchedSymbol(ctx, deps, userID, sig.Symbol); denied != nil {
+			return *denied
+		}
 		var us *model.UserSignal
 		if foundUS, usErr := deps.SignalByID.FindUserSignal(ctx, userID, sigID); usErr == nil {
 			us = foundUS
 		}
 		item := summarizeModelSignal(sig, us)
 		return toolOK(map[string]any{"signals": []any{item}, "count": 1}, "1 sinyal ditemukan")
+	}
+
+	targetSym := resolveSymbolHint(ctx, deps, in.Symbol)
+	var watched map[string]bool
+	if targetSym != "" {
+		var denied *ToolExecResult
+		denied, watched = requireWatchedSymbol(ctx, deps, userID, targetSym)
+		if denied != nil {
+			return *denied
+		}
+	} else {
+		var wErr error
+		watched, wErr = watchedSymbolSet(ctx, deps, userID)
+		if wErr != nil {
+			return toolErr("QUERY_FAILED", "Gagal memeriksa daftar pantau Anda.", "Gagal cek watchlist")
+		}
 	}
 
 	if deps.Signals == nil {
@@ -302,12 +502,14 @@ func execGetSignals(ctx context.Context, deps ToolDeps, userID, rawArgs string) 
 		return toolErr("QUERY_FAILED", err.Error(), "Gagal baca sinyal")
 	}
 
-	targetSym := resolveSymbolHint(ctx, deps, in.Symbol)
 	targetHTF := strings.ToUpper(strings.TrimSpace(in.HTF))
 
 	filtered := make([]map[string]any, 0, limit)
 	for i := range rows {
 		r := rows[i]
+		if !watched[strings.ToUpper(strings.TrimSpace(r.Symbol))] {
+			continue
+		}
 		if targetSym != "" && !strings.EqualFold(r.Symbol, targetSym) {
 			continue
 		}
@@ -492,6 +694,21 @@ func execGetPositionsAndJournal(ctx context.Context, deps ToolDeps, userID, rawA
 	sym := resolveSymbolHint(ctx, deps, in.Symbol)
 	status := strings.ToUpper(strings.TrimSpace(in.Status))
 
+	var watched map[string]bool
+	if sym != "" {
+		var denied *ToolExecResult
+		denied, watched = requireWatchedSymbol(ctx, deps, userID, sym)
+		if denied != nil {
+			return *denied
+		}
+	} else {
+		var wErr error
+		watched, wErr = watchedSymbolSet(ctx, deps, userID)
+		if wErr != nil {
+			return toolErr("QUERY_FAILED", "Gagal memeriksa daftar pantau Anda.", "Gagal cek watchlist")
+		}
+	}
+
 	filter := repository.JournalFilter{Symbol: sym}
 	stats, _ := deps.Journal.Stats(ctx, userID, filter)
 
@@ -522,6 +739,9 @@ func execGetPositionsAndJournal(ctx context.Context, deps ToolDeps, userID, rawA
 		posOut := make([]map[string]any, 0, len(positions))
 		for i := range positions {
 			p := positions[i]
+			if !watched[strings.ToUpper(strings.TrimSpace(p.Symbol))] {
+				continue
+			}
 			item := map[string]any{
 				"position_id":      p.ID,
 				"source_signal_id": p.SourceSignalID,
@@ -556,6 +776,16 @@ func execGetPositionsAndJournal(ctx context.Context, deps ToolDeps, userID, rawA
 			skipOut := make([]map[string]any, 0, len(skipped))
 			for i := range skipped {
 				u := skipped[i]
+				if len(watched) == 0 {
+					continue
+				}
+				if sym == "" && deps.SignalByID != nil {
+					if sig, sErr := deps.SignalByID.FindSignal(ctx, u.SignalID); sErr == nil && sig != nil {
+						if !watched[strings.ToUpper(strings.TrimSpace(sig.Symbol))] {
+							continue
+						}
+					}
+				}
 				item := map[string]any{
 					"signal_id":        u.SignalID,
 					"status_label":     formatUserSignalStatus(u.Status),
@@ -588,14 +818,7 @@ func execGetPositionsAndJournal(ctx context.Context, deps ToolDeps, userID, rawA
 	return toolOK(out, fmt.Sprintf("%d catatan jurnal dibaca", totalCount))
 }
 
-func execInspectTradeCandles(ctx context.Context, deps ToolDeps, rawArgs string) ToolExecResult {
-	if deps.Candles == nil {
-		return toolOK(map[string]any{
-			"available": false,
-			"reason":    "Penyedia candle pasar tidak aktif.",
-		}, "Feed candle tidak aktif")
-	}
-
+func execInspectTradeCandles(ctx context.Context, deps ToolDeps, userID, rawArgs string) ToolExecResult {
 	var in struct {
 		Symbol    string `json:"symbol"`
 		Timeframe string `json:"timeframe"`
@@ -611,6 +834,17 @@ func execInspectTradeCandles(ctx context.Context, deps ToolDeps, rawArgs string)
 	tf := strings.ToUpper(strings.TrimSpace(in.Timeframe))
 	if sym == "" || market.MapResolution(tf) == "" {
 		return toolErr("BAD_ARGS", "Simbol atau timeframe tidak valid.", "Parameter tidak sah")
+	}
+
+	if denied, _ := requireWatchedSymbol(ctx, deps, userID, sym); denied != nil {
+		return *denied
+	}
+
+	if deps.Candles == nil {
+		return toolOK(map[string]any{
+			"available": false,
+			"reason":    "Penyedia candle pasar tidak aktif.",
+		}, "Feed candle tidak aktif")
 	}
 
 	feed := ""
@@ -730,8 +964,12 @@ func execGetWatchlistAndQuotas(ctx context.Context, deps ToolDeps, userID string
 	symbolLimit := 1
 	switch tier {
 	case "basic":
-		symbolLimit = 5
+		symbolLimit = 6
 	case "plus", "trial":
+		symbolLimit = 12
+	case "ultimate":
+		symbolLimit = 15
+	case "pioneer":
 		symbolLimit = 20
 	}
 	if deps.Features != nil {
@@ -1079,4 +1317,246 @@ func parseFlexibleTime(raw string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, fmt.Errorf("waktu tidak dikenali: %q", raw)
+}
+
+func parseBacktestDate(raw string, endOfDay bool) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, errors.New("tanggal kosong")
+	}
+	// Format tanggal murni YYYY-MM-DD diinterpretasikan dalam WIB agar selaras
+	// dengan cutoff 00:00 WIB (endOfDay = 23:59:59 WIB masih <= 00:00 WIB esok).
+	if len(raw) == 10 {
+		if d, err := time.ParseInLocation("2006-01-02", raw, timezone.WIB); err == nil {
+			if endOfDay {
+				d = d.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+			}
+			return d.UTC(), nil
+		}
+	}
+	return parseFlexibleTime(raw)
+}
+
+func execGetBacktestSummary(ctx context.Context, deps ToolDeps, userID, rawArgs string) ToolExecResult {
+	if denied := requireBacktestTier(ctx, deps, userID); denied != nil {
+		return *denied
+	}
+	if deps.Backtest == nil {
+		return toolErr("UNAVAILABLE", "Layanan backtest tidak tersedia.", "Backtest tidak tersedia")
+	}
+
+	var in struct {
+		RunID  string `json:"run_id"`
+		Symbol string `json:"symbol"`
+		Limit  int    `json:"limit"`
+	}
+	_ = json.Unmarshal([]byte(rawArgs), &in)
+	limit := clampLimit(in.Limit, 5, 10)
+
+	if runID := strings.TrimSpace(in.RunID); runID != "" {
+		detail, err := deps.Backtest.Ambil(ctx, userID, runID)
+		if err != nil {
+			return toolErr("NOT_FOUND", "Hasil backtest tidak ditemukan.", "Backtest tidak ditemukan")
+		}
+		if denied, _ := requireWatchedSymbol(ctx, deps, userID, detail.Symbol); denied != nil {
+			return *denied
+		}
+		trades, _, _ := deps.Backtest.TradeDaftar(ctx, userID, runID, 100, 0)
+		return toolOK(map[string]any{
+			"run":          summarizeBacktestRun(&detail.BacktestRunResponse),
+			"loss_pattern": summarizeBacktestTrades(trades),
+		}, fmt.Sprintf("Ringkasan backtest %s (%s→%s)", detail.Symbol, detail.HTF, detail.LTF))
+	}
+
+	targetSym := resolveSymbolHint(ctx, deps, in.Symbol)
+	var watched map[string]bool
+	if targetSym != "" {
+		var denied *ToolExecResult
+		denied, watched = requireWatchedSymbol(ctx, deps, userID, targetSym)
+		if denied != nil {
+			return *denied
+		}
+	} else {
+		var wErr error
+		watched, wErr = watchedSymbolSet(ctx, deps, userID)
+		if wErr != nil {
+			return toolErr("QUERY_FAILED", "Gagal memeriksa daftar pantau Anda.", "Gagal cek watchlist")
+		}
+	}
+
+	runs, _, err := deps.Backtest.Riwayat(ctx, userID, 30, 0)
+	if err != nil {
+		return toolErr("QUERY_FAILED", err.Error(), "Gagal baca riwayat backtest")
+	}
+
+	out := make([]map[string]any, 0, limit)
+	for i := range runs {
+		r := runs[i]
+		sym := strings.ToUpper(strings.TrimSpace(r.Symbol))
+		if !watched[sym] {
+			continue
+		}
+		if targetSym != "" && sym != targetSym {
+			continue
+		}
+		item := summarizeBacktestRun(&r)
+		if r.Status == model.BacktestStatusDone && len(out) < 3 {
+			if trades, _, tErr := deps.Backtest.TradeDaftar(ctx, userID, r.ID, 100, 0); tErr == nil && len(trades) > 0 {
+				item["loss_pattern"] = summarizeBacktestTrades(trades)
+			}
+		}
+		out = append(out, item)
+		if len(out) >= limit {
+			break
+		}
+	}
+
+	return toolOK(map[string]any{
+		"runs":  out,
+		"count": len(out),
+	}, fmt.Sprintf("%d riwayat backtest dibaca", len(out)))
+}
+
+func execRunBacktest(ctx context.Context, deps ToolDeps, userID, rawArgs string) ToolExecResult {
+	var in struct {
+		Symbol      string  `json:"symbol"`
+		HTF         string  `json:"htf"`
+		LTF         string  `json:"ltf"`
+		FromDate    string  `json:"from_date"`
+		ToDate      string  `json:"to_date"`
+		Equity      float64 `json:"equity"`
+		RiskPercent float64 `json:"risk_percent"`
+	}
+	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
+		return toolErr("BAD_ARGS", "Format argumen backtest tidak valid.", "Argumen tidak sah")
+	}
+
+	sym := resolveSymbolHint(ctx, deps, in.Symbol)
+	if sym == "" || strings.TrimSpace(in.HTF) == "" || strings.TrimSpace(in.LTF) == "" {
+		return toolErr("BAD_ARGS", "Simbol, HTF, dan LTF wajib diisi.", "Parameter tidak lengkap")
+	}
+
+	// Guard watchlist keras berlaku lintas semua tier (bahkan sebelum cek kuota).
+	if denied, _ := requireWatchedSymbol(ctx, deps, userID, sym); denied != nil {
+		return *denied
+	}
+	if denied := requireBacktestTier(ctx, deps, userID); denied != nil {
+		return *denied
+	}
+	if deps.Backtest == nil {
+		return toolErr("UNAVAILABLE", "Layanan backtest tidak tersedia.", "Backtest tidak tersedia")
+	}
+
+	dari, err := parseBacktestDate(in.FromDate, false)
+	if err != nil {
+		return toolErr("BAD_ARGS", "Format tanggal mulai (from_date) tidak valid. Gunakan YYYY-MM-DD.", "Tanggal mulai tidak sah")
+	}
+	sampai, err := parseBacktestDate(in.ToDate, true)
+	if err != nil {
+		return toolErr("BAD_ARGS", "Format tanggal akhir (to_date) tidak valid. Gunakan YYYY-MM-DD.", "Tanggal akhir tidak sah")
+	}
+
+	created, err := deps.Backtest.Buat(ctx, userID, dto.BacktestCreateRequest{
+		Symbol: sym,
+		HTF:    strings.ToUpper(strings.TrimSpace(in.HTF)),
+		LTF:    strings.ToUpper(strings.TrimSpace(in.LTF)),
+		Dari:   dari.Unix(),
+		Sampai: sampai.Unix(),
+		Equity: in.Equity,
+		Risk:   in.RiskPercent,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, apperror.ErrForbidden):
+			return toolErr("FORBIDDEN", strings.TrimPrefix(err.Error(), apperror.ErrForbidden.Error()+": "), "Backtest khusus Plus+")
+		case errors.Is(err, apperror.ErrTooManyRequests):
+			return toolErr("QUOTA_EXCEEDED", strings.TrimPrefix(err.Error(), apperror.ErrTooManyRequests.Error()+": "), "Kuota backtest habis")
+		case errors.Is(err, apperror.ErrConflict):
+			return toolErr("CONFLICT", strings.TrimPrefix(err.Error(), apperror.ErrConflict.Error()+": "), "Backtest masih berjalan")
+		default:
+			return toolErr("BACKTEST_FAILED", err.Error(), "Gagal memulai backtest")
+		}
+	}
+
+	if filled, hit, cacheErr := deps.Backtest.TryFillFromCache(ctx, userID, created.ID); cacheErr == nil && hit && filled != nil {
+		trades, _, _ := deps.Backtest.TradeDaftar(ctx, userID, filled.ID, 100, 0)
+		return toolOK(map[string]any{
+			"run_id":       filled.ID,
+			"status":       filled.Status,
+			"cache_hit":    true,
+			"run":          summarizeBacktestRun(filled),
+			"loss_pattern": summarizeBacktestTrades(trades),
+		}, fmt.Sprintf("Backtest %s selesai instan dari cache", sym))
+	}
+
+	return toolOK(map[string]any{
+		"run_id":    created.ID,
+		"status":    created.Status,
+		"cache_hit": false,
+		"symbol":    created.Symbol,
+		"htf":       created.HTF,
+		"ltf":       created.LTF,
+		"from_wib":  formatWIB(time.Unix(created.Dari, 0).UTC()),
+		"to_wib":    formatWIB(time.Unix(created.Sampai, 0).UTC()),
+		"note":      "Backtest sedang diproses di antrean latar. Pengguna dapat melihat hasilnya di halaman Backtest atau meminta rangkuman beberapa saat lagi.",
+	}, fmt.Sprintf("Backtest %s masuk antrean", sym))
+}
+
+func summarizeBacktestRun(r *dto.BacktestRunResponse) map[string]any {
+	return map[string]any{
+		"run_id":        r.ID,
+		"symbol":        r.Symbol,
+		"htf":           r.HTF,
+		"ltf":           r.LTF,
+		"status":        r.Status,
+		"cache_hit":     r.CacheHit,
+		"from_wib":      formatWIB(time.Unix(r.Dari, 0).UTC()),
+		"to_wib":        formatWIB(time.Unix(r.Sampai, 0).UTC()),
+		"equity":        r.Equity,
+		"risk_percent":  r.Risk,
+		"total_trades":  r.Statistik.TotalTrade,
+		"wins":          r.Statistik.Menang,
+		"losses":        r.Statistik.Kalah,
+		"expired":       r.Statistik.Kedaluwarsa,
+		"win_rate_pct":  r.Statistik.WinRate * 100,
+		"total_r":       r.Statistik.TotalR,
+		"max_dd_pct":    r.Statistik.MaksDrawdown * 100,
+		"profit_factor": r.Statistik.ProfitFactor,
+		"equity_end":    r.Statistik.EkuitasAkhir,
+	}
+}
+
+func summarizeBacktestTrades(trades []dto.BacktestTradeDTO) map[string]any {
+	buyWins, buyLosses, sellWins, sellLosses, maxLossStreak, curLossStreak := 0, 0, 0, 0, 0, 0
+	for _, tr := range trades {
+		dir := strings.ToUpper(strings.TrimSpace(tr.Arah))
+		out := strings.ToUpper(strings.TrimSpace(tr.Hasil))
+		switch out {
+		case "TP":
+			curLossStreak = 0
+			if dir == "BUY" {
+				buyWins++
+			} else {
+				sellWins++
+			}
+		case "SL":
+			curLossStreak++
+			if curLossStreak > maxLossStreak {
+				maxLossStreak = curLossStreak
+			}
+			if dir == "BUY" {
+				buyLosses++
+			} else {
+				sellLosses++
+			}
+		}
+	}
+	return map[string]any{
+		"sample_trades":   len(trades),
+		"buy_wins":        buyWins,
+		"buy_losses":      buyLosses,
+		"sell_wins":       sellWins,
+		"sell_losses":     sellLosses,
+		"max_loss_streak": maxLossStreak,
+	}
 }

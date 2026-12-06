@@ -5,11 +5,7 @@ import { PageHeader, Card, Skeleton } from '@/components/ui'
 import { authApi } from '@/lib/auth-api'
 import { formatDate } from '@/lib/format'
 
-const TIER_LABEL: Record<string, string> = {
-  free: 'Gratis',
-  basic: 'Basic',
-  plus: 'Plus',
-}
+import { tierLabel } from '@/lib/tier'
 
 /** Baris data akun. Nilai kosong ditandai garis, bukan dibiarkan hilang. */
 function Baris({ label, nilai }: { label: string; nilai: string }) {
@@ -36,7 +32,7 @@ export function ProfilContent({ onOpenSecurity }: { onOpenSecurity?: () => void 
       <Baris label="Nama pengguna" nilai={data?.username ? `@${data.username}` : ''} />
       <Baris label="Email" nilai={data?.email ?? ''} />
       <Baris label="Telepon" nilai={data?.phone ?? ''} />
-      <Baris label="Paket" nilai={TIER_LABEL[data?.tier ?? ''] ?? data?.tier ?? ''} />
+      <Baris label="Paket" nilai={data?.tier ? tierLabel(data.tier) : ''} />
       <Baris label="Terdaftar" nilai={data?.created_at ? formatDate(data.created_at) : ''} />
       <div className="flex items-center justify-between pt-3">
         <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted-foreground">

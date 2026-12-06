@@ -13,6 +13,7 @@ import {
 import { Button, EmptyState, Skeleton } from '@/components/ui'
 import { formatIDR, formatInvoice } from '@/features/admin/lib/format'
 import { formatPlanBenefits, getPlanAudience } from '@/pages/public/lib/plan-benefits'
+import { tierLabel, TIER_SUMMARY } from '@/lib/tier'
 import { cn } from '@/lib/utils'
 import type { PublicPlan } from '@/types/admin'
 import type { TimePair } from '@/types/api'
@@ -40,8 +41,6 @@ type BillingMobileViewProps = {
   invoicesLoading: boolean
   onOpenRedeem: () => void
 }
-
-const TIER_LABEL: Record<string, string> = { free: 'Free', basic: 'Basic', plus: 'Plus' }
 
 const STATUS_LABEL: Record<string, string> = {
   pending: 'Menunggu',
@@ -78,7 +77,15 @@ export function BillingMobileView({
   const [view, setView] = useState<'main' | 'invoices'>('main')
   const [filter, setFilter] = useState<InvoiceFilter>('all')
 
-  const tierName = TIER_LABEL[currentTier] ?? currentTier
+  const tierName = tierLabel(currentTier)
+  const isPioneer = currentTier === 'pioneer'
+  const visiblePlans = plans.filter((p) => p.code !== 'pioneer')
+  const quickActionPlan =
+    currentTier === 'basic'
+      ? 'plus'
+      : currentTier === 'plus' || currentTier === 'ultimate'
+        ? 'ultimate'
+        : 'basic'
   const initial = (userName || userEmail || 'I').trim().charAt(0).toUpperCase()
 
   const counts = useMemo(() => {
@@ -191,7 +198,7 @@ export function BillingMobileView({
                 <div className="mt-3 flex items-end justify-between gap-2 border-t border-border/70 pt-3">
                   <div className="min-w-0">
                     <p className="truncate text-[11.5px] font-medium text-muted-foreground">
-                      Paket {TIER_LABEL[row.plan_code] ?? row.plan_code.toUpperCase()}
+                      Paket {tierLabel(row.plan_code)}
                     </p>
                     <p className="text-[15px] font-bold tabular-nums text-foreground">
                       {formatIDR(row.total_idr)}
@@ -248,39 +255,51 @@ export function BillingMobileView({
           <div className="flex items-center gap-2">
             <Crown className="h-4 w-4 text-foreground" />
             <span className="text-[17px] font-bold tracking-tight text-foreground">
-              {subscription ? `Paket ${TIER_LABEL[subscription.plan_code] ?? subscription.plan_code}` : `Paket ${tierName}`}
+              {isPioneer
+                ? 'Paket Pioneer'
+                : subscription
+                  ? `Paket ${tierLabel(subscription.plan_code)}`
+                  : `Paket ${tierName}`}
             </span>
           </div>
           <span
             className={cn(
               'rounded-lg border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
-              subscription
+              isPioneer || subscription
                 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                 : 'border-border bg-secondary text-muted-foreground',
             )}
           >
-            {subscription ? 'Aktif' : 'Tidak aktif'}
+            {isPioneer ? 'Undangan Khusus' : subscription ? 'Aktif' : 'Tidak aktif'}
           </span>
         </div>
 
         <p className="mt-1 text-[11.5px] text-muted-foreground">
-          {subscription
-            ? `Berlaku hingga ${formatInvoice(subscription.period_end?.wib)} WIB`
-            : 'Belum ada langganan berbayar yang aktif saat ini.'}
+          {isPioneer
+            ? TIER_SUMMARY.pioneer.description
+            : subscription
+              ? `Berlaku hingga ${formatInvoice(subscription.period_end?.wib)} WIB`
+              : 'Belum ada langganan berbayar yang aktif saat ini.'}
         </p>
 
-        <div className="mt-3 flex items-center gap-2 border-t border-border/70 pt-3">
-          <Button size="sm" className="flex-1 gap-1 text-xs font-semibold" asChild>
-            <Link to={`/langganan/bayar?paket=${currentTier === 'plus' ? 'plus' : 'basic'}`}>
-              {currentTier === 'free' ? 'Aktifkan Paket' : 'Perpanjang Paket'}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </Button>
-          <Button size="sm" variant="outline" className="gap-1 text-xs font-semibold" onClick={onOpenRedeem}>
-            <Tag className="h-3.5 w-3.5" />
-            Tukar Kode
-          </Button>
-        </div>
+        {!isPioneer && (
+          <div className="mt-3 flex items-center gap-2 border-t border-border/70 pt-3">
+            <Button size="sm" className="flex-1 gap-1 text-xs font-semibold" asChild>
+              <Link to={`/langganan/bayar?paket=${quickActionPlan}`}>
+                {currentTier === 'free'
+                  ? 'Aktifkan Paket'
+                  : currentTier === 'ultimate'
+                    ? 'Perpanjang Paket'
+                    : 'Upgrade Paket'}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </Button>
+            <Button size="sm" variant="outline" className="gap-1 text-xs font-semibold" onClick={onOpenRedeem}>
+              <Tag className="h-3.5 w-3.5" />
+              Tukar Kode
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Toggle siklus penagihan */}
@@ -326,9 +345,10 @@ export function BillingMobileView({
             ))}
           </div>
         ) : (
-          plans.map((plan) => {
+          visiblePlans.map((plan) => {
             const isCurrent = currentTier === plan.code
-            const isPopular = plan.code === 'basic'
+            const isPopular = plan.code === 'plus'
+            const isUltimate = plan.code === 'ultimate'
             const benefits = formatPlanBenefits(plan)
             const isFree = plan.code === 'free'
 
@@ -342,11 +362,16 @@ export function BillingMobileView({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <h3 className="text-sm font-bold tracking-tight text-foreground">{plan.name}</h3>
                       {isPopular && (
                         <span className="rounded bg-secondary px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground">
                           Paling Populer
+                        </span>
+                      )}
+                      {isUltimate && (
+                        <span className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-foreground">
+                          Terlengkap
                         </span>
                       )}
                       {isCurrent && (
@@ -378,14 +403,18 @@ export function BillingMobileView({
                 </ul>
 
                 <div className="mt-3">
-                  {isCurrent || isFree ? (
+                  {isPioneer ? (
+                    <Button variant="outline" size="sm" className="w-full text-xs" disabled>
+                      Tercakup di Pioneer
+                    </Button>
+                  ) : isCurrent || isFree ? (
                     <Button variant="outline" size="sm" className="w-full text-xs" disabled>
                       {isCurrent ? 'Paket Aktif Anda' : 'Paket Dasar'}
                     </Button>
                   ) : (
                     <Button
                       size="sm"
-                      variant={isPopular ? 'default' : 'outline'}
+                      variant={isPopular || isUltimate ? 'default' : 'outline'}
                       className="w-full gap-1 text-xs font-semibold"
                       asChild
                     >

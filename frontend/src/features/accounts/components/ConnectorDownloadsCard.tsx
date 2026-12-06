@@ -1,12 +1,15 @@
 import { useState } from 'react'
-import { CheckCircle2, ChevronDown, Download, HelpCircle, Laptop, Smartphone, Terminal } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { CheckCircle2, ChevronDown, Download, HelpCircle, Laptop, Lock, Smartphone, Terminal } from 'lucide-react'
 import {
   ConnectorGuideModal,
   type ConnectorGuideKind,
 } from '@/features/accounts/components/ConnectorGuideModal'
 import { getDesktopBridge } from '@/lib/desktop-bridge'
 import { useConnectorDownloads } from '@/lib/queries'
+import { canUseLocalConnector } from '@/lib/tier'
 import { cn } from '@/lib/utils'
+import type { Tier } from '@/types/api'
 
 const META: Record<
   string,
@@ -36,8 +39,9 @@ const META: Record<
  * Panel unduhan global Local Connector (pasang 1x per perangkat untuk semua akun broker).
  * Dilengkapi tooltip panduan dan modal otomatis saat pengguna menekan tombol Unduh.
  */
-export function ConnectorDownloadsCard() {
-  const { data: downloads } = useConnectorDownloads(true)
+export function ConnectorDownloadsCard({ tier }: { tier: Tier }) {
+  const allowed = canUseLocalConnector(tier)
+  const { data: downloads } = useConnectorDownloads(allowed)
   const isInsideDesktop = Boolean(getDesktopBridge())
   const isInsideAndroid =
     typeof window !== 'undefined' && Boolean(window.RekaviaNative)
@@ -47,6 +51,31 @@ export function ConnectorDownloadsCard() {
     available: boolean
     triggeredByDownload: boolean
   } | null>(null)
+
+  if (!allowed) {
+    return (
+      <div className="mb-4 flex flex-col gap-3 rounded-xl border border-border bg-card px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-foreground">Aplikasi Local Connector</h2>
+            <span className="rounded-md border border-border bg-secondary/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+              Khusus Ultimate
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Unduh Windows Desktop, Android APK, dan MT5 Expert Advisor untuk eksekusi langsung dari IP perangkat Anda.
+          </p>
+        </div>
+        <Link
+          to="/langganan"
+          className="inline-flex h-8 shrink-0 items-center justify-center rounded-md bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90"
+        >
+          Upgrade ke Ultimate
+        </Link>
+      </div>
+    )
+  }
 
   const items = downloads ?? [
     {

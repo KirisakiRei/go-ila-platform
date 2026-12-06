@@ -73,17 +73,16 @@ const (
 // Free tidak boleh membuka akun nyata, sehingga batasnya nol.
 func maxRiskPerTradeByTier(tier string) float64 {
 	switch tier {
-	case model.TierPlus, model.TierBasic:
+	case model.TierPlus, model.TierUltimate, model.TierPioneer, model.TierBasic:
 		return MaxRiskPercent
 	default:
 		return 0
 	}
 }
 
-// defaultMaxTotalRisk adalah fallback bila fitur paket tidak tersedia.
 func defaultMaxTotalRisk(tier string) float64 {
 	switch tier {
-	case model.TierPlus:
+	case model.TierPlus, model.TierUltimate, model.TierPioneer:
 		return defaultMaxTotalRiskPlus
 	case model.TierBasic:
 		return defaultMaxTotalRiskBasic

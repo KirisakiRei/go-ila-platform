@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Check,
@@ -8,6 +9,7 @@ import {
   Download,
   FileCode2,
   Loader2,
+  Lock,
   ShieldCheck,
   Terminal,
   Wifi,
@@ -19,6 +21,7 @@ import { ApiError } from '@/lib/api-error'
 import { getDesktopBridge } from '@/lib/desktop-bridge'
 import { formatMoney } from '@/lib/format'
 import { useCreateMT5Account } from '@/lib/queries'
+import { canAutoExecute, canUseLocalConnector } from '@/lib/tier'
 import type { ConnectorHealth, ConnectorTokenResult, Tier } from '@/types/api'
 
 const WEBREQUEST_URL = 'https://rekavia.com'
@@ -55,10 +58,12 @@ export function Mt5SetupWizard({
 }) {
   const queryClient = useQueryClient()
   const createMT5 = useCreateMT5Account()
+  const connectorAllowed = canUseLocalConnector(tier)
+  const autoAllowed = canAutoExecute(tier)
 
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [label, setLabel] = useState('')
-  const [mode, setMode] = useState<'manual' | 'auto'>(tier === 'plus' ? 'auto' : 'manual')
+  const [mode, setMode] = useState<'manual' | 'auto'>(autoAllowed ? 'auto' : 'manual')
   const [riskPercent, setRiskPercent] = useState('0.5')
   const [isPropFirm, setIsPropFirm] = useState(true)
   const [acceptRisk, setAcceptRisk] = useState(false)
@@ -113,7 +118,7 @@ export function Mt5SetupWizard({
       }
       const res = await createMT5.mutateAsync({
         label: label.trim(),
-        mode: tier === 'plus' ? mode : 'manual',
+        mode: autoAllowed ? mode : 'manual',
         risk_mode: 'percent',
         risk_percent: Number(riskPercent) || 0.5,
         is_prop_firm: isPropFirm,
@@ -123,6 +128,33 @@ export function Mt5SetupWizard({
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Gagal membuat koneksi MetaTrader 5.')
     }
+  }
+
+  if (!connectorAllowed) {
+    return (
+      <div className="space-y-3 rounded-xl border border-border bg-secondary/20 p-4 text-xs">
+        <div className="flex items-start gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground">
+            <Lock className="h-4 w-4" aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="font-semibold text-foreground">MetaTrader 5 EA tersedia di paket Ultimate</p>
+            <p className="leading-relaxed text-muted-foreground">
+              Hubungkan MetaTrader 5 PC/VPS serta aplikasi Local Connector Windows & Android langsung dari IP perangkat Anda dengan paket Ultimate.
+            </p>
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <Link
+            to="/langganan"
+            onClick={() => onDone?.()}
+            className="inline-flex h-8 items-center justify-center rounded-md bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90"
+          >
+            Lihat Paket Ultimate
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -185,9 +217,9 @@ export function Mt5SetupWizard({
               <Label htmlFor="mt5-mode">Mode Eksekusi</Label>
               <Select
                 id="mt5-mode"
-                value={tier === 'plus' ? mode : 'manual'}
+                value={autoAllowed ? mode : 'manual'}
                 onChange={(e) => setMode(e.target.value as 'manual' | 'auto')}
-                disabled={tier !== 'plus'}
+                disabled={!autoAllowed}
               >
                 <option value="manual">Manual, perlu konfirmasi</option>
                 <option value="auto">Otomatis, langsung eksekusi</option>

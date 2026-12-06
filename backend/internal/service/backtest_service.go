@@ -30,11 +30,12 @@ const (
 	// pasangan timeframe pendek, yang bisa berarti puluhan ribu candle LTF.
 	BatasRentangHariMaks = 190
 
-	// KuotaHarian per tier (0 = tanpa batas harian).
-	// shortcut: batas harian dinonaktifkan selama fase invite-only; isi ulang angka per tier saat buka publik.
-	KuotaHarianFree  = 0
-	KuotaHarianBasic = 0
-	KuotaHarianPlus  = 0
+	// KuotaHarian default per tier (reset 00:00 WIB). Free & Basic tidak mendapat akses backtest.
+	KuotaHarianFree     = 0
+	KuotaHarianBasic    = 0
+	KuotaHarianPlus     = 10
+	KuotaHarianUltimate = 20
+	KuotaHarianPioneer  = 30
 
 	// BatasUmurHariFree, Basic, Plus membatasi panjang rentang yang boleh
 	// dipilih. Semakin pendek timeframe, semakin pendek datanya di feed, jadi
@@ -74,13 +75,15 @@ type backtestQuotaStore interface {
 
 // BacktestService mengatur pembuatan, penjalanan, dan pembacaan backtest.
 type BacktestService struct {
-	runs     *repository.BacktestRepository
-	users    userFinder
-	coverage *BacktestCoverageService
-	provider ProviderCandleBacktest
-	features TierFeatureReader
-	logger   *slog.Logger
-	zonaHari *time.Location
+	runs          *repository.BacktestRepository
+	users         userFinder
+	coverage      *BacktestCoverageService
+	provider      ProviderCandleBacktest
+	features      TierFeatureReader
+	logger        *slog.Logger
+	zonaHari      *time.Location
+	clock         func() time.Time
+	engineVersion string
 	// antrean mengirim ID run baru ke worker. Buffernya kecil: bila penuh,
 	// worker akan tetap menemukannya lewat pemindaian berkala, jadi tidak ada
 	// job yang hilang karena buffer sesak.
@@ -92,12 +95,14 @@ type BacktestService struct {
 
 // BacktestServiceDeps mengumpulkan dependensi layanan backtest.
 type BacktestServiceDeps struct {
-	Runs     *repository.BacktestRepository
-	Users    userFinder
-	Coverage *BacktestCoverageService
-	Provider ProviderCandleBacktest
-	Features TierFeatureReader
-	Logger   *slog.Logger
+	Runs          *repository.BacktestRepository
+	Users         userFinder
+	Coverage      *BacktestCoverageService
+	Provider      ProviderCandleBacktest
+	Features      TierFeatureReader
+	Logger        *slog.Logger
+	Clock         func() time.Time
+	EngineVersion string
 }
 
 // NewBacktestService merangkai layanan backtest.
@@ -106,28 +111,53 @@ func NewBacktestService(deps BacktestServiceDeps) *BacktestService {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &BacktestService{
-		runs:     deps.Runs,
-		users:    deps.Users,
-		coverage: deps.Coverage,
-		provider: deps.Provider,
-		features: deps.Features,
-		logger:   logger,
-		zonaHari: waktuHarian(),
-		antrean:  make(chan string, 64),
+	clock := deps.Clock
+	if clock == nil {
+		clock = func() time.Time { return time.Now().UTC() }
 	}
+	engineVer := strings.TrimSpace(deps.EngineVersion)
+	if engineVer == "" {
+		engineVer = ila.EngineVersion
+	}
+	return &BacktestService{
+		runs:          deps.Runs,
+		users:         deps.Users,
+		coverage:      deps.Coverage,
+		provider:      deps.Provider,
+		features:      deps.Features,
+		logger:        logger,
+		zonaHari:      waktuHarian(),
+		clock:         clock,
+		engineVersion: engineVer,
+		antrean:       make(chan string, 64),
+	}
+}
+
+func (s *BacktestService) versiEngine() string {
+	if s.engineVersion != "" {
+		return s.engineVersion
+	}
+	return ila.EngineVersion
+}
+
+func (s *BacktestService) now() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now().UTC()
 }
 
 // backtestHak mengumpulkan batas yang berlaku untuk seorang pengguna.
 type backtestHak struct {
 	Tier        string
 	Admin       bool
+	Allowed     bool
 	KuotaHarian int
 	BatasBulan  int
 	MaksAktif   int
 }
 
-// hakUntuk menghitung batas dari tier efektif, bukan dari kolom mentah.
+// hakUntuk menghitung batas dari tier efektif dan PlanFeature, bukan dari kolom mentah.
 func (s *BacktestService) hakUntuk(ctx context.Context, userID string) (backtestHak, error) {
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
@@ -140,21 +170,50 @@ func (s *BacktestService) hakUntuk(ctx context.Context, userID string) (backtest
 		return backtestHak{
 			Tier:        model.TierPlus,
 			Admin:       true,
+			Allowed:     true,
 			KuotaHarian: 0, // 0 berarti tanpa batas
 			BatasBulan:  BatasBulanPlus,
 			MaksAktif:   MaksJobBersamaanPerAdmin,
 		}, nil
 	}
 
-	tier := effectiveTier(user, time.Now().UTC())
-	switch tier {
-	case model.TierPlus:
-		return backtestHak{Tier: tier, KuotaHarian: KuotaHarianPlus, BatasBulan: BatasBulanPlus, MaksAktif: MaksJobAktifPerUser}, nil
-	case model.TierBasic:
-		return backtestHak{Tier: tier, KuotaHarian: KuotaHarianBasic, BatasBulan: BatasBulanBasic, MaksAktif: MaksJobAktifPerUser}, nil
-	default:
-		return backtestHak{Tier: model.TierFree, KuotaHarian: KuotaHarianFree, BatasBulan: BatasBulanFree, MaksAktif: MaksJobAktifPerUser}, nil
+	tier := effectiveTier(user, s.now())
+	allowed := model.DefaultTierBacktestEnabled(tier)
+	if s.features != nil {
+		fallback := "false"
+		if allowed {
+			fallback = "true"
+		}
+		raw := strings.ToLower(strings.TrimSpace(s.features.Feature(ctx, tier, model.FeatureBacktestEnabled, fallback)))
+		allowed = raw == "true" || raw == "1"
 	}
+
+	kuota := model.DefaultTierBacktestDailyQuota(tier)
+	if s.features != nil {
+		raw := strings.TrimSpace(s.features.Feature(ctx, tier, model.FeatureBacktestDailyQuota, strconv.Itoa(kuota)))
+		if parsed, parseErr := strconv.Atoi(raw); parseErr == nil && parsed >= 0 {
+			kuota = parsed
+		}
+	}
+	if !allowed {
+		kuota = 0
+	}
+
+	batasBulan := BatasBulanFree
+	switch tier {
+	case model.TierPlus, model.TierUltimate, model.TierPioneer:
+		batasBulan = BatasBulanPlus
+	case model.TierBasic:
+		batasBulan = BatasBulanBasic
+	}
+
+	return backtestHak{
+		Tier:        tier,
+		Allowed:     allowed,
+		KuotaHarian: kuota,
+		BatasBulan:  batasBulan,
+		MaksAktif:   MaksJobAktifPerUser,
+	}, nil
 }
 
 // Cakupan mengembalikan cakupan data historis satu simbol untuk pengguna.
@@ -204,12 +263,20 @@ func (s *BacktestService) Kuota(ctx context.Context, userID string) (dto.Backtes
 		return dto.BacktestQuotaResponse{}, err
 	}
 
-	tanggal := time.Now().In(s.zonaHari).Format("2006-01-02")
+	tanggal := s.now().In(s.zonaHari).Format("2006-01-02")
 	balasan := dto.BacktestQuotaResponse{
 		Tier:          hak.Tier,
 		BatasHarian:   hak.KuotaHarian,
 		MaksHari:      BatasRentangHariMaks,
 		RentangMaksRb: hak.BatasBulan,
+	}
+
+	if !hak.Allowed {
+		balasan.BatasHarian = 0
+		balasan.Sisa = 0
+		balasan.BisaJalankan = false
+		balasan.Alasan = "Fitur backtest tersedia mulai paket Plus ke atas. Silakan upgrade paket Anda."
+		return balasan, nil
 	}
 
 	if hak.Admin || hak.KuotaHarian <= 0 {
@@ -226,7 +293,7 @@ func (s *BacktestService) Kuota(ctx context.Context, userID string) (dto.Backtes
 	balasan.Terpakai = hak.KuotaHarian - sisa
 	balasan.BisaJalankan = sisa > 0
 	if !balasan.BisaJalankan {
-		balasan.Alasan = "Jatah backtest hari ini sudah habis. Sisa jatah kembali besok."
+		balasan.Alasan = "Jatah backtest hari ini sudah habis. Sisa jatah kembali pukul 00:00 WIB."
 	}
 	return balasan, nil
 }
@@ -240,6 +307,9 @@ func (s *BacktestService) Buat(ctx context.Context, userID string, req dto.Backt
 	hak, err := s.hakUntuk(ctx, userID)
 	if err != nil {
 		return dto.BacktestRunResponse{}, err
+	}
+	if !hak.Allowed {
+		return dto.BacktestRunResponse{}, fmt.Errorf("%w: fitur backtest hanya tersedia mulai paket Plus ke atas. Silakan upgrade paket Anda", apperror.ErrForbidden)
 	}
 
 	pasangan, ok := CariPasanganBacktest(req.HTF, req.LTF)
@@ -262,7 +332,7 @@ func (s *BacktestService) Buat(ctx context.Context, userID string, req dto.Backt
 	dari := time.Unix(req.Dari, 0).UTC()
 	sampai := time.Unix(req.Sampai, 0).UTC()
 
-	if hemat := time.Now().UTC().AddDate(0, 0, 2); sampai.After(hemat) {
+	if hemat := s.now().AddDate(0, 0, 2); sampai.After(hemat) {
 		return dto.BacktestRunResponse{}, fmt.Errorf("%w: tanggal akhir tidak boleh melewati hari ini", apperror.ErrBadRequest)
 	}
 
@@ -278,7 +348,7 @@ func (s *BacktestService) Buat(ctx context.Context, userID string, req dto.Backt
 	// daripada AddDate(0,-6,0). Tanpa toleransi ini, pengguna yang memilih
 	// "enam bulan terakhir" persis ditolak karena selisih beberapa detik —
 	// dan pesan "hanya enam bulan terakhir" terbaca seperti salah sistem.
-	batasAwal := time.Now().UTC().AddDate(0, -batasBulan, -1)
+	batasAwal := s.now().AddDate(0, -batasBulan, -1)
 	if dari.Before(batasAwal) {
 		return dto.BacktestRunResponse{}, fmt.Errorf("%w: paket %s hanya bisa menguji %d bulan terakhir", apperror.ErrBadRequest, hak.Tier, batasBulan)
 	}
@@ -340,7 +410,7 @@ func (s *BacktestService) Buat(ctx context.Context, userID string, req dto.Backt
 		sampai = time.Unix(rentang.Selesai, 0).UTC()
 	}
 
-	tanggal := time.Now().In(s.zonaHari).Format("2006-01-02")
+	tanggal := s.now().In(s.zonaHari).Format("2006-01-02")
 	pakaiKuota := !hak.Admin && hak.KuotaHarian > 0
 	if pakaiKuota {
 		if err := s.runs.KlaimKuota(ctx, userID, tanggal, hak.KuotaHarian); err != nil {
@@ -352,17 +422,18 @@ func (s *BacktestService) Buat(ctx context.Context, userID string, req dto.Backt
 	}
 
 	run := &model.BacktestRun{
-		UserID:      userID,
-		Symbol:      symbol,
-		HTF:         pasangan.HTF,
-		LTF:         pasangan.LTF,
-		RangeFrom:   dari,
-		RangeTo:     sampai,
-		Equity:      equity,
-		RiskPercent: risk,
-		Strategy:    "ila-2.0",
-		StrategyVer: ila.Version,
-		Status:      model.BacktestStatusQueued,
+		UserID:        userID,
+		Symbol:        symbol,
+		HTF:           pasangan.HTF,
+		LTF:           pasangan.LTF,
+		RangeFrom:     dari,
+		RangeTo:       sampai,
+		Equity:        equity,
+		RiskPercent:   risk,
+		Strategy:      "ila-2.0",
+		StrategyVer:   ila.Version,
+		EngineVersion: s.versiEngine(),
+		Status:        model.BacktestStatusQueued,
 	}
 	if err := s.runs.Buat(ctx, run); err != nil {
 		// Job tidak pernah lahir, jadi jatah yang terlanjur dipotong harus
@@ -545,20 +616,22 @@ func (s *BacktestService) pastikanMilik(ctx context.Context, userID, id string) 
 // ringkas mengubah baris run menjadi balasan API.
 func (s *BacktestService) ringkas(run *model.BacktestRun, _ backtest.Result) dto.BacktestRunResponse {
 	balasan := dto.BacktestRunResponse{
-		ID:         run.ID,
-		Symbol:     run.Symbol,
-		HTF:        run.HTF,
-		LTF:        run.LTF,
-		Status:     run.Status,
-		Error:      run.ErrorMsg,
-		Dari:       run.RangeFrom.Unix(),
-		Sampai:     run.RangeTo.Unix(),
-		Equity:     run.Equity,
-		Risk:       run.RiskPercent,
-		DibuatPada: run.CreatedAt.Unix(),
-		Strategi:   run.Strategy,
-		Versi:      run.StrategyVer,
-		KodeCommit: run.CodeCommit,
+		ID:            run.ID,
+		Symbol:        run.Symbol,
+		HTF:           run.HTF,
+		LTF:           run.LTF,
+		Status:        run.Status,
+		Error:         run.ErrorMsg,
+		Dari:          run.RangeFrom.Unix(),
+		Sampai:        run.RangeTo.Unix(),
+		Equity:        run.Equity,
+		Risk:          run.RiskPercent,
+		DibuatPada:    run.CreatedAt.Unix(),
+		Strategi:      run.Strategy,
+		Versi:         run.StrategyVer,
+		EngineVersion: run.EngineVersion,
+		CacheHit:      run.CacheHit,
+		KodeCommit:    run.CodeCommit,
 		Statistik: dto.BacktestStatsDTO{
 			TotalTrade:    run.TotalTrades,
 			Menang:        run.Wins,

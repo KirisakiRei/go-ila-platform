@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
-import { ArrowRight, BellRing, ChevronDown, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowRight, BellRing, ChevronDown, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import {
   Button,
   Card,
@@ -12,8 +12,10 @@ import {
   StatusDot,
   TradeStatusGroup,
 } from '@/components/ui'
+import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { useAccounts, usePositions, useSignals, useSystemStatus } from '@/lib/queries'
 import { formatDateTime, formatMoney, formatR } from '@/lib/format'
+import { tierDailyTradeWarnAt } from '@/lib/tier'
 import { cn } from '@/lib/utils'
 import type { BrokerAccount } from '@/types/api'
 import { PageHeaderActions } from './components/PageHeaderActions'
@@ -307,8 +309,10 @@ function DashboardAccountSelector({
 }
 
 export default function DashboardPage() {
+  const { user } = useAuthContext()
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const { data: accounts } = useAccounts()
+  const { data: systemStatus } = useSystemStatus()
   const [storedAccountId, setStoredAccountId] = useState<string>(() => {
     try {
       return localStorage.getItem(DASHBOARD_ACCOUNT_KEY) ?? ''
@@ -335,6 +339,13 @@ export default function DashboardPage() {
   }, [selectedAccount])
 
   const selectedAccountId = selectedAccount?.id
+  const warnAt = tierDailyTradeWarnAt(user?.tier)
+  const selectedDaily =
+    (selectedAccountId ? systemStatus?.daily_by_account?.[selectedAccountId] : undefined) ??
+    systemStatus?.daily
+  const selectedUsedTrades = selectedDaily?.total_trades ?? 0
+  const selectedMaxTrades = selectedDaily?.max_trades ?? selectedAccount?.max_daily_trades ?? 5
+  const showUltimateRiskWarning = warnAt > 0 && selectedUsedTrades >= warnAt
 
   return (
     <>
@@ -375,6 +386,27 @@ export default function DashboardPage() {
 
         {/* Banner Aksi Cepat — hanya muncul bila ada sinyal READY_TO_ENTRY */}
         <ActionableSignalBanner />
+
+        {/* Peringatan risiko overtrading (khusus Ultimate saat masuk trade ke-3+) */}
+        {showUltimateRiskWarning && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/[0.08] px-3.5 py-2.5 text-xs sm:items-center sm:px-4"
+          >
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 sm:mt-0"
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-foreground tabular-nums">
+                Peringatan Risiko Harian: {selectedUsedTrades}/{selectedMaxTrades} trade pada akun ini
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Anda sudah mencapai trade ke-{selectedUsedTrades} hari ini. Evaluasi risiko sebelum melanjutkan eksekusi berikutnya — kuota reset pukul 00:00 WIB.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Baris 1: 4 Kartu KPI (2x2 kompak di HP/tablet, 4x1 di xl) */}
         <div data-tour="dashboard-summary">

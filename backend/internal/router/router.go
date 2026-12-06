@@ -247,8 +247,12 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Saklar metode butuh daftar akun dan hak tier, sedangkan AccountService butuh
 	// saklar untuk menyiapkan bawaan saat pair baru dipantau. Siklus ini diputus
 	// dengan pemasangan setter setelah keduanya jadi.
+	tierFeatureReader := repository.NewTierFeatureReader(db)
+	tierResolver := service.TierResolver(userRepo)
+
 	strategySwitchService := service.NewStrategySwitchService(accountRepo, accountPairStrategyRepo, pairCatalogService, accountService)
 	service.SetStrategySwitchSeeder(accountService, strategySwitchService)
+	service.SetStrategySwitchLimits(strategySwitchService, tierResolver, tierFeatureReader)
 	service.WithSignupSubscriber(authService, accountService)
 
 	// Saklar timeframe: pasangan datang dari data sinyal nyata, sedangkan hak
@@ -260,8 +264,8 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		accountPairTimeframeRepo,
 		signalRepo,
 		accountService,
-		service.TierResolver(userRepo),
-		repository.NewTierFeatureReader(db),
+		tierResolver,
+		tierFeatureReader,
 	)
 	service.SetAccountStrategyLister(accountService, accountPairStrategyRepo)
 	service.SetTimeframeAccountPairs(timeframeSwitchService, subscriptionRepo)
@@ -397,7 +401,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Runner mengurus uang sungguhan; backtest hanya membaca data historis dan
 	// tidak boleh berbagi jalur dengan eksekusi live.
 	backtestRepo := repository.NewBacktestRepository(db)
-	backtestProvider := market.NewTradingViewProvider()
+	backtestProvider := service.NewCachedBacktestProvider(market.NewTradingViewProvider(), nil, 0)
 	backtestService := service.NewBacktestService(service.BacktestServiceDeps{
 		Runs:     backtestRepo,
 		Users:    userRepo,
@@ -468,17 +472,19 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		Repo:         assistantRepo,
 		LLM:          aiLLM,
 		Tools: assistant.ToolDeps{
-			Signals:        tradingService,
-			SignalByID:     assistantSignalReader{signalReader: signalReader{repo: signalRepo}, runner: runnerRepo},
-			Journal:        journalRepo,
-			Accounts:       accountService,
-			Pairs:          pairCatalogService,
-			PairMeta:       pairRepo,
-			Candles:        marketService,
-			Quota:          runnerRepo,
-			Users:          userRepo,
-			Features:       repository.NewTierFeatureReader(db),
-			MaxDailyTrades: cfg.MaxDailyTrades,
+			Signals:         tradingService,
+			SignalByID:      assistantSignalReader{signalReader: signalReader{repo: signalRepo}, runner: runnerRepo},
+			Journal:         journalRepo,
+			Accounts:        accountService,
+			WatchTimeframes: accountPairTimeframeRepo,
+			Backtest:        backtestService,
+			Pairs:           pairCatalogService,
+			PairMeta:        pairRepo,
+			Candles:         marketService,
+			Quota:           runnerRepo,
+			Users:           userRepo,
+			Features:        repository.NewTierFeatureReader(db),
+			MaxDailyTrades:  cfg.MaxDailyTrades,
 		},
 		CompactOpts: assistant.CompactionOptions{
 			IdleAfter:   cfg.AICompactIdleAfter,
@@ -639,11 +645,17 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	r.POST("/internal/connector/notify", connectorHandler.InternalNotify)
 	r.POST("/internal/connector/alert", connectorHandler.InternalAlert)
 
-	// Manifest versi & unduhan binary konektor (publik agar auto-updater Desktop/Android
-	// bisa mengunduh di background tanpa cookie sesi; binary tidak memuat rahasia apa pun).
+	// Manifest versi tetap publik agar auto-updater bisa mengecek versi terbaru,
+	// sedangkan unduhan binary (.ex5/.exe/.apk) wajib autentikasi (sesi user atau
+	// token konektor) serta lolos gate FeatureLocalConnector (Ultimate/Pioneer).
 	connDownloadsLimiter := middleware.NewRateLimiter(30, time.Minute)
+	userSessionAuth := middleware.Auth(newTokenIssuer(cfg), cfg.SessionCookieName, userRepo)
 	r.GET("/api/v1/connectors/latest", middleware.RateLimitByIP(connDownloadsLimiter), connectorHandler.LatestManifest)
-	r.GET("/api/v1/connectors/downloads/:artifact", middleware.RateLimitByIP(connDownloadsLimiter), connectorHandler.DownloadArtifact)
+	r.GET("/api/v1/connectors/downloads/:artifact",
+		middleware.RateLimitByIP(connDownloadsLimiter),
+		connectorHandler.DownloadAuthMiddleware(userSessionAuth),
+		connectorHandler.DownloadArtifact,
+	)
 
 	// Protokol Local Connector (MT5 EA, Desktop Windows, Android APK).
 	// Diautentikasi lewat Bearer token konektor (SHA-256), bukan cookie sesi.
@@ -683,7 +695,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	}
 
 	me := r.Group("/api/v1")
-	me.Use(middleware.Auth(newTokenIssuer(cfg), cfg.SessionCookieName, userRepo))
+	me.Use(userSessionAuth)
 
 	// Unduhan lampiran laporan bug menerima DUA jenis sesi: pemilik laporan
 	// (cookie pengguna) dan admin yang men-triage (cookie admin). Middleware

@@ -12,8 +12,10 @@ import (
 	"ila-strategy/indicators"
 
 	"ila/backend/internal/backtest"
+	"ila/backend/internal/dto"
 	"ila/backend/internal/market"
 	"ila/backend/internal/model"
+	"ila/backend/internal/repository"
 )
 
 // jumlahWorkerBacktest menentukan berapa job yang boleh berjalan serentak.
@@ -127,6 +129,19 @@ func (s *BacktestService) jalankanSatu(ctx context.Context, run *model.BacktestR
 	mulai := time.Now()
 	s.logger.Info("backtest mulai", "run", run.ID, "symbol", run.Symbol, "htf", run.HTF, "ltf", run.LTF)
 
+	if run.EngineVersion == "" {
+		run.EngineVersion = s.versiEngine()
+	}
+
+	// Lapisan Cache 1: exact-match untuk rentang historis final (RangeTo <= 00:00 WIB hari ini).
+	if hit, cacheErr := s.cobaIsiDariCache(ctxJob, run); cacheErr != nil {
+		s.logger.Warn("gagal memeriksa cache backtest, lanjut hitung ulang", "run", run.ID, "error", cacheErr.Error())
+	} else if hit {
+		s.logger.Info("backtest selesai dari cache", "run", run.ID,
+			"trade", run.TotalTrades, "durasi_ms", time.Since(mulai).Milliseconds())
+		return nil
+	}
+
 	candleHTF, candleLTF, err := s.ambilCandleRun(ctxJob, run)
 	if err != nil {
 		s.logger.Warn("backtest gagal mengambil data", "run", run.ID, "error", err.Error())
@@ -204,11 +219,21 @@ func (s *BacktestService) ambilCandleRun(ctx context.Context, run *model.Backtes
 	ctxAmbil, batal := context.WithTimeout(ctx, 60*time.Second)
 	defer batal()
 
-	candleHTF, err := s.provider.FetchCandles(ctxAmbil, run.Symbol, "", run.HTF, batasCandleBacktest)
+	var candleHTF, candleLTF []market.Candle
+	var err error
+	if rangeProv, ok := s.provider.(RangeAwareCandleProvider); ok {
+		candleHTF, err = rangeProv.FetchCandlesForRange(ctxAmbil, run.Symbol, "", run.HTF, batasCandleBacktest, run.RangeTo)
+	} else {
+		candleHTF, err = s.provider.FetchCandles(ctxAmbil, run.Symbol, "", run.HTF, batasCandleBacktest)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("mengambil candle %s: %w", run.HTF, err)
 	}
-	candleLTF, err := s.provider.FetchCandles(ctxAmbil, run.Symbol, "", run.LTF, batasCandleBacktest)
+	if rangeProv, ok := s.provider.(RangeAwareCandleProvider); ok {
+		candleLTF, err = rangeProv.FetchCandlesForRange(ctxAmbil, run.Symbol, "", run.LTF, batasCandleBacktest, run.RangeTo)
+	} else {
+		candleLTF, err = s.provider.FetchCandles(ctxAmbil, run.Symbol, "", run.LTF, batasCandleBacktest)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("mengambil candle %s: %w", run.LTF, err)
 	}
@@ -217,6 +242,85 @@ func (s *BacktestService) ambilCandleRun(ctx context.Context, run *model.Backtes
 			run.HTF, len(candleHTF), run.LTF, len(candleLTF))
 	}
 	return ubahKeIndikator(candleHTF), ubahKeIndikator(candleLTF), nil
+}
+
+// cobaIsiDariCache memeriksa exact-match cache untuk rentang historis yang sudah
+// final (RangeTo <= 00:00 WIB hari ini). Rentang yang menyentuh hari berjalan
+// selalu dikembalikan false agar dihitung ulang dari candle aktif terbaru.
+func (s *BacktestService) cobaIsiDariCache(ctx context.Context, run *model.BacktestRun) (bool, error) {
+	if s.runs == nil || !IsHistoricalRangeFinal(run.RangeTo, s.now(), s.zonaHari) {
+		return false, nil
+	}
+	cached, trades, err := s.runs.CariCacheExact(ctx, repository.BacktestCacheKey{
+		EngineVersion: run.EngineVersion,
+		Symbol:        run.Symbol,
+		HTF:           run.HTF,
+		LTF:           run.LTF,
+		RangeFrom:     run.RangeFrom,
+		RangeTo:       run.RangeTo,
+		Equity:        run.Equity,
+		RiskPercent:   run.RiskPercent,
+	}, run.ID)
+	if err != nil || cached == nil {
+		return false, err
+	}
+
+	run.Status = model.BacktestStatusDone
+	run.CacheHit = true
+	run.TotalTrades = cached.TotalTrades
+	run.Wins = cached.Wins
+	run.Losses = cached.Losses
+	run.Expired = cached.Expired
+	run.AmbiguousExits = cached.AmbiguousExits
+	run.SignalsRejected = cached.SignalsRejected
+	run.WinRate = cached.WinRate
+	run.TotalR = cached.TotalR
+	run.MaxDrawdown = cached.MaxDrawdown
+	run.ProfitFactor = cached.ProfitFactor
+	run.EquityCurveJSON = cached.EquityCurveJSON
+	selesai := s.now()
+	run.FinishedAt = &selesai
+
+	cloned := make([]model.BacktestTrade, len(trades))
+	for i := range trades {
+		item := trades[i]
+		item.Base = model.Base{}
+		item.RunID = run.ID
+		cloned[i] = item
+	}
+	if err := s.runs.SimpanHasil(ctx, run, cloned); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// TryFillFromCache mencoba memenuhi run yang baru dibuat secara instan dari
+// exact-match cache historis (RangeTo <= 00:00 WIB). Bila belum ada cache,
+// run tetap dibiarkan di antrean worker asinkron.
+func (s *BacktestService) TryFillFromCache(ctx context.Context, userID, runID string) (*dto.BacktestRunResponse, bool, error) {
+	if s.runs == nil {
+		return nil, false, nil
+	}
+	run, err := s.runs.AmbilMilik(ctx, runID, userID)
+	if err != nil || run == nil {
+		return nil, false, err
+	}
+	if run.Status == model.BacktestStatusDone {
+		res := s.ringkas(run, backtest.Result{})
+		return &res, run.CacheHit, nil
+	}
+	if run.Status != model.BacktestStatusQueued {
+		return nil, false, nil
+	}
+	if run.EngineVersion == "" {
+		run.EngineVersion = s.versiEngine()
+	}
+	hit, err := s.cobaIsiDariCache(ctx, run)
+	if err != nil || !hit {
+		return nil, false, err
+	}
+	res := s.ringkas(run, backtest.Result{})
+	return &res, true, nil
 }
 
 func (s *BacktestService) susunTrade(run *model.BacktestRun, hasil *backtest.Result, jendela []backtest.CandleWindow) []model.BacktestTrade {

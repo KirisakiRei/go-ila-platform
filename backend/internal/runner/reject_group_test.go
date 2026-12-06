@@ -103,31 +103,33 @@ func TestOverrideKuotaHanyaUntukPagarHarian(t *testing.T) {
 }
 
 // TestApproveMenembusKuotaHarian memastikan user tetap bisa eksekusi manual
-// setelah kuota otomatis habis. Batas harian hanya menghentikan sistem, bukan
-// mencabut keputusan pemilik akun.
+// saat batas akun (2) sudah penuh namun masih di bawah batas harian tier (Plus=3).
 func TestApproveMenembusKuotaHarian(t *testing.T) {
+	cur := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 	store := newFakeStore()
 	pub := &fakePublisher{}
-	addUser(store, "u1", "basic", "manual", true)
+	addUser(store, "u1", "plus", "manual", true)
+	store.accounts["acct-u1"].MaxDailyTrades = 2
 
-	// Kuota otomatis sudah penuh: dua trade selesai hari ini untuk akun broker ini.
-	store.accountDaily[dailyKey("acct-u1", runner.DayKey(time.Now()))] = &model.AccountDailySummary{
+	// Kuota akun (2) sudah penuh, masih di bawah batas tier Plus (3).
+	store.accountDaily[dailyKey("acct-u1", runner.DayKey(cur))] = &model.AccountDailySummary{
 		BrokerAccountID: "acct-u1",
 		UserID:          "u1",
-		Day:             runner.DayKey(time.Now()),
+		Day:             runner.DayKey(cur),
 		TotalTrades:     2,
 		LossCount:       2,
 	}
 
-	svc := newService(store, pub)
-	svc.HandleSignal(context.Background(), readySignal("XAUUSD", time.Hour))
+	svc := newWeekdayService(store, pub, func() time.Time { return cur })
+	sig := weekdaySignal("sig-XAUUSD", "XAUUSD", cur, 0)
+	svc.HandleSignal(context.Background(), sig)
 
 	reason, err := svc.Approve(context.Background(), "u1", "sig-XAUUSD", "acct-u1")
 	if err != nil {
 		t.Fatalf("Approve: %v", err)
 	}
 	if reason != runner.RejectNone {
-		t.Fatalf("eksekusi manual seharusnya lolos walau kuota habis, ditolak: %q", reason)
+		t.Fatalf("eksekusi manual di bawah batas tier seharusnya lolos, ditolak: %q", reason)
 	}
 
 	positions, _ := store.ListOpenPositionsByUser(context.Background(), "u1")

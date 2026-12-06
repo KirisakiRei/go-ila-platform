@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log/slog"
 	"os"
 	"time"
@@ -20,6 +21,10 @@ import (
 // Dipakai saat pengembangan dan saat penyiapan awal; produksi tetap disarankan
 // memakai migrasi SQL yang eksplisit.
 func main() {
+	syncFiveTier := flag.Bool("sync-plans", false, "Selaraskan katalog 5 tier (harga, fitur, guard, is_public) ke database")
+	promotePioneer := flag.Bool("promote-pioneer", false, "Pindahkan seluruh pengguna non-admin aktif eksisting ke tier pioneer")
+	flag.Parse()
+
 	_ = godotenv.Load()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -101,7 +106,7 @@ func main() {
 		&model.AccountPairTimeframe{},
 		&model.BacktestRun{}, &model.BacktestTrade{}, &model.BacktestQuota{},
 		&model.WebPushVAPID{}, &model.WebPushSubscription{},
-		&model.AISession{}, &model.AIMessage{}, &model.AIUserMemory{},
+		&model.AISession{}, &model.AIMessage{}, &model.AIUserMemory{}, &model.AIQuota{},
 		&model.ManualJournalAccount{}, &model.ManualJournalCapital{}, &model.ManualJournalEntry{},
 		&model.ManualJournalScreenshot{}, &model.ManualJournalImportToken{},
 		&model.ManualJournalReview{}, &model.ManualJournalReviewSetting{},
@@ -140,6 +145,22 @@ func main() {
 	if err := repository.SeedPlans(ctx, db); err != nil {
 		logger.Error("paket bawaan gagal disiapkan", "error", err.Error())
 		os.Exit(1)
+	}
+	if *syncFiveTier {
+		if err := repository.SyncFiveTierPlans(ctx, db); err != nil {
+			logger.Error("penyelarasan paket 5 tier gagal", "error", err.Error())
+			os.Exit(1)
+		}
+		logger.Info("katalog 5 tier berhasil diselaraskan")
+	}
+	var pioneerPromoted int64
+	if *promotePioneer {
+		pioneerPromoted, err = repository.PromoteActiveUsersToPioneer(ctx, db)
+		if err != nil {
+			logger.Error("migrasi pengguna ke pioneer gagal", "error", err.Error())
+			os.Exit(1)
+		}
+		logger.Info("migrasi pengguna aktif ke pioneer selesai", "jumlah", pioneerPromoted)
 	}
 
 	// Katalog pair awal diisi sekali; perubahan admin tidak pernah tertimpa.
@@ -205,5 +226,6 @@ func main() {
 		"saklar_metode_disalin", saklarDisalin,
 		"kolom_strategy_dihapus", kolomDihapus,
 		"superadmin_dikunci", superadminDikunci,
+		"pioneer_dipromosikan", pioneerPromoted,
 	)
 }

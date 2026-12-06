@@ -388,7 +388,11 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 			account = acc
 		}
 	}
-	policy := s.accountPolicy(ctx, account)
+	tier := ""
+	if user, userErr := s.loadUser(ctx, pos.UserID); userErr == nil && user != nil {
+		tier = EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+	}
+	policy := s.accountPolicy(ctx, account, tier)
 
 	// Hasil yang tidak diketahui tidak dicatat sebagai kalah: mencatatnya
 	// akan menghabiskan kuota user tanpa trade yang benar-benar kalah
@@ -411,8 +415,21 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 		MaxTrades:   policy.MaxTrades,
 	}
 
-	// 1 win = stop trading hari ini untuk akun broker ini.
-	if won && policy.StopAfterWin {
+	// Sisa kuota dan jumlah win dibaca setelah pencatatan agar evaluasi
+	// max_win_stop akurat (mis. 2 win baru mengunci hari).
+	winCount := 0
+	if pos.BrokerAccountID != "" {
+		if summary, err := s.store.GetAccountDailySummary(ctx, pos.BrokerAccountID, day); err == nil && summary != nil {
+			daily.TotalTrades = summary.TotalTrades
+			winCount = summary.WinCount
+		}
+	} else if summary, err := s.store.GetDailySummary(ctx, pos.UserID, day); err == nil && summary != nil {
+		daily.TotalTrades = summary.TotalTrades
+		winCount = summary.WinCount
+	}
+
+	// Kunci sisa hari WIB bila jumlah win mencapai max_win_stop akun.
+	if winLimit := policy.EffectiveMaxWinStop(); won && winLimit > 0 && winCount >= winLimit {
 		var lockErr error
 		if pos.BrokerAccountID != "" {
 			lockErr = s.store.LockAccountDaily(ctx, pos.UserID, pos.BrokerAccountID, day, string(RejectDailyWin))
@@ -425,15 +442,6 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 			daily.Locked = true
 			daily.LockReason = string(RejectDailyWin)
 		}
-	}
-
-	// Sisa kuota dibaca setelah pencatatan agar pesan yang dikirim akurat.
-	if pos.BrokerAccountID != "" {
-		if summary, err := s.store.GetAccountDailySummary(ctx, pos.BrokerAccountID, day); err == nil && summary != nil {
-			daily.TotalTrades = summary.TotalTrades
-		}
-	} else if summary, err := s.store.GetDailySummary(ctx, pos.UserID, day); err == nil && summary != nil {
-		daily.TotalTrades = summary.TotalTrades
 	}
 
 	s.logger.Info("posisi ditutup",

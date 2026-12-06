@@ -5,8 +5,10 @@ import {
   brokerDisplayName,
   ConnectorHealthBadge,
 } from '@/features/accounts/components/ConnectorHealthBadge'
+import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { useAccounts, useSystemStatus } from '@/lib/queries'
 import { formatMoney } from '@/lib/format'
+import { tierDailyTradeWarnAt } from '@/lib/tier'
 import { cn } from '@/lib/utils'
 
 export function BrokerStatusCard({
@@ -14,8 +16,10 @@ export function BrokerStatusCard({
 }: {
   selectedAccountId?: string
 } = {}) {
+  const { user } = useAuthContext()
   const { data: accounts, isLoading } = useAccounts()
   const { data: status } = useSystemStatus()
+  const warnAt = tierDailyTradeWarnAt(user?.tier)
 
   const list = accounts ?? []
 
@@ -130,7 +134,13 @@ export function BrokerStatusCard({
                       <span>·</span>
                       <span className="font-mono">{riskLabel}</span>
                       <span>·</span>
-                      <span className="font-mono tabular-nums" title="Limit trade hari ini">
+                      <span
+                        className={cn(
+                          'font-mono tabular-nums',
+                          warnAt > 0 && usedDaily >= warnAt && 'font-semibold text-amber-600 dark:text-amber-400',
+                        )}
+                        title="Limit trade harian (reset 00:00 WIB)"
+                      >
                         {usedDaily}/{maxDaily} hari ini
                       </span>
                     </div>

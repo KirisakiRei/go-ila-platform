@@ -768,6 +768,23 @@ func FormatPositionPartialCloseMessage(p PositionPartialCloseParams) Message {
 // Peluang entry & helper tampilan
 // ---------------------------------------------------------------------------
 
+// FormatDailyTradeWarningMessage memberi tahu user ketika akun sudah mencapai
+// ambang peringatan risiko harian (mis. trade ke-3 pada tier Ultimate).
+func FormatDailyTradeWarningMessage(accountLabel string, tradeCount, maxTrades int, link string) Message {
+	var b strings.Builder
+	label := strings.TrimSpace(accountLabel)
+	if label == "" {
+		label = "Akun Broker"
+	}
+	fmt.Fprintf(&b, "⚠️ %s\nPeringatan batas risiko harian\n\n", escapeHTML(label))
+	b.WriteString(makeBox([][2]string{
+		{"Trade hari ini", fmt.Sprintf("%d/%d", tradeCount, maxTrades)},
+		{"Reset kuota", "00:00 WIB"},
+	}))
+	fmt.Fprintf(&b, "\nAkun ini sudah menjalankan %d dari maksimal %d trade hari ini. Jaga disiplin risiko dan hindari overtrade.\n", tradeCount, maxTrades)
+	return Message{Text: b.String(), Buttons: tombolRadar("📊 Lihat Posisi", link)}
+}
+
 // FormatOpportunityMessage menyusun pesan untuk setup yang TIDAK dieksekusi
 // otomatis karena pasangan timeframe-nya hanya dipantau.
 //

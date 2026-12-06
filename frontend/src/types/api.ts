@@ -1,6 +1,6 @@
 /** Bentuk balasan seragam dari backend (pkg/httpx). */
 
-export type Tier = 'free' | 'basic' | 'plus'
+export type Tier = 'free' | 'basic' | 'plus' | 'ultimate' | 'pioneer'
 export type Role = 'user' | 'admin' | 'support'
 
 export type ApiResponse<T> = {
@@ -215,6 +215,7 @@ export type BrokerAccount = {
   risk_percent: number
   lot_size: number
   max_daily_trades?: number
+  max_win_stop?: number
   breakeven_enabled?: boolean
   breakeven_trigger_r?: number
   partial_close_enabled?: boolean
@@ -256,6 +257,8 @@ export type UpdateAccountPayload = {
   risk_percent?: number
   lot_size?: number
   max_daily_trades?: number
+  max_win_stop?: number
+  apply_max_win_stop_global?: boolean
   breakeven_enabled?: boolean
   breakeven_trigger_r?: number
   partial_close_enabled?: boolean

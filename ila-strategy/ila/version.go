@@ -26,4 +26,8 @@ const (
 	// VersionNumber adalah bagian angka saja, untuk perbandingan terurut
 	// ketika UI perlu mengurutkan hasil menurut versi.
 	VersionNumber = "2.1.2"
+
+	// EngineVersion adalah kunci deterministik versi mesin backtest untuk
+	// invalidasi cache hasil historis saat aturan strategi berubah.
+	EngineVersion = Version
 )

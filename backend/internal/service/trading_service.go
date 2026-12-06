@@ -10,10 +10,10 @@ import (
 	"ila/backend/internal/runner"
 )
 
-// FreeTierDelay adalah jeda tampil sinyal untuk tier Free (plans/14 §3.1).
-// Memotong jumlah sinyal akan membuat user tidak bisa menilai produk, jadi
-// yang dibatasi adalah kecepatan, bukan isinya.
-const FreeTierDelay = 15 * time.Minute
+// FreeTierDelay adalah jeda tampil sinyal untuk tier Free.
+// Sesuai Plan 30, tier Free tidak diberi delay (0 menit); pembedaan ada pada
+// batas 1 pair, 2 cycle, dan strategi ILA 2.0 tanpa eksekusi broker.
+const FreeTierDelay = 0 * time.Minute
 
 // Batas jumlah baris yang dikembalikan daftar dashboard.
 const (
@@ -218,7 +218,7 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 		// Pengecualian: status pemantauan radar (WAIT_*) dikecualikan dari jeda
 		// agar dashboard radar tetap bergerak real-time untuk seluruh pengguna.
 		delayed := false
-		if tier == "free" && !model.IsWaitingSignalStatus(signal.Status) {
+		if FreeTierDelay > 0 && tier == "free" && !model.IsWaitingSignalStatus(signal.Status) {
 			visibleAt := signal.PublishedAt.Add(FreeTierDelay)
 			if now.Before(visibleAt) {
 				continue
@@ -360,7 +360,7 @@ func waktuTerjadi(signal *model.Signal) time.Time {
 // signalRetention mengembalikan rentang riwayat sinyal per tier.
 func signalRetention(tier string) time.Duration {
 	switch tier {
-	case "plus":
+	case "plus", "ultimate", "pioneer":
 		return 365 * 24 * time.Hour
 	case "basic":
 		return 90 * 24 * time.Hour

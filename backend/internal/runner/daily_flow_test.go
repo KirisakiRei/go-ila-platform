@@ -2,6 +2,7 @@ package runner
 
 import (
 	"testing"
+	"time"
 )
 
 // Aturan harian yang disepakati owner:
@@ -92,5 +93,41 @@ func TestHariBaruKuotaPulih(t *testing.T) {
 	hariIni := DailyStatus{}
 	if reason := EvaluateDaily(hariIni, policy); reason != RejectNone {
 		t.Fatalf("hari baru seharusnya boleh entry, dapat %q", reason)
+	}
+}
+
+func TestMaxWinStopPerAkunDanResetWIB(t *testing.T) {
+	// max_win_stop = 2 pada kuota 5 trade/hari: 1 win belum mengunci, 2 win mengunci.
+	p2 := DailyPolicy{MaxTrades: 5, StopAfterWin: true, MaxWinStop: 2, MaxLosses: 5}.Clamp()
+	if got := EvaluateDaily(DailyStatus{WinCount: 1, TotalTrades: 1}, p2); got != RejectNone {
+		t.Fatalf("1 win dengan max_win_stop=2 harus masih lolos, dapat %q", got)
+	}
+	if got := EvaluateDaily(DailyStatus{WinCount: 2, TotalTrades: 2}, p2); got != RejectDailyWin {
+		t.Fatalf("2 win dengan max_win_stop=2 harus terkunci, dapat %q", got)
+	}
+
+	// max_win_stop = 0 (nonaktif): win tidak mengunci sampai mencapai MaxTrades.
+	p0 := DailyPolicy{MaxTrades: 5, StopAfterWin: false, MaxWinStop: 0, MaxLosses: 5}.Clamp()
+	if got := EvaluateDaily(DailyStatus{WinCount: 4, TotalTrades: 4}, p0); got != RejectNone {
+		t.Fatalf("4 win dengan max_win_stop=0 harus masih lolos, dapat %q", got)
+	}
+	if got := EvaluateDaily(DailyStatus{WinCount: 5, TotalTrades: 5}, p0); got != RejectDailyQuota {
+		t.Fatalf("trade ke-6 harus ditolak kuota habis, dapat %q", got)
+	}
+
+	// Free (MaxTrades = 0): selalu ditolak.
+	pFree := DailyPolicy{MaxTrades: 0}
+	if got := EvaluateDaily(DailyStatus{}, pFree); got != RejectDailyQuota {
+		t.Fatalf("MaxTrades=0 harus ditolak, dapat %q", got)
+	}
+
+	// Reset tepat melewati 00:00 WIB (16:59 UTC vs 17:00 UTC).
+	sebelumReset := time.Date(2026, 12, 8, 16, 59, 59, 0, time.UTC) // 23:59:59 WIB
+	sesudahReset := time.Date(2026, 12, 8, 17, 0, 0, 0, time.UTC)   // 00:00:00 WIB hari berikutnya
+	if DayKey(sebelumReset) == DayKey(sesudahReset) {
+		t.Fatalf("DayKey harus berganti tepat 00:00 WIB: %s == %s", DayKey(sebelumReset), DayKey(sesudahReset))
+	}
+	if DayKey(sebelumReset) != "2026-12-08" || DayKey(sesudahReset) != "2026-12-09" {
+		t.Fatalf("DayKey WIB salah: sebelum=%s sesudah=%s", DayKey(sebelumReset), DayKey(sesudahReset))
 	}
 }

@@ -334,12 +334,12 @@ func TestBasicMaksimalSatuAkun(t *testing.T) {
 	}
 }
 
-func TestPlusMaksimalTigaAkun(t *testing.T) {
+func TestPlusMaksimalDuaAkun(t *testing.T) {
 	user := newTestUser("plus")
 	svc, _, _ := newTestAccountService(t, user, &fakeStrategies{ila3: "general"})
 
-	for i := 0; i < 3; i++ {
-		// Tiga akun nyata memakai token berbeda: satu token = satu akun.
+	for i := 0; i < 2; i++ {
+		// Dua akun nyata memakai token berbeda: satu token = satu akun.
 		if _, err := svc.Create(context.Background(), userIDTest, dto.CreateAccountRequest{
 			BrokerType: "matchtrader", Token: sampleToken + "-akun-" + string(rune('1'+i)),
 		}); err != nil {
@@ -348,9 +348,9 @@ func TestPlusMaksimalTigaAkun(t *testing.T) {
 	}
 
 	if _, err := svc.Create(context.Background(), userIDTest, dto.CreateAccountRequest{
-		BrokerType: "matchtrader", Token: sampleToken + "-akun-4",
+		BrokerType: "matchtrader", Token: sampleToken + "-akun-3",
 	}); err == nil {
-		t.Fatal("akun keempat pada tier Plus seharusnya ditolak")
+		t.Fatal("akun ketiga pada tier Plus seharusnya ditolak")
 	}
 }
 
@@ -476,14 +476,20 @@ func TestTokenKosongDitolak(t *testing.T) {
 }
 
 func TestSubscribeILA3PerluPlus(t *testing.T) {
-	user := newTestUser("basic")
-	svc, _, _ := newTestAccountService(t, user, &fakeStrategies{ila3: "general"})
-
-	_, err := svc.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{
+	freeUser := newTestUser("free")
+	svcFree, _, _ := newTestAccountService(t, freeUser, &fakeStrategies{ila3: "general"})
+	if _, err := svcFree.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{
 		Symbol: "XAUUSD", Strategy: "ila-3.0",
-	})
-	if err == nil {
-		t.Fatal("ILA 3.0 pada tier Basic seharusnya ditolak")
+	}); err == nil {
+		t.Fatal("ILA 3.0 pada tier Free seharusnya ditolak")
+	}
+
+	basicUser := newTestUser("basic")
+	svcBasic, _, _ := newTestAccountService(t, basicUser, &fakeStrategies{ila3: "general"})
+	if _, err := svcBasic.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{
+		Symbol: "XAUUSD", Strategy: "ila-3.0",
+	}); err != nil {
+		t.Fatalf("ILA 3.0 pada tier Basic (1 pair) seharusnya diizinkan: %v", err)
 	}
 }
 
@@ -524,20 +530,24 @@ func TestBatasSubscription(t *testing.T) {
 	user := newTestUser("plus")
 	svc, _, _ := newTestAccountService(t, user, &fakeStrategies{ila3: "off"})
 
-	symbols := []string{"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD", "USTEC"}
+	symbols := []string{
+		"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD",
+		"USDCHF", "NZDUSD", "USTEC", "US30", "SPX500", "EURJPY", "GBPJPY",
+	}
+	limit := model.DefaultTierMaxSymbols(model.TierPlus)
 	for i, sym := range symbols {
 		_, err := svc.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{Symbol: sym})
-		if i < MaxSubscriptionsPerUser && err != nil {
+		if i < limit && err != nil {
 			t.Fatalf("simbol ke-%d gagal: %v", i+1, err)
 		}
-		if i >= MaxSubscriptionsPerUser && err == nil {
-			t.Fatalf("simbol ke-%d seharusnya ditolak (batas %d)", i+1, MaxSubscriptionsPerUser)
+		if i >= limit && err == nil {
+			t.Fatalf("simbol ke-%d seharusnya ditolak (batas %d)", i+1, limit)
 		}
 	}
 }
 
 func TestStrategiesMenampilkanStatus(t *testing.T) {
-	user := newTestUser("basic")
+	user := newTestUser("free")
 	svc, _, _ := newTestAccountService(t, user, &fakeStrategies{ila3: "coming_soon"})
 
 	list, err := svc.Strategies(context.Background(), userIDTest)
@@ -547,7 +557,6 @@ func TestStrategiesMenampilkanStatus(t *testing.T) {
 	if len(list) != 2 {
 		t.Fatalf("jumlah strategi=%d, want 2", len(list))
 	}
-
 	var ila3 *dto.StrategyResponse
 	for i := range list {
 		if list[i].Version == "ila-3.0" {
@@ -558,7 +567,7 @@ func TestStrategiesMenampilkanStatus(t *testing.T) {
 		t.Fatal("ILA 3.0 tidak ada dalam daftar")
 	}
 	if ila3.Status != "coming_soon" || ila3.Available || ila3.Allowed {
-		t.Errorf("ILA 3.0 untuk Basic seharusnya coming_soon & tidak tersedia: %+v", *ila3)
+		t.Errorf("ILA 3.0 untuk Free seharusnya coming_soon & tidak diizinkan: %+v", *ila3)
 	}
 }
 

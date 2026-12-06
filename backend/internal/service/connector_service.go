@@ -18,6 +18,7 @@ import (
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
+	"ila/backend/internal/timezone"
 	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/cryptox"
 )
@@ -50,6 +51,7 @@ type ConnectorService interface {
 	UpdateFCMToken(ctx context.Context, account *model.BrokerAccount, fcmToken string) error
 
 	// Jalur user dashboard (auth: JWT user).
+	RequireLocalConnector(ctx context.Context, userID string) error
 	CreateMT5Account(ctx context.Context, userID string, req dto.CreateMT5AccountRequest) (*dto.ConnectorTokenResponse, error)
 	RotateConnectorToken(ctx context.Context, userID, accountID string) (*dto.ConnectorTokenResponse, error)
 	BootstrapAccount(ctx context.Context, userID, accountID string) (*dto.ConnectorBootstrapResponse, error)
@@ -197,12 +199,49 @@ func BuildConnectorHealth(account *model.BrokerAccount, sess *model.ConnectorSes
 	return out
 }
 
+func (s *connectorService) RequireLocalConnector(ctx context.Context, userID string) error {
+	if s.users == nil {
+		return nil
+	}
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		return apperror.ErrNotFound
+	}
+	if user.Role == "admin" || user.Role == "superadmin" {
+		return nil
+	}
+	tier := effectiveTier(user, s.clock())
+	allowed := model.DefaultTierLocalConnector(tier)
+	if s.features != nil {
+		fallback := "false"
+		if allowed {
+			fallback = "true"
+		}
+		raw := strings.ToLower(strings.TrimSpace(s.features.Feature(ctx, tier, model.FeatureLocalConnector, fallback)))
+		allowed = raw == "true" || raw == "1"
+	}
+	if !allowed {
+		return fmt.Errorf("%w: konektor lokal (MT5 EA, Desktop, dan Android APK) hanya tersedia pada paket Ultimate ke atas. Silakan upgrade paket Anda", apperror.ErrForbidden)
+	}
+	return nil
+}
+
 func (s *connectorService) Authenticate(ctx context.Context, rawToken string) (*model.BrokerAccount, error) {
 	token := strings.TrimSpace(rawToken)
 	if token == "" {
 		return nil, apperror.ErrUnauthorized
 	}
-	return s.repo.FindAccountByTokenHash(ctx, HashConnectorToken(token))
+	account, err := s.repo.FindAccountByTokenHash(ctx, HashConnectorToken(token))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.RequireLocalConnector(ctx, account.UserID); err != nil {
+		return nil, err
+	}
+	return account, nil
 }
 
 func (s *connectorService) Heartbeat(
@@ -211,6 +250,9 @@ func (s *connectorService) Heartbeat(
 	deviceID, clientType, clientVersion, deviceName string,
 	req dto.ConnectorHeartbeatRequest,
 ) (*dto.ConnectorHeartbeatResponse, error) {
+	if err := s.RequireLocalConnector(ctx, account.UserID); err != nil {
+		return nil, err
+	}
 	now := s.clock()
 	deviceID = strings.TrimSpace(deviceID)
 	if deviceID == "" {
@@ -363,6 +405,9 @@ func (s *connectorService) PollCommands(ctx context.Context, account *model.Brok
 }
 
 func (s *connectorService) AckCommand(ctx context.Context, account *model.BrokerAccount, cmdID, deviceID string) (*dto.ConnectorCommandResponse, error) {
+	if err := s.RequireLocalConnector(ctx, account.UserID); err != nil {
+		return nil, err
+	}
 	deviceID = strings.TrimSpace(deviceID)
 	if deviceID == "" {
 		return nil, fmt.Errorf("%w: header X-Device-Id wajib diisi", apperror.ErrBadRequest)
@@ -467,7 +512,7 @@ func (s *connectorService) ReportCommand(ctx context.Context, account *model.Bro
 		return err
 	}
 
-	dayKey := openedAt.Format("2006-01-02")
+	dayKey := timezone.DayKey(openedAt)
 	_ = s.repo.IncrementAccountDailyTrade(ctx, account.UserID, account.ID, dayKey)
 	_ = s.repo.UpdateUserSignalPosition(ctx, account.UserID, cmd.SignalID, pos.ID)
 	_ = s.repo.CompleteExecution(ctx, cmd.IdempotencyKey, pos.ID)
@@ -605,6 +650,9 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 			return nil, err
 		}
 	}
+	if err := s.RequireLocalConnector(ctx, userID); err != nil {
+		return nil, err
+	}
 
 	tier := effectiveTier(user, s.clock())
 	limit := defaultAccountLimit(tier)
@@ -629,14 +677,14 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 
 	mode := strings.TrimSpace(req.Mode)
 	if mode == "" {
-		if tier == model.TierPlus {
+		if model.TierAllowsAutoExecute(tier) {
 			mode = "auto"
 		} else {
 			mode = "manual"
 		}
 	}
-	if mode == "auto" && tier != model.TierPlus {
-		return nil, fmt.Errorf("%w: mode otomatis hanya tersedia pada tier Plus", apperror.ErrForbidden)
+	if mode == "auto" && !model.TierAllowsAutoExecute(tier) {
+		return nil, fmt.Errorf("%w: mode otomatis hanya tersedia pada tier Plus ke atas", apperror.ErrForbidden)
 	}
 
 	riskMode := strings.TrimSpace(req.RiskMode)
@@ -651,14 +699,31 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 	if lotSize <= 0 {
 		lotSize = 0.01
 	}
+	tierMaxDaily := model.DefaultTierMaxDailyTrades(tier)
+	if s.features != nil {
+		raw := s.features.Feature(ctx, tier, model.FeatureMaxDailyTrades, fmt.Sprintf("%d", tierMaxDaily))
+		var parsed int
+		if _, scanErr := fmt.Sscanf(strings.TrimSpace(raw), "%d", &parsed); scanErr == nil && parsed >= 0 {
+			tierMaxDaily = parsed
+		}
+	}
 	maxDaily := req.MaxDailyTrades
 	if maxDaily <= 0 {
-		maxDaily = model.DefaultMaxDailyTrades
+		if tierMaxDaily > 0 {
+			maxDaily = min(model.DefaultMaxDailyTrades, tierMaxDaily)
+		} else {
+			maxDaily = model.DefaultMaxDailyTrades
+		}
 	}
 	if maxDaily < model.MinMaxDailyTrades || maxDaily > model.MaxMaxDailyTrades {
 		return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d",
 			apperror.ErrBadRequest, model.MinMaxDailyTrades, model.MaxMaxDailyTrades)
 	}
+	if tierMaxDaily > 0 && maxDaily > tierMaxDaily {
+		return nil, fmt.Errorf("%w: tier %s maksimal %d trade per hari per akun",
+			apperror.ErrForbidden, tier, tierMaxDaily)
+	}
+	maxWinStop, _ := resolveMaxWinStop(nil, user, tierMaxDaily)
 
 	rawToken, err := generateConnectorToken()
 	if err != nil {
@@ -679,6 +744,7 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 		RiskPercent:          riskPercent,
 		LotSize:              lotSize,
 		MaxDailyTrades:       maxDaily,
+		MaxWinStop:           &maxWinStop,
 		BreakevenTriggerR:    model.DefaultBreakevenTriggerR,
 		PartialClosePercent:  model.DefaultPartialClosePercent,
 		PartialCloseTriggerR: model.DefaultPartialCloseTriggerR,
@@ -733,6 +799,9 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 }
 
 func (s *connectorService) RotateConnectorToken(ctx context.Context, userID, accountID string) (*dto.ConnectorTokenResponse, error) {
+	if err := s.RequireLocalConnector(ctx, userID); err != nil {
+		return nil, err
+	}
 	account, err := s.repo.FindAccountByID(ctx, accountID)
 	if err != nil {
 		return nil, err
@@ -763,6 +832,9 @@ func (s *connectorService) RotateConnectorToken(ctx context.Context, userID, acc
 }
 
 func (s *connectorService) BootstrapAccount(ctx context.Context, userID, accountID string) (*dto.ConnectorBootstrapResponse, error) {
+	if err := s.RequireLocalConnector(ctx, userID); err != nil {
+		return nil, err
+	}
 	account, err := s.repo.FindAccountByID(ctx, accountID)
 	if err != nil {
 		return nil, err
@@ -887,6 +959,11 @@ func (s *connectorService) UpdateExecutionMode(ctx context.Context, userID, acco
 
 	if req.ExecutionVia != nil {
 		via := strings.TrimSpace(*req.ExecutionVia)
+		if via != model.ExecutionViaCloud {
+			if err := s.RequireLocalConnector(ctx, userID); err != nil {
+				return nil, err
+			}
+		}
 		if account.BrokerType == model.BrokerTypeMT5 && via != model.ExecutionViaConnector {
 			return nil, fmt.Errorf("%w: akun MetaTrader 5 wajib menggunakan jalur konektor EA", apperror.ErrBadRequest)
 		}
@@ -926,6 +1003,9 @@ func (s *connectorService) GetHealth(ctx context.Context, userID, accountID stri
 }
 
 func (s *connectorService) BuildMT5SetContent(ctx context.Context, userID, accountID, rawToken, serverURL string) (string, string, error) {
+	if err := s.RequireLocalConnector(ctx, userID); err != nil {
+		return "", "", err
+	}
 	account, err := s.repo.FindAccountByID(ctx, accountID)
 	if err != nil {
 		return "", "", err

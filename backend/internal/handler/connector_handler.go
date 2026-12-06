@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -61,12 +62,31 @@ func (h *ConnectorHandler) AuthMiddleware() gin.HandlerFunc {
 		}
 		account, err := h.svc.Authenticate(c.Request.Context(), rawToken)
 		if err != nil {
-			httpx.Error(c, http.StatusUnauthorized, "UNAUTHORIZED", "Token konektor tidak sah atau sudah dicabut", nil)
+			if errors.Is(err, apperror.ErrForbidden) {
+				msg := strings.TrimPrefix(err.Error(), apperror.ErrForbidden.Error()+": ")
+				httpx.Error(c, http.StatusForbidden, "FORBIDDEN", msg, nil)
+			} else {
+				httpx.Error(c, http.StatusUnauthorized, "UNAUTHORIZED", "Token konektor tidak sah atau sudah dicabut", nil)
+			}
 			c.Abort()
 			return
 		}
 		c.Set(connectorAccountCtxKey, account)
 		c.Next()
+	}
+}
+
+// DownloadAuthMiddleware mewajibkan autentikasi pada unduhan binary konektor,
+// baik lewat cookie sesi user (dashboard browser) maupun Bearer token konektor
+// (auto-updater Desktop/Android). Keduanya tetap tunduk pada gate FeatureLocalConnector.
+func (h *ConnectorHandler) DownloadAuthMiddleware(sessionAuth gin.HandlerFunc) gin.HandlerFunc {
+	connAuth := h.AuthMiddleware()
+	return func(c *gin.Context) {
+		if extractBearerToken(c) != "" {
+			connAuth(c)
+			return
+		}
+		sessionAuth(c)
 	}
 }
 
@@ -448,7 +468,19 @@ func (h *ConnectorHandler) LatestManifest(c *gin.Context) {
 }
 
 // DownloadArtifact menangani GET /api/v1/connectors/downloads/:artifact.
+// Wajib terautentikasi (sesi user atau token konektor) dan lolos gate FeatureLocalConnector.
 func (h *ConnectorHandler) DownloadArtifact(c *gin.Context) {
+	if connectorAccountFrom(c) == nil {
+		userID := middleware.CurrentUserID(c)
+		if userID == "" {
+			c.Error(apperror.ErrUnauthorized)
+			return
+		}
+		if err := h.svc.RequireLocalConnector(c.Request.Context(), userID); err != nil {
+			c.Error(err)
+			return
+		}
+	}
 	path, filename, ok := h.resolveArtifactPath(c.Param("artifact"))
 	if !ok {
 		c.Error(fmt.Errorf("%w: file konektor belum tersedia di server", apperror.ErrNotFound))

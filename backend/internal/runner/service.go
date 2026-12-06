@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,6 +54,18 @@ type PositionOpenedPublisher interface {
 type PositionProtectionPublisher interface {
 	PublishPositionBreakeven(ctx context.Context, pos *model.Position, triggerR float64)
 	PublishPositionPartialClose(ctx context.Context, pos *model.Position, closedLots float64, percent int, triggerR float64, fullClosed bool)
+}
+
+// TradeWarningPublisher adalah perluasan opsional Publisher untuk mengirim
+// peringatan risiko saat jumlah trade harian akun mencapai ambang tier
+// (mis. trade ke-3 pada tier Ultimate).
+type TradeWarningPublisher interface {
+	PublishDailyTradeWarning(ctx context.Context, userID, accountID string, tradeCount, maxTrades int)
+}
+
+// TierFeatureReader membaca fitur tier dari database dengan nilai cadangan.
+type TierFeatureReader interface {
+	Feature(ctx context.Context, tier, key, fallback string) string
 }
 
 // DailyOutcome menjelaskan sisa kuota setelah sebuah posisi ditutup.
@@ -103,6 +116,9 @@ type Options struct {
 	// Flags adalah pengaturan yang bisa diubah admin tanpa deploy ulang.
 	// Bila nil, nilai dari Options yang berlaku.
 	Flags Flags
+	// TierFeatures membaca batas per tier (max_daily_trades, daily_trade_warn_at)
+	// dari katalog paket. Bila nil, dipakai nilai bawaan per tier.
+	TierFeatures TierFeatureReader
 	// Mode membaca mode platform (normal/read-only/pemeliharaan).
 	// Bila nil, mode dianggap normal.
 	Mode ModeSource
@@ -1329,7 +1345,7 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 		TotalTrades: summary.TotalTrades,
 		OpenCount:   openCount,
 	}
-	if reason := EvaluateDaily(daily, s.accountPolicy(ctx, account)); reason != RejectNone {
+	if reason := EvaluateDaily(daily, s.accountPolicy(ctx, account, tier)); reason != RejectNone {
 		return reason, nil
 	}
 
@@ -1344,21 +1360,74 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 	return RejectNone, nil
 }
 
+func (s *Service) tierMaxDailyTrades(ctx context.Context, tier string) int {
+	if tier == "" {
+		return 0
+	}
+	fallback := model.DefaultTierMaxDailyTrades(tier)
+	if s.opts.TierFeatures == nil {
+		return fallback
+	}
+	raw := s.opts.TierFeatures.Feature(ctx, tier, model.FeatureMaxDailyTrades, strconv.Itoa(fallback))
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || v < 0 {
+		return fallback
+	}
+	return v
+}
+
+func (s *Service) tierDailyTradeWarnAt(ctx context.Context, tier string) int {
+	if tier == "" {
+		return 0
+	}
+	fallback := model.DefaultTierDailyTradeWarnAt(tier)
+	if s.opts.TierFeatures == nil {
+		return fallback
+	}
+	raw := s.opts.TierFeatures.Feature(ctx, tier, model.FeatureDailyTradeWarnAt, strconv.Itoa(fallback))
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || v < 0 {
+		return fallback
+	}
+	return v
+}
+
 // accountPolicy menyusun pagar harian efektif untuk satu akun broker.
-// Batas trade per hari mengikuti setelan akun (default 2, range 1–10).
-func (s *Service) accountPolicy(ctx context.Context, account *model.BrokerAccount) DailyPolicy {
+// Batas trade per hari mengikuti batas tier dan setelan akun, sedangkan
+// max_win_stop mengikuti setelan akun (nil -> 1, 0 -> nonaktif, N -> N win).
+func (s *Service) accountPolicy(ctx context.Context, account *model.BrokerAccount, tier string) DailyPolicy {
 	p := s.policy(ctx)
+	tierMax := s.tierMaxDailyTrades(ctx, tier)
+	if tier != "" && tierMax <= 0 {
+		return DailyPolicy{MaxTrades: 0, StopAfterWin: false, MaxWinStop: 0, MaxLosses: 0}
+	}
+
+	maxT := p.MaxTrades
 	if account != nil && account.MaxDailyTrades >= model.MinMaxDailyTrades {
-		maxT := account.MaxDailyTrades
-		if maxT > model.MaxMaxDailyTrades {
-			maxT = model.MaxMaxDailyTrades
+		maxT = account.MaxDailyTrades
+	} else if tierMax > 0 {
+		maxT = tierMax
+	}
+	if tierMax > 0 && maxT > tierMax {
+		maxT = tierMax
+	}
+	if maxT > model.MaxMaxDailyTrades {
+		maxT = model.MaxMaxDailyTrades
+	}
+	p.MaxTrades = maxT
+	// Bila kuota harian akun lebih besar dari batas loss bawaan, selaraskan
+	// batas loss agar jatah trade tier tetap bisa terpakai penuh.
+	if maxT > p.MaxLosses {
+		p.MaxLosses = maxT
+	}
+
+	if account != nil {
+		winStop := account.EffectiveMaxWinStop()
+		if winStop > maxT {
+			winStop = maxT
 		}
-		p.MaxTrades = maxT
-		// Bila user menaikkan kuota harian di atas batas loss bawaan, selaraskan
-		// batas loss agar jatah trade yang dipilih tetap bisa terpakai penuh.
-		if maxT > p.MaxLosses {
-			p.MaxLosses = maxT
-		}
+		p.MaxWinStop = winStop
+		p.StopAfterWin = winStop > 0
 	}
 	return p
 }
@@ -1597,8 +1666,19 @@ func (s *Service) executeBrokerOrder(
 	}
 
 	// Langkah 8: kuota harian akun broker bertambah begitu order hidup.
-	if err := s.store.IncrementAccountDailyTrade(ctx, user.ID, account.ID, DayKey(now)); err != nil {
+	day := DayKey(now)
+	if err := s.store.IncrementAccountDailyTrade(ctx, user.ID, account.ID, day); err != nil {
 		s.logger.Error("gagal menambah kuota harian akun", "account_id", account.ID, "error", err.Error())
+	} else {
+		tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+		if warnAt := s.tierDailyTradeWarnAt(ctx, tier); warnAt > 0 {
+			if summary, sumErr := s.store.GetAccountDailySummary(ctx, account.ID, day); sumErr == nil && summary != nil && summary.TotalTrades == warnAt {
+				if wp, ok := s.pub.(TradeWarningPublisher); ok {
+					pol := s.accountPolicy(ctx, account, tier)
+					wp.PublishDailyTradeWarning(ctx, user.ID, account.ID, summary.TotalTrades, pol.MaxTrades)
+				}
+			}
+		}
 	}
 
 	// Sinyal menjadi CONSUMED bagi user ini.
@@ -1869,6 +1949,10 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 	}
 
 	tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+	tierMaxTrades := s.tierMaxDailyTrades(ctx, tier)
+	if tierMaxTrades <= 0 {
+		return RejectEntitlement, nil
+	}
 
 	// Kunci akun juga berlaku di jalur manual: dua klik konfirmasi yang tiba
 	// bersamaan tidak boleh melahirkan dua order. Tanpa ini, celah yang sama
@@ -1889,8 +1973,22 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 		return RejectNone, evalErr
 	}
 	if reason != RejectNone {
-		// Pagar otomatis (kuota harian / posisi terbuka) bisa dilewati di jalur
-		// manual, pagar keamanan lain tidak.
+		// Batas kuota trade harian tier (1/3/5) dan max_win_stop juga mengikat
+		// jalur manual agar batas paket tidak bisa ditembus lewat tombol manual.
+		if reason == RejectDailyWin {
+			return reason, nil
+		}
+		if reason == RejectDailyQuota || reason == RejectTwoStrike {
+			summary, sumErr := s.store.GetAccountDailySummary(ctx, account.ID, DayKey(now))
+			if sumErr != nil {
+				return RejectNone, sumErr
+			}
+			if summary == nil || summary.TotalTrades >= tierMaxTrades {
+				return RejectDailyQuota, nil
+			}
+		}
+		// Pagar otomatis lain (posisi terbuka / batas akun di bawah batas tier)
+		// tetap bisa dilewati di jalur manual; pagar keamanan lain tidak.
 		if !OverrideKuotaManual(reason) {
 			return reason, nil
 		}

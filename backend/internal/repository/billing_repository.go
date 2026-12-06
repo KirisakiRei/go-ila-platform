@@ -281,7 +281,7 @@ func (r *billingRepository) StartGrace(ctx context.Context, at time.Time) ([]str
 			Where("id = ?", row.ID).Update("status", model.SubStatusGrace).Error; err != nil {
 			return nil, fmt.Errorf("memasuki masa tenggang: %w", err)
 		}
-		if err := r.db.WithContext(ctx).Model(&model.User{}).Where("id = ?", row.UserID).
+		if err := r.db.WithContext(ctx).Model(&model.User{}).Where("id = ? AND tier <> ?", row.UserID, model.TierPioneer).
 			Updates(map[string]any{"grace_until": graceUntil}).Error; err != nil {
 			return nil, fmt.Errorf("menandai masa tenggang pengguna: %w", err)
 		}
@@ -307,17 +307,19 @@ func (r *billingRepository) DowngradeExpired(ctx context.Context, at time.Time) 
 			Where("id = ?", row.ID).Update("status", model.SubStatusPastDue).Error; err != nil {
 			return nil, fmt.Errorf("menutup langganan: %w", err)
 		}
-		err := r.db.WithContext(ctx).Model(&model.User{}).Where("id = ?", row.UserID).
+		res := r.db.WithContext(ctx).Model(&model.User{}).Where("id = ? AND tier <> ?", row.UserID, model.TierPioneer).
 			Updates(map[string]any{
 				"tier":            model.TierFree,
 				"tier_expires_at": nil,
 				"grace_until":     nil,
 				"runner_dirty_at": time.Now().UTC(),
-			}).Error
-		if err != nil {
-			return nil, fmt.Errorf("menurunkan tier: %w", err)
+			})
+		if res.Error != nil {
+			return nil, fmt.Errorf("menurunkan tier: %w", res.Error)
 		}
-		ids = append(ids, row.UserID)
+		if res.RowsAffected > 0 {
+			ids = append(ids, row.UserID)
+		}
 	}
 	return ids, nil
 }

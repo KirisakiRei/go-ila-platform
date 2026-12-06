@@ -19,9 +19,8 @@ import {
 import { Badge, Button, MobileMenuGroup, MobileMenuRow } from '@/components/ui'
 import { useSignOut } from '@/features/auth/hooks/use-auth'
 import { isNativeConnectorApp } from '@/lib/platform'
-import type { Tier, User } from '@/types/api'
-
-const TIER_LABEL: Record<Tier, string> = { free: 'Free', basic: 'Basic', plus: 'Plus' }
+import { tierLabel } from '@/lib/tier'
+import type { User } from '@/types/api'
 
 type MobileMoreDrawerProps = {
   open: boolean
@@ -200,7 +199,7 @@ export function MobileMoreDrawer({
                 <p className="truncate text-[11px] text-muted-foreground">{user.email}</p>
               </div>
               <Badge variant="muted" className="shrink-0">
-                {TIER_LABEL[user.tier]}
+                {tierLabel(user.tier)}
               </Badge>
             </div>
             <Button

@@ -7,6 +7,7 @@ import {
   ExternalLink,
   HelpCircle,
   KeyRound,
+  Lock,
   MonitorSmartphone,
   ShieldCheck,
   Sparkles,
@@ -17,6 +18,7 @@ import { accountApi, legalApi } from '@/lib/api'
 import { ApiError } from '@/lib/api-error'
 import { getAppPlatform, isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
 import { useCreateAccount } from '@/lib/queries'
+import { canAutoExecute, canUseLocalConnector } from '@/lib/tier'
 import { useIsMobile } from '@/lib/use-mobile-viewport'
 import type { Tier } from '@/types/api'
 
@@ -38,6 +40,8 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
   const isMobile = useIsMobile()
   const isAndroidApp = getAppPlatform() === 'android'
   const nativeApp = isNativeConnectorApp()
+  const autoAllowed = canAutoExecute(tier)
+  const connectorAllowed = canUseLocalConnector(tier)
   const [activeTab, setActiveTab] = useState<'ctrader' | 'matchtrader' | 'mt5'>('ctrader')
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [ctraderLoading, setCtraderLoading] = useState(false)
@@ -221,6 +225,7 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
           >
             <MonitorSmartphone className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
             <span className="truncate">MT5</span>
+            {!connectorAllowed && <Lock className="h-3 w-3 shrink-0 opacity-70" aria-hidden="true" />}
           </button>
         )}
       </div>
@@ -249,15 +254,15 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
               <Label htmlFor="ctrader-mode">Mode Eksekusi Awal</Label>
               <Select
                 id="ctrader-mode"
-                value={ctraderMode}
+                value={autoAllowed ? ctraderMode : 'manual'}
                 onChange={(e) => setCtraderMode(e.target.value as 'manual' | 'auto')}
-                disabled={tier !== 'plus'}
+                disabled={!autoAllowed}
               >
                 <option value="manual">Manual, perlu konfirmasi</option>
                 <option value="auto">Otomatis, langsung eksekusi</option>
               </Select>
-              {tier !== 'plus' && (
-                <p className="text-[11px] text-muted-foreground">Mode otomatis tersedia di paket Plus.</p>
+              {!autoAllowed && (
+                <p className="text-[11px] text-muted-foreground">Mode otomatis tersedia mulai paket Plus.</p>
               )}
             </div>
 
@@ -381,12 +386,12 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="mode">Mode Eksekusi</Label>
-              <Select id="mode" {...register('mode')} disabled={tier !== 'plus'}>
+              <Select id="mode" {...register('mode')} disabled={!autoAllowed}>
                 <option value="manual">Manual, perlu konfirmasi</option>
                 <option value="auto">Otomatis, langsung eksekusi</option>
               </Select>
-              {tier !== 'plus' && (
-                <p className="text-[11px] text-muted-foreground">Mode otomatis tersedia di paket Plus.</p>
+              {!autoAllowed && (
+                <p className="text-[11px] text-muted-foreground">Mode otomatis tersedia mulai paket Plus.</p>
               )}
             </div>
 

@@ -23,26 +23,28 @@ type BacktestRun struct {
 
 	UserID string `gorm:"type:varchar(36);index;not null" json:"user_id"`
 
-	Symbol string `gorm:"type:varchar(20);not null" json:"symbol"`
-	HTF    string `gorm:"type:varchar(10);not null" json:"htf"`
-	LTF    string `gorm:"type:varchar(10);not null" json:"ltf"`
+	Symbol string `gorm:"type:varchar(20);index:idx_bt_cache,priority:3;not null" json:"symbol"`
+	HTF    string `gorm:"type:varchar(10);index:idx_bt_cache,priority:4;not null" json:"htf"`
+	LTF    string `gorm:"type:varchar(10);index:idx_bt_cache,priority:5;not null" json:"ltf"`
 
 	// RangeFrom dan RangeTo adalah rentang yang benar-benar dievaluasi, sudah
 	// dipangkas ke cakupan data yang tersedia. Ini bukan rentang yang diminta
 	// pengguna, karena keduanya sering berbeda.
-	RangeFrom time.Time `gorm:"not null" json:"range_from"`
-	RangeTo   time.Time `gorm:"not null" json:"range_to"`
+	RangeFrom time.Time `gorm:"index:idx_bt_cache,priority:6;not null" json:"range_from"`
+	RangeTo   time.Time `gorm:"index:idx_bt_cache,priority:7;not null" json:"range_to"`
 
-	Equity      float64 `gorm:"type:decimal(18,2);not null" json:"equity"`
-	RiskPercent float64 `gorm:"type:decimal(6,3);not null" json:"risk_percent"`
+	Equity      float64 `gorm:"type:decimal(18,2);index:idx_bt_cache,priority:8;not null" json:"equity"`
+	RiskPercent float64 `gorm:"type:decimal(6,3);index:idx_bt_cache,priority:9;not null" json:"risk_percent"`
 
 	// Identitas aturan yang dipakai. Tanpa ini, hasil lama tidak bisa
 	// dibandingkan dengan hasil baru setelah aturan berubah.
-	Strategy    string `gorm:"type:varchar(20);not null" json:"strategy"`
-	StrategyVer string `gorm:"type:varchar(40);not null" json:"strategy_version"`
-	CodeCommit  string `gorm:"type:varchar(40)" json:"code_commit"`
+	Strategy      string `gorm:"type:varchar(20);not null" json:"strategy"`
+	StrategyVer   string `gorm:"type:varchar(40);not null" json:"strategy_version"`
+	EngineVersion string `gorm:"type:varchar(40);index:idx_bt_cache,priority:2;not null;default:''" json:"engine_version"`
+	CodeCommit    string `gorm:"type:varchar(40)" json:"code_commit"`
 
-	Status   string `gorm:"type:varchar(20);index;not null" json:"status"`
+	Status   string `gorm:"type:varchar(20);index;index:idx_bt_cache,priority:1;not null" json:"status"`
+	CacheHit bool   `gorm:"not null;default:false" json:"cache_hit"`
 	ErrorMsg string `gorm:"type:text" json:"error_message,omitempty"`
 
 	TotalTrades     int `gorm:"not null;default:0" json:"total_trades"`

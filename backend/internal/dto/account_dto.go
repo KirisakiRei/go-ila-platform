@@ -12,8 +12,9 @@ type CreateAccountRequest struct {
 	RiskPercent float64 `json:"risk_percent"`
 	// LotSize dipakai bila RiskMode=lot. Kosong berarti bawaan 0.01.
 	LotSize float64 `json:"lot_size"`
-	// MaxDailyTrades adalah batas eksekusi harian per akun broker (default 2).
+	// MaxDailyTrades adalah batas eksekusi harian per akun broker (default mengikuti tier).
 	MaxDailyTrades int  `json:"max_daily_trades"`
+	MaxWinStop     *int `json:"max_win_stop"`
 	IsDryRun       bool `json:"is_dry_run"`
 
 	// Token hanya untuk Match-Trader; disimpan terenkripsi.
@@ -32,15 +33,19 @@ type UpdateAccountRequest struct {
 	RiskMode    *string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
 	RiskPercent *float64 `json:"risk_percent"`
 	// LotSize dipakai bila RiskMode=lot.
-	LotSize              *float64 `json:"lot_size"`
-	MaxDailyTrades       *int     `json:"max_daily_trades"`
-	BreakevenEnabled     *bool    `json:"breakeven_enabled"`
-	BreakevenTriggerR    *float64 `json:"breakeven_trigger_r"`
-	PartialCloseEnabled  *bool    `json:"partial_close_enabled"`
-	PartialClosePercent  *int     `json:"partial_close_percent"`
-	PartialCloseTriggerR *float64 `json:"partial_close_trigger_r"`
-	IsActive             *bool    `json:"is_active"`
-	IsDryRun             *bool    `json:"is_dry_run"`
+	LotSize        *float64 `json:"lot_size"`
+	MaxDailyTrades *int     `json:"max_daily_trades"`
+	MaxWinStop     *int     `json:"max_win_stop"`
+	// ApplyMaxWinStopGlobal bila true menerapkan MaxWinStop ke seluruh akun broker
+	// milik user serta menyimpannya sebagai bawaan untuk akun broker baru.
+	ApplyMaxWinStopGlobal bool     `json:"apply_max_win_stop_global"`
+	BreakevenEnabled      *bool    `json:"breakeven_enabled"`
+	BreakevenTriggerR     *float64 `json:"breakeven_trigger_r"`
+	PartialCloseEnabled   *bool    `json:"partial_close_enabled"`
+	PartialClosePercent   *int     `json:"partial_close_percent"`
+	PartialCloseTriggerR  *float64 `json:"partial_close_trigger_r"`
+	IsActive              *bool    `json:"is_active"`
+	IsDryRun              *bool    `json:"is_dry_run"`
 	// Token bersifat opsional: diisi hanya saat kredensial broker berganti
 	// (mis. token MatchTrader kedaluwarsa). Kosong berarti token lama dipakai.
 	Token        *string `json:"token" binding:"omitempty,max=4000"`
@@ -61,6 +66,7 @@ type AccountResponse struct {
 	RiskPercent          float64    `json:"risk_percent"`
 	LotSize              float64    `json:"lot_size"`
 	MaxDailyTrades       int        `json:"max_daily_trades"`
+	MaxWinStop           int        `json:"max_win_stop"`
 	BreakevenEnabled     bool       `json:"breakeven_enabled"`
 	BreakevenTriggerR    float64    `json:"breakeven_trigger_r"`
 	PartialCloseEnabled  bool       `json:"partial_close_enabled"`

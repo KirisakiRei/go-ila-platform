@@ -25,6 +25,8 @@ import {
   PropFirmCloudWarning,
 } from '@/features/accounts/components/ConnectorHealthBadge'
 import { Mt5OneClickModal } from '@/features/accounts/components/Mt5OneClickModal'
+import { useAuthContext } from '@/features/auth/hooks/use-auth'
+import { canUseLocalConnector } from '@/lib/tier'
 import { accountApi } from '@/lib/api'
 import { bootstrapToLocalConfig, getDesktopBridge } from '@/lib/desktop-bridge'
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format'
@@ -50,6 +52,8 @@ function Field({ label, value }: { label: string; value: string }) {
 
 /** AccountCard menampilkan satu akun broker beserta aksi yang tersedia. */
 export function AccountCard({ account }: { account: BrokerAccount }) {
+  const { user } = useAuthContext()
+  const connectorAllowed = canUseLocalConnector(user?.tier ?? 'free')
   const qc = useQueryClient()
   const update = useUpdateAccount()
   const updateExecMode = useUpdateExecutionMode()
@@ -324,7 +328,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                       <span>Tandai sebagai akun Prop Firm</span>
                     </label>
 
-                    {usesConnector ? (
+                    {usesConnector && connectorAllowed ? (
                       <button
                         type="button"
                         role="switch"
@@ -546,33 +550,51 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
               : `Buat token untuk menghubungkan akun ${brokerDisplayName(account.broker_type)} ini ke Windows Desktop atau Android APK agar order memakai IP perangkat Anda. Lewati jika Anda menggunakan Server Cloud.`
           }
           footer={
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setModalKonektor(false)
-                  setConnectorTokenRes(null)
-                }}
-              >
-                Tutup
-              </Button>
-              <Button
-                size="sm"
-                isLoading={rotateConnector.isPending}
-                onClick={() =>
-                  rotateConnector.mutate(account.id, {
-                    onSuccess: (res) => setConnectorTokenRes(res),
-                  })
-                }
-              >
-                {account.connector_health?.has_token ? 'Buat Ulang Token' : 'Buat Token Konektor'}
-              </Button>
-            </div>
+            !connectorAllowed ? (
+              <div className="flex w-full items-center justify-end gap-2">
+                <Button size="sm" variant="outline" onClick={() => setModalKonektor(false)}>
+                  Tutup
+                </Button>
+                <Button size="sm" asChild>
+                  <Link to="/langganan" onClick={() => setModalKonektor(false)}>
+                    Upgrade ke Ultimate
+                  </Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="flex w-full items-center justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setModalKonektor(false)
+                    setConnectorTokenRes(null)
+                  }}
+                >
+                  Tutup
+                </Button>
+                <Button
+                  size="sm"
+                  isLoading={rotateConnector.isPending}
+                  onClick={() =>
+                    rotateConnector.mutate(account.id, {
+                      onSuccess: (res) => setConnectorTokenRes(res),
+                    })
+                  }
+                >
+                  {account.connector_health?.has_token ? 'Buat Ulang Token' : 'Buat Token Konektor'}
+                </Button>
+              </div>
+            )
           }
         >
           <div className="space-y-3 py-2 text-xs">
-            {connectorTokenRes ? (
+            {!connectorAllowed ? (
+              <p className="leading-relaxed text-muted-foreground">
+                Local Connector (Windows Desktop, Android APK, dan MT5 Expert Advisor) tersedia khusus pada paket{' '}
+                <strong className="font-semibold text-foreground">Ultimate</strong>. Upgrade paket Anda untuk menjalankan order langsung dari perangkat lokal.
+              </p>
+            ) : connectorTokenRes ? (
               <div className="space-y-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3">
                 <p className="font-semibold text-foreground">
                   Token baru siap dipakai. Salin sekarang karena hanya muncul sekali.

@@ -345,24 +345,32 @@ func TestEffectiveTier(t *testing.T) {
 	if got := EffectiveTier("plus", nil, &past, now); got != "free" {
 		t.Fatalf("langganan habis = %q, ingin free", got)
 	}
+	if got := EffectiveTier("pioneer", &future, &past, now); got != "pioneer" {
+		t.Fatalf("pioneer tidak boleh diturunkan oleh trial/kedaluwarsa, dapat %q", got)
+	}
 }
 
 func TestModeAndStrategyEntitlement(t *testing.T) {
 	if ModeAllowed("basic", "auto") {
 		t.Fatal("basic tidak boleh auto")
 	}
-	if !ModeAllowed("plus", "auto") {
-		t.Fatal("plus harus boleh auto")
+	for _, tier := range []string{"plus", "ultimate", "pioneer"} {
+		if !ModeAllowed(tier, "auto") {
+			t.Fatalf("%s harus boleh auto", tier)
+		}
+		if !StrategyAllowed(tier, "ila-3.0") {
+			t.Fatalf("%s harus boleh ila-3.0", tier)
+		}
 	}
 	if !ModeAllowed("free", "manual") {
 		t.Fatal("manual boleh untuk semua tier")
 	}
 
-	if StrategyAllowed("basic", "ila-3.0") {
-		t.Fatal("ila-3.0 hanya untuk plus")
+	if StrategyAllowed("free", "ila-3.0") {
+		t.Fatal("free tidak boleh ila-3.0")
 	}
-	if !StrategyAllowed("plus", "ila-3.0") {
-		t.Fatal("plus harus boleh ila-3.0")
+	if !StrategyAllowed("basic", "ila-3.0") {
+		t.Fatal("basic boleh ila-3.0 (dibatasi 1 pair lewat max_symbols_ila3)")
 	}
 	if !StrategyAllowed("free", "ila-2.0") {
 		t.Fatal("ila-2.0 tersedia untuk semua tier")
@@ -376,8 +384,14 @@ func TestMaxAccountsPerTier(t *testing.T) {
 	if MaxAccounts("basic") != 1 {
 		t.Fatal("basic hanya satu akun")
 	}
-	if MaxAccounts("plus") != 3 {
-		t.Fatal("plus maksimal tiga akun")
+	if MaxAccounts("plus") != 2 {
+		t.Fatal("plus maksimal dua akun")
+	}
+	if MaxAccounts("ultimate") != 5 {
+		t.Fatal("ultimate maksimal lima akun")
+	}
+	if MaxAccounts("pioneer") != 10 {
+		t.Fatal("pioneer maksimal sepuluh akun")
 	}
 }
 

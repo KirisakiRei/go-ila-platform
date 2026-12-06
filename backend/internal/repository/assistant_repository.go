@@ -7,9 +7,13 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"ila/backend/internal/model"
 )
+
+// ErrAIQuotaExceeded dikembalikan bila kuota chat ILA AI harian pengguna sudah habis.
+var ErrAIQuotaExceeded = errors.New("kuota chat ILA AI harian habis")
 
 // AssistantRepository mengelola sesi tunggal per pengguna, pesan percakapan,
 // penandaan compaction, dan memori awet ILA AI.
@@ -22,6 +26,9 @@ type AssistantRepository interface {
 	CountActiveMessages(ctx context.Context, sessionID string) (int64, error)
 	AppendMessages(ctx context.Context, sessionID, userID string, lastMessageAt time.Time, msgs []model.AIMessage) ([]model.AIMessage, error)
 	ApplyCompaction(ctx context.Context, sessionID, userID string, upToSeq int64, rollingSummary, memoryMarkdown string, at time.Time) error
+	ClaimDailyQuota(ctx context.Context, userID, tanggalWIB string, batas int) error
+	RemainingDailyQuota(ctx context.Context, userID, tanggalWIB string, batas int) (int, error)
+	RefundDailyQuota(ctx context.Context, userID, tanggalWIB string) error
 }
 
 type assistantRepository struct {
@@ -38,6 +45,7 @@ func (r *assistantRepository) EnsureSchema(ctx context.Context) error {
 		&model.AISession{},
 		&model.AIMessage{},
 		&model.AIUserMemory{},
+		&model.AIQuota{},
 	)
 }
 
@@ -230,4 +238,51 @@ func (r *assistantRepository) ApplyCompaction(ctx context.Context, sessionID, us
 		}
 		return nil
 	})
+}
+
+func (r *assistantRepository) ClaimDailyQuota(ctx context.Context, userID, tanggalWIB string, batas int) error {
+	if batas <= 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		awal := &model.AIQuota{UserID: userID, Tanggal: tanggalWIB, Terpakai: 0}
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(awal).Error; err != nil {
+			return fmt.Errorf("menyiapkan kuota harian AI: %w", err)
+		}
+		res := tx.Model(&model.AIQuota{}).
+			Where("user_id = ? AND tanggal = ? AND terpakai < ?", userID, tanggalWIB, batas).
+			Update("terpakai", gorm.Expr("terpakai + 1"))
+		if res.Error != nil {
+			return fmt.Errorf("mengklaim kuota harian AI: %w", res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return ErrAIQuotaExceeded
+		}
+		return nil
+	})
+}
+
+func (r *assistantRepository) RemainingDailyQuota(ctx context.Context, userID, tanggalWIB string, batas int) (int, error) {
+	if batas <= 0 {
+		return -1, nil
+	}
+	var row model.AIQuota
+	err := r.db.WithContext(ctx).Where("user_id = ? AND tanggal = ?", userID, tanggalWIB).First(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return batas, nil
+		}
+		return 0, fmt.Errorf("membaca kuota harian AI: %w", err)
+	}
+	sisa := batas - row.Terpakai
+	if sisa < 0 {
+		return 0, nil
+	}
+	return sisa, nil
+}
+
+func (r *assistantRepository) RefundDailyQuota(ctx context.Context, userID, tanggalWIB string) error {
+	return r.db.WithContext(ctx).Model(&model.AIQuota{}).
+		Where("user_id = ? AND tanggal = ? AND terpakai > 0", userID, tanggalWIB).
+		Update("terpakai", gorm.Expr("terpakai - 1")).Error
 }

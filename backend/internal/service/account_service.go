@@ -327,8 +327,8 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 	if mode == "" {
 		mode = "manual"
 	}
-	if mode == "auto" && tier != "plus" {
-		return nil, fmt.Errorf("%w: eksekusi otomatis hanya untuk tier Plus", apperror.ErrForbidden)
+	if mode == "auto" && !model.TierAllowsAutoExecute(tier) {
+		return nil, fmt.Errorf("%w: eksekusi otomatis hanya untuk tier Plus ke atas", apperror.ErrForbidden)
 	}
 
 	riskPercent, err := s.validateRiskForTier(ctx, tier, req.RiskPercent)
@@ -350,13 +350,27 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 		return nil, err
 	}
 
+	tierMaxDaily := s.tierMaxDailyTrades(ctx, tier)
 	maxDailyTrades := req.MaxDailyTrades
 	if maxDailyTrades == 0 {
-		maxDailyTrades = model.DefaultMaxDailyTrades
+		if tierMaxDaily > 0 {
+			maxDailyTrades = min(model.DefaultMaxDailyTrades, tierMaxDaily)
+		} else {
+			maxDailyTrades = model.DefaultMaxDailyTrades
+		}
 	}
 	if maxDailyTrades < model.MinMaxDailyTrades || maxDailyTrades > model.MaxMaxDailyTrades {
 		return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d",
 			apperror.ErrBadRequest, model.MinMaxDailyTrades, model.MaxMaxDailyTrades)
+	}
+	if tierMaxDaily > 0 && maxDailyTrades > tierMaxDaily {
+		return nil, fmt.Errorf("%w: tier %s maksimal %d trade per hari per akun",
+			apperror.ErrForbidden, tier, tierMaxDaily)
+	}
+
+	maxWinStop, err := resolveMaxWinStop(req.MaxWinStop, user, tierMaxDaily)
+	if err != nil {
+		return nil, err
 	}
 
 	execVia := strings.TrimSpace(req.ExecutionVia)
@@ -377,6 +391,7 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 		RiskPercent:          riskPercent,
 		LotSize:              lotSize,
 		MaxDailyTrades:       maxDailyTrades,
+		MaxWinStop:           &maxWinStop,
 		BreakevenEnabled:     false,
 		BreakevenTriggerR:    model.DefaultBreakevenTriggerR,
 		PartialCloseEnabled:  false,
@@ -452,8 +467,8 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 	tier := effectiveTier(user, s.clock())
 
 	if req.Mode != nil {
-		if *req.Mode == "auto" && tier != "plus" {
-			return nil, fmt.Errorf("%w: eksekusi otomatis hanya untuk tier Plus", apperror.ErrForbidden)
+		if *req.Mode == "auto" && !model.TierAllowsAutoExecute(tier) {
+			return nil, fmt.Errorf("%w: eksekusi otomatis hanya untuk tier Plus ke atas", apperror.ErrForbidden)
 		}
 		account.Mode = *req.Mode
 	}
@@ -504,15 +519,32 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 		account.LotSize = lotSize
 	}
 
+	tierMaxDaily := s.tierMaxDailyTrades(ctx, tier)
 	if req.MaxDailyTrades != nil {
 		v := *req.MaxDailyTrades
 		if v < model.MinMaxDailyTrades || v > model.MaxMaxDailyTrades {
 			return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d",
 				apperror.ErrBadRequest, model.MinMaxDailyTrades, model.MaxMaxDailyTrades)
 		}
+		if tierMaxDaily > 0 && v > tierMaxDaily {
+			return nil, fmt.Errorf("%w: tier %s maksimal %d trade per hari per akun",
+				apperror.ErrForbidden, tier, tierMaxDaily)
+		}
 		account.MaxDailyTrades = v
 	} else if account.MaxDailyTrades <= 0 {
-		account.MaxDailyTrades = model.DefaultMaxDailyTrades
+		if tierMaxDaily > 0 {
+			account.MaxDailyTrades = min(model.DefaultMaxDailyTrades, tierMaxDaily)
+		} else {
+			account.MaxDailyTrades = model.DefaultMaxDailyTrades
+		}
+	}
+
+	if req.MaxWinStop != nil {
+		v, winErr := validateMaxWinStop(*req.MaxWinStop, tierMaxDaily)
+		if winErr != nil {
+			return nil, winErr
+		}
+		account.MaxWinStop = &v
 	}
 
 	if req.BreakevenEnabled != nil {
@@ -591,6 +623,35 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 
 	if err := s.accounts.Update(ctx, account); err != nil {
 		return nil, err
+	}
+
+	// Opsi global: simpan preferensi bawaan di profil user dan sinkronkan
+	// max_win_stop ke seluruh akun broker milik user agar runner tetap membaca
+	// satu sumber kebenaran per akun.
+	if req.ApplyMaxWinStopGlobal && req.MaxWinStop != nil {
+		val := account.EffectiveMaxWinStop()
+		if updater, ok := s.users.(interface {
+			Update(context.Context, *model.User) error
+		}); ok {
+			user.DefaultMaxWinStop = &val
+			if err := updater.Update(ctx, user); err != nil {
+				return nil, err
+			}
+		}
+		allAccounts, listErr := s.accounts.ListByUser(ctx, userID)
+		if listErr != nil {
+			return nil, listErr
+		}
+		for i := range allAccounts {
+			if allAccounts[i].ID == account.ID {
+				continue
+			}
+			copied := val
+			allAccounts[i].MaxWinStop = &copied
+			if err := s.accounts.Update(ctx, &allAccounts[i]); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	if credentialRotated && s.revoker != nil {
@@ -708,8 +769,8 @@ func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.C
 		return nil, fmt.Errorf("%w: strategi tidak dikenal", apperror.ErrBadRequest)
 	}
 	if req.Strategy == "ila-3.0" {
-		if tier != "plus" {
-			return nil, fmt.Errorf("%w: ILA 3.0 tersedia untuk tier Plus", apperror.ErrForbidden)
+		if !model.TierAllowsILA3(tier) {
+			return nil, fmt.Errorf("%w: ILA 3.0 tersedia mulai tier Basic", apperror.ErrForbidden)
 		}
 		if !s.strategies.StrategySelectable("ila-3.0") {
 			return nil, fmt.Errorf("%w: ILA 3.0 belum tersedia", apperror.ErrForbidden)
@@ -836,7 +897,7 @@ func (s *accountService) Strategies(ctx context.Context, userID string) ([]dto.S
 		desc    string
 	}{
 		{"ila-2.0", "ILA 2.0", "Strategi stabil untuk semua tier."},
-		{"ila-3.0", "ILA 3.0", "Strategi lanjutan khusus tier Plus."},
+		{"ila-3.0", "ILA 3.0", "Strategi lanjutan (1 pair di Basic, penuh mulai Plus)."},
 	}
 
 	out := make([]dto.StrategyResponse, 0, len(definitions))
@@ -970,6 +1031,7 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		RiskPercent:          account.RiskPercent,
 		LotSize:              account.LotSize,
 		MaxDailyTrades:       maxDailyTrades,
+		MaxWinStop:           account.EffectiveMaxWinStop(),
 		BreakevenEnabled:     account.BreakevenEnabled,
 		BreakevenTriggerR:    breakevenTriggerR,
 		PartialCloseEnabled:  account.PartialCloseEnabled,
@@ -1143,22 +1205,77 @@ func (s *accountService) tierAccountLimit(ctx context.Context, tier string) int 
 
 // tierSymbolLimit membaca batas simbol yang dipantau per tier.
 func (s *accountService) tierSymbolLimit(ctx context.Context, tier string) int {
+	fallback := model.DefaultTierMaxSymbols(tier)
 	if s.features == nil {
-		return MaxSubscriptionsPerUser
+		return fallback
 	}
-	raw := s.features.Feature(ctx, tier, model.FeatureMaxSymbols, strconv.Itoa(MaxSubscriptionsPerUser))
+	raw := s.features.Feature(ctx, tier, model.FeatureMaxSymbols, strconv.Itoa(fallback))
 	value, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || value <= 0 {
-		return MaxSubscriptionsPerUser
+		return fallback
 	}
 	return value
+}
+
+func (s *accountService) tierMaxDailyTrades(ctx context.Context, tier string) int {
+	fallback := model.DefaultTierMaxDailyTrades(tier)
+	if s.features == nil {
+		return fallback
+	}
+	raw := s.features.Feature(ctx, tier, model.FeatureMaxDailyTrades, strconv.Itoa(fallback))
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || value < 0 {
+		return fallback
+	}
+	return value
+}
+
+func validateMaxWinStop(v, tierMaxDaily int) (int, error) {
+	if v < 0 {
+		return 0, fmt.Errorf("%w: max win stop tidak boleh negatif", apperror.ErrBadRequest)
+	}
+	if tierMaxDaily <= 0 {
+		if v > 0 {
+			return 0, fmt.Errorf("%w: tier Anda tidak mengizinkan eksekusi trade", apperror.ErrForbidden)
+		}
+		return 0, nil
+	}
+	if v > tierMaxDaily {
+		return 0, fmt.Errorf("%w: max win stop (%d) tidak boleh melampaui batas trade harian tier (%d)",
+			apperror.ErrBadRequest, v, tierMaxDaily)
+	}
+	return v, nil
+}
+
+func resolveMaxWinStop(req *int, user *model.User, tierMaxDaily int) (int, error) {
+	if req != nil {
+		return validateMaxWinStop(*req, tierMaxDaily)
+	}
+	if tierMaxDaily <= 0 {
+		return 0, nil
+	}
+	if user != nil && user.DefaultMaxWinStop != nil {
+		v := *user.DefaultMaxWinStop
+		if v < 0 {
+			v = 0
+		}
+		if v > tierMaxDaily {
+			v = tierMaxDaily
+		}
+		return v, nil
+	}
+	return min(model.DefaultMaxWinStop, tierMaxDaily), nil
 }
 
 // defaultAccountLimit adalah cadangan bila katalog paket tidak terbaca.
 func defaultAccountLimit(tier string) int {
 	switch tier {
+	case model.TierPioneer:
+		return 10
+	case model.TierUltimate:
+		return 5
 	case model.TierPlus:
-		return 3
+		return 2
 	case model.TierBasic:
 		return 1
 	default:
@@ -1168,6 +1285,9 @@ func defaultAccountLimit(tier string) int {
 
 // effectiveTier menghitung tier yang berlaku: trial berjalan setara Basic.
 func effectiveTier(user *model.User, now time.Time) string {
+	if user.Tier == model.TierPioneer {
+		return model.TierPioneer
+	}
 	if user.TrialExpiresAt != nil && now.Before(*user.TrialExpiresAt) {
 		return model.TierTrial
 	}
@@ -1182,7 +1302,7 @@ func effectiveTier(user *model.User, now time.Time) string {
 
 func strategyAllowedForTier(tier, strategy string) bool {
 	if strategy == "ila-3.0" {
-		return tier == "plus"
+		return model.TierAllowsILA3(tier)
 	}
 	return true
 }
@@ -1284,8 +1404,8 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 	if mode == "" {
 		mode = "manual"
 	}
-	if mode == "auto" && tier != "plus" {
-		return nil, fmt.Errorf("%w: eksekusi otomatis hanya untuk tier Plus", apperror.ErrForbidden)
+	if mode == "auto" && !model.TierAllowsAutoExecute(tier) {
+		return nil, fmt.Errorf("%w: eksekusi otomatis hanya untuk tier Plus ke atas", apperror.ErrForbidden)
 	}
 
 	riskPercent, err := s.validateRiskForTier(ctx, tier, req.RiskPercent)
@@ -1376,6 +1496,12 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 			return nil, totalErr
 		}
 
+		tierMaxDaily := s.tierMaxDailyTrades(ctx, tier)
+		defaultDaily := model.DefaultMaxDailyTrades
+		if tierMaxDaily > 0 {
+			defaultDaily = min(defaultDaily, tierMaxDaily)
+		}
+		defaultWinStop, _ := resolveMaxWinStop(nil, user, tierMaxDaily)
 		newAcc := &model.BrokerAccount{
 			UserID:               userID,
 			BrokerType:           "ctrader",
@@ -1385,7 +1511,8 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 			RiskMode:             riskMode,
 			RiskPercent:          riskPercent,
 			LotSize:              lotSize,
-			MaxDailyTrades:       model.DefaultMaxDailyTrades,
+			MaxDailyTrades:       defaultDaily,
+			MaxWinStop:           &defaultWinStop,
 			BreakevenEnabled:     false,
 			BreakevenTriggerR:    model.DefaultBreakevenTriggerR,
 			PartialCloseEnabled:  false,

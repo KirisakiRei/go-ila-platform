@@ -1,18 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   Check,
   History,
+  Lock,
   MessageSquareText,
   RefreshCw,
   Square,
   AlertCircle,
 } from 'lucide-react'
 import { Alert, Badge, Button, Skeleton } from '@/components/ui'
+import { AuthContext } from '@/features/auth/auth-context'
 import { ApiError } from '@/lib/api-error'
 import { queryKeys } from '@/lib/queries'
+import { canUseAI, tierLabel } from '@/lib/tier'
 import { cn } from '@/lib/utils'
 import { assistantApi, streamAssistantChat } from '@/features/assistant/api'
 import { MarkdownContent } from '@/features/assistant/MarkdownContent'
@@ -32,6 +37,8 @@ const SESSION_QUERY_KEY = ['assistant', 'session'] as const
 
 export default function AssistantPage() {
   const queryClient = useQueryClient()
+  const auth = useContext(AuthContext)
+  const tier = auth?.user?.tier ?? 'free'
 
   const sessionQuery = useQuery({
     queryKey: SESSION_QUERY_KEY,
@@ -41,6 +48,15 @@ export default function AssistantPage() {
 
   const session = sessionQuery.data
   const enabled = session?.enabled ?? true
+  const allowed = session?.allowed ?? (auth?.user ? canUseAI(auth.user.tier) : true)
+  const lockedReason =
+    session?.locked_reason ||
+    `ILA AI tersedia mulai paket Basic (20 chat/hari, reset 00:00 WIB). Paket Anda saat ini: ${tierLabel(tier)}.`
+  const dailyQuotaLimit = session?.daily_quota_limit ?? 0
+  const dailyQuotaRemaining = session?.daily_quota_remaining ?? 0
+  const hasDailyQuota = allowed && dailyQuotaLimit > 0
+  const quotaExhausted = hasDailyQuota && dailyQuotaRemaining <= 0
+  const canSend = enabled && allowed && !quotaExhausted && !sessionQuery.isLoading
   const messages = session?.messages ?? []
   const hasMore = Boolean(session?.has_more)
   const compactedBeforeSeq = session?.compacted_before_seq ?? 0
@@ -170,7 +186,7 @@ export default function AssistantPage() {
 
   const sendMessage = async (rawText?: string) => {
     const text = (rawText ?? input).trim()
-    if (!text || isStreaming || !enabled || sessionQuery.isLoading) return
+    if (!text || isStreaming || !canSend) return
     if (text.length > MAX_MESSAGE_CHARS) {
       setChatError(`Pesan maksimal ${MAX_MESSAGE_CHARS} karakter.`)
       return
@@ -259,15 +275,22 @@ export default function AssistantPage() {
                 tools_used: accTools,
                 created_at: '',
               }
-              updateSessionCache((prev) => ({
-                ...prev,
-                has_summary: prev.has_summary || ev.compacted,
-                compacted_before_seq: ev.compacted
-                  ? Math.max(prev.compacted_before_seq, tempSeq - 1)
-                  : prev.compacted_before_seq,
-                active_message_count: ev.compacted ? 2 : prev.active_message_count + 2,
-                messages: [...prev.messages, assistantMsg],
-              }))
+              updateSessionCache((prev) => {
+                const limit = prev.daily_quota_limit ?? 0
+                const used = (prev.daily_quota_used ?? 0) + 1
+                const remaining = limit > 0 ? Math.max(0, (prev.daily_quota_remaining ?? limit) - 1) : prev.daily_quota_remaining
+                return {
+                  ...prev,
+                  has_summary: prev.has_summary || ev.compacted,
+                  compacted_before_seq: ev.compacted
+                    ? Math.max(prev.compacted_before_seq, tempSeq - 1)
+                    : prev.compacted_before_seq,
+                  active_message_count: ev.compacted ? 2 : prev.active_message_count + 2,
+                  daily_quota_used: limit > 0 ? used : prev.daily_quota_used,
+                  daily_quota_remaining: remaining,
+                  messages: [...prev.messages, assistantMsg],
+                }
+              })
               setStreamContent('')
               setStreamTools([])
               break
@@ -333,13 +356,28 @@ export default function AssistantPage() {
             <MessageSquareText className="h-4 w-4 text-foreground" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <h1 className="truncate text-[15px] font-semibold tracking-tight text-foreground">
                 ILA AI
               </h1>
               <Badge variant="muted" className="shrink-0 text-[10.5px]">
                 New ILA 2.0
               </Badge>
+              {hasDailyQuota && (
+                <span
+                  className={cn(
+                    'inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums',
+                    quotaExhausted
+                      ? 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-400'
+                      : dailyQuotaRemaining <= 3
+                        ? 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                        : 'border-border bg-secondary/60 text-muted-foreground',
+                  )}
+                  title="Kuota chat harian reset otomatis pukul 00:00 WIB"
+                >
+                  Sisa {dailyQuotaRemaining}/{dailyQuotaLimit} · 00:00 WIB
+                </span>
+              )}
             </div>
             <p className="truncate text-[11.5px] text-muted-foreground sm:text-[12px]">
               {hasSummary
@@ -353,7 +391,7 @@ export default function AssistantPage() {
           variant="outline"
           size="sm"
           className="press shrink-0 gap-1.5 px-2.5 text-[12px] sm:px-3"
-          disabled={isStreaming || compactingManual || activeCount === 0 || !enabled}
+          disabled={isStreaming || compactingManual || activeCount === 0 || !enabled || !allowed}
           onClick={() => void handleCompactManual()}
           title="Ringkas percakapan aktif ke memori agar konteks tetap ringan"
         >
@@ -402,6 +440,28 @@ export default function AssistantPage() {
                 dinyalakan.
               </span>
             </Alert>
+          ) : !allowed ? (
+            <div className="my-auto flex flex-col items-start gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary/50 text-muted-foreground">
+                  <Lock className="h-4.5 w-4.5" aria-hidden="true" />
+                </span>
+                <div className="space-y-1">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    ILA AI tersedia mulai paket Basic
+                  </h2>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {lockedReason}
+                  </p>
+                </div>
+              </div>
+              <Button asChild size="sm" className="gap-1.5">
+                <Link to="/langganan">
+                  Upgrade ke Basic
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </Button>
+            </div>
           ) : messages.length === 0 && !isStreaming ? (
             <div className="my-auto flex flex-col items-start gap-3 py-3 sm:gap-4 sm:py-6">
               <div className="space-y-1.5">
@@ -569,16 +629,20 @@ export default function AssistantPage() {
             ref={textareaRef}
             rows={1}
             value={input}
-            disabled={!enabled || sessionQuery.isLoading}
+            disabled={!canSend}
             onChange={(e) => {
               setInput(e.target.value)
               resizeTextarea(e.target)
             }}
             onKeyDown={handleKeyDown}
             placeholder={
-              enabled
-                ? 'Tanya analisa ILA 2.0, kenapa kena SL, atau minta pantau pair...'
-                : 'ILA AI belum aktif'
+              !enabled
+                ? 'ILA AI sedang nonaktif'
+                : !allowed
+                  ? 'Upgrade ke paket Basic untuk mulai berdiskusi dengan ILA AI'
+                  : quotaExhausted
+                    ? 'Kuota chat harian habis — reset otomatis pukul 00:00 WIB'
+                    : 'Tanya analisa ILA 2.0, kenapa kena SL, atau minta pantau pair...'
             }
             aria-label="Pesan untuk ILA AI"
             className="chat-input max-h-36 min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[16px] leading-relaxed text-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:text-[13.5px]"
@@ -600,7 +664,7 @@ export default function AssistantPage() {
             <Button
               type="submit"
               size="icon"
-              disabled={!enabled || sessionQuery.isLoading || input.trim().length === 0}
+              disabled={!canSend || input.trim().length === 0}
               aria-label="Kirim pesan"
               title="Kirim pesan"
               className="press h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"

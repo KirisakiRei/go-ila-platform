@@ -48,9 +48,7 @@ func buildUserList(filter dto.AdminUserFilter) (pagination.Params, repository.Us
 	if err != nil {
 		return zero, zeroFilter, err
 	}
-	tiers, err := pagination.ParseStatusFilter(filter.Tiers, []string{
-		model.TierFree, model.TierBasic, model.TierPlus,
-	})
+	tiers, err := pagination.ParseStatusFilter(filter.Tiers, model.AllTiers)
 	if err != nil {
 		return zero, zeroFilter, err
 	}

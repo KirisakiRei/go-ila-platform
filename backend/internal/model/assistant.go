@@ -57,3 +57,17 @@ type AIUserMemory struct {
 func (AIUserMemory) TableName() string {
 	return "ai_user_memory"
 }
+
+// AIQuota mencatat pemakaian kuota chat harian ILA AI per pengguna (reset 00:00 WIB).
+type AIQuota struct {
+	UserID    string    `gorm:"type:varchar(36);primaryKey" json:"user_id"`
+	Tanggal   string    `gorm:"type:varchar(10);primaryKey" json:"tanggal"`
+	Terpakai  int       `gorm:"not null;default:0" json:"terpakai"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// TableName menetapkan nama tabel.
+func (AIQuota) TableName() string {
+	return "ai_quotas"
+}

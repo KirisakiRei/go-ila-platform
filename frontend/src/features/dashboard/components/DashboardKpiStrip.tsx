@@ -2,7 +2,9 @@ import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Activity, ArrowUpRight, Gauge, Target, TrendingDown, TrendingUp } from 'lucide-react'
 import { Card, CardContent, Skeleton, StatusDot } from '@/components/ui'
+import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { usePositions, useSystemStatus } from '@/lib/queries'
+import { tierDailyTradeWarnAt } from '@/lib/tier'
 import { publicContentApi } from '@/lib/system-api'
 import { useQuery } from '@tanstack/react-query'
 import { formatMoney, formatR } from '@/lib/format'
@@ -23,6 +25,7 @@ export function DashboardKpiStrip({
   accountId?: string
   account?: BrokerAccount | null
 } = {}) {
+  const { user } = useAuthContext()
   const reduceMotion = useReducedMotion()
   const { data: status, isLoading: loadingStatus } = useSystemStatus()
   const { data: allPositions, isLoading: loadingPos } = usePositions(POSISI_LIMIT_DASHBOARD)
@@ -62,6 +65,8 @@ export function DashboardKpiStrip({
   const maxTrades = Math.max(1, daily?.max_trades ?? account?.max_daily_trades ?? 2)
   const kuotaRatio = Math.min(1, totalTrades / maxTrades)
   const sisaKuota = Math.max(0, maxTrades - totalTrades)
+  const warnAt = tierDailyTradeWarnAt(user?.tier)
+  const isRiskWarning = warnAt > 0 && totalTrades >= warnAt
 
   const jadwalBerikut = publik?.market?.next_change_pair?.wib
     ? `${jamTutupMenyusul(publik.market) ? 'Tutup' : publik.market.next_label} ${publik.market.next_change_pair.wib} WIB`
@@ -211,8 +216,15 @@ export function DashboardKpiStrip({
 
             <div className="mt-1.5 sm:mt-2">
               <div className="flex items-baseline justify-between gap-1.5">
-                <span className="text-[11px] text-muted-foreground sm:text-xs">Limit</span>
-                <span className="font-mono text-xs font-bold tabular-nums text-foreground sm:text-sm">
+                <span className="text-[11px] text-muted-foreground sm:text-xs">
+                  Limit <span className="hidden sm:inline">(00:00 WIB)</span>
+                </span>
+                <span
+                  className={cn(
+                    'font-mono text-xs font-bold tabular-nums sm:text-sm',
+                    isRiskWarning ? 'text-amber-600 dark:text-amber-400' : 'text-foreground',
+                  )}
+                >
                   {totalTrades}/{maxTrades}
                 </span>
               </div>
@@ -222,9 +234,9 @@ export function DashboardKpiStrip({
                     'h-full origin-left rounded-full',
                     daily?.locked
                       ? 'bg-rose-500'
-                      : sisaKuota > 0
-                        ? 'bg-foreground'
-                        : 'bg-amber-500',
+                      : isRiskWarning || sisaKuota === 0
+                        ? 'bg-amber-500'
+                        : 'bg-foreground',
                   )}
                   initial={reduceMotion ? false : { scaleX: 0 }}
                   animate={{ scaleX: kuotaRatio }}

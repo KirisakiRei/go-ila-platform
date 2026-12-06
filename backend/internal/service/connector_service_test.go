@@ -34,6 +34,7 @@ func setupConnectorTestDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	if err == nil {
 		sqlDB.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = sqlDB.Close() })
 	}
 	if err := db.AutoMigrate(
 		&model.User{},
@@ -61,7 +62,7 @@ func seedMT5UserAndService(t *testing.T, db *gorm.DB, now func() time.Time) (*mo
 		Email:           "prop@example.com",
 		PasswordHash:    "hash",
 		Name:            "Prop Trader",
-		Tier:            model.TierPlus,
+		Tier:            model.TierUltimate,
 		Role:            "user",
 		Status:          "active",
 		EmailVerifiedAt: &verified,

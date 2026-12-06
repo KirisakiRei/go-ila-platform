@@ -384,11 +384,7 @@ func (s *inviteService) terapkanHakUndangan(ctx context.Context, userID string, 
 // ---------------------------------------------------------------------------
 
 func tierDikenal(tier string) bool {
-	switch tier {
-	case model.TierFree, model.TierBasic, model.TierPlus:
-		return true
-	}
-	return false
+	return model.KnownTier(tier)
 }
 
 func toInviteItem(invite model.InviteCode, now time.Time) dto.InviteItem {

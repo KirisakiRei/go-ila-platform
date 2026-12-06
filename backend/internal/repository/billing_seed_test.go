@@ -1,0 +1,186 @@
+package repository
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"ila/backend/internal/model"
+)
+
+func newBillingSeedTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	dsn := filepath.Join(t.TempDir(), "billing_seed.db")
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("membuka sqlite test: %v", err)
+	}
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	if err := db.AutoMigrate(
+		&model.Plan{},
+		&model.PlanFeature{},
+		&model.PricingGuard{},
+		&model.User{},
+		&model.SubscriptionRecord{},
+		&model.AuditLog{},
+	); err != nil {
+		t.Fatalf("automigrate test: %v", err)
+	}
+	return db
+}
+
+func TestSeedAndSyncFiveTierPlans(t *testing.T) {
+	ctx := context.Background()
+	db := newBillingSeedTestDB(t)
+
+	if err := SeedPlans(ctx, db); err != nil {
+		t.Fatalf("SeedPlans gagal: %v", err)
+	}
+
+	var plans []model.Plan
+	if err := db.Order("sort_order ASC").Find(&plans).Error; err != nil {
+		t.Fatalf("baca plans: %v", err)
+	}
+	if len(plans) != 5 {
+		t.Fatalf("jumlah paket = %d, ingin 5", len(plans))
+	}
+
+	byCode := map[string]model.Plan{}
+	for _, p := range plans {
+		byCode[p.Code] = p
+	}
+	if byCode[model.TierBasic].PriceIDR != 45000 || byCode[model.TierPlus].PriceIDR != 150000 || byCode[model.TierUltimate].PriceIDR != 235000 {
+		t.Fatalf("harga paket tidak sesuai: basic=%d plus=%d ultimate=%d",
+			byCode[model.TierBasic].PriceIDR, byCode[model.TierPlus].PriceIDR, byCode[model.TierUltimate].PriceIDR)
+	}
+	if byCode[model.TierPioneer].IsPublic {
+		t.Fatal("pioneer wajib is_public=false")
+	}
+	for _, pub := range []string{model.TierFree, model.TierBasic, model.TierPlus, model.TierUltimate} {
+		if !byCode[pub].IsPublic {
+			t.Fatalf("paket publik %s wajib is_public=true", pub)
+		}
+	}
+
+	// Simulasi data produksi lama: ubah harga basic ke 666000; SeedPlans tidak
+	// boleh menimpa, sedangkan SyncFiveTierPlans wajib menyelaraskan kembali.
+	if err := db.Model(&model.Plan{}).Where("code = ?", model.TierBasic).Update("price_idr", 666000).Error; err != nil {
+		t.Fatalf("update dummy legacy price: %v", err)
+	}
+	if err := SeedPlans(ctx, db); err != nil {
+		t.Fatalf("SeedPlans ulang gagal: %v", err)
+	}
+	var basicAfterSeed model.Plan
+	_ = db.Where("code = ?", model.TierBasic).First(&basicAfterSeed).Error
+	if basicAfterSeed.PriceIDR != 666000 {
+		t.Fatalf("SeedPlans menimpa harga yang sudah diubah admin: dapat %d", basicAfterSeed.PriceIDR)
+	}
+
+	if err := SyncFiveTierPlans(ctx, db); err != nil {
+		t.Fatalf("SyncFiveTierPlans gagal: %v", err)
+	}
+	var basicAfterSync model.Plan
+	_ = db.Where("code = ?", model.TierBasic).First(&basicAfterSync).Error
+	if basicAfterSync.PriceIDR != 45000 {
+		t.Fatalf("SyncFiveTierPlans gagal menyelaraskan harga basic: dapat %d, ingin 45000", basicAfterSync.PriceIDR)
+	}
+	if got := TierFeature(ctx, db, model.TierFree, model.FeatureAccountLimit, "99"); got != "0" {
+		t.Fatalf("free.account_limit = %q, ingin 0", got)
+	}
+}
+
+func TestPromoteActiveUsersToPioneerAndProtectDowngrade(t *testing.T) {
+	ctx := context.Background()
+	db := newBillingSeedTestDB(t)
+	now := time.Now().UTC()
+	exp := now.Add(24 * time.Hour)
+
+	users := []model.User{
+		{Base: model.Base{ID: "u-active-1"}, Email: "u1@test.id", Username: "user1", PasswordHash: "x", Name: "User 1", Role: "user", Status: model.UserStatusActive, Tier: model.TierPlus, TierExpiresAt: &exp},
+		{Base: model.Base{ID: "u-active-2"}, Email: "u2@test.id", Username: "user2", PasswordHash: "x", Name: "User 2", Role: "user", Status: model.UserStatusActive, Tier: model.TierFree},
+		{Base: model.Base{ID: "u-suspended"}, Email: "sus@test.id", Username: "usersus", PasswordHash: "x", Name: "Suspended", Role: "user", Status: model.UserStatusSuspended, Tier: model.TierBasic},
+		{Base: model.Base{ID: "u-admin"}, Email: "adm@test.id", Username: "admin1", PasswordHash: "x", Name: "Admin", Role: "admin", Status: model.UserStatusActive, Tier: model.TierPlus},
+	}
+	for i := range users {
+		if err := db.Create(&users[i]).Error; err != nil {
+			t.Fatalf("create user %s: %v", users[i].ID, err)
+		}
+	}
+
+	n, err := PromoteActiveUsersToPioneer(ctx, db)
+	if err != nil {
+		t.Fatalf("PromoteActiveUsersToPioneer gagal: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("dipromosikan = %d, ingin 2", n)
+	}
+
+	// Idempoten saat dijalankan ulang.
+	n2, err := PromoteActiveUsersToPioneer(ctx, db)
+	if err != nil {
+		t.Fatalf("PromoteActiveUsersToPioneer ulang gagal: %v", err)
+	}
+	if n2 != 0 {
+		t.Fatalf("run kedua seharusnya mempromosikan 0 akun, dapat %d", n2)
+	}
+
+	var u1, uSus, uAdm model.User
+	_ = db.Where("id = ?", "u-active-1").First(&u1).Error
+	_ = db.Where("id = ?", "u-suspended").First(&uSus).Error
+	_ = db.Where("id = ?", "u-admin").First(&uAdm).Error
+	if u1.Tier != model.TierPioneer || u1.TierExpiresAt != nil {
+		t.Fatalf("u-active-1 harus pioneer tanpa expiry, dapat tier=%s exp=%v", u1.Tier, u1.TierExpiresAt)
+	}
+	if uSus.Tier != model.TierBasic {
+		t.Fatalf("akun suspended tidak boleh dipromosikan, dapat %s", uSus.Tier)
+	}
+	if uAdm.Tier != model.TierPlus {
+		t.Fatalf("akun admin tidak boleh ikut diubah, dapat %s", uAdm.Tier)
+	}
+
+	var auditCount int64
+	_ = db.Model(&model.AuditLog{}).Where("action = ?", "user.tier_change").Count(&auditCount).Error
+	if auditCount != 2 {
+		t.Fatalf("jumlah audit migrasi pioneer = %d, ingin 2", auditCount)
+	}
+
+	// Pastikan DowngradeExpired tidak pernah menurunkan user pioneer meski ada
+	// langganan lama yang masuk masa tenggang dan habis.
+	oldEnd := now.AddDate(0, 0, -10)
+	sub := &model.SubscriptionRecord{
+		ID:                 "sub-old-1",
+		UserID:             "u-active-1",
+		PlanCode:           model.TierPlus,
+		Status:             model.SubStatusGrace,
+		CurrentPeriodStart: oldEnd.AddDate(0, -1, 0),
+		CurrentPeriodEnd:   oldEnd,
+	}
+	if err := db.Create(sub).Error; err != nil {
+		t.Fatalf("create sub: %v", err)
+	}
+
+	repo := NewBillingRepository(db)
+	downgraded, err := repo.DowngradeExpired(ctx, now)
+	if err != nil {
+		t.Fatalf("DowngradeExpired gagal: %v", err)
+	}
+	if len(downgraded) != 0 {
+		t.Fatalf("pioneer tidak boleh di-downgrade, dapat %v", downgraded)
+	}
+	var u1After model.User
+	_ = db.Where("id = ?", "u-active-1").First(&u1After).Error
+	if u1After.Tier != model.TierPioneer {
+		t.Fatalf("tier u-active-1 berubah jadi %s setelah DowngradeExpired", u1After.Tier)
+	}
+}

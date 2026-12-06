@@ -38,9 +38,12 @@ type User struct {
 	TelegramChatID   *string    `gorm:"type:varchar(64);index" json:"telegram_chat_id"`
 	TelegramLinkedAt *time.Time `json:"telegram_linked_at"`
 
-	NotifyEnabled bool       `gorm:"not null;default:true" json:"notify_enabled"`
-	LastLoginAt   *time.Time `json:"last_login_at"`
-	Status        string     `gorm:"type:varchar(20);not null;default:active" json:"status"`
+	NotifyEnabled bool `gorm:"not null;default:true" json:"notify_enabled"`
+	// DefaultMaxWinStop menyimpan preferensi global batas win-stop yang diwarisi
+	// akun broker baru saat user menerapkan setelan global (nil = bawaan 1).
+	DefaultMaxWinStop *int       `json:"default_max_win_stop,omitempty"`
+	LastLoginAt       *time.Time `json:"last_login_at"`
+	Status            string     `gorm:"type:varchar(20);not null;default:active" json:"status"`
 
 	// BannedAt dan BanReason dicatat saat akun diblokir. Alasan ditampilkan
 	// ke pengguna, jadi ditulis dengan bahasa yang pantas dibaca (plans/07 §4.3).

@@ -12,9 +12,11 @@ import (
 type Tier string
 
 const (
-	TierFree  Tier = "free"
-	TierBasic Tier = "basic"
-	TierPlus  Tier = "plus"
+	TierFree     Tier = "free"
+	TierBasic    Tier = "basic"
+	TierPlus     Tier = "plus"
+	TierUltimate Tier = "ultimate"
+	TierPioneer  Tier = "pioneer"
 )
 
 // Role adalah peran akun di dalam platform.

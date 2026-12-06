@@ -85,6 +85,54 @@ func (r *BacktestRepository) PerbaruiStatus(ctx context.Context, id, status, pes
 	return r.db.WithContext(ctx).Model(&model.BacktestRun{}).Where("id = ?", id).Updates(perubahan).Error
 }
 
+// BacktestCacheKey mendefinisikan parameter deterministik untuk exact-match cache run historis.
+type BacktestCacheKey struct {
+	EngineVersion string
+	Symbol        string
+	HTF           string
+	LTF           string
+	RangeFrom     time.Time
+	RangeTo       time.Time
+	Equity        float64
+	RiskPercent   float64
+}
+
+// CariCacheExact mencari run berstatus done yang identik untuk rentang historis
+// final. Mengembalikan nil bila belum ada kecocokan atau bila candle trade
+// sumber sudah dibersihkan penyapu.
+func (r *BacktestRepository) CariCacheExact(ctx context.Context, key BacktestCacheKey, excludeRunID string) (*model.BacktestRun, []model.BacktestTrade, error) {
+	if key.EngineVersion == "" {
+		return nil, nil, nil
+	}
+	var cached model.BacktestRun
+	q := r.db.WithContext(ctx).
+		Where("status = ? AND engine_version = ? AND symbol = ? AND htf = ? AND ltf = ? AND range_from = ? AND range_to = ? AND equity = ? AND risk_percent = ?",
+			model.BacktestStatusDone, key.EngineVersion, key.Symbol, key.HTF, key.LTF,
+			key.RangeFrom, key.RangeTo, key.Equity, key.RiskPercent)
+	if excludeRunID != "" {
+		q = q.Where("id <> ?", excludeRunID)
+	}
+	err := q.Order("finished_at DESC, created_at DESC").First(&cached).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, nil
+		}
+		return nil, nil, err
+	}
+
+	var trades []model.BacktestTrade
+	if err := r.db.WithContext(ctx).Where("run_id = ?", cached.ID).Order("seq ASC").Find(&trades).Error; err != nil {
+		return nil, nil, err
+	}
+	for i := range trades {
+		if trades[i].CandlesPurgedAt != nil {
+			// Candle chart sudah dibersihkan sweeper; hitung ulang agar pengguna baru tetap mendapat chart lengkap.
+			return nil, nil, nil
+		}
+	}
+	return &cached, trades, nil
+}
+
 // SimpanHasil menyimpan statistik lengkap dan seluruh trade dalam satu transaksi.
 //
 // Transaksi dipakai agar run tidak pernah terlihat "selesai" dengan daftar trade
@@ -93,6 +141,8 @@ func (r *BacktestRepository) SimpanHasil(ctx context.Context, run *model.Backtes
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&model.BacktestRun{}).Where("id = ?", run.ID).Updates(map[string]any{
 			"status":            run.Status,
+			"engine_version":    run.EngineVersion,
+			"cache_hit":         run.CacheHit,
 			"range_from":        run.RangeFrom,
 			"range_to":          run.RangeTo,
 			"total_trades":      run.TotalTrades,

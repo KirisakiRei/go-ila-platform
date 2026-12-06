@@ -115,7 +115,7 @@ func (s *Settings) Reload(ctx context.Context, reader ILA3StatusReader) {
 	}
 
 	stage := ""
-	for _, tier := range []string{model.TierFree, model.TierBasic, model.TierPlus} {
+	for _, tier := range model.AllTiers {
 		if !offersStrategy(reader.Feature(ctx, tier, model.FeatureStrategies, ""), strategyILA3) {
 			continue
 		}

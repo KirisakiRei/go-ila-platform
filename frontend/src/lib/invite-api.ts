@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { request } from './http'
+import type { Tier } from '@/types/api'
 
 /** Balasan pemeriksaan tautan undangan. Tidak memuat alamat surel tujuan. */
 export type InvitePublic = {
   valid: boolean
-  tier: 'free' | 'basic' | 'plus'
+  tier: Tier
   expires_at: string
   sisa_kuota: number
   email_terkunci: boolean
@@ -16,7 +17,7 @@ export type InviteItem = {
   id: string
   prefix: string
   email: string
-  tier: 'free' | 'basic' | 'plus'
+  tier: Tier
   max_uses: number
   used_count: number
   sisa_kuota: number

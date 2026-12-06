@@ -53,6 +53,7 @@ import {
   useUpdateAccountPairs,
 } from '@/lib/queries'
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format'
+import { canAutoExecute, tierLabel, tierMaxDailyTrades } from '@/lib/tier'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
 import { useIsTabletOrMobile } from '@/lib/use-mobile-viewport'
@@ -639,14 +640,21 @@ function TabRiskSettings({
   hideSimulator?: boolean
 }) {
   const update = useUpdateAccount()
+  const autoAllowed = canAutoExecute(tier)
+  const tierDailyCap = Math.max(1, tierMaxDailyTrades(tier))
+  const dailyPresets = DAILY_TRADE_PRESETS.filter((p) => p <= tierDailyCap)
+
   const [label, setLabel] = useState(account.label)
-  const [mode, setMode] = useState<'manual' | 'auto'>(account.mode)
+  const [mode, setMode] = useState<'manual' | 'auto'>(autoAllowed ? account.mode : 'manual')
   const [riskMode, setRiskMode] = useState<RiskMode>(account.risk_mode ?? 'percent')
   const [riskPercent, setRiskPercent] = useState(account.risk_percent)
   const [lotSize, setLotSize] = useState(account.lot_size ?? 0.01)
   const [maxDailyTradesInput, setMaxDailyTradesInput] = useState(() =>
-    String(normalizeMaxDailyTrades(account.max_daily_trades)),
+    String(Math.min(tierDailyCap, normalizeMaxDailyTrades(account.max_daily_trades))),
   )
+  const initialMaxWinStop = Math.min(tierDailyCap, Math.max(0, Math.round(account.max_win_stop ?? 0)))
+  const [maxWinStop, setMaxWinStop] = useState<number>(initialMaxWinStop)
+  const [applyWinStopGlobal, setApplyWinStopGlobal] = useState(false)
   const [isActive, setIsActive] = useState(account.is_active)
 
   const [beEnabled, setBeEnabled] = useState(Boolean(account.breakeven_enabled))
@@ -675,7 +683,7 @@ function TabRiskSettings({
     maxDailyTradesInput.trim() !== '' &&
     Number.isInteger(parsedMaxDailyTrades) &&
     parsedMaxDailyTrades >= 1 &&
-    parsedMaxDailyTrades <= 10
+    parsedMaxDailyTrades <= tierDailyCap
 
   // Risiko di atas 1% tetap disimpan, tetapi wajib dikonfirmasi lebih dulu.
   const risikoAgresif = riskMode === 'percent' && riskPercent > 1
@@ -692,7 +700,9 @@ function TabRiskSettings({
     riskMode !== (account.risk_mode ?? 'percent') ||
     Number(riskPercent) !== account.risk_percent ||
     Number(lotSize) !== (account.lot_size ?? 0.01) ||
-    parsedMaxDailyTrades !== normalizeMaxDailyTrades(account.max_daily_trades) ||
+    parsedMaxDailyTrades !== Math.min(tierDailyCap, normalizeMaxDailyTrades(account.max_daily_trades)) ||
+    maxWinStop !== initialMaxWinStop ||
+    applyWinStopGlobal ||
     isActive !== account.is_active ||
     beEnabled !== Boolean(account.breakeven_enabled) ||
     beTriggerR !== normalizeTriggerR(account.breakeven_trigger_r) ||
@@ -703,17 +713,21 @@ function TabRiskSettings({
   const simpan = async () => {
     setNotice(null)
     try {
+      const effectiveMaxDaily = maxDailyTradesValid
+        ? parsedMaxDailyTrades
+        : Math.min(tierDailyCap, normalizeMaxDailyTrades(account.max_daily_trades))
+      const effectiveWinStop = Math.min(effectiveMaxDaily, Math.max(0, maxWinStop))
       await update.mutateAsync({
         id: account.id,
         payload: {
           label: label.trim(),
-          mode,
+          mode: autoAllowed ? mode : 'manual',
           risk_mode: riskMode,
           risk_percent: Number(riskPercent),
           lot_size: Number(lotSize),
-          max_daily_trades: maxDailyTradesValid
-            ? parsedMaxDailyTrades
-            : normalizeMaxDailyTrades(account.max_daily_trades),
+          max_daily_trades: effectiveMaxDaily,
+          max_win_stop: effectiveWinStop,
+          apply_max_win_stop_global: applyWinStopGlobal,
           breakeven_enabled: beEnabled,
           breakeven_trigger_r: beTriggerR,
           partial_close_enabled: partialEnabled,
@@ -725,7 +739,13 @@ function TabRiskSettings({
           is_active: Boolean(isActive),
         },
       })
-      setNotice({ kind: 'success', text: 'Pengaturan akun berhasil disimpan.' })
+      setApplyWinStopGlobal(false)
+      setNotice({
+        kind: 'success',
+        text: applyWinStopGlobal
+          ? 'Pengaturan akun & batas win harian global berhasil disimpan.'
+          : 'Pengaturan akun berhasil disimpan.',
+      })
     } catch (err) {
       setNotice({
         kind: 'error',
@@ -745,7 +765,10 @@ function TabRiskSettings({
       return
     }
     if (dailyTradesTidakSah) {
-      setNotice({ kind: 'error', text: 'Limit harus bilangan bulat 1 sampai 10 trade per hari.' })
+      setNotice({
+        kind: 'error',
+        text: `Limit harus bilangan bulat 1 sampai ${tierDailyCap} trade per hari untuk paket ${tierLabel(tier)}.`,
+      })
       return
     }
     if (partialTidakSah) {
@@ -827,14 +850,14 @@ function TabRiskSettings({
                 <Label>Mode Eksekusi</Label>
                 <SegmentedToggle
                   ariaLabel="Mode Eksekusi"
-                  value={mode}
+                  value={autoAllowed ? mode : 'manual'}
                   onChange={setMode}
                   left={{ value: 'manual', label: 'Manual' }}
-                  right={{ value: 'auto', label: 'Auto', disabled: tier !== 'plus' }}
+                  right={{ value: 'auto', label: 'Auto', disabled: !autoAllowed }}
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  {tier !== 'plus'
-                    ? 'Mode Auto hanya tersedia untuk tier Plus.'
+                  {!autoAllowed
+                    ? 'Mode Auto tersedia mulai paket Plus.'
                     : mode === 'auto'
                       ? 'Sinyal yang lolos filter langsung dieksekusi ke broker.'
                       : 'Sinyal menunggu konfirmasi Anda sebelum order dikirim.'}
@@ -946,58 +969,133 @@ function TabRiskSettings({
             </div>
 
             {/* Limit Trade (Independen per Akun Broker) */}
-            <div className="space-y-2 border-t border-border/60 pt-4">
-              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <Label htmlFor="max-daily-trades" className="text-xs font-medium">
-                    Limit Trade
-                  </Label>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Limit eksekusi harian (WIB) khusus untuk akun broker ini. Default 2.
-                  </p>
-                </div>
-                <div className="mt-2 flex items-center gap-2 sm:mt-0">
-                  <div className="inline-flex rounded-lg border border-border/80 bg-muted/50 p-0.5">
-                    {DAILY_TRADE_PRESETS.map((preset) => {
-                      const active = parsedMaxDailyTrades === preset
-                      return (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setMaxDailyTradesInput(String(preset))}
-                          className={`min-h-[30px] min-w-[32px] rounded-md px-2 text-xs font-semibold tabular-nums transition-colors duration-150 ${
-                            active
-                              ? 'bg-background text-foreground shadow-xs'
-                              : 'text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          {preset}
-                        </button>
-                      )
-                    })}
+            <div className="space-y-4 border-t border-border/60 pt-4">
+              <div className="space-y-2">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <Label htmlFor="max-daily-trades" className="text-xs font-medium">
+                      Limit Trade Harian
+                    </Label>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Reset otomatis pukul 00:00 WIB. Batas paket {tierLabel(tier)}: maks.{' '}
+                      <span className="font-mono font-medium text-foreground tabular-nums">
+                        {tierDailyCap}
+                      </span>{' '}
+                      trade/hari per akun.
+                    </p>
                   </div>
-                  <div className="relative w-28">
-                    <Input
-                      id="max-daily-trades"
-                      type="number"
-                      step="1"
-                      min="1"
-                      max="10"
-                      value={maxDailyTradesInput}
-                      onChange={(e) => setMaxDailyTradesInput(e.target.value)}
-                      className="h-9 pr-14 tabular-nums"
-                    />
-                    <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[11px] font-medium text-muted-foreground">
-                      / hari
-                    </span>
+                  <div className="mt-2 flex items-center gap-2 sm:mt-0">
+                    {dailyPresets.length > 1 && (
+                      <div className="inline-flex rounded-lg border border-border/80 bg-muted/50 p-0.5">
+                        {dailyPresets.map((preset) => {
+                          const active = parsedMaxDailyTrades === preset
+                          return (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => {
+                                setMaxDailyTradesInput(String(preset))
+                                if (maxWinStop > preset) setMaxWinStop(preset)
+                              }}
+                              className={`min-h-[30px] min-w-[32px] rounded-md px-2 text-xs font-semibold tabular-nums transition-colors duration-150 ${
+                                active
+                                  ? 'bg-background text-foreground shadow-xs'
+                                  : 'text-muted-foreground hover:text-foreground'
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                    <div className="relative w-28">
+                      <Input
+                        id="max-daily-trades"
+                        type="number"
+                        step="1"
+                        min="1"
+                        max={tierDailyCap}
+                        value={maxDailyTradesInput}
+                        onChange={(e) => setMaxDailyTradesInput(e.target.value)}
+                        className="h-9 pr-14 tabular-nums"
+                      />
+                      <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[11px] font-medium text-muted-foreground">
+                        / hari
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                {dailyTradesTidakSah && (
+                  <p className="text-[11px] text-destructive">
+                    Masukkan bilangan bulat antara 1 sampai {tierDailyCap} trade per hari.
+                  </p>
+                )}
+              </div>
+
+              {/* Max Win Trade Stop (Per-Akun atau Global) */}
+              <div className="space-y-3 border-t border-border/60 pt-4">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <Label htmlFor="max-win-stop" className="text-xs font-medium">
+                      Berhenti Setelah Menang (Max Win Stop)
+                    </Label>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      Hentikan entry baru di hari yang sama (WIB) setelah mencapai jumlah trade profit tertentu. Pilih Nonaktif jika hanya memakai limit total trade.
+                    </p>
+                  </div>
+                  <div className="w-full shrink-0 sm:w-56">
+                    <Select
+                      id="max-win-stop"
+                      value={String(maxWinStop)}
+                      onChange={(e) => setMaxWinStop(Number(e.target.value))}
+                      className="tabular-nums"
+                    >
+                      <option value="0">Nonaktif (bebas jumlah win)</option>
+                      {Array.from(
+                        { length: Math.max(1, maxDailyTradesValid ? parsedMaxDailyTrades : tierDailyCap) },
+                        (_, idx) => idx + 1,
+                      ).map((n) => (
+                        <option key={n} value={String(n)}>
+                          Stop setelah {n} win / hari
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                  <span className="text-[11px] font-medium text-muted-foreground">
+                    Cakupan pengaturan Max Win Stop saat disimpan:
+                  </span>
+                  <div className="inline-flex rounded-md border border-border/80 bg-background p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      aria-pressed={!applyWinStopGlobal}
+                      onClick={() => setApplyWinStopGlobal(false)}
+                      className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                        !applyWinStopGlobal
+                          ? 'bg-foreground text-background'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Akun ini saja
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={applyWinStopGlobal}
+                      onClick={() => setApplyWinStopGlobal(true)}
+                      className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                        applyWinStopGlobal
+                          ? 'bg-foreground text-background'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Global semua akun
+                    </button>
                   </div>
                 </div>
               </div>
-              {dailyTradesTidakSah && (
-                <p className="text-[11px] text-destructive">
-                  Masukkan bilangan bulat antara 1 sampai 10 trade per hari.
-                </p>
-              )}
             </div>
           </section>
 

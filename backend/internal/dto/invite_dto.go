@@ -4,8 +4,8 @@ import "time"
 
 // CreateInviteRequest adalah payload pembuatan tautan undangan.
 type CreateInviteRequest struct {
-	// Tier bawaan plus. Boleh diubah admin per undangan.
-	Tier string `json:"tier" binding:"omitempty,oneof=free basic plus"`
+	// Tier bawaan plus. Boleh diubah admin per undangan (termasuk ultimate & pioneer).
+	Tier string `json:"tier" binding:"omitempty,oneof=free basic plus ultimate pioneer"`
 	// MaxUses wajib >= 1; tidak ada nilai yang berarti tanpa batas.
 	MaxUses int `json:"max_uses" binding:"required,min=1,max=10000"`
 	// ExpiresAt kosong berarti 7 hari sejak dibuat.
@@ -87,7 +87,7 @@ type InviteRequestList struct {
 
 // ApproveInviteRequestBody adalah opsi saat admin menyetujui permohonan akses.
 type ApproveInviteRequestBody struct {
-	Tier        string `json:"tier" binding:"omitempty,oneof=free basic plus"`
+	Tier        string `json:"tier" binding:"omitempty,oneof=free basic plus ultimate pioneer"`
 	ExpiresDays int    `json:"expires_days" binding:"omitempty,min=1,max=365"`
 	Note        string `json:"note" binding:"omitempty,max=255"`
 }

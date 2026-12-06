@@ -16,6 +16,11 @@ export type AssistantMessage = {
 
 export type AssistantSession = {
   enabled: boolean
+  allowed?: boolean
+  locked_reason?: string
+  daily_quota_limit?: number
+  daily_quota_used?: number
+  daily_quota_remaining?: number
   session_id?: string
   last_message_at?: string | null
   last_compacted_at?: string | null

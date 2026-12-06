@@ -2,91 +2,181 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"ila/backend/internal/model"
 )
 
-// SeedPlans mengisi paket bawaan bila belum ada. Nilainya sengaja dapat
-// diubah admin lewat panel, jadi seed ini hanya titik awal.
-func SeedPlans(ctx context.Context, db *gorm.DB) error {
-	now := time.Now().UTC()
-
+func fiveTierCatalog(now time.Time) ([]model.Plan, map[string]map[string]string, map[string]int64) {
 	plans := []model.Plan{
 		{
 			Code: model.TierFree, Name: "Free", PriceIDR: 0, Interval: "monthly",
-			IsActive: true, SortOrder: 0,
-			Description: "Melihat sinyal dengan penundaan, tanpa eksekusi otomatis.",
+			IsActive: true, IsPublic: true, SortOrder: 0,
+			Description: "Pantau 1 pair (maks 2 cycle) ILA 2.0 tanpa penundaan.",
 			UpdatedAt:   now,
 		},
 		{
-			Code: model.TierBasic, Name: "Basic", PriceIDR: 666000, Interval: "monthly",
-			IsActive: true, SortOrder: 1,
-			Description: "Seluruh sinyal tanpa penundaan, eksekusi manual.",
+			Code: model.TierBasic, Name: "Basic", PriceIDR: 45000, Interval: "monthly",
+			IsActive: true, IsPublic: true, SortOrder: 1,
+			Description: "6 pair ILA 2.0, 1 pair ILA 3.0, eksekusi manual 1x/hari, dan ILA AI.",
 			UpdatedAt:   now,
 		},
 		{
-			Code: model.TierPlus, Name: "Plus", PriceIDR: 999000, Interval: "monthly",
-			IsActive: true, SortOrder: 2,
-			Description: "Eksekusi otomatis, risiko dapat diatur, hingga 2 akun broker.",
+			Code: model.TierPlus, Name: "Plus", PriceIDR: 150000, Interval: "monthly",
+			IsActive: true, IsPublic: true, SortOrder: 2,
+			Description: "12 pair, 2 akun broker, eksekusi otomatis maks 3x/hari/akun, ILA 2.0 & 3.0, serta Backtest.",
+			UpdatedAt:   now,
+		},
+		{
+			Code: model.TierUltimate, Name: "Ultimate", PriceIDR: 235000, Interval: "monthly",
+			IsActive: true, IsPublic: true, SortOrder: 3,
+			Description: "15 pair, 5 akun broker, eksekusi otomatis maks 5x/hari/akun, serta konektor lokal (MT5 EA, Desktop, Android).",
+			UpdatedAt:   now,
+		},
+		{
+			Code: model.TierPioneer, Name: "Pioneer", PriceIDR: 0, Interval: "monthly",
+			IsActive: true, IsPublic: false, SortOrder: 4,
+			Description: "Akses privat inner circle (invite-only): 20 pair, 10 akun broker, fitur penuh.",
 			UpdatedAt:   now,
 		},
 	}
 
 	features := map[string]map[string]string{
 		model.TierFree: {
-			model.FeatureAccountLimit: "1",
-			model.FeatureMaxSymbols:   "1",
-			model.FeatureAutoExecute:  "false",
-			// Free menerima sinyal telat 15 menit.
-			model.FeatureSignalDelay: "15",
-			model.FeatureStrategies:  "ila-2.0",
-			model.FeatureILA3Status:  "coming_soon",
-			model.FeatureReasonAI:    "false",
-			// Free tidak auto-execute, jadi tidak ada total risiko untuk dibatasi.
-			model.FeatureMaxTotalRisk: "0",
+			model.FeatureAccountLimit:       "0",
+			model.FeatureMaxSymbols:         "1",
+			model.FeatureMaxCycles:          "2",
+			model.FeatureMaxSymbolsILA3:     "0",
+			model.FeatureAutoExecute:        "false",
+			model.FeatureSignalDelay:        "0",
+			model.FeatureStrategies:         "ila-2.0",
+			model.FeatureILA3Status:         "coming_soon",
+			model.FeatureReasonAI:           "false",
+			model.FeatureMaxTotalRisk:       "0",
+			model.FeatureMaxDailyTrades:     "0",
+			model.FeatureDailyTradeWarnAt:   "0",
+			model.FeatureLocalConnector:     "false",
+			model.FeatureBacktestEnabled:    "false",
+			model.FeatureBacktestDailyQuota: "0",
+			model.FeatureAIDailyQuota:       "0",
 		},
 		model.TierBasic: {
-			model.FeatureAccountLimit: "1",
-			model.FeatureMaxSymbols:   "8",
-			model.FeatureAutoExecute:  "false",
-			model.FeatureSignalDelay:  "0",
-			model.FeatureStrategies:   "ila-2.0",
-			model.FeatureILA3Status:   "coming_soon",
-			model.FeatureReasonAI:     "false",
-			// Pagar risiko kini 5% per trade; batas total ikut dinaikkan agar
-			// nilai di atas 1% benar-benar dapat dipakai.
-			model.FeatureMaxTotalRisk: "5",
+			model.FeatureAccountLimit:       "1",
+			model.FeatureMaxSymbols:         "6",
+			model.FeatureMaxCycles:          "0",
+			model.FeatureMaxSymbolsILA3:     "1",
+			model.FeatureAutoExecute:        "false",
+			model.FeatureSignalDelay:        "0",
+			model.FeatureStrategies:         "ila-2.0,ila-3.0",
+			model.FeatureILA3Status:         "general",
+			model.FeatureReasonAI:           "true",
+			model.FeatureMaxTotalRisk:       "5",
+			model.FeatureMaxDailyTrades:     "1",
+			model.FeatureDailyTradeWarnAt:   "0",
+			model.FeatureLocalConnector:     "false",
+			model.FeatureBacktestEnabled:    "false",
+			model.FeatureBacktestDailyQuota: "0",
+			model.FeatureAIDailyQuota:       "20",
 		},
 		model.TierPlus: {
-			model.FeatureAccountLimit: "3",
-			model.FeatureMaxSymbols:   "8",
-			model.FeatureAutoExecute:  "true",
-			model.FeatureSignalDelay:  "0",
-			// ILA 3.0 sudah dirilis untuk tier Plus. Paket lain tetap
-			// "coming_soon" sehingga tidak menahan tahap rilis paket ini.
-			model.FeatureStrategies: "ila-2.0,ila-3.0",
-			model.FeatureILA3Status: "general",
-			model.FeatureReasonAI:   "true",
-			// Batas total risiko seluruh akun aktif milik satu pengguna (persen).
-			model.FeatureMaxTotalRisk: "5",
+			model.FeatureAccountLimit:       "2",
+			model.FeatureMaxSymbols:         "12",
+			model.FeatureMaxCycles:          "0",
+			model.FeatureMaxSymbolsILA3:     "12",
+			model.FeatureAutoExecute:        "true",
+			model.FeatureSignalDelay:        "0",
+			model.FeatureStrategies:         "ila-2.0,ila-3.0",
+			model.FeatureILA3Status:         "general",
+			model.FeatureReasonAI:           "true",
+			model.FeatureMaxTotalRisk:       "5",
+			model.FeatureMaxDailyTrades:     "3",
+			model.FeatureDailyTradeWarnAt:   "0",
+			model.FeatureLocalConnector:     "false",
+			model.FeatureBacktestEnabled:    "true",
+			model.FeatureBacktestDailyQuota: "10",
+			model.FeatureAIDailyQuota:       "50",
+		},
+		model.TierUltimate: {
+			model.FeatureAccountLimit:       "5",
+			model.FeatureMaxSymbols:         "15",
+			model.FeatureMaxCycles:          "0",
+			model.FeatureMaxSymbolsILA3:     "15",
+			model.FeatureAutoExecute:        "true",
+			model.FeatureSignalDelay:        "0",
+			model.FeatureStrategies:         "ila-2.0,ila-3.0",
+			model.FeatureILA3Status:         "general",
+			model.FeatureReasonAI:           "true",
+			model.FeatureMaxTotalRisk:       "5",
+			model.FeatureMaxDailyTrades:     "5",
+			model.FeatureDailyTradeWarnAt:   "3",
+			model.FeatureLocalConnector:     "true",
+			model.FeatureBacktestEnabled:    "true",
+			model.FeatureBacktestDailyQuota: "20",
+			model.FeatureAIDailyQuota:       "100",
+		},
+		model.TierPioneer: {
+			model.FeatureAccountLimit:       "10",
+			model.FeatureMaxSymbols:         "20",
+			model.FeatureMaxCycles:          "0",
+			model.FeatureMaxSymbolsILA3:     "20",
+			model.FeatureAutoExecute:        "true",
+			model.FeatureSignalDelay:        "0",
+			model.FeatureStrategies:         "ila-2.0,ila-3.0",
+			model.FeatureILA3Status:         "general",
+			model.FeatureReasonAI:           "true",
+			model.FeatureMaxTotalRisk:       "5",
+			model.FeatureMaxDailyTrades:     "5",
+			model.FeatureDailyTradeWarnAt:   "0",
+			model.FeatureLocalConnector:     "true",
+			model.FeatureBacktestEnabled:    "true",
+			model.FeatureBacktestDailyQuota: "30",
+			model.FeatureAIDailyQuota:       "100",
 		},
 	}
 
 	guards := map[string]int64{
-		model.TierFree:  0,
-		model.TierBasic: 333000,
-		model.TierPlus:  499000,
+		model.TierFree:     0,
+		model.TierBasic:    25000,
+		model.TierPlus:     75000,
+		model.TierUltimate: 120000,
+		model.TierPioneer:  0,
 	}
+
+	return plans, features, guards
+}
+
+func planRowMap(plan model.Plan) map[string]any {
+	return map[string]any{
+		"code":        plan.Code,
+		"name":        plan.Name,
+		"price_idr":   plan.PriceIDR,
+		"interval":    plan.Interval,
+		"is_active":   plan.IsActive,
+		"is_public":   plan.IsPublic,
+		"sort_order":  plan.SortOrder,
+		"description": plan.Description,
+		"updated_at":  plan.UpdatedAt,
+	}
+}
+
+// SeedPlans mengisi paket bawaan bila belum ada. Nilainya sengaja dapat
+// diubah admin lewat panel, jadi seed ini hanya titik awal.
+func SeedPlans(ctx context.Context, db *gorm.DB) error {
+	now := time.Now().UTC()
+	plans, features, guards := fiveTierCatalog(now)
 
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, plan := range plans {
 			// DoNothing: harga yang sudah disesuaikan admin tidak ditimpa seed.
-			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&plan).Error; err != nil {
+			// Pakai map agar nilai false (is_public=false pada pioneer) tetap ditulis
+			// dan tidak diganti DEFAULT true oleh GORM/DB.
+			if err := tx.Model(&model.Plan{}).Clauses(clause.OnConflict{DoNothing: true}).Create(planRowMap(plan)).Error; err != nil {
 				return fmt.Errorf("mengisi paket %s: %w", plan.Code, err)
 			}
 		}
@@ -109,8 +199,112 @@ func SeedPlans(ctx context.Context, db *gorm.DB) error {
 				return fmt.Errorf("mengisi batas bawah %s: %w", code, err)
 			}
 		}
+
 		return nil
 	})
+}
+
+// SyncFiveTierPlans menyelaraskan harga, visibilitas, fitur, dan batas bawah
+// 5 tier ke database produksi secara eksplisit dan idempoten (plans/30).
+func SyncFiveTierPlans(ctx context.Context, db *gorm.DB) error {
+	now := time.Now().UTC()
+	plans, features, guards := fiveTierCatalog(now)
+
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, plan := range plans {
+			if err := tx.Model(&model.Plan{}).Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "code"}},
+				DoUpdates: clause.AssignmentColumns([]string{"name", "price_idr", "interval", "is_active", "is_public", "sort_order", "description", "updated_at"}),
+			}).Create(planRowMap(plan)).Error; err != nil {
+				return fmt.Errorf("menyelaraskan paket %s: %w", plan.Code, err)
+			}
+		}
+
+		for code, values := range features {
+			for key, value := range values {
+				row := &model.PlanFeature{PlanCode: code, FeatureKey: key, Value: value}
+				if err := tx.Clauses(clause.OnConflict{
+					Columns:   []clause.Column{{Name: "plan_code"}, {Name: "feature_key"}},
+					DoUpdates: clause.AssignmentColumns([]string{"value"}),
+				}).Create(row).Error; err != nil {
+					return fmt.Errorf("menyelaraskan fitur %s.%s: %w", code, key, err)
+				}
+			}
+		}
+
+		for code, min := range guards {
+			guard := &model.PricingGuard{PlanCode: code, MinPriceIDR: min, UpdatedBy: "sync-five-tier", UpdatedAt: now}
+			if err := tx.Clauses(clause.OnConflict{
+				Columns:   []clause.Column{{Name: "plan_code"}},
+				DoUpdates: clause.AssignmentColumns([]string{"min_price_idr", "updated_by", "updated_at"}),
+			}).Create(guard).Error; err != nil {
+				return fmt.Errorf("menyelaraskan batas bawah %s: %w", code, err)
+			}
+		}
+
+		return nil
+	})
+}
+
+// PromoteActiveUsersToPioneer memindahkan seluruh akun non-admin aktif eksisting
+// (inner circle) ke tier pioneer tanpa masa berlaku dan mencatat log auditnya.
+// Idempoten: akun yang sudah pioneer dilewati.
+func PromoteActiveUsersToPioneer(ctx context.Context, db *gorm.DB) (int64, error) {
+	now := time.Now().UTC()
+	var promoted int64
+
+	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var users []model.User
+		if err := tx.
+			Where("role = ? AND status = ? AND tier <> ?", "user", model.UserStatusActive, model.TierPioneer).
+			Find(&users).Error; err != nil {
+			return fmt.Errorf("membaca pengguna aktif untuk migrasi pioneer: %w", err)
+		}
+
+		for _, u := range users {
+			res := tx.Model(&model.User{}).
+				Where("id = ? AND tier <> ?", u.ID, model.TierPioneer).
+				Updates(map[string]any{
+					"tier":             model.TierPioneer,
+					"tier_started_at":  now,
+					"tier_expires_at":  nil,
+					"grace_until":      nil,
+					"trial_expires_at": nil,
+					"runner_dirty_at":  now,
+				})
+			if res.Error != nil {
+				return fmt.Errorf("memindahkan user %s ke pioneer: %w", u.ID, res.Error)
+			}
+			if res.RowsAffected == 0 {
+				continue
+			}
+
+			beforeJSON, _ := json.Marshal(map[string]any{"tier": u.Tier})
+			afterJSON, _ := json.Marshal(map[string]any{"tier": model.TierPioneer, "days": 0})
+			entry := &model.AuditLog{
+				ID:          uuid.NewString(),
+				UserID:      "system-migrate",
+				ActorID:     "system-migrate",
+				ActorType:   "system",
+				Event:       "user.tier_change",
+				Action:      "user.tier_change",
+				Entity:      "user",
+				EntityID:    u.ID,
+				TargetType:  "user",
+				TargetID:    u.ID,
+				Reason:      "Migrasi akun aktif inner circle ke tier pioneer (Plan 30)",
+				BeforeState: string(beforeJSON),
+				AfterState:  string(afterJSON),
+				CreatedAt:   now,
+			}
+			if err := tx.Create(entry).Error; err != nil {
+				return fmt.Errorf("mencatat audit migrasi pioneer %s: %w", u.ID, err)
+			}
+			promoted++
+		}
+		return nil
+	})
+	return promoted, err
 }
 
 // TierFeature membaca satu fitur paket dari database dengan nilai cadangan.

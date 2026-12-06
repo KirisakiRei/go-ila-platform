@@ -204,9 +204,10 @@ func main() {
 		AutoExecute:     cfg.AutoExecute,
 		MarketOpenCheck: true,
 		// Entry baru ditahan bila dokumen wajib belum disetujui.
-		LegalGate: repository.NewLegalGate(db),
-		Flags:     flags,
-		Mode:      modeSource,
+		LegalGate:    repository.NewLegalGate(db),
+		Flags:        flags,
+		TierFeatures: repository.NewTierFeatureReader(db),
+		Mode:         modeSource,
 		// Engine yang mengaku buka di akhir pekan hampir pasti salah zona
 		// waktu; ini satu-satunya cara mengetahuinya tanpa menunggu keluhan.
 		OnMarketAnomaly: func(anomalies []runner.MarketScheduleAnomaly) {

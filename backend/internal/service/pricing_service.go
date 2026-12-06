@@ -17,6 +17,7 @@ import (
 type PricingService interface {
 	Quote(ctx context.Context, userID, planCode, couponCode string, useCredit bool) (*dto.PriceQuote, error)
 	Plans(ctx context.Context) ([]dto.PublicPlan, error)
+	AllPlans(ctx context.Context) ([]dto.PublicPlan, error)
 }
 
 // PricingStore adalah data yang dibutuhkan perhitungan harga.
@@ -51,6 +52,9 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 	}
 	if !plan.IsActive {
 		return nil, validation("paket ini sedang tidak dijual")
+	}
+	if !plan.IsPublic {
+		return nil, validation("paket ini khusus undangan dan tidak dapat dibeli secara publik")
 	}
 
 	now := s.now()
@@ -229,16 +233,29 @@ func planAllowed(list, planCode string) bool {
 	return false
 }
 
-// Plans menampilkan paket publik beserta fiturnya.
+// Plans menampilkan paket publik (is_public=true) beserta fiturnya.
 func (s *pricingService) Plans(ctx context.Context) ([]dto.PublicPlan, error) {
+	return s.listPlans(ctx, true)
+}
+
+// AllPlans menampilkan seluruh paket termasuk paket privat (seperti pioneer)
+// untuk panel admin.
+func (s *pricingService) AllPlans(ctx context.Context) ([]dto.PublicPlan, error) {
+	return s.listPlans(ctx, false)
+}
+
+func (s *pricingService) listPlans(ctx context.Context, publicOnly bool) ([]dto.PublicPlan, error) {
 	plans, err := s.store.ListPlans(ctx)
 	if err != nil {
 		return nil, err
 	}
-	now := s.now()
 
+	now := s.now()
 	out := make([]dto.PublicPlan, 0, len(plans))
 	for _, plan := range plans {
+		if publicOnly && !plan.IsPublic {
+			continue
+		}
 		features, err := s.store.FeaturesOfPlan(ctx, plan.Code)
 		if err != nil {
 			return nil, err
@@ -260,6 +277,7 @@ func (s *pricingService) Plans(ctx context.Context) ([]dto.PublicPlan, error) {
 			// ILA 3.0 masih penelitian: tampil sebagai coming soon dan mati.
 			ILA3ComingSoon: strings.EqualFold(features[model.FeatureILA3Status], "coming_soon"),
 			Active:         plan.IsActive,
+			IsPublic:       plan.IsPublic,
 		})
 	}
 	return out, nil

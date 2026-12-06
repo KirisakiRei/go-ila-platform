@@ -26,9 +26,8 @@ import { accountFlowApi } from '@/lib/auth-api'
 import { useQuery } from '@tanstack/react-query'
 import { useInviteOnly } from '@/lib/use-invite-only'
 import { cn } from '@/lib/utils'
+import { tierLabel } from '@/lib/tier'
 import type { User } from '@/types/api'
-
-const TIER_LABEL: Record<string, string> = { free: 'Free', basic: 'Basic', plus: 'Plus' }
 
 type MenuRowProps = {
   icon: typeof UserIcon
@@ -156,7 +155,7 @@ export function SettingsMobileView() {
           <p className="truncate text-[11px] text-muted-foreground">{profile?.email ?? '—'}</p>
           <div className="mt-1 flex items-center gap-1.5">
             <span className="rounded-md border border-border bg-secondary px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-foreground">
-              Tier {TIER_LABEL[profile?.tier ?? 'free'] ?? profile?.tier}
+              Tier {tierLabel(profile?.tier)}
             </span>
             {isVerified && (
               <span className="inline-flex items-center gap-0.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">

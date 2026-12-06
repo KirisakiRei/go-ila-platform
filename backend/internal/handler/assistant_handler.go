@@ -15,6 +15,7 @@ import (
 	"ila/backend/internal/assistant"
 	"ila/backend/internal/middleware"
 	"ila/backend/internal/service"
+	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/httpx"
 )
 
@@ -126,9 +127,15 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 		if errors.Is(err, context.Canceled) {
 			return
 		}
+		code := "ASSISTANT_ERROR"
+		if errors.Is(err, apperror.ErrForbidden) {
+			code = "FORBIDDEN"
+		} else if errors.Is(err, apperror.ErrTooManyRequests) {
+			code = "TOO_MANY_REQUESTS"
+		}
 		_ = writeEvent(assistant.StreamEvent{
 			Type:    "error",
-			Code:    "ASSISTANT_ERROR",
+			Code:    code,
 			Message: sanitizeAssistantError(err),
 		})
 	}
@@ -141,6 +148,12 @@ func sanitizeAssistantError(err error) string {
 	}
 	if strings.Contains(msg, "upstream LLM status") {
 		return "Layanan AI sedang sibuk atau mengalami gangguan sementara. Silakan coba lagi sebentar."
+	}
+	for _, sentinel := range []error{apperror.ErrForbidden, apperror.ErrTooManyRequests, apperror.ErrBadRequest} {
+		prefix := sentinel.Error() + ": "
+		if strings.HasPrefix(msg, prefix) {
+			return strings.TrimPrefix(msg, prefix)
+		}
 	}
 	return msg
 }

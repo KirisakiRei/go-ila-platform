@@ -14,9 +14,7 @@ import {
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { accountFlowApi } from '@/lib/auth-api'
 import { useInviteOnly } from '@/lib/use-invite-only'
-import type { Tier } from '@/types/api'
-
-const TIER_SHORT: Record<Tier, string> = { free: 'Free', basic: 'Basic', plus: 'Plus' }
+import { tierLabel as formatTierLabel } from '@/lib/tier'
 
 type DashboardQuickActionsProps = {
   onOpenMore: () => void
@@ -45,8 +43,7 @@ export function DashboardQuickActions({ onOpenMore, onOpenOnboarding }: Dashboar
   const total = onboarding?.total_steps || 5
   const percentage = Math.round((completed / total) * 100) || 40
 
-  const tier = (user?.tier ?? 'free') as Tier
-  const tierLabel = TIER_SHORT[tier] ?? 'Free'
+  const tierLabel = formatTierLabel(user?.tier)
 
   return (
     <section className="flex flex-col gap-2">

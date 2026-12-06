@@ -33,9 +33,8 @@ import { MobileMoreDrawer } from '@/components/layout/MobileMoreDrawer'
 import { ThemeIconButton } from '@/components/layout/ThemeToggle'
 import { useApplyUserDashboardTheme } from '@/lib/theme'
 import { useInviteOnly } from '@/lib/use-invite-only'
-import type { Tier, User } from '@/types/api'
-
-const TIER_LABEL: Record<Tier, string> = { free: 'Free', basic: 'Basic', plus: 'Plus' }
+import { tierLabel } from '@/lib/tier'
+import type { User } from '@/types/api'
 
 /** Nama halaman untuk ditampilkan di bilah atas. */
 const TITLES: Record<string, string> = {
@@ -270,7 +269,7 @@ function AppShellInner({ user, children }: AppShellProps) {
               </div>
               <div className="flex items-center gap-1.5">
                 <Badge variant="muted" className="inline-flex text-[10px]">
-                  {TIER_LABEL[user.tier]}
+                  {tierLabel(user.tier)}
                 </Badge>
                 <button
                   type="button"
@@ -349,7 +348,7 @@ function AppShellInner({ user, children }: AppShellProps) {
                   <p className="truncate text-[12.5px] font-semibold">{user.name}</p>
                   <p className="truncate text-[11px] text-muted-foreground">{user.email}</p>
                 </div>
-                <Badge variant="muted">{TIER_LABEL[user.tier]}</Badge>
+                <Badge variant="muted">{tierLabel(user.tier)}</Badge>
               </div>
               <Button variant="outline" size="sm" className="w-full text-xs" onClick={signOut}>
                 Keluar
@@ -371,7 +370,7 @@ function AppShellInner({ user, children }: AppShellProps) {
           <h2 className="truncate text-[13px] font-semibold">{title}</h2>
           <div className="flex items-center gap-2">
             <span className="text-[12px] text-muted-foreground">{user.email}</span>
-            <Badge variant="muted">{TIER_LABEL[user.tier]}</Badge>
+            <Badge variant="muted">{tierLabel(user.tier)}</Badge>
             <button
               type="button"
               onClick={startTour}

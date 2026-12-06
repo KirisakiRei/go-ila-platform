@@ -88,46 +88,68 @@ type DailyStatus struct {
 	LockReason  string    `json:"lock_reason,omitempty"`
 }
 
-// DailyPolicy adalah pagar aturan harian yang berlaku untuk satu user.
-// Nilai-nilainya sudah dibatasi pagar aman global di plans/14 §6.
+// DailyPolicy adalah pagar aturan harian yang berlaku untuk satu akun broker.
 type DailyPolicy struct {
 	MaxTrades    int
 	StopAfterWin bool
-	MaxLosses    int
+	// MaxWinStop menentukan jumlah win sebelum akun dikunci untuk sisa hari WIB.
+	// 0 dengan StopAfterWin=false berarti tidak berhenti otomatis karena win.
+	MaxWinStop int
+	MaxLosses  int
 }
 
-// DefaultDailyPolicy mengembalikan kebijakan bawaan sesuai plans/05 §3.
+// DefaultDailyPolicy mengembalikan kebijakan bawaan.
 func DefaultDailyPolicy() DailyPolicy {
-	return DailyPolicy{MaxTrades: 2, StopAfterWin: true, MaxLosses: 2}
+	return DailyPolicy{MaxTrades: 2, StopAfterWin: true, MaxWinStop: 1, MaxLosses: 2}
+}
+
+// EffectiveMaxWinStop mengembalikan batas win efektif (0 berarti nonaktif).
+func (p DailyPolicy) EffectiveMaxWinStop() int {
+	if !p.StopAfterWin {
+		return 0
+	}
+	if p.MaxWinStop <= 0 {
+		return 1
+	}
+	return p.MaxWinStop
 }
 
 // Clamp menahan nilai dari konfigurasi agar tidak melampaui pagar aman.
-// Tier memberi keleluasaan, bukan kemampuan menonaktifkan pengaman.
 func (p DailyPolicy) Clamp() DailyPolicy {
 	if p.MaxTrades < 1 {
 		p.MaxTrades = 1
 	}
-	if p.MaxTrades > 3 {
-		p.MaxTrades = 3
+	if p.MaxTrades > 5 {
+		p.MaxTrades = 5
 	}
 	if p.MaxLosses < 1 {
 		p.MaxLosses = 1
 	}
-	if p.MaxLosses > 3 {
-		p.MaxLosses = 3
+	if p.MaxLosses > 5 {
+		p.MaxLosses = 5
 	}
-	// Berhenti setelah win wajib aktif; tidak ada jalan mematikannya.
-	p.StopAfterWin = true
+	if p.MaxWinStop < 0 {
+		p.MaxWinStop = 0
+	}
+	if p.MaxWinStop > p.MaxTrades {
+		p.MaxWinStop = p.MaxTrades
+	}
+	if p.MaxWinStop > 0 {
+		p.StopAfterWin = true
+	}
 	return p
 }
 
-// EvaluateDaily menentukan apakah user boleh membuka posisi baru.
+// EvaluateDaily menentukan apakah akun boleh membuka posisi baru.
 // Urutan pemeriksaan mengikuti plans/05 §3.2, dari yang paling murah.
 func EvaluateDaily(d DailyStatus, p DailyPolicy) RejectReason {
 	if d.OpenCount > 0 {
 		return RejectOpenPosition
 	}
-	if p.StopAfterWin && d.WinCount >= 1 {
+	if p.MaxTrades <= 0 {
+		return RejectDailyQuota
+	}
+	if winLimit := p.EffectiveMaxWinStop(); winLimit > 0 && d.WinCount >= winLimit {
 		return RejectDailyWin
 	}
 	if d.TotalTrades >= p.MaxTrades {
@@ -488,6 +510,10 @@ func CalculateFixedLot(requestedLot float64, req LotRequest) (LotCalculation, er
 // EffectiveTier mengembalikan tier yang berlaku saat ini.
 // Trial yang masih berjalan diperlakukan setara Basic.
 func EffectiveTier(tier string, trialExpiresAt, tierExpiresAt *time.Time, now time.Time) string {
+	// Pioneer adalah tier inner-circle privat yang tidak diturunkan oleh trial/kadaluarsa.
+	if tier == model.TierPioneer {
+		return model.TierPioneer
+	}
 	if trialExpiresAt != nil && now.Before(*trialExpiresAt) {
 		return model.TierTrial
 	}
@@ -506,7 +532,7 @@ func WithinGrace(graceUntil *time.Time, now time.Time) bool {
 // ModeAllowed menentukan apakah mode eksekusi boleh dipakai pada tier ini.
 func ModeAllowed(tier, mode string) bool {
 	if mode == "auto" {
-		return tier == "plus"
+		return model.TierAllowsAutoExecute(tier)
 	}
 	return true
 }
@@ -515,7 +541,7 @@ func ModeAllowed(tier, mode string) bool {
 // Ketersediaan tahap ILA 3.0 diperiksa terpisah di Settings.
 func StrategyAllowed(tier, strategy string) bool {
 	if strategy == "ila-3.0" {
-		return tier == "plus"
+		return model.TierAllowsILA3(tier)
 	}
 	return true
 }
@@ -528,9 +554,13 @@ func StrategyKnown(strategy string) bool {
 // MaxAccounts mengembalikan batas jumlah akun broker per tier.
 func MaxAccounts(tier string) int {
 	switch tier {
-	case "plus":
-		return 3
-	case "basic":
+	case model.TierPioneer:
+		return 10
+	case model.TierUltimate:
+		return 5
+	case model.TierPlus:
+		return 2
+	case model.TierBasic:
 		return 1
 	default:
 		return 0
