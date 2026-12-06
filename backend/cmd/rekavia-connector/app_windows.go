@@ -131,7 +131,31 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		w.Terminate()
 	}
 
-	updater := newDesktopUpdater(dataDir, snap.ServerURL, nil, func(version string) {
+	updaterTokens := func() []string {
+		s := vault.Snapshot()
+		seen := make(map[string]struct{}, len(s.Accounts))
+		out := make([]string, 0, len(s.Accounts))
+		// Prioritaskan token dari akun yang aktif terlebih dahulu.
+		for _, onlyEnabled := range []bool{true, false} {
+			for _, acc := range s.Accounts {
+				if acc.Enabled != onlyEnabled {
+					continue
+				}
+				tok := strings.TrimSpace(acc.ConnectorToken)
+				if tok == "" {
+					continue
+				}
+				if _, dup := seen[tok]; dup {
+					continue
+				}
+				seen[tok] = struct{}{}
+				out = append(out, tok)
+			}
+		}
+		return out
+	}
+
+	updater := newDesktopUpdater(dataDir, snap.ServerURL, nil, updaterTokens, func(version string) {
 		if tray != nil {
 			tray.updateTooltip("ILA Platform — Update v" + version + " siap")
 		}

@@ -24,11 +24,12 @@ import (
 )
 
 type desktopUpdater struct {
-	dataDir   string
-	serverURL string
-	logs      *engine.RingLog
-	onReady   func(version string)
-	client    *http.Client
+	dataDir        string
+	serverURL      string
+	logs           *engine.RingLog
+	tokensProvider func() []string
+	onReady        func(version string)
+	client         *http.Client
 
 	mu           sync.Mutex
 	state        desktopUpdateState
@@ -37,13 +38,14 @@ type desktopUpdater struct {
 	checkingBusy bool
 }
 
-func newDesktopUpdater(dataDir, serverURL string, logs *engine.RingLog, onReady func(version string)) *desktopUpdater {
+func newDesktopUpdater(dataDir, serverURL string, logs *engine.RingLog, tokensProvider func() []string, onReady func(version string)) *desktopUpdater {
 	return &desktopUpdater{
-		dataDir:   dataDir,
-		serverURL: strings.TrimRight(strings.TrimSpace(serverURL), "/"),
-		logs:      logs,
-		onReady:   onReady,
-		client:    &http.Client{Timeout: 5 * time.Minute},
+		dataDir:        dataDir,
+		serverURL:      strings.TrimRight(strings.TrimSpace(serverURL), "/"),
+		logs:           logs,
+		tokensProvider: tokensProvider,
+		onReady:        onReady,
+		client:         &http.Client{Timeout: 5 * time.Minute},
 		state: desktopUpdateState{
 			CurrentVersion: desktopAppVersion,
 			Status:         "idle",
@@ -172,15 +174,38 @@ func (u *desktopUpdater) CheckAndDownload(ctx context.Context) desktopUpdateStat
 	partPath := targetPath + ".part"
 	_ = os.Remove(partPath)
 
-	dlReq, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
-	if err != nil {
-		return u.setError("URL unduhan tidak valid")
+	var tokens []string
+	if u.tokensProvider != nil {
+		tokens = u.tokensProvider()
 	}
-	dlResp, err := u.client.Do(dlReq)
-	if err != nil {
-		return u.setError("Gagal mengunduh pembaruan")
+	if len(tokens) == 0 {
+		tokens = []string{""}
+	}
+
+	var dlResp *http.Response
+	for i, tok := range tokens {
+		dlReq, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+		if err != nil {
+			return u.setError("URL unduhan tidak valid")
+		}
+		if tok != "" {
+			dlReq.Header.Set("Authorization", "Bearer "+tok)
+		}
+		resp, err := u.client.Do(dlReq)
+		if err != nil {
+			return u.setError("Gagal mengunduh pembaruan")
+		}
+		if resp.StatusCode == http.StatusUnauthorized && i+1 < len(tokens) {
+			_ = resp.Body.Close()
+			continue
+		}
+		dlResp = resp
+		break
 	}
 	defer dlResp.Body.Close()
+	if dlResp.StatusCode == http.StatusUnauthorized {
+		return u.setError("Unduhan gagal (HTTP 401): tautkan akun konektor atau unduh manual dari halaman Akun")
+	}
 	if dlResp.StatusCode != http.StatusOK {
 		return u.setError(fmt.Sprintf("Unduhan gagal (HTTP %d)", dlResp.StatusCode))
 	}

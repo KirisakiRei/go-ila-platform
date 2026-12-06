@@ -288,3 +288,26 @@ func StatusJSON() string {
 	b, _ := json.Marshal(payload)
 	return string(b)
 }
+
+// ConnectorAuthToken mengembalikan satu token konektor aktif dari vault terenkripsi
+// agar auto-updater Android dapat mengunduh APK terautentikasi.
+func ConnectorAuthToken() string {
+	mu.Lock()
+	cur := state
+	mu.Unlock()
+	if cur == nil || cur.vault == nil {
+		return ""
+	}
+	snap := cur.vault.Snapshot()
+	for _, onlyEnabled := range []bool{true, false} {
+		for _, acc := range snap.Accounts {
+			if acc.Enabled != onlyEnabled {
+				continue
+			}
+			if tok := strings.TrimSpace(acc.ConnectorToken); tok != "" {
+				return tok
+			}
+		}
+	}
+	return ""
+}

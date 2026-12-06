@@ -5,8 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.webkit.CookieManager
 import androidx.core.content.FileProvider
 import com.rekavia.connector.BuildConfig
+import mobilecore.Mobilecore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -129,13 +131,13 @@ object AppUpdater {
                 val partFile = File(updatesDir, "ILAPlatform-$verCode.apk.part")
                 if (partFile.exists()) partFile.delete()
 
-                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15_000
-                    readTimeout = 60_000
-                    instanceFollowRedirects = true
-                }
+                val conn = openAuthorizedDownload(urlStr)
                 try {
                     val code = conn.responseCode
+                    if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                        setError("Unduhan APK gagal (HTTP 401): masuk ulang atau unduh dari halaman Akun")
+                        return@launch
+                    }
                     if (code != HttpURLConnection.HTTP_OK) {
                         setError("Unduhan APK gagal (HTTP $code)")
                         return@launch
@@ -191,6 +193,36 @@ object AppUpdater {
                 synchronized(lock) { busy = false }
             }
         }
+    }
+
+    private fun openAuthorizedDownload(urlStr: String): HttpURLConnection {
+        val bearer = runCatching { Mobilecore.connectorAuthToken() }.getOrDefault("").trim()
+        val cookie = runCatching { CookieManager.getInstance().getCookie(urlStr) }.getOrNull()?.trim().orEmpty()
+
+        fun openWith(authHeader: String?, cookieHeader: String?): HttpURLConnection {
+            return (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 60_000
+                instanceFollowRedirects = true
+                if (!authHeader.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $authHeader")
+                }
+                if (!cookieHeader.isNullOrBlank()) {
+                    setRequestProperty("Cookie", cookieHeader)
+                }
+            }
+        }
+
+        // Prioritaskan Bearer token konektor (bekerja walau sesi WebView kedaluwarsa),
+        // lalu jatuh ke cookie sesi WebView bila token belum ada atau sudah dicabut.
+        if (bearer.isNotBlank()) {
+            val first = openWith(bearer, null)
+            if (first.responseCode != HttpURLConnection.HTTP_UNAUTHORIZED || cookie.isBlank()) {
+                return first
+            }
+            first.disconnect()
+        }
+        return openWith(null, cookie)
     }
 
     private fun checkBlocking(appCtx: Context, serverUrl: String) {
