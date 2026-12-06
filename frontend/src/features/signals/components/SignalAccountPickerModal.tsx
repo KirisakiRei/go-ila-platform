@@ -1,5 +1,6 @@
 import { ChevronRight, Settings2, Wallet } from 'lucide-react'
 import { Badge, Button, Modal, StatusDot } from '@/components/ui'
+import { BrokerLogoTile } from '@/features/accounts/components/BrokerLogo'
 import { ConnectorHealthBadge, brokerDisplayName } from '@/features/accounts/components/ConnectorHealthBadge'
 import type { BrokerAccount } from '@/types/api'
 
@@ -74,6 +75,7 @@ export function SignalAccountPickerModal({
                 }}
                 className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-3 text-left transition-colors hover:border-foreground/40 hover:bg-secondary/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
+                <BrokerLogoTile brokerType={acc.broker_type} size="sm" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <StatusDot state={status} label={acc.connected ? 'Terhubung' : 'Offline'} />

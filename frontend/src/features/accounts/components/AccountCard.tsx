@@ -17,6 +17,7 @@ import {
   Unlink,
 } from 'lucide-react'
 import { Badge, Button, Input, Label, Modal, StatusDot } from '@/components/ui'
+import { BrokerLogoTile } from '@/features/accounts/components/BrokerLogo'
 import {
   brokerDisplayName,
   ConnectorHealthBadge,
@@ -220,24 +221,31 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
     : account.last_error
       ? 'Bermasalah'
       : 'Belum tersambung'
+  const accountMeta = isCrypto
+    ? `${account.default_leverage ?? 5}x ${account.margin_mode === 'cross' ? 'Cross' : 'Isolated'}`
+    : account.external_account_id
+      ? account.external_account_id
+      : account.broker_type === 'mt5'
+        ? 'Menunggu EA'
+        : null
 
   return (
     <article className="overflow-hidden rounded-xl border border-border bg-card">
-      <header className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-3.5 py-2.5 sm:px-4 sm:py-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <StatusDot state={status} label={statusText} />
-            <h3 className="truncate text-[13.5px] font-semibold sm:text-[14px]">{account.label}</h3>
+      <header className="flex flex-col gap-2.5 border-b border-border px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <BrokerLogoTile brokerType={account.broker_type} size="md" />
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <StatusDot state={status} label={statusText} />
+              <h3 className="truncate text-[13.5px] font-semibold sm:text-[14px]">{account.label}</h3>
+            </div>
+            <p className="truncate text-[11.5px] text-muted-foreground sm:text-[12px]">
+              {brokerDisplayName(account.broker_type)}
+              {accountMeta ? ` · ${accountMeta}` : ''} · {statusText}
+            </p>
           </div>
-          <p className="truncate text-[11.5px] text-muted-foreground sm:text-[12px]">
-            {brokerDisplayName(account.broker_type)}
-            {isCrypto
-              ? ` · ${account.default_leverage ?? 5}x ${account.margin_mode === 'cross' ? 'Cross' : 'Isolated'}`
-              : ` · ${account.external_account_id || 'nomor belum terbaca'}`}{' '}
-            · {statusText}
-          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
           <ConnectorHealthBadge account={account} />
           <Badge variant="outline">{account.mode === 'auto' ? 'Auto' : 'Manual'}</Badge>
           {account.is_prop_firm && <Badge variant="muted">Prop Firm</Badge>}

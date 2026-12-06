@@ -57,6 +57,7 @@ import { canAutoExecute, tierLabel, tierMaxDailyTrades } from '@/lib/tier'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
 import { useIsTabletOrMobile } from '@/lib/use-mobile-viewport'
+import { BrokerLogoTile } from '@/features/accounts/components/BrokerLogo'
 import {
   brokerDisplayName,
   ConnectorHealthBadge,
@@ -162,6 +163,8 @@ export default function AccountDetailPage() {
     )
   }
 
+  const isCrypto = isCryptoBrokerType(account.broker_type)
+  const cryptoSpec = `${account.default_leverage ?? 5}x ${account.margin_mode === 'cross' ? 'Cross' : 'Isolated'}`
   const status = account.connected ? 'online' : account.last_error ? 'offline' : 'idle'
   const statusText = account.connected
     ? 'Sesi Aktif / Terhubung'
@@ -265,31 +268,38 @@ export default function AccountDetailPage() {
 
         {/* Kartu Ringkasan Akun Mobile */}
         <div className="rounded-xl border border-border bg-card p-3.5">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <StatusDot state={status} label={statusText} />
-                <h1 className="truncate text-[15px] font-bold text-foreground">{account.label}</h1>
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-3">
+              <BrokerLogoTile brokerType={account.broker_type} size="md" />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <StatusDot state={status} label={statusText} />
+                  <h1 className="truncate text-[15px] font-bold text-foreground">{account.label}</h1>
+                </div>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  {brokerDisplayName(account.broker_type)}
+                  {isCrypto
+                    ? ` · ${cryptoSpec}`
+                    : account.external_account_id
+                      ? ` · #${account.external_account_id}`
+                      : account.broker_type === 'mt5'
+                        ? ' · Menunggu EA'
+                        : ''}{' '}
+                  · {statusText}
+                </p>
               </div>
-              <Badge variant={account.broker_type === 'ctrader' ? 'solid' : 'outline'} className="shrink-0 text-[10px]">
-                {account.broker_type === 'ctrader'
-                  ? 'cTrader OAuth'
-                  : account.broker_type === 'mt5'
-                    ? 'MT5 EA'
-                    : 'Match-Trader'}
-              </Badge>
             </div>
 
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Login: <strong className="text-foreground">{account.external_account_id || 'Belum terbaca'}</strong> ·{' '}
-              {statusText}
-            </p>
-
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ConnectorHealthBadge account={account} compact />
               <Badge variant="outline" className="text-[10px]">
                 {account.mode === 'auto' ? 'Auto' : 'Manual'}
               </Badge>
-              <ConnectorHealthBadge account={account} compact />
+              {account.is_prop_firm && (
+                <Badge variant="muted" className="text-[10px]">
+                  Prop Firm
+                </Badge>
+              )}
               {!account.is_active && (
                 <Badge
                   variant="outline"
@@ -416,26 +426,44 @@ export default function AccountDetailPage() {
       <Card>
         <CardContent className="p-5">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <StatusDot state={status} label={statusText} />
-                <h1 className="truncate text-lg font-bold text-foreground">{account.label}</h1>
-                <Badge variant={account.broker_type === 'ctrader' ? 'solid' : 'outline'}>
-                  {account.broker_type === 'ctrader'
-                    ? 'cTrader OAuth'
-                    : account.broker_type === 'mt5'
-                      ? 'MT5 EA'
-                      : brokerDisplayName(account.broker_type)}
-                </Badge>
+            <div className="flex min-w-0 items-center gap-3.5">
+              <BrokerLogoTile brokerType={account.broker_type} size="lg" />
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusDot state={status} label={statusText} />
+                  <h1 className="truncate text-lg font-bold text-foreground">{account.label}</h1>
+                  <Badge variant={account.broker_type === 'ctrader' ? 'solid' : 'outline'}>
+                    {account.broker_type === 'ctrader'
+                      ? 'cTrader OAuth'
+                      : account.broker_type === 'mt5'
+                        ? 'MT5 EA'
+                        : brokerDisplayName(account.broker_type)}
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {isCrypto ? (
+                    <>
+                      Leverage: <strong className="text-foreground">{cryptoSpec}</strong> ·{' '}
+                    </>
+                  ) : account.external_account_id ? (
+                    <>
+                      Nomor Login:{' '}
+                      <strong className="text-foreground">{account.external_account_id}</strong> ·{' '}
+                    </>
+                  ) : account.broker_type === 'mt5' ? (
+                    <>
+                      Nomor Login: <strong className="text-foreground">Menunggu EA</strong> ·{' '}
+                    </>
+                  ) : null}
+                  Status: {statusText} · Sinkron terakhir: {formatDateTime(account.last_synced_at)}
+                </p>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Nomor Login: <strong>{account.external_account_id || 'Belum terbaca'}</strong> · Status: {statusText} · Sinkron terakhir: {formatDateTime(account.last_synced_at)}
-              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
               <ConnectorHealthBadge account={account} />
               <Badge variant="outline">{account.mode === 'auto' ? 'Auto' : 'Manual'}</Badge>
+              {account.is_prop_firm && <Badge variant="muted">Prop Firm</Badge>}
               {!account.is_active && (
                 <Badge
                   variant="outline"

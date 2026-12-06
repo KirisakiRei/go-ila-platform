@@ -12,6 +12,7 @@ import {
   Lock,
 } from 'lucide-react'
 import { Alert, Button, Input, Label, Select } from '@/components/ui'
+import { BrokerLogo } from '@/features/accounts/components/BrokerLogo'
 import { Mt5SetupWizard } from '@/features/accounts/components/Mt5SetupWizard'
 import { accountApi, legalApi } from '@/lib/api'
 import { ApiError } from '@/lib/api-error'
@@ -1003,89 +1004,6 @@ function GuideAccordion({
   )
 }
 
-function BrokerLogo({ platform }: { platform: PlatformChoice }) {
-  switch (platform) {
-    case 'ctrader':
-      return (
-        <img
-          src="/brokers/ctrader.svg"
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className="h-7 w-7 object-contain sm:h-9 sm:w-9"
-        />
-      )
-    case 'matchtrader':
-      return (
-        <img
-          src="/brokers/matchtrader.png"
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className="h-7 w-7 object-contain sm:h-9 sm:w-9"
-        />
-      )
-    case 'mt5':
-      return (
-        <img
-          src="/brokers/metatrader.svg"
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className="h-7 w-7 object-contain sm:h-9 sm:w-9"
-        />
-      )
-    case 'binance_futures':
-      return (
-        <img
-          src="/brokers/binance.svg"
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          className="h-7 w-7 object-contain sm:h-9 sm:w-9"
-        />
-      )
-    case 'bybit_futures':
-      return (
-        <>
-          <img
-            src="/brokers/bybit-light.svg"
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            className="h-[18px] w-auto max-w-[68px] object-contain dark:hidden sm:h-6 sm:max-w-[92px]"
-          />
-          <img
-            src="/brokers/bybit-dark.svg"
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            className="hidden h-[18px] w-auto max-w-[68px] object-contain dark:block sm:h-6 sm:max-w-[92px]"
-          />
-        </>
-      )
-    case 'okx_futures':
-      return (
-        <>
-          <img
-            src="/brokers/okx-light.svg"
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            className="h-[18px] w-auto max-w-[64px] object-contain dark:hidden sm:h-6 sm:max-w-[84px]"
-          />
-          <img
-            src="/brokers/okx-dark.svg"
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            className="hidden h-[18px] w-auto max-w-[64px] object-contain dark:block sm:h-6 sm:max-w-[84px]"
-          />
-        </>
-      )
-  }
-}
-
 function ProviderCard({
   platform,
   name,
@@ -1121,7 +1039,7 @@ function ProviderCard({
       )}
 
       <span className="flex h-7 items-center justify-center transition-transform duration-150 ease-out sm:h-auto sm:group-hover:-translate-y-2 sm:group-focus-visible:-translate-y-2 motion-reduce:transform-none">
-        <BrokerLogo platform={platform} />
+        <BrokerLogo brokerType={platform} size="picker" />
       </span>
 
       <span

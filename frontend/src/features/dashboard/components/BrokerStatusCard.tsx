@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, ShieldAlert, Wallet } from 'lucide-react'
 import { Card, CardContent, Skeleton, StatusDot } from '@/components/ui'
+import { BrokerLogoTile } from '@/features/accounts/components/BrokerLogo'
 import {
   brokerDisplayName,
   ConnectorHealthBadge,
@@ -90,6 +91,7 @@ export function BrokerStatusCard({
                       : 'border-border/80 bg-secondary/20',
                   )}
                 >
+                  <BrokerLogoTile brokerType={acc.broker_type} size="sm" className="self-start" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
                       <StatusDot
