@@ -3,8 +3,6 @@ package com.rekavia.connector.network
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,10 +55,9 @@ class NetworkWatcher(
 
     fun start() {
         if (registered) return
-        val req = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        cm.registerNetworkCallback(req, callback)
+        // Pantau hanya default network agar perubahan interface sekunder (mis. Wi-Fi + 4G aktif
+        // bersamaan) tidak memicu reconnect palsu dan memutus WebSocket yang sedang sehat.
+        cm.registerDefaultNetworkCallback(callback)
         registered = true
     }
 

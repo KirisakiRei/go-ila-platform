@@ -205,3 +205,78 @@ func TestDesktopManager_WSExecuteAckReportAndCleanStop(t *testing.T) {
 		t.Fatal("broker client seharusnya ditutup bersih saat Stop()")
 	}
 }
+
+func TestWorkerDisconnectGracePeriodAndSilentReconnect(t *testing.T) {
+	origGrace := disconnectGracePeriod
+	disconnectGracePeriod = 80 * time.Millisecond
+	t.Cleanup(func() { disconnectGracePeriod = origGrace })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var (
+		mu     sync.Mutex
+		alerts []AlertEvent
+	)
+	w := newAccountWorker(
+		"https://example.test", "dev-1", "PC", "desktop",
+		store.AccountConfig{ID: "acc-1", Label: "Demo", BrokerType: "matchtrader", Enabled: true},
+		nil, NewRingLog(""), &atomic.Bool{}, nil,
+		func(ev AlertEvent) {
+			mu.Lock()
+			alerts = append(alerts, ev)
+			mu.Unlock()
+		},
+	)
+	defer func() {
+		w.mu.Lock()
+		w.cancelDisconnectTimerLocked()
+		w.mu.Unlock()
+	}()
+
+	// 1. Awal terhubung -> 1 alert "Terhubung".
+	w.mu.Lock()
+	w.status.ServerConnected = true
+	w.status.BrokerConnected = true
+	w.notifyConnChangeLocked(ctx, true, "")
+	w.mu.Unlock()
+
+	// 2. Blip singkat (< grace period) lalu nyambung lagi -> tidak boleh ada alert "Terputus" / "Terhubung" ulang.
+	w.mu.Lock()
+	w.status.ServerConnected = false
+	w.notifyConnChangeLocked(ctx, false, "blip")
+	w.mu.Unlock()
+	time.Sleep(25 * time.Millisecond)
+	w.mu.Lock()
+	w.status.ServerConnected = true
+	w.notifyConnChangeLocked(ctx, true, "")
+	w.mu.Unlock()
+	time.Sleep(100 * time.Millisecond)
+
+	mu.Lock()
+	if len(alerts) != 1 || alerts[0].Tag != "conn:acc-1:up" {
+		t.Fatalf("blip singkat seharusnya senyap, dapat alerts=%+v", alerts)
+	}
+	mu.Unlock()
+
+	// 3. Putus lebih lama dari grace period -> kirim "Terputus", lalu setelah balik -> kirim "Terhubung".
+	w.mu.Lock()
+	w.status.ServerConnected = false
+	w.notifyConnChangeLocked(ctx, false, "offline lama")
+	w.mu.Unlock()
+	time.Sleep(130 * time.Millisecond)
+
+	w.mu.Lock()
+	w.status.ServerConnected = true
+	w.notifyConnChangeLocked(ctx, true, "")
+	w.mu.Unlock()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(alerts) != 3 {
+		t.Fatalf("seharusnya 3 alert (up, down, up), dapat %d: %+v", len(alerts), alerts)
+	}
+	if alerts[1].Tag != "conn:acc-1:down" || alerts[2].Tag != "conn:acc-1:up" {
+		t.Fatalf("urutan alert tidak sesuai: %+v", alerts)
+	}
+}

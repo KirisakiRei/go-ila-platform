@@ -102,6 +102,18 @@ type trackedPosition struct {
 	partialDone     bool
 }
 
+var (
+	// wsBackoffResetAfter: sesi WS yang bertahan sekurang-kurangnya selama ini dianggap sehat
+	// sehingga backoff reconnect kembali ke 1 detik pada gangguan berikutnya.
+	wsBackoffResetAfter = 20 * time.Second
+	// disconnectGracePeriod: tahan notifikasi "Terputus" selama jeda ini agar blip jaringan
+	// atau rotasi edge singkat tersambung ulang secara senyap tanpa spam notifikasi.
+	disconnectGracePeriod = 20 * time.Second
+	// brokerHeartbeatTimeout: batas waktu query saldo/posisi ke broker saat heartbeat
+	// agar API broker yang lambat tidak pernah menunda pengiriman heartbeat ke server.
+	brokerHeartbeatTimeout = 5 * time.Second
+)
+
 type accountWorker struct {
 	acc     store.AccountConfig
 	api     *apiClient
@@ -111,13 +123,17 @@ type accountWorker struct {
 	onToken func(id, accessToken, refreshToken string)
 	onAlert func(AlertEvent)
 
-	mu            sync.Mutex
-	brokerClient  broker.Client
-	brokerCreds   broker.Credentials
-	status        WorkerStatus
-	tracked       map[string]*trackedPosition
-	lastClosedChk int64
-	connNotif     int // 0=initial, 1=online, 2=offline
+	wsWakeCh chan struct{}
+
+	mu              sync.Mutex
+	brokerClient    broker.Client
+	brokerCreds     broker.Credentials
+	wsConn          *websocket.Conn
+	status          WorkerStatus
+	tracked         map[string]*trackedPosition
+	lastClosedChk   int64
+	connNotif       int // 0=initial, 1=online, 2=offline
+	disconnectTimer *time.Timer
 }
 
 func newAccountWorker(
@@ -130,14 +146,15 @@ func newAccountWorker(
 	onAlert func(AlertEvent),
 ) *accountWorker {
 	return &accountWorker{
-		acc:     acc,
-		api:     newAPIClient(serverURL, acc.ConnectorToken, deviceID, devName, clientType),
-		factory: factory,
-		logs:    logs,
-		paused:  paused,
-		onToken: onToken,
-		onAlert: onAlert,
-		tracked: make(map[string]*trackedPosition),
+		acc:      acc,
+		api:      newAPIClient(serverURL, acc.ConnectorToken, deviceID, devName, clientType),
+		factory:  factory,
+		logs:     logs,
+		paused:   paused,
+		onToken:  onToken,
+		onAlert:  onAlert,
+		wsWakeCh: make(chan struct{}, 1),
+		tracked:  make(map[string]*trackedPosition),
 		status: WorkerStatus{
 			ID:         acc.ID,
 			Label:      acc.Label,
@@ -165,11 +182,19 @@ func (w *accountWorker) friendlyBroker() string {
 	}
 }
 
+func (w *accountWorker) cancelDisconnectTimerLocked() {
+	if w.disconnectTimer != nil {
+		w.disconnectTimer.Stop()
+		w.disconnectTimer = nil
+	}
+}
+
 func (w *accountWorker) notifyConnChangeLocked(ctx context.Context, online bool, reason string) {
 	if ctx.Err() != nil {
 		return
 	}
 	if online {
+		w.cancelDisconnectTimerLocked()
 		if w.connNotif == 1 {
 			return
 		}
@@ -187,16 +212,27 @@ func (w *accountWorker) notifyConnChangeLocked(ctx context.Context, online bool,
 		})
 		return
 	}
-	if w.connNotif == 1 {
+	if w.connNotif != 1 || w.disconnectTimer != nil {
+		return
+	}
+	label := w.acc.Label
+	if label == "" {
+		label = w.friendlyBroker()
+	}
+	body := "Koneksi terputus — mencoba menyambung ulang..."
+	if reason != "" {
+		body = reason
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(disconnectGracePeriod, func() {
+		w.mu.Lock()
+		if ctx.Err() != nil || w.disconnectTimer != timer || w.status.ServerConnected || w.connNotif != 1 {
+			w.mu.Unlock()
+			return
+		}
+		w.disconnectTimer = nil
 		w.connNotif = 2
-		label := w.acc.Label
-		if label == "" {
-			label = w.friendlyBroker()
-		}
-		body := "Koneksi terputus — mencoba menyambung ulang..."
-		if reason != "" {
-			body = reason
-		}
+		w.mu.Unlock()
 		w.emitAlert(AlertEvent{
 			Title: label + " Terputus",
 			Body:  body,
@@ -204,6 +240,23 @@ func (w *accountWorker) notifyConnChangeLocked(ctx context.Context, online bool,
 			URL:   "/app/akun",
 			Tag:   "conn:" + w.acc.ID + ":down",
 		})
+	})
+	w.disconnectTimer = timer
+}
+
+// triggerWSReconnect menutup soket WebSocket & koneksi HTTP idle agar worker segera
+// menyambung lewat rute jaringan baru tanpa membongkar state worker.
+func (w *accountWorker) triggerWSReconnect() {
+	w.api.resetConnections()
+	w.mu.Lock()
+	conn := w.wsConn
+	w.mu.Unlock()
+	if conn != nil {
+		_ = conn.Close()
+	}
+	select {
+	case w.wsWakeCh <- struct{}{}:
+	default:
 	}
 }
 
@@ -271,7 +324,12 @@ func (w *accountWorker) closeBroker() {
 }
 
 func (w *accountWorker) run(ctx context.Context) {
-	defer w.closeBroker()
+	defer func() {
+		w.mu.Lock()
+		w.cancelDisconnectTimerLocked()
+		w.mu.Unlock()
+		w.closeBroker()
+	}()
 	if !w.acc.Enabled {
 		return
 	}
@@ -317,21 +375,24 @@ func (w *accountWorker) heartbeatAndMonitorLoop(ctx context.Context) {
 }
 
 func (w *accountWorker) sendHeartbeat(ctx context.Context) {
-	var bal, eq float64
-	var openCount int
-	if c, err := w.ensureBroker(ctx); err == nil {
-		if snap, snapErr := c.Account(ctx); snapErr == nil {
+	w.mu.Lock()
+	bal := w.status.Balance
+	eq := w.status.Equity
+	openCount := w.status.OpenCount
+	prevLat := w.status.LatencyMS
+	w.mu.Unlock()
+
+	brokerCtx, cancel := context.WithTimeout(ctx, brokerHeartbeatTimeout)
+	if c, err := w.ensureBroker(brokerCtx); err == nil {
+		if snap, snapErr := c.Account(brokerCtx); snapErr == nil {
 			bal = snap.Balance
 			eq = snap.Equity
 		}
-		if posList, posErr := c.ListPositions(ctx); posErr == nil {
+		if posList, posErr := c.ListPositions(brokerCtx); posErr == nil {
 			openCount = len(posList)
 		}
 	}
-
-	w.mu.Lock()
-	prevLat := w.status.LatencyMS
-	w.mu.Unlock()
+	cancel()
 
 	_, lat, err := w.api.Heartbeat(ctx, dto.ConnectorHeartbeatRequest{
 		DeviceName:         w.api.devName,
@@ -365,7 +426,11 @@ func (w *accountWorker) wsLoop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		started := time.Now()
 		err := w.connectWSOnce(ctx)
+		if time.Since(started) >= wsBackoffResetAfter {
+			backoff = time.Second
+		}
 		w.mu.Lock()
 		w.status.ServerConnected = false
 		if err != nil && ctx.Err() == nil {
@@ -378,10 +443,14 @@ func (w *accountWorker) wsLoop(ctx context.Context) {
 		}
 
 		// Exponential backoff + jitter agar tidak menghantam server saat internet balik.
+		// Bila jaringan baru terdeteksi (wsWakeCh), langsung coba ulang dengan backoff 1s.
 		wait := backoff + time.Duration(rand.Intn(500))*time.Millisecond
 		select {
 		case <-ctx.Done():
 			return
+		case <-w.wsWakeCh:
+			backoff = time.Second
+			continue
 		case <-time.After(wait):
 		}
 		if backoff < 30*time.Second {
@@ -399,7 +468,17 @@ func (w *accountWorker) connectWSOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	w.mu.Lock()
+	w.wsConn = conn
+	w.mu.Unlock()
+	defer func() {
+		w.mu.Lock()
+		if w.wsConn == conn {
+			w.wsConn = nil
+		}
+		w.mu.Unlock()
+		_ = conn.Close()
+	}()
 
 	w.mu.Lock()
 	w.status.ServerConnected = true

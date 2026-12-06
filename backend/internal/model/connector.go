@@ -4,7 +4,8 @@ import "time"
 
 // Status perintah konektor.
 const (
-	ConnectorLeaseTTL = 45 * time.Second
+	// Toleransi 75s (~3.75x interval heartbeat 20s) agar jitter/Doze singkat tidak membuat status kedip offline.
+	ConnectorLeaseTTL = 75 * time.Second
 
 	ConnectorCmdPending  = "PENDING"
 	ConnectorCmdClaimed  = "CLAIMED"

@@ -61,6 +61,12 @@ func newAPIClient(baseURL, token, deviceID, devName, clientType string) *apiClie
 	}
 }
 
+func (c *apiClient) resetConnections() {
+	if tr, ok := c.http.Transport.(*http.Transport); ok {
+		tr.CloseIdleConnections()
+	}
+}
+
 func (c *apiClient) wsURL() string {
 	u := c.baseURL
 	switch {

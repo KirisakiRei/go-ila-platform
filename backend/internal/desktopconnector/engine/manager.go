@@ -124,10 +124,23 @@ func (m *Manager) SetIdentity(clientType, deviceName string) {
 	}
 }
 
-// TriggerReconnect menyegarkan koneksi seluruh worker (mis. saat HP pindah Wi-Fi <-> 4G).
+// TriggerReconnect menyegarkan koneksi seluruh worker (mis. saat HP pindah Wi-Fi <-> 4G)
+// tanpa membongkar worker agar state notifikasi dan posisi terpantau tetap utuh.
 func (m *Manager) TriggerReconnect() {
 	m.logs.Add("INFO", "Jaringan", "Perubahan jaringan terdeteksi; menyegarkan koneksi konektor")
-	m.Reload()
+	m.mu.Lock()
+	workers := make([]*accountWorker, 0, len(m.workers))
+	for _, mw := range m.workers {
+		workers = append(workers, mw.worker)
+	}
+	m.mu.Unlock()
+	if len(workers) == 0 {
+		m.Reload()
+		return
+	}
+	for _, w := range workers {
+		w.triggerWSReconnect()
+	}
 }
 
 func (m *Manager) Start(parent context.Context) {
