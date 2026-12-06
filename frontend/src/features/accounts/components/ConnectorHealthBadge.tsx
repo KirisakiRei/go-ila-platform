@@ -58,18 +58,7 @@ export function ConnectorHealthBadge({
   compact?: boolean
 }) {
   if (isCryptoBrokerType(account.broker_type)) {
-    return (
-      <span
-        className={cn(
-          'inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 font-medium text-sky-700 dark:text-sky-300',
-          compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]',
-        )}
-        title="Eksekusi cloud 24/7 via API Key terenkripsi"
-      >
-        <Cloud className="h-3 w-3 shrink-0" />
-        <span>Cloud 24/7</span>
-      </span>
-    )
+    return null
   }
 
   const health = account.connector_health

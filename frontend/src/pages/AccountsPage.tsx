@@ -25,6 +25,7 @@ export default function AccountsPage() {
   const { user } = useAuthContext()
   const { data, isLoading, isError, error } = useAccounts()
   const [menambah, setMenambah] = useState(false)
+  const [selectedPlatformTitle, setSelectedPlatformTitle] = useState<string | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const [callbackNotice, setCallbackNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
@@ -128,7 +129,7 @@ export default function AccountsPage() {
             description={
               limit === 0
                 ? 'Upgrade paket terlebih dahulu untuk menghubungkan akun broker.'
-                : 'Hubungkan akun cTrader, Match-Trader, MetaTrader 5, atau Binance Futures untuk mulai menerima eksekusi sinyal.'
+                : 'Hubungkan akun cTrader, Match-Trader, MetaTrader 5, Binance, Bybit, atau OKX untuk mulai menerima eksekusi sinyal.'
             }
           />
         </div>
@@ -149,13 +150,25 @@ export default function AccountsPage() {
       {/* Modal Tambah Akun Broker */}
       <Modal
         open={menambah}
-        onClose={() => setMenambah(false)}
+        onClose={() => {
+          setMenambah(false)
+          setSelectedPlatformTitle(null)
+        }}
         size="lg"
-        title="Hubungkan Akun Broker"
-        description="Pilih platform broker yang ingin Anda hubungkan."
+        title={selectedPlatformTitle ?? 'Hubungkan Akun Broker'}
+        description={
+          selectedPlatformTitle ? undefined : 'Pilih platform broker yang ingin Anda hubungkan.'
+        }
       >
-        <div className="py-2">
-          <AccountForm tier={tier} onDone={() => setMenambah(false)} />
+        <div className="py-1">
+          <AccountForm
+            tier={tier}
+            onPlatformChange={setSelectedPlatformTitle}
+            onDone={() => {
+              setMenambah(false)
+              setSelectedPlatformTitle(null)
+            }}
+          />
         </div>
       </Modal>
 
