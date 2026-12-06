@@ -12,6 +12,8 @@ import (
 
 	"ila/backend/internal/broker"
 	"ila/backend/internal/broker/binance"
+	"ila/backend/internal/broker/bybit"
+	"ila/backend/internal/broker/okx"
 	"ila/backend/internal/ctraderapi"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
@@ -242,8 +244,8 @@ func (s *accountService) CryptoConfig(_ context.Context) dto.CryptoConfigRespons
 		MarginModes:     []string{model.MarginModeIsolated, model.MarginModeCross},
 		Exchanges: []dto.CryptoExchangeOption{
 			{BrokerType: model.BrokerTypeBinanceFutures, Label: "Binance Futures", Enabled: true},
-			{BrokerType: model.BrokerTypeBybitFutures, Label: "Bybit Futures", Enabled: false},
-			{BrokerType: model.BrokerTypeOKXFutures, Label: "OKX Futures", Enabled: false},
+			{BrokerType: model.BrokerTypeBybitFutures, Label: "Bybit Futures", Enabled: true},
+			{BrokerType: model.BrokerTypeOKXFutures, Label: "OKX Futures", Enabled: true},
 		},
 	}
 }
@@ -254,11 +256,17 @@ func (s *accountService) auditCryptoKey(ctx context.Context, brokerType, apiKey,
 	}
 	switch brokerType {
 	case model.BrokerTypeBinanceFutures:
-		_, err := binance.AuditAPIKey(ctx, apiKey, apiSecret, binance.AuditOptions{})
-		if err != nil {
-			if errors.Is(err, binance.ErrUnsafePermissions) || errors.Is(err, broker.ErrInvalidCredentials) {
-				return fmt.Errorf("%w: %s", apperror.ErrBadRequest, err.Error())
-			}
+		if _, err := binance.AuditAPIKey(ctx, apiKey, apiSecret, binance.AuditOptions{}); err != nil {
+			return fmt.Errorf("%w: %s", apperror.ErrBadRequest, err.Error())
+		}
+		return nil
+	case model.BrokerTypeBybitFutures:
+		if _, err := bybit.AuditAPIKey(ctx, apiKey, apiSecret, bybit.AuditOptions{}); err != nil {
+			return fmt.Errorf("%w: %s", apperror.ErrBadRequest, err.Error())
+		}
+		return nil
+	case model.BrokerTypeOKXFutures:
+		if _, err := okx.AuditAPIKey(ctx, apiKey, apiSecret, passphrase, okx.AuditOptions{}); err != nil {
 			return fmt.Errorf("%w: %s", apperror.ErrBadRequest, err.Error())
 		}
 		return nil
@@ -495,9 +503,14 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 	}
 
 	if account.Label == "" {
-		if brokerType == model.BrokerTypeBinanceFutures {
+		switch brokerType {
+		case model.BrokerTypeBinanceFutures:
 			account.Label = "Binance Futures"
-		} else {
+		case model.BrokerTypeBybitFutures:
+			account.Label = "Bybit Futures"
+		case model.BrokerTypeOKXFutures:
+			account.Label = "OKX Futures"
+		default:
 			account.Label = strings.ToUpper(brokerType)
 		}
 	}
@@ -1265,14 +1278,24 @@ func validateCredential(brokerType string, req dto.CreateAccountRequest) error {
 		if len(token) < 10 {
 			return fmt.Errorf("%w: token cTrader tampak tidak lengkap", apperror.ErrBadRequest)
 		}
-	case model.BrokerTypeBinanceFutures:
+	case model.BrokerTypeBinanceFutures, model.BrokerTypeBybitFutures:
 		apiKey := strings.TrimSpace(req.APIKey)
 		apiSecret := strings.TrimSpace(req.APISecret)
 		if apiKey == "" || apiSecret == "" {
-			return fmt.Errorf("%w: API Key dan API Secret Binance wajib diisi", apperror.ErrBadRequest)
+			return fmt.Errorf("%w: API Key dan API Secret wajib diisi", apperror.ErrBadRequest)
 		}
 		if len(apiKey) < 16 || len(apiSecret) < 16 {
-			return fmt.Errorf("%w: API Key atau API Secret Binance tampak tidak lengkap", apperror.ErrBadRequest)
+			return fmt.Errorf("%w: API Key atau API Secret tampak tidak lengkap", apperror.ErrBadRequest)
+		}
+	case model.BrokerTypeOKXFutures:
+		apiKey := strings.TrimSpace(req.APIKey)
+		apiSecret := strings.TrimSpace(req.APISecret)
+		passphrase := strings.TrimSpace(req.Passphrase)
+		if apiKey == "" || apiSecret == "" || passphrase == "" {
+			return fmt.Errorf("%w: API Key, API Secret, dan Passphrase OKX wajib diisi", apperror.ErrBadRequest)
+		}
+		if len(apiKey) < 16 || len(apiSecret) < 16 {
+			return fmt.Errorf("%w: API Key atau API Secret OKX tampak tidak lengkap", apperror.ErrBadRequest)
 		}
 	default:
 		return fmt.Errorf("%w: platform tidak dikenal", apperror.ErrBadRequest)

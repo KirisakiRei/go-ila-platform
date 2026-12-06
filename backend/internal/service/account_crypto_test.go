@@ -23,14 +23,20 @@ func TestAccountService_CryptoConfig(t *testing.T) {
 	if cfg.DefaultLeverage != model.DefaultCryptoLeverage || cfg.MinLeverage != model.MinCryptoLeverage || cfg.MaxLeverage != model.MaxCryptoLeverage {
 		t.Fatalf("leverage config tidak sesuai: %+v", cfg)
 	}
-	foundBinance := false
+	enabled := map[string]bool{}
 	for _, ex := range cfg.Exchanges {
-		if ex.BrokerType == model.BrokerTypeBinanceFutures && ex.Enabled {
-			foundBinance = true
+		if ex.Enabled {
+			enabled[ex.BrokerType] = true
 		}
 	}
-	if !foundBinance {
-		t.Fatalf("binance_futures harus enabled di CryptoConfig: %+v", cfg.Exchanges)
+	for _, want := range []string{
+		model.BrokerTypeBinanceFutures,
+		model.BrokerTypeBybitFutures,
+		model.BrokerTypeOKXFutures,
+	} {
+		if !enabled[want] {
+			t.Fatalf("%s harus enabled di CryptoConfig: %+v", want, cfg.Exchanges)
+		}
 	}
 }
 
@@ -158,6 +164,65 @@ func TestAccountService_CreateAndUpdateBinanceFutures(t *testing.T) {
 			RiskMode: &lotMode,
 		}); !errors.Is(err, apperror.ErrBadRequest) {
 			t.Fatalf("update RiskMode=lot = %v, ingin ErrBadRequest", err)
+		}
+	})
+
+	t.Run("create Bybit Futures sukses dengan default label & auditor", func(t *testing.T) {
+		var auditedBroker string
+		svc, _, _ := newSvc(func(_ context.Context, brokerType, _, _, _ string) error {
+			auditedBroker = brokerType
+			return nil
+		})
+		created, err := svc.Create(context.Background(), userIDTest, dto.CreateAccountRequest{
+			BrokerType:      model.BrokerTypeBybitFutures,
+			APIKey:          "BYBIT_API_KEY_1234567890ABCDEF",
+			APISecret:       "BYBIT_API_SECRET_1234567890ABCDEF",
+			DefaultLeverage: 5,
+			MarginMode:      model.MarginModeIsolated,
+		})
+		if err != nil {
+			t.Fatalf("create bybit_futures: %v", err)
+		}
+		if auditedBroker != model.BrokerTypeBybitFutures || created.Label != "Bybit Futures" {
+			t.Fatalf("hasil create bybit salah: audited=%q label=%q", auditedBroker, created.Label)
+		}
+	})
+
+	t.Run("create OKX Futures wajib passphrase dan meneruskannya ke auditor & kredensial", func(t *testing.T) {
+		var gotPass string
+		svc, _, creds := newSvc(func(_ context.Context, brokerType, _, _, passphrase string) error {
+			if brokerType != model.BrokerTypeOKXFutures {
+				return errors.New("brokerType salah")
+			}
+			gotPass = passphrase
+			return nil
+		})
+
+		// Tanpa passphrase wajib ditolak sebelum audit.
+		if _, err := svc.Create(context.Background(), userIDTest, dto.CreateAccountRequest{
+			BrokerType: model.BrokerTypeOKXFutures,
+			APIKey:     "OKX_API_KEY_1234567890ABCDEF",
+			APISecret:  "OKX_API_SECRET_1234567890ABCDEF",
+		}); !errors.Is(err, apperror.ErrBadRequest) || !strings.Contains(err.Error(), "Passphrase") {
+			t.Fatalf("OKX tanpa passphrase = %v, ingin ErrBadRequest Passphrase", err)
+		}
+
+		created, err := svc.Create(context.Background(), userIDTest, dto.CreateAccountRequest{
+			BrokerType:      model.BrokerTypeOKXFutures,
+			APIKey:          "OKX_API_KEY_1234567890ABCDEF",
+			APISecret:       "OKX_API_SECRET_1234567890ABCDEF",
+			Passphrase:      "okx-secret-pass",
+			DefaultLeverage: 8,
+			MarginMode:      model.MarginModeCross,
+		})
+		if err != nil {
+			t.Fatalf("create okx_futures: %v", err)
+		}
+		if gotPass != "okx-secret-pass" || created.Label != "OKX Futures" || created.DefaultLeverage != 8 || created.MarginMode != model.MarginModeCross {
+			t.Fatalf("hasil create okx salah: pass=%q label=%q lev=%d mm=%q", gotPass, created.Label, created.DefaultLeverage, created.MarginMode)
+		}
+		if creds.creds[created.ID] == nil {
+			t.Fatalf("kredensial OKX tidak tersimpan")
 		}
 	})
 }

@@ -24,8 +24,10 @@ import (
 	"ila/backend/internal/alert"
 	"ila/backend/internal/broker"
 	"ila/backend/internal/broker/binance"
+	"ila/backend/internal/broker/bybit"
 	"ila/backend/internal/broker/ctrader"
 	"ila/backend/internal/broker/matchtrader"
+	"ila/backend/internal/broker/okx"
 	"ila/backend/internal/config"
 	"ila/backend/internal/engineclient"
 	"ila/backend/internal/logkit"
@@ -187,6 +189,12 @@ func main() {
 	})
 	registry.Register(model.BrokerTypeBinanceFutures, func(accountID, _ string) (broker.Client, error) {
 		return binance.New(accountID), nil
+	})
+	registry.Register(model.BrokerTypeBybitFutures, func(accountID, _ string) (broker.Client, error) {
+		return bybit.New(accountID), nil
+	})
+	registry.Register(model.BrokerTypeOKXFutures, func(accountID, _ string) (broker.Client, error) {
+		return okx.New(accountID), nil
 	})
 
 	// --- Runner ---------------------------------------------------------------

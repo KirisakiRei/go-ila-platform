@@ -5,7 +5,7 @@ import "time"
 // CreateAccountRequest mendaftarkan akun broker user.
 // Kredensial dikirim sekali, dienkripsi, lalu tidak pernah dikembalikan.
 type CreateAccountRequest struct {
-	BrokerType  string  `json:"broker_type" binding:"required,oneof=matchtrader ctrader binance_futures"`
+	BrokerType  string  `json:"broker_type" binding:"required,oneof=matchtrader ctrader binance_futures bybit_futures okx_futures"`
 	Label       string  `json:"label" binding:"max=60"`
 	Mode        string  `json:"mode" binding:"omitempty,oneof=manual auto"`
 	RiskMode    string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`

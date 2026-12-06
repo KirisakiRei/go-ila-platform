@@ -26,9 +26,14 @@ import { canAutoExecute, canUseLocalConnector } from '@/lib/tier'
 import { useIsMobile } from '@/lib/use-mobile-viewport'
 import type { MarginMode, Tier } from '@/types/api'
 
-type PlatformChoice = 'ctrader' | 'matchtrader' | 'mt5' | 'binance_futures'
+type CryptoBrokerChoice = 'binance_futures' | 'bybit_futures' | 'okx_futures'
+type PlatformChoice = 'ctrader' | 'matchtrader' | 'mt5' | CryptoBrokerChoice
 
 const LEVERAGE_PRESETS = [1, 3, 5, 10, 20] as const
+
+function isCryptoChoice(choice: PlatformChoice | null): choice is CryptoBrokerChoice {
+  return choice === 'binance_futures' || choice === 'bybit_futures' || choice === 'okx_futures'
+}
 
 const matchTraderSchema = z.object({
   label: z.string().min(1, 'Nama akun wajib diisi').max(100, 'Maksimal 100 karakter'),
@@ -39,10 +44,11 @@ const matchTraderSchema = z.object({
 
 type MatchTraderFormValues = z.input<typeof matchTraderSchema>
 
-const binanceSchema = z.object({
+const cryptoSchema = z.object({
   label: z.string().min(1, 'Nama akun wajib diisi').max(60, 'Maksimal 60 karakter'),
   api_key: z.string().min(16, 'API Key minimal 16 karakter'),
   api_secret: z.string().min(16, 'API Secret minimal 16 karakter'),
+  passphrase: z.string().max(128, 'Maksimal 128 karakter').optional(),
   mode: z.enum(['manual', 'auto']),
   risk_percent: z.coerce.number().min(0.1, 'Minimal 0,10%').max(5, 'Maksimal 5,00%'),
   default_leverage: z.coerce
@@ -53,13 +59,71 @@ const binanceSchema = z.object({
   margin_mode: z.enum(['isolated', 'cross']),
 })
 
-type BinanceFormValues = z.input<typeof binanceSchema>
+type CryptoFormValues = z.input<typeof cryptoSchema>
 
 const PLATFORM_TITLES: Record<PlatformChoice, { name: string; badge: string }> = {
   ctrader: { name: 'cTrader', badge: 'OAuth 1-Klik' },
   matchtrader: { name: 'Match-Trader', badge: 'Access Token' },
   mt5: { name: 'MetaTrader 5', badge: 'EA Lokal' },
   binance_futures: { name: 'Binance Futures', badge: 'Cloud · 24/7' },
+  bybit_futures: { name: 'Bybit Futures', badge: 'Cloud · 24/7' },
+  okx_futures: { name: 'OKX Futures', badge: 'Cloud · 24/7' },
+}
+
+const CRYPTO_EXCHANGE_META: Record<
+  CryptoBrokerChoice,
+  {
+    name: string
+    pill: string
+    subtitle: string
+    placeholderLabel: string
+    ipFieldHint: string
+    requiresPassphrase: boolean
+    steps: [string, string, string, string]
+  }
+> = {
+  binance_futures: {
+    name: 'Binance Futures',
+    pill: 'USD-M',
+    subtitle: 'API Key + IP Whitelist',
+    placeholderLabel: 'Contoh: Binance Futures Utama',
+    ipFieldHint: 'Restrict access to trusted IPs only di Binance',
+    requiresPassphrase: false,
+    steps: [
+      'Buka Binance → API Management → Create API → System generated.',
+      'Pilih Restrict access to trusted IPs only lalu masukkan IP server di atas.',
+      'Centang HANYA Enable Reading dan Enable Futures. Matikan Withdrawals & Universal/Internal Transfer.',
+      'Pastikan akun Binance USD-M Futures Anda memakai One-Way Mode (bukan Hedge Mode).',
+    ],
+  },
+  bybit_futures: {
+    name: 'Bybit Futures',
+    pill: 'Linear',
+    subtitle: 'API Key + IP Whitelist',
+    placeholderLabel: 'Contoh: Bybit Linear Utama',
+    ipFieldHint: 'Only IPs with permissions granted di Bybit',
+    requiresPassphrase: false,
+    steps: [
+      'Buka Bybit → API Management → Create New Key → System-generated API Keys (Read-Write).',
+      'Pilih Only IPs with permissions granted lalu masukkan IP server di atas.',
+      'Centang HANYA Contract Trade (Orders & Positions) / Derivatives. Matikan Withdraw & Account Transfer.',
+      'Pastikan akun Bybit Linear Perpetual Anda memakai One-Way Mode (bukan Hedge Mode).',
+    ],
+  },
+  okx_futures: {
+    name: 'OKX Futures',
+    pill: 'SWAP',
+    subtitle: 'API Key + Passphrase',
+    placeholderLabel: 'Contoh: OKX USDT-M Utama',
+    ipFieldHint: 'IP address allowlist di OKX',
+    requiresPassphrase: true,
+    steps: [
+      'Buka OKX → API → Create V5 API Key (API Trading) lalu buat Passphrase khusus API.',
+      'Masukkan IP server di atas pada kolom IP address allowlist (wajib).',
+      'Centang HANYA Read dan Trade. Matikan izin Withdraw.',
+      'Pastikan akun OKX memakai Single/Multi-currency Margin dan Position Mode = One-Way Mode (net_mode).',
+    ],
+  },
 }
 
 /**
@@ -113,12 +177,13 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
     },
   })
 
-  const binanceForm = useForm<BinanceFormValues>({
-    resolver: zodResolver(binanceSchema),
+  const cryptoForm = useForm<CryptoFormValues>({
+    resolver: zodResolver(cryptoSchema),
     defaultValues: {
       label: 'Binance Futures',
       api_key: '',
       api_secret: '',
+      passphrase: '',
       mode: 'manual',
       risk_percent: 0.5,
       default_leverage: 5,
@@ -127,16 +192,28 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
   })
 
   const watchedLev = useWatch({
-    control: binanceForm.control,
+    control: cryptoForm.control,
     name: 'default_leverage',
   })
   const watchedMarginMode = useWatch({
-    control: binanceForm.control,
+    control: cryptoForm.control,
     name: 'margin_mode',
   })
 
   const selectPlatform = (choice: PlatformChoice) => {
     setSubmitError(null)
+    if (isCryptoChoice(choice)) {
+      cryptoForm.reset({
+        label: CRYPTO_EXCHANGE_META[choice].name,
+        api_key: '',
+        api_secret: '',
+        passphrase: '',
+        mode: 'manual',
+        risk_percent: 0.5,
+        default_leverage: cryptoConfigQuery.data?.default_leverage ?? 5,
+        margin_mode: 'isolated',
+      })
+    }
     setSelected(choice)
   }
 
@@ -227,28 +304,35 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
     }
   })
 
-  // Alur 3: Binance USD-M Futures (API Key + Auto-Audit)
-  const onSubmitBinance = binanceForm.handleSubmit(async (values) => {
+  // Alur 3: Crypto Perpetual Futures (Binance / Bybit / OKX — API Key + Auto-Audit)
+  const onSubmitCrypto = cryptoForm.handleSubmit(async (values) => {
+    if (!isCryptoChoice(selected)) return
+    const meta = CRYPTO_EXCHANGE_META[selected]
     setSubmitError(null)
+    if (meta.requiresPassphrase && !(values.passphrase ?? '').trim()) {
+      cryptoForm.setError('passphrase', { message: 'Passphrase OKX wajib diisi' })
+      return
+    }
     if (!acceptRisk) {
       setSubmitError('Centang persetujuan Disclaimer Risiko Trading sebelum menghubungkan akun.')
       return
     }
     const payload = {
-      broker_type: 'binance_futures' as const,
+      broker_type: selected,
       label: values.label.trim(),
       mode: autoAllowed ? values.mode : ('manual' as const),
       risk_percent: Number(values.risk_percent),
       is_dry_run: false,
       api_key: values.api_key.trim(),
       api_secret: values.api_secret.trim(),
+      ...(meta.requiresPassphrase ? { passphrase: (values.passphrase ?? '').trim() } : {}),
       default_leverage: Number(values.default_leverage),
       margin_mode: values.margin_mode as MarginMode,
     }
     try {
       await ensureRiskAccepted()
       await createAccount.mutateAsync(payload)
-      binanceForm.reset()
+      cryptoForm.reset()
       onDone?.()
     } catch (error) {
       if (error instanceof ApiError && error.message.toLowerCase().includes('disclaimer risiko')) {
@@ -256,18 +340,20 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
           await legalApi.accept('risk', 0)
           queryClient.invalidateQueries({ queryKey: ['me', 'legal'] })
           await createAccount.mutateAsync(payload)
-          binanceForm.reset()
+          cryptoForm.reset()
           onDone?.()
           return
         } catch (retryErr) {
           setSubmitError(
-            retryErr instanceof ApiError ? retryErr.message : 'Gagal memverifikasi API Key Binance Futures.',
+            retryErr instanceof ApiError
+              ? retryErr.message
+              : `Gagal memverifikasi API Key ${meta.name}.`,
           )
           return
         }
       }
       setSubmitError(
-        error instanceof ApiError ? error.message : 'Gagal memverifikasi API Key Binance Futures.',
+        error instanceof ApiError ? error.message : `Gagal memverifikasi API Key ${meta.name}.`,
       )
     }
   })
@@ -363,39 +449,34 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
             </span>
           </div>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <ProviderCard
-              icon={<Coins className="h-4 w-4" />}
-              title="Binance Futures"
-              subtitle="API Key + IP Whitelist"
-              pill={
-                <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  USD-M
-                </span>
-              }
-              onClick={() => selectPlatform('binance_futures')}
-            />
-            <ProviderCard
-              icon={<Coins className="h-4 w-4" />}
-              title="Bybit Futures"
-              subtitle="V5 Linear Perpetual"
-              pill={
-                <span className="rounded-md border border-border bg-secondary/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                  Segera
-                </span>
-              }
-              disabled
-            />
-            <ProviderCard
-              icon={<Coins className="h-4 w-4" />}
-              title="OKX Futures"
-              subtitle="V5 USDT-M Swap"
-              pill={
-                <span className="rounded-md border border-border bg-secondary/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                  Segera
-                </span>
-              }
-              disabled
-            />
+            {(['binance_futures', 'bybit_futures', 'okx_futures'] as const).map((exType) => {
+              const meta = CRYPTO_EXCHANGE_META[exType]
+              const serverOption = cryptoConfigQuery.data?.exchanges?.find(
+                (ex) => ex.broker_type === exType,
+              )
+              const enabled = serverOption ? serverOption.enabled : true
+              return (
+                <ProviderCard
+                  key={exType}
+                  icon={<Coins className="h-4 w-4" />}
+                  title={meta.name}
+                  subtitle={meta.subtitle}
+                  pill={
+                    enabled ? (
+                      <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        {meta.pill}
+                      </span>
+                    ) : (
+                      <span className="rounded-md border border-border bg-secondary/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        Segera
+                      </span>
+                    )
+                  }
+                  disabled={!enabled}
+                  onClick={enabled ? () => selectPlatform(exType) : undefined}
+                />
+              )
+            })}
           </div>
         </section>
       </div>
@@ -596,247 +677,259 @@ export function AccountForm({ tier, onDone }: { tier: Tier; onDone?: () => void 
         </form>
       )}
 
-      {/* Binance USD-M Futures (API Key + Static IP Whitelist + Auto-Audit) */}
-      {selected === 'binance_futures' && (
-        <form onSubmit={onSubmitBinance} className="flex flex-col gap-3.5 text-xs" noValidate>
-          {/* Kotak Static IP Whitelist + Panduan 4 Langkah */}
-          <div className="space-y-2.5 rounded-xl border border-border bg-secondary/20 p-3.5">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="font-semibold text-foreground">Static IP Server (Wajib IP Whitelist)</p>
-                <p className="text-[11px] text-muted-foreground">
-                  Tempel alamat ini pada kolom <em>Restrict access to trusted IPs only</em> di Binance.
-                </p>
+      {/* Crypto Perpetual Futures (Binance / Bybit / OKX — API Key + Static IP Whitelist + Auto-Audit) */}
+      {isCryptoChoice(selected) && (() => {
+        const cryptoMeta = CRYPTO_EXCHANGE_META[selected]
+        return (
+          <form onSubmit={onSubmitCrypto} className="flex flex-col gap-3.5 text-xs" noValidate>
+            {/* Kotak Static IP Whitelist + Panduan 4 Langkah */}
+            <div className="space-y-2.5 rounded-xl border border-border bg-secondary/20 p-3.5">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-semibold text-foreground">Static IP Server (Wajib IP Whitelist)</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Tempel alamat ini pada kolom <em>{cryptoMeta.ipFieldHint}</em>.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <code className="rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[12px] font-semibold tabular-nums text-foreground">
+                    {egressIP || 'Belum dikonfigurasi'}
+                  </code>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="press h-8 gap-1 px-2.5 text-[11px]"
+                    disabled={!egressIP}
+                    onClick={() => void handleCopyIP(egressIP)}
+                  >
+                    {copiedIP ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>Tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Salin</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <code className="rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[12px] font-semibold tabular-nums text-foreground">
-                  {egressIP || 'Belum dikonfigurasi'}
-                </code>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="press h-8 gap-1 px-2.5 text-[11px]"
-                  disabled={!egressIP}
-                  onClick={() => void handleCopyIP(egressIP)}
-                >
-                  {copiedIP ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                      <span>Tersalin</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>Salin</span>
-                    </>
-                  )}
-                </Button>
+
+              <button
+                type="button"
+                onClick={() => setShowGuide(!showGuide)}
+                className="flex w-full items-center justify-between border-t border-border/60 pt-2 text-left font-semibold text-foreground hover:underline"
+              >
+                <span className="flex items-center gap-1.5">
+                  <HelpCircle className="h-3.5 w-3.5" />
+                  Checklist Izin API Key {cryptoMeta.name} (4 Langkah)
+                </span>
+                <span className="text-[11px] font-normal text-muted-foreground">
+                  {showGuide ? 'Sembunyikan' : 'Lihat panduan'}
+                </span>
+              </button>
+
+              {showGuide && (
+                <ol className="list-decimal space-y-1 pl-4 text-[11.5px] leading-relaxed text-muted-foreground">
+                  {cryptoMeta.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              )}
+
+              <div className="flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-800 dark:text-emerald-300">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                <span>Sistem otomatis menolak API Key jika izin Withdraw atau Transfer masih aktif.</span>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowGuide(!showGuide)}
-              className="flex w-full items-center justify-between border-t border-border/60 pt-2 text-left font-semibold text-foreground hover:underline"
-            >
-              <span className="flex items-center gap-1.5">
-                <HelpCircle className="h-3.5 w-3.5" />
-                Checklist Izin API Key Binance (4 Langkah)
-              </span>
-              <span className="text-[11px] font-normal text-muted-foreground">
-                {showGuide ? 'Sembunyikan' : 'Lihat panduan'}
-              </span>
-            </button>
-
-            {showGuide && (
-              <ol className="list-decimal space-y-1 pl-4 text-[11.5px] leading-relaxed text-muted-foreground">
-                <li>
-                  Buka <strong>Binance → API Management → Create API → System generated</strong>.
-                </li>
-                <li>
-                  Pilih <strong>Restrict access to trusted IPs only</strong> lalu masukkan IP server di atas.
-                </li>
-                <li>
-                  Centang <strong>HANYA Enable Reading</strong> dan <strong>Enable Futures</strong>.
-                  Matikan <em>Withdrawals</em> &amp; <em>Universal/Internal Transfer</em>.
-                </li>
-                <li>
-                  Pastikan akun Binance USD-M Futures Anda memakai <strong>One-Way Mode</strong> (bukan Hedge Mode).
-                </li>
-              </ol>
-            )}
-
-            <div className="flex items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-800 dark:text-emerald-300">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-              <span>Sistem otomatis menolak API Key jika izin Withdraw atau Transfer masih aktif.</span>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="binance-label">Nama Akun</Label>
-            <Input
-              id="binance-label"
-              placeholder="Contoh: Binance Futures Utama"
-              {...binanceForm.register('label')}
-            />
-            {binanceForm.formState.errors.label && (
-              <p className="text-[12px] text-destructive">
-                {binanceForm.formState.errors.label.message}
-              </p>
-            )}
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="binance-api-key">API Key</Label>
+              <Label htmlFor="crypto-label">Nama Akun</Label>
               <Input
-                id="binance-api-key"
-                type="password"
-                autoComplete="off"
-                placeholder="Tempel API Key Binance"
-                className="font-mono"
-                {...binanceForm.register('api_key')}
+                id="crypto-label"
+                placeholder={cryptoMeta.placeholderLabel}
+                {...cryptoForm.register('label')}
               />
-              {binanceForm.formState.errors.api_key && (
+              {cryptoForm.formState.errors.label && (
                 <p className="text-[12px] text-destructive">
-                  {binanceForm.formState.errors.api_key.message}
+                  {cryptoForm.formState.errors.label.message}
                 </p>
               )}
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="binance-api-secret">API Secret</Label>
-              <Input
-                id="binance-api-secret"
-                type="password"
-                autoComplete="off"
-                placeholder="Tempel API Secret Binance"
-                className="font-mono"
-                {...binanceForm.register('api_secret')}
-              />
-              {binanceForm.formState.errors.api_secret && (
-                <p className="text-[12px] text-destructive">
-                  {binanceForm.formState.errors.api_secret.message}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="binance-mode">Mode Eksekusi</Label>
-              <Select id="binance-mode" {...binanceForm.register('mode')} disabled={!autoAllowed}>
-                <option value="manual">Manual, perlu konfirmasi</option>
-                <option value="auto">Otomatis, langsung eksekusi</option>
-              </Select>
-              {!autoAllowed && (
-                <p className="text-[11px] text-muted-foreground">Mode otomatis tersedia mulai paket Plus.</p>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="binance-risk">Risiko per Trade (% Ekuitas)</Label>
-              <Input
-                id="binance-risk"
-                type="number"
-                step="0.05"
-                min="0.1"
-                max="1"
-                {...binanceForm.register('risk_percent')}
-              />
-              {binanceForm.formState.errors.risk_percent && (
-                <p className="text-[12px] text-destructive">
-                  {binanceForm.formState.errors.risk_percent.message}
-                </p>
-              )}
-              <p className="text-[11px] text-muted-foreground">
-                Ukuran posisi dihitung otomatis dari % ekuitas (tanpa fixed lot).
-              </p>
-            </div>
-          </div>
-
-          {/* Leverage & Margin Mode */}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="binance-leverage">Default Leverage (1x – 50x)</Label>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {LEVERAGE_PRESETS.map((preset) => {
-                  const active = selectedLev === preset
-                  return (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => binanceForm.setValue('default_leverage', preset, { shouldValidate: true })}
-                      className={`press rounded-md border px-2 py-1 text-[11px] font-semibold tabular-nums ${
-                        active
-                          ? 'border-foreground bg-foreground text-background'
-                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {preset}x
-                    </button>
-                  )
-                })}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="crypto-api-key">API Key</Label>
                 <Input
-                  id="binance-leverage"
-                  type="number"
-                  min={1}
-                  max={50}
-                  step={1}
-                  className="h-7 w-16 px-2 text-center text-xs tabular-nums"
-                  {...binanceForm.register('default_leverage')}
+                  id="crypto-api-key"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={`Tempel API Key ${cryptoMeta.name}`}
+                  className="font-mono"
+                  {...cryptoForm.register('api_key')}
                 />
+                {cryptoForm.formState.errors.api_key && (
+                  <p className="text-[12px] text-destructive">
+                    {cryptoForm.formState.errors.api_key.message}
+                  </p>
+                )}
               </div>
-              {binanceForm.formState.errors.default_leverage && (
-                <p className="text-[12px] text-destructive">
-                  {binanceForm.formState.errors.default_leverage.message}
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="crypto-api-secret">API Secret</Label>
+                <Input
+                  id="crypto-api-secret"
+                  type="password"
+                  autoComplete="off"
+                  placeholder={`Tempel API Secret ${cryptoMeta.name}`}
+                  className="font-mono"
+                  {...cryptoForm.register('api_secret')}
+                />
+                {cryptoForm.formState.errors.api_secret && (
+                  <p className="text-[12px] text-destructive">
+                    {cryptoForm.formState.errors.api_secret.message}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {cryptoMeta.requiresPassphrase && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="crypto-passphrase">API Passphrase (OKX)</Label>
+                <Input
+                  id="crypto-passphrase"
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Masukkan Passphrase yang Anda buat saat membuat API Key OKX"
+                  className="font-mono"
+                  {...cryptoForm.register('passphrase')}
+                />
+                {cryptoForm.formState.errors.passphrase && (
+                  <p className="text-[12px] text-destructive">
+                    {cryptoForm.formState.errors.passphrase.message}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="crypto-mode">Mode Eksekusi</Label>
+                <Select id="crypto-mode" {...cryptoForm.register('mode')} disabled={!autoAllowed}>
+                  <option value="manual">Manual, perlu konfirmasi</option>
+                  <option value="auto">Otomatis, langsung eksekusi</option>
+                </Select>
+                {!autoAllowed && (
+                  <p className="text-[11px] text-muted-foreground">Mode otomatis tersedia mulai paket Plus.</p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="crypto-risk">Risiko per Trade (% Ekuitas)</Label>
+                <Input
+                  id="crypto-risk"
+                  type="number"
+                  step="0.05"
+                  min="0.1"
+                  max="1"
+                  {...cryptoForm.register('risk_percent')}
+                />
+                {cryptoForm.formState.errors.risk_percent && (
+                  <p className="text-[12px] text-destructive">
+                    {cryptoForm.formState.errors.risk_percent.message}
+                  </p>
+                )}
+                <p className="text-[11px] text-muted-foreground">
+                  Ukuran posisi dihitung otomatis dari % ekuitas (tanpa fixed lot).
                 </p>
-              )}
-              <p className="text-[11px] text-muted-foreground">
-                Leverage otomatis diturunkan bila jarak SL melebihi batas aman likuidasi.
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label>Margin Mode</Label>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(['isolated', 'cross'] as const).map((mm) => {
-                  const active = selectedMarginMode === mm
-                  return (
-                    <button
-                      key={mm}
-                      type="button"
-                      onClick={() => binanceForm.setValue('margin_mode', mm)}
-                      className={`press rounded-lg border px-3 py-1.5 text-xs font-semibold ${
-                        active
-                          ? 'border-foreground bg-foreground text-background'
-                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {mm === 'isolated' ? 'Isolated (Aman)' : 'Cross'}
-                    </button>
-                  )
-                })}
               </div>
-              <p className="text-[11px] text-muted-foreground">
-                Bot melewati sinyal jika ada posisi manual terbuka pada pair yang sama.
-              </p>
             </div>
-          </div>
 
-          {riskDisclaimerCheckbox}
+            {/* Leverage & Margin Mode */}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="crypto-leverage">Default Leverage (1x – 50x)</Label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {LEVERAGE_PRESETS.map((preset) => {
+                    const active = selectedLev === preset
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => cryptoForm.setValue('default_leverage', preset, { shouldValidate: true })}
+                        className={`press rounded-md border px-2 py-1 text-[11px] font-semibold tabular-nums ${
+                          active
+                            ? 'border-foreground bg-foreground text-background'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {preset}x
+                      </button>
+                    )
+                  })}
+                  <Input
+                    id="crypto-leverage"
+                    type="number"
+                    min={1}
+                    max={50}
+                    step={1}
+                    className="h-7 w-16 px-2 text-center text-xs tabular-nums"
+                    {...cryptoForm.register('default_leverage')}
+                  />
+                </div>
+                {cryptoForm.formState.errors.default_leverage && (
+                  <p className="text-[12px] text-destructive">
+                    {cryptoForm.formState.errors.default_leverage.message}
+                  </p>
+                )}
+                <p className="text-[11px] text-muted-foreground">
+                  Leverage otomatis diturunkan bila jarak SL melebihi batas aman likuidasi.
+                </p>
+              </div>
 
-          <Button
-            type="submit"
-            size="lg"
-            className="press mt-1 w-full font-semibold"
-            isLoading={binanceForm.formState.isSubmitting}
-          >
-            Verifikasi &amp; Hubungkan Binance Futures
-          </Button>
-        </form>
-      )}
+              <div className="flex flex-col gap-1.5">
+                <Label>Margin Mode</Label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(['isolated', 'cross'] as const).map((mm) => {
+                    const active = selectedMarginMode === mm
+                    return (
+                      <button
+                        key={mm}
+                        type="button"
+                        onClick={() => cryptoForm.setValue('margin_mode', mm)}
+                        className={`press rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                          active
+                            ? 'border-foreground bg-foreground text-background'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {mm === 'isolated' ? 'Isolated (Aman)' : 'Cross'}
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Bot melewati sinyal jika ada posisi manual terbuka pada pair yang sama.
+                </p>
+              </div>
+            </div>
+
+            {riskDisclaimerCheckbox}
+
+            <Button
+              type="submit"
+              size="lg"
+              className="press mt-1 w-full font-semibold"
+              isLoading={cryptoForm.formState.isSubmitting}
+            >
+              Verifikasi &amp; Hubungkan {cryptoMeta.name}
+            </Button>
+          </form>
+        )
+      })()}
     </div>
   )
 }
