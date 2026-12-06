@@ -57,6 +57,13 @@ func (f *fakeAccountRepo) Update(_ context.Context, account *model.BrokerAccount
 	f.accounts[account.ID] = account
 	return nil
 }
+func (f *fakeAccountRepo) Delete(_ context.Context, id string) error {
+	if _, ok := f.accounts[id]; !ok {
+		return apperror.ErrNotFound
+	}
+	delete(f.accounts, id)
+	return nil
+}
 
 type fakeCredRepo struct {
 	creds map[string]*model.Credential
@@ -912,5 +919,39 @@ func TestUpdateProtectionSettings(t *testing.T) {
 	badPctHigh := 101
 	if _, err := svc.Update(ctx, user.ID, created.ID, dto.UpdateAccountRequest{PartialClosePercent: &badPctHigh}); !errors.Is(err, apperror.ErrBadRequest) {
 		t.Errorf("PartialClosePercent=101 seharusnya ErrBadRequest, dapat %v", err)
+	}
+}
+
+func TestAccountServiceDeleteRemovesFromList(t *testing.T) {
+	ctx := context.Background()
+	user := &model.User{Email: "del@example.com", Role: "user", Tier: "pioneer"}
+	user.ID = "user-del"
+	acc := &model.BrokerAccount{
+		UserID:     user.ID,
+		BrokerType: model.BrokerTypeMT5,
+		Label:      "tes-mt5",
+		IsActive:   true,
+	}
+	acc.ID = "acc-mt5"
+
+	users := newFakeUserRepo()
+	users.users[user.Email] = user
+
+	svc := NewAccountService(AccountServiceDeps{
+		Users:       users,
+		Accounts:    &fakeAccountRepo{accounts: map[string]*model.BrokerAccount{acc.ID: acc}},
+		Credentials: &fakeCredRepo{creds: map[string]*model.Credential{}},
+		Audit:       &fakeAuditRepo{},
+	})
+
+	if err := svc.Delete(ctx, user.ID, acc.ID); err != nil {
+		t.Fatalf("Delete gagal: %v", err)
+	}
+	list, err := svc.List(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("List gagal: %v", err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("akun seharusnya hilang dari daftar setelah Delete, dapat %d akun", len(list))
 	}
 }

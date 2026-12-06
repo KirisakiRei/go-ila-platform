@@ -71,6 +71,48 @@ func (r *brokerAccountRepository) Update(ctx context.Context, account *model.Bro
 	return nil
 }
 
+// Delete melakukan soft-delete pada akun broker, mencabut token konektor, dan
+// membersihkan state serta saklar yang menempel agar akun hilang dari daftar
+// namun riwayat posisi/jurnal tetap utuh.
+func (r *brokerAccountRepository) Delete(ctx context.Context, id string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&model.BrokerAccount{}).
+			Where("id = ?", id).
+			Updates(map[string]any{
+				"is_active":            false,
+				"is_frozen":            true,
+				"connector_token_hash": "",
+			}).Error; err != nil {
+			return fmt.Errorf("menonaktifkan broker account: %w", err)
+		}
+		res := tx.Where("id = ?", id).Delete(&model.BrokerAccount{})
+		if res.Error != nil {
+			return fmt.Errorf("menghapus broker account: %w", res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return apperror.ErrNotFound
+		}
+		if err := tx.Model(&model.Subscription{}).
+			Where("broker_account_id = ?", id).
+			Update("is_active", false).Error; err != nil {
+			return fmt.Errorf("menonaktifkan langganan akun: %w", err)
+		}
+		if err := tx.Where("broker_account_id = ?", id).Delete(&model.BrokerAccountState{}).Error; err != nil {
+			return fmt.Errorf("menghapus state akun: %w", err)
+		}
+		if err := tx.Where("broker_account_id = ?", id).Delete(&model.AccountPairTimeframe{}).Error; err != nil {
+			return fmt.Errorf("menghapus saklar timeframe akun: %w", err)
+		}
+		if err := tx.Where("broker_account_id = ?", id).Delete(&model.AccountPairStrategy{}).Error; err != nil {
+			return fmt.Errorf("menghapus saklar strategi akun: %w", err)
+		}
+		if err := tx.Unscoped().Where("broker_account_id = ?", id).Delete(&model.ConnectorSession{}).Error; err != nil {
+			return fmt.Errorf("menghapus sesi konektor akun: %w", err)
+		}
+		return nil
+	})
+}
+
 type credentialRepository struct {
 	db *gorm.DB
 }

@@ -38,6 +38,7 @@ type BrokerAccountRepository interface {
 	ListByUser(ctx context.Context, userID string) ([]model.BrokerAccount, error)
 	CountActiveByUser(ctx context.Context, userID string) (int64, error)
 	Update(ctx context.Context, account *model.BrokerAccount) error
+	Delete(ctx context.Context, id string) error
 }
 
 // SubscriptionRepository adalah kebutuhan service atas pilihan simbol dan strategi.

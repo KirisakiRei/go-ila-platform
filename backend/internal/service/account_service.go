@@ -690,9 +690,7 @@ func (s *accountService) Delete(ctx context.Context, userID, accountID string) e
 		_ = s.revoker.RevokeAccount(revokeCtx, accountID)
 	}
 
-	account.IsActive = false
-	account.IsFrozen = true
-	if err := s.accounts.Update(ctx, account); err != nil {
+	if err := s.accounts.Delete(ctx, accountID); err != nil {
 		return err
 	}
 
