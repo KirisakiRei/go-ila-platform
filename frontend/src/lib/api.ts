@@ -18,6 +18,7 @@ import type {
   ConnectorTokenResult,
   CreateAccountPayload,
   CreateMT5AccountPayload,
+  CryptoConfig,
   ExecutionVia,
   CreateSubscriptionPayload,
   JournalResponse,
@@ -50,6 +51,7 @@ export const accountApi = {
     request<BrokerAccount>(`/accounts/${id}`, { method: 'PATCH', body: payload }),
   remove: (id: string) => request<void>(`/accounts/${id}`, { method: 'DELETE' }),
   ctraderAuthUrl: () => request<{ auth_url: string }>('/accounts/ctrader/auth-url'),
+  cryptoConfig: () => request<CryptoConfig>('/accounts/crypto-config'),
   ctraderCallback: (payload: { code: string; mode?: string; risk_percent?: number }) =>
     request<{ total_connected: number; accounts: BrokerAccount[] }>('/accounts/ctrader/callback', {
       method: 'POST',

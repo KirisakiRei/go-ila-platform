@@ -56,12 +56,8 @@ func DefaultValuePerLot(symbol string) float64 {
 		return 10_000
 	}
 
-	// Kripto dikutip dalam USD per koin: 1 lot = 1 koin.
-	if strings.HasPrefix(simbol, "BTC") ||
-		strings.HasPrefix(simbol, "ETH") ||
-		strings.HasPrefix(simbol, "SOL") ||
-		strings.HasPrefix(simbol, "XRP") ||
-		strings.HasPrefix(simbol, "LTC") {
+	// Kripto dikutip dalam USD/USDT per koin: 1 lot = 1 koin.
+	if IsDefaultCryptoSymbol(simbol) {
 		return 1
 	}
 
@@ -74,6 +70,21 @@ func DefaultValuePerLot(symbol string) float64 {
 	return 100_000
 }
 
+// IsDefaultCryptoSymbol mengenali simbol kripto standar berdasarkan nama simbol
+// saat katalog pair admin belum menandai kategori secara eksplisit.
+func IsDefaultCryptoSymbol(symbol string) bool {
+	simbol := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(symbol), "/", ""))
+	if len(simbol) > 4 && strings.HasSuffix(simbol, "USDT") {
+		return true
+	}
+	for _, prefix := range []string{"BTC", "ETH", "SOL", "XRP", "LTC", "BNB", "ADA", "DOGE", "PAXG"} {
+		if strings.HasPrefix(simbol, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // valuePerLotRunner memilih sumber nilai per lot: fungsi yang dipasang
 // pemanggil lebih dulu, lalu nilai bawaan.
 func (s *Service) valuePerLotRunner(symbol string) float64 {
@@ -81,6 +92,9 @@ func (s *Service) valuePerLotRunner(symbol string) float64 {
 		if nilai := s.opts.ValuePerLot(symbol); nilai > 0 {
 			return nilai
 		}
+	}
+	if s.isCryptoSymbol(symbol) {
+		return 1
 	}
 	return DefaultValuePerLot(symbol)
 }

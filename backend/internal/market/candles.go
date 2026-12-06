@@ -107,9 +107,22 @@ func MapSymbol(symbol, feed string) string {
 		f = DefaultFeed(sym)
 	}
 
-	// Binance memakai pasangan USDT, sedangkan katalog ILA memakai akhiran USD.
+	// Binance Spot memakai pasangan USDT, sedangkan katalog ILA memakai akhiran USD.
 	if f == "BINANCE" && strings.HasSuffix(sym, "USD") && !strings.HasSuffix(sym, "USDT") {
 		sym += "T"
+	}
+
+	// Binance USD-M Perpetual Futures di TradingView berformat "BINANCE:<SYM>USDT.P".
+	if f == "BINANCE_FUTURES" {
+		if strings.HasSuffix(sym, "USD") && !strings.HasSuffix(sym, "USDT") {
+			sym += "T"
+		} else if !strings.HasSuffix(sym, "USDT") {
+			sym += "USDT"
+		}
+		if !strings.HasSuffix(sym, ".P") {
+			sym += ".P"
+		}
+		return "BINANCE:" + sym
 	}
 
 	if alias, ok := feedAliases[f][sym]; ok {
@@ -336,11 +349,12 @@ func parseBars(raw map[string]any) ([]Candle, bool) {
 }
 
 func isCryptoSymbol(sym string) bool {
+	if len(sym) > 4 && strings.HasSuffix(sym, "USDT") {
+		return true
+	}
 	switch sym {
-	case "BTCUSD", "BTCUSDT", "ETHUSD", "ETHUSDT",
-		"BNBUSD", "BNBUSDT", "SOLUSD", "SOLUSDT",
-		"XRPUSD", "XRPUSDT", "ADAUSD", "ADAUSDT",
-		"DOGEUSD", "DOGEUSDT", "PAXGUSD", "PAXGUSDT":
+	case "BTCUSD", "ETHUSD", "BNBUSD", "SOLUSD",
+		"XRPUSD", "ADAUSD", "DOGEUSD", "PAXGUSD":
 		return true
 	default:
 		return false

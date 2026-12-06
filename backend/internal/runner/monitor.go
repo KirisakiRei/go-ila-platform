@@ -537,10 +537,17 @@ func (s *Service) Reconcile(ctx context.Context) {
 		}
 
 		// Ada di broker, tidak ada di DB: jangan ditutup, cukup dilaporkan.
+		// Pada akun crypto futures, posisi manual di pair lain adalah hal wajar
+		// sehingga dicatat di level Info agar tidak memicu false alarm operator.
 		for ticket := range liveTickets {
 			if !localTickets[ticket] {
-				s.logger.Error("rekonsiliasi: posisi tak terlacak di broker",
-					"account_id", accountID, "ticket", ticket)
+				if model.IsCryptoBrokerType(account.BrokerType) {
+					s.logger.Info("rekonsiliasi: posisi manual di exchange diabaikan",
+						"account_id", accountID, "ticket", ticket)
+				} else {
+					s.logger.Error("rekonsiliasi: posisi tak terlacak di broker",
+						"account_id", accountID, "ticket", ticket)
+				}
 			}
 		}
 	}

@@ -47,6 +47,11 @@ const (
 	RejectDuplicate   RejectReason = "Sinyal ini sudah pernah dieksekusi untuk akun ini."
 	RejectBadSignal   RejectReason = "Data sinyal tidak lengkap atau tidak sah."
 	RejectLotTooSmall RejectReason = "Ukuran lot minimum broker melampaui batas risiko aman untuk ekuitas akun Anda."
+	// Alasan penolakan khusus eksekusi Crypto Perpetual Futures.
+	RejectCryptoMinNotional      RejectReason = "Nilai order minimum bursa (MinNotional) melampaui batas risiko aman untuk ekuitas akun Anda."
+	RejectInsufficientMargin     RejectReason = "Margin bebas di akun exchange tidak mencukupi untuk membuka posisi ini."
+	RejectExistingSymbolPosition RejectReason = "Sudah ada posisi aktif pada simbol ini di akun exchange Anda."
+	RejectCryptoSymbolOnly       RejectReason = "Akun Crypto Futures hanya dapat mengeksekusi pair kategori crypto."
 )
 
 // Status sinyal dirujuk dari paket model agar hanya ada satu sumber nilai.
@@ -76,6 +81,12 @@ const (
 
 // ErrNoLot menandakan ukuran lot jatuh di bawah minimum broker.
 var ErrNoLot = errors.New("ukuran lot di bawah minimum broker")
+
+// ErrCryptoMinNotional menandakan ukuran minimum notional bursa membuat risiko aktual melampaui batas aman.
+var ErrCryptoMinNotional = errors.New("nilai order minimum bursa melampaui batas risiko aman")
+
+// ErrInsufficientCryptoMargin menandakan margin bebas akun crypto tidak mencukupi.
+var ErrInsufficientCryptoMargin = errors.New("margin bebas tidak mencukupi")
 
 // DailyStatus adalah ringkasan aktivitas trading satu user dalam satu hari WIB.
 type DailyStatus struct {
@@ -343,13 +354,16 @@ func SlippageCheck(symbol string, entryPrice, currentPrice, stopLoss float64) (b
 
 // LotCalculation adalah hasil perhitungan ukuran posisi.
 type LotCalculation struct {
-	Lots         float64 `json:"lots"`
-	RiskAmount   float64 `json:"risk_amount"`
-	RiskPercent  float64 `json:"risk_percent"`
-	StopDistance float64 `json:"stop_distance"`
-	ValuePerLot  float64 `json:"value_per_lot"`
-	ClampedMin   bool    `json:"clamped_min"`
-	ClampedMax   bool    `json:"clamped_max"`
+	Lots              float64 `json:"lots"`
+	RiskPercent       float64 `json:"risk_percent"`
+	RiskAmount        float64 `json:"risk_amount"`
+	ActualRiskPercent float64 `json:"actual_risk_percent,omitempty"`
+	StopDistance      float64 `json:"stop_distance"`
+	ValuePerLot       float64 `json:"value_per_lot"`
+	ClampedMin        bool    `json:"clamped_min"`
+	ClampedMax        bool    `json:"clamped_max"`
+	// EffectiveLeverage terisi khusus akun Crypto Perpetual Futures hasil auto-clamp anti-likuidasi.
+	EffectiveLeverage int `json:"effective_leverage,omitempty"`
 }
 
 // LotSpec menampung parameter kontrak simbol yang dibutuhkan perhitungan lot.
@@ -358,6 +372,7 @@ type LotSpec struct {
 	MinLot              float64
 	MaxLot              float64
 	LotStep             float64
+	MinNotional         float64
 }
 
 // LotRequest adalah masukan perhitungan lot untuk satu eksekusi.
@@ -417,11 +432,21 @@ func CalculateLot(req LotRequest) (LotCalculation, error) {
 	if step <= 0 {
 		step = 0.01
 	}
-	// Bulatkan ke bawah agar risiko tidak pernah melebihi yang dipilih user.
-	lots = math.Floor(lots/step) * step
+	// Bulatkan ke bawah agar risiko tidak pernah melebihi yang dipilih user,
+	// dengan toleransi epsilon kecil untuk menghindari galat presisi IEEE 754
+	// (mis. 5.0 / (0.20 - 0.19) = 499.99999999999955).
+	lots = math.Floor(lots/step+1e-11) * step
 
-	if req.Spec.MinLot > 0 && lots < req.Spec.MinLot {
-		lots = req.Spec.MinLot
+	minEff := req.Spec.MinLot
+	if req.Spec.MinNotional > 0 && req.EntryPrice > 0 {
+		minByNotional := ceilLotToStep(req.Spec.MinNotional/req.EntryPrice, step)
+		if minByNotional > minEff {
+			minEff = minByNotional
+		}
+	}
+
+	if minEff > 0 && lots < minEff {
+		lots = minEff
 		calc.ClampedMin = true
 	}
 	if req.Spec.MaxLot > 0 && lots > req.Spec.MaxLot {
@@ -433,8 +458,94 @@ func CalculateLot(req LotRequest) (LotCalculation, error) {
 		return LotCalculation{}, ErrNoLot
 	}
 
-	calc.Lots = math.Round(lots*100) / 100
+	calc.Lots = roundLotToStep(lots, step)
+	if req.Equity > 0 && calc.ValuePerLot > 0 {
+		calc.ActualRiskPercent = (calc.Lots * calc.ValuePerLot) / req.Equity * 100
+	}
 	return calc, nil
+}
+
+// lotStepDigits mengembalikan jumlah angka desimal yang dibutuhkan oleh step.
+// Untuk step >= 1 (mis. DOGE/XRP), presisi adalah 0 desimal; untuk 0.01 → 2;
+// untuk 0.001 → 3.
+func lotStepDigits(step float64) int {
+	if step <= 0 {
+		return 2
+	}
+	if step >= 1 {
+		return 0
+	}
+	digits := int(math.Ceil(-math.Log10(step) - 1e-12))
+	if digits < 0 {
+		return 0
+	}
+	if digits > 8 {
+		return 8
+	}
+	return digits
+}
+
+// roundLotToStep membulatkan quantity ke presisi desimal LotStep tanpa hardcode
+// 2 desimal, menjaga hasil identik untuk Forex (step 0.01) sekaligus akurat
+// untuk Crypto (step 0.001, 0.0001, atau 1).
+func roundLotToStep(lots, step float64) float64 {
+	if lots <= 0 {
+		return 0
+	}
+	return roundTo(lots, lotStepDigits(step))
+}
+
+// ceilLotToStep membulatkan quantity ke atas ke kelipatan terdekat dari step.
+func ceilLotToStep(lots, step float64) float64 {
+	if lots <= 0 {
+		return 0
+	}
+	if step <= 0 {
+		step = 0.01
+	}
+	steps := math.Ceil(lots/step - 1e-12)
+	return roundLotToStep(steps*step, step)
+}
+
+// CalcSafeCryptoLeverage menghitung leverage efektif aman untuk Isolated Margin
+// agar SL selalu terpicu jauh sebelum harga likuidasi (faktor aman 0,75).
+func CalcSafeCryptoLeverage(defaultLev, maxExchangeLev int, entry, stopLoss float64) int {
+	if defaultLev < model.MinCryptoLeverage {
+		defaultLev = model.DefaultCryptoLeverage
+	}
+	if defaultLev > model.MaxCryptoLeverage {
+		defaultLev = model.MaxCryptoLeverage
+	}
+	eff := defaultLev
+	if maxExchangeLev > 0 && maxExchangeLev < eff {
+		eff = maxExchangeLev
+	}
+	if entry > 0 {
+		slPct := math.Abs(entry-stopLoss) / entry
+		if slPct > 0 {
+			safeLev := int(math.Floor(0.75 / slPct))
+			if safeLev < 1 {
+				safeLev = 1
+			}
+			if safeLev < eff {
+				eff = safeLev
+			}
+		}
+	}
+	if eff < 1 {
+		return 1
+	}
+	return eff
+}
+
+// HasSufficientCryptoMargin memeriksa kecukupan margin bebas akun exchange
+// dengan bantalan 5% untuk fee dan slippage awal.
+func HasSufficientCryptoMargin(qty, entry float64, effLev int, freeMargin float64) bool {
+	if qty <= 0 || entry <= 0 || effLev <= 0 || freeMargin <= 0 {
+		return false
+	}
+	required := (qty * entry / float64(effLev)) * 1.05
+	return required <= freeMargin+1e-9
 }
 
 // Batas lot tetap platform agar selaras dengan validasi pengaturan akun.
@@ -632,11 +743,13 @@ func RejectGroupOf(reason RejectReason) RejectGroup {
 	case RejectDailyQuota, RejectDailyWin, RejectTwoStrike:
 		return GroupKuota
 
-	case RejectOpenPosition:
+	case RejectOpenPosition, RejectExistingSymbolPosition:
 		return GroupPosisi
 
 	case RejectLegalPending, RejectAccountFrozen, RejectSuspended,
-		RejectAccountBanned, RejectDuplicate, RejectConnectorOffline:
+		RejectAccountBanned, RejectDuplicate, RejectConnectorOffline,
+		RejectLotTooSmall, RejectCryptoMinNotional, RejectInsufficientMargin,
+		RejectCryptoSymbolOnly:
 		return GroupAkun
 
 	case RejectEntitlement, RejectStrategyTier, RejectStrategyDisabled:

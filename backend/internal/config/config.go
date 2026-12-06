@@ -175,6 +175,11 @@ type Config struct {
 	AICompactMaxMessages int
 	AICompactMaxChars    int
 	AIKeepRecentMessages int
+
+	// Static IP publik egress VPS 2 yang diwajibkan pada IP Whitelist API Key
+	// bursa Crypto Perpetual Futures (ditampilkan di onboarding UI & dipakai
+	// validasi auto-audit).
+	RunnerEgressIP string
 }
 
 // Load membaca env lalu memvalidasi nilai wajib.
@@ -273,6 +278,7 @@ func Load(service string) (*Config, error) {
 		AICompactMaxMessages:  envInt("AI_COMPACT_MAX_MESSAGES", 20),
 		AICompactMaxChars:     envInt("AI_COMPACT_MAX_CHARS", 24000),
 		AIKeepRecentMessages:  envInt("AI_KEEP_RECENT_MESSAGES", 8),
+		RunnerEgressIP:        strings.TrimSpace(env("RUNNER_EGRESS_IP", "")),
 	}
 
 	if err := cfg.validate(); err != nil {

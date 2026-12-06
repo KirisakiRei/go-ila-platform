@@ -32,6 +32,18 @@ const (
 	// Jenis broker tambahan untuk konektor lokal.
 	BrokerTypeMT5 = "mt5"
 
+	// Jenis broker Crypto Perpetual Futures (eksekusi cloud via API Key + IP Whitelist).
+	BrokerTypeBinanceFutures = "binance_futures"
+	BrokerTypeBybitFutures   = "bybit_futures"
+	BrokerTypeOKXFutures     = "okx_futures"
+
+	// Mode margin dan batas leverage untuk akun Crypto Perpetual Futures.
+	MarginModeIsolated    = "isolated"
+	MarginModeCross       = "cross"
+	DefaultCryptoLeverage = 5
+	MinCryptoLeverage     = 1
+	MaxCryptoLeverage     = 50
+
 	// Jenis klien konektor yang tersambung ke akun broker.
 	ConnectorTypeMT5EA   = "mt5_ea"
 	ConnectorTypeDesktop = "desktop"
@@ -81,6 +93,20 @@ type BrokerAccount struct {
 	ConnectorType      string `gorm:"type:varchar(20);not null;default:''" json:"connector_type"`
 	ConnectorTokenHash string `gorm:"type:varchar(64);index" json:"-"`
 	ConnectorMagic     int64  `gorm:"not null;default:0" json:"connector_magic"`
+
+	// Konfigurasi Crypto Perpetual Futures (diabaikan untuk broker Forex/CFD).
+	DefaultLeverage int    `gorm:"not null;default:5" json:"default_leverage"`
+	MarginMode      string `gorm:"type:varchar(16);not null;default:isolated" json:"margin_mode"`
+}
+
+// IsCryptoBrokerType mengembalikan true bila brokerType adalah bursa Crypto Perpetual Futures.
+func IsCryptoBrokerType(brokerType string) bool {
+	switch brokerType {
+	case BrokerTypeBinanceFutures, BrokerTypeBybitFutures, BrokerTypeOKXFutures:
+		return true
+	default:
+		return false
+	}
 }
 
 // TableName menetapkan nama tabel.

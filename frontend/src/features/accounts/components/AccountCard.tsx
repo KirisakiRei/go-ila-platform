@@ -21,6 +21,7 @@ import {
   brokerDisplayName,
   ConnectorHealthBadge,
   effectiveExecutionVia,
+  isCryptoBrokerType,
   isRunningCloudWithoutConnector,
   PropFirmCloudWarning,
 } from '@/features/accounts/components/ConnectorHealthBadge'
@@ -77,7 +78,8 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
   const androidBridge =
     typeof window !== 'undefined' && window.RekaviaNative ? window.RekaviaNative : null
   const isNativeApp = Boolean(desktopBridge || androidBridge)
-  const canOneClickLocal = account.broker_type !== 'mt5' && isNativeApp
+  const isCrypto = isCryptoBrokerType(account.broker_type)
+  const canOneClickLocal = !isCrypto && account.broker_type !== 'mt5' && isNativeApp
   const canOneClickMT5 = account.broker_type === 'mt5' && Boolean(desktopBridge)
   const health = account.connector_health
   const remoteClientType = health?.client_type || account.connector_type || ''
@@ -94,7 +96,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
   const activeElsewhere =
     canOneClickLocal && !localLinked && health?.status === 'online'
   const canRemoteDisconnectFromWeb =
-    !isNativeApp && account.broker_type !== 'mt5' && health?.status === 'online'
+    !isNativeApp && !isCrypto && account.broker_type !== 'mt5' && health?.status === 'online'
 
   useEffect(() => {
     if (!canOneClickLocal) return
@@ -228,8 +230,11 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
             <h3 className="truncate text-[13.5px] font-semibold sm:text-[14px]">{account.label}</h3>
           </div>
           <p className="truncate text-[11.5px] text-muted-foreground sm:text-[12px]">
-            {brokerDisplayName(account.broker_type)} · {account.external_account_id || 'nomor belum terbaca'} ·{' '}
-            {statusText}
+            {brokerDisplayName(account.broker_type)}
+            {isCrypto
+              ? ` · ${account.default_leverage ?? 5}x ${account.margin_mode === 'cross' ? 'Cross' : 'Isolated'}`
+              : ` · ${account.external_account_id || 'nomor belum terbaca'}`}{' '}
+            · {statusText}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -305,7 +310,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
           <div className="flex flex-col gap-2.5 border-t border-border/70 pt-2.5 sm:gap-3 sm:pt-3">
             {showCloudWarning && <PropFirmCloudWarning isPropFirm={Boolean(account.is_prop_firm)} />}
 
-            {account.broker_type !== 'mt5' && (() => {
+            {!isCrypto && account.broker_type !== 'mt5' && (() => {
               const usesConnector =
                 execVia !== 'cloud' || localLinked || Boolean(account.connector_health?.has_token)
               const fallbackEnabled = execVia === 'connector_fallback_cloud'
@@ -476,7 +481,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                       <span className="truncate">Pasang ke MT5</span>
                     </Button>
                   ))}
-                {!canOneClickLocal && !canOneClickMT5 && !(androidBridge && account.broker_type === 'mt5') && (
+                {!isCrypto && !canOneClickLocal && !canOneClickMT5 && !(androidBridge && account.broker_type === 'mt5') && (
                   <Button
                     size="sm"
                     variant="outline"

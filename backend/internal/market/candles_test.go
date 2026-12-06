@@ -54,6 +54,10 @@ func TestMapSymbolAliasFeed(t *testing.T) {
 		{"XAUEUR", "FOREXCOM", "FOREXCOM:XAUEUR"},
 		// Kripto hanya memakai pasangan USDT di Binance.
 		{"BTCUSD", "BINANCE", "BINANCE:BTCUSDT"},
+		{"BTCUSD", "BINANCE_FUTURES", "BINANCE:BTCUSDT.P"},
+		{"ETHUSDT", "BINANCE_FUTURES", "BINANCE:ETHUSDT.P"},
+		{"SOL", "BINANCE_FUTURES", "BINANCE:SOLUSDT.P"},
+		{"PEPEUSDT", "", "BINANCE:PEPEUSDT"},
 		{"BTCUSD", "ICMARKETS", "ICMARKETS:BTCUSD"},
 	}
 

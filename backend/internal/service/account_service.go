@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"ila/backend/internal/broker"
+	"ila/backend/internal/broker/binance"
 	"ila/backend/internal/ctraderapi"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
@@ -71,6 +72,9 @@ type AccountService interface {
 	GetCTraderAuthURL(ctx context.Context) (dto.CTraderAuthURLResponse, error)
 	ConnectCTrader(ctx context.Context, userID string, req dto.CTraderCallbackRequest) (*dto.CTraderCallbackResponse, error)
 
+	// Konfigurasi onboarding Crypto Perpetual Futures (IP Whitelist + batas leverage).
+	CryptoConfig(ctx context.Context) dto.CryptoConfigResponse
+
 	// Checklist pair per akun (katalog dikelola admin).
 	AccountPairs(ctx context.Context, userID, accountID string) (*dto.AccountPairSelectionResponse, error)
 	UpdateAccountPairs(ctx context.Context, userID, accountID string, req dto.UpdateAccountPairsRequest) (*dto.AccountPairSelectionResponse, error)
@@ -105,7 +109,15 @@ type accountService struct {
 	timeframes AccountTimeframeAutoDisabler
 	// connectorSessions menyajikan status kesehatan konektor lokal per akun.
 	connectorSessions ConnectorSessionLister
+	// egressIP adalah Static IP VPS 2 yang wajib di-whitelist pada API Key exchange.
+	egressIP string
+	// cryptoAuditor memverifikasi izin API Key exchange sebelum kredensial disimpan.
+	cryptoAuditor CryptoKeyAuditor
 }
+
+// CryptoKeyAuditor memverifikasi keamanan izin API Key bursa Crypto Perpetual Futures
+// sebelum kredensial disimpan ke database.
+type CryptoKeyAuditor func(ctx context.Context, brokerType, apiKey, apiSecret, passphrase string) error
 
 // ConnectorSessionLister membaca sesi konektor lokal milik satu user.
 type ConnectorSessionLister interface {
@@ -176,6 +188,10 @@ type AccountServiceDeps struct {
 	Timeframes AccountTimeframeAutoDisabler
 	// ConnectorSessions menyajikan status kesehatan konektor lokal di daftar akun.
 	ConnectorSessions ConnectorSessionLister
+	// RunnerEgressIP adalah Static IP server untuk panduan IP Whitelist onboarding crypto.
+	RunnerEgressIP string
+	// CryptoAuditor opsional (override untuk pengujian); bila nil memakai auditor bawaan bursa.
+	CryptoAuditor CryptoKeyAuditor
 }
 
 // StrategyCatalog melaporkan ketersediaan strategi bagi user.
@@ -210,6 +226,44 @@ func NewAccountService(deps AccountServiceDeps) AccountService {
 		switches:          deps.Switches,
 		timeframes:        deps.Timeframes,
 		connectorSessions: deps.ConnectorSessions,
+		egressIP:          strings.TrimSpace(deps.RunnerEgressIP),
+		cryptoAuditor:     deps.CryptoAuditor,
+	}
+}
+
+// CryptoConfig mengembalikan IP Whitelist server dan daftar exchange aktif
+// agar onboarding UI selalu sinkron dengan konfigurasi server.
+func (s *accountService) CryptoConfig(_ context.Context) dto.CryptoConfigResponse {
+	return dto.CryptoConfigResponse{
+		EgressIP:        s.egressIP,
+		DefaultLeverage: model.DefaultCryptoLeverage,
+		MinLeverage:     model.MinCryptoLeverage,
+		MaxLeverage:     model.MaxCryptoLeverage,
+		MarginModes:     []string{model.MarginModeIsolated, model.MarginModeCross},
+		Exchanges: []dto.CryptoExchangeOption{
+			{BrokerType: model.BrokerTypeBinanceFutures, Label: "Binance Futures", Enabled: true},
+			{BrokerType: model.BrokerTypeBybitFutures, Label: "Bybit Futures", Enabled: false},
+			{BrokerType: model.BrokerTypeOKXFutures, Label: "OKX Futures", Enabled: false},
+		},
+	}
+}
+
+func (s *accountService) auditCryptoKey(ctx context.Context, brokerType, apiKey, apiSecret, passphrase string) error {
+	if s.cryptoAuditor != nil {
+		return s.cryptoAuditor(ctx, brokerType, apiKey, apiSecret, passphrase)
+	}
+	switch brokerType {
+	case model.BrokerTypeBinanceFutures:
+		_, err := binance.AuditAPIKey(ctx, apiKey, apiSecret, binance.AuditOptions{})
+		if err != nil {
+			if errors.Is(err, binance.ErrUnsafePermissions) || errors.Is(err, broker.ErrInvalidCredentials) {
+				return fmt.Errorf("%w: %s", apperror.ErrBadRequest, err.Error())
+			}
+			return fmt.Errorf("%w: %s", apperror.ErrBadRequest, err.Error())
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: bursa crypto %s belum tersedia", apperror.ErrBadRequest, brokerType)
 	}
 }
 
@@ -308,18 +362,48 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 	}
 
 	brokerType := strings.ToLower(strings.TrimSpace(req.BrokerType))
+	isCrypto := model.IsCryptoBrokerType(brokerType)
 	if err := validateCredential(brokerType, req); err != nil {
 		return nil, err
 	}
 
-	// Token yang sudah dipakai akun lain (termasuk akun simulasi) ditolak.
-	if token := strings.TrimSpace(req.Token); token != "" {
-		taken, err := s.tokenTaken(ctx, userID, token, "")
+	// Token / API Key yang sudah dipakai akun lain ditolak agar tidak terjadi eksekusi ganda.
+	dedupSecret := strings.TrimSpace(req.Token)
+	if isCrypto {
+		dedupSecret = strings.TrimSpace(req.APIKey)
+	}
+	if dedupSecret != "" {
+		taken, err := s.tokenTaken(ctx, userID, dedupSecret, "")
 		if err != nil {
 			return nil, err
 		}
 		if taken {
 			return nil, ErrDuplicateCredential
+		}
+	}
+
+	defaultLeverage := model.DefaultCryptoLeverage
+	marginMode := model.MarginModeIsolated
+	if isCrypto {
+		if strings.EqualFold(strings.TrimSpace(req.RiskMode), model.RiskModeLot) {
+			return nil, fmt.Errorf("%w: akun Crypto Futures hanya mendukung mode risiko persen equity", apperror.ErrBadRequest)
+		}
+		if req.DefaultLeverage != 0 {
+			if req.DefaultLeverage < model.MinCryptoLeverage || req.DefaultLeverage > model.MaxCryptoLeverage {
+				return nil, fmt.Errorf("%w: leverage harus antara %dx sampai %dx",
+					apperror.ErrBadRequest, model.MinCryptoLeverage, model.MaxCryptoLeverage)
+			}
+			defaultLeverage = req.DefaultLeverage
+		}
+		if mm := strings.ToLower(strings.TrimSpace(req.MarginMode)); mm != "" {
+			if mm != model.MarginModeIsolated && mm != model.MarginModeCross {
+				return nil, fmt.Errorf("%w: margin mode harus isolated atau cross", apperror.ErrBadRequest)
+			}
+			marginMode = mm
+		}
+		// Auto-audit Lapis 2 sebelum kredensial disimpan: tolak Withdraw/Transfer/non-IP/Hedge Mode.
+		if err := s.auditCryptoKey(ctx, brokerType, req.APIKey, req.APISecret, req.Passphrase); err != nil {
+			return nil, err
 		}
 	}
 
@@ -374,8 +458,12 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 	}
 
 	execVia := strings.TrimSpace(req.ExecutionVia)
-	if execVia == "" {
-		if req.IsPropFirm {
+	isPropFirm := req.IsPropFirm
+	if isCrypto {
+		execVia = model.ExecutionViaCloud
+		isPropFirm = false
+	} else if execVia == "" {
+		if isPropFirm {
 			execVia = model.ExecutionViaConnectorFallbackCloud
 		} else {
 			execVia = model.ExecutionViaCloud
@@ -399,13 +487,19 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 		PartialCloseTriggerR: model.DefaultPartialCloseTriggerR,
 		IsActive:             true,
 		// Opsi dry-run per akun ditiadakan: akun terhubung langsung mengeksekusi ke broker.
-		IsDryRun:     false,
-		ExecutionVia: execVia,
-		IsPropFirm:   req.IsPropFirm,
+		IsDryRun:        false,
+		ExecutionVia:    execVia,
+		IsPropFirm:      isPropFirm,
+		DefaultLeverage: defaultLeverage,
+		MarginMode:      marginMode,
 	}
 
 	if account.Label == "" {
-		account.Label = strings.ToUpper(brokerType)
+		if brokerType == model.BrokerTypeBinanceFutures {
+			account.Label = "Binance Futures"
+		} else {
+			account.Label = strings.ToUpper(brokerType)
+		}
 	}
 
 	if err := s.accounts.Create(ctx, account); err != nil {
@@ -503,6 +597,9 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 	// Mode risiko dan ukuran lot dapat diubah terpisah dari persentase. Bila
 	// hanya salah satu dikirim, nilai lama dipakai sebagai pasangan.
 	if req.RiskMode != nil || req.LotSize != nil {
+		if model.IsCryptoBrokerType(account.BrokerType) && req.RiskMode != nil && strings.EqualFold(strings.TrimSpace(*req.RiskMode), model.RiskModeLot) {
+			return nil, fmt.Errorf("%w: akun Crypto Futures hanya mendukung mode risiko persen equity", apperror.ErrBadRequest)
+		}
 		modeDiminta := account.RiskMode
 		if req.RiskMode != nil {
 			modeDiminta = *req.RiskMode
@@ -517,6 +614,24 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 		}
 		account.RiskMode = riskMode
 		account.LotSize = lotSize
+	}
+
+	if model.IsCryptoBrokerType(account.BrokerType) {
+		if req.DefaultLeverage != nil {
+			v := *req.DefaultLeverage
+			if v < model.MinCryptoLeverage || v > model.MaxCryptoLeverage {
+				return nil, fmt.Errorf("%w: leverage harus antara %dx sampai %dx",
+					apperror.ErrBadRequest, model.MinCryptoLeverage, model.MaxCryptoLeverage)
+			}
+			account.DefaultLeverage = v
+		}
+		if req.MarginMode != nil {
+			mm := strings.ToLower(strings.TrimSpace(*req.MarginMode))
+			if mm != model.MarginModeIsolated && mm != model.MarginModeCross {
+				return nil, fmt.Errorf("%w: margin mode harus isolated atau cross", apperror.ErrBadRequest)
+			}
+			account.MarginMode = mm
+		}
 	}
 
 	tierMaxDaily := s.tierMaxDailyTrades(ctx, tier)
@@ -583,10 +698,38 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 		account.PartialCloseTriggerR = model.DefaultPartialCloseTriggerR
 	}
 
-	// Rotasi kredensial: token baru ditulis lalu sesi lama di Runner diputus,
-	// sehingga login berikutnya memakai token terbaru (plans/12 §3.4).
+	// Rotasi kredensial: token / API Key baru ditulis lalu sesi lama di Runner diputus,
+	// sehingga login berikutnya memakai kredensial terbaru (plans/12 §3.4).
 	credentialRotated := false
-	if req.Token != nil && strings.TrimSpace(*req.Token) != "" {
+	if model.IsCryptoBrokerType(account.BrokerType) && req.APIKey != nil && strings.TrimSpace(*req.APIKey) != "" {
+		rotate := dto.CreateAccountRequest{
+			BrokerType: account.BrokerType,
+			APIKey:     *req.APIKey,
+		}
+		if req.APISecret != nil {
+			rotate.APISecret = *req.APISecret
+		}
+		if req.Passphrase != nil {
+			rotate.Passphrase = *req.Passphrase
+		}
+		if err := validateCredential(account.BrokerType, rotate); err != nil {
+			return nil, err
+		}
+		taken, err := s.tokenTaken(ctx, userID, rotate.APIKey, account.ID)
+		if err != nil {
+			return nil, err
+		}
+		if taken {
+			return nil, ErrDuplicateCredential
+		}
+		if err := s.auditCryptoKey(ctx, account.BrokerType, rotate.APIKey, rotate.APISecret, rotate.Passphrase); err != nil {
+			return nil, err
+		}
+		if err := s.storeCredential(ctx, userID, account.ID, account.BrokerType, rotate); err != nil {
+			return nil, err
+		}
+		credentialRotated = true
+	} else if req.Token != nil && strings.TrimSpace(*req.Token) != "" {
 		rotate := dto.CreateAccountRequest{
 			BrokerType: account.BrokerType,
 			Token:      *req.Token,
@@ -610,13 +753,16 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 		credentialRotated = true
 	}
 
-	if req.IsPropFirm != nil {
+	if req.IsPropFirm != nil && !model.IsCryptoBrokerType(account.BrokerType) {
 		account.IsPropFirm = *req.IsPropFirm
 	}
 	if req.ExecutionVia != nil {
 		via := strings.TrimSpace(*req.ExecutionVia)
 		if account.BrokerType == model.BrokerTypeMT5 && via != model.ExecutionViaConnector {
 			return nil, fmt.Errorf("%w: akun MetaTrader 5 wajib menggunakan jalur konektor EA", apperror.ErrBadRequest)
+		}
+		if model.IsCryptoBrokerType(account.BrokerType) && via != model.ExecutionViaCloud {
+			return nil, fmt.Errorf("%w: akun Crypto Futures hanya menggunakan jalur eksekusi cloud", apperror.ErrBadRequest)
 		}
 		account.ExecutionVia = via
 	}
@@ -961,7 +1107,13 @@ func (s *accountService) storeCredential(ctx context.Context, userID, accountID,
 		AccountID: accountID,
 		Token:     strings.TrimSpace(req.Token),
 	}
-	if req.BaseURL != "" {
+	if model.IsCryptoBrokerType(brokerType) {
+		creds.Token = strings.TrimSpace(req.APIKey)
+		creds.Password = strings.TrimSpace(req.APISecret)
+		if pass := strings.TrimSpace(req.Passphrase); pass != "" {
+			creds.Extra = map[string]string{"passphrase": pass}
+		}
+	} else if req.BaseURL != "" {
 		creds.Extra = map[string]string{"base_url": strings.TrimSpace(req.BaseURL)}
 	}
 
@@ -1019,7 +1171,7 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		maxDailyTrades = model.DefaultMaxDailyTrades
 	}
 
-	return dto.AccountResponse{
+	resp := dto.AccountResponse{
 		ID:                   account.ID,
 		BrokerType:           account.BrokerType,
 		Label:                account.Label,
@@ -1052,6 +1204,19 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		ConnectorMagic:       account.ConnectorMagic,
 		ConnectorHealth:      ptr(BuildConnectorHealth(account, nil, s.clock())),
 	}
+	if model.IsCryptoBrokerType(account.BrokerType) {
+		lev := account.DefaultLeverage
+		if lev <= 0 {
+			lev = model.DefaultCryptoLeverage
+		}
+		mm := strings.TrimSpace(account.MarginMode)
+		if mm == "" {
+			mm = model.MarginModeIsolated
+		}
+		resp.DefaultLeverage = lev
+		resp.MarginMode = mm
+	}
+	return resp
 }
 
 func (s *accountService) recordAudit(ctx context.Context, userID string, account *model.BrokerAccount, event, note string) {
@@ -1099,6 +1264,15 @@ func validateCredential(brokerType string, req dto.CreateAccountRequest) error {
 		}
 		if len(token) < 10 {
 			return fmt.Errorf("%w: token cTrader tampak tidak lengkap", apperror.ErrBadRequest)
+		}
+	case model.BrokerTypeBinanceFutures:
+		apiKey := strings.TrimSpace(req.APIKey)
+		apiSecret := strings.TrimSpace(req.APISecret)
+		if apiKey == "" || apiSecret == "" {
+			return fmt.Errorf("%w: API Key dan API Secret Binance wajib diisi", apperror.ErrBadRequest)
+		}
+		if len(apiKey) < 16 || len(apiSecret) < 16 {
+			return fmt.Errorf("%w: API Key atau API Secret Binance tampak tidak lengkap", apperror.ErrBadRequest)
 		}
 	default:
 		return fmt.Errorf("%w: platform tidak dikenal", apperror.ErrBadRequest)

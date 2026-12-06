@@ -139,6 +139,9 @@ type Options struct {
 	// tidak bisa dihitung benar. Bila nil, dipakai nilai bawaan per jenis
 	// simbol dari DefaultValuePerLot.
 	ValuePerLot func(symbol string) float64
+	// IsCryptoSymbol menandai simbol kategori "crypto" (buka 24/7). Bila nil,
+	// dipakai fallback IsDefaultCryptoSymbol.
+	IsCryptoSymbol func(symbol string) bool
 	// CandleFetcher reads the bounded feed window for durable forward tests.
 	CandleFetcher func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error)
 	// Evaluations owns durable claims and guarded checkpoint writes.
@@ -958,7 +961,21 @@ func (s *Service) prosesParalel(ctx context.Context, signal *model.Signal, pairs
 //
 // Ini jalur utama fan-out: setiap akun yang mencentang simbol menerima
 // evaluasinya sendiri, tanpa terpengaruh akun lain milik user yang sama.
+func (s *Service) isCryptoSymbol(symbol string) bool {
+	if s.opts.IsCryptoSymbol != nil {
+		return s.opts.IsCryptoSymbol(symbol)
+	}
+	return IsDefaultCryptoSymbol(symbol)
+}
+
 func (s *Service) processSignalForAccount(ctx context.Context, user *model.User, account *model.BrokerAccount, signal *model.Signal) error {
+	// [0] Isolasi domain instrumen: akun Crypto Perpetual Futures hanya memproses
+	// simbol kategori crypto agar sinyal forex/gold/indices dilewati bersih tanpa
+	// memukul API exchange atau menandai broker down.
+	if model.IsCryptoBrokerType(account.BrokerType) && !s.isCryptoSymbol(signal.Symbol) {
+		return nil
+	}
+
 	now := s.opts.Clock()
 	tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
 
@@ -1187,7 +1204,7 @@ func (s *Service) validateSignalMode(ctx context.Context, signal *model.Signal, 
 			return RejectExpired
 		}
 	}
-	if s.marketOpenRequired(ctx) && !s.marketOpenAt(now) {
+	if s.marketOpenRequired(ctx) && !s.isCryptoSymbol(signal.Symbol) && !s.marketOpenAt(now) {
 		return RejectMarketClosed
 	}
 	return RejectNone
@@ -1590,10 +1607,18 @@ func (s *Service) executeBrokerOrder(
 	calc, err := s.calculateLot(ctx, user, account, signal, dryRun)
 	if err != nil {
 		s.failExecution(ctx, key, err)
-		if errors.Is(err, ErrNoLot) {
+		switch {
+		case errors.Is(err, ErrCryptoMinNotional):
+			return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectCryptoMinNotional)
+		case errors.Is(err, ErrInsufficientCryptoMargin):
+			return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectInsufficientMargin)
+		case errors.Is(err, ErrNoLot):
 			return s.reject(ctx, user.ID, signal.SignalID, RejectLotTooSmall)
+		case errors.Is(err, broker.ErrUnsupported):
+			return nil
+		default:
+			return s.reject(ctx, user.ID, signal.SignalID, RejectAccountFrozen)
 		}
-		return s.reject(ctx, user.ID, signal.SignalID, RejectAccountFrozen)
 	}
 	position.LotSize = calc.Lots
 	position.RiskPercent = calc.RiskPercent
@@ -1609,8 +1634,7 @@ func (s *Service) executeBrokerOrder(
 			return s.reject(ctx, user.ID, signal.SignalID, RejectAccountFrozen)
 		}
 
-		// Langkah 5-6: kirim order dengan SL/TP server-side.
-		result, openErr := client.OpenPosition(ctx, broker.OpenRequest{
+		openReq := broker.OpenRequest{
 			Symbol:     signal.Symbol,
 			Side:       signal.Direction,
 			Lots:       calc.Lots,
@@ -1618,9 +1642,26 @@ func (s *Service) executeBrokerOrder(
 			TakeProfit: signal.TakeProfit,
 			Comment:    signal.SignalID,
 			ClientID:   key,
-		})
+		}
+		if model.IsCryptoBrokerType(account.BrokerType) {
+			openReq.Leverage = calc.EffectiveLeverage
+			marginMode := strings.TrimSpace(account.MarginMode)
+			if marginMode == "" {
+				marginMode = model.MarginModeIsolated
+			}
+			openReq.MarginMode = marginMode
+		}
+
+		// Langkah 5-6: kirim order dengan SL/TP server-side.
+		result, openErr := client.OpenPosition(ctx, openReq)
 		if openErr != nil {
 			s.failExecution(ctx, key, openErr)
+			if errors.Is(openErr, broker.ErrExistingPosition) {
+				return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectExistingSymbolPosition)
+			}
+			if errors.Is(openErr, broker.ErrInsufficientMargin) {
+				return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectInsufficientMargin)
+			}
 			s.logger.Error("order ditolak broker",
 				"signal_id", signal.SignalID, "account_id", account.ID,
 				"error", openErr.Error())
@@ -1652,6 +1693,12 @@ func (s *Service) executeBrokerOrder(
 			}
 			if result.Lots > 0 {
 				position.LotSize = result.Lots
+			}
+			if result.StopLoss > 0 {
+				position.StopLoss = result.StopLoss
+			}
+			if result.TakeProfit > 0 {
+				position.TakeProfit = result.TakeProfit
 			}
 		}
 	}
@@ -1735,6 +1782,7 @@ func (s *Service) calculateLot(ctx context.Context, user *model.User, account *m
 	// lot dan di R tidak pernah berbeda.
 	spec := broker.SymbolSpec{ValuePerLot: s.valuePerLotRunner(signal.Symbol), MinLot: 0.01, MaxLot: 100, LotStep: 0.01}
 	equity := 10_000.0 // asumsi simulasi saat akun nyata tidak bisa dibaca
+	freeMargin := equity
 
 	if !dryRun {
 		snapshot, err := s.accountSnapshot(ctx, account)
@@ -1742,16 +1790,21 @@ func (s *Service) calculateLot(ctx context.Context, user *model.User, account *m
 			return LotCalculation{}, fmt.Errorf("membaca akun: %w", err)
 		}
 		equity = snapshot.Equity
+		freeMargin = snapshot.FreeMargin
 
 		client, err := s.client(ctx, account)
 		if err != nil {
 			return LotCalculation{}, err
 		}
-		if cur := strings.ToUpper(strings.TrimSpace(snapshot.Currency)); cur != "" && cur != "USD" {
+		if cur := strings.ToUpper(strings.TrimSpace(snapshot.Currency)); cur != "" && cur != "USD" && cur != "USDT" && cur != "USDC" {
 			equity = convertAccountEquityToUSD(ctx, client, equity, cur)
+			freeMargin = convertAccountEquityToUSD(ctx, client, freeMargin, cur)
 		}
-		if brokerSpec, specErr := client.Symbol(ctx, signal.Symbol); specErr == nil {
+		brokerSpec, specErr := client.Symbol(ctx, signal.Symbol)
+		if specErr == nil {
 			spec = brokerSpec
+		} else if errors.Is(specErr, broker.ErrUnsupported) {
+			return LotCalculation{}, specErr
 		}
 	}
 
@@ -1766,10 +1819,12 @@ func (s *Service) calculateLot(ctx context.Context, user *model.User, account *m
 			MinLot:              spec.MinLot,
 			MaxLot:              spec.MaxLot,
 			LotStep:             spec.LotStep,
+			MinNotional:         spec.MinNotional,
 		},
 	}
 
-	if account.RiskMode == model.RiskModeLot {
+	isCryptoAcct := model.IsCryptoBrokerType(account.BrokerType)
+	if account.RiskMode == model.RiskModeLot && !isCryptoAcct {
 		return CalculateFixedLot(account.LotSize, lotReq)
 	}
 
@@ -1777,20 +1832,41 @@ func (s *Service) calculateLot(ctx context.Context, user *model.User, account *m
 	if err != nil {
 		return LotCalculation{}, err
 	}
-	// Cegah pembulatan paksa ke MinLot bila lot minimum menyebabkan risiko aktual
-	// membengkak melewati 2x batas risiko akun sekaligus di atas 2% ekuitas.
+	// Cegah pembulatan paksa ke MinLot/MinNotional bila melampaui batas risiko aman.
 	if calc.ClampedMin && equity > 0 && calc.ValuePerLot > 0 {
-		actualRiskPct := (calc.Lots * calc.ValuePerLot) / equity * 100
-		safeCeiling := math.Max(MaxRiskPercent*2, riskPercent*2)
-		if actualRiskPct > safeCeiling+1e-9 {
-			return LotCalculation{}, fmt.Errorf("%w: risiko lot minimum %.2f%% melampaui batas aman %.2f%%", ErrNoLot, actualRiskPct, safeCeiling)
+		actualRiskPct := calc.ActualRiskPercent
+		if actualRiskPct <= 0 {
+			actualRiskPct = (calc.Lots * calc.ValuePerLot) / equity * 100
+		}
+		if isCryptoAcct || spec.MinNotional > 0 {
+			// Guard ketat khusus crypto / MinNotional (Plan 31 §5.3): tolak jika
+			// risiko aktual > 1.25x risk pilihan user atau melewati batas aman 2%.
+			if actualRiskPct > calc.RiskPercent*1.25+1e-9 || actualRiskPct > MaxRiskPercent*2+1e-9 {
+				return LotCalculation{}, fmt.Errorf("%w: risiko minimum order %.2f%% melampaui batas aman (target %.2f%%)",
+					ErrCryptoMinNotional, actualRiskPct, calc.RiskPercent)
+			}
+		} else {
+			safeCeiling := math.Max(MaxRiskPercent*2, riskPercent*2)
+			if actualRiskPct > safeCeiling+1e-9 {
+				return LotCalculation{}, fmt.Errorf("%w: risiko lot minimum %.2f%% melampaui batas aman %.2f%%", ErrNoLot, actualRiskPct, safeCeiling)
+			}
 		}
 	}
+
+	if isCryptoAcct {
+		effLev := CalcSafeCryptoLeverage(account.DefaultLeverage, spec.MaxLeverage, signal.EntryPrice, signal.StopLoss)
+		calc.EffectiveLeverage = effLev
+		if !dryRun && !HasSufficientCryptoMargin(calc.Lots, signal.EntryPrice, effLev, freeMargin) {
+			return LotCalculation{}, fmt.Errorf("%w: margin bebas %.2f tidak cukup untuk %.4f @ %.2f (%dx)",
+				ErrInsufficientCryptoMargin, freeMargin, calc.Lots, signal.EntryPrice, effLev)
+		}
+	}
+
 	return calc, nil
 }
 
 func convertAccountEquityToUSD(ctx context.Context, client broker.Client, equity float64, currency string) float64 {
-	if equity <= 0 || currency == "" || currency == "USD" {
+	if equity <= 0 || currency == "" || currency == "USD" || currency == "USDT" || currency == "USDC" {
 		return equity
 	}
 	if currency == "USC" {
@@ -1946,6 +2022,9 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 	account, err := s.store.FindBrokerAccount(ctx, accountID, userID)
 	if err != nil {
 		return RejectAccountFrozen, nil
+	}
+	if model.IsCryptoBrokerType(account.BrokerType) && !s.isCryptoSymbol(signal.Symbol) {
+		return RejectCryptoSymbolOnly, nil
 	}
 
 	tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)

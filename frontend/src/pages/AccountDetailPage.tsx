@@ -57,11 +57,15 @@ import { canAutoExecute, tierLabel, tierMaxDailyTrades } from '@/lib/tier'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
 import { useIsTabletOrMobile } from '@/lib/use-mobile-viewport'
-import { ConnectorHealthBadge } from '@/features/accounts/components/ConnectorHealthBadge'
+import {
+  brokerDisplayName,
+  ConnectorHealthBadge,
+  isCryptoBrokerType,
+} from '@/features/accounts/components/ConnectorHealthBadge'
 import { RiskSimulatorPanel } from '@/features/accounts/components/RiskSimulatorPanel'
 import { PengaturanPairModal } from '@/features/signals/components/PengaturanPairModal'
 import { WatchlistManagerModal } from '@/features/signals/components/WatchlistManagerModal'
-import type { BrokerAccount, PairItem, RiskMode } from '@/types/api'
+import type { BrokerAccount, MarginMode, PairItem, RiskMode } from '@/types/api'
 
 type MobileAccountSub = 'risiko' | 'pair' | 'riwayat'
 type DesktopAccountTab = 'risk' | 'pairs' | 'history'
@@ -421,7 +425,7 @@ export default function AccountDetailPage() {
                     ? 'cTrader OAuth'
                     : account.broker_type === 'mt5'
                       ? 'MT5 EA'
-                      : 'Match-Trader'}
+                      : brokerDisplayName(account.broker_type)}
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
@@ -557,6 +561,7 @@ const TRIGGER_R_OPTIONS = [
 
 const PARTIAL_PERCENT_PRESETS = [25, 50, 75] as const
 const DAILY_TRADE_PRESETS = [1, 2, 3, 5] as const
+const CRYPTO_LEVERAGE_PRESETS = [1, 3, 5, 10, 20] as const
 
 function normalizeMaxDailyTrades(v: number | undefined): number {
   if (typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 10) {
@@ -640,15 +645,20 @@ function TabRiskSettings({
   hideSimulator?: boolean
 }) {
   const update = useUpdateAccount()
+  const isCrypto = isCryptoBrokerType(account.broker_type)
   const autoAllowed = canAutoExecute(tier)
   const tierDailyCap = Math.max(1, tierMaxDailyTrades(tier))
   const dailyPresets = DAILY_TRADE_PRESETS.filter((p) => p <= tierDailyCap)
 
   const [label, setLabel] = useState(account.label)
   const [mode, setMode] = useState<'manual' | 'auto'>(autoAllowed ? account.mode : 'manual')
-  const [riskMode, setRiskMode] = useState<RiskMode>(account.risk_mode ?? 'percent')
+  const [riskMode, setRiskMode] = useState<RiskMode>(isCrypto ? 'percent' : (account.risk_mode ?? 'percent'))
   const [riskPercent, setRiskPercent] = useState(account.risk_percent)
   const [lotSize, setLotSize] = useState(account.lot_size ?? 0.01)
+  const initialLeverage = Math.min(50, Math.max(1, Math.round(account.default_leverage ?? 5)))
+  const initialMarginMode: MarginMode = account.margin_mode === 'cross' ? 'cross' : 'isolated'
+  const [defaultLeverageInput, setDefaultLeverageInput] = useState(() => String(initialLeverage))
+  const [marginMode, setMarginMode] = useState<MarginMode>(initialMarginMode)
   const [maxDailyTradesInput, setMaxDailyTradesInput] = useState(() =>
     String(Math.min(tierDailyCap, normalizeMaxDailyTrades(account.max_daily_trades))),
   )
@@ -685,21 +695,30 @@ function TabRiskSettings({
     parsedMaxDailyTrades >= 1 &&
     parsedMaxDailyTrades <= tierDailyCap
 
+  const parsedLeverage = Number(defaultLeverageInput)
+  const leverageValid =
+    !isCrypto ||
+    (defaultLeverageInput.trim() !== '' &&
+      Number.isInteger(parsedLeverage) &&
+      parsedLeverage >= 1 &&
+      parsedLeverage <= 50)
+
   // Risiko di atas 1% tetap disimpan, tetapi wajib dikonfirmasi lebih dulu.
   const risikoAgresif = riskMode === 'percent' && riskPercent > 1
   const risikoTidakSah =
     riskMode === 'percent' && (!Number.isFinite(riskPercent) || riskPercent < 0.1 || riskPercent > 5)
   const lotTidakSah =
-    riskMode === 'lot' && (!Number.isFinite(lotSize) || lotSize < 0.01 || lotSize > 10)
+    !isCrypto && riskMode === 'lot' && (!Number.isFinite(lotSize) || lotSize < 0.01 || lotSize > 10)
   const dailyTradesTidakSah = !maxDailyTradesValid
   const partialTidakSah = partialEnabled && !partialPercentValid
 
   const isDirty =
     label.trim() !== account.label ||
     mode !== account.mode ||
-    riskMode !== (account.risk_mode ?? 'percent') ||
+    (!isCrypto && riskMode !== (account.risk_mode ?? 'percent')) ||
     Number(riskPercent) !== account.risk_percent ||
-    Number(lotSize) !== (account.lot_size ?? 0.01) ||
+    (!isCrypto && Number(lotSize) !== (account.lot_size ?? 0.01)) ||
+    (isCrypto && (parsedLeverage !== initialLeverage || marginMode !== initialMarginMode)) ||
     parsedMaxDailyTrades !== Math.min(tierDailyCap, normalizeMaxDailyTrades(account.max_daily_trades)) ||
     maxWinStop !== initialMaxWinStop ||
     applyWinStopGlobal ||
@@ -722,9 +741,15 @@ function TabRiskSettings({
         payload: {
           label: label.trim(),
           mode: autoAllowed ? mode : 'manual',
-          risk_mode: riskMode,
+          risk_mode: isCrypto ? 'percent' : riskMode,
           risk_percent: Number(riskPercent),
           lot_size: Number(lotSize),
+          ...(isCrypto
+            ? {
+                default_leverage: leverageValid ? parsedLeverage : initialLeverage,
+                margin_mode: marginMode,
+              }
+            : {}),
           max_daily_trades: effectiveMaxDaily,
           max_win_stop: effectiveWinStop,
           apply_max_win_stop_global: applyWinStopGlobal,
@@ -775,6 +800,10 @@ function TabRiskSettings({
       setNotice({ kind: 'error', text: 'Persentase partial close harus bilangan bulat 1% sampai 100%.' })
       return
     }
+    if (!leverageValid) {
+      setNotice({ kind: 'error', text: 'Default leverage harus bilangan bulat antara 1x sampai 50x.' })
+      return
+    }
     if (risikoAgresif) {
       setKonfirmasiRisiko(true)
       return
@@ -788,6 +817,10 @@ function TabRiskSettings({
     setRiskPercent(0.5)
     setLotSize(0.01)
     setMaxDailyTradesInput('2')
+    if (isCrypto) {
+      setDefaultLeverageInput('5')
+      setMarginMode('isolated')
+    }
     setIsActive(true)
     setBeEnabled(false)
     setBeTriggerR(1)
@@ -893,23 +926,25 @@ function TabRiskSettings({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
-              <div className="flex flex-col gap-1.5">
-                <Label>Metode Risiko</Label>
-                <SegmentedToggle
-                  ariaLabel="Metode Risiko"
-                  value={riskMode}
-                  onChange={setRiskMode}
-                  left={{ value: 'percent', label: 'Persen Ekuitas' }}
-                  right={{ value: 'lot', label: 'Lot Tetap' }}
-                />
-                <p className="text-[11px] text-muted-foreground">
-                  {riskMode === 'percent'
-                    ? 'Lot dihitung otomatis dari persen ekuitas terhadap jarak Stop Loss.'
-                    : 'Setiap transaksi memakai lot tetap; nominal risiko mengikuti jarak SL.'}
-                </p>
-              </div>
+              {!isCrypto && (
+                <div className="flex flex-col gap-1.5">
+                  <Label>Metode Risiko</Label>
+                  <SegmentedToggle
+                    ariaLabel="Metode Risiko"
+                    value={riskMode}
+                    onChange={setRiskMode}
+                    left={{ value: 'percent', label: 'Persen Ekuitas' }}
+                    right={{ value: 'lot', label: 'Lot Tetap' }}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {riskMode === 'percent'
+                      ? 'Lot dihitung otomatis dari persen ekuitas terhadap jarak Stop Loss.'
+                      : 'Setiap transaksi memakai lot tetap; nominal risiko mengikuti jarak SL.'}
+                  </p>
+                </div>
+              )}
 
-              {riskMode === 'percent' ? (
+              {isCrypto || riskMode === 'percent' ? (
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="risk-percent">Persentase Risiko per Transaksi</Label>
                   <div className="relative">
@@ -967,6 +1002,64 @@ function TabRiskSettings({
                 </div>
               )}
             </div>
+
+            {isCrypto && (
+              <div className="grid gap-4 border-t border-border/60 pt-4 sm:grid-cols-2 sm:items-start">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="crypto-default-leverage">Default Leverage (1x – 50x)</Label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {CRYPTO_LEVERAGE_PRESETS.map((preset) => {
+                      const active = parsedLeverage === preset
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setDefaultLeverageInput(String(preset))}
+                          className={`press rounded-md border px-2.5 py-1 text-xs font-semibold tabular-nums ${
+                            active
+                              ? 'border-foreground bg-foreground text-background'
+                              : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {preset}x
+                        </button>
+                      )
+                    })}
+                    <Input
+                      id="crypto-default-leverage"
+                      type="number"
+                      min={1}
+                      max={50}
+                      step={1}
+                      value={defaultLeverageInput}
+                      onChange={(e) => setDefaultLeverageInput(e.target.value)}
+                      className="h-8 w-16 px-2 text-center text-xs tabular-nums"
+                    />
+                  </div>
+                  <p className={`text-[11px] ${!leverageValid ? 'text-destructive' : 'text-muted-foreground'}`}>
+                    {!leverageValid
+                      ? 'Masukkan bilangan bulat antara 1 sampai 50.'
+                      : 'Sistem otomatis menurunkan leverage bila jarak SL terlalu lebar agar jauh dari likuidasi.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <Label>Margin Mode</Label>
+                  <SegmentedToggle
+                    ariaLabel="Margin Mode"
+                    value={marginMode}
+                    onChange={setMarginMode}
+                    left={{ value: 'isolated', label: 'Isolated' }}
+                    right={{ value: 'cross', label: 'Cross' }}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {marginMode === 'isolated'
+                      ? 'Disarankan: risiko margin terisolasi per posisi.'
+                      : 'Cross membagikan seluruh margin bebas antar posisi aktif.'}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Limit Trade (Independen per Akun Broker) */}
             <div className="space-y-4 border-t border-border/60 pt-4">

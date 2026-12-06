@@ -88,7 +88,14 @@ export type LoginResult = {
 /** Hasil verifikasi 2FA: sama seperti login yang tuntas. */
 export type VerifyTwoFactorResult = LoginResult & { step: 'complete' }
 
-export type BrokerType = 'matchtrader' | 'ctrader' | 'mt5'
+export type BrokerType =
+  | 'matchtrader'
+  | 'ctrader'
+  | 'mt5'
+  | 'binance_futures'
+  | 'bybit_futures'
+  | 'okx_futures'
+export type MarginMode = 'isolated' | 'cross'
 export type AccountMode = 'manual' | 'auto'
 export type ExecutionVia = 'cloud' | 'connector' | 'connector_fallback_cloud'
 export type ConnectorStatus = 'online' | 'standby' | 'offline' | 'unconfigured'
@@ -237,6 +244,8 @@ export type BrokerAccount = {
   connector_type?: string
   connector_magic?: number
   connector_health?: ConnectorHealth
+  default_leverage?: number
+  margin_mode?: MarginMode
 }
 export type CreateAccountPayload = {
   broker_type: BrokerType
@@ -244,10 +253,30 @@ export type CreateAccountPayload = {
   mode: AccountMode
   risk_percent: number
   is_dry_run: boolean
-  token: string
-  base_url: string
+  token?: string
+  base_url?: string
+  api_key?: string
+  api_secret?: string
+  passphrase?: string
+  default_leverage?: number
+  margin_mode?: MarginMode
   is_prop_firm?: boolean
   execution_via?: ExecutionVia
+}
+
+export type CryptoExchangeOption = {
+  broker_type: BrokerType
+  label: string
+  enabled: boolean
+}
+
+export type CryptoConfig = {
+  egress_ip: string
+  default_leverage: number
+  min_leverage: number
+  max_leverage: number
+  margin_modes: MarginMode[]
+  exchanges: CryptoExchangeOption[]
 }
 
 export type UpdateAccountPayload = {
@@ -268,6 +297,11 @@ export type UpdateAccountPayload = {
   is_dry_run?: boolean
   /** Diisi hanya saat token broker diganti; kosong berarti token lama dipakai. */
   token?: string
+  api_key?: string
+  api_secret?: string
+  passphrase?: string
+  default_leverage?: number
+  margin_mode?: MarginMode
   base_url?: string
   is_prop_firm?: boolean
   execution_via?: ExecutionVia

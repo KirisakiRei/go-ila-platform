@@ -23,6 +23,7 @@ import (
 	enginev1 "ila/backend/gen/engine/v1"
 	"ila/backend/internal/alert"
 	"ila/backend/internal/broker"
+	"ila/backend/internal/broker/binance"
 	"ila/backend/internal/broker/ctrader"
 	"ila/backend/internal/broker/matchtrader"
 	"ila/backend/internal/config"
@@ -184,6 +185,9 @@ func main() {
 	registry.Register("ctrader", func(accountID, _ string) (broker.Client, error) {
 		return ctrader.New(accountID, cfg.CTraderClientID, cfg.CTraderClientSecret), nil
 	})
+	registry.Register(model.BrokerTypeBinanceFutures, func(accountID, _ string) (broker.Client, error) {
+		return binance.New(accountID), nil
+	})
 
 	// --- Runner ---------------------------------------------------------------
 	runner.SetDailyTimezone(cfg.DailyTimezone)
@@ -192,6 +196,7 @@ func main() {
 	// paket yang sama.
 	strategySettings := runner.NewSettings(cfg.ILA3Availability)
 	strategySettings.Reload(ctx, features)
+	pairMeta := runner.NewCachedValuePerLot(pairCatalog, time.Minute)
 
 	opts := runner.Options{
 		Policy: runner.DailyPolicy{
@@ -224,9 +229,10 @@ func main() {
 		// engine ikut menarik lilin instrumen pembanding.
 		CorrelationGate: runner.NewCachedCorrelationGate(store, time.Minute),
 		// ValuePerLot dipakai menghitung hasil posisi dalam R. Nilai kontrak
-		// diambil dari katalog pair yang diisi admin, dengan cadangan bawaan
-		// per jenis simbol.
-		ValuePerLot: runner.NewCachedValuePerLot(pairCatalog, time.Minute).ValuePerLot,
+		// dan status kategori crypto diambil dari katalog pair admin dengan
+		// cadangan bawaan per jenis simbol.
+		ValuePerLot:    pairMeta.ValuePerLot,
+		IsCryptoSymbol: pairMeta.IsCryptoSymbol,
 		// Setup yang berakhir tanpa dieksekusi dinilai di sini, selagi candle
 		// masih segar. Tanpa ini hasil TP/SL-nya hanya bisa dihitung saat jurnal
 		// dibuka, dan setelah beberapa hari feed tidak lagi memuat waktunya.

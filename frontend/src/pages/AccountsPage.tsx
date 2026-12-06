@@ -128,7 +128,7 @@ export default function AccountsPage() {
             description={
               limit === 0
                 ? 'Upgrade paket terlebih dahulu untuk menghubungkan akun broker.'
-                : 'Hubungkan akun cTrader, Match-Trader, atau MetaTrader 5 untuk mulai menerima eksekusi sinyal.'
+                : 'Hubungkan akun cTrader, Match-Trader, MetaTrader 5, atau Binance Futures untuk mulai menerima eksekusi sinyal.'
             }
           />
         </div>

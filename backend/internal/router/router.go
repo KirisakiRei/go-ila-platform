@@ -230,6 +230,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		Catalog:           pairCatalogService,
 		Timeframes:        accountPairTimeframeRepo,
 		ConnectorSessions: connectorRepo,
+		RunnerEgressIP:    cfg.RunnerEgressIP,
 	})
 	connectorService := service.NewConnectorService(service.ConnectorServiceDeps{
 		Repo:                connectorRepo,
@@ -738,6 +739,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		me.DELETE("/accounts/:id", accountHandler.Delete)
 		me.GET("/accounts/ctrader/auth-url", accountHandler.CTraderAuthURL)
 		me.POST("/accounts/ctrader/callback", accountHandler.CTraderCallback)
+		me.GET("/accounts/crypto-config", accountHandler.CryptoConfig)
 		me.POST("/accounts/mt5", connectorHandler.CreateMT5)
 		me.POST("/accounts/:id/connector/token", connectorHandler.RotateToken)
 		me.POST("/accounts/:id/connector/bootstrap", connectorHandler.Bootstrap)

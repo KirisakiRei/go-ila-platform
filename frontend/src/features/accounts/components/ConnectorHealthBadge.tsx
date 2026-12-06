@@ -8,6 +8,14 @@ const CLIENT_LABEL: Record<string, string> = {
   android: 'Android APK',
 }
 
+export function isCryptoBrokerType(brokerType: string): boolean {
+  return (
+    brokerType === 'binance_futures' ||
+    brokerType === 'bybit_futures' ||
+    brokerType === 'okx_futures'
+  )
+}
+
 export function brokerDisplayName(brokerType: string): string {
   switch (brokerType) {
     case 'mt5':
@@ -16,6 +24,12 @@ export function brokerDisplayName(brokerType: string): string {
       return 'cTrader'
     case 'matchtrader':
       return 'Match-Trader'
+    case 'binance_futures':
+      return 'Binance Futures'
+    case 'bybit_futures':
+      return 'Bybit Futures'
+    case 'okx_futures':
+      return 'OKX Futures'
     default:
       return brokerType
   }
@@ -23,11 +37,12 @@ export function brokerDisplayName(brokerType: string): string {
 
 export function effectiveExecutionVia(account: BrokerAccount): ExecutionVia {
   if (account.broker_type === 'mt5') return 'connector'
+  if (isCryptoBrokerType(account.broker_type)) return 'cloud'
   return account.execution_via ?? account.connector_health?.execution_via ?? 'cloud'
 }
 
 export function isRunningCloudWithoutConnector(account: BrokerAccount): boolean {
-  if (account.broker_type === 'mt5') return false
+  if (account.broker_type === 'mt5' || isCryptoBrokerType(account.broker_type)) return false
   const status = account.connector_health?.status
   if (status === 'online' || status === 'standby') return false
   const via = effectiveExecutionVia(account)
@@ -42,6 +57,21 @@ export function ConnectorHealthBadge({
   account: BrokerAccount
   compact?: boolean
 }) {
+  if (isCryptoBrokerType(account.broker_type)) {
+    return (
+      <span
+        className={cn(
+          'inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 font-medium text-sky-700 dark:text-sky-300',
+          compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]',
+        )}
+        title="Eksekusi cloud 24/7 via API Key terenkripsi"
+      >
+        <Cloud className="h-3 w-3 shrink-0" />
+        <span>Cloud 24/7</span>
+      </span>
+    )
+  }
+
   const health = account.connector_health
   const status = health?.status ?? 'unconfigured'
   const via = effectiveExecutionVia(account)

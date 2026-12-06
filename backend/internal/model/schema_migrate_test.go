@@ -105,6 +105,9 @@ func TestTabelBaruPunyaKolomWajib(t *testing.T) {
 		{&model.User{}, "RunnerDirtyAt"},
 		// Sidik jari token mencegah dua akun berbagi kredensial yang sama.
 		{&model.Credential{}, "TokenFingerprint"},
+		// Pengaturan leverage & margin mode untuk akun crypto futures.
+		{&model.BrokerAccount{}, "DefaultLeverage"},
+		{&model.BrokerAccount{}, "MarginMode"},
 	}
 
 	for _, item := range expectations {

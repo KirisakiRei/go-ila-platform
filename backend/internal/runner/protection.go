@@ -238,7 +238,7 @@ func (s *Service) evaluateProtection(
 						pos.PartialClosedAt = &now
 						pos.PartialClosedLot = closed
 						pos.PartialClosePrice = price
-						pos.LotSize = roundTo(remaining, 4)
+						pos.LotSize = roundLotToStep(remaining, lotStep)
 						if closedSlices, closedErr := client.ClosedSince(ctx, pos.OpenedAt.Unix()-60); closedErr == nil {
 							var partialSum float64
 							var matched bool

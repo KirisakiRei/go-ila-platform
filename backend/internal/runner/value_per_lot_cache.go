@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -14,12 +15,17 @@ type PairValueSource interface {
 	ListPairs(ctx context.Context, filter repository.PairFilter) ([]model.TradingPair, error)
 }
 
-// CachedValuePerLot menyajikan nilai per lot per simbol dengan cache singkat.
+// pairCategoryLister adalah perluasan opsional PairValueSource untuk membaca
+// kategori pair (mis. "crypto") agar deteksi instrumen 24/7 akurat.
+type pairCategoryLister interface {
+	ListCategories(ctx context.Context, onlyEnabled bool) ([]model.PairCategory, error)
+}
+
+// CachedValuePerLot menyajikan nilai per lot dan status kategori kripto per
+// simbol dengan cache singkat.
 //
-// Sumber utamanya katalog pair yang diisi admin (value_per_lot, contract_size).
-// Bila admin belum mengisi, nilai dihitung dari contract_size; bila itu pun
-// kosong dipakai DefaultValuePerLot. Urutan ini penting: nilai yang diisi admin
-// harus menang, karena hanya dia yang tahu kontrak broker yang dipakai.
+// Sumber utamanya katalog pair yang diisi admin (value_per_lot, contract_size,
+// kategori). Bila admin belum mengisi, dipakai nilai bawaan per jenis simbol.
 type CachedValuePerLot struct {
 	source PairValueSource
 	ttl    time.Duration
@@ -27,6 +33,7 @@ type CachedValuePerLot struct {
 
 	mu        sync.Mutex
 	cached    map[string]float64
+	crypto    map[string]bool
 	expiresAt time.Time
 
 	// memuat menahan pemanggil lain selama satu pemuatan berjalan. Dipisah
@@ -61,7 +68,38 @@ func (c *CachedValuePerLot) ValuePerLot(symbol string) float64 {
 	if nilai, ok := c.dariCache(symbol); ok {
 		return nilai
 	}
+	if c.IsCryptoSymbol(symbol) {
+		return 1
+	}
 	return DefaultValuePerLot(symbol)
+}
+
+// IsCryptoSymbol mengembalikan true bila simbol termasuk kategori "crypto" di
+// katalog admin, memakai feed bursa kripto, atau cocok dengan pola simbol kripto.
+func (c *CachedValuePerLot) IsCryptoSymbol(symbol string) bool {
+	sym := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(symbol), "/", ""))
+	if sym == "" {
+		return false
+	}
+	if isCrypto, ok := c.cryptoDariCache(sym); ok {
+		return isCrypto
+	}
+	c.muatUlang()
+	if isCrypto, ok := c.cryptoDariCache(sym); ok {
+		return isCrypto
+	}
+	return IsDefaultCryptoSymbol(sym)
+}
+
+func (c *CachedValuePerLot) cryptoDariCache(sym string) (bool, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.crypto == nil || !c.now().Before(c.expiresAt) {
+		return false, false
+	}
+	val, ok := c.crypto[sym]
+	return val, ok
 }
 
 // dariCache membaca nilai tanpa memuat ulang katalog.
@@ -98,7 +136,7 @@ func (c *CachedValuePerLot) muatUlang() {
 	// Konteks tanpa tenggat wajar di sini: pemanggil adalah penutupan posisi
 	// yang tidak punya tenggat sendiri, dan muatannya satu kueri kecil yang
 	// sudah dibatasi cache satu menit.
-	peta, err := c.load(context.Background())
+	peta, cryptoSet, err := c.load(context.Background())
 	if err != nil {
 		// Katalog gagal dibaca: cache lama dibiarkan (dariCache akan menolaknya
 		// bila sudah kedaluwarsa, lalu nilai bawaan dipakai).
@@ -107,20 +145,38 @@ func (c *CachedValuePerLot) muatUlang() {
 
 	c.mu.Lock()
 	c.cached = peta
+	c.crypto = cryptoSet
 	c.expiresAt = c.now().Add(c.ttl)
 	c.mu.Unlock()
 }
 
-// load membaca katalog lalu menghitung nilai per lot per simbol.
-func (c *CachedValuePerLot) load(ctx context.Context) (map[string]float64, error) {
+// load membaca katalog lalu menghitung nilai per lot dan status kategori kripto.
+func (c *CachedValuePerLot) load(ctx context.Context) (map[string]float64, map[string]bool, error) {
 	rows, err := c.source.ListPairs(ctx, repository.PairFilter{})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+
+	cryptoCategoryIDs := map[string]bool{}
+	if catSrc, ok := c.source.(pairCategoryLister); ok {
+		if cats, catErr := catSrc.ListCategories(ctx, false); catErr == nil {
+			for i := range cats {
+				if strings.EqualFold(strings.TrimSpace(cats[i].Key), "crypto") {
+					cryptoCategoryIDs[cats[i].ID] = true
+				}
+			}
+		}
 	}
 
 	peta := make(map[string]float64, len(rows))
+	cryptoSet := make(map[string]bool, len(rows))
 	for i := range rows {
 		pair := &rows[i]
+		sym := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(pair.Symbol), "/", ""))
+		isCrypto := cryptoCategoryIDs[pair.CategoryID] || isCryptoFeedName(pair.FeedSource) || IsDefaultCryptoSymbol(sym)
+		if sym != "" {
+			cryptoSet[sym] = isCrypto
+		}
 		switch {
 		case pair.ValuePerLot > 0:
 			peta[pair.Symbol] = pair.ValuePerLot
@@ -128,7 +184,18 @@ func (c *CachedValuePerLot) load(ctx context.Context) (map[string]float64, error
 			// Tanpa value_per_lot, nilai 1.0 pergerakan sama dengan ukuran
 			// kontrak (1 lot = contract_size unit).
 			peta[pair.Symbol] = pair.ContractSize
+		case isCrypto:
+			peta[pair.Symbol] = 1
 		}
 	}
-	return peta, nil
+	return peta, cryptoSet, nil
+}
+
+func isCryptoFeedName(feed string) bool {
+	switch strings.ToUpper(strings.TrimSpace(feed)) {
+	case "BINANCE", "BINANCE_FUTURES", "BYBIT", "OKX":
+		return true
+	default:
+		return false
+	}
 }

@@ -132,7 +132,12 @@ func (h *AccountHandler) CTraderAuthURL(c *gin.Context) {
 		c.Error(err)
 		return
 	}
-	httpx.OK(c, "Tautan otorisasi cTrader", result)
+	httpx.OK(c, "URL otorisasi cTrader", result)
+}
+
+// CryptoConfig menangani GET /api/v1/accounts/crypto-config.
+func (h *AccountHandler) CryptoConfig(c *gin.Context) {
+	httpx.OK(c, "Konfigurasi akun crypto futures", h.accounts.CryptoConfig(c.Request.Context()))
 }
 
 // CTraderCallback menangani POST /api/v1/accounts/ctrader/callback.

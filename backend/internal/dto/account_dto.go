@@ -5,7 +5,7 @@ import "time"
 // CreateAccountRequest mendaftarkan akun broker user.
 // Kredensial dikirim sekali, dienkripsi, lalu tidak pernah dikembalikan.
 type CreateAccountRequest struct {
-	BrokerType  string  `json:"broker_type" binding:"required,oneof=matchtrader ctrader"`
+	BrokerType  string  `json:"broker_type" binding:"required,oneof=matchtrader ctrader binance_futures"`
 	Label       string  `json:"label" binding:"max=60"`
 	Mode        string  `json:"mode" binding:"omitempty,oneof=manual auto"`
 	RiskMode    string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
@@ -17,8 +17,14 @@ type CreateAccountRequest struct {
 	MaxWinStop     *int `json:"max_win_stop"`
 	IsDryRun       bool `json:"is_dry_run"`
 
-	// Token hanya untuk Match-Trader; disimpan terenkripsi.
+	// Token hanya untuk Match-Trader / cTrader; disimpan terenkripsi.
 	Token string `json:"token"`
+	// Kredensial & pengaturan khusus Crypto Perpetual Futures (Binance/Bybit/OKX).
+	APIKey          string `json:"api_key"`
+	APISecret       string `json:"api_secret"`
+	Passphrase      string `json:"passphrase"`
+	DefaultLeverage int    `json:"default_leverage"`
+	MarginMode      string `json:"margin_mode" binding:"omitempty,oneof=isolated cross"`
 	// BaseURL opsional bila broker memakai domain sendiri.
 	BaseURL string `json:"base_url" binding:"omitempty,url"`
 	// Penanda akun Prop Firm & jalur eksekusi (cloud / connector / connector_fallback_cloud).
@@ -48,10 +54,15 @@ type UpdateAccountRequest struct {
 	IsDryRun              *bool    `json:"is_dry_run"`
 	// Token bersifat opsional: diisi hanya saat kredensial broker berganti
 	// (mis. token MatchTrader kedaluwarsa). Kosong berarti token lama dipakai.
-	Token        *string `json:"token" binding:"omitempty,max=4000"`
-	BaseURL      *string `json:"base_url" binding:"omitempty,max=200"`
-	IsPropFirm   *bool   `json:"is_prop_firm"`
-	ExecutionVia *string `json:"execution_via" binding:"omitempty,oneof=cloud connector connector_fallback_cloud"`
+	Token           *string `json:"token" binding:"omitempty,max=4000"`
+	APIKey          *string `json:"api_key" binding:"omitempty,max=256"`
+	APISecret       *string `json:"api_secret" binding:"omitempty,max=256"`
+	Passphrase      *string `json:"passphrase" binding:"omitempty,max=128"`
+	DefaultLeverage *int    `json:"default_leverage"`
+	MarginMode      *string `json:"margin_mode" binding:"omitempty,oneof=isolated cross"`
+	BaseURL         *string `json:"base_url" binding:"omitempty,max=200"`
+	IsPropFirm      *bool   `json:"is_prop_firm"`
+	ExecutionVia    *string `json:"execution_via" binding:"omitempty,oneof=cloud connector connector_fallback_cloud"`
 }
 
 // AccountResponse adalah tampilan akun broker untuk dashboard.
@@ -90,6 +101,26 @@ type AccountResponse struct {
 	ConnectorType   string                   `json:"connector_type,omitempty"`
 	ConnectorMagic  int64                    `json:"connector_magic,omitempty"`
 	ConnectorHealth *ConnectorHealthResponse `json:"connector_health,omitempty"`
+	// Pengaturan khusus akun Crypto Perpetual Futures.
+	DefaultLeverage int    `json:"default_leverage,omitempty"`
+	MarginMode      string `json:"margin_mode,omitempty"`
+}
+
+// CryptoExchangeOption menjelaskan ketersediaan satu bursa Crypto Futures di UI.
+type CryptoExchangeOption struct {
+	BrokerType string `json:"broker_type"`
+	Label      string `json:"label"`
+	Enabled    bool   `json:"enabled"`
+}
+
+// CryptoConfigResponse menyajikan IP Whitelist server dan batas leverage untuk onboarding crypto.
+type CryptoConfigResponse struct {
+	EgressIP        string                 `json:"egress_ip"`
+	DefaultLeverage int                    `json:"default_leverage"`
+	MinLeverage     int                    `json:"min_leverage"`
+	MaxLeverage     int                    `json:"max_leverage"`
+	MarginModes     []string               `json:"margin_modes"`
+	Exchanges       []CryptoExchangeOption `json:"exchanges"`
 }
 
 // CreateSubscriptionRequest mengaktifkan satu pasangan (symbol, strategy).

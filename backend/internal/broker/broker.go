@@ -5,8 +5,11 @@ package broker
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Error yang harus dibedakan pemanggil.
@@ -21,18 +24,24 @@ var (
 	ErrUnsupported = errors.New("operasi tidak didukung broker ini")
 	// ErrPositionNotFound: posisi sudah tidak ada di broker.
 	ErrPositionNotFound = errors.New("posisi tidak ditemukan di broker")
+	// ErrExistingPosition: simbol sudah punya posisi aktif (guard One-Way Mode crypto).
+	ErrExistingPosition = errors.New("sudah ada posisi aktif pada simbol ini")
 )
 
 // SymbolSpec adalah kontrak simbol yang dibutuhkan perhitungan lot.
 type SymbolSpec struct {
-	Symbol       string
-	Digits       int
-	PipSize      float64
-	ValuePerLot  float64 // nilai uang per 1.0 pergerakan harga untuk 1 lot
-	MinLot       float64
-	MaxLot       float64
-	LotStep      float64
-	ContractSize float64
+	Symbol        string
+	Digits        int
+	PipSize       float64
+	ValuePerLot   float64 // nilai uang per 1.0 pergerakan harga untuk 1 lot
+	MinLot        float64
+	MaxLot        float64
+	LotStep       float64
+	ContractSize  float64
+	TickSize      float64 // kelipatan harga minimum untuk pembulatan SL/TP (0 = pakai Digits)
+	MinNotional   float64 // nilai order minimum dalam quote currency (0 = tidak dibatasi)
+	MaxLeverage   int     // batas leverage maksimum exchange untuk simbol ini (0 = tidak dibatasi)
+	ContractValue float64 // nilai 1 kontrak dalam koin (khusus OKX ctVal; 0/1 = langsung satuan koin)
 }
 
 // AccountSnapshot adalah kondisi akun saat diminta.
@@ -94,6 +103,28 @@ type OpenRequest struct {
 	TakeProfit float64
 	Comment    string
 	ClientID   string // idempotency key, diteruskan ke broker bila didukung
+	Leverage   int    // leverage efektif hasil auto-clamp (khusus crypto futures; 0 = abaikan)
+	MarginMode string // "isolated" | "cross" (khusus crypto futures; "" = abaikan)
+}
+
+// ShortClientOrderID mengubah idempotency key panjang dari Runner menjadi
+// identifier alfanumerik deterministik berpanjang maksimal 31 karakter, sehingga
+// sah sekaligus di Binance (maks 36), Bybit (maks 36), dan OKX (maks 32 alfanumerik).
+func ShortClientOrderID(prefix, raw string) string {
+	p := strings.TrimSpace(prefix)
+	if p == "" {
+		p = "ila"
+	}
+	if len(p) > 8 {
+		p = p[:8]
+	}
+	sum := sha256.Sum256([]byte(raw))
+	hexStr := hex.EncodeToString(sum[:])
+	maxHash := 31 - len(p)
+	if maxHash > len(hexStr) {
+		maxHash = len(hexStr)
+	}
+	return p + hexStr[:maxHash]
 }
 
 // OpenResult adalah bukti order diterima broker.
