@@ -132,6 +132,9 @@ describe('WatchlistManagerModal multi-server search', () => {
     // Searching "nzdusd" matches 1 multi-server group and auto-expands servers
     fireEvent.change(input, { target: { value: 'nzdusd' } })
     expect(screen.getByRole('button', { name: 'Tambah NZDUSD IC MARKETS' })).toBeTruthy()
+    expect(document.body.querySelector('img[src="/brokers/forexcom.svg"]')).not.toBeNull()
+    expect(document.body.querySelector('img[src="/brokers/oanda.svg"]')).not.toBeNull()
+    expect(document.body.querySelector('img[src="/brokers/icmarkets.svg"]')).not.toBeNull()
 
     // Searching "nasdaq" surfaces both USTEC and NAS100 with their server labels
     fireEvent.change(input, { target: { value: 'nasdaq' } })

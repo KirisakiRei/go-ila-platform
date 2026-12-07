@@ -12,7 +12,7 @@ import {
 } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import type { PairCatalogResponse, StrategyVersion } from '@/types/api'
-import { formatFeedLabel } from '../lib/feed-label'
+import { formatFeedLabel, getFeedLogo } from '../lib/feed-label'
 
 type OpsiPair = {
   symbol: string
@@ -45,16 +45,16 @@ function ServerLabel({ feed }: { feed?: string }) {
   const key = (feed ?? '').trim().toUpperCase()
   const label = formatFeedLabel(key)
   if (!label) return null
-  const isBinance = key === 'BINANCE' || key === 'BINANCE_FUTURES'
+  const logo = getFeedLogo(key)
   return (
     <span className="inline-flex shrink-0 items-center gap-1 rounded border border-border/80 bg-secondary/40 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-foreground/85">
-      {isBinance && (
+      {logo && (
         <img
-          src="/brokers/binance.svg"
+          src={logo}
           alt=""
           aria-hidden="true"
           draggable={false}
-          className="h-3 w-3 shrink-0 object-contain"
+          className="h-3.5 w-3.5 shrink-0 rounded-full object-contain"
         />
       )}
       <span>{label}</span>
@@ -281,11 +281,21 @@ export function WatchlistManagerModal({
                 const key = pairKey(sub.symbol, sub.feed_source)
                 const isBusy = busyKey === key
                 const serverLabel = formatFeedLabel(sub.feed_source)
+                const serverLogo = getFeedLogo(sub.feed_source)
                 return (
                   <span
                     key={sub.id}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/50 py-1 pl-2.5 pr-1.5 text-xs font-semibold text-foreground"
                   >
+                    {serverLogo && (
+                      <img
+                        src={serverLogo}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        className="h-3.5 w-3.5 shrink-0 rounded-full object-contain"
+                      />
+                    )}
                     <span>{sub.symbol}</span>
                     {serverLabel && (
                       <span className="font-mono text-[10px] font-medium text-muted-foreground">

@@ -26,6 +26,7 @@ import {
   usePaginasiLokal,
 } from '@/components/ui'
 import { adminPairApi } from '@/lib/admin-api'
+import { formatFeedLabel, getFeedLogo } from '@/features/signals/lib/feed-label'
 import { queryKeys } from '@/lib/queries'
 import type { AdminPairCategory, AdminPairGroup, AdminPairItem } from '@/types/admin'
 
@@ -273,8 +274,17 @@ export default function AdminPairsPage() {
                     </TableCell>
                     <TableCell className="text-muted-foreground">{pair.aliases || '—'}</TableCell>
                     <TableCell>
-                      <Badge variant="outline" className="text-[10px] uppercase">
-                        {pair.feed_source || 'Bawaan'}
+                      <Badge variant="outline" className="gap-1 text-[10px] uppercase">
+                        {getFeedLogo(pair.feed_source) && (
+                          <img
+                            src={getFeedLogo(pair.feed_source) ?? undefined}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                            className="h-3 w-3 shrink-0 rounded-full object-contain"
+                          />
+                        )}
+                        <span>{formatFeedLabel(pair.feed_source) || 'Bawaan'}</span>
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right tabular">{pair.subscribers}</TableCell>

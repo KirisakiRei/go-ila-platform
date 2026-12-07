@@ -64,7 +64,7 @@ import {
   MethodGuideModal,
   WatchlistManagerModal,
 } from '@/features/signals/components/WatchlistManagerModal'
-import { formatFeedLabel } from '@/features/signals/lib/feed-label'
+import { formatFeedLabel, getFeedLogo } from '@/features/signals/lib/feed-label'
 import { TimeframeRadarMatrix } from '@/features/signals/components/TimeframeRadarMatrix'
 import { TradingRadarChart } from '@/features/charts/TradingRadarChart'
 import { TimeframeBadge } from '@/features/signals/components/TimeframeBadge'
@@ -682,8 +682,17 @@ export default function SignalsPage() {
                                 ltf={signal.ltf}
                               />
                               {signal.feed_source && (
-                                <span className="rounded border border-border/80 bg-secondary/40 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-muted-foreground">
-                                  {formatFeedLabel(signal.feed_source)}
+                                <span className="inline-flex items-center gap-1 rounded border border-border/80 bg-secondary/40 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-muted-foreground">
+                                  {getFeedLogo(signal.feed_source) && (
+                                    <img
+                                      src={getFeedLogo(signal.feed_source) ?? undefined}
+                                      alt=""
+                                      aria-hidden="true"
+                                      draggable={false}
+                                      className="h-3 w-3 shrink-0 rounded-full object-contain"
+                                    />
+                                  )}
+                                  <span>{formatFeedLabel(signal.feed_source)}</span>
                                 </span>
                               )}
                               {outcome.executedBadge && (
@@ -812,19 +821,37 @@ export default function SignalsPage() {
                         type="button"
                         onClick={() => handleSelectFeed(feed)}
                         className={cn(
-                          'rounded-md px-2 py-1 font-mono text-[10.5px] font-semibold uppercase transition-colors',
+                          'inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[10.5px] font-semibold uppercase transition-colors',
                           activeFeed === feed
                             ? 'bg-background text-foreground shadow-xs'
                             : 'text-muted-foreground hover:text-foreground',
                         )}
                       >
-                        {formatFeedLabel(feed)}
+                        {getFeedLogo(feed) && (
+                          <img
+                            src={getFeedLogo(feed) ?? undefined}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                            className="h-3 w-3 shrink-0 rounded-full object-contain"
+                          />
+                        )}
+                        <span>{formatFeedLabel(feed)}</span>
                       </button>
                     ))}
                   </div>
                 ) : activeFeed ? (
-                  <Badge variant="outline" className="font-mono text-[10px] uppercase">
-                    {formatFeedLabel(activeFeed)}
+                  <Badge variant="outline" className="gap-1 font-mono text-[10px] uppercase">
+                    {getFeedLogo(activeFeed) && (
+                      <img
+                        src={getFeedLogo(activeFeed) ?? undefined}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        className="h-3 w-3 shrink-0 rounded-full object-contain"
+                      />
+                    )}
+                    <span>{formatFeedLabel(activeFeed)}</span>
                   </Badge>
                 ) : undefined
               }
@@ -1074,10 +1101,21 @@ function PairOverviewCard({
               <div className="flex flex-wrap items-center gap-1.5">
                 <CardTitle className="text-base font-bold tracking-tight">{symbol}</CardTitle>
                 {feeds.length > 0 && (
-                  <span className="rounded border border-border/80 bg-secondary/40 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-muted-foreground">
-                    {feeds.length === 1
-                      ? formatFeedLabel(feeds[0])
-                      : `${formatFeedLabel(feeds[0])} +${feeds.length - 1}`}
+                  <span className="inline-flex items-center gap-1 rounded border border-border/80 bg-secondary/40 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-muted-foreground">
+                    {getFeedLogo(feeds[0]) && (
+                      <img
+                        src={getFeedLogo(feeds[0]) ?? undefined}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        className="h-3 w-3 shrink-0 rounded-full object-contain"
+                      />
+                    )}
+                    <span>
+                      {feeds.length === 1
+                        ? formatFeedLabel(feeds[0])
+                        : `${formatFeedLabel(feeds[0])} +${feeds.length - 1}`}
+                    </span>
                   </span>
                 )}
               </div>
