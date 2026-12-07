@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { PUSH_STATUS_QUERY_KEY } from '@/features/notifications/PushNotificationPanel'
 import { ThemeSegmentedControl } from '@/components/layout/ThemeToggle'
+import { useUpdateNotes } from '@/features/releases/updateNotesContext'
 import { useTour } from '@/features/tour'
 import { getAppPlatform, isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
 import { pushApi } from '@/lib/push-notifications'
@@ -55,7 +56,10 @@ function MenuRow({ icon: Icon, label, description, to, href, onClick, trailing, 
         <span
           className={cn(
             'shrink-0 rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide',
-            trailing === 'Terverifikasi' || trailing === 'Terhubung' || trailing === 'Aktif'
+            trailing === 'Terverifikasi' ||
+            trailing === 'Terhubung' ||
+            trailing === 'Aktif' ||
+            trailing === 'New'
               ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
               : 'border-border bg-secondary text-muted-foreground',
           )}
@@ -110,6 +114,7 @@ export function SettingsMobileView() {
   const { user } = useAuthContext()
   const signOut = useSignOut()
   const { startTour } = useTour()
+  const { hasUnread, latestVersion, openNotes } = useUpdateNotes()
   const nativeApp = isNativeConnectorApp()
   const platform = getAppPlatform()
   const { data: onboarding } = useQuery({
@@ -257,6 +262,15 @@ export function SettingsMobileView() {
 
       {/* Grup Tentang */}
       <Group title="Tentang">
+        {latestVersion && (
+          <MenuRow
+            icon={Sparkles}
+            label="Update Notes"
+            description="Ringkasan fitur baru dan peningkatan terbaru Rekavia"
+            trailing={hasUnread ? 'New' : `v${latestVersion}`}
+            onClick={openNotes}
+          />
+        )}
         <MenuRow
           icon={Sparkles}
           label="Putar Ulang Tour Panduan"

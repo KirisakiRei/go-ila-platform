@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { Badge, Button, MobileMenuGroup, MobileMenuRow } from '@/components/ui'
 import { useSignOut } from '@/features/auth/hooks/use-auth'
+import { useUpdateNotes } from '@/features/releases/updateNotesContext'
 import { isNativeConnectorApp } from '@/lib/platform'
 import { tierLabel } from '@/lib/tier'
 import type { User } from '@/types/api'
@@ -42,6 +43,7 @@ export function MobileMoreDrawer({
 }: MobileMoreDrawerProps) {
   const signOut = useSignOut()
   const navigate = useNavigate()
+  const { hasUnread, latestVersion, openNotes } = useUpdateNotes()
 
   useEffect(() => {
     if (!open) return
@@ -170,6 +172,17 @@ export function MobileMoreDrawer({
                 label="Onboarding"
                 description="Daftar langkah persiapan awal akun"
                 onClick={() => go('/mulai')}
+              />
+            )}
+            {latestVersion && (
+              <MobileMenuRow
+                icon={Sparkles}
+                label={hasUnread ? `Update Notes · v${latestVersion} (New)` : `Update Notes · v${latestVersion}`}
+                description="Ringkasan fitur baru dan peningkatan terbaru Rekavia"
+                onClick={() => {
+                  onClose()
+                  openNotes()
+                }}
               />
             )}
             {onStartTour && (

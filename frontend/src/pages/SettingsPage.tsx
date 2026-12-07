@@ -1,7 +1,8 @@
 import { useSearchParams } from 'react-router-dom'
-import { Bell, HelpCircle, Monitor, ShieldCheck, User as UserIcon } from 'lucide-react'
+import { Bell, HelpCircle, Monitor, ShieldCheck, Sparkles, User as UserIcon } from 'lucide-react'
 import { Button, PageHeader } from '@/components/ui'
 import { ThemeSegmentedControl } from '@/components/layout/ThemeToggle'
+import { useUpdateNotes } from '@/features/releases/updateNotesContext'
 import { useTour } from '@/features/tour'
 import { getAppPlatform } from '@/lib/platform'
 import { useIsTabletOrMobile } from '@/lib/use-mobile-viewport'
@@ -24,6 +25,7 @@ export default function SettingsPage() {
   const isTabletOrMobile = useIsTabletOrMobile()
   const [searchParams, setSearchParams] = useSearchParams()
   const { startTour } = useTour()
+  const { hasUnread, latestVersion, openNotes } = useUpdateNotes()
   const platform = getAppPlatform()
   const activeTab = parseSettingsTab(searchParams.get('tab'))
 
@@ -79,10 +81,32 @@ export default function SettingsPage() {
               title="Pengaturan"
               description="Notifikasi, profil akun, tampilan, keamanan, dan sesi perangkat dalam satu tempat."
               actions={
-                <Button variant="outline" size="sm" onClick={startTour} className="gap-1.5 text-xs">
-                  <HelpCircle className="h-3.5 w-3.5" />
-                  Putar Ulang Tour
-                </Button>
+                <div className="flex items-center gap-2">
+                  {latestVersion && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={openNotes}
+                      className="gap-1.5 text-xs"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Update Notes</span>
+                      <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        v{latestVersion}
+                      </span>
+                      {hasUnread && (
+                        <span
+                          aria-hidden="true"
+                          className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+                        />
+                      )}
+                    </Button>
+                  )}
+                  <Button variant="outline" size="sm" onClick={startTour} className="gap-1.5 text-xs">
+                    <HelpCircle className="h-3.5 w-3.5" />
+                    Putar Ulang Tour
+                  </Button>
+                </div>
               }
             />
           </div>

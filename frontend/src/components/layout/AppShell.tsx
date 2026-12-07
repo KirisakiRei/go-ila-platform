@@ -27,6 +27,8 @@ import { accountFlowApi } from '@/lib/auth-api'
 import { isNativeConnectorApp } from '@/lib/platform'
 import { LegalReconsentGate } from '@/features/auth/components/LegalReconsentGate'
 import { TourProvider, useTour } from '@/features/tour'
+import { UpdateNotesProvider } from '@/features/releases/UpdateNotesProvider'
+import { useUpdateNotes } from '@/features/releases/updateNotesContext'
 import { MobileTopBar } from '@/components/layout/MobileTopBar'
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
 import { MobileMoreDrawer } from '@/components/layout/MobileMoreDrawer'
@@ -118,6 +120,29 @@ export function AppShell({ user, children }: AppShellProps) {
     <TourProvider userId={user.id}>
       <AppShellInner user={user}>{children}</AppShellInner>
     </TourProvider>
+  )
+}
+
+function UpdateNotesHeaderButton() {
+  const { hasUnread, latestVersion, openNotes } = useUpdateNotes()
+  if (!latestVersion) return null
+  return (
+    <button
+      type="button"
+      onClick={openNotes}
+      title="Update Notes"
+      aria-label={`Buka Update Notes versi ${latestVersion}`}
+      className="relative inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 bg-card/60 px-2.5 font-mono text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span>v{latestVersion}</span>
+      {hasUnread && (
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+        />
+      )}
+    </button>
   )
 }
 
@@ -223,7 +248,8 @@ function AppShellInner({ user, children }: AppShellProps) {
   })).filter((group) => group.items.length > 0)
 
   return (
-    <div className="flex min-h-screen w-full flex-col overflow-x-clip lg:flex-row">
+    <UpdateNotesProvider key={user.id} userId={user.id} onboardingDone={onboardingDone}>
+      <div className="flex min-h-screen w-full flex-col overflow-x-clip lg:flex-row">
       <LegalReconsentGate />
       {/* Top Bar khusus tampilan Mobile & Tablet (< lg) */}
       <MobileTopBar
@@ -371,6 +397,7 @@ function AppShellInner({ user, children }: AppShellProps) {
           <div className="flex items-center gap-2">
             <span className="text-[12px] text-muted-foreground">{user.email}</span>
             <Badge variant="muted">{tierLabel(user.tier)}</Badge>
+            <UpdateNotesHeaderButton />
             <button
               type="button"
               onClick={startTour}
@@ -407,6 +434,7 @@ function AppShellInner({ user, children }: AppShellProps) {
         hideOnboarding={onboardingDone}
         onStartTour={startTour}
       />
-    </div>
+      </div>
+    </UpdateNotesProvider>
   )
 }
