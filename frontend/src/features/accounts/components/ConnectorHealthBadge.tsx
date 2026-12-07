@@ -64,7 +64,7 @@ export function ConnectorHealthBadge({
           'inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 font-medium text-sky-700 dark:text-sky-300',
           compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]',
         )}
-        title="Eksekusi berjalan langsung dari server cloud Rekavia"
+        title="Eksekusi berjalan langsung dari server cloud ILA Platform"
       >
         <Cloud className="h-3 w-3 shrink-0" />
         <span>Cloud</span>
@@ -134,7 +134,7 @@ export function ConnectorHealthBadge({
           'inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 font-medium text-amber-800 dark:text-amber-300',
           compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]',
         )}
-        title="Perangkat lokal sedang offline; server Rekavia otomatis mengambil alih eksekusi dan proteksi posisi."
+        title="Perangkat lokal sedang offline; server ILA Platform otomatis mengambil alih eksekusi dan proteksi posisi."
       >
         <Cloud className="h-3 w-3 shrink-0" />
         <span>Fallback Cloud</span>
@@ -148,7 +148,7 @@ export function ConnectorHealthBadge({
         'inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 font-medium text-sky-700 dark:text-sky-300',
         compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]',
       )}
-      title="Eksekusi berjalan langsung dari server cloud Rekavia"
+      title="Eksekusi berjalan langsung dari server cloud ILA Platform"
     >
       <Cloud className="h-3 w-3 shrink-0" />
       <span>Cloud</span>

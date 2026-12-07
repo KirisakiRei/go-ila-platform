@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { Bell, HelpCircle, Menu, Sparkles, User as UserIcon } from 'lucide-react'
+import { Bell, HelpCircle, Info, Menu, User as UserIcon } from 'lucide-react'
 import { ThemeIconButton } from '@/components/layout/ThemeToggle'
 import { useUpdateNotes } from '@/features/releases/updateNotesContext'
 import { tierLabel } from '@/lib/tier'
@@ -52,7 +52,7 @@ export function MobileTopBar({ user, onOpenMenu, onStartTour }: MobileTopBarProp
             title="Update Notes"
             className="mr-0.5 hidden h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/50 px-2.5 font-mono text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex"
           >
-            <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>v{latestVersion}</span>
             {hasUnread && (
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />

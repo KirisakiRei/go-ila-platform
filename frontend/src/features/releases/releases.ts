@@ -78,7 +78,7 @@ export const RELEASES: ReleaseNote[] = [
 
 export const LATEST_RELEASE: ReleaseNote | undefined = RELEASES[0]
 
-const SEEN_KEY_PREFIX = 'rekavia_seen_release'
+const SEEN_KEY_PREFIX = 'ila_seen_release'
 
 function storageKey(userId?: string): string {
   return userId ? `${SEEN_KEY_PREFIX}:${userId}` : SEEN_KEY_PREFIX

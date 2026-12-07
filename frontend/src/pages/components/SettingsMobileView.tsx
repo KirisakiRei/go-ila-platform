@@ -8,6 +8,7 @@ import {
   CreditCard,
   FileText,
   HelpCircle,
+  Info,
   LogOut,
   Mail,
   Monitor,
@@ -264,9 +265,9 @@ export function SettingsMobileView() {
       <Group title="Tentang">
         {latestVersion && (
           <MenuRow
-            icon={Sparkles}
+            icon={Info}
             label="Update Notes"
-            description="Ringkasan fitur baru dan peningkatan terbaru Rekavia"
+            description="Ringkasan fitur baru dan peningkatan terbaru ILA Platform"
             trailing={hasUnread ? 'New' : `v${latestVersion}`}
             onClick={openNotes}
           />

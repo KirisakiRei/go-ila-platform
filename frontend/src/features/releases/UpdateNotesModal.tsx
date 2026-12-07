@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowRight, Sparkles } from 'lucide-react'
+import { ArrowRight, Info } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { LATEST_RELEASE, RELEASES, type ReleaseTag } from './releases'
@@ -8,15 +8,15 @@ const TAG_META: Record<ReleaseTag, { label: string; className: string }> = {
   new: {
     label: 'New',
     className:
-      'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400',
+      'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
   },
   improved: {
     label: 'Improved',
-    className: 'border-sky-500/25 bg-sky-500/12 text-sky-700 dark:text-sky-400',
+    className: 'border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-400',
   },
   fixed: {
     label: 'Fixed',
-    className: 'border-amber-500/25 bg-amber-500/12 text-amber-700 dark:text-amber-300',
+    className: 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300',
   },
 }
 
@@ -26,8 +26,8 @@ type UpdateNotesModalProps = {
 }
 
 /**
- * UpdateNotesModal menampilkan riwayat pembaruan produk yang ditulis
- * ringkas untuk trader. Header dan footer terkunci agar hanya area catatan
+ * UpdateNotesModal menampilkan riwayat pembaruan produk dalam format editorial
+ * datar tanpa kotak berlapis. Header dan footer terkunci agar hanya area catatan
  * yang bergulir di desktop, tablet, maupun mobile.
  */
 export function UpdateNotesModal({ open, onClose }: UpdateNotesModalProps) {
@@ -36,79 +36,80 @@ export function UpdateNotesModal({ open, onClose }: UpdateNotesModalProps) {
       open={open}
       onClose={onClose}
       size="2xl"
-      className="flex h-[88dvh] flex-col overflow-hidden p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:h-[600px] sm:max-h-[84vh] sm:p-6"
+      className="flex h-[88dvh] flex-col overflow-hidden p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:h-[580px] sm:max-h-[84vh] sm:p-6"
       bodyClassName="flex min-h-0 flex-1 flex-col space-y-0"
       title={
         <span className="inline-flex items-center gap-2">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-foreground">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
+          <Info className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span>Update Notes</span>
         </span>
       }
-      description="Ringkasan fitur baru dan peningkatan terbaru di Rekavia."
+      description="Ringkasan fitur baru dan peningkatan terbaru di ILA Platform."
     >
       {/* Area scroll utama: hanya daftar rilis yang ikut scroll */}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
-        <ol className="space-y-6 pb-2">
+        <ol className="divide-y divide-border/70">
           {RELEASES.map((release, index) => {
             const isLatest = index === 0
             return (
               <li
                 key={release.version}
-                className={cn(
-                  index > 0 && 'border-t border-border/70 pt-6',
-                )}
+                className={cn(index === 0 ? 'pb-6' : 'py-6')}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-md border border-border bg-secondary/70 px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-foreground">
+                  <div className="flex items-center gap-2.5">
+                    <span className="font-mono text-xs font-bold tabular-nums text-foreground">
                       v{release.version}
+                    </span>
+                    <span className="text-border" aria-hidden="true">
+                      /
                     </span>
                     <span className="text-xs text-muted-foreground">{release.date}</span>
                   </div>
                   {isLatest && (
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                       Latest
                     </span>
                   )}
                 </div>
 
-                <p className="mt-2.5 text-[13.5px] font-semibold leading-snug text-foreground sm:text-sm">
+                <p className="mt-2 text-sm font-semibold leading-snug text-foreground">
                   {release.headline}
                 </p>
 
-                <ul className="mt-3.5 space-y-2.5">
+                <ul className="mt-4 space-y-3.5">
                   {release.items.map((item) => {
                     const meta = TAG_META[item.tag]
                     return (
                       <li
                         key={`${release.version}-${item.title}`}
-                        className="rounded-xl border border-border/75 bg-secondary/25 px-3.5 py-3 sm:px-4"
+                        className="grid gap-1 sm:grid-cols-[72px_minmax(0,1fr)] sm:items-baseline sm:gap-3"
                       >
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div>
                           <span
                             className={cn(
-                              'inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide',
+                              'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide',
                               meta.className,
                             )}
                           >
                             {meta.label}
                           </span>
+                        </div>
+                        <div className="min-w-0">
                           <h3 className="text-[13px] font-semibold leading-snug text-foreground">
                             {item.title}
                           </h3>
+                          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground sm:text-[12.5px]">
+                            {item.detail}
+                          </p>
                         </div>
-                        <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground sm:text-[12.5px]">
-                          {item.detail}
-                        </p>
                       </li>
                     )
                   })}
                 </ul>
 
                 {release.cta && (
-                  <div className="mt-3.5">
+                  <div className="mt-4 sm:pl-[84px]">
                     <Button
                       asChild
                       variant="outline"
@@ -131,7 +132,7 @@ export function UpdateNotesModal({ open, onClose }: UpdateNotesModalProps) {
       {/* Footer terkunci di bawah */}
       <div className="mt-3 flex shrink-0 items-center justify-between gap-3 border-t border-border pt-3">
         <span className="font-mono text-[11px] text-muted-foreground">
-          {LATEST_RELEASE ? `Rekavia v${LATEST_RELEASE.version}` : 'Rekavia'}
+          {LATEST_RELEASE ? `ILA Platform v${LATEST_RELEASE.version}` : 'ILA Platform'}
         </span>
         <Button type="button" size="sm" onClick={onClose} className="h-9 px-4 text-xs sm:h-8">
           Mengerti

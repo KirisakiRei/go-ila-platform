@@ -198,7 +198,7 @@ export function Mt5SetupWizard({
             </div>
             <p className="text-muted-foreground leading-relaxed">
               Order dijalankan langsung oleh EA di MetaTrader 5 PC atau VPS Anda memakai IP sendiri.
-              Hasil entry, TP, SL, dan penutupan posisi tetap tercatat otomatis di jurnal Rekavia.
+              Hasil entry, TP, SL, dan penutupan posisi tetap tercatat otomatis di jurnal ILA Platform.
             </p>
           </div>
 

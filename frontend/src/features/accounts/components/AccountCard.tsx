@@ -645,7 +645,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                 ganda. Tempel token ke{' '}
                 {account.broker_type === 'mt5'
                   ? 'EA RekaviaConnector di MT5.'
-                  : 'aplikasi Windows Desktop atau Android APK Rekavia.'}
+                  : 'aplikasi Windows Desktop atau Android APK ILA Platform.'}
               </p>
             )}
           </div>

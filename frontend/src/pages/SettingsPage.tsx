@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom'
-import { Bell, HelpCircle, Monitor, ShieldCheck, Sparkles, User as UserIcon } from 'lucide-react'
+import { Bell, HelpCircle, Info, Monitor, ShieldCheck, User as UserIcon } from 'lucide-react'
 import { Button, PageHeader } from '@/components/ui'
 import { ThemeSegmentedControl } from '@/components/layout/ThemeToggle'
 import { useUpdateNotes } from '@/features/releases/updateNotesContext'
@@ -89,7 +89,7 @@ export default function SettingsPage() {
                       onClick={openNotes}
                       className="gap-1.5 text-xs"
                     >
-                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Info className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Update Notes</span>
                       <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                         v{latestVersion}

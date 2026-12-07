@@ -8,6 +8,7 @@ import {
   CreditCard,
   FlaskConical,
   HelpCircle,
+  Info,
   LayoutDashboard,
   LogOut,
   MessageSquareText,
@@ -134,7 +135,7 @@ function UpdateNotesHeaderButton() {
       aria-label={`Buka Update Notes versi ${latestVersion}`}
       className="relative inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 bg-card/60 px-2.5 font-mono text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>v{latestVersion}</span>
       {hasUnread && (
         <span

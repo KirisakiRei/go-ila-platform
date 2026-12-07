@@ -59,7 +59,7 @@ function getGuideContent(kind: ConnectorGuideKind): {
           ),
         },
         {
-          title: 'Login ke akun Rekavia Anda',
+          title: 'Login ke akun ILA Platform Anda',
           body: 'Masuk memakai email dan kata sandi seperti biasa. Sesi login akan tersimpan rapi di aplikasi.',
         },
         {
@@ -94,7 +94,7 @@ function getGuideContent(kind: ConnectorGuideKind): {
         },
         {
           title: 'Login dan nyalakan konektor',
-          body: 'Masuk ke akun Rekavia di dalam aplikasi, buka halaman Broker Accounts, lalu nyalakan konektor dan pilih akun yang ingin dijalankan dari HP ini.',
+          body: 'Masuk ke akun ILA Platform di dalam aplikasi, buka halaman Broker Accounts, lalu nyalakan konektor dan pilih akun yang ingin dijalankan dari HP ini.',
         },
         {
           title: 'Izinkan berjalan di latar belakang',
@@ -104,9 +104,9 @@ function getGuideContent(kind: ConnectorGuideKind): {
       extraTitle: 'Pengaturan baterai khusus merek HP',
       extraItems: [
         'Xiaomi, Redmi, POCO: Info Aplikasi, Penghemat Baterai, pilih Tanpa pembatasan dan aktifkan Mulai otomatis.',
-        'OPPO dan Realme: Baterai, Optimalkan penggunaan baterai, pilih Rekavia lalu Jangan optimalkan.',
-        'Vivo: Baterai, Konsumsi daya latar belakang, aktifkan untuk Rekavia.',
-        'Samsung: Aplikasi, Rekavia, Baterai, pilih Tidak dibatasi.',
+        'OPPO dan Realme: Baterai, Optimalkan penggunaan baterai, pilih ILA Platform lalu Jangan optimalkan.',
+        'Vivo: Baterai, Konsumsi daya latar belakang, aktifkan untuk ILA Platform.',
+        'Samsung: Aplikasi, ILA Platform, Baterai, pilih Tidak dibatasi.',
       ],
     }
   }

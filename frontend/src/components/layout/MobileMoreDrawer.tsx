@@ -7,6 +7,7 @@ import {
   CreditCard,
   FlaskConical,
   HelpCircle,
+  Info,
   LogOut,
   MessageSquareText,
   Radio,
@@ -176,9 +177,9 @@ export function MobileMoreDrawer({
             )}
             {latestVersion && (
               <MobileMenuRow
-                icon={Sparkles}
+                icon={Info}
                 label={hasUnread ? `Update Notes · v${latestVersion} (New)` : `Update Notes · v${latestVersion}`}
-                description="Ringkasan fitur baru dan peningkatan terbaru Rekavia"
+                description="Ringkasan fitur baru dan peningkatan terbaru ILA Platform"
                 onClick={() => {
                   onClose()
                   openNotes()
