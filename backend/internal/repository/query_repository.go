@@ -112,7 +112,7 @@ func (r *signalRepository) ListForUser(ctx context.Context, userID string, since
 		// list (SQLSTATE 42P10), sehingga /api/v1/signals gagal 500 dan seluruh
 		// dashboard tampak kosong. EXISTS tidak pernah menggandakan baris, jadi
 		// DISTINCT tidak lagi dibutuhkan.
-		Where("EXISTS (SELECT 1 FROM subscription s WHERE s.symbol = signal.symbol AND s.user_id = ? AND s.is_active = ?)", userID, true).
+		Where("EXISTS (SELECT 1 FROM subscription s WHERE s.symbol = signal.symbol AND s.user_id = ? AND s.is_active = ? AND s.deleted_at IS NULL AND (s.feed_source = '' OR signal.feed_source = '' OR UPPER(s.feed_source) = UPPER(signal.feed_source)))", userID, true).
 		Where("signal.published_at >= ?", since).
 		Where("signal.signal_id NOT LIKE ?", "status-%").
 		Order("signal.published_at DESC").
@@ -137,7 +137,7 @@ func (r *signalRepository) ListRadarForUser(ctx context.Context, userID string, 
 
 	err := r.db.WithContext(ctx).
 		Model(&model.Signal{}).
-		Where("EXISTS (SELECT 1 FROM subscription s WHERE s.symbol = signal.symbol AND s.user_id = ? AND s.is_active = ?)", userID, true).
+		Where("EXISTS (SELECT 1 FROM subscription s WHERE s.symbol = signal.symbol AND s.user_id = ? AND s.is_active = ? AND s.deleted_at IS NULL AND (s.feed_source = '' OR signal.feed_source = '' OR UPPER(s.feed_source) = UPPER(signal.feed_source)))", userID, true).
 		Where("signal.signal_id LIKE ?", "status-%").
 		Order("COALESCE(signal.updated_at, signal.published_at) DESC").
 		Limit(batas).

@@ -52,13 +52,16 @@ func TestMapSymbolAliasFeed(t *testing.T) {
 		{"USOIL", "FOREXCOM", "FOREXCOM:USOIL"},
 		{"US30", "FOREXCOM", "FOREXCOM:US30"},
 		{"XAUEUR", "FOREXCOM", "FOREXCOM:XAUEUR"},
-		// Kripto hanya memakai pasangan USDT di Binance.
+		// Kripto hanya memakai pasangan USDT di Binance. Pasangan *USDT bawaan memakai BINANCE_FUTURES (.P).
 		{"BTCUSD", "BINANCE", "BINANCE:BTCUSDT"},
 		{"BTCUSD", "BINANCE_FUTURES", "BINANCE:BTCUSDT.P"},
 		{"ETHUSDT", "BINANCE_FUTURES", "BINANCE:ETHUSDT.P"},
 		{"SOL", "BINANCE_FUTURES", "BINANCE:SOLUSDT.P"},
-		{"PEPEUSDT", "", "BINANCE:PEPEUSDT"},
+		{"PEPEUSDT", "", "BINANCE:PEPEUSDT.P"},
+		{"PEPEUSDT", "BINANCE", "BINANCE:PEPEUSDT"},
 		{"BTCUSD", "ICMARKETS", "ICMARKETS:BTCUSD"},
+		{"NAS100", "OANDA", "OANDA:NAS100USD"},
+		{"US500", "CAPITALCOM", "CAPITALCOM:SPX500"},
 	}
 
 	for _, c := range cases {

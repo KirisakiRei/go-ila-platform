@@ -289,6 +289,23 @@ func (r *subscriptionRepository) DeleteBySymbol(ctx context.Context, userID, sym
 	return nil
 }
 
+// DeleteBySymbolAndFeed menghapus baris langganan untuk kombinasi (symbol, feed_source)
+// milik user agar mencabut satu server tidak ikut menghapus server lain dari simbol sama.
+func (r *subscriptionRepository) DeleteBySymbolAndFeed(ctx context.Context, userID, symbol, feedSource string) error {
+	symbol = strings.ToUpper(strings.TrimSpace(symbol))
+	feed := strings.ToUpper(strings.TrimSpace(feedSource))
+	if feed == "" {
+		return r.DeleteBySymbol(ctx, userID, symbol)
+	}
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND UPPER(symbol) = ? AND UPPER(feed_source) = ?", userID, symbol, feed).
+		Delete(&model.Subscription{}).Error
+	if err != nil {
+		return fmt.Errorf("menghapus subscription per simbol+feed: %w", err)
+	}
+	return nil
+}
+
 // Reactivate mengaktifkan kembali langganan yang pernah ada.
 func (r *subscriptionRepository) Reactivate(ctx context.Context, id, userID string) error {
 	res := r.db.WithContext(ctx).Model(&model.Subscription{}).

@@ -11,6 +11,7 @@ import (
 
 	"ila/backend/internal/audit"
 	"ila/backend/internal/dto"
+	"ila/backend/internal/market"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/pkg/apperror"
@@ -101,7 +102,7 @@ func (s *pairAdminService) Catalog(ctx context.Context) (dto.AdminPairCatalogRes
 			continue
 		}
 		view := toAdminPairView(p, categoryByID[p.CategoryID], groupByID)
-		count, err := s.pairs.CountActiveSubscriptionsBySymbol(ctx, p.Symbol)
+		count, err := s.pairs.CountActiveSubscriptionsByPair(ctx, p.Symbol, p.FeedSource)
 		if err == nil {
 			view.Subscribers = count
 		}
@@ -324,10 +325,21 @@ func (s *pairAdminService) CreatePair(ctx context.Context, actorID string, req d
 		groupID = &gid
 	}
 
-	if _, err := s.pairs.FindPairBySymbol(ctx, symbol); err == nil {
-		return nil, fmt.Errorf("%w: simbol %s sudah terdaftar (termasuk sebagai alias)", apperror.ErrConflict, symbol)
-	} else if !errors.Is(err, apperror.ErrNotFound) {
+	feedSource := normalizeFeedSource(req.FeedSource)
+	if feedSource == "" {
+		feedSource = market.DefaultFeed(symbol)
+	}
+
+	if existing, err := s.pairs.FindPairBySymbolAndFeed(ctx, symbol, feedSource); err == nil && existing != nil {
+		return nil, fmt.Errorf("%w: simbol %s pada server %s sudah terdaftar", apperror.ErrConflict, symbol, feedSource)
+	} else if err != nil && !errors.Is(err, apperror.ErrNotFound) {
 		return nil, err
+	}
+	// Jika feed sama dengan default simbol dan ada baris legacy dengan feed_source kosong, tolak juga.
+	if feedSource == market.DefaultFeed(symbol) {
+		if existing, err := s.pairs.FindPairBySymbol(ctx, symbol); err == nil && existing != nil && strings.TrimSpace(existing.FeedSource) == "" {
+			return nil, fmt.Errorf("%w: simbol %s sudah terdaftar (termasuk sebagai alias)", apperror.ErrConflict, symbol)
+		}
 	}
 
 	correlated, err := s.resolveCorrelations(ctx, symbol, req.CorrelatedSymbols)
@@ -349,7 +361,7 @@ func (s *pairAdminService) CreatePair(ctx context.Context, actorID string, req d
 		SortOrder:         req.SortOrder,
 		IsEnabled:         enabled,
 		Description:       strings.TrimSpace(req.Description),
-		FeedSource:        normalizeFeedSource(req.FeedSource),
+		FeedSource:        feedSource,
 	}
 	pair.ValuePerLot, pair.ContractSize, pair.MinLot, pair.MaxLot, pair.LotStep = normalizeContract(
 		req.ValuePerLot, req.ContractSize, req.MinLot, req.MaxLot, req.LotStep,
@@ -442,7 +454,16 @@ func (s *pairAdminService) UpdatePair(ctx context.Context, actorID, id string, r
 		valuePerLot, contractSize, minLot, maxLot, lotStep,
 	)
 	if req.FeedSource != nil {
-		pair.FeedSource = normalizeFeedSource(*req.FeedSource)
+		nextFeed := normalizeFeedSource(*req.FeedSource)
+		if nextFeed == "" {
+			nextFeed = market.DefaultFeed(pair.Symbol)
+		}
+		if !strings.EqualFold(nextFeed, pair.FeedSource) {
+			if conflict, err := s.pairs.FindPairBySymbolAndFeed(ctx, pair.Symbol, nextFeed); err == nil && conflict != nil && conflict.ID != pair.ID {
+				return fmt.Errorf("%w: simbol %s pada server %s sudah terdaftar", apperror.ErrConflict, pair.Symbol, nextFeed)
+			}
+		}
+		pair.FeedSource = nextFeed
 	}
 
 	if err := s.pairs.UpdatePair(ctx, pair); err != nil {
@@ -457,12 +478,12 @@ func (s *pairAdminService) DeletePair(ctx context.Context, actorID, id string) e
 	if err != nil {
 		return err
 	}
-	count, err := s.pairs.CountActiveSubscriptionsBySymbol(ctx, pair.Symbol)
+	count, err := s.pairs.CountActiveSubscriptionsByPair(ctx, pair.Symbol, pair.FeedSource)
 	if err != nil {
 		return err
 	}
 	if count > 0 {
-		return fmt.Errorf("%w: simbol %s masih dipakai %d langganan aktif; nonaktifkan saja", apperror.ErrConflict, pair.Symbol, count)
+		return fmt.Errorf("%w: simbol %s (%s) masih dipakai %d langganan aktif; nonaktifkan saja", apperror.ErrConflict, pair.Symbol, pair.FeedSource, count)
 	}
 	if err := s.pairs.DeletePair(ctx, id); err != nil {
 		return err

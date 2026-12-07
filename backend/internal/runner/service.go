@@ -749,7 +749,7 @@ func (s *Service) penerbitanUlang(ctx context.Context, signal *model.Signal) (*m
 		// Termasuk "tidak ada duplikat": sinyal diteruskan seperti biasa.
 		return nil, false
 	}
-	users, err := s.store.ListUsersBySymbol(ctx, signal.Symbol)
+	users, err := s.store.ListUsersBySymbol(ctx, formatFeedTarget(signal.FeedSource, signal.Symbol))
 	if err != nil {
 		// Tanpa daftar pemantau, pengecekan posisi terbuka tidak bisa dilakukan;
 		// sinyal diteruskan agar tidak ada pemantau yang kehilangan kabar.
@@ -781,7 +781,7 @@ func (s *Service) ackDuplikat(ctx context.Context, signal *model.Signal) {
 
 // fanOutIntermediate menyebarkan status menengah ke pemantau simbol.
 func (s *Service) fanOutIntermediate(ctx context.Context, signal *model.Signal) {
-	users, err := s.store.ListUsersBySymbol(ctx, signal.Symbol)
+	users, err := s.store.ListUsersBySymbol(ctx, formatFeedTarget(signal.FeedSource, signal.Symbol))
 	if err != nil {
 		s.logger.Error("gagal membaca pemantau simbol", "error", err.Error())
 		return
@@ -879,9 +879,10 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 const FanOutConcurrency = 8
 
 func (s *Service) fanOutReady(ctx context.Context, signal *model.Signal) {
-	// Sinyal disebar ke setiap akun yang mencentang simbol ini. Satu user dapat
+	// Sinyal disebar ke setiap akun yang mencentang simbol (+ server) ini. Satu user dapat
 	// menyumbang lebih dari satu akun karena pilihan pair kini per akun.
-	pairs, err := s.store.ListAccountsBySymbol(ctx, signal.Symbol)
+	target := formatFeedTarget(signal.FeedSource, signal.Symbol)
+	pairs, err := s.store.ListAccountsBySymbol(ctx, target)
 	if err == nil {
 		mulai := s.opts.Clock()
 		s.prosesParalel(ctx, signal, pairs)
@@ -889,6 +890,7 @@ func (s *Service) fanOutReady(ctx context.Context, signal *model.Signal) {
 			"evt", "signal.fanout",
 			"signal_id", signal.SignalID,
 			"symbol", signal.Symbol,
+			"feed_source", signal.FeedSource,
 			"akun", len(pairs),
 			"durasi_ms", s.opts.Clock().Sub(mulai).Milliseconds())
 		return
@@ -897,7 +899,7 @@ func (s *Service) fanOutReady(ctx context.Context, signal *model.Signal) {
 	// Jalur cadangan: bila kueri per akun gagal, pakai jalur per user yang lama
 	// agar sinyal tetap tersebar dan tidak hilang saat basis data bermasalah.
 	s.logger.Warn("membaca akun per simbol gagal; memakai jalur per user", "error", err.Error())
-	users, userErr := s.store.ListUsersBySymbol(ctx, signal.Symbol)
+	users, userErr := s.store.ListUsersBySymbol(ctx, target)
 	if userErr != nil {
 		s.logger.Error("gagal membaca pemantau simbol", "error", userErr.Error())
 		return
@@ -1947,7 +1949,7 @@ func (s *Service) HandleUpdate(ctx context.Context, in *enginev1.SignalUpdate) {
 		}
 	}
 
-	users, err := s.store.ListUsersBySymbol(ctx, signal.Symbol)
+	users, err := s.store.ListUsersBySymbol(ctx, formatFeedTarget(signal.FeedSource, signal.Symbol))
 	if err != nil {
 		s.logger.Error("gagal membaca pemantau simbol", "error", err.Error())
 		return

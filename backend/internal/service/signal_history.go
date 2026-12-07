@@ -38,8 +38,9 @@ func roundCohortPrice(v float64) int64 {
 
 func setupCohortBaseKey(view *dto.SignalResponse) string {
 	return fmt.Sprintf(
-		"%s|%s|%s|%s|%s|%d|%d|%d",
+		"%s|%s|%s|%s|%s|%s|%d|%d|%d",
 		strings.ToUpper(strings.TrimSpace(view.Symbol)),
+		strings.ToUpper(strings.TrimSpace(view.FeedSource)),
 		strings.TrimSpace(view.StrategyVersion),
 		repository.CanonEvalTimeframe(view.Htf),
 		repository.CanonEvalTimeframe(view.Ltf),

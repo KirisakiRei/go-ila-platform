@@ -62,6 +62,7 @@ type SubscriptionRepository interface {
 	Deactivate(ctx context.Context, id, userID string) error
 	Delete(ctx context.Context, id, userID string) error
 	DeleteBySymbol(ctx context.Context, userID, symbol string) error
+	DeleteBySymbolAndFeed(ctx context.Context, userID, symbol, feedSource string) error
 	Reactivate(ctx context.Context, id, userID string) error
 
 	// ListActiveByAccount membaca langganan aktif yang berlaku untuk satu akun.
@@ -91,10 +92,12 @@ type PairRepository interface {
 	CreatePair(ctx context.Context, pair *model.TradingPair) error
 	FindPairByID(ctx context.Context, id string) (*model.TradingPair, error)
 	FindPairBySymbol(ctx context.Context, symbol string) (*model.TradingPair, error)
+	FindPairBySymbolAndFeed(ctx context.Context, symbol, feedSource string) (*model.TradingPair, error)
 	ListPairs(ctx context.Context, filter PairFilter) ([]model.TradingPair, error)
 	UpdatePair(ctx context.Context, pair *model.TradingPair) error
 	DeletePair(ctx context.Context, id string) error
 	CountActiveSubscriptionsBySymbol(ctx context.Context, symbol string) (int64, error)
+	CountActiveSubscriptionsByPair(ctx context.Context, symbol, feedSource string) (int64, error)
 }
 
 // BrokerAccountStateRepository menyimpan telemetry akun yang ditulis Runner.

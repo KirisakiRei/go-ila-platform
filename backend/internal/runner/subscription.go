@@ -4,8 +4,66 @@ import (
 	"context"
 	"ila/backend/internal/model"
 	"sort"
+	"strings"
 	"time"
 )
+
+// formatFeedTarget menggabungkan feed dan simbol menjadi target engine "FEED:SYMBOL".
+// Bila feed kosong (langganan lama), simbol polos dikembalikan apa adanya.
+func formatFeedTarget(feed, symbol string) string {
+	sym := strings.ToUpper(strings.TrimSpace(symbol))
+	f := strings.ToUpper(strings.TrimSpace(feed))
+	if f == "" || strings.Contains(sym, ":") {
+		return sym
+	}
+	return f + ":" + sym
+}
+
+// SplitFeedTarget memisahkan target "FEED:SYMBOL" menjadi simbol bersih dan feed.
+func SplitFeedTarget(raw string) (symbol, feed string) {
+	return splitFeedTarget(raw)
+}
+func splitFeedTarget(raw string) (symbol, feed string) {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	if idx := strings.IndexByte(s, ':'); idx > 0 && idx < len(s)-1 {
+		return strings.TrimSpace(s[idx+1:]), strings.TrimSpace(s[:idx])
+	}
+	return s, ""
+}
+
+// isTargetEnabled memeriksa apakah target (berkualifikasi feed atau polos) aktif
+// pada peta PairGate, sambil tetap kompatibel dengan gate polos di pengujian lama.
+func isTargetEnabled(enabled map[string]bool, symbol, feed string) bool {
+	if enabled == nil {
+		return true
+	}
+	target := formatFeedTarget(feed, symbol)
+	if enabled[target] {
+		return true
+	}
+	hasQualified := false
+	for k := range enabled {
+		if strings.Contains(k, ":") {
+			hasQualified = true
+			break
+		}
+	}
+	if !hasQualified {
+		return enabled[symbol]
+	}
+	if feed == "" {
+		if enabled[symbol] {
+			return true
+		}
+		suffix := ":" + strings.ToUpper(strings.TrimSpace(symbol))
+		for k, ok := range enabled {
+			if ok && strings.HasSuffix(k, suffix) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // StrategyLocation menyatakan di mana engine untuk satu strategi berada.
 type StrategyLocation struct {
@@ -74,13 +132,14 @@ func (s *Service) ComputeRequirements(ctx context.Context, available []StrategyL
 
 		// Simbol dinonaktifkan admin: tidak diminta ke engine. Posisi yang
 		// sudah terbuka tetap dikelola lewat pemantauan posisi.
-		if enabled != nil && !enabled[sub.Symbol] {
+		if !isTargetEnabled(enabled, sub.Symbol, sub.FeedSource) {
 			continue
 		}
 
-		// Langganan hanya menyumbang daftar pair. Metode yang dihitung dibaca
-		// dari saklar per akun, karena kolom subscription.strategy sudah dihapus.
+		// Langganan hanya menyumbang daftar pair (+ server). Metode yang dihitung
+		// dibaca dari saklar per akun.
 		metode := s.metodeMenyala(ctx, sub.UserID, sub.Symbol)
+		target := formatFeedTarget(sub.FeedSource, sub.Symbol)
 
 		for _, strategy := range metode {
 			if !StrategyAllowed(tier, strategy) {
@@ -93,7 +152,7 @@ func (s *Service) ComputeRequirements(ctx context.Context, available []StrategyL
 			if byStrategy[strategy] == nil {
 				byStrategy[strategy] = make(map[string]bool)
 			}
-			byStrategy[strategy][sub.Symbol] = true
+			byStrategy[strategy][target] = true
 		}
 	}
 
@@ -231,15 +290,16 @@ func (s *Service) expandCorrelations(ctx context.Context, byStrategy map[string]
 		for symbol := range symbols {
 			base = append(base, symbol)
 		}
-		for _, symbol := range base {
-			for _, correlated := range correlations[symbol] {
+		for _, target := range base {
+			sym, feed := splitFeedTarget(target)
+			for _, correlated := range correlations[sym] {
 				if correlated == "" {
 					continue
 				}
-				if enabled != nil && !enabled[correlated] {
+				if !isTargetEnabled(enabled, correlated, feed) {
 					continue
 				}
-				symbols[correlated] = true
+				symbols[formatFeedTarget(feed, correlated)] = true
 			}
 		}
 	}

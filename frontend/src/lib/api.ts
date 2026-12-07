@@ -232,15 +232,18 @@ export const backtestApi = {
 }
 
 export const marketApi = {
-  candles: (symbol: string, tf: string, limit = 200) =>
+  candles: (symbol: string, tf: string, limit = 200, feed?: string) =>
     request<MarketCandlesResponse>('/market/candles', {
-      query: { symbol, tf, limit },
+      query: feed ? { symbol, tf, limit, feed } : { symbol, tf, limit },
     }),
-  candlesStreamUrl: (symbol: string, tf: string) => {
+  candlesStreamUrl: (symbol: string, tf: string, feed?: string) => {
     const params = new URLSearchParams({
       symbol: symbol.trim().toUpperCase(),
       tf: tf.trim().toUpperCase(),
     })
+    if (feed?.trim()) {
+      params.set('feed', feed.trim().toUpperCase())
+    }
     return `/api/v1/market/candles/stream?${params.toString()}`
   },
 }

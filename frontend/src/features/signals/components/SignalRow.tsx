@@ -3,6 +3,7 @@ import { StatusPill } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { Signal } from '@/types/api'
 import { SIGNAL_LABEL, SIGNAL_TONE } from '../lib/status'
+import { formatFeedLabel } from '../lib/feed-label'
 
 /**
  * SignalRow adalah satu baris padat pada daftar sinyal.
@@ -28,7 +29,14 @@ export function SignalRow({
           selected ? 'bg-secondary' : 'hover:bg-secondary/60',
         )}
       >
-        <span className="w-20 shrink-0 font-semibold">{signal.symbol}</span>
+        <span className="flex w-28 shrink-0 flex-col leading-tight">
+          <span className="font-semibold">{signal.symbol}</span>
+          {signal.feed_source && (
+            <span className="font-mono text-[10px] uppercase text-muted-foreground">
+              {formatFeedLabel(signal.feed_source)}
+            </span>
+          )}
+        </span>
         <span className="w-12 shrink-0 text-muted-foreground">{signal.direction}</span>
         <span className="tabular w-24 shrink-0">{formatNumber(signal.entry_price, 5)}</span>
         <span className="tabular hidden w-16 shrink-0 text-muted-foreground sm:inline">

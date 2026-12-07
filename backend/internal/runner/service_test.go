@@ -605,12 +605,21 @@ func (s *fakeStore) ListActiveSubscriptions(_ context.Context) ([]model.Subscrip
 func (s *fakeStore) ListUsersBySymbol(_ context.Context, symbol string) ([]model.User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	sym, feed := runner.SplitFeedTarget(symbol)
 	var out []model.User
+	seen := make(map[string]bool)
 	for _, sub := range s.subs {
-		if !sub.IsActive || sub.Symbol != symbol {
+		if !sub.IsActive || sub.Symbol != sym {
+			continue
+		}
+		if feed != "" && sub.FeedSource != "" && !strings.EqualFold(sub.FeedSource, feed) {
+			continue
+		}
+		if seen[sub.UserID] {
 			continue
 		}
 		if user, ok := s.users[sub.UserID]; ok {
+			seen[sub.UserID] = true
 			out = append(out, *user)
 		}
 	}
@@ -623,10 +632,14 @@ func (s *fakeStore) ListAccountsBySymbol(_ context.Context, symbol string) ([]mo
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	sym, feed := runner.SplitFeedTarget(symbol)
 	var out []model.SubscriptionAccount
 	seen := make(map[string]bool)
 	for _, sub := range s.subs {
-		if !sub.IsActive || sub.Symbol != symbol {
+		if !sub.IsActive || sub.Symbol != sym {
+			continue
+		}
+		if feed != "" && sub.FeedSource != "" && !strings.EqualFold(sub.FeedSource, feed) {
 			continue
 		}
 		user, ok := s.users[sub.UserID]
@@ -655,8 +668,9 @@ func (s *fakeStore) ListAccountsBySymbol(_ context.Context, symbol string) ([]mo
 func (s *fakeStore) EnabledAccountStrategies(_ context.Context, symbol string) (map[string]map[string]bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	sym, _ := runner.SplitFeedTarget(symbol)
 	out := map[string]map[string]bool{}
-	prefix := symbol + "|"
+	prefix := sym + "|"
 	for key, metode := range s.switches {
 		if !strings.HasPrefix(key, prefix) {
 			continue
@@ -711,6 +725,7 @@ func (s *fakeStore) TimeframeSwitches(_ context.Context, symbol string) (map[str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	cleanSym, _ := runner.SplitFeedTarget(symbol)
 	out := map[string]map[string]map[repository.TimeframeKey]repository.TimeframeState{}
 	for key, state := range s.timeframes {
 		parts := strings.Split(key, "|")
@@ -718,7 +733,7 @@ func (s *fakeStore) TimeframeSwitches(_ context.Context, symbol string) (map[str
 			continue
 		}
 		accountID, sym, strategy, htf, ltf := parts[0], parts[1], parts[2], parts[3], parts[4]
-		if sym != symbol {
+		if sym != cleanSym {
 			continue
 		}
 		if out[accountID] == nil {

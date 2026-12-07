@@ -19,6 +19,7 @@ type StrategyFilter = 'ila-2.0' | 'ila-3.0'
 
 type TradingRadarChartProps = {
   symbol: string | null
+  feedSource?: string
   signals: Signal[]
   strategy: StrategyFilter
   /** Kunci slot pasangan timeframe yang dipilih pada TimeframeRadarMatrix. */
@@ -96,6 +97,7 @@ function isLiveOverlayRelevant(sig: Signal | undefined | null): sig is Signal {
 
 export function TradingRadarChart({
   symbol,
+  feedSource,
   signals,
   strategy,
   selectedSlotKey,
@@ -203,10 +205,12 @@ export function TradingRadarChart({
   }, [snapshotSignal, activeTab, nowSec])
 
   const chartEnabled = enabled && Boolean(symbol) && tabs.length > 0
+  const requestedFeed = feedSource?.trim().toUpperCase() || signal?.feed_source?.trim().toUpperCase() || undefined
 
   const { isLive } = useLiveCandleStream({
     symbol,
     timeframe: activeTab?.timeframe,
+    feed: requestedFeed,
     limit: candleLimit,
     enabled: chartEnabled && !isSnapshotMode,
   })
@@ -219,6 +223,7 @@ export function TradingRadarChart({
     {
       staticSnapshot: isSnapshotMode,
       liveStreaming: isLive,
+      feed: requestedFeed,
     },
   )
 

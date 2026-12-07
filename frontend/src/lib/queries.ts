@@ -37,8 +37,8 @@ export const queryKeys = {
   strategySwitch: (symbol: string) => ['strategy-switch', symbol] as const,
   timeframeSwitch: (symbol: string) => ['timeframe-switch', symbol] as const,
   signals: (limit: number) => ['signals', limit] as const,
-  marketCandles: (symbol: string, timeframe: string, limit: number) =>
-    ['market', 'candles', symbol, timeframe, limit] as const,
+  marketCandles: (symbol: string, timeframe: string, limit: number, feed?: string) =>
+    ['market', 'candles', symbol, timeframe, limit, feed ?? ''] as const,
   positions: (limit: number) => ['positions', limit] as const,
   journal: (params: JournalParams) => ['journal', params] as const,
   systemStatus: ['system', 'status'] as const,
@@ -412,13 +412,14 @@ export function useMarketCandles(
   timeframe: string,
   limit = 200,
   enabled = true,
-  options?: { staticSnapshot?: boolean; liveStreaming?: boolean },
+  options?: { staticSnapshot?: boolean; liveStreaming?: boolean; feed?: string },
 ) {
   const isStatic = Boolean(options?.staticSnapshot)
   const isStreaming = Boolean(options?.liveStreaming)
+  const normFeed = options?.feed?.trim().toUpperCase() || undefined
   return useQuery({
-    queryKey: queryKeys.marketCandles(symbol ?? '', timeframe, limit),
-    queryFn: () => marketApi.candles(symbol ?? '', timeframe, limit),
+    queryKey: queryKeys.marketCandles(symbol ?? '', timeframe, limit, normFeed),
+    queryFn: () => marketApi.candles(symbol ?? '', timeframe, limit, normFeed),
     enabled: Boolean(symbol) && enabled,
     staleTime: isStatic ? 60_000 : 8_000,
     refetchInterval: isStatic ? false : isStreaming ? 60_000 : 20_000,

@@ -414,6 +414,7 @@ export type AccountPairSelectionResponse = {
 export type Subscription = {
   id: string
   symbol: string
+  feed_source?: string
   broker_account_id: string | null
   is_active: boolean
 }
@@ -428,6 +429,7 @@ export type Subscription = {
  */
 export type CreateSubscriptionPayload = {
   symbol: string
+  feed_source?: string
   broker_account_id?: string
 }
 

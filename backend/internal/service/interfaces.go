@@ -50,6 +50,7 @@ type SubscriptionRepository interface {
 	Deactivate(ctx context.Context, id, userID string) error
 	Delete(ctx context.Context, id, userID string) error
 	DeleteBySymbol(ctx context.Context, userID, symbol string) error
+	DeleteBySymbolAndFeed(ctx context.Context, userID, symbol, feedSource string) error
 	Reactivate(ctx context.Context, id, userID string) error
 	// ListActiveByAccount membaca langganan aktif yang berlaku untuk satu akun.
 	ListActiveByAccount(ctx context.Context, userID, accountID string) ([]model.Subscription, error)

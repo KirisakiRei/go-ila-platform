@@ -157,6 +157,10 @@ type Subscription struct {
 	Base
 	UserID string `gorm:"type:varchar(36);index;not null" json:"user_id"`
 	Symbol string `gorm:"type:varchar(20);not null" json:"symbol"`
+	// FeedSource menandai server candle yang dipilih user untuk simbol ini,
+	// mis. "OANDA", "ICMARKETS", atau "BINANCE_FUTURES". Kosong berarti data
+	// lama sebelum multi-server (fallback ke feed bawaan simbol).
+	FeedSource string `gorm:"type:varchar(30);not null;default:''" json:"feed_source"`
 	// Tanpa default di tag: GORM akan mengisi true saat nilainya false,
 	// sehingga langganan yang dicabut bisa hidup lagi. Pencabutan ditandai
 	// is_active=false dan harus bisa tersimpan apa adanya.

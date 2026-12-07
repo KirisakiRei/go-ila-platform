@@ -65,3 +65,23 @@ func TestDiffRequirementsDeduplicates(t *testing.T) {
 		t.Fatalf("added = %v, ingin satu entri", added)
 	}
 }
+
+func TestFormatAndSplitFeedTarget(t *testing.T) {
+	if got := formatFeedTarget("OANDA", "NZDUSD"); got != "OANDA:NZDUSD" {
+		t.Fatalf("formatFeedTarget = %q, ingin OANDA:NZDUSD", got)
+	}
+	if got := formatFeedTarget("", "XAUUSD"); got != "XAUUSD" {
+		t.Fatalf("formatFeedTarget kosong = %q, ingin XAUUSD", got)
+	}
+	sym, feed := splitFeedTarget("BINANCE_FUTURES:BTCUSDT")
+	if sym != "BTCUSDT" || feed != "BINANCE_FUTURES" {
+		t.Fatalf("splitFeedTarget = (%q, %q)", sym, feed)
+	}
+	enabled := map[string]bool{"FOREXCOM:NZDUSD": true}
+	if !isTargetEnabled(enabled, "NZDUSD", "FOREXCOM") {
+		t.Error("FOREXCOM:NZDUSD harus aktif")
+	}
+	if isTargetEnabled(enabled, "NZDUSD", "OANDA") {
+		t.Error("OANDA:NZDUSD tidak aktif di gate, harus ditolak")
+	}
+}

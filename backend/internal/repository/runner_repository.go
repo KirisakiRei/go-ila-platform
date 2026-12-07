@@ -215,8 +215,8 @@ func (r *runnerRepository) FindLiveDuplicate(ctx context.Context, signal *model.
 	var lain model.Signal
 	err := r.db.WithContext(ctx).
 		Where("signal_id <> ?", signal.SignalID).
-		Where("symbol = ? AND htf = ? AND ltf = ? AND direction = ?",
-			signal.Symbol, signal.Htf, signal.Ltf, signal.Direction).
+		Where("symbol = ? AND feed_source = ? AND htf = ? AND ltf = ? AND direction = ?",
+			signal.Symbol, signal.FeedSource, signal.Htf, signal.Ltf, signal.Direction).
 		Where("entry_price = ? AND stop_loss = ? AND take_profit = ?",
 			signal.EntryPrice, signal.StopLoss, signal.TakeProfit).
 		Where("status NOT IN ?", terminalStatuses()).
@@ -1042,15 +1042,29 @@ func (r *runnerRepository) ListActiveSubscriptions(ctx context.Context) ([]model
 	return subs, nil
 }
 
+// splitFeedTarget memisahkan target "FEED:SYMBOL" menjadi (symbol, feed).
+// Bila tanpa prefiks feed (format lama, mis. "XAUUSD"), feed dikembalikan kosong.
+func splitFeedTarget(raw string) (symbol, feed string) {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	if idx := strings.IndexByte(s, ':'); idx > 0 && idx < len(s)-1 {
+		return strings.TrimSpace(s[idx+1:]), strings.TrimSpace(s[:idx])
+	}
+	return s, ""
+}
+
 func (r *runnerRepository) ListUsersBySymbol(ctx context.Context, symbol string) ([]model.User, error) {
+	sym, feed := splitFeedTarget(symbol)
 	var users []model.User
-	err := r.db.WithContext(ctx).
+	q := r.db.WithContext(ctx).
 		// "user" adalah kata kunci SQL, jadi wajib dikutip. Tanpa kutip,
 		// PostgreSQL menolak query dan tidak ada user yang pernah menerima
 		// sinyal walau semuanya tampak benar.
 		Joins(`JOIN subscription s ON s.user_id = "user".id`).
-		Where("s.is_active = ? AND s.symbol = ? AND s.deleted_at IS NULL", true, symbol).
-		Find(&users).Error
+		Where("s.is_active = ? AND s.symbol = ? AND s.deleted_at IS NULL", true, sym)
+	if feed != "" {
+		q = q.Where("(UPPER(s.feed_source) = ? OR s.feed_source = '')", feed)
+	}
+	err := q.Distinct().Find(&users).Error
 	if err != nil {
 		return nil, fmt.Errorf("membaca user pemantau simbol: %w", err)
 	}
@@ -1058,7 +1072,7 @@ func (r *runnerRepository) ListUsersBySymbol(ctx context.Context, symbol string)
 }
 
 // ListAccountsBySymbol mengembalikan pasangan user+akun yang berhak menerima
-// sinyal satu simbol.
+// sinyal satu simbol (dan feed tertentu bila target berformat "FEED:SYMBOL").
 //
 // Logika pemilihan akun:
 //   - Langganan tanpa broker_account_id berlaku untuk semua akun aktif user
@@ -1067,21 +1081,25 @@ func (r *runnerRepository) ListUsersBySymbol(ctx context.Context, symbol string)
 //   - User nonaktif atau terhapus tidak pernah diikutkan.
 //   - Akunnya sendiri harus aktif.
 func (r *runnerRepository) ListAccountsBySymbol(ctx context.Context, symbol string) ([]model.SubscriptionAccount, error) {
+	sym, feed := splitFeedTarget(symbol)
 	type row struct {
 		AccountID     string
 		AccountUserID string
 	}
 
 	var rows []row
-	err := r.db.WithContext(ctx).
+	q := r.db.WithContext(ctx).
 		Table("subscription AS s").
 		Select("ba.id AS account_id, ba.user_id AS account_user_id").
 		Joins(`JOIN "user" u ON u.id = s.user_id`).
 		Joins("JOIN broker_account ba ON ba.user_id = s.user_id AND ba.is_active = ?", true).
-		Where("s.is_active = ? AND s.symbol = ? AND s.deleted_at IS NULL", true, symbol).
+		Where("s.is_active = ? AND s.symbol = ? AND s.deleted_at IS NULL", true, sym).
 		Where("u.deleted_at IS NULL AND (u.status = '' OR u.status = ?)", "active").
-		Where("s.broker_account_id IS NULL OR s.broker_account_id = ba.id").
-		Group("ba.id, ba.user_id").
+		Where("s.broker_account_id IS NULL OR s.broker_account_id = ba.id")
+	if feed != "" {
+		q = q.Where("(UPPER(s.feed_source) = ? OR s.feed_source = '')", feed)
+	}
+	err := q.Group("ba.id, ba.user_id").
 		Find(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("membaca akun pemantau simbol: %w", err)
@@ -1132,9 +1150,10 @@ func (r *runnerRepository) ListAccountsBySymbol(ctx context.Context, symbol stri
 // menyala yang dilaporkan. Untuk membedakan "belum pernah diatur" dari
 // "sudah diatur tetapi semuanya dimatikan", pasangkan dengan ConfiguredAccounts.
 func (r *runnerRepository) EnabledAccountStrategies(ctx context.Context, symbol string) (map[string]map[string]bool, error) {
+	sym, _ := splitFeedTarget(symbol)
 	var rows []model.AccountPairStrategy
 	err := r.db.WithContext(ctx).
-		Where("symbol = ? AND is_enabled = ? AND deleted_at IS NULL", symbol, true).
+		Where("symbol = ? AND is_enabled = ? AND deleted_at IS NULL", sym, true).
 		Find(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("membaca saklar metode akun: %w", err)
@@ -1156,10 +1175,11 @@ func (r *runnerRepository) EnabledAccountStrategies(ctx context.Context, symbol 
 // Tanpa daftar ini, akun yang seluruh metodenya dimatikan akan terlihat sama
 // dengan akun yang belum pernah diatur, sehingga saklar mati bisa diabaikan.
 func (r *runnerRepository) ConfiguredAccounts(ctx context.Context, symbol string) (map[string]bool, error) {
+	sym, _ := splitFeedTarget(symbol)
 	var accountIDs []string
 	err := r.db.WithContext(ctx).
 		Model(&model.AccountPairStrategy{}).
-		Where("symbol = ? AND deleted_at IS NULL", symbol).
+		Where("symbol = ? AND deleted_at IS NULL", sym).
 		Distinct().
 		Pluck("broker_account_id", &accountIDs).Error
 	if err != nil {
@@ -1220,9 +1240,10 @@ type TimeframeState struct {
 // baris yang muncul; akun lain berarti belum diatur dan Runner memakai
 // perilaku lama (semua diproses, semuanya boleh dieksekusi).
 func (r *runnerRepository) TimeframeSwitches(ctx context.Context, symbol string) (map[string]map[string]map[TimeframeKey]TimeframeState, error) {
+	sym, _ := splitFeedTarget(symbol)
 	var rows []model.AccountPairTimeframe
 	err := r.db.WithContext(ctx).
-		Where("symbol = ? AND deleted_at IS NULL", symbol).
+		Where("symbol = ? AND deleted_at IS NULL", sym).
 		Where(
 			"broker_account_id NOT LIKE ? OR NOT EXISTS (SELECT 1 FROM broker_account ba WHERE ba.user_id = account_pair_timeframe.user_id AND ba.deleted_at IS NULL)",
 			model.UserWatchScopePrefix+"%",
@@ -1248,25 +1269,43 @@ func (r *runnerRepository) TimeframeSwitches(ctx context.Context, symbol string)
 	return out, nil
 }
 
-// EnabledPairSymbols membaca simbol kanonik yang masih diaktifkan admin.
-// Kategori atau grup yang dinonaktifkan ikut mematikan pair di dalamnya.
+// EnabledPairSymbols membaca pair aktif yang masih diaktifkan admin.
+// Bila pair memiliki feed_source, dikembalikan dalam bentuk "FEED:SYMBOL" agar
+// penonaktifan satu server tidak mematikan server lain dari simbol yang sama.
 func (r *runnerRepository) EnabledPairSymbols(ctx context.Context) ([]string, error) {
-	var symbols []string
+	type row struct {
+		Symbol     string
+		FeedSource string
+	}
+	var rows []row
 	// Table() tidak mengenal model, jadi filter soft delete ditulis eksplisit.
 	// Sisa baris yang pernah dihapus tidak boleh dianggap pair aktif.
 	err := r.db.WithContext(ctx).
 		Table("trading_pair AS p").
-		Select("p.symbol").
+		Select("p.symbol, p.feed_source").
 		Joins("JOIN pair_category c ON c.id = p.category_id AND c.is_enabled = ? AND c.deleted_at IS NULL", true).
 		Joins("LEFT JOIN pair_group g ON g.id = p.group_id AND g.deleted_at IS NULL").
 		Where("p.is_enabled = ? AND p.deleted_at IS NULL", true).
 		Where("g.id IS NULL OR g.is_enabled = ?", true).
-		Order("p.symbol ASC").
-		Pluck("p.symbol", &symbols).Error
+		Order("p.symbol ASC, p.feed_source ASC").
+		Find(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("membaca pair aktif: %w", err)
 	}
-	return symbols, nil
+	out := make([]string, 0, len(rows))
+	for _, it := range rows {
+		sym := strings.ToUpper(strings.TrimSpace(it.Symbol))
+		feed := strings.ToUpper(strings.TrimSpace(it.FeedSource))
+		if sym == "" {
+			continue
+		}
+		if feed != "" {
+			out = append(out, feed+":"+sym)
+		} else {
+			out = append(out, sym)
+		}
+	}
+	return out, nil
 }
 
 // CorrelationMap membaca pasangan korelasi SMT yang diatur admin.

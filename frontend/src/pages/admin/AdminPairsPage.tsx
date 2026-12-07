@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   Alert,
   Badge,
@@ -41,7 +41,16 @@ const mesinGalat = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback
 
 /** Pilihan feed yang biasa dipakai; admin tetap boleh menulis feed lain. */
-const FEED_OPTIONS = ['FOREXCOM', 'ICMARKETS', 'OANDA', 'BINANCE']
+const FEED_OPTIONS = [
+  'FOREXCOM',
+  'OANDA',
+  'ICMARKETS',
+  'PEPPERSTONE',
+  'CAPITALCOM',
+  'FPMARKETS',
+  'BINANCE_FUTURES',
+  'BINANCE',
+]
 
 /** adminPairKey adalah kunci tunggal katalog admin; satu kali muat, dipakai tiga tab. */
 const adminPairKey = ['admin', 'pairs'] as const
@@ -62,7 +71,7 @@ export default function AdminPairsPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const [pairForm, setPairForm] = useState<'baru' | AdminPairItem | null>(null)
+  const [pairForm, setPairForm] = useState<'baru' | AdminPairItem | { cloneFrom: AdminPairItem } | null>(null)
   const [pairToDelete, setPairToDelete] = useState<AdminPairItem | null>(null)
   const [categoryForm, setCategoryForm] = useState<'baru' | AdminPairCategory | null>(null)
   const [categoryToDelete, setCategoryToDelete] = useState<AdminPairCategory | null>(null)
@@ -277,6 +286,15 @@ export default function AdminPairsPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setPairForm({ cloneFrom: pair })}
+                          aria-label={`Duplikasi ${pair.symbol} ke server lain`}
+                          title="Duplikasi ke server lain"
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
                         <Button
                           size="sm"
                           variant="outline"
@@ -505,9 +523,16 @@ export default function AdminPairsPage() {
       {/* --- Form pair --------------------------------------------------- */}
       {pairForm && (
         <PairFormModal
-          key={pairForm === 'baru' ? 'pair-baru' : pairForm.id}
+          key={
+            pairForm === 'baru'
+              ? 'pair-baru'
+              : 'cloneFrom' in pairForm
+                ? `pair-clone-${pairForm.cloneFrom.id}`
+                : pairForm.id
+          }
           categories={categories}
-          initial={pairForm === 'baru' ? null : pairForm}
+          initial={pairForm === 'baru' || 'cloneFrom' in pairForm ? null : pairForm}
+          cloneFrom={pairForm !== 'baru' && 'cloneFrom' in pairForm ? pairForm.cloneFrom : null}
           onClose={() => setPairForm(null)}
           onSaved={(pesan) => {
             setPairForm(null)
@@ -646,25 +671,30 @@ function FormShell({
 function PairFormModal({
   categories,
   initial,
+  cloneFrom,
   onClose,
   onSaved,
   onError,
 }: {
   categories: AdminPairCategory[]
   initial: AdminPairItem | null
+  cloneFrom?: AdminPairItem | null
   onClose: () => void
   onSaved: (pesan: string) => void
   onError: (error: unknown) => void
 }) {
-  const [symbol, setSymbol] = useState(initial?.symbol ?? '')
-  const [displayName, setDisplayName] = useState(initial?.display_name ?? '')
-  const [description, setDescription] = useState(initial?.description ?? '')
-  const [categoryId, setCategoryId] = useState(initial?.category_id ?? categories[0]?.id ?? '')
-  const [groupId, setGroupId] = useState(initial?.group_id ?? '')
-  const [aliases, setAliases] = useState(initial?.aliases ?? '')
-  const [correlated, setCorrelated] = useState(initial?.correlated_symbols ?? '')
+  const seed = initial ?? cloneFrom
+  const [symbol, setSymbol] = useState(seed?.symbol ?? '')
+  const [displayName, setDisplayName] = useState(seed?.display_name ?? '')
+  const [description, setDescription] = useState(seed?.description ?? '')
+  const [categoryId, setCategoryId] = useState(seed?.category_id ?? categories[0]?.id ?? '')
+  const [groupId, setGroupId] = useState(seed?.group_id ?? '')
+  const [aliases, setAliases] = useState(seed?.aliases ?? '')
+  const [correlated, setCorrelated] = useState(seed?.correlated_symbols ?? '')
   const [feedSource, setFeedSource] = useState(initial?.feed_source ?? '')
-  const [sortOrder, setSortOrder] = useState(String(initial?.sort_order ?? 0))
+  const [sortOrder, setSortOrder] = useState(
+    String(cloneFrom ? cloneFrom.sort_order + 1 : (initial?.sort_order ?? 0)),
+  )
   const [enabled, setEnabled] = useState(initial?.is_enabled ?? true)
   const [error, setError] = useState<string | null>(null)
 
@@ -706,11 +736,17 @@ function PairFormModal({
 
   return (
     <FormShell
-      title={initial ? `Sunting Pair ${initial.symbol}` : 'Tambah Pair Baru'}
+      title={
+        initial
+          ? `Sunting Pair ${initial.symbol}`
+          : cloneFrom
+            ? `Tambah Server Lain untuk ${cloneFrom.symbol}`
+            : 'Tambah Pair Baru'
+      }
       description={
         initial
           ? 'Simbol tidak dapat diubah setelah dibuat agar riwayat langganan tetap utuh.'
-          : 'Simbol harus unik, termasuk terhadap alias pair lain.'
+          : 'Kombinasi simbol + Data Feed Broker harus unik. Pasangan berakhiran USDT otomatis memakai BINANCE_FUTURES jika feed dikosongkan.'
       }
       onClose={onClose}
       onSubmit={(event) => {
@@ -730,7 +766,13 @@ function PairFormModal({
             value={symbol}
             disabled={Boolean(initial)}
             placeholder="XAUUSD"
-            onChange={(event) => setSymbol(event.target.value.toUpperCase())}
+            onChange={(event) => {
+              const next = event.target.value.toUpperCase()
+              setSymbol(next)
+              if (!initial && !feedSource.trim() && next.length > 4 && next.endsWith('USDT')) {
+                setFeedSource('BINANCE_FUTURES')
+              }
+            }}
           />
           <p className="text-[11px] text-muted-foreground">
             Tanpa pemisah, contoh XAUUSD atau EURUSD.
@@ -832,7 +874,7 @@ function PairFormModal({
           </datalist>
           <p className="text-[11px] text-muted-foreground">
             Sumber candle yang dibaca engine dan chart. Kosongkan untuk memakai bawaan
-            (FOREXCOM untuk forex/logam/indeks, BINANCE untuk kripto).
+            (BINANCE_FUTURES untuk *USDT, BINANCE untuk BTCUSD/ETHUSD, FOREXCOM untuk sisanya).
           </p>
         </div>
 

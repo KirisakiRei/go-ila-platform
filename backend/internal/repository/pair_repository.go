@@ -171,6 +171,7 @@ func (r *pairRepository) FindPairByID(ctx context.Context, id string) (*model.Tr
 
 // FindPairBySymbol mencari pair berdasarkan simbol kanonik ATAU alias.
 // Pencocokan case-insensitive agar "gold" tetap menemukan "XAUUSD".
+// Bila ada beberapa server untuk simbol sama, utamakan simbol kanonik dengan sort_order terkecil.
 func (r *pairRepository) FindPairBySymbol(ctx context.Context, symbol string) (*model.TradingPair, error) {
 	needle := strings.ToUpper(strings.TrimSpace(symbol))
 	if needle == "" {
@@ -178,8 +179,42 @@ func (r *pairRepository) FindPairBySymbol(ctx context.Context, symbol string) (*
 	}
 
 	var pairs []model.TradingPair
-	if err := r.db.WithContext(ctx).Find(&pairs).Error; err != nil {
+	if err := r.db.WithContext(ctx).Order("sort_order ASC, id ASC").Find(&pairs).Error; err != nil {
 		return nil, fmt.Errorf("membaca pair: %w", err)
+	}
+	for i := range pairs {
+		if strings.EqualFold(pairs[i].Symbol, needle) {
+			return &pairs[i], nil
+		}
+	}
+	for i := range pairs {
+		if pairMatchesSymbol(pairs[i], needle) {
+			return &pairs[i], nil
+		}
+	}
+	return nil, apperror.ErrNotFound
+}
+
+// FindPairBySymbolAndFeed mencari pair berdasarkan simbol/alias dan feed_source.
+// Bila feedSource kosong, perilaku sama dengan FindPairBySymbol.
+func (r *pairRepository) FindPairBySymbolAndFeed(ctx context.Context, symbol, feedSource string) (*model.TradingPair, error) {
+	feed := strings.ToUpper(strings.TrimSpace(feedSource))
+	if feed == "" {
+		return r.FindPairBySymbol(ctx, symbol)
+	}
+	needle := strings.ToUpper(strings.TrimSpace(symbol))
+	if needle == "" {
+		return nil, apperror.ErrNotFound
+	}
+
+	var pairs []model.TradingPair
+	if err := r.db.WithContext(ctx).Where("UPPER(feed_source) = ?", feed).Order("sort_order ASC, id ASC").Find(&pairs).Error; err != nil {
+		return nil, fmt.Errorf("membaca pair: %w", err)
+	}
+	for i := range pairs {
+		if strings.EqualFold(pairs[i].Symbol, needle) {
+			return &pairs[i], nil
+		}
 	}
 	for i := range pairs {
 		if pairMatchesSymbol(pairs[i], needle) {
@@ -239,12 +274,29 @@ func (r *pairRepository) DeletePair(ctx context.Context, id string) error {
 }
 
 // CountActiveSubscriptionsBySymbol menghitung langganan aktif yang memakai
-// simbol tertentu. Dipakai admin service untuk menolak penghapusan atau
-// penonaktifan pair yang masih dipakai user.
+// simbol tertentu.
 func (r *pairRepository) CountActiveSubscriptionsBySymbol(ctx context.Context, symbol string) (int64, error) {
 	var count int64
 	err := r.db.WithContext(ctx).Model(&model.Subscription{}).
 		Where("symbol = ? AND is_active = ?", symbol, true).
+		Count(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("menghitung langganan pair: %w", err)
+	}
+	return count, nil
+}
+
+// CountActiveSubscriptionsByPair menghitung langganan aktif untuk kombinasi
+// (symbol, feed_source). Bila feedSource kosong, jatuh ke hitung per simbol.
+func (r *pairRepository) CountActiveSubscriptionsByPair(ctx context.Context, symbol, feedSource string) (int64, error) {
+	feed := strings.ToUpper(strings.TrimSpace(feedSource))
+	if feed == "" {
+		return r.CountActiveSubscriptionsBySymbol(ctx, symbol)
+	}
+	var count int64
+	err := r.db.WithContext(ctx).Model(&model.Subscription{}).
+		Where("UPPER(symbol) = ? AND UPPER(feed_source) = ? AND is_active = ?",
+			strings.ToUpper(strings.TrimSpace(symbol)), feed, true).
 		Count(&count).Error
 	if err != nil {
 		return 0, fmt.Errorf("menghitung langganan pair: %w", err)

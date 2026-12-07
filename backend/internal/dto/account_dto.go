@@ -126,6 +126,7 @@ type CryptoConfigResponse struct {
 // CreateSubscriptionRequest mengaktifkan satu pasangan (symbol, strategy).
 type CreateSubscriptionRequest struct {
 	Symbol          string `json:"symbol" binding:"required,min=3,max=20"`
+	FeedSource      string `json:"feed_source" binding:"omitempty,max=30"`
 	Strategy        string `json:"strategy" binding:"omitempty,oneof=ila-2.0 ila-3.0"`
 	BrokerAccountID string `json:"broker_account_id"`
 }
@@ -138,6 +139,7 @@ type CreateSubscriptionRequest struct {
 type SubscriptionResponse struct {
 	ID              string `json:"id"`
 	Symbol          string `json:"symbol"`
+	FeedSource      string `json:"feed_source,omitempty"`
 	BrokerAccountID string `json:"broker_account_id,omitempty"`
 	IsActive        bool   `json:"is_active"`
 }

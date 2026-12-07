@@ -24,6 +24,8 @@ type PairCatalogService interface {
 	EnabledSymbols(ctx context.Context) ([]string, error)
 	// ResolveSymbol memetakan simbol atau alias ke simbol kanonik aktif.
 	ResolveSymbol(ctx context.Context, symbol string) (string, error)
+	// ResolvePair memetakan simbol/alias dan feed_source opsional ke pair aktif.
+	ResolvePair(ctx context.Context, symbol, feedSource string) (canonicalSymbol, resolvedFeed string, err error)
 }
 
 type pairCatalogService struct {
@@ -57,8 +59,13 @@ func (s *pairCatalogService) EnabledSymbols(ctx context.Context) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
+	seen := make(map[string]bool, len(pairs))
 	out := make([]string, 0, len(pairs))
 	for _, p := range pairs {
+		if seen[p.Symbol] {
+			continue
+		}
+		seen[p.Symbol] = true
 		out = append(out, p.Symbol)
 	}
 	sort.Strings(out)
@@ -66,18 +73,35 @@ func (s *pairCatalogService) EnabledSymbols(ctx context.Context) ([]string, erro
 }
 
 func (s *pairCatalogService) ResolveSymbol(ctx context.Context, symbol string) (string, error) {
+	sym, _, err := s.ResolvePair(ctx, symbol, "")
+	return sym, err
+}
+
+func (s *pairCatalogService) ResolvePair(ctx context.Context, symbol, feedSource string) (string, string, error) {
 	needle := strings.ToUpper(strings.TrimSpace(symbol))
 	if needle == "" {
-		return "", fmt.Errorf("%w: simbol kosong", apperror.ErrBadRequest)
+		return "", "", fmt.Errorf("%w: simbol kosong", apperror.ErrBadRequest)
 	}
-	pair, err := s.pairs.FindPairBySymbol(ctx, needle)
+	feed := strings.ToUpper(strings.TrimSpace(feedSource))
+	var (
+		pair *model.TradingPair
+		err  error
+	)
+	if feed != "" {
+		pair, err = s.pairs.FindPairBySymbolAndFeed(ctx, needle, feed)
+	} else {
+		pair, err = s.pairs.FindPairBySymbol(ctx, needle)
+	}
 	if err != nil {
-		return "", fmt.Errorf("%w: simbol %s tidak terdaftar di katalog", apperror.ErrBadRequest, needle)
+		if feed != "" {
+			return "", "", fmt.Errorf("%w: simbol %s (%s) tidak terdaftar di katalog", apperror.ErrBadRequest, needle, feed)
+		}
+		return "", "", fmt.Errorf("%w: simbol %s tidak terdaftar di katalog", apperror.ErrBadRequest, needle)
 	}
 	if !pair.IsEnabled {
-		return "", fmt.Errorf("%w: simbol %s sedang dinonaktifkan admin", apperror.ErrBadRequest, pair.Symbol)
+		return "", "", fmt.Errorf("%w: simbol %s sedang dinonaktifkan admin", apperror.ErrBadRequest, pair.Symbol)
 	}
-	return pair.Symbol, nil
+	return pair.Symbol, strings.ToUpper(strings.TrimSpace(pair.FeedSource)), nil
 }
 
 // buildPairCatalog menyusun struktur kategori → grup → pair.
@@ -157,6 +181,7 @@ func buildPairCatalog(categories []model.PairCategory, groups []model.PairGroup,
 
 	out := dto.PairCatalogResponse{Categories: make([]dto.PairCategoryView, 0, len(categories))}
 	symbols := make([]string, 0, len(pairs))
+	seenSym := make(map[string]bool, len(pairs))
 
 	for _, catID := range order {
 		b := byCategory[catID]
@@ -184,7 +209,10 @@ func buildPairCatalog(categories []model.PairCategory, groups []model.PairGroup,
 
 		for _, grp := range catView.Groups {
 			for _, p := range grp.Pairs {
-				symbols = append(symbols, p.Symbol)
+				if !seenSym[p.Symbol] {
+					seenSym[p.Symbol] = true
+					symbols = append(symbols, p.Symbol)
+				}
 			}
 		}
 		out.Categories = append(out.Categories, catView)

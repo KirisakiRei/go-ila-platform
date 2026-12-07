@@ -7,6 +7,7 @@ import type { MarketCandle, MarketCandlesResponse } from '@/types/api'
 type LiveStreamParams = {
   symbol: string | null
   timeframe: string | undefined
+  feed?: string
   limit?: number
   enabled?: boolean
 }
@@ -63,6 +64,7 @@ function mergeLiveCandle(
 export function useLiveCandleStream({
   symbol,
   timeframe,
+  feed,
   limit = 200,
   enabled = true,
 }: LiveStreamParams): { isLive: boolean } {
@@ -82,7 +84,8 @@ export function useLiveCandleStream({
 
   const normSym = (symbol ?? '').trim().toUpperCase()
   const normTf = (timeframe ?? '').trim().toUpperCase()
-  const streamKey = normSym && normTf ? `${normSym}|${normTf}|${limit}` : ''
+  const normFeed = (feed ?? '').trim().toUpperCase() || undefined
+  const streamKey = normSym && normTf ? `${normSym}|${normFeed ?? ''}|${normTf}|${limit}` : ''
   const shouldConnect =
     enabled &&
     visible &&
@@ -95,7 +98,7 @@ export function useLiveCandleStream({
       return
     }
 
-    const url = marketApi.candlesStreamUrl(normSym, normTf)
+    const url = marketApi.candlesStreamUrl(normSym, normTf, normFeed)
     let closed = false
     let errorCount = 0
     const es = new window.EventSource(url, { withCredentials: true })
@@ -122,7 +125,7 @@ export function useLiveCandleStream({
         errorCount = 0
         setConnectedKey(streamKey)
 
-        const qKey = queryKeys.marketCandles(normSym, timeframe ?? normTf, limit)
+        const qKey = queryKeys.marketCandles(normSym, timeframe ?? normTf, limit, normFeed)
         qc.setQueryData<MarketCandlesResponse>(qKey, (prev) => {
           if (!prev) return prev
           const updated = mergeLiveCandle(prev.candles, parsed, Math.max(limit, 200))
@@ -160,7 +163,7 @@ export function useLiveCandleStream({
       es.removeEventListener('candle', onCandle as EventListener)
       es.close()
     }
-  }, [shouldConnect, normSym, normTf, timeframe, limit, streamKey, qc])
+  }, [shouldConnect, normSym, normTf, normFeed, timeframe, limit, streamKey, qc])
 
   return {
     isLive: shouldConnect && connectedKey === streamKey,

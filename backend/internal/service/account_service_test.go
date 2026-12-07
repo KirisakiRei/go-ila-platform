@@ -140,6 +140,21 @@ func (f *fakeSubRepo) DeleteBySymbol(_ context.Context, userID, symbol string) e
 	f.subs = filtered
 	return nil
 }
+func (f *fakeSubRepo) DeleteBySymbolAndFeed(_ context.Context, userID, symbol, feedSource string) error {
+	feed := strings.ToUpper(strings.TrimSpace(feedSource))
+	if feed == "" {
+		return f.DeleteBySymbol(context.Background(), userID, symbol)
+	}
+	var filtered []*model.Subscription
+	for _, s := range f.subs {
+		if s.UserID == userID && strings.EqualFold(s.Symbol, symbol) && strings.EqualFold(s.FeedSource, feed) {
+			continue
+		}
+		filtered = append(filtered, s)
+	}
+	f.subs = filtered
+	return nil
+}
 func (f *fakeSubRepo) Reactivate(_ context.Context, id, userID string) error {
 	for _, s := range f.subs {
 		if s.ID == id && s.UserID == userID {

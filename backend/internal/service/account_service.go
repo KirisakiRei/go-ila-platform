@@ -863,10 +863,17 @@ var DefaultWatchlistSymbols = []string{"XAUUSD", "EURUSD", "USTEC"}
 // SubscribeDefaults mengaktifkan pair bawaan untuk pengguna baru.
 func (s *accountService) SubscribeDefaults(ctx context.Context, userID string) error {
 	for _, sym := range DefaultWatchlistSymbols {
+		feed := defaultFeedForSymbol(sym)
+		if s.catalog != nil {
+			if _, resolvedFeed, err := s.catalog.ResolvePair(ctx, sym, ""); err == nil && resolvedFeed != "" {
+				feed = resolvedFeed
+			}
+		}
 		sub := &model.Subscription{
-			UserID:   userID,
-			Symbol:   sym,
-			IsActive: true,
+			UserID:     userID,
+			Symbol:     sym,
+			FeedSource: feed,
+			IsActive:   true,
 		}
 		if err := s.subs.Create(ctx, sub); err != nil {
 			continue
@@ -879,7 +886,7 @@ func (s *accountService) SubscribeDefaults(ctx context.Context, userID string) e
 	return nil
 }
 
-// ListSubscriptions mengembalikan seluruh langganan simbol aktif user, dideduplikasi per simbol.
+// ListSubscriptions mengembalikan seluruh langganan simbol aktif user, dideduplikasi per (symbol, feed_source).
 func (s *accountService) ListSubscriptions(ctx context.Context, userID string) ([]dto.SubscriptionResponse, error) {
 	rows, err := s.subs.ListActiveByUser(ctx, userID)
 	if err != nil {
@@ -890,15 +897,17 @@ func (s *accountService) ListSubscriptions(ctx context.Context, userID string) (
 	out := make([]dto.SubscriptionResponse, 0, len(rows))
 	for _, row := range rows {
 		sym := strings.ToUpper(strings.TrimSpace(row.Symbol))
-		if !seen[sym] {
-			seen[sym] = true
+		feed := strings.ToUpper(strings.TrimSpace(row.FeedSource))
+		key := sym + "|" + feed
+		if !seen[key] {
+			seen[key] = true
 			out = append(out, toSubscriptionResponse(row))
 		}
 	}
 	return out, nil
 }
 
-// Subscribe mengaktifkan simbol pada satu strategi.
+// Subscribe mengaktifkan simbol (dan server candle opsional) pada watchlist user.
 func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.CreateSubscriptionRequest) (*dto.SubscriptionResponse, error) {
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
@@ -910,13 +919,16 @@ func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.C
 	if symbol == "" {
 		return nil, fmt.Errorf("%w: simbol tidak sah", apperror.ErrBadRequest)
 	}
-	// Bila katalog terpasang, simbol wajib terdaftar dan aktif. Ini mencegah
-	// user memilih pair yang tidak dikenal engine.
-	resolved, resolveErr := s.validateSymbolAgainstCatalog(ctx, symbol)
+	feedSource := strings.ToUpper(strings.TrimSpace(req.FeedSource))
+	// Bila katalog terpasang, simbol (+ feed bila dikirim) wajib terdaftar dan aktif.
+	resolved, resolvedFeed, resolveErr := s.validatePairAgainstCatalog(ctx, symbol, feedSource)
 	if resolveErr != nil {
 		return nil, resolveErr
 	}
 	symbol = resolved
+	if resolvedFeed != "" {
+		feedSource = resolvedFeed
+	}
 
 	// Metode tidak lagi ditentukan saat memantau pair. Satu pair dipantau
 	// seluruh metode; yang memilih metode adalah saklar per akun. Field
@@ -939,22 +951,25 @@ func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.C
 		return nil, findErr
 	}
 	activeCount := 0
-	seenSymbol := make(map[string]bool)
+	seenKey := make(map[string]bool)
 	var foundSame *model.Subscription
 	for i := range existing {
 		row := &existing[i]
 		sameScope := (req.BrokerAccountID == "" && row.BrokerAccountID == nil) ||
 			(req.BrokerAccountID != "" && row.BrokerAccountID != nil && *row.BrokerAccountID == req.BrokerAccountID)
-		if sameScope && strings.EqualFold(row.Symbol, symbol) {
+		rowFeed := strings.ToUpper(strings.TrimSpace(row.FeedSource))
+		sameFeed := strings.EqualFold(rowFeed, feedSource)
+		if sameScope && strings.EqualFold(row.Symbol, symbol) && sameFeed {
 			foundSame = row
 		}
-		if row.IsActive && !seenSymbol[row.Symbol] {
-			seenSymbol[row.Symbol] = true
+		key := strings.ToUpper(strings.TrimSpace(row.Symbol)) + "|" + rowFeed
+		if row.IsActive && !seenKey[key] {
+			seenKey[key] = true
 			activeCount++
 		}
 	}
 
-	// Jika simbol ini sudah aktif, kembalikan barisnya langsung agar tidak pernah double
+	// Jika pasangan (simbol, server) ini sudah aktif, kembalikan barisnya langsung agar tidak pernah double
 	if foundSame != nil && foundSame.IsActive {
 		return ptr(toSubscriptionResponse(*foundSame)), nil
 	}
@@ -980,9 +995,10 @@ func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.C
 	}
 
 	sub := &model.Subscription{
-		UserID:   userID,
-		Symbol:   symbol,
-		IsActive: true,
+		UserID:     userID,
+		Symbol:     symbol,
+		FeedSource: feedSource,
+		IsActive:   true,
 	}
 	if req.BrokerAccountID != "" {
 		account, accErr := s.accounts.FindByID(ctx, req.BrokerAccountID)
@@ -1010,11 +1026,11 @@ func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.C
 	return ptr(toSubscriptionResponse(*sub)), nil
 }
 
-// Unsubscribe menghapus langganan simbol dari watchlist.
+// Unsubscribe menghapus langganan (simbol + server) dari watchlist.
 func (s *accountService) Unsubscribe(ctx context.Context, userID, subscriptionID string) error {
 	sub, err := s.subs.FindByID(ctx, subscriptionID, userID)
 	if err == nil && sub != nil {
-		if delErr := s.subs.DeleteBySymbol(ctx, userID, sub.Symbol); delErr != nil {
+		if delErr := s.subs.DeleteBySymbolAndFeed(ctx, userID, sub.Symbol, sub.FeedSource); delErr != nil {
 			return delErr
 		}
 		s.recordStrategyAudit(ctx, userID, "", "subscription.delete", subscriptionID)
@@ -1523,9 +1539,10 @@ func normalizeSymbol(symbol string) string {
 
 func toSubscriptionResponse(sub model.Subscription) dto.SubscriptionResponse {
 	out := dto.SubscriptionResponse{
-		ID:       sub.ID,
-		Symbol:   sub.Symbol,
-		IsActive: sub.IsActive,
+		ID:         sub.ID,
+		Symbol:     sub.Symbol,
+		FeedSource: sub.FeedSource,
+		IsActive:   sub.IsActive,
 	}
 	if sub.BrokerAccountID != nil {
 		out.BrokerAccountID = *sub.BrokerAccountID
@@ -1792,18 +1809,40 @@ func (s *accountService) catalogSnapshot(ctx context.Context) (dto.PairCatalogRe
 // validateSymbolAgainstCatalog memastikan simbol benar-benar ada di katalog dan
 // aktif. Simbol yang tidak dikenal ditolak agar user tidak memilih pair asal.
 func (s *accountService) validateSymbolAgainstCatalog(ctx context.Context, raw string) (string, error) {
+	sym, _, err := s.validatePairAgainstCatalog(ctx, raw, "")
+	return sym, err
+}
+
+func (s *accountService) validatePairAgainstCatalog(ctx context.Context, raw, feedSource string) (string, string, error) {
 	symbol := normalizeSymbol(raw)
 	if symbol == "" {
-		return "", fmt.Errorf("%w: simbol tidak sah", apperror.ErrBadRequest)
+		return "", "", fmt.Errorf("%w: simbol tidak sah", apperror.ErrBadRequest)
 	}
+	feed := strings.ToUpper(strings.TrimSpace(feedSource))
 	if s.catalog == nil {
-		return symbol, nil
+		return symbol, feed, nil
 	}
-	canonical, err := s.catalog.ResolveSymbol(ctx, symbol)
+	canonical, resolvedFeed, err := s.catalog.ResolvePair(ctx, symbol, feed)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return canonical, nil
+	if resolvedFeed == "" {
+		resolvedFeed = feed
+	}
+	return canonical, resolvedFeed, nil
+}
+
+func defaultFeedForSymbol(symbol string) string {
+	sym := strings.ToUpper(strings.TrimSpace(symbol))
+	if len(sym) > 4 && strings.HasSuffix(sym, "USDT") {
+		return "BINANCE_FUTURES"
+	}
+	switch sym {
+	case "BTCUSD", "ETHUSD", "BNBUSD", "SOLUSD", "XRPUSD", "ADAUSD", "DOGEUSD", "PAXGUSD":
+		return "BINANCE"
+	default:
+		return "FOREXCOM"
+	}
 }
 
 // AccountPairs menampilkan checklist pair satu akun beserta katalog aktif.

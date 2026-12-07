@@ -113,6 +113,14 @@ func main() {
 		&model.ConnectorSession{}, &model.ConnectorCommand{}, &model.ConnectorEventLog{},
 	}
 
+	// Siapkan skema multi-server sebelum AutoMigrate membuat indeks komposit
+	// (symbol, feed_source), agar indeks unik lama (symbol saja) dicabut dulu
+	// tanpa merusak data pair atau langganan eksisting.
+	if err := repository.PrepareMultiServerPairSchema(ctx, db); err != nil {
+		logger.Error("persiapan skema multi-server pair gagal", "error", err.Error())
+		os.Exit(1)
+	}
+
 	if err := config.AutoMigrate(ctx, db, models...); err != nil {
 		logger.Error("migrasi gagal", "error", err.Error())
 		os.Exit(1)
@@ -163,11 +171,20 @@ func main() {
 		logger.Info("migrasi pengguna aktif ke pioneer selesai", "jumlah", pioneerPromoted)
 	}
 
-	// Katalog pair awal diisi sekali; perubahan admin tidak pernah tertimpa.
+	// Katalog pair awal & multi-server diisi secara aditif; perubahan admin tidak tertimpa.
 	pairsSeeded, err := repository.SeedPairs(ctx, db, time.Now().UTC())
 	if err != nil {
 		logger.Error("katalog pair awal gagal disiapkan", "error", err.Error())
 		os.Exit(1)
+	}
+
+	subsBackfilled, err := repository.BackfillSubscriptionFeedSource(ctx, db)
+	if err != nil {
+		logger.Error("backfill feed_source langganan gagal", "error", err.Error())
+		os.Exit(1)
+	}
+	if subsBackfilled > 0 {
+		logger.Info("backfill feed_source langganan selesai", "jumlah", subsBackfilled)
 	}
 
 	// Tahap 1 penggantian subscription.strategy: salin pilihan metode lama ke

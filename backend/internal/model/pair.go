@@ -44,7 +44,7 @@ func (PairGroup) TableName() string {
 // simbol kanonik ini, sehingga sinyal lama tetap dikenali.
 type TradingPair struct {
 	Base
-	Symbol      string `gorm:"type:varchar(20);uniqueIndex;not null" json:"symbol"`
+	Symbol      string `gorm:"type:varchar(20);index:idx_trading_pair_symbol_feed,unique,priority:1;not null" json:"symbol"`
 	DisplayName string `gorm:"type:varchar(60)" json:"display_name"`
 	CategoryID  string `gorm:"type:varchar(36);index;not null" json:"category_id"`
 	// GroupID boleh kosong: pair tetap sah walau belum dimasukkan ke sub-kategori.
@@ -57,10 +57,10 @@ type TradingPair struct {
 	// (mis. SMT divergence) sepenuhnya milik engine.
 	CorrelatedSymbols string `gorm:"type:varchar(120)" json:"correlated_symbols"`
 	// FeedSource adalah sumber candle yang dipakai engine untuk simbol ini,
-	// mis. "FOREXCOM" atau "ICMARKETS". Hanya admin yang menetapkannya; user
-	// tidak pernah memilih broker data. Nilai kosong berarti pemetaan bawaan
-	// engine (FOREXCOM untuk forex/logam/indeks, BINANCE untuk kripto).
-	FeedSource  string `gorm:"type:varchar(30);not null;default:''" json:"feed_source"`
+	// mis. "FOREXCOM", "OANDA", "ICMARKETS", atau "BINANCE_FUTURES".
+	// Kombinasi (Symbol, FeedSource) unik agar simbol sama dapat tersedia dari
+	// beberapa server data secara paralel.
+	FeedSource  string `gorm:"type:varchar(30);index:idx_trading_pair_symbol_feed,unique,priority:2;not null;default:''" json:"feed_source"`
 	SortOrder   int    `gorm:"not null;default:0" json:"sort_order"`
 	IsEnabled   bool   `gorm:"not null;default:true" json:"is_enabled"`
 	Description string `gorm:"type:varchar(255)" json:"description"`

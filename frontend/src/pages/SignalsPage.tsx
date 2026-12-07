@@ -64,6 +64,7 @@ import {
   MethodGuideModal,
   WatchlistManagerModal,
 } from '@/features/signals/components/WatchlistManagerModal'
+import { formatFeedLabel } from '@/features/signals/lib/feed-label'
 import { TimeframeRadarMatrix } from '@/features/signals/components/TimeframeRadarMatrix'
 import { TradingRadarChart } from '@/features/charts/TradingRadarChart'
 import { TimeframeBadge } from '@/features/signals/components/TimeframeBadge'
@@ -105,6 +106,7 @@ export default function SignalsPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const pairParam = params.get('pair')
+  const feedParam = params.get('feed')?.trim().toUpperCase() || null
   const { data: accounts } = useAccounts()
   const { data: signals, isLoading: loadingSignals, isFetching, refetch } = useSignals(100)
   const { data: positions, isLoading: loadingPositions } = usePositions(100)
@@ -155,6 +157,23 @@ export default function SignalsPage() {
     return Array.from(set).sort()
   }, [subscriptions])
 
+  // Peta simbol -> daftar server aktif user agar kartu & chart sinkron dengan server pilihan.
+  const feedsByPair = useMemo(() => {
+    const map = new Map<string, string[]>()
+    for (const sub of subscriptions ?? []) {
+      if (!sub.symbol || !sub.is_active) continue
+      const sym = sub.symbol.toUpperCase()
+      const feed = (sub.feed_source ?? '').trim().toUpperCase()
+      if (!feed) continue
+      const list = map.get(sym) ?? []
+      if (!list.includes(feed)) {
+        list.push(feed)
+        map.set(sym, list)
+      }
+    }
+    return map
+  }, [subscriptions])
+
   // Hanya izinkan pairParam jika pair tersebut ada dalam watchlist aktif
   const activePair = useMemo(() => {
     if (!pairParam) return null
@@ -162,15 +181,31 @@ export default function SignalsPage() {
     return allPairs.includes(upper) ? upper : null
   }, [pairParam, allPairs])
 
+  const activePairFeeds = useMemo(
+    () => (activePair ? (feedsByPair.get(activePair) ?? []) : []),
+    [activePair, feedsByPair],
+  )
+  const activeFeed = useMemo(() => {
+    if (!activePair) return null
+    if (feedParam && activePairFeeds.includes(feedParam)) return feedParam
+    return activePairFeeds[0] ?? null
+  }, [activePair, activePairFeeds, feedParam])
+
   // Matriks switch dipakai hanya untuk membedakan "sedang memindai" dari
   // "tidak ada timeframe yang dipindai". Tidak memengaruhi eksekusi.
   const { data: timeframeMatrix } = useTimeframeSwitchMatrix(activePair)
 
-  // Sinyal dan posisi untuk pair yang sedang aktif
+  // Sinyal dan posisi untuk pair (+ server bila multi-server) yang sedang aktif
   const pairSignals = useMemo(() => {
     if (!activePair) return []
-    return cleanSignals.filter((s) => s.symbol.toUpperCase() === activePair)
-  }, [cleanSignals, activePair])
+    return cleanSignals.filter((s) => {
+      if (s.symbol.toUpperCase() !== activePair) return false
+      if (activeFeed && s.feed_source && s.feed_source.toUpperCase() !== activeFeed) {
+        return false
+      }
+      return true
+    })
+  }, [cleanSignals, activePair, activeFeed])
 
   const pairPositions = useMemo(() => {
     if (!activePair) return []
@@ -229,18 +264,29 @@ export default function SignalsPage() {
     return signalsRiwayat.slice(start, start + historyPerPage)
   }, [signalsRiwayat, safeHistoryPage])
 
-  const handleSelectPair = (symbol: string, strategy?: 'ila-2.0' | 'ila-3.0') => {
+  const handleSelectPair = (symbol: string, strategy?: 'ila-2.0' | 'ila-3.0', feed?: string) => {
     if (strategy) setActiveStrategyFilter(strategy)
     setSelectedSlotKey(null)
     setSnapshotSignal(null)
     setHistoryPage(1)
-    setParams({ pair: symbol })
+    const next: Record<string, string> = { pair: symbol }
+    if (feed) next.feed = feed
+    setParams(next)
+  }
+
+  const handleSelectFeed = (feed: string) => {
+    if (!activePair) return
+    setSelectedSlotKey(null)
+    setSnapshotSignal(null)
+    setHistoryPage(1)
+    setParams({ pair: activePair, feed })
   }
 
   const handleBackToPairs = () => {
     setSelectedSlotKey(null)
     setSnapshotSignal(null)
     params.delete('pair')
+    params.delete('feed')
     setParams(params)
   }
 
@@ -635,6 +681,11 @@ export default function SignalsPage() {
                                 }
                                 ltf={signal.ltf}
                               />
+                              {signal.feed_source && (
+                                <span className="rounded border border-border/80 bg-secondary/40 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-muted-foreground">
+                                  {formatFeedLabel(signal.feed_source)}
+                                </span>
+                              )}
                               {outcome.executedBadge && (
                                 <Badge variant="outline" className="px-1.5 py-0 text-[9.5px]">
                                   Dieksekusi
@@ -751,10 +802,36 @@ export default function SignalsPage() {
           {isDesktop && (
             <Section
               title="Chart Setup"
-              description={`Lilin ${activePair} dari feed yang sama dengan evaluasi engine.`}
+              description={`Lilin ${activePair}${activeFeed ? ` (${formatFeedLabel(activeFeed)})` : ''} dari feed yang sama dengan evaluasi engine.`}
+              actions={
+                activePairFeeds.length > 1 ? (
+                  <div className="flex items-center gap-1 rounded-lg bg-secondary/60 p-1">
+                    {activePairFeeds.map((feed) => (
+                      <button
+                        key={feed}
+                        type="button"
+                        onClick={() => handleSelectFeed(feed)}
+                        className={cn(
+                          'rounded-md px-2 py-1 font-mono text-[10.5px] font-semibold uppercase transition-colors',
+                          activeFeed === feed
+                            ? 'bg-background text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground',
+                        )}
+                      >
+                        {formatFeedLabel(feed)}
+                      </button>
+                    ))}
+                  </div>
+                ) : activeFeed ? (
+                  <Badge variant="outline" className="font-mono text-[10px] uppercase">
+                    {formatFeedLabel(activeFeed)}
+                  </Badge>
+                ) : undefined
+              }
             >
               <TradingRadarChart
                 symbol={activePair}
+                feedSource={activeFeed ?? undefined}
                 signals={filteredSignals}
                 strategy={activeStrategyFilter}
                 selectedSlotKey={effectiveSlotKey}
@@ -891,17 +968,19 @@ export default function SignalsPage() {
                 const hasActiveSub = (subscriptions ?? []).some(
                   (sub) => sub.symbol.toUpperCase() === symbol && sub.is_active,
                 )
+                const pairFeeds = feedsByPair.get(symbol) ?? []
 
                 return (
                   <PairOverviewCard
                     key={symbol}
                     symbol={symbol}
+                    feeds={pairFeeds}
                     pairSignals={pairSigs}
                     setupCount={pairSetupCount}
                     orderCount={pairPos.length}
                     hasActiveSub={hasActiveSub}
                     adaIla3={adaIla3}
-                    onOpenDetail={(strat) => handleSelectPair(symbol, strat)}
+                    onOpenDetail={(strat) => handleSelectPair(symbol, strat, pairFeeds[0])}
                   />
                 )
               })}
@@ -922,6 +1001,7 @@ type OverviewMethodTab = {
 
 function PairOverviewCard({
   symbol,
+  feeds,
   pairSignals,
   setupCount,
   orderCount,
@@ -930,6 +1010,7 @@ function PairOverviewCard({
   onOpenDetail,
 }: {
   symbol: string
+  feeds: string[]
   pairSignals: Signal[]
   setupCount: number
   orderCount: number
@@ -990,7 +1071,16 @@ function PairOverviewCard({
               {symbol.slice(0, 3)}
             </span>
             <div>
-              <CardTitle className="text-base font-bold tracking-tight">{symbol}</CardTitle>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <CardTitle className="text-base font-bold tracking-tight">{symbol}</CardTitle>
+                {feeds.length > 0 && (
+                  <span className="rounded border border-border/80 bg-secondary/40 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-muted-foreground">
+                    {feeds.length === 1
+                      ? formatFeedLabel(feeds[0])
+                      : `${formatFeedLabel(feeds[0])} +${feeds.length - 1}`}
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] text-muted-foreground">
                 {!hasActiveSub
                   ? 'Riwayat arsip'

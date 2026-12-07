@@ -176,6 +176,30 @@ func (f *fakePairRepo) FindPairBySymbol(_ context.Context, symbol string) (*mode
 	return nil, apperror.ErrNotFound
 }
 
+func (f *fakePairRepo) FindPairBySymbolAndFeed(_ context.Context, symbol, feedSource string) (*model.TradingPair, error) {
+	feed := strings.ToUpper(strings.TrimSpace(feedSource))
+	if feed == "" {
+		return f.FindPairBySymbol(context.Background(), symbol)
+	}
+	needle := strings.ToUpper(strings.TrimSpace(symbol))
+	for _, p := range f.pairs {
+		if !strings.EqualFold(p.FeedSource, feed) {
+			continue
+		}
+		if strings.EqualFold(p.Symbol, needle) {
+			copy := *p
+			return &copy, nil
+		}
+		for _, alias := range strings.Split(p.Aliases, ",") {
+			if strings.EqualFold(strings.TrimSpace(alias), needle) {
+				copy := *p
+				return &copy, nil
+			}
+		}
+	}
+	return nil, apperror.ErrNotFound
+}
+
 func (f *fakePairRepo) ListPairs(_ context.Context, filter repository.PairFilter) ([]model.TradingPair, error) {
 	var out []model.TradingPair
 	for _, p := range f.pairs {
@@ -214,6 +238,15 @@ func (f *fakePairRepo) DeletePair(_ context.Context, id string) error {
 }
 
 func (f *fakePairRepo) CountActiveSubscriptionsBySymbol(_ context.Context, symbol string) (int64, error) {
+	return f.subscribers[symbol], nil
+}
+
+func (f *fakePairRepo) CountActiveSubscriptionsByPair(_ context.Context, symbol, feedSource string) (int64, error) {
+	if feedSource != "" {
+		if n, ok := f.subscribers[symbol+"|"+strings.ToUpper(feedSource)]; ok {
+			return n, nil
+		}
+	}
 	return f.subscribers[symbol], nil
 }
 
@@ -948,5 +981,54 @@ func TestRiskGuard_BatasBawaanSesuaiKonstanta(t *testing.T) {
 	}
 	if defaultMaxTotalRiskPlus < defaultMaxTotalRiskBasic {
 		t.Error("batas Plus tidak boleh lebih ketat dari Basic")
+	}
+}
+
+func TestMultiServerPairAdminDanSubscription(t *testing.T) {
+	fx := newAccountPairFixture(t, model.TierPlus, nil)
+	ctx := context.Background()
+	admin := NewPairAdminService(fx.pairs, &pairAuditRecorder{})
+	cats, _ := fx.pairs.ListCategories(ctx, false)
+	forexID := cats[0].ID
+
+	// Simbol sama (NZDUSD) boleh dibuat di dua server berbeda.
+	p1, err := admin.CreatePair(ctx, "admin-1", dto.CreatePairRequest{Symbol: "NZDUSD", CategoryID: forexID, FeedSource: "FOREXCOM"})
+	if err != nil || p1.FeedSource != "FOREXCOM" {
+		t.Fatalf("buat NZDUSD FOREXCOM: %v (%+v)", err, p1)
+	}
+	p2, err := admin.CreatePair(ctx, "admin-1", dto.CreatePairRequest{Symbol: "NZDUSD", CategoryID: forexID, FeedSource: "OANDA"})
+	if err != nil || p2.FeedSource != "OANDA" {
+		t.Fatalf("buat NZDUSD OANDA: %v (%+v)", err, p2)
+	}
+	// Duplikat (NZDUSD, OANDA) wajib ditolak.
+	if _, err := admin.CreatePair(ctx, "admin-1", dto.CreatePairRequest{Symbol: "NZDUSD", CategoryID: forexID, FeedSource: "OANDA"}); !errors.Is(err, apperror.ErrConflict) {
+		t.Fatalf("duplikat (NZDUSD, OANDA) harus conflict, dapat %v", err)
+	}
+	// Pair *USDT tanpa FeedSource otomatis memakai BINANCE_FUTURES.
+	cryptoCat, _ := admin.CreateCategory(ctx, "admin-1", dto.CreatePairCategoryRequest{Key: "crypto", Label: "Crypto"})
+	sol, err := admin.CreatePair(ctx, "admin-1", dto.CreatePairRequest{Symbol: "SOLUSDT", CategoryID: cryptoCat.ID})
+	if err != nil || sol.FeedSource != "BINANCE_FUTURES" {
+		t.Fatalf("SOLUSDT default feed harus BINANCE_FUTURES, dapat err=%v feed=%q", err, sol.FeedSource)
+	}
+
+	// User bisa subscribe NZDUSD di dua server sekaligus dan mencabut salah satunya saja.
+	s1, err := fx.svc.Subscribe(ctx, userIDTest, dto.CreateSubscriptionRequest{Symbol: "NZDUSD", FeedSource: "FOREXCOM"})
+	if err != nil || s1.FeedSource != "FOREXCOM" {
+		t.Fatalf("subscribe NZDUSD FOREXCOM: err=%v sub=%+v", err, s1)
+	}
+	s2, err := fx.svc.Subscribe(ctx, userIDTest, dto.CreateSubscriptionRequest{Symbol: "NZDUSD", FeedSource: "OANDA"})
+	if err != nil || s2.FeedSource != "OANDA" {
+		t.Fatalf("subscribe NZDUSD OANDA: err=%v sub=%+v", err, s2)
+	}
+	list, err := fx.svc.ListSubscriptions(ctx, userIDTest)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("ListSubscriptions = %d, ingin 2 (FOREXCOM + OANDA)", len(list))
+	}
+	if err := fx.svc.Unsubscribe(ctx, userIDTest, s1.ID); err != nil {
+		t.Fatalf("unsubscribe FOREXCOM: %v", err)
+	}
+	listAfter, _ := fx.svc.ListSubscriptions(ctx, userIDTest)
+	if len(listAfter) != 1 || listAfter[0].FeedSource != "OANDA" {
+		t.Fatalf("setelah hapus FOREXCOM, OANDA harus tetap ada; dapat=%+v (raw=%d)", listAfter, len(fx.subs.subs))
 	}
 }
