@@ -13,8 +13,9 @@ type ModalProps = {
   description?: ReactNode
   children: ReactNode
   footer?: ReactNode
-  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl'
   className?: string
+  bodyClassName?: string
 }
 
 const SIZE_CLASSES = {
@@ -23,6 +24,7 @@ const SIZE_CLASSES = {
   lg: 'max-w-lg',
   xl: 'max-w-xl',
   '2xl': 'max-w-2xl',
+  '4xl': 'max-w-4xl',
 }
 
 /**
@@ -38,6 +40,7 @@ export function Modal({
   footer,
   size = 'md',
   className,
+  bodyClassName,
 }: ModalProps) {
   const contentRef = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
@@ -101,7 +104,7 @@ export function Modal({
         </button>
 
         {(title || description) && (
-          <header className="mb-4 pr-7 sm:mb-5">
+          <header className="mb-4 shrink-0 pr-7 sm:mb-5">
             {title &&
               (typeof title === 'string' ? (
                 <h2 className="text-base font-semibold tracking-tight">{title}</h2>
@@ -117,7 +120,7 @@ export function Modal({
           </header>
         )}
 
-        <div className="min-w-0 space-y-4">{children}</div>
+        <div className={cn('min-w-0 space-y-4', bodyClassName)}>{children}</div>
 
         {footer && (
           <footer className="mt-5 flex flex-wrap justify-end gap-2 border-t border-border pt-4 sm:mt-6">

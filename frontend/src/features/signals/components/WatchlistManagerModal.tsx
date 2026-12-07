@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, Info, Plus, Search, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Info, Loader2, Plus, Search, Trash2, X } from 'lucide-react'
 import { Alert, Badge, Button, Input, Modal, Skeleton } from '@/components/ui'
 import { Ila2FlowGuide } from '@/features/strategies/components/Ila2FlowGuide'
 import { ApiError } from '@/lib/api-error'
@@ -133,6 +133,7 @@ export function WatchlistManagerModal({
   const [galat, setGalat] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [expandedSymbols, setExpandedSymbols] = useState<Record<string, boolean>>({})
+  const [mobileTab, setMobileTab] = useState<'catalog' | 'watchlist'>('catalog')
 
   const displaySubs = useMemo(() => {
     const seen = new Set<string>()
@@ -247,149 +248,291 @@ export function WatchlistManagerModal({
     }
   }
 
+  const remainingSlots = Math.max(0, 8 - displaySubs.length)
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      size="lg"
+      size="4xl"
+      className="flex h-[88dvh] flex-col overflow-hidden p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:h-[620px] sm:max-h-[86vh] sm:p-6"
+      bodyClassName="flex min-h-0 flex-1 flex-col space-y-3"
       title="Kelola Watchlist Pair"
-      description={`Pilih hingga 8 instrumen & server data untuk dipantau radar (${displaySubs.length}/8 aktif). Eksekusi & time cycle diatur per akun broker.`}
+      description="Pilih hingga 8 instrumen & server data untuk dipantau radar. Eksekusi & time cycle diatur per akun broker."
     >
-      <div className="space-y-4">
-        {galat && (
-          <Alert variant="destructive" className="text-xs">
-            {galat}
-          </Alert>
-        )}
+      {galat && (
+        <Alert variant="destructive" className="shrink-0 text-xs">
+          {galat}
+        </Alert>
+      )}
 
-        {/* Watchlist Aktif Saat Ini */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
+      {/* Mobile Segmented Tab: Katalog (default) vs Watchlist */}
+      <div
+        role="tablist"
+        aria-label="Bagian pengelola watchlist"
+        className="grid shrink-0 grid-cols-2 gap-1 rounded-xl bg-secondary/70 p-1 lg:hidden"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'catalog'}
+          onClick={() => setMobileTab('catalog')}
+          className={cn(
+            'flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            mobileTab === 'catalog'
+              ? 'bg-background text-foreground shadow-xs'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <span>Katalog</span>
+          <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+            {hasilGrup.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mobileTab === 'watchlist'}
+          onClick={() => setMobileTab('watchlist')}
+          className={cn(
+            'flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            mobileTab === 'watchlist'
+              ? 'bg-background text-foreground shadow-xs'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          <span>Watchlist</span>
+          <span
+            className={cn(
+              'rounded px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+              canAdd
+                ? 'bg-secondary text-muted-foreground'
+                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+            )}
+          >
+            {displaySubs.length}/8
+          </span>
+        </button>
+      </div>
+
+      {/* Desktop 2-Column Split (Watchlist Kiri, Selector Kanan) | Mobile 1-Pane per Tab */}
+      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[288px_minmax(0,1fr)] lg:gap-5">
+        {/* Panel Kiri: Watchlist Aktif */}
+        <section
+          aria-label="Watchlist aktif"
+          className={cn(
+            'min-h-0 flex-1 flex-col lg:border-r lg:border-border/70 lg:pr-5',
+            mobileTab === 'watchlist' ? 'flex' : 'hidden lg:flex',
+          )}
+        >
+          <div className="mb-2.5 flex shrink-0 items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Aktif di Watchlist ({displaySubs.length}/8)
+              Watchlist Aktif
+            </span>
+            <span
+              className={cn(
+                'rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums',
+                canAdd
+                  ? 'border-border bg-secondary/50 text-foreground'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+              )}
+            >
+              {displaySubs.length} / 8
             </span>
           </div>
-          {loadingSubs ? (
-            <Skeleton className="h-10 w-full rounded-xl" />
-          ) : displaySubs.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-border bg-secondary/20 px-3 py-3 text-xs text-muted-foreground">
-              Belum ada pair aktif. Pilih instrumen &amp; server dari katalog di bawah ini.
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {displaySubs.map((sub) => {
-                const key = pairKey(sub.symbol, sub.feed_source)
-                const isBusy = busyKey === key
-                const serverLabel = formatFeedLabel(sub.feed_source)
-                const serverLogo = getFeedLogo(sub.feed_source)
-                return (
-                  <span
-                    key={sub.id}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/50 py-1 pl-2.5 pr-1.5 text-xs font-semibold text-foreground"
-                  >
-                    {serverLogo && (
-                      <img
-                        src={serverLogo}
-                        alt=""
-                        aria-hidden="true"
-                        draggable={false}
-                        className="h-3.5 w-3.5 shrink-0 rounded-full object-contain"
-                      />
-                    )}
-                    <span>{sub.symbol}</span>
-                    {serverLabel && (
-                      <span className="font-mono text-[10px] font-medium text-muted-foreground">
-                        · {serverLabel}
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      disabled={isBusy || remove.isPending}
-                      onClick={() => void hapusPair(sub.id, sub.symbol, sub.feed_source)}
-                      aria-label={`Hapus ${sub.symbol}${serverLabel ? ` ${serverLabel}` : ''} dari watchlist`}
-                      className="flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive disabled:opacity-40"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </span>
-                )
-              })}
-            </div>
-          )}
-        </div>
 
-        {/* Pencarian & Filter Katalog */}
-        <div className="space-y-2.5 border-t border-border pt-3.5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={cari}
-              onChange={(e) => setCari(e.target.value)}
-              placeholder="Cari simbol, alias, atau server (mis. NZDUSD, NASDAQ, OANDA, BTCUSDT)..."
-              className="pl-9 text-xs"
-            />
-          </div>
-
-          {daftarKategori.length > 1 && (
-            <div className="flex gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
-              <Button
-                type="button"
-                size="sm"
-                variant={kategori === 'all' ? 'default' : 'outline'}
-                className="h-7 shrink-0 text-[11px]"
-                onClick={() => {
-                  setKategori('all')
-                  setGrup('all')
-                }}
-              >
-                Semua
-              </Button>
-              {daftarKategori.map((c) => (
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+            {loadingSubs ? (
+              <div className="space-y-2">
+                <Skeleton className="h-12 w-full rounded-xl" />
+                <Skeleton className="h-12 w-full rounded-xl" />
+                <Skeleton className="h-12 w-full rounded-xl" />
+              </div>
+            ) : displaySubs.length === 0 ? (
+              <div className="flex h-full min-h-[160px] flex-col items-center justify-center rounded-xl border border-dashed border-border bg-secondary/20 px-4 py-6 text-center">
+                <p className="text-xs font-semibold text-foreground">Belum ada pair aktif</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  Pilih instrumen dan server data dari katalog untuk mulai dipantau radar.
+                </p>
                 <Button
-                  key={c.key}
                   type="button"
                   size="sm"
-                  variant={kategori === c.key ? 'default' : 'outline'}
+                  variant="outline"
+                  className="mt-3 h-8 text-xs lg:hidden"
+                  onClick={() => setMobileTab('catalog')}
+                >
+                  Buka Katalog
+                </Button>
+              </div>
+            ) : (
+              <ul className="space-y-1.5">
+                {displaySubs.map((sub) => {
+                  const key = pairKey(sub.symbol, sub.feed_source)
+                  const isBusy = busyKey === key
+                  const serverLabel = formatFeedLabel(sub.feed_source)
+                  const serverLogo = getFeedLogo(sub.feed_source)
+                  return (
+                    <li
+                      key={sub.id}
+                      className="flex items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-secondary/30 px-3 py-2.5 transition-colors hover:border-border hover:bg-secondary/50"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {serverLogo ? (
+                          <img
+                            src={serverLogo}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                            className="h-5 w-5 shrink-0 rounded-full object-contain"
+                          />
+                        ) : (
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-secondary font-mono text-[9px] font-bold text-muted-foreground">
+                            {sub.symbol.slice(0, 2)}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-bold leading-tight text-foreground">
+                            {sub.symbol}
+                          </p>
+                          {serverLabel && (
+                            <p className="mt-0.5 truncate font-mono text-[10px] font-medium uppercase text-muted-foreground">
+                              {serverLabel}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isBusy || remove.isPending}
+                        aria-busy={isBusy}
+                        onClick={() => void hapusPair(sub.id, sub.symbol, sub.feed_source)}
+                        aria-label={`Hapus ${sub.symbol}${serverLabel ? ` ${serverLabel}` : ''} dari watchlist`}
+                        title={`Hapus ${sub.symbol}${serverLabel ? ` ${serverLabel}` : ''}`}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 lg:h-8 lg:w-8"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+
+          <p className="mt-2.5 shrink-0 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
+            {canAdd
+              ? `Tersisa ${remainingSlots} slot watchlist.`
+              : 'Slot penuh (8/8). Hapus salah satu untuk menambah pair baru.'}
+          </p>
+        </section>
+
+        {/* Panel Kanan: Selector & Katalog Pair */}
+        <section
+          aria-label="Katalog pair"
+          className={cn(
+            'min-h-0 flex-1 flex-col gap-2.5',
+            mobileTab === 'catalog' ? 'flex' : 'hidden lg:flex',
+          )}
+        >
+          <div className="shrink-0 space-y-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={cari}
+                onChange={(e) => setCari(e.target.value)}
+                placeholder="Cari simbol, alias, atau server (mis. NZDUSD, NASDAQ, OANDA, BTCUSDT)..."
+                className="h-9 pl-9 pr-9 text-xs"
+              />
+              {cari && (
+                <button
+                  type="button"
+                  onClick={() => setCari('')}
+                  aria-label="Hapus pencarian"
+                  className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {!canAdd && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+                <span>Slot penuh (8/8). Hapus pair aktif untuk menambah yang baru.</span>
+                <button
+                  type="button"
+                  onClick={() => setMobileTab('watchlist')}
+                  className="shrink-0 font-semibold underline underline-offset-2 lg:hidden"
+                >
+                  Lihat Watchlist
+                </button>
+              </div>
+            )}
+
+            {daftarKategori.length > 1 && (
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5 lg:flex-wrap lg:overflow-visible">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={kategori === 'all' ? 'default' : 'outline'}
                   className="h-7 shrink-0 text-[11px]"
                   onClick={() => {
-                    setKategori(c.key)
+                    setKategori('all')
                     setGrup('all')
                   }}
                 >
-                  {c.label}
+                  Semua
                 </Button>
-              ))}
-            </div>
-          )}
+                {daftarKategori.map((c) => (
+                  <Button
+                    key={c.key}
+                    type="button"
+                    size="sm"
+                    variant={kategori === c.key ? 'default' : 'outline'}
+                    className="h-7 shrink-0 text-[11px]"
+                    onClick={() => {
+                      setKategori(c.key)
+                      setGrup('all')
+                    }}
+                  >
+                    {c.label}
+                  </Button>
+                ))}
+              </div>
+            )}
 
-          {kategori !== 'all' && daftarGrup.length > 1 && (
-            <div className="flex gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
-              <Button
-                type="button"
-                size="sm"
-                variant={grup === 'all' ? 'default' : 'outline'}
-                className="h-7 shrink-0 text-[11px]"
-                onClick={() => setGrup('all')}
-              >
-                Semua Sub-grup
-              </Button>
-              {daftarGrup.map((entry) => (
+            {kategori !== 'all' && daftarGrup.length > 1 && (
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5 lg:flex-wrap lg:overflow-visible">
                 <Button
-                  key={entry.key}
                   type="button"
                   size="sm"
-                  variant={grup === entry.key ? 'default' : 'outline'}
+                  variant={grup === 'all' ? 'default' : 'outline'}
                   className="h-7 shrink-0 text-[11px]"
-                  onClick={() => setGrup(entry.key)}
+                  onClick={() => setGrup('all')}
                 >
-                  {entry.label}
+                  Semua Sub-grup
                 </Button>
-              ))}
-            </div>
-          )}
+                {daftarGrup.map((entry) => (
+                  <Button
+                    key={entry.key}
+                    type="button"
+                    size="sm"
+                    variant={grup === entry.key ? 'default' : 'outline'}
+                    className="h-7 shrink-0 text-[11px]"
+                    onClick={() => setGrup(entry.key)}
+                  >
+                    {entry.label}
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
 
-          {/* Daftar Pair Katalog (TradingView-style multi-server dropdown) */}
-          <div className="max-h-[42dvh] overflow-y-auto rounded-xl border border-border sm:max-h-[21rem]">
+          {/* Daftar Pair Katalog (1 scroll container penuh di sisa tinggi modal) */}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border">
             {loadingCatalog ? (
               <div className="space-y-2 p-3">
                 <Skeleton className="h-10 w-full" />
@@ -501,16 +644,20 @@ export function WatchlistManagerModal({
                           ) : (
                             <Button
                               type="button"
-                              size="sm"
+                              size="icon"
                               variant="outline"
                               disabled={!canAdd || primaryBusy || create.isPending}
-                              isLoading={primaryBusy}
+                              aria-busy={primaryBusy}
                               onClick={() => void tambahPair(primary.symbol, primary.feedSource)}
                               aria-label={`Tambah ${primary.symbol} ${formatFeedLabel(primary.feedSource)}`}
-                              className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+                              title={`Tambah ${primary.symbol} ${formatFeedLabel(primary.feedSource)}`}
+                              className="h-8 w-8 shrink-0 sm:h-7 sm:w-7"
                             >
-                              <Plus className="h-3 w-3" />
-                              <span className="hidden sm:inline">Tambah</span>
+                              {primaryBusy ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
                             </Button>
                           )}
                         </div>
@@ -541,18 +688,22 @@ export function WatchlistManagerModal({
                                 ) : (
                                   <Button
                                     type="button"
-                                    size="sm"
+                                    size="icon"
                                     variant="outline"
                                     disabled={!canAdd || vBusy || create.isPending}
-                                    isLoading={vBusy}
+                                    aria-busy={vBusy}
                                     onClick={() =>
                                       void tambahPair(variant.symbol, variant.feedSource)
                                     }
                                     aria-label={`Tambah ${variant.symbol} ${formatFeedLabel(variant.feedSource)}`}
-                                    className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+                                    title={`Tambah ${variant.symbol} ${formatFeedLabel(variant.feedSource)}`}
+                                    className="h-8 w-8 shrink-0 sm:h-7 sm:w-7"
                                   >
-                                    <Plus className="h-3 w-3" />
-                                    Tambah
+                                    {vBusy ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                                    ) : (
+                                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                                    )}
                                   </Button>
                                 )}
                               </li>
@@ -566,7 +717,7 @@ export function WatchlistManagerModal({
               </ul>
             )}
           </div>
-        </div>
+        </section>
       </div>
     </Modal>
   )

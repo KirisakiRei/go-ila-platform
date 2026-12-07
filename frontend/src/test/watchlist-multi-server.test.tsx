@@ -106,8 +106,13 @@ describe('WatchlistManagerModal multi-server search', () => {
   it('groups multi-server symbol with dropdown and submits selected feed_source', () => {
     render(<WatchlistManagerModal open onClose={() => {}} />)
 
-    // Active chip displays server name
-    expect(screen.getByText('· FOREX.COM')).toBeTruthy()
+    // Active watchlist item displays remove button with symbol & server name
+    expect(
+      screen.getByRole('button', { name: 'Hapus NZDUSD FOREX.COM dari watchlist' }),
+    ).toBeTruthy()
+    // Mobile segmented tabs present with Katalog active by default
+    expect(screen.getByRole('tab', { name: /Katalog/i })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: /Watchlist/i })).toHaveAttribute('aria-selected', 'false')
     // NZDUSD grouped with +2 server indicator
     expect(screen.getByText('+2 server')).toBeTruthy()
 
@@ -146,5 +151,13 @@ describe('WatchlistManagerModal multi-server search', () => {
     fireEvent.change(input, { target: { value: 'binance futures' } })
     expect(screen.getByText('BTCUSDT')).toBeTruthy()
     expect(screen.getByText('BINANCE FUTURES')).toBeTruthy()
+
+    // Clear search button resets query
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus pencarian' }))
+    expect((input as HTMLInputElement).value).toBe('')
+
+    // Switching to mobile Watchlist tab updates selected state
+    fireEvent.click(screen.getByRole('tab', { name: /Watchlist/i }))
+    expect(screen.getByRole('tab', { name: /Watchlist/i })).toHaveAttribute('aria-selected', 'true')
   })
 })
