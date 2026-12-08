@@ -21,6 +21,7 @@ input bool   InpAllowCustomPrefixSuffix = true;                  // Cocokkan suf
 input bool   InpAutoLocalBridge         = true;                  // Otomatis lewat ILA Desktop Bridge (tanpa setting WebRequest)
 
 #define MAX_TRACKED_POSITIONS 64
+#define MAX_PROT_RULES        4
 
 struct TrackedPos
 {
@@ -31,13 +32,14 @@ struct TrackedPos
    double openPrice;
    double initialSL;
    double initialLots;
-   bool   beEnabled;
-   double beTriggerR;
-   bool   beDone;
-   bool   partialEnabled;
-   int    partialPercent;
-   double partialTriggerR;
-   bool   partialDone;
+   int    slRuleCount;
+   double slTriggerR[MAX_PROT_RULES];
+   double slMoveToR[MAX_PROT_RULES];
+   int    slStepDone;
+   int    partialRuleCount;
+   double partialTriggerR[MAX_PROT_RULES];
+   int    partialPercent[MAX_PROT_RULES];
+   int    partialStepDone;
 };
 
 CTrade     g_trade;
@@ -103,31 +105,39 @@ void TrackPosition(
    const double openPrice,
    const double sl,
    const double lots,
-   const bool   beEnabled,
-   const double beTriggerR,
-   const bool   partialEnabled,
-   const int    partialPercent,
-   const double partialTriggerR
+   const int    slCount,
+   const double &slTrig[],
+   const double &slMove[],
+   const int    partialCount,
+   const double &pTrig[],
+   const int    &pPct[]
 )
 {
    for(int i = 0; i < MAX_TRACKED_POSITIONS; i++)
    {
       if(!g_tracked[i].active || g_tracked[i].ticket == ticket)
       {
-         g_tracked[i].active          = true;
-         g_tracked[i].ticket          = ticket;
-         g_tracked[i].symbol          = symbol;
-         g_tracked[i].side            = side;
-         g_tracked[i].openPrice       = openPrice;
-         g_tracked[i].initialSL       = sl;
-         g_tracked[i].initialLots     = lots;
-         g_tracked[i].beEnabled       = beEnabled;
-         g_tracked[i].beTriggerR      = beTriggerR > 0 ? beTriggerR : 1.0;
-         g_tracked[i].beDone          = false;
-         g_tracked[i].partialEnabled  = partialEnabled;
-         g_tracked[i].partialPercent  = partialPercent > 0 ? partialPercent : 50;
-         g_tracked[i].partialTriggerR = partialTriggerR > 0 ? partialTriggerR : 1.0;
-         g_tracked[i].partialDone     = false;
+         g_tracked[i].active           = true;
+         g_tracked[i].ticket           = ticket;
+         g_tracked[i].symbol           = symbol;
+         g_tracked[i].side             = side;
+         g_tracked[i].openPrice        = openPrice;
+         g_tracked[i].initialSL        = sl;
+         g_tracked[i].initialLots      = lots;
+         g_tracked[i].slRuleCount      = MathMin(slCount, MAX_PROT_RULES);
+         g_tracked[i].slStepDone       = 0;
+         for(int s = 0; s < g_tracked[i].slRuleCount; s++)
+         {
+            g_tracked[i].slTriggerR[s] = slTrig[s];
+            g_tracked[i].slMoveToR[s]  = slMove[s];
+         }
+         g_tracked[i].partialRuleCount = MathMin(partialCount, MAX_PROT_RULES);
+         g_tracked[i].partialStepDone  = 0;
+         for(int p = 0; p < g_tracked[i].partialRuleCount; p++)
+         {
+            g_tracked[i].partialTriggerR[p] = pTrig[p];
+            g_tracked[i].partialPercent[p]  = pPct[p];
+         }
          return;
       }
    }
@@ -306,6 +316,52 @@ void HandleOpenCommand(const string cmdJSON)
    int partialPercent = (int)JsonGetLong(prot, "partial_close_percent", 50);
    double partialTriggerR = JsonGetDouble(prot, "partial_close_trigger_r", 1.0);
 
+   double slTrig[MAX_PROT_RULES];
+   double slMove[MAX_PROT_RULES];
+   int slCount = 0;
+   string slItems[];
+   int parsedSL = JsonSplitObjectArray(prot, "sl_rules", slItems, MAX_PROT_RULES);
+   for(int si = 0; si < parsedSL; si++)
+   {
+      double tr = JsonGetDouble(slItems[si], "trigger_r", 0.0);
+      double mv = JsonGetDouble(slItems[si], "move_sl_to_r", 0.0);
+      if(tr > 0.0)
+      {
+         slTrig[slCount] = tr;
+         slMove[slCount] = mv;
+         slCount++;
+      }
+   }
+   if(slCount == 0 && beEnabled)
+   {
+      slTrig[0] = beTriggerR > 0.0 ? beTriggerR : 1.0;
+      slMove[0] = 0.0;
+      slCount = 1;
+   }
+
+   double pTrig[MAX_PROT_RULES];
+   int pPct[MAX_PROT_RULES];
+   int partialCount = 0;
+   string pItems[];
+   int parsedP = JsonSplitObjectArray(prot, "partial_rules", pItems, MAX_PROT_RULES);
+   for(int pi = 0; pi < parsedP; pi++)
+   {
+      double tr = JsonGetDouble(pItems[pi], "trigger_r", 0.0);
+      int pct = (int)JsonGetLong(pItems[pi], "percent", 0);
+      if(tr > 0.0 && pct > 0 && pct < 100)
+      {
+         pTrig[partialCount] = tr;
+         pPct[partialCount]  = pct;
+         partialCount++;
+      }
+   }
+   if(partialCount == 0 && partialEnabled)
+   {
+      pTrig[0] = partialTriggerR > 0.0 ? partialTriggerR : 1.0;
+      pPct[0]  = (partialPercent > 0 && partialPercent < 100) ? partialPercent : 50;
+      partialCount = 1;
+   }
+
    // 2. Jitter acak ringan (anti-serempak untuk prop firm).
    int maxJitter = MathMin(MathMax(InpMaxJitterMs, cmdJitter), 3000);
    if(maxJitter > 100)
@@ -404,7 +460,7 @@ void HandleOpenCommand(const string cmdJSON)
       }
    }
 
-   TrackPosition(posTicket, brokerSym, side, fillPrice, normSL, lots, beEnabled, beTriggerR, partialEnabled, partialPercent, partialTriggerR);
+   TrackPosition(posTicket, brokerSym, side, fillPrice, normSL, lots, slCount, slTrig, slMove, partialCount, pTrig, pPct);
 
    string rep = StringFormat(
       "{\"status\":\"EXECUTED\",\"ticket\":\"%I64u\",\"executed_price\":%.5f,\"lots\":%.4f,\"stop_loss\":%.5f,\"take_profit\":%.5f,\"risk_percent\":%.2f,\"opened_at\":%I64d}",
@@ -458,44 +514,69 @@ void EvaluateLocalProtection()
       double dir = (g_tracked[i].side == "BUY") ? 1.0 : -1.0;
       double currentR = ((curPrice - g_tracked[i].openPrice) * dir) / riskDist;
 
-      // 1. Auto Break Even lokal
-      if(g_tracked[i].beEnabled && !g_tracked[i].beDone && currentR >= g_tracked[i].beTriggerR)
+      // 1. Multi-step Auto Move SL lokal (lompat ke tahap tertinggi yang tercapai)
+      if(g_tracked[i].slStepDone < g_tracked[i].slRuleCount)
       {
-         double tp = PositionGetDouble(POSITION_TP);
-         double newSL = NormalizeDouble(g_tracked[i].openPrice, digits);
-         if(g_trade.PositionModify(g_tracked[i].ticket, newSL, tp))
+         int targetIdx = -1;
+         for(int si = g_tracked[i].slStepDone; si < g_tracked[i].slRuleCount; si++)
          {
-            g_tracked[i].beDone = true;
-            string ev = StringFormat(
-               "{\"event_key\":\"%I64u:BE:%I64d\",\"event_type\":\"BREAKEVEN\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"stop_loss\":%.5f,\"occurred_at\":%I64d}",
-               g_tracked[i].ticket, (long)TimeGMT(), g_tracked[i].ticket, sym, newSL, (long)TimeGMT()
-            );
-            SendPositionEvent(ev);
+            if(currentR >= g_tracked[i].slTriggerR[si])
+               targetIdx = si;
+         }
+         if(targetIdx >= 0)
+         {
+            double tp = PositionGetDouble(POSITION_TP);
+            double curSL = PositionGetDouble(POSITION_SL);
+            double newSL = NormalizeDouble(g_tracked[i].openPrice + dir * g_tracked[i].slMoveToR[targetIdx] * riskDist, digits);
+            bool alreadyProtected = (curSL > 0.0) && ((g_tracked[i].side == "BUY" && curSL >= newSL - _Point) || (g_tracked[i].side == "SELL" && curSL <= newSL + _Point));
+            if(alreadyProtected)
+            {
+               g_tracked[i].slStepDone = targetIdx + 1;
+            }
+            else if(g_trade.PositionModify(g_tracked[i].ticket, newSL, tp))
+            {
+               g_tracked[i].slStepDone = targetIdx + 1;
+               string ev = StringFormat(
+                  "{\"event_key\":\"%I64u:SL%d:%I64d\",\"event_type\":\"BREAKEVEN\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"stop_loss\":%.5f,\"occurred_at\":%I64d}",
+                  g_tracked[i].ticket, targetIdx + 1, (long)TimeGMT(), g_tracked[i].ticket, sym, newSL, (long)TimeGMT()
+               );
+               SendPositionEvent(ev);
+            }
          }
       }
 
-      // 2. Partial Close lokal
-      if(g_tracked[i].partialEnabled && !g_tracked[i].partialDone && currentR >= g_tracked[i].partialTriggerR)
+      // 2. Multi-step Partial Close lokal berbasis initialLots
+      while(g_tracked[i].partialStepDone < g_tracked[i].partialRuleCount)
       {
+         int pi = g_tracked[i].partialStepDone;
+         if(currentR < g_tracked[i].partialTriggerR[pi])
+            break;
+         if(!PositionSelectByTicket(g_tracked[i].ticket))
+            break;
          double curLots = PositionGetDouble(POSITION_VOLUME);
-         double closeLots = ClampVolume(sym, curLots * (g_tracked[i].partialPercent / 100.0));
+         double baseLots = g_tracked[i].initialLots > 0.0 ? g_tracked[i].initialLots : curLots;
+         double closeLots = ClampVolume(sym, baseLots * (g_tracked[i].partialPercent[pi] / 100.0));
          double minVol = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
          if(closeLots >= minVol && (curLots - closeLots) >= minVol)
          {
             if(g_trade.PositionClosePartial(g_tracked[i].ticket, closeLots))
             {
-               g_tracked[i].partialDone = true;
+               g_tracked[i].partialStepDone = pi + 1;
                double remLots = NormalizeDouble(curLots - closeLots, 4);
                string ev = StringFormat(
-                  "{\"event_key\":\"%I64u:PARTIAL:%I64d\",\"event_type\":\"PARTIAL_CLOSE\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"partial_lot\":%.4f,\"remaining_lots\":%.4f,\"partial_price\":%.5f,\"occurred_at\":%I64d}",
-                  g_tracked[i].ticket, (long)TimeGMT(), g_tracked[i].ticket, sym, closeLots, remLots, curPrice, (long)TimeGMT()
+                  "{\"event_key\":\"%I64u:PARTIAL%d:%I64d\",\"event_type\":\"PARTIAL_CLOSE\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"partial_lot\":%.4f,\"remaining_lots\":%.4f,\"partial_price\":%.5f,\"occurred_at\":%I64d}",
+                  g_tracked[i].ticket, pi + 1, (long)TimeGMT(), g_tracked[i].ticket, sym, closeLots, remLots, curPrice, (long)TimeGMT()
                );
                SendPositionEvent(ev);
+            }
+            else
+            {
+               break;
             }
          }
          else
          {
-            g_tracked[i].partialDone = true;
+            g_tracked[i].partialStepDone = pi + 1;
          }
       }
    }

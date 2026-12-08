@@ -350,6 +350,9 @@ func (s *connectorService) Heartbeat(
 			PartialCloseEnabled:  account.PartialCloseEnabled,
 			PartialClosePercent:  account.PartialClosePercent,
 			PartialCloseTriggerR: account.PartialCloseTriggerR,
+			TargetRR:             account.TargetRR,
+			SLRules:              account.EffectiveSLRules(),
+			PartialRules:         account.EffectivePartialRules(),
 			IsActive:             account.IsActive,
 			IsFrozen:             account.IsFrozen,
 		},
@@ -489,24 +492,32 @@ func (s *connectorService) ReportCommand(ctx context.Context, account *model.Bro
 		riskPct = payload.RiskPercent
 	}
 
+	effectiveRR := account.EffectiveTargetRR()
+	if effectiveRR <= 0 && openPrice > 0 && sl > 0 && tp > 0 {
+		if riskDist := math.Abs(openPrice - sl); riskDist > 0 {
+			effectiveRR = math.Round((math.Abs(tp-openPrice)/riskDist)*100) / 100
+		}
+	}
+
 	pos := &model.Position{
-		UserID:          account.UserID,
-		BrokerAccountID: account.ID,
-		SourceSignalID:  cmd.SignalID,
-		Symbol:          payload.Symbol,
-		StrategyVersion: payload.StrategyVersion,
-		Direction:       payload.Side,
-		TicketNumber:    ticket,
-		LotSize:         lots,
-		OpenPrice:       openPrice,
-		StopLoss:        sl,
-		TakeProfit:      tp,
-		InitialStopLoss: sl,
-		InitialLotSize:  lots,
-		RiskPercent:     riskPct,
-		Status:          model.PositionStatusOpen,
-		IsDryRun:        account.IsDryRun,
-		OpenedAt:        openedAt,
+		UserID:            account.UserID,
+		BrokerAccountID:   account.ID,
+		SourceSignalID:    cmd.SignalID,
+		Symbol:            payload.Symbol,
+		StrategyVersion:   payload.StrategyVersion,
+		Direction:         payload.Side,
+		TicketNumber:      ticket,
+		LotSize:           lots,
+		OpenPrice:         openPrice,
+		StopLoss:          sl,
+		TakeProfit:        tp,
+		InitialStopLoss:   sl,
+		InitialLotSize:    lots,
+		EffectiveTargetRR: effectiveRR,
+		RiskPercent:       riskPct,
+		Status:            model.PositionStatusOpen,
+		IsDryRun:          account.IsDryRun,
+		OpenedAt:          openedAt,
 	}
 	if err := s.repo.CreatePosition(ctx, pos); err != nil {
 		return err
@@ -555,11 +566,15 @@ func (s *connectorService) IngestEvent(ctx context.Context, account *model.Broke
 		} else {
 			pos.StopLoss = pos.OpenPrice
 		}
-		pos.BreakevenMovedAt = &occurredAt
+		if pos.BreakevenMovedAt == nil {
+			pos.BreakevenMovedAt = &occurredAt
+		}
+		pos.SLRuleStepDone++
 		return true, s.repo.UpdatePosition(ctx, pos)
 
 	case model.ConnectorEventPartialClose:
 		pos.PartialClosedAt = &occurredAt
+		pos.PartialRuleStepDone++
 		if req.PartialLot > 0 {
 			pos.PartialClosedLot += req.PartialLot
 		}

@@ -1,5 +1,6 @@
 import { useState, useMemo, type FormEvent } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowLeft,
   Calculator,
@@ -64,9 +65,26 @@ import {
   isCryptoBrokerType,
 } from '@/features/accounts/components/ConnectorHealthBadge'
 import { RiskSimulatorPanel } from '@/features/accounts/components/RiskSimulatorPanel'
+import { InfoTooltip } from '@/features/accounts/components/InfoTooltip'
+import {
+  TradeManagementSection,
+  normalizeAccountPartialRules,
+  normalizeAccountSLRules,
+  normalizeAccountTargetRR,
+  rulesEqualPartial,
+  rulesEqualSL,
+  validateTradeManagement,
+} from '@/features/accounts/components/TradeManagementSection'
 import { PengaturanPairModal } from '@/features/signals/components/PengaturanPairModal'
 import { WatchlistManagerModal } from '@/features/signals/components/WatchlistManagerModal'
-import type { BrokerAccount, MarginMode, PairItem, RiskMode } from '@/types/api'
+import type {
+  BrokerAccount,
+  MarginMode,
+  PairItem,
+  PartialCloseRule,
+  RiskMode,
+  SLMoveRule,
+} from '@/types/api'
 
 type MobileAccountSub = 'risiko' | 'pair' | 'riwayat'
 type DesktopAccountTab = 'risk' | 'pairs' | 'history'
@@ -580,14 +598,6 @@ export default function AccountDetailPage() {
   )
 }
 
-const TRIGGER_R_OPTIONS = [
-  { value: 0.25, label: '0.25R' },
-  { value: 0.5, label: '0.5R' },
-  { value: 1, label: '1R (Default)' },
-  { value: 1.5, label: '1.5R' },
-] as const
-
-const PARTIAL_PERCENT_PRESETS = [25, 50, 75] as const
 const DAILY_TRADE_PRESETS = [1, 2, 3, 5] as const
 const CRYPTO_LEVERAGE_PRESETS = [1, 3, 5, 10, 20] as const
 
@@ -598,17 +608,7 @@ function normalizeMaxDailyTrades(v: number | undefined): number {
   return 2
 }
 
-function normalizeTriggerR(v: number | undefined): number {
-  if (v === 0.25 || v === 0.5 || v === 1 || v === 1.5) return v
-  return 1
-}
 
-function normalizePartialPercent(v: number | undefined): number {
-  if (typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 100) {
-    return Math.round(v)
-  }
-  return 50
-}
 
 function SegmentedToggle<T extends string>({
   ariaLabel,
@@ -695,26 +695,19 @@ function TabRiskSettings({
   const [applyWinStopGlobal, setApplyWinStopGlobal] = useState(false)
   const [isActive, setIsActive] = useState(account.is_active)
 
-  const [beEnabled, setBeEnabled] = useState(Boolean(account.breakeven_enabled))
-  const [beTriggerR, setBeTriggerR] = useState(() => normalizeTriggerR(account.breakeven_trigger_r))
-  const [partialEnabled, setPartialEnabled] = useState(Boolean(account.partial_close_enabled))
-  const [partialPercentInput, setPartialPercentInput] = useState(() =>
-    String(normalizePartialPercent(account.partial_close_percent)),
+  const [targetRR, setTargetRR] = useState<number | null>(() => normalizeAccountTargetRR(account))
+  const [slRules, setSLRules] = useState<SLMoveRule[]>(() => normalizeAccountSLRules(account))
+  const [partialRules, setPartialRules] = useState<PartialCloseRule[]>(() =>
+    normalizeAccountPartialRules(account),
   )
-  const [partialTriggerR, setPartialTriggerR] = useState(() =>
-    normalizeTriggerR(account.partial_close_trigger_r),
-  )
+  const reduceMotion = useReducedMotion()
 
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [konfirmasiRisiko, setKonfirmasiRisiko] = useState(false)
   const [simulasiOpen, setSimulasiOpen] = useState(false)
 
-  const parsedPartialPercent = Number(partialPercentInput)
-  const partialPercentValid =
-    partialPercentInput.trim() !== '' &&
-    Number.isInteger(parsedPartialPercent) &&
-    parsedPartialPercent >= 1 &&
-    parsedPartialPercent <= 100
+  const tmValidation = validateTradeManagement(targetRR, slRules, partialRules)
+  const initialTargetRR = normalizeAccountTargetRR(account)
 
   const parsedMaxDailyTrades = Number(maxDailyTradesInput)
   const maxDailyTradesValid =
@@ -738,7 +731,6 @@ function TabRiskSettings({
   const lotTidakSah =
     !isCrypto && riskMode === 'lot' && (!Number.isFinite(lotSize) || lotSize < 0.01 || lotSize > 10)
   const dailyTradesTidakSah = !maxDailyTradesValid
-  const partialTidakSah = partialEnabled && !partialPercentValid
 
   const isDirty =
     label.trim() !== account.label ||
@@ -751,11 +743,9 @@ function TabRiskSettings({
     maxWinStop !== initialMaxWinStop ||
     applyWinStopGlobal ||
     isActive !== account.is_active ||
-    beEnabled !== Boolean(account.breakeven_enabled) ||
-    beTriggerR !== normalizeTriggerR(account.breakeven_trigger_r) ||
-    partialEnabled !== Boolean(account.partial_close_enabled) ||
-    parsedPartialPercent !== normalizePartialPercent(account.partial_close_percent) ||
-    partialTriggerR !== normalizeTriggerR(account.partial_close_trigger_r)
+    targetRR !== initialTargetRR ||
+    !rulesEqualSL(slRules, normalizeAccountSLRules(account)) ||
+    !rulesEqualPartial(partialRules, normalizeAccountPartialRules(account))
 
   const simpan = async () => {
     setNotice(null)
@@ -781,13 +771,14 @@ function TabRiskSettings({
           max_daily_trades: effectiveMaxDaily,
           max_win_stop: effectiveWinStop,
           apply_max_win_stop_global: applyWinStopGlobal,
-          breakeven_enabled: beEnabled,
-          breakeven_trigger_r: beTriggerR,
-          partial_close_enabled: partialEnabled,
-          partial_close_percent: partialPercentValid
-            ? parsedPartialPercent
-            : normalizePartialPercent(account.partial_close_percent),
-          partial_close_trigger_r: partialTriggerR,
+          target_rr: targetRR ?? 0,
+          sl_rules: slRules,
+          partial_rules: partialRules,
+          breakeven_enabled: slRules.length > 0,
+          breakeven_trigger_r: slRules[0]?.trigger_r ?? 1,
+          partial_close_enabled: partialRules.length > 0,
+          partial_close_percent: partialRules[0]?.percent ?? 50,
+          partial_close_trigger_r: partialRules[0]?.trigger_r ?? 1,
           is_dry_run: false,
           is_active: Boolean(isActive),
         },
@@ -824,8 +815,8 @@ function TabRiskSettings({
       })
       return
     }
-    if (partialTidakSah) {
-      setNotice({ kind: 'error', text: 'Persentase partial close harus bilangan bulat 1% sampai 100%.' })
+    if (!tmValidation.valid) {
+      setNotice({ kind: 'error', text: tmValidation.firstError ?? 'Pengaturan Trade Management tidak valid.' })
       return
     }
     if (!leverageValid) {
@@ -850,14 +841,12 @@ function TabRiskSettings({
       setMarginMode('isolated')
     }
     setIsActive(true)
-    setBeEnabled(false)
-    setBeTriggerR(1)
-    setPartialEnabled(false)
-    setPartialPercentInput('50')
-    setPartialTriggerR(1)
+    setTargetRR(null)
+    setSLRules([])
+    setPartialRules([])
     setNotice({
       kind: 'success',
-      text: 'Setelan dikembalikan ke default (Manual, Risk 0,5%, 2 trade/hari, Break Even & Partial Close nonaktif). Klik Simpan untuk menerapkan.',
+      text: 'Setelan dikembalikan ke default (Manual, Risk 0,5%, 2 trade/hari, TP ikuti sinyal, tanpa Auto SL & Partial). Klik Simpan untuk menerapkan.',
     })
   }
 
@@ -928,12 +917,12 @@ function TabRiskSettings({
 
             <div className="flex items-center justify-between gap-4 pt-1">
               <div className="min-w-0">
-                <Label htmlFor="account-active-switch" className="cursor-pointer text-xs font-medium">
-                  Akun Aktif
-                </Label>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Menerima dan memproses sinyal untuk akun broker ini.
-                </p>
+                <div className="flex items-center gap-1">
+                  <Label htmlFor="account-active-switch" className="cursor-pointer text-xs font-medium">
+                    Akun Aktif
+                  </Label>
+                  <InfoTooltip content="Menerima dan memproses sinyal untuk akun broker ini." />
+                </div>
               </div>
               <Switch
                 id="account-active-switch"
@@ -1094,16 +1083,12 @@ function TabRiskSettings({
               <div className="space-y-2">
                 <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <Label htmlFor="max-daily-trades" className="text-xs font-medium">
-                      Limit Trade Harian
-                    </Label>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Reset otomatis pukul 00:00 WIB. Batas paket {tierLabel(tier)}: maks.{' '}
-                      <span className="font-mono font-medium text-foreground tabular-nums">
-                        {tierDailyCap}
-                      </span>{' '}
-                      trade/hari per akun.
-                    </p>
+                    <div className="flex items-center gap-1">
+                      <Label htmlFor="max-daily-trades" className="text-xs font-medium">
+                        Limit Trade Harian
+                      </Label>
+                      <InfoTooltip content={`Reset otomatis pukul 00:00 WIB. Batas paket ${tierLabel(tier)}: maks. ${tierDailyCap} trade/hari per akun.`} />
+                    </div>
                   </div>
                   <div className="mt-2 flex items-center gap-2 sm:mt-0">
                     {dailyPresets.length > 1 && (
@@ -1158,12 +1143,12 @@ function TabRiskSettings({
               <div className="space-y-3 border-t border-border/60 pt-4">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
+                  <div className="flex items-center gap-1">
                     <Label htmlFor="max-win-stop" className="text-xs font-medium">
-                      Berhenti Setelah Menang (Max Win Stop)
+                      Max Win Stop
                     </Label>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Hentikan entry baru di hari yang sama (WIB) setelah mencapai jumlah trade profit tertentu. Pilih Nonaktif jika hanya memakai limit total trade.
-                    </p>
+                    <InfoTooltip content="Hentikan entry baru di hari yang sama (WIB) setelah mencapai jumlah trade profit tertentu. Pilih Nonaktif jika hanya memakai limit total trade." />
+                  </div>
                   </div>
                   <div className="w-full shrink-0 sm:w-56">
                     <Select
@@ -1220,205 +1205,65 @@ function TabRiskSettings({
             </div>
           </section>
 
-          {/* Bagian 3: Proteksi Posisi Otomatis (Break Even & Partial Close) */}
-          <section className="space-y-5 py-6">
-            <div>
-              <h3 className="text-xs font-semibold text-foreground">Proteksi Posisi Otomatis</h3>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Berjalan otomatis setelah posisi tereksekusi di broker. Jika target R sama, Break Even dijalankan lebih dulu.
-              </p>
-            </div>
-
-            <div className="divide-y divide-border/60">
-              {/* Auto Break Even */}
-              <div className="space-y-3 pb-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <Label htmlFor="be-switch" className="cursor-pointer text-xs font-medium">
-                      Break Even (SL ke Entry)
-                    </Label>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Pindahkan Stop Loss tepat ke harga open begitu profit menyentuh target R.
-                    </p>
-                  </div>
-                  <Switch
-                    id="be-switch"
-                    checked={beEnabled}
-                    onCheckedChange={setBeEnabled}
-                    aria-label="Aktifkan Break Even"
-                  />
-                </div>
-
-                <div
-                  className={`grid gap-3 transition-opacity duration-150 sm:max-w-xs ${
-                    beEnabled ? 'opacity-100' : 'opacity-50'
-                  }`}
-                >
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="be-trigger-r">Trigger Break Even</Label>
-                    <Select
-                      id="be-trigger-r"
-                      value={String(beTriggerR)}
-                      onChange={(e) => setBeTriggerR(Number(e.target.value))}
-                      disabled={!beEnabled}
-                      className="tabular-nums"
-                    >
-                      {TRIGGER_R_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={String(opt.value)}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                </div>
-              </div>
-
-              {/* Auto Partial Close */}
-              <div className="space-y-3 pt-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <Label htmlFor="partial-switch" className="cursor-pointer text-xs font-medium">
-                      Partial Close (Take Profit Parsial)
-                    </Label>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      Tutup sebagian volume posisi secara otomatis saat profit mencapai target R.
-                    </p>
-                  </div>
-                  <Switch
-                    id="partial-switch"
-                    checked={partialEnabled}
-                    onCheckedChange={setPartialEnabled}
-                    aria-label="Aktifkan Partial Close"
-                  />
-                </div>
-
-                <div
-                  className={`grid gap-4 transition-opacity duration-150 sm:grid-cols-2 sm:items-start ${
-                    partialEnabled ? 'opacity-100' : 'opacity-50'
-                  }`}
-                >
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="partial-percent">Volume Profit Parsial</Label>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="flex items-center gap-1.5" role="group" aria-label="Preset persentase partial close">
-                        {PARTIAL_PERCENT_PRESETS.map((preset) => {
-                          const selected =
-                            partialPercentValid && parsedPartialPercent === preset
-                          return (
-                            <button
-                              key={preset}
-                              type="button"
-                              disabled={!partialEnabled}
-                              aria-pressed={selected}
-                              onClick={() => setPartialPercentInput(String(preset))}
-                              className={`min-h-[40px] min-w-[54px] rounded-md border px-2.5 text-xs font-medium tabular-nums transition-[transform,background-color,color,border-color] duration-150 [transition-timing-function:var(--ease-out)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                                !partialEnabled
-                                  ? 'cursor-not-allowed border-border bg-muted/40 text-muted-foreground'
-                                  : selected
-                                    ? 'border-primary bg-primary text-primary-foreground active:scale-[0.97]'
-                                    : 'border-input bg-background text-foreground hover:bg-accent active:scale-[0.97]'
-                              }`}
-                            >
-                              {preset}%
-                            </button>
-                          )
-                        })}
-                      </div>
-
-                      <div className="relative min-w-[96px] flex-1">
-                        <Input
-                          id="partial-percent"
-                          type="number"
-                          inputMode="numeric"
-                          min={1}
-                          max={100}
-                          step={1}
-                          disabled={!partialEnabled}
-                          value={partialPercentInput}
-                          onChange={(e) => setPartialPercentInput(e.target.value)}
-                          aria-label="Persentase partial close manual"
-                          className="pr-8 tabular-nums"
-                        />
-                        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-medium text-muted-foreground">
-                          %
-                        </span>
-                      </div>
-                    </div>
-                    <p
-                      className={`text-[11px] ${
-                        partialTidakSah ? 'text-destructive' : 'text-muted-foreground'
-                      }`}
-                    >
-                      {partialTidakSah
-                        ? 'Masukkan angka bulat antara 1% sampai 100%.'
-                        : partialEnabled && parsedPartialPercent === 100
-                          ? '100% akan menutup seluruh posisi saat target R tercapai.'
-                          : 'Pilih preset atau ketik manual 1% – 100%.'}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="partial-trigger-r">Trigger Partial Close</Label>
-                    <Select
-                      id="partial-trigger-r"
-                      value={String(partialTriggerR)}
-                      onChange={(e) => setPartialTriggerR(Number(e.target.value))}
-                      disabled={!partialEnabled}
-                      className="tabular-nums"
-                    >
-                      {TRIGGER_R_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={String(opt.value)}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </Select>
-                    <p className="text-[11px] text-muted-foreground">
-                      Dieksekusi satu kali per posisi ketika profit menyentuh level ini.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
+          {/* Bagian 3: Target RR, Auto Move SL & Partial Close */}
+          <section className="py-6">
+            <TradeManagementSection
+              targetRR={targetRR}
+              onTargetRRChange={setTargetRR}
+              slRules={slRules}
+              onSLRulesChange={setSLRules}
+              partialRules={partialRules}
+              onPartialRulesChange={setPartialRules}
+              validation={tmValidation}
+              isLocalConnector={Boolean(account.execution_via && account.execution_via !== 'cloud')}
+            />
           </section>
 
-          {/* Footer Aksi */}
-          <div className="flex flex-col gap-3 pt-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              {isDirty ? (
-                <>
-                  <span className="h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
-                  <span>Ada perubahan yang belum disimpan</span>
-                </>
-              ) : (
-                <span>Semua pengaturan sudah tersinkronisasi</span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {!hideSimulator && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSimulasiOpen(true)}
-                  className="w-full gap-1.5 sm:w-auto"
-                >
-                  <Calculator className="h-3.5 w-3.5" />
-                  Simulasi Risiko
-                </Button>
-              )}
+          {!hideSimulator && (
+            <div className="pt-5">
               <Button
-                type="submit"
+                type="button"
+                variant="outline"
                 size="sm"
-                isLoading={update.isPending}
-                disabled={risikoTidakSah || lotTidakSah || partialTidakSah}
+                onClick={() => setSimulasiOpen(true)}
                 className="w-full gap-1.5 sm:w-auto"
               >
-                <Save className="h-3.5 w-3.5" />
-                Simpan Pengaturan
+                <Calculator className="h-3.5 w-3.5" />
+                Simulasi Risiko
               </Button>
             </div>
-          </div>
+          )}
+
+          {/* Sticky Save Bar: muncul saat ada perubahan, di atas bottom nav mobile */}
+          <AnimatePresence>
+            {isDirty && (
+              <motion.div
+                key="save-bar"
+                initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 16 }}
+                transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+                className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 mt-5 lg:bottom-4"
+              >
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur">
+                  <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+                    <span className="truncate">Perubahan belum disimpan</span>
+                  </div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    isLoading={update.isPending}
+                    disabled={risikoTidakSah || lotTidakSah || !tmValidation.valid}
+                    className="shrink-0 gap-1.5"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    Simpan Pengaturan
+                  </Button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </form>
       </CardContent>
 

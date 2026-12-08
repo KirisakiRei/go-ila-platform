@@ -1,6 +1,10 @@
 package dto
 
-import "time"
+import (
+	"time"
+
+	"ila/backend/internal/model"
+)
 
 // CreateAccountRequest mendaftarkan akun broker user.
 // Kredensial dikirim sekali, dienkripsi, lalu tidak pernah dikembalikan.
@@ -45,12 +49,15 @@ type UpdateAccountRequest struct {
 	// ApplyMaxWinStopGlobal bila true menerapkan MaxWinStop ke seluruh akun broker
 	// milik user serta menyimpannya sebagai bawaan untuk akun broker baru.
 	ApplyMaxWinStopGlobal bool     `json:"apply_max_win_stop_global"`
-	BreakevenEnabled      *bool    `json:"breakeven_enabled"`
-	BreakevenTriggerR     *float64 `json:"breakeven_trigger_r"`
-	PartialCloseEnabled   *bool    `json:"partial_close_enabled"`
-	PartialClosePercent   *int     `json:"partial_close_percent"`
-	PartialCloseTriggerR  *float64 `json:"partial_close_trigger_r"`
-	IsActive              *bool    `json:"is_active"`
+	BreakevenEnabled     *bool                     `json:"breakeven_enabled"`
+	BreakevenTriggerR    *float64                  `json:"breakeven_trigger_r"`
+	PartialCloseEnabled  *bool                     `json:"partial_close_enabled"`
+	PartialClosePercent  *int                      `json:"partial_close_percent"`
+	PartialCloseTriggerR *float64                  `json:"partial_close_trigger_r"`
+	TargetRR             *float64                  `json:"target_rr"`
+	SLRules              *[]model.SLMoveRule       `json:"sl_rules"`
+	PartialRules         *[]model.PartialCloseRule `json:"partial_rules"`
+	IsActive             *bool                     `json:"is_active"`
 	IsDryRun              *bool    `json:"is_dry_run"`
 	// Token bersifat opsional: diisi hanya saat kredensial broker berganti
 	// (mis. token MatchTrader kedaluwarsa). Kosong berarti token lama dipakai.
@@ -78,12 +85,15 @@ type AccountResponse struct {
 	LotSize              float64    `json:"lot_size"`
 	MaxDailyTrades       int        `json:"max_daily_trades"`
 	MaxWinStop           int        `json:"max_win_stop"`
-	BreakevenEnabled     bool       `json:"breakeven_enabled"`
-	BreakevenTriggerR    float64    `json:"breakeven_trigger_r"`
-	PartialCloseEnabled  bool       `json:"partial_close_enabled"`
-	PartialClosePercent  int        `json:"partial_close_percent"`
-	PartialCloseTriggerR float64    `json:"partial_close_trigger_r"`
-	IsActive             bool       `json:"is_active"`
+	BreakevenEnabled     bool                     `json:"breakeven_enabled"`
+	BreakevenTriggerR    float64                  `json:"breakeven_trigger_r"`
+	PartialCloseEnabled  bool                     `json:"partial_close_enabled"`
+	PartialClosePercent  int                      `json:"partial_close_percent"`
+	PartialCloseTriggerR float64                  `json:"partial_close_trigger_r"`
+	TargetRR             *float64                 `json:"target_rr,omitempty"`
+	SLRules              []model.SLMoveRule       `json:"sl_rules"`
+	PartialRules         []model.PartialCloseRule `json:"partial_rules"`
+	IsActive             bool                     `json:"is_active"`
 	IsFrozen             bool       `json:"is_frozen"`
 	IsDryRun             bool       `json:"is_dry_run"`
 	HasCredential        bool       `json:"has_credential"`

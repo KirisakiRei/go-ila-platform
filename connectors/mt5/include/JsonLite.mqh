@@ -135,20 +135,26 @@ string JsonGetObject(const string json, const string key)
    return "";
 }
 
-// Ekstrak elemen objek ke-0..N dari array "data":[{...},{...}].
-int JsonSplitDataArray(const string json, string &items[], const int maxItems)
+// Ekstrak elemen objek ke-0..N dari array "key":[{...},{...}].
+int JsonSplitObjectArray(const string json, const string key, string &items[], const int maxItems)
 {
    ArrayResize(items, 0);
-   int dataPos = StringFind(json, "\"data\"");
-   if(dataPos < 0)
+   string needle = "\"" + key + "\"";
+   int keyPos = StringFind(json, needle);
+   if(keyPos < 0)
       return 0;
-   int arrStart = StringFind(json, "[", dataPos);
-   if(arrStart < 0)
+   int colon = StringFind(json, ":", keyPos + StringLen(needle));
+   if(colon < 0)
+      return 0;
+   int len = StringLen(json);
+   int i = colon + 1;
+   while(i < len && (StringGetCharacter(json, i) == ' ' || StringGetCharacter(json, i) == '\t'))
+      i++;
+   if(i >= len || StringGetCharacter(json, i) != '[')
       return 0;
 
-   int len = StringLen(json);
    int count = 0;
-   int i = arrStart + 1;
+   i++;
    bool inStr = false;
    while(i < len && count < maxItems)
    {
@@ -186,6 +192,12 @@ int JsonSplitDataArray(const string json, string &items[], const int maxItems)
       i++;
    }
    return count;
+}
+
+// Ekstrak elemen objek ke-0..N dari array "data":[{...},{...}].
+int JsonSplitDataArray(const string json, string &items[], const int maxItems)
+{
+   return JsonSplitObjectArray(json, "data", items, maxItems);
 }
 
 #endif

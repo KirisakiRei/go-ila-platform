@@ -212,6 +212,16 @@ export type RiskSimResult = {
   peringatan: string[]
 }
 
+export type SLMoveRule = {
+  trigger_r: number
+  move_sl_to_r: number
+}
+
+export type PartialCloseRule = {
+  trigger_r: number
+  percent: number
+}
+
 export type BrokerAccount = {
   id: string
   broker_type: BrokerType
@@ -228,6 +238,9 @@ export type BrokerAccount = {
   partial_close_enabled?: boolean
   partial_close_percent?: number
   partial_close_trigger_r?: number
+  target_rr?: number | null
+  sl_rules?: SLMoveRule[]
+  partial_rules?: PartialCloseRule[]
   is_active: boolean
   is_frozen: boolean
   is_dry_run: boolean
@@ -293,6 +306,9 @@ export type UpdateAccountPayload = {
   partial_close_enabled?: boolean
   partial_close_percent?: number
   partial_close_trigger_r?: number
+  target_rr?: number
+  sl_rules?: SLMoveRule[]
+  partial_rules?: PartialCloseRule[]
   is_active?: boolean
   is_dry_run?: boolean
   /** Diisi hanya saat token broker diganti; kosong berarti token lama dipakai. */

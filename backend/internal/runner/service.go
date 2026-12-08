@@ -1591,18 +1591,27 @@ func (s *Service) executeBrokerOrder(
 	isAuto bool,
 ) error {
 	now := s.opts.Clock()
+	effectiveTP, effectiveRR := model.ResolveTakeProfit(
+		signal.Direction,
+		signal.EntryPrice,
+		signal.StopLoss,
+		signal.TakeProfit,
+		account.TargetRR,
+	)
 	position := &model.Position{
-		UserID:          user.ID,
-		BrokerAccountID: account.ID,
-		SourceSignalID:  signal.SignalID,
-		Symbol:          signal.Symbol,
-		StrategyVersion: signal.StrategyVersion,
-		Direction:       signal.Direction,
-		StopLoss:        signal.StopLoss,
-		TakeProfit:      signal.TakeProfit,
-		IsDryRun:        dryRun,
-		Status:          PositionOpen,
-		OpenedAt:        now,
+		UserID:            user.ID,
+		BrokerAccountID:   account.ID,
+		SourceSignalID:    signal.SignalID,
+		Symbol:            signal.Symbol,
+		StrategyVersion:   signal.StrategyVersion,
+		Direction:         signal.Direction,
+		StopLoss:          signal.StopLoss,
+		TakeProfit:        effectiveTP,
+		InitialStopLoss:   signal.StopLoss,
+		EffectiveTargetRR: effectiveRR,
+		IsDryRun:          dryRun,
+		Status:            PositionOpen,
+		OpenedAt:          now,
 	}
 
 	// Langkah 4: hitung lot dari equity live (plans/05 §6.2).
@@ -1623,6 +1632,7 @@ func (s *Service) executeBrokerOrder(
 		}
 	}
 	position.LotSize = calc.Lots
+	position.InitialLotSize = calc.Lots
 	position.RiskPercent = calc.RiskPercent
 	position.OpenPrice = signal.EntryPrice
 
@@ -1641,7 +1651,7 @@ func (s *Service) executeBrokerOrder(
 			Side:       signal.Direction,
 			Lots:       calc.Lots,
 			StopLoss:   signal.StopLoss,
-			TakeProfit: signal.TakeProfit,
+			TakeProfit: effectiveTP,
 			Comment:    signal.SignalID,
 			ClientID:   key,
 		}

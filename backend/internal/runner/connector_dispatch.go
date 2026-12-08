@@ -17,11 +17,13 @@ import (
 const connectorCommandTTL = 45 * time.Second
 
 type connectorProtectionPayload struct {
-	BreakevenEnabled     bool    `json:"breakeven_enabled"`
-	BreakevenTriggerR    float64 `json:"breakeven_trigger_r"`
-	PartialCloseEnabled  bool    `json:"partial_close_enabled"`
-	PartialClosePercent  int     `json:"partial_close_percent"`
-	PartialCloseTriggerR float64 `json:"partial_close_trigger_r"`
+	BreakevenEnabled     bool                     `json:"breakeven_enabled"`
+	BreakevenTriggerR    float64                  `json:"breakeven_trigger_r"`
+	PartialCloseEnabled  bool                     `json:"partial_close_enabled"`
+	PartialClosePercent  int                      `json:"partial_close_percent"`
+	PartialCloseTriggerR float64                  `json:"partial_close_trigger_r"`
+	SLRules              []model.SLMoveRule       `json:"sl_rules,omitempty"`
+	PartialRules         []model.PartialCloseRule `json:"partial_rules,omitempty"`
 }
 
 type connectorOpenPayload struct {
@@ -111,6 +113,14 @@ func (s *Service) dispatchConnectorOpen(
 		jitterMS = 1500
 	}
 
+	effectiveTP, _ := model.ResolveTakeProfit(
+		signal.Direction,
+		signal.EntryPrice,
+		signal.StopLoss,
+		signal.TakeProfit,
+		account.TargetRR,
+	)
+
 	payload := connectorOpenPayload{
 		SignalID:        signal.SignalID,
 		Symbol:          signal.Symbol,
@@ -121,7 +131,7 @@ func (s *Service) dispatchConnectorOpen(
 		FixedLot:        account.LotSize,
 		EntryRef:        signal.EntryPrice,
 		StopLoss:        signal.StopLoss,
-		TakeProfit:      signal.TakeProfit,
+		TakeProfit:      effectiveTP,
 		MaxSlippagePips: 3.0,
 		MagicNumber:     account.ConnectorMagic,
 		JitterMS:        jitterMS,
@@ -131,6 +141,8 @@ func (s *Service) dispatchConnectorOpen(
 			PartialCloseEnabled:  account.PartialCloseEnabled,
 			PartialClosePercent:  account.PartialClosePercent,
 			PartialCloseTriggerR: account.PartialCloseTriggerR,
+			SLRules:              account.EffectiveSLRules(),
+			PartialRules:         account.EffectivePartialRules(),
 		},
 	}
 	raw, err := json.Marshal(payload)

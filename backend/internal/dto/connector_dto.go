@@ -1,6 +1,10 @@
 package dto
 
-import "time"
+import (
+	"time"
+
+	"ila/backend/internal/model"
+)
 
 // ConnectorHealthResponse merangkum status kesehatan konektor lokal per akun.
 type ConnectorHealthResponse struct {
@@ -62,21 +66,24 @@ type ConnectorHeartbeatRequest struct {
 
 // ConnectorAccountConfig dikirim balik saat heartbeat agar konektor tahu aturan terbaru.
 type ConnectorAccountConfig struct {
-	AccountID            string  `json:"account_id"`
-	BrokerType           string  `json:"broker_type"`
-	Mode                 string  `json:"mode"`
-	RiskMode             string  `json:"risk_mode"`
-	RiskPercent          float64 `json:"risk_percent"`
-	LotSize              float64 `json:"lot_size"`
-	MaxDailyTrades       int     `json:"max_daily_trades"`
-	MagicNumber          int64   `json:"magic_number"`
-	BreakevenEnabled     bool    `json:"breakeven_enabled"`
-	BreakevenTriggerR    float64 `json:"breakeven_trigger_r"`
-	PartialCloseEnabled  bool    `json:"partial_close_enabled"`
-	PartialClosePercent  int     `json:"partial_close_percent"`
-	PartialCloseTriggerR float64 `json:"partial_close_trigger_r"`
-	IsActive             bool    `json:"is_active"`
-	IsFrozen             bool    `json:"is_frozen"`
+	AccountID            string                   `json:"account_id"`
+	BrokerType           string                   `json:"broker_type"`
+	Mode                 string                   `json:"mode"`
+	RiskMode             string                   `json:"risk_mode"`
+	RiskPercent          float64                  `json:"risk_percent"`
+	LotSize              float64                  `json:"lot_size"`
+	MaxDailyTrades       int                      `json:"max_daily_trades"`
+	MagicNumber          int64                    `json:"magic_number"`
+	BreakevenEnabled     bool                     `json:"breakeven_enabled"`
+	BreakevenTriggerR    float64                  `json:"breakeven_trigger_r"`
+	PartialCloseEnabled  bool                     `json:"partial_close_enabled"`
+	PartialClosePercent  int                      `json:"partial_close_percent"`
+	PartialCloseTriggerR float64                  `json:"partial_close_trigger_r"`
+	TargetRR             *float64                 `json:"target_rr,omitempty"`
+	SLRules              []model.SLMoveRule       `json:"sl_rules,omitempty"`
+	PartialRules         []model.PartialCloseRule `json:"partial_rules,omitempty"`
+	IsActive             bool                     `json:"is_active"`
+	IsFrozen             bool                     `json:"is_frozen"`
 }
 
 // ConnectorHeartbeatResponse adalah balasan heartbeat beserta konfigurasi akun terkini.
@@ -88,11 +95,13 @@ type ConnectorHeartbeatResponse struct {
 
 // ConnectorProtectionPayload adalah snapshot aturan BE/Partial yang disertakan pada perintah OPEN.
 type ConnectorProtectionPayload struct {
-	BreakevenEnabled     bool    `json:"breakeven_enabled"`
-	BreakevenTriggerR    float64 `json:"breakeven_trigger_r"`
-	PartialCloseEnabled  bool    `json:"partial_close_enabled"`
-	PartialClosePercent  int     `json:"partial_close_percent"`
-	PartialCloseTriggerR float64 `json:"partial_close_trigger_r"`
+	BreakevenEnabled     bool                     `json:"breakeven_enabled"`
+	BreakevenTriggerR    float64                  `json:"breakeven_trigger_r"`
+	PartialCloseEnabled  bool                     `json:"partial_close_enabled"`
+	PartialClosePercent  int                      `json:"partial_close_percent"`
+	PartialCloseTriggerR float64                  `json:"partial_close_trigger_r"`
+	SLRules              []model.SLMoveRule       `json:"sl_rules,omitempty"`
+	PartialRules         []model.PartialCloseRule `json:"partial_rules,omitempty"`
 }
 
 // ConnectorOpenPayload adalah muatan perintah OPEN untuk MT5 EA / Desktop / Android APK.

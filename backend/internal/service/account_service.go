@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -675,40 +677,112 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 		account.MaxWinStop = &v
 	}
 
-	if req.BreakevenEnabled != nil {
-		account.BreakevenEnabled = *req.BreakevenEnabled
-	}
-	if req.BreakevenTriggerR != nil {
-		triggerR, triggerErr := normalizeProtectionTriggerR(*req.BreakevenTriggerR, "trigger break even")
-		if triggerErr != nil {
-			return nil, triggerErr
+	if req.TargetRR != nil {
+		v := *req.TargetRR
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, fmt.Errorf("%w: target reward tidak valid", apperror.ErrBadRequest)
 		}
-		account.BreakevenTriggerR = triggerR
-	} else if account.BreakevenTriggerR <= 0 {
-		account.BreakevenTriggerR = model.DefaultBreakevenTriggerR
+		if v <= 0 {
+			account.TargetRR = nil
+		} else {
+			if v < model.MinTargetRR || v > model.MaxTargetRR {
+				return nil, fmt.Errorf("%w: target reward harus antara %.1fR sampai %.1fR",
+					apperror.ErrBadRequest, model.MinTargetRR, model.MaxTargetRR)
+			}
+			rounded := math.Round(v*100) / 100
+			account.TargetRR = &rounded
+		}
 	}
 
-	if req.PartialCloseEnabled != nil {
-		account.PartialCloseEnabled = *req.PartialCloseEnabled
-	}
-	if req.PartialClosePercent != nil {
-		pct := *req.PartialClosePercent
-		if pct < model.MinPartialClosePercent || pct > model.MaxPartialClosePercent {
-			return nil, fmt.Errorf("%w: persentase partial close harus %d%% sampai %d%%",
-				apperror.ErrBadRequest, model.MinPartialClosePercent, model.MaxPartialClosePercent)
+	if req.SLRules != nil {
+		normalized, err := validateSLMoveRules(*req.SLRules, account.TargetRR)
+		if err != nil {
+			return nil, err
 		}
-		account.PartialClosePercent = pct
-	} else if account.PartialClosePercent <= 0 {
-		account.PartialClosePercent = model.DefaultPartialClosePercent
-	}
-	if req.PartialCloseTriggerR != nil {
-		triggerR, triggerErr := normalizeProtectionTriggerR(*req.PartialCloseTriggerR, "trigger partial close")
-		if triggerErr != nil {
-			return nil, triggerErr
+		account.SetSLRules(normalized)
+	} else {
+		legacySLChanged := false
+		if req.BreakevenEnabled != nil {
+			account.BreakevenEnabled = *req.BreakevenEnabled
+			legacySLChanged = true
 		}
-		account.PartialCloseTriggerR = triggerR
-	} else if account.PartialCloseTriggerR <= 0 {
-		account.PartialCloseTriggerR = model.DefaultPartialCloseTriggerR
+		if req.BreakevenTriggerR != nil {
+			triggerR, triggerErr := normalizeProtectionTriggerR(*req.BreakevenTriggerR, "trigger break even")
+			if triggerErr != nil {
+				return nil, triggerErr
+			}
+			account.BreakevenTriggerR = triggerR
+			legacySLChanged = true
+		} else if account.BreakevenTriggerR <= 0 {
+			account.BreakevenTriggerR = model.DefaultBreakevenTriggerR
+		}
+		if legacySLChanged {
+			// Reset JSON agar perubahan lewat field legacy langsung jadi sumber kebenaran.
+			if account.BreakevenEnabled {
+				account.SetSLRules([]model.SLMoveRule{{TriggerR: account.BreakevenTriggerR, MoveSLToR: 0}})
+			} else {
+				account.SetSLRules(nil)
+			}
+		}
+	}
+
+	if req.PartialRules != nil {
+		normalized, err := validatePartialCloseRules(*req.PartialRules, account.TargetRR)
+		if err != nil {
+			return nil, err
+		}
+		account.SetPartialRules(normalized)
+	} else {
+		legacyPartialChanged := false
+		if req.PartialCloseEnabled != nil {
+			account.PartialCloseEnabled = *req.PartialCloseEnabled
+			legacyPartialChanged = true
+		}
+		if req.PartialClosePercent != nil {
+			pct := *req.PartialClosePercent
+			if pct < model.MinPartialClosePercent || pct > model.MaxPartialClosePercent {
+				return nil, fmt.Errorf("%w: persentase partial close harus %d%% sampai %d%%",
+					apperror.ErrBadRequest, model.MinPartialClosePercent, model.MaxPartialClosePercent)
+			}
+			account.PartialClosePercent = pct
+			legacyPartialChanged = true
+		} else if account.PartialClosePercent <= 0 {
+			account.PartialClosePercent = model.DefaultPartialClosePercent
+		}
+		if req.PartialCloseTriggerR != nil {
+			triggerR, triggerErr := normalizeProtectionTriggerR(*req.PartialCloseTriggerR, "trigger partial close")
+			if triggerErr != nil {
+				return nil, triggerErr
+			}
+			account.PartialCloseTriggerR = triggerR
+			legacyPartialChanged = true
+		} else if account.PartialCloseTriggerR <= 0 {
+			account.PartialCloseTriggerR = model.DefaultPartialCloseTriggerR
+		}
+		if legacyPartialChanged {
+			if account.PartialCloseEnabled {
+				account.SetPartialRules([]model.PartialCloseRule{{
+					TriggerR: account.PartialCloseTriggerR,
+					Percent:  account.PartialClosePercent,
+				}})
+			} else {
+				account.SetPartialRules(nil)
+			}
+		}
+	}
+
+	// Pastikan perubahan TargetRR tidak meninggalkan rule yang trigger-nya melewati TP baru.
+	if req.TargetRR != nil && account.TargetRR != nil {
+		if existingSL := account.EffectiveSLRules(); len(existingSL) > 0 {
+			if _, err := validateSLMoveRules(existingSL, account.TargetRR); err != nil {
+				return nil, err
+			}
+		}
+		if existingPartial := account.EffectivePartialRules(); len(existingPartial) > 0 {
+			if _, err := validatePartialCloseRules(existingPartial, account.TargetRR); err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	// Rotasi kredensial: token / API Key baru ditulis lalu sesi lama di Runner diputus,
@@ -1200,6 +1274,20 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		maxDailyTrades = model.DefaultMaxDailyTrades
 	}
 
+	slRules := account.EffectiveSLRules()
+	if slRules == nil {
+		slRules = []model.SLMoveRule{}
+	}
+	partialRules := account.EffectivePartialRules()
+	if partialRules == nil {
+		partialRules = []model.PartialCloseRule{}
+	}
+	var targetRRPtr *float64
+	if rr := account.EffectiveTargetRR(); rr > 0 {
+		v := rr
+		targetRRPtr = &v
+	}
+
 	resp := dto.AccountResponse{
 		ID:                   account.ID,
 		BrokerType:           account.BrokerType,
@@ -1216,6 +1304,9 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		PartialCloseEnabled:  account.PartialCloseEnabled,
 		PartialClosePercent:  partialClosePercent,
 		PartialCloseTriggerR: partialCloseTriggerR,
+		TargetRR:             targetRRPtr,
+		SLRules:              slRules,
+		PartialRules:         partialRules,
 		IsActive:             account.IsActive,
 		IsFrozen:             account.IsFrozen,
 		IsDryRun:             account.IsDryRun,
@@ -1397,6 +1488,95 @@ func normalizeProtectionTriggerR(value float64, label string) (float64, error) {
 		}
 	}
 	return 0, fmt.Errorf("%w: %s hanya mendukung 0.25R, 0.5R, 1R, atau 1.5R", apperror.ErrBadRequest, label)
+}
+
+func maxAllowedTriggerR(targetRR *float64) float64 {
+	if targetRR != nil && *targetRR > 0 {
+		return *targetRR - model.MinSLMoveGapR
+	}
+	return model.MaxTargetRR - model.MinSLMoveGapR
+}
+
+func validateSLMoveRules(rules []model.SLMoveRule, targetRR *float64) ([]model.SLMoveRule, error) {
+	if len(rules) == 0 {
+		return nil, nil
+	}
+	if len(rules) > model.MaxProtectionSteps {
+		return nil, fmt.Errorf("%w: aturan Auto Move SL maksimal %d tahap", apperror.ErrBadRequest, model.MaxProtectionSteps)
+	}
+	maxTrigger := maxAllowedTriggerR(targetRR)
+	out := make([]model.SLMoveRule, 0, len(rules))
+	for _, r := range rules {
+		if math.IsNaN(r.TriggerR) || math.IsInf(r.TriggerR, 0) || math.IsNaN(r.MoveSLToR) || math.IsInf(r.MoveSLToR, 0) {
+			return nil, fmt.Errorf("%w: nilai R pada aturan SL tidak valid", apperror.ErrBadRequest)
+		}
+		tr := math.Round(r.TriggerR*100) / 100
+		to := math.Round(r.MoveSLToR*100) / 100
+		if tr < model.MinProtectionTriggerR {
+			return nil, fmt.Errorf("%w: trigger SL minimal %.2fR", apperror.ErrBadRequest, model.MinProtectionTriggerR)
+		}
+		if tr > maxTrigger+1e-9 {
+			return nil, fmt.Errorf("%w: trigger SL (%.2fR) harus minimal %.2fR di bawah target TP", apperror.ErrBadRequest, tr, model.MinSLMoveGapR)
+		}
+		if to < 0 {
+			return nil, fmt.Errorf("%w: target geser SL minimal 0R (Break Even)", apperror.ErrBadRequest)
+		}
+		if to > tr-model.MinSLMoveGapR+1e-9 {
+			return nil, fmt.Errorf("%w: target geser SL (%.2fR) harus minimal %.2fR di bawah trigger (%.2fR)", apperror.ErrBadRequest, to, model.MinSLMoveGapR, tr)
+		}
+		out = append(out, model.SLMoveRule{TriggerR: tr, MoveSLToR: to})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].TriggerR < out[j].TriggerR })
+	for i := 1; i < len(out); i++ {
+		if math.Abs(out[i].TriggerR-out[i-1].TriggerR) < 1e-6 {
+			return nil, fmt.Errorf("%w: trigger SL %.2fR tidak boleh duplikat", apperror.ErrBadRequest, out[i].TriggerR)
+		}
+		if out[i].MoveSLToR <= out[i-1].MoveSLToR+1e-6 {
+			return nil, fmt.Errorf("%w: target geser SL harus naik berurutan di tiap tahap", apperror.ErrBadRequest)
+		}
+	}
+	return out, nil
+}
+
+func validatePartialCloseRules(rules []model.PartialCloseRule, targetRR *float64) ([]model.PartialCloseRule, error) {
+	if len(rules) == 0 {
+		return nil, nil
+	}
+	if len(rules) > model.MaxProtectionSteps {
+		return nil, fmt.Errorf("%w: aturan Partial Close maksimal %d tahap", apperror.ErrBadRequest, model.MaxProtectionSteps)
+	}
+	maxTrigger := maxAllowedTriggerR(targetRR)
+	out := make([]model.PartialCloseRule, 0, len(rules))
+	totalPct := 0
+	for _, r := range rules {
+		if math.IsNaN(r.TriggerR) || math.IsInf(r.TriggerR, 0) {
+			return nil, fmt.Errorf("%w: nilai trigger R pada partial close tidak valid", apperror.ErrBadRequest)
+		}
+		tr := math.Round(r.TriggerR*100) / 100
+		if tr < model.MinProtectionTriggerR {
+			return nil, fmt.Errorf("%w: trigger partial close minimal %.2fR", apperror.ErrBadRequest, model.MinProtectionTriggerR)
+		}
+		if tr > maxTrigger+1e-9 {
+			return nil, fmt.Errorf("%w: trigger partial close (%.2fR) harus minimal %.2fR di bawah target TP", apperror.ErrBadRequest, tr, model.MinSLMoveGapR)
+		}
+		if r.Percent < model.MinPartialClosePercent || r.Percent > model.MaxTotalPartialClosePercent {
+			return nil, fmt.Errorf("%w: persentase tiap tahap partial close harus %d%% sampai %d%%",
+				apperror.ErrBadRequest, model.MinPartialClosePercent, model.MaxTotalPartialClosePercent)
+		}
+		totalPct += r.Percent
+		out = append(out, model.PartialCloseRule{TriggerR: tr, Percent: r.Percent})
+	}
+	if totalPct > model.MaxTotalPartialClosePercent {
+		return nil, fmt.Errorf("%w: total partial close (%d%%) maksimal %d%% dari lot awal agar tersisa volume menuju TP",
+			apperror.ErrBadRequest, totalPct, model.MaxTotalPartialClosePercent)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].TriggerR < out[j].TriggerR })
+	for i := 1; i < len(out); i++ {
+		if math.Abs(out[i].TriggerR-out[i-1].TriggerR) < 1e-6 {
+			return nil, fmt.Errorf("%w: trigger partial close %.2fR tidak boleh duplikat", apperror.ErrBadRequest, out[i].TriggerR)
+		}
+	}
+	return out, nil
 }
 
 // tierAccountLimit membaca batas akun broker dari katalog paket.

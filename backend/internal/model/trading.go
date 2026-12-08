@@ -142,6 +142,9 @@ type Position struct {
 	PartialClosedLot    float64    `gorm:"not null;default:0" json:"partial_closed_lot"`
 	PartialClosePrice   float64    `gorm:"not null;default:0" json:"partial_close_price"`
 	PartialClosedProfit *float64   `json:"partial_closed_profit,omitempty"`
+	SLRuleStepDone      int        `gorm:"not null;default:0" json:"sl_rule_step_done"`
+	PartialRuleStepDone int        `gorm:"not null;default:0" json:"partial_rule_step_done"`
+	EffectiveTargetRR   float64    `gorm:"type:numeric(4,2);not null;default:0" json:"effective_target_rr"`
 	ExitPrice           float64    `json:"exit_price"`
 	ProfitLoss          float64    `json:"profit_loss"`
 	OutcomeR            float64    `json:"outcome_r"`

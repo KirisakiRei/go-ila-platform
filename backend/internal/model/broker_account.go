@@ -1,6 +1,12 @@
 package model
 
-import "time"
+import (
+	"encoding/json"
+	"math"
+	"sort"
+	"strings"
+	"time"
+)
 
 // Mode risiko per akun.
 const (
@@ -15,6 +21,12 @@ const (
 	DefaultPartialCloseTriggerR = 1.0
 	MinPartialClosePercent      = 1
 	MaxPartialClosePercent      = 100
+	MaxTotalPartialClosePercent = 90
+	MinTargetRR                 = 1.0
+	MaxTargetRR                 = 6.0
+	MinProtectionTriggerR       = 0.25
+	MinSLMoveGapR               = 0.25
+	MaxProtectionSteps          = 4
 
 	// Bawaan dan batas kuota trade harian per akun broker.
 	DefaultMaxDailyTrades = 2
@@ -50,6 +62,19 @@ const (
 	ConnectorTypeAndroid = "android"
 )
 
+// SLMoveRule mendefinisikan satu tahap pemindahan Stop Loss otomatis berbasis R.
+// MoveSLToR = 0 berarti Break Even (tepat di harga entry); > 0 mengunci profit (mis. +1R).
+type SLMoveRule struct {
+	TriggerR  float64 `json:"trigger_r"`
+	MoveSLToR float64 `json:"move_sl_to_r"`
+}
+
+// PartialCloseRule mendefinisikan satu tahap penutupan parsial berbasis % lot awal.
+type PartialCloseRule struct {
+	TriggerR float64 `json:"trigger_r"`
+	Percent  int     `json:"percent"`
+}
+
 // BrokerAccount adalah akun broker milik user yang dihubungkan ke platform.
 // Kredensial TIDAK disimpan di sini; lihat Credential dengan enkripsi envelope.
 type BrokerAccount struct {
@@ -78,6 +103,12 @@ type BrokerAccount struct {
 	PartialCloseEnabled  bool    `gorm:"not null;default:false" json:"partial_close_enabled"`
 	PartialClosePercent  int     `gorm:"not null;default:50" json:"partial_close_percent"`
 	PartialCloseTriggerR float64 `gorm:"type:numeric(6,2);not null;default:1.0" json:"partial_close_trigger_r"`
+
+	// TargetRR opsional (nil/0 = ikuti TP bawaan sinyal; 1.0..6.0 = hitung TP dari jarak SL x TargetRR).
+	TargetRR *float64 `gorm:"column:target_rr;type:numeric(4,2)" json:"target_rr,omitempty"`
+	// Aturan proteksi multi-tahap (JSON array). Kosong ("") berarti fallback ke field legacy di atas.
+	SLRulesJSON      string `gorm:"column:sl_rules_json;type:text;not null;default:''" json:"-"`
+	PartialRulesJSON string `gorm:"column:partial_rules_json;type:text;not null;default:''" json:"-"`
 
 	IsActive       bool       `gorm:"not null;default:true" json:"is_active"`
 	IsFrozen       bool       `gorm:"not null;default:false" json:"is_frozen"`
@@ -123,6 +154,144 @@ func (a *BrokerAccount) EffectiveMaxWinStop() int {
 		return 0
 	}
 	return *a.MaxWinStop
+}
+
+// EffectiveTargetRR mengembalikan target RR kustom akun (0 berarti mengikuti TP sinyal).
+func (a *BrokerAccount) EffectiveTargetRR() float64 {
+	if a == nil || a.TargetRR == nil || *a.TargetRR <= 0 {
+		return 0
+	}
+	return math.Round(*a.TargetRR*100) / 100
+}
+
+// EffectiveSLRules mengembalikan daftar aturan geser SL terurut berdasarkan TriggerR menaik.
+// Jika SLRulesJSON kosong (akun eksisting), otomatis fallback ke pengaturan Break Even legacy.
+func (a *BrokerAccount) EffectiveSLRules() []SLMoveRule {
+	if a == nil {
+		return nil
+	}
+	raw := strings.TrimSpace(a.SLRulesJSON)
+	if raw != "" {
+		var rules []SLMoveRule
+		if err := json.Unmarshal([]byte(raw), &rules); err == nil {
+			out := make([]SLMoveRule, 0, len(rules))
+			for _, r := range rules {
+				if r.TriggerR > 0 && r.MoveSLToR >= 0 && r.MoveSLToR < r.TriggerR {
+					out = append(out, r)
+				}
+			}
+			sort.Slice(out, func(i, j int) bool { return out[i].TriggerR < out[j].TriggerR })
+			return out
+		}
+	}
+	if !a.BreakevenEnabled {
+		return nil
+	}
+	tr := a.BreakevenTriggerR
+	if tr <= 0 {
+		tr = DefaultBreakevenTriggerR
+	}
+	return []SLMoveRule{{TriggerR: tr, MoveSLToR: 0}}
+}
+
+// EffectivePartialRules mengembalikan daftar aturan partial close terurut berdasarkan TriggerR menaik.
+// Jika PartialRulesJSON kosong (akun eksisting), otomatis fallback ke pengaturan Partial Close legacy.
+func (a *BrokerAccount) EffectivePartialRules() []PartialCloseRule {
+	if a == nil {
+		return nil
+	}
+	raw := strings.TrimSpace(a.PartialRulesJSON)
+	if raw != "" {
+		var rules []PartialCloseRule
+		if err := json.Unmarshal([]byte(raw), &rules); err == nil {
+			out := make([]PartialCloseRule, 0, len(rules))
+			for _, r := range rules {
+				if r.TriggerR > 0 && r.Percent >= MinPartialClosePercent && r.Percent <= MaxPartialClosePercent {
+					out = append(out, r)
+				}
+			}
+			sort.Slice(out, func(i, j int) bool { return out[i].TriggerR < out[j].TriggerR })
+			return out
+		}
+	}
+	if !a.PartialCloseEnabled {
+		return nil
+	}
+	tr := a.PartialCloseTriggerR
+	if tr <= 0 {
+		tr = DefaultPartialCloseTriggerR
+	}
+	pct := a.PartialClosePercent
+	if pct <= 0 {
+		pct = DefaultPartialClosePercent
+	}
+	return []PartialCloseRule{{TriggerR: tr, Percent: pct}}
+}
+
+// SetSLRules menyimpan daftar aturan SL multi-tahap ke JSON dan menyelaraskan
+// tahap pertama ke kolom Break Even legacy untuk kompatibilitas konektor lama.
+func (a *BrokerAccount) SetSLRules(rules []SLMoveRule) {
+	if a == nil {
+		return
+	}
+	if len(rules) == 0 {
+		a.SLRulesJSON = "[]"
+		a.BreakevenEnabled = false
+		return
+	}
+	sorted := append([]SLMoveRule(nil), rules...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].TriggerR < sorted[j].TriggerR })
+	if b, err := json.Marshal(sorted); err == nil {
+		a.SLRulesJSON = string(b)
+	}
+	a.BreakevenEnabled = true
+	a.BreakevenTriggerR = sorted[0].TriggerR
+}
+
+// SetPartialRules menyimpan daftar aturan partial close multi-tahap ke JSON dan
+// menyelaraskan tahap pertama ke kolom Partial Close legacy untuk kompatibilitas konektor lama.
+func (a *BrokerAccount) SetPartialRules(rules []PartialCloseRule) {
+	if a == nil {
+		return
+	}
+	if len(rules) == 0 {
+		a.PartialRulesJSON = "[]"
+		a.PartialCloseEnabled = false
+		return
+	}
+	sorted := append([]PartialCloseRule(nil), rules...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].TriggerR < sorted[j].TriggerR })
+	if b, err := json.Marshal(sorted); err == nil {
+		a.PartialRulesJSON = string(b)
+	}
+	a.PartialCloseEnabled = true
+	a.PartialCloseTriggerR = sorted[0].TriggerR
+	a.PartialClosePercent = sorted[0].Percent
+}
+
+// ResolveTakeProfit menghitung harga Take Profit dan rasio R efektif untuk satu akun.
+// Jika targetRR nil atau <= 0, TP mengikuti angka bawaan sinyal.
+func ResolveTakeProfit(direction string, entry, stopLoss, signalTP float64, targetRR *float64) (float64, float64) {
+	riskDist := math.Abs(entry - stopLoss)
+	if riskDist <= 0 {
+		return signalTP, 0
+	}
+	if targetRR == nil || *targetRR <= 0 {
+		rr := 0.0
+		if signalTP > 0 {
+			rr = math.Round((math.Abs(signalTP-entry)/riskDist)*100) / 100
+		}
+		return signalTP, rr
+	}
+	rr := math.Round(*targetRR*100) / 100
+	dir := strings.ToUpper(strings.TrimSpace(direction))
+	tp := entry + riskDist*rr
+	if dir == "SELL" {
+		tp = entry - riskDist*rr
+	}
+	// Pertahankan jumlah desimal yang rapi agar tidak memicu penolakan presisi broker.
+	tp = math.Round(tp*100000) / 100000
+	return tp, rr
 }
 
 // Credential menyimpan blob kredensial yang sudah terenkripsi.

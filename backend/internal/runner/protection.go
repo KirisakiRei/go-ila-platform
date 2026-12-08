@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -33,9 +34,21 @@ func (s *Service) evaluateProtection(
 	pos *model.Position,
 	live broker.PositionState,
 ) bool {
-	needBE := account.BreakevenEnabled && pos.BreakevenMovedAt == nil
-	needPartial := account.PartialCloseEnabled && pos.PartialClosedAt == nil
-	if !needBE && !needPartial {
+	slRules := account.EffectiveSLRules()
+	partialRules := account.EffectivePartialRules()
+
+	slDone := pos.SLRuleStepDone
+	if slDone == 0 && pos.BreakevenMovedAt != nil {
+		slDone = 1
+	}
+	partialDone := pos.PartialRuleStepDone
+	if partialDone == 0 && pos.PartialClosedAt != nil {
+		partialDone = 1
+	}
+
+	needSL := slDone < len(slRules)
+	needPartial := partialDone < len(partialRules)
+	if !needSL && !needPartial {
 		return false
 	}
 
@@ -70,7 +83,7 @@ func (s *Service) evaluateProtection(
 	now := s.opts.Clock()
 
 	// Backfill snapshot SL & lot awal bagi posisi lama yang sudah terbuka
-	// sebelum fitur ini aktif, sehingga OutcomeR tetap benar setelah BE/Partial.
+	// sebelum fitur ini aktif, sehingga OutcomeR & partial tetap akurat.
 	if pos.InitialStopLoss <= 0 {
 		pos.InitialStopLoss = initialSL
 	}
@@ -82,74 +95,116 @@ func (s *Service) evaluateProtection(
 		}
 	}
 
-	// 1. Auto Break Even: pindahkan SL tepat ke OpenPrice (0 offset).
-	if needBE {
-		triggerR := account.BreakevenTriggerR
-		if triggerR <= 0 {
-			triggerR = model.DefaultBreakevenTriggerR
+	// 1. Auto Move SL bertahap (selalu sebelum Partial Close jika trigger R sama).
+	// Jika harga meloncat melewati beberapa tahap sekaligus, langsung terapkan tahap tertinggi.
+	if needSL {
+		targetIdx := -1
+		for idx := slDone; idx < len(slRules); idx++ {
+			if currentR >= slRules[idx].TriggerR {
+				targetIdx = idx
+			} else {
+				break
+			}
 		}
-		if currentR >= triggerR {
-			if slAlreadyAtOrBetterThanEntry(pos.Direction, pos.OpenPrice, live.StopLoss) {
+		if targetIdx >= 0 {
+			rule := slRules[targetIdx]
+			targetSL := slPriceAtR(pos.Direction, pos.OpenPrice, riskDist, rule.MoveSLToR)
+			cooldownKey := fmt.Sprintf("%s:sl:%d", pos.ID, targetIdx)
+			if targetIdx == 0 {
+				cooldownKey = pos.ID + ":be"
+			}
+
+			if slAlreadyAtOrBetterThan(pos.Direction, targetSL, live.StopLoss) {
 				pos.StopLoss = live.StopLoss
-				pos.BreakevenMovedAt = &now
-				if err := s.store.UpdatePosition(ctx, pos); err != nil {
-					s.logger.Warn("proteksi: gagal mencatat break even yang sudah aktif di broker",
-						"position_id", pos.ID, "error", err.Error())
-				} else {
-					needBE = false
+				pos.SLRuleStepDone = targetIdx + 1
+				if pos.BreakevenMovedAt == nil {
+					pos.BreakevenMovedAt = &now
 				}
-			} else if !s.inProtectionCooldown(pos.ID+":be", now) {
-				bePrice := pos.OpenPrice
+				if err := s.store.UpdatePosition(ctx, pos); err != nil {
+					s.logger.Warn("proteksi: gagal mencatat geser SL yang sudah aktif di broker",
+						"position_id", pos.ID, "step", targetIdx+1, "error", err.Error())
+				} else {
+					slDone = pos.SLRuleStepDone
+					needSL = slDone < len(slRules)
+				}
+			} else if !s.inProtectionCooldown(cooldownKey, now) {
 				err := pm.ModifyPositionSLTP(ctx, broker.ModifySLTPRequest{
 					Ticket:   pos.TicketNumber,
 					Symbol:   pos.Symbol,
-					StopLoss: &bePrice,
+					StopLoss: &targetSL,
 				})
 				if err != nil {
-					s.setProtectionCooldown(pos.ID+":be", now)
-					s.logger.Warn("proteksi: gagal memindahkan SL ke break even",
+					s.setProtectionCooldown(cooldownKey, now)
+					s.logger.Warn("proteksi: gagal memindahkan SL",
 						"position_id", pos.ID, "ticket", pos.TicketNumber,
-						"symbol", pos.Symbol, "current_r", roundTo(currentR, 2),
-						"trigger_r", triggerR, "error", err.Error())
+						"symbol", pos.Symbol, "step", targetIdx+1,
+						"move_sl_to_r", rule.MoveSLToR, "current_r", roundTo(currentR, 2),
+						"trigger_r", rule.TriggerR, "error", err.Error())
 				} else {
-					pos.StopLoss = bePrice
-					pos.BreakevenMovedAt = &now
-					if err := s.store.UpdatePosition(ctx, pos); err != nil {
-						s.logger.Warn("proteksi: SL sudah di BE namun gagal simpan DB",
-							"position_id", pos.ID, "error", err.Error())
-					} else {
-						needBE = false
+					pos.StopLoss = targetSL
+					pos.SLRuleStepDone = targetIdx + 1
+					if pos.BreakevenMovedAt == nil {
+						pos.BreakevenMovedAt = &now
 					}
-					s.logger.Info("proteksi: break even diterapkan",
+					if err := s.store.UpdatePosition(ctx, pos); err != nil {
+						s.logger.Warn("proteksi: SL sudah digeser namun gagal simpan DB",
+							"position_id", pos.ID, "step", targetIdx+1, "error", err.Error())
+					} else {
+						slDone = pos.SLRuleStepDone
+						needSL = slDone < len(slRules)
+					}
+					s.logger.Info("proteksi: SL dipindahkan",
 						"position_id", pos.ID, "ticket", pos.TicketNumber,
-						"symbol", pos.Symbol, "sl", bePrice,
-						"current_r", roundTo(currentR, 2), "trigger_r", triggerR)
+						"symbol", pos.Symbol, "step", targetIdx+1,
+						"sl", targetSL, "move_sl_to_r", rule.MoveSLToR,
+						"current_r", roundTo(currentR, 2), "trigger_r", rule.TriggerR)
 					if pp, ok := s.pub.(PositionProtectionPublisher); ok {
-						pp.PublishPositionBreakeven(ctx, pos, triggerR)
+						pp.PublishPositionBreakeven(ctx, pos, rule.TriggerR)
 					}
 				}
 			}
 		}
 	}
 
-	// 2. Auto Partial Close: realisasikan 1%–100% volume saat mencapai trigger R.
+	// 2. Auto Partial Close bertahap (berbasis % dari lot awal).
 	if needPartial {
-		triggerR := account.PartialCloseTriggerR
-		if triggerR <= 0 {
-			triggerR = model.DefaultPartialCloseTriggerR
+		openLots := live.Lots
+		if openLots <= 0 {
+			openLots = pos.LotSize
 		}
-		if currentR >= triggerR && !s.inProtectionCooldown(pos.ID+":partial", now) {
-			pct := account.PartialClosePercent
+		baseLots := pos.InitialLotSize
+		if baseLots <= 0 {
+			baseLots = openLots
+		}
+
+		minLot := 0.01
+		lotStep := 0.01
+		specLoaded := false
+
+		for idx := partialDone; idx < len(partialRules); idx++ {
+			rule := partialRules[idx]
+			if currentR < rule.TriggerR {
+				break
+			}
+			cooldownKey := fmt.Sprintf("%s:partial:%d", pos.ID, idx)
+			if idx == 0 {
+				cooldownKey = pos.ID + ":partial"
+			}
+			if s.inProtectionCooldown(cooldownKey, now) {
+				break
+			}
+
+			pct := rule.Percent
 			if pct <= 0 {
 				pct = model.DefaultPartialClosePercent
 			}
-			openLots := live.Lots
-			if openLots <= 0 {
-				openLots = pos.LotSize
-			}
 
 			// UUIDv5 deterministik memastikan retry jaringan tidak menutup slice ganda.
-			idempKey := uuid.NewSHA1(uuid.NameSpaceOID, []byte(pos.ID+":partial")).String()
+			idempSeed := pos.ID + ":partial"
+			if idx > 0 {
+				idempSeed = fmt.Sprintf("%s:partial:%d", pos.ID, idx)
+			}
+			idempKey := uuid.NewSHA1(uuid.NameSpaceOID, []byte(idempSeed)).String()
 
 			if pct >= 100 {
 				_, err := pm.ClosePositionPartial(ctx, broker.PartialCloseRequest{
@@ -160,32 +215,35 @@ func (s *Service) evaluateProtection(
 					IdempotencyKey: idempKey,
 				})
 				if err != nil {
-					s.setProtectionCooldown(pos.ID+":partial", now)
+					s.setProtectionCooldown(cooldownKey, now)
 					s.logger.Warn("proteksi: gagal partial close 100%",
 						"position_id", pos.ID, "ticket", pos.TicketNumber,
 						"symbol", pos.Symbol, "current_r", roundTo(currentR, 2),
 						"error", err.Error())
-				} else {
-					pos.PartialClosedAt = &now
-					pos.PartialClosedLot = openLots
-					pos.PartialClosePrice = price
-					if err := s.store.UpdatePosition(ctx, pos); err != nil {
-						s.logger.Warn("proteksi: partial close 100% berhasil namun gagal simpan DB",
-							"position_id", pos.ID, "error", err.Error())
-					} else {
-						needPartial = false
-					}
-					s.logger.Info("proteksi: partial close 100% (tutup penuh)",
-						"position_id", pos.ID, "ticket", pos.TicketNumber,
-						"symbol", pos.Symbol, "lots", openLots,
-						"current_r", roundTo(currentR, 2), "trigger_r", triggerR)
-					if pp, ok := s.pub.(PositionProtectionPublisher); ok {
-						pp.PublishPositionPartialClose(ctx, pos, openLots, pct, triggerR, true)
-					}
+					break
 				}
-			} else {
-				minLot := 0.01
-				lotStep := 0.01
+				pos.PartialClosedAt = &now
+				pos.PartialClosedLot = roundLotToStep(pos.PartialClosedLot+openLots, lotStep)
+				pos.PartialClosePrice = price
+				pos.LotSize = 0
+				pos.PartialRuleStepDone = len(partialRules)
+				if err := s.store.UpdatePosition(ctx, pos); err != nil {
+					s.logger.Warn("proteksi: partial close 100% berhasil namun gagal simpan DB",
+						"position_id", pos.ID, "error", err.Error())
+				} else {
+					partialDone = pos.PartialRuleStepDone
+				}
+				s.logger.Info("proteksi: partial close 100% (tutup penuh)",
+					"position_id", pos.ID, "ticket", pos.TicketNumber,
+					"symbol", pos.Symbol, "lots", openLots,
+					"current_r", roundTo(currentR, 2), "trigger_r", rule.TriggerR)
+				if pp, ok := s.pub.(PositionProtectionPublisher); ok {
+					pp.PublishPositionPartialClose(ctx, pos, openLots, pct, rule.TriggerR, true)
+				}
+				break
+			}
+
+			if !specLoaded {
 				if spec, err := client.Symbol(ctx, pos.Symbol); err == nil {
 					if spec.MinLot > 0 {
 						minLot = spec.MinLot
@@ -194,95 +252,108 @@ func (s *Service) evaluateProtection(
 						lotStep = spec.LotStep
 					}
 				}
+				specLoaded = true
+			}
 
-				closeLots := floorLotToStep(openLots*float64(pct)/100.0, lotStep)
-				remLots := openLots - closeLots
-				if remLots > 1e-9 && remLots < minLot {
-					// Sisakan minimal minLot agar broker tidak menolak sisa posisi.
-					closeLots = floorLotToStep(openLots-minLot, lotStep)
-				}
+			closeLots := floorLotToStep(baseLots*float64(pct)/100.0, lotStep)
+			if closeLots >= openLots-1e-9 {
+				closeLots = floorLotToStep(openLots-minLot, lotStep)
+			}
+			remLots := openLots - closeLots
+			if remLots > 1e-9 && remLots < minLot {
+				// Sisakan minimal minLot agar broker tidak menolak sisa posisi.
+				closeLots = floorLotToStep(openLots-minLot, lotStep)
+			}
 
-				if closeLots < minLot {
-					// Lot terlalu kecil untuk dibagi: tandai selesai agar tidak
-					// mengulang peringatan di setiap tick.
+			if closeLots < minLot {
+				// Lot terlalu kecil untuk dibagi: tandai step selesai agar tidak spam retry.
+				pos.PartialRuleStepDone = idx + 1
+				if pos.PartialClosedAt == nil {
 					pos.PartialClosedAt = &now
-					pos.PartialClosedLot = 0
-					_ = s.store.UpdatePosition(ctx, pos)
-					needPartial = false
-					s.logger.Warn("proteksi: partial close dilewati karena lot terlalu kecil",
-						"position_id", pos.ID, "ticket", pos.TicketNumber,
-						"open_lots", openLots, "percent", pct, "min_lot", minLot)
-				} else {
-					res, err := pm.ClosePositionPartial(ctx, broker.PartialCloseRequest{
-						Ticket:         pos.TicketNumber,
-						Symbol:         pos.Symbol,
-						Side:           pos.Direction,
-						Lots:           closeLots,
-						IdempotencyKey: idempKey,
-					})
-					if err != nil {
-						s.setProtectionCooldown(pos.ID+":partial", now)
-						s.logger.Warn("proteksi: gagal partial close",
-							"position_id", pos.ID, "ticket", pos.TicketNumber,
-							"symbol", pos.Symbol, "lots", closeLots,
-							"current_r", roundTo(currentR, 2), "error", err.Error())
-					} else {
-						closed := res.ClosedLots
-						if closed <= 0 {
-							closed = closeLots
-						}
-						remaining := openLots - closed
-						if remaining < 1e-9 {
-							remaining = 0
-						}
-						pos.PartialClosedAt = &now
-						pos.PartialClosedLot = closed
-						pos.PartialClosePrice = price
-						pos.LotSize = roundLotToStep(remaining, lotStep)
-						if closedSlices, closedErr := client.ClosedSince(ctx, pos.OpenedAt.Unix()-60); closedErr == nil {
-							var partialSum float64
-							var matched bool
-							var latestAt int64
-							var latestPrice float64
-							for _, slice := range closedSlices {
-								if slice.Ticket != pos.TicketNumber {
-									continue
-								}
-								partialSum = roundTo(partialSum+slice.Profit, 2)
-								matched = true
-								if slice.ClosedAt >= latestAt && slice.ExitPrice > 0 {
-									latestAt = slice.ClosedAt
-									latestPrice = slice.ExitPrice
-								}
-							}
-							if matched {
-								pos.PartialClosedProfit = &partialSum
-								if latestPrice > 0 {
-									pos.PartialClosePrice = latestPrice
-								}
-							}
-						}
-						if err := s.store.UpdatePosition(ctx, pos); err != nil {
-							s.logger.Warn("proteksi: partial close berhasil namun gagal simpan DB",
-								"position_id", pos.ID, "error", err.Error())
-						} else {
-							needPartial = false
-						}
-						s.logger.Info("proteksi: partial close berhasil",
-							"position_id", pos.ID, "ticket", pos.TicketNumber,
-							"symbol", pos.Symbol, "closed_lots", closed,
-							"remaining_lots", pos.LotSize, "percent", pct,
-							"current_r", roundTo(currentR, 2), "trigger_r", triggerR)
-						if pp, ok := s.pub.(PositionProtectionPublisher); ok {
-							pp.PublishPositionPartialClose(ctx, pos, closed, pct, triggerR, res.FullClosed || pos.LotSize <= 0)
-						}
+				}
+				_ = s.store.UpdatePosition(ctx, pos)
+				partialDone = idx + 1
+				s.logger.Warn("proteksi: partial close dilewati karena lot terlalu kecil",
+					"position_id", pos.ID, "ticket", pos.TicketNumber, "step", idx+1,
+					"open_lots", openLots, "base_lots", baseLots, "percent", pct, "min_lot", minLot)
+				continue
+			}
+
+			res, err := pm.ClosePositionPartial(ctx, broker.PartialCloseRequest{
+				Ticket:         pos.TicketNumber,
+				Symbol:         pos.Symbol,
+				Side:           pos.Direction,
+				Lots:           closeLots,
+				IdempotencyKey: idempKey,
+			})
+			if err != nil {
+				s.setProtectionCooldown(cooldownKey, now)
+				s.logger.Warn("proteksi: gagal partial close",
+					"position_id", pos.ID, "ticket", pos.TicketNumber,
+					"symbol", pos.Symbol, "step", idx+1, "lots", closeLots,
+					"current_r", roundTo(currentR, 2), "error", err.Error())
+				break
+			}
+
+			closed := res.ClosedLots
+			if closed <= 0 {
+				closed = closeLots
+			}
+			remaining := openLots - closed
+			if remaining < 1e-9 {
+				remaining = 0
+			}
+			openLots = roundLotToStep(remaining, lotStep)
+			pos.PartialClosedAt = &now
+			pos.PartialClosedLot = roundLotToStep(pos.PartialClosedLot+closed, lotStep)
+			pos.PartialClosePrice = price
+			pos.LotSize = openLots
+			pos.PartialRuleStepDone = idx + 1
+			if closedSlices, closedErr := client.ClosedSince(ctx, pos.OpenedAt.Unix()-60); closedErr == nil {
+				var partialSum float64
+				var matched bool
+				var latestAt int64
+				var latestPrice float64
+				for _, slice := range closedSlices {
+					if slice.Ticket != pos.TicketNumber {
+						continue
+					}
+					partialSum = roundTo(partialSum+slice.Profit, 2)
+					matched = true
+					if slice.ClosedAt >= latestAt && slice.ExitPrice > 0 {
+						latestAt = slice.ClosedAt
+						latestPrice = slice.ExitPrice
+					}
+				}
+				if matched {
+					pos.PartialClosedProfit = &partialSum
+					if latestPrice > 0 {
+						pos.PartialClosePrice = latestPrice
 					}
 				}
 			}
+			if err := s.store.UpdatePosition(ctx, pos); err != nil {
+				s.logger.Warn("proteksi: partial close berhasil namun gagal simpan DB",
+					"position_id", pos.ID, "step", idx+1, "error", err.Error())
+			} else {
+				partialDone = pos.PartialRuleStepDone
+			}
+			s.logger.Info("proteksi: partial close berhasil",
+				"position_id", pos.ID, "ticket", pos.TicketNumber,
+				"symbol", pos.Symbol, "step", idx+1, "closed_lots", closed,
+				"remaining_lots", pos.LotSize, "percent", pct,
+				"current_r", roundTo(currentR, 2), "trigger_r", rule.TriggerR)
+			if pp, ok := s.pub.(PositionProtectionPublisher); ok {
+				pp.PublishPositionPartialClose(ctx, pos, closed, pct, rule.TriggerR, res.FullClosed || pos.LotSize <= 0)
+			}
+			if pos.LotSize <= 0 {
+				break
+			}
 		}
+		needPartial = partialDone < len(partialRules) && pos.LotSize > 0
 	}
 
-	return needBE || needPartial
+	return needSL || needPartial
 }
 
 func isSellDirection(side string) bool {
@@ -299,15 +370,29 @@ func runningR(side string, openPrice, currentPrice, riskDist float64) float64 {
 	return (currentPrice - openPrice) / riskDist
 }
 
-func slAlreadyAtOrBetterThanEntry(side string, openPrice, currentSL float64) bool {
+func slPriceAtR(side string, openPrice, riskDist, targetR float64) float64 {
+	if targetR <= 0 {
+		return openPrice
+	}
+	if isSellDirection(side) {
+		return math.Round((openPrice-riskDist*targetR)*100000) / 100000
+	}
+	return math.Round((openPrice+riskDist*targetR)*100000) / 100000
+}
+
+func slAlreadyAtOrBetterThan(side string, targetSL, currentSL float64) bool {
 	if currentSL <= 0 {
 		return false
 	}
 	const eps = 1e-9
 	if isSellDirection(side) {
-		return currentSL <= openPrice+eps
+		return currentSL <= targetSL+eps
 	}
-	return currentSL >= openPrice-eps
+	return currentSL >= targetSL-eps
+}
+
+func slAlreadyAtOrBetterThanEntry(side string, openPrice, currentSL float64) bool {
+	return slAlreadyAtOrBetterThan(side, openPrice, currentSL)
 }
 
 func floorLotToStep(lots, step float64) float64 {

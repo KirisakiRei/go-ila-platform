@@ -93,13 +93,36 @@ type trackedPosition struct {
 	openPrice       float64
 	initialSL       float64
 	lots            float64
-	beEnabled       bool
-	beTriggerR      float64
-	beDone          bool
-	partialEnabled  bool
-	partialPercent  int
-	partialTriggerR float64
-	partialDone     bool
+	initialLots     float64
+	slRules         []model.SLMoveRule
+	slStepDone      int
+	partialRules    []model.PartialCloseRule
+	partialStepDone int
+}
+
+func resolveConnectorProtection(p dto.ConnectorProtectionPayload) ([]model.SLMoveRule, []model.PartialCloseRule) {
+	slRules := p.SLRules
+	if len(slRules) == 0 && p.BreakevenEnabled {
+		tr := p.BreakevenTriggerR
+		if tr <= 0 {
+			tr = 1.0
+		}
+		slRules = []model.SLMoveRule{{TriggerR: tr, MoveSLToR: 0}}
+	}
+
+	partialRules := p.PartialRules
+	if len(partialRules) == 0 && p.PartialCloseEnabled {
+		tr := p.PartialCloseTriggerR
+		if tr <= 0 {
+			tr = 1.0
+		}
+		pct := p.PartialClosePercent
+		if pct <= 0 || pct >= 100 {
+			pct = 50
+		}
+		partialRules = []model.PartialCloseRule{{TriggerR: tr, Percent: pct}}
+	}
+	return slRules, partialRules
 }
 
 var (
@@ -606,19 +629,18 @@ func (w *accountWorker) handleCommand(ctx context.Context, cmd dto.ConnectorComm
 		return
 	}
 
+	slRules, partialRules := resolveConnectorProtection(p.Protection)
 	w.mu.Lock()
 	w.tracked[res.Ticket] = &trackedPosition{
-		ticket:          res.Ticket,
-		symbol:          p.Symbol,
-		side:            strings.ToUpper(p.Side),
-		openPrice:       res.ExecutedPrice,
-		initialSL:       p.StopLoss,
-		lots:            res.Lots,
-		beEnabled:       p.Protection.BreakevenEnabled,
-		beTriggerR:      p.Protection.BreakevenTriggerR,
-		partialEnabled:  p.Protection.PartialCloseEnabled,
-		partialPercent:  p.Protection.PartialClosePercent,
-		partialTriggerR: p.Protection.PartialCloseTriggerR,
+		ticket:       res.Ticket,
+		symbol:       p.Symbol,
+		side:         strings.ToUpper(p.Side),
+		openPrice:    res.ExecutedPrice,
+		initialSL:    p.StopLoss,
+		lots:         res.Lots,
+		initialLots:  res.Lots,
+		slRules:      slRules,
+		partialRules: partialRules,
 	}
 	w.mu.Unlock()
 
@@ -716,62 +738,93 @@ func (w *accountWorker) monitorOpenPositions(ctx context.Context) {
 		curR := ((live.CurrentPrice - tp.openPrice) * dir) / riskDist
 
 		// Auto Break Even lokal
-		if tp.beEnabled && !tp.beDone && curR >= tp.beTriggerR {
-			if mod, ok := client.(broker.PositionManager); ok {
-				beSL := tp.openPrice
-				curTP := live.TakeProfit
-				var tpPtr *float64
-				if curTP > 0 {
-					tpPtr = &curTP
-				}
-				if err := mod.ModifyPositionSLTP(ctx, broker.ModifySLTPRequest{
-					Ticket:     tp.ticket,
-					Symbol:     tp.symbol,
-					StopLoss:   &beSL,
-					TakeProfit: tpPtr,
-				}); err == nil {
-					tp.beDone = true
-					w.logs.Add("INFO", w.acc.Label, fmt.Sprintf("Auto BE aktif #%s SL -> %.5f", tp.ticket, tp.openPrice))
-					w.api.SendEvent(ctx, dto.ConnectorEventRequest{
-						EventKey:   fmt.Sprintf("%s:BE:%d", tp.ticket, time.Now().Unix()),
-						EventType:  model.ConnectorEventBreakeven,
-						Ticket:     tp.ticket,
-						Symbol:     tp.symbol,
-						StopLoss:   tp.openPrice,
-						OccurredAt: time.Now().UTC().Unix(),
-					})
+		// Multi-step Auto Move SL lokal (lompat ke tahap tertinggi yang tercapai dalam 1 call).
+		if tp.slStepDone < len(tp.slRules) {
+			targetIdx := -1
+			for idx := tp.slStepDone; idx < len(tp.slRules); idx++ {
+				if curR >= tp.slRules[idx].TriggerR {
+					targetIdx = idx
 				}
 			}
-		}
-
-		// Partial Close lokal
-		if tp.partialEnabled && !tp.partialDone && curR >= tp.partialTriggerR {
-			if mod, ok := client.(broker.PositionManager); ok {
-				closeLots := math.Round(live.Lots*(float64(tp.partialPercent)/100.0)*100) / 100
-				if closeLots > 0 && live.Lots-closeLots > 0 {
-					if res, err := mod.ClosePositionPartial(ctx, broker.PartialCloseRequest{
-						Ticket:         tp.ticket,
-						Symbol:         tp.symbol,
-						Side:           tp.side,
-						Lots:           closeLots,
-						IdempotencyKey: fmt.Sprintf("pc-%s-%d", tp.ticket, time.Now().Unix()),
+			if targetIdx >= 0 {
+				rule := tp.slRules[targetIdx]
+				targetSL := math.Round((tp.openPrice+dir*rule.MoveSLToR*riskDist)*1e5) / 1e5
+				alreadyProtected := live.StopLoss > 0 && ((tp.side == "BUY" && live.StopLoss >= targetSL-1e-6) || (tp.side == "SELL" && live.StopLoss <= targetSL+1e-6))
+				if alreadyProtected {
+					tp.slStepDone = targetIdx + 1
+				} else if mod, ok := client.(broker.PositionManager); ok {
+					curTP := live.TakeProfit
+					var tpPtr *float64
+					if curTP > 0 {
+						tpPtr = &curTP
+					}
+					if err := mod.ModifyPositionSLTP(ctx, broker.ModifySLTPRequest{
+						Ticket:     tp.ticket,
+						Symbol:     tp.symbol,
+						StopLoss:   &targetSL,
+						TakeProfit: tpPtr,
 					}); err == nil {
-						tp.partialDone = true
-						rem := math.Round((live.Lots-res.ClosedLots)*10000) / 10000
-						w.logs.Add("INFO", w.acc.Label, fmt.Sprintf("Partial Close #%s %.2f lot", tp.ticket, res.ClosedLots))
+						tp.slStepDone = targetIdx + 1
+						w.logs.Add("INFO", w.acc.Label, fmt.Sprintf("Auto Move SL tahap %d #%s SL -> %.5f (+%.2fR)", targetIdx+1, tp.ticket, targetSL, rule.MoveSLToR))
 						w.api.SendEvent(ctx, dto.ConnectorEventRequest{
-							EventKey:      fmt.Sprintf("%s:PARTIAL:%d", tp.ticket, time.Now().Unix()),
-							EventType:     model.ConnectorEventPartialClose,
-							Ticket:        tp.ticket,
-							Symbol:        tp.symbol,
-							PartialLot:    res.ClosedLots,
-							RemainingLots: rem,
-							PartialPrice:  live.CurrentPrice,
-							OccurredAt:    time.Now().UTC().Unix(),
+							EventKey:   fmt.Sprintf("%s:SL%d:%d", tp.ticket, targetIdx+1, time.Now().Unix()),
+							EventType:  model.ConnectorEventBreakeven,
+							Ticket:     tp.ticket,
+							Symbol:     tp.symbol,
+							StopLoss:   targetSL,
+							OccurredAt: time.Now().UTC().Unix(),
 						})
 					}
 				}
 			}
+		}
+
+		// Multi-step Partial Close lokal berbasis initialLots.
+		baseLots := tp.initialLots
+		if baseLots <= 0 {
+			baseLots = tp.lots
+		}
+		curLots := live.Lots
+		for tp.partialStepDone < len(tp.partialRules) {
+			stepIdx := tp.partialStepDone
+			rule := tp.partialRules[stepIdx]
+			if curR < rule.TriggerR {
+				break
+			}
+			mod, ok := client.(broker.PositionManager)
+			if !ok {
+				break
+			}
+			closeLots := math.Round(baseLots*(float64(rule.Percent)/100.0)*100) / 100
+			if closeLots <= 0 || curLots-closeLots <= 0 {
+				tp.partialStepDone = stepIdx + 1
+				continue
+			}
+			res, err := mod.ClosePositionPartial(ctx, broker.PartialCloseRequest{
+				Ticket:         tp.ticket,
+				Symbol:         tp.symbol,
+				Side:           tp.side,
+				Lots:           closeLots,
+				IdempotencyKey: fmt.Sprintf("pc-%s-s%d-%d", tp.ticket, stepIdx+1, time.Now().Unix()),
+			})
+			if err != nil {
+				break
+			}
+			tp.partialStepDone = stepIdx + 1
+			rem := math.Round((curLots-res.ClosedLots)*10000) / 10000
+			curLots = rem
+			tp.lots = rem
+			w.logs.Add("INFO", w.acc.Label, fmt.Sprintf("Partial Close tahap %d #%s %.2f lot", stepIdx+1, tp.ticket, res.ClosedLots))
+			w.api.SendEvent(ctx, dto.ConnectorEventRequest{
+				EventKey:      fmt.Sprintf("%s:PARTIAL%d:%d", tp.ticket, stepIdx+1, time.Now().Unix()),
+				EventType:     model.ConnectorEventPartialClose,
+				Ticket:        tp.ticket,
+				Symbol:        tp.symbol,
+				PartialLot:    res.ClosedLots,
+				RemainingLots: rem,
+				PartialPrice:  live.CurrentPrice,
+				OccurredAt:    time.Now().UTC().Unix(),
+			})
 		}
 	}
 
