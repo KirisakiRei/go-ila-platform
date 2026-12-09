@@ -16,7 +16,22 @@ import (
 func main() {
 	minimized := flag.Bool("minimized", false, "mulai langsung tersembunyi di System Tray")
 	serverFlag := flag.String("server", "", "timpa alamat server Rekavia (default https://rekavia.com)")
+	uninstallFlag := flag.Bool("uninstall", false, "hapus ILA Platform Desktop dari perangkat ini")
+	quietFlag := flag.Bool("quiet", false, "mode sunyi untuk uninstall")
+	portableFlag := flag.Bool("portable", false, "jalankan tanpa menyalin ke folder instalasi tetap")
 	flag.Parse()
+
+	if *uninstallFlag {
+		if err := runUninstall(*quietFlag); err != nil {
+			fmt.Fprintf(os.Stderr, "gagal uninstall: %v\n", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+
+	if !*portableFlag && ensureInstalledAndRelaunch(os.Args[1:]) {
+		os.Exit(0)
+	}
 
 	releaseLock, err := acquireSingleInstance()
 	if err != nil {

@@ -119,6 +119,7 @@ type trayController struct {
 	hIcon           uintptr
 	origWndProc     uintptr
 	showMsg         uint32
+	quitMsg         uint32
 	taskbarCreated  uint32
 	cb              trayCallbacks
 	balloonShown    atomic.Bool
@@ -161,6 +162,7 @@ func installTray(hwnd uintptr, cb trayCallbacks) *trayController {
 		hwnd:           hwnd,
 		hIcon:          icon,
 		showMsg:        showWindowMessageID(),
+		quitMsg:        quitInstanceMessageID(),
 		taskbarCreated: uint32(tbMsg),
 		cb:             cb,
 	}
@@ -353,6 +355,15 @@ func trayWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 
 	if tc.showMsg != 0 && msg == tc.showMsg {
 		tc.showMainWindow()
+		return 0
+	}
+
+	if tc.quitMsg != 0 && msg == tc.quitMsg {
+		tc.exiting.Store(true)
+		tc.removeIcon()
+		if tc.cb.onQuit != nil {
+			tc.cb.onQuit()
+		}
 		return 0
 	}
 

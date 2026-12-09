@@ -35,10 +35,25 @@ func showWindowMessageID() uint32 {
 	return uint32(r)
 }
 
+func quitInstanceMessageID() uint32 {
+	name, _ := syscall.UTF16PtrFromString("ILAPlatform_QuitInstance")
+	r, _, _ := procRegisterWindowMsgW.Call(uintptr(unsafe.Pointer(name)))
+	return uint32(r)
+}
+
 // notifyExistingInstance memberi sinyal ke instance yang sedang berjalan di System Tray
 // agar langsung menampilkan kembali jendela ILA Platform ke depan layar.
 func notifyExistingInstance() {
 	msg := showWindowMessageID()
+	if msg != 0 {
+		procPostMessageW.Call(hwndBroadcast, uintptr(msg), 0, 0)
+	}
+}
+
+// notifyQuitExistingInstance meminta instance ILA Platform yang aktif keluar secara halus
+// sebelum installer menimpa file executable.
+func notifyQuitExistingInstance() {
+	msg := quitInstanceMessageID()
 	if msg != 0 {
 		procPostMessageW.Call(hwndBroadcast, uintptr(msg), 0, 0)
 	}
@@ -59,19 +74,34 @@ func currentExePath() (string, error) {
 	return filepath.Abs(exe)
 }
 
-// isAutoStartupEnabled memeriksa apakah aplikasi terdaftar pada Windows Startup (HKCU, tanpa Admin).
-func isAutoStartupEnabled() bool {
+func readAutoStartupCommand() string {
 	k, err := registry.OpenKey(registry.CURRENT_USER, autoRunKeyPath, registry.QUERY_VALUE)
 	if err != nil {
-		return false
+		return ""
 	}
 	defer k.Close()
 	val, _, err := k.GetStringValue(autoRunValueName)
-	return err == nil && strings.TrimSpace(val) != ""
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(val)
+}
+
+// isAutoStartupEnabled memeriksa apakah aplikasi terdaftar pada Windows Startup (HKCU, tanpa Admin).
+func isAutoStartupEnabled() bool {
+	return readAutoStartupCommand() != ""
 }
 
 // setAutoStartup mendaftarkan atau mencabut auto-startup Windows di HKCU\...\Run.
 func setAutoStartup(enabled bool) error {
+	exe, err := currentExePath()
+	if err != nil {
+		return err
+	}
+	return setAutoStartupForExe(enabled, exe)
+}
+
+func setAutoStartupForExe(enabled bool, exePath string) error {
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, autoRunKeyPath, registry.SET_VALUE)
 	if err != nil {
 		return fmt.Errorf("membuka registry startup: %w", err)
@@ -86,11 +116,7 @@ func setAutoStartup(enabled bool) error {
 		return err
 	}
 
-	exe, err := currentExePath()
-	if err != nil {
-		return err
-	}
-	cmdLine := fmt.Sprintf(`"%s" --minimized`, exe)
+	cmdLine := fmt.Sprintf(`"%s" --minimized`, exePath)
 	return k.SetStringValue(autoRunValueName, cmdLine)
 }
 
@@ -145,6 +171,10 @@ func createShortcuts() error {
 	if err != nil {
 		return err
 	}
+	return createShortcutsForExe(exe)
+}
+
+func createShortcutsForExe(exe string) error {
 	workDir := filepath.Dir(exe)
 
 	targets := []string{}
