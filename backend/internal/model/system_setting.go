@@ -9,7 +9,7 @@ import "time"
 // (plans/11 Fase I §11.2).
 type SystemSetting struct {
 	Key       string    `gorm:"primaryKey;type:varchar(60)" json:"key"`
-	Value     string    `gorm:"type:varchar(120);not null" json:"value"`
+	Value     string    `gorm:"type:text;not null" json:"value"`
 	Reason    string    `gorm:"type:varchar(500);not null" json:"reason"`
 	UpdatedBy string    `gorm:"type:varchar(36);not null" json:"updated_by"`
 	UpdatedAt time.Time `json:"updated_at"`
