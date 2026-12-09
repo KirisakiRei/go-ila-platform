@@ -60,9 +60,9 @@ describe('UpdateNotesProvider & UpdateNotesModal', () => {
     })
 
     expect(screen.getByText('Update Notes')).toBeTruthy()
+    expect(screen.getByText('Tab Manajemen Trade & Custom Target RR (1R–6R)')).toBeTruthy()
     expect(screen.getByText('Multi-Server Pair Search')).toBeTruthy()
-    expect(screen.getByText('17 Pair Crypto Perpetual')).toBeTruthy()
-    expect(screen.getByText('v2.3')).toBeTruthy()
+    expect(screen.getByText('v2.4')).toBeTruthy()
     expect(getSeenReleaseVersion('user-1')).toBe(LATEST_RELEASE?.version)
 
     fireEvent.click(screen.getByRole('button', { name: 'Mengerti' }))
@@ -129,7 +129,7 @@ describe('UpdateNotesProvider & UpdateNotesModal', () => {
   })
 
   it('opens manually from trigger and marks version as read', () => {
-    markReleaseSeen('2.3', 'user-3')
+    markReleaseSeen('2.4', 'user-3')
 
     render(
       <MemoryRouter initialEntries={['/pengaturan']}>
@@ -140,10 +140,10 @@ describe('UpdateNotesProvider & UpdateNotesModal', () => {
     )
 
     expect(screen.getByTestId('unread-flag').textContent).toBe('unread')
-    fireEvent.click(screen.getByRole('button', { name: /Buka v2\.4/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Buka v2\.5/i }))
 
     expect(screen.getByText('Update Notes')).toBeTruthy()
     expect(screen.getByTestId('unread-flag').textContent).toBe('read')
-    expect(screen.getByRole('link', { name: /Buka Sinyal/i })).toHaveAttribute('href', '/sinyal')
+    expect(screen.getByRole('link', { name: /Buka Akun Broker/i })).toHaveAttribute('href', '/akun')
   })
 })
