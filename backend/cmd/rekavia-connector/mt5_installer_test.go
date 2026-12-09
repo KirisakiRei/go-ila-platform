@@ -3,6 +3,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,5 +116,40 @@ func TestParseCommonIniProfile(t *testing.T) {
 	ini := "[Common]\r\nLogin=680526\r\n[Charts]\r\nProfileLast=MyProfile\r\n"
 	if got := parseCommonIniProfile(ini); got != "MyProfile" {
 		t.Fatalf("want MyProfile, got %q", got)
+	}
+}
+
+func TestDownloadMT5CompiledEASendsBearerAuth(t *testing.T) {
+	fakeEX5 := bytes.Repeat([]byte{0x45, 0x58, 0x35, 0x00}, 1500)
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		if gotAuth != "Bearer rkv_test_token_123456" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(fakeEX5)
+	}))
+	defer srv.Close()
+
+	dst := filepath.Join(t.TempDir(), "RekaviaConnector.ex5")
+	if err := downloadMT5CompiledEA(context.Background(), srv.URL, "rkv_test_token_123456", dst); err != nil {
+		t.Fatalf("expected download to succeed with valid token, got: %v", err)
+	}
+	if gotAuth != "Bearer rkv_test_token_123456" {
+		t.Fatalf("expected Authorization Bearer header, got %q", gotAuth)
+	}
+	saved, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatalf("read saved ea: %v", err)
+	}
+	if !bytes.Equal(saved, fakeEX5) {
+		t.Fatalf("saved binary size mismatch: got %d want %d", len(saved), len(fakeEX5))
+	}
+
+	err = downloadMT5CompiledEA(context.Background(), srv.URL, "wrong_token", filepath.Join(t.TempDir(), "fail.ex5"))
+	if err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+		t.Fatalf("expected HTTP 401 error for invalid token, got: %v", err)
 	}
 }

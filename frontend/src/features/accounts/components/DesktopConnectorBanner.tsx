@@ -33,13 +33,16 @@ export function DesktopConnectorBanner() {
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (includeSettings = false) => {
     const b = getDesktopBridge()
     if (!b) return
     try {
-      const [st, cfg] = await Promise.all([b.getStatus(), b.getSettings()])
+      const [st, cfg] = await Promise.all([
+        b.getStatus(),
+        includeSettings ? b.getSettings() : Promise.resolve(null),
+      ])
       setStatus(st)
-      setSettings(cfg)
+      if (cfg) setSettings(cfg)
       if (typeof b.getUpdateState === 'function') {
         const up = await b.getUpdateState()
         setUpdateState(up)
@@ -51,11 +54,25 @@ export function DesktopConnectorBanner() {
 
   useEffect(() => {
     if (!bridge) return
-    void refresh()
+    const initTimer = window.setTimeout(() => {
+      void refresh(true)
+    }, 0)
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refresh(true)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     const timer = window.setInterval(() => {
-      void refresh()
+      if (document.visibilityState === 'visible') {
+        void refresh(false)
+      }
     }, 3000)
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearTimeout(initTimer)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.clearInterval(timer)
+    }
   }, [bridge, refresh])
 
   if (!bridge) return null
@@ -78,7 +95,7 @@ export function DesktopConnectorBanner() {
     try {
       const res = await bridge.setAutoStartup(!settings.auto_startup)
       if (!res.ok) setNotice(res.error || 'Gagal mengubah pengaturan Auto-Startup.')
-      await refresh()
+      await refresh(true)
     } finally {
       setBusy(false)
     }
@@ -91,7 +108,7 @@ export function DesktopConnectorBanner() {
     try {
       const res = await bridge.setStartMinimized(!settings.start_minimized)
       if (!res.ok) setNotice(res.error || 'Gagal mengubah pengaturan System Tray.')
-      await refresh()
+      await refresh(true)
     } finally {
       setBusy(false)
     }
@@ -107,7 +124,7 @@ export function DesktopConnectorBanner() {
       } else {
         setNotice(res.error || 'Gagal membuat shortcut.')
       }
-      await refresh()
+      await refresh(true)
     } finally {
       setBusy(false)
     }

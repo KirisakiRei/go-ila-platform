@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 
 	webview2 "github.com/jchv/go-webview2"
@@ -42,10 +44,14 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	defer runtime.UnlockOSThread()
 
 	snap := vault.Snapshot()
-	// Pada jalankan pertama kali, buat shortcut Desktop & Start Menu sekali saja.
+	// Pada jalankan pertama kali, buat shortcut Desktop & Start Menu di background
+	// agar jendela WebView2 langsung terbuka tanpa terblokir PowerShell.
 	if !snap.ShortcutsInitialized {
-		_ = createShortcuts()
-		_ = vault.MarkShortcutsInitialized()
+		go func() {
+			if err := createShortcuts(); err == nil {
+				_ = vault.MarkShortcutsInitialized()
+			}
+		}()
 	}
 
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
@@ -77,6 +83,16 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 
 	hwnd := uintptr(w.Window())
 	var tray *trayController
+	var appClosing atomic.Bool
+	var quitOnce sync.Once
+	defer appClosing.Store(true)
+
+	dispatchUI := func(fn func()) {
+		if appClosing.Load() {
+			return
+		}
+		w.Dispatch(fn)
+	}
 
 	shouldDeliverAlert := func(ev engine.AlertEvent) bool {
 		prefs := vault.NotificationPrefs()
@@ -99,9 +115,11 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 
 	toasts := newDesktopToastManager(
 		func(_ string) {
-			if tray != nil {
-				tray.showMainWindow()
-			}
+			dispatchUI(func() {
+				if tray != nil {
+					tray.showMainWindow()
+				}
+			})
 		},
 		func() bool {
 			return vault.NotificationPrefs().Sound
@@ -121,14 +139,19 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	go bridge.Run(ctx)
 
 	quitClean := func() {
-		bridge.Stop()
-		toasts.Stop()
-		if tray != nil {
-			tray.exiting.Store(true)
-			tray.removeIcon()
-		}
-		cancel()
-		w.Terminate()
+		quitOnce.Do(func() {
+			appClosing.Store(true)
+			bridge.Stop()
+			toasts.Stop()
+			cancel()
+			w.Dispatch(func() {
+				if tray != nil {
+					tray.exiting.Store(true)
+					tray.removeIcon()
+				}
+				w.Terminate()
+			})
+		})
 	}
 
 	updaterTokens := func() []string {
@@ -156,9 +179,11 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	}
 
 	updater := newDesktopUpdater(dataDir, snap.ServerURL, nil, updaterTokens, func(version string) {
-		if tray != nil {
-			tray.updateTooltip("ILA Platform — Update v" + version + " siap")
-		}
+		dispatchUI(func() {
+			if tray != nil {
+				tray.updateTooltip("ILA Platform — Update v" + version + " siap")
+			}
+		})
 		toasts.Show(engine.AlertEvent{
 			Title: "Pembaruan Siap (v" + version + ")",
 			Body:  "ILA Platform v" + version + " sudah terunduh. Klik Restart untuk Update.",
@@ -176,14 +201,20 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		},
 		isAutoStart: func() bool { return isAutoStartupEnabled() },
 		toggleAutoStart: func() {
-			_ = setAutoStartup(!isAutoStartupEnabled())
+			go func() {
+				_ = setAutoStartup(!isAutoStartupEnabled())
+			}()
 		},
 		isStartMin: func() bool { return vault.Snapshot().StartMinimized },
 		toggleStartMin: func() {
-			_ = vault.SetStartMinimized(!vault.Snapshot().StartMinimized)
+			go func() {
+				_ = vault.SetStartMinimized(!vault.Snapshot().StartMinimized)
+			}()
 		},
 		createShortcuts: func() {
-			_ = createShortcuts()
+			go func() {
+				_ = createShortcuts()
+			}()
 		},
 		listAccounts: func() []engine.WorkerStatus {
 			list := mgr.Statuses()
@@ -205,15 +236,26 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		onUpdateAction: func() {
 			st := updater.State()
 			if st.Status == "ready" {
-				if err := updater.ApplyAndRestart(quitClean); err != nil {
-					tray.showBalloon("Gagal Memasang Update", err.Error())
-				}
+				go func() {
+					if err := updater.ApplyAndRestart(quitClean); err != nil {
+						errMsg := err.Error()
+						dispatchUI(func() {
+							if tray != nil {
+								tray.showBalloon("Gagal Memasang Update", errMsg)
+							}
+						})
+					}
+				}()
 				return
 			}
 			go func() {
 				res := updater.CheckAndDownload(ctx)
-				if res.Status == "up_to_date" && tray != nil {
-					tray.showBalloon("ILA Platform", "Aplikasi sudah memakai versi terbaru (v"+desktopAppVersion+").")
+				if res.Status == "up_to_date" {
+					dispatchUI(func() {
+						if tray != nil {
+							tray.showBalloon("ILA Platform", "Aplikasi sudah memakai versi terbaru (v"+desktopAppVersion+").")
+						}
+					})
 				}
 			}()
 		},
@@ -221,193 +263,215 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	})
 	defer tray.removeIcon()
 
-	// Pastikan penutupan dari sinyal OS juga menghentikan loop WebView2 bersih.
+	// Pastikan penutupan dari sinyal OS juga menghentikan loop WebView2 dari UI thread.
 	go func() {
 		<-ctx.Done()
-		w.Terminate()
+		quitClean()
 	}()
 
-	// Bind RPC internal yang dibungkus aman oleh window.RekaviaDesktop (hanya pada origin tepercaya).
-	_ = w.Bind("__ilaGetStatus", func() string {
-		s := vault.Snapshot()
-		b, _ := json.Marshal(desktopStatusPayload{
-			Running:   true,
-			Paused:    mgr.Paused(),
-			ServerURL: s.ServerURL,
-			DeviceID:  s.DeviceID,
-			Accounts:  mgr.Statuses(),
-			Logs:      mgr.Logs(),
-		})
-		return string(b)
-	})
+	// Semua RPC dijalankan asinkron pada goroutine terpisah agar UI thread Win32
+	// tidak pernah terblokir (mencegah status Windows "Not Responding").
+	handleRPC := func(method string, arg string) (any, error) {
+		switch method {
+		case "getStatus":
+			s := vault.Snapshot()
+			return desktopStatusPayload{
+				Running:   true,
+				Paused:    mgr.Paused(),
+				ServerURL: s.ServerURL,
+				DeviceID:  s.DeviceID,
+				Accounts:  mgr.Statuses(),
+				Logs:      mgr.Logs(),
+			}, nil
 
-	_ = w.Bind("__ilaSetPaused", func(paused bool) bool {
-		mgr.SetPaused(paused)
-		if paused {
-			tray.updateTooltip("ILA Platform — Dijeda")
-		} else {
-			tray.updateTooltip("ILA Platform — Konektor Aktif")
-		}
-		return mgr.Paused()
-	})
+		case "setPaused":
+			paused := arg == "true"
+			mgr.SetPaused(paused)
+			dispatchUI(func() {
+				if tray == nil {
+					return
+				}
+				if paused {
+					tray.updateTooltip("ILA Platform — Dijeda")
+				} else {
+					tray.updateTooltip("ILA Platform — Konektor Aktif")
+				}
+			})
+			return mgr.Paused(), nil
 
-	_ = w.Bind("__ilaUpsertAccount", func(rawJSON string) string {
-		var cfg store.AccountConfig
-		if err := json.Unmarshal([]byte(rawJSON), &cfg); err != nil {
-			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
-		}
-		saved, err := vault.UpsertAccount(cfg)
-		if err != nil {
-			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
-		}
-		mgr.Reload()
-		out, _ := json.Marshal(map[string]any{
-			"ok": true,
-			"account": map[string]any{
-				"id":          saved.ID,
-				"label":       saved.Label,
-				"broker_type": saved.BrokerType,
-				"enabled":     saved.Enabled,
-			},
-		})
-		return string(out)
-	})
+		case "upsertAccount":
+			var cfg store.AccountConfig
+			if err := json.Unmarshal([]byte(arg), &cfg); err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			saved, err := vault.UpsertAccount(cfg)
+			if err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			mgr.Reload()
+			return map[string]any{
+				"ok": true,
+				"account": map[string]any{
+					"id":          saved.ID,
+					"label":       saved.Label,
+					"broker_type": saved.BrokerType,
+					"enabled":     saved.Enabled,
+				},
+			}, nil
 
-	_ = w.Bind("__ilaDeleteAccount", func(id string) string {
-		if err := vault.DeleteAccount(strings.TrimSpace(id)); err != nil {
-			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
-		}
-		mgr.Reload()
-		return `{"ok":true}`
-	})
+		case "deleteAccount":
+			if err := vault.DeleteAccount(strings.TrimSpace(arg)); err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			mgr.Reload()
+			return map[string]any{"ok": true}, nil
 
-	_ = w.Bind("__ilaGetSettings", func() string {
-		s := vault.Snapshot()
-		b, _ := json.Marshal(desktopAppSettings{
-			AutoStartup:        isAutoStartupEnabled(),
-			StartMinimized:     s.StartMinimized,
-			HasDesktopShortcut: hasDesktopShortcut(),
-			HasStartMenu:       hasStartMenuShortcut(),
-			ServerURL:          s.ServerURL,
-			AppVersion:         desktopAppVersion,
-		})
-		return string(b)
-	})
-	_ = w.Bind("__ilaGetUpdateState", func() string {
-		b, _ := json.Marshal(updater.State())
-		return string(b)
-	})
-	_ = w.Bind("__ilaCheckForUpdates", func() string {
-		st := updater.CheckAndDownload(ctx)
-		b, _ := json.Marshal(st)
-		return string(b)
-	})
-	_ = w.Bind("__ilaRestartToUpdate", func() string {
-		if err := updater.ApplyAndRestart(quitClean); err != nil {
-			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
-		}
-		return `{"ok":true}`
-	})
+		case "getSettings":
+			s := vault.Snapshot()
+			return desktopAppSettings{
+				AutoStartup:        isAutoStartupEnabled(),
+				StartMinimized:     s.StartMinimized,
+				HasDesktopShortcut: hasDesktopShortcut(),
+				HasStartMenu:       hasStartMenuShortcut(),
+				ServerURL:          s.ServerURL,
+				AppVersion:         desktopAppVersion,
+			}, nil
 
-	_ = w.Bind("__ilaSetAutoStartup", func(enabled bool) string {
-		if err := setAutoStartup(enabled); err != nil {
-			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
-		}
-		return fmt.Sprintf(`{"ok":true,"auto_startup":%t}`, isAutoStartupEnabled())
-	})
+		case "getUpdateState":
+			return updater.State(), nil
 
-	_ = w.Bind("__ilaSetStartMinimized", func(enabled bool) string {
-		if err := vault.SetStartMinimized(enabled); err != nil {
-			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
-		}
-		return fmt.Sprintf(`{"ok":true,"start_minimized":%t}`, enabled)
-	})
+		case "checkForUpdates":
+			return updater.CheckAndDownload(ctx), nil
 
-	_ = w.Bind("__ilaCreateShortcuts", func() string {
-		if err := createShortcuts(); err != nil {
-			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
-		}
-		return `{"ok":true}`
-	})
+		case "restartToUpdate":
+			if err := updater.ApplyAndRestart(quitClean); err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			return map[string]any{"ok": true}, nil
 
-	_ = w.Bind("__ilaOpenExternal", func(rawURL string) bool {
-		u, err := url.Parse(strings.TrimSpace(rawURL))
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
-			return false
-		}
-		cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", u.String())
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-		return cmd.Start() == nil
-	})
+		case "setAutoStartup":
+			enabled := arg == "true"
+			if err := setAutoStartup(enabled); err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			return map[string]any{"ok": true, "auto_startup": isAutoStartupEnabled()}, nil
 
-	_ = w.Bind("__ilaDiscoverMT5", func() string {
-		res := DiscoverMT5Terminals()
-		b, _ := json.Marshal(res)
-		return string(b)
-	})
+		case "setStartMinimized":
+			enabled := arg == "true"
+			if err := vault.SetStartMinimized(enabled); err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			return map[string]any{"ok": true, "start_minimized": enabled}, nil
 
-	_ = w.Bind("__ilaBrowseMT5Folder", func() string {
-		dir, cancelled, err := BrowseMT5Folder()
-		if err != nil {
-			b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
-			return string(b)
-		}
-		if cancelled {
-			return `{"ok":false,"cancelled":true}`
-		}
-		term, err := InspectMT5Portable(dir)
-		if err != nil {
-			b, _ := json.Marshal(map[string]any{"ok": false, "error": err.Error()})
-			return string(b)
-		}
-		b, _ := json.Marshal(map[string]any{"ok": true, "terminal": term})
-		return string(b)
-	})
+		case "createShortcuts":
+			if err := createShortcuts(); err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			return map[string]any{"ok": true}, nil
 
-	_ = w.Bind("__ilaInstallMT5", func(rawJSON string) string {
-		var payload MT5InstallPayload
-		if err := json.Unmarshal([]byte(rawJSON), &payload); err != nil {
-			b, _ := json.Marshal(MT5InstallResult{OK: false, Error: "Payload konfigurasi MT5 tidak valid: " + err.Error()})
-			return string(b)
-		}
-		if strings.TrimSpace(payload.ServerURL) == "" {
-			payload.ServerURL = vault.Snapshot().ServerURL
-		}
-		res := InstallMT5EA(ctx, payload, allowedHost)
-		b, _ := json.Marshal(res)
-		return string(b)
-	})
+		case "openExternal":
+			u, err := url.Parse(strings.TrimSpace(arg))
+			if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+				return false, nil
+			}
+			cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", u.String())
+			cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+			return cmd.Start() == nil, nil
 
-	_ = w.Bind("__ilaGetNotificationPrefs", func() string {
-		b, _ := json.Marshal(vault.NotificationPrefs())
-		return string(b)
-	})
+		case "discoverMT5":
+			return DiscoverMT5Terminals(), nil
 
-	_ = w.Bind("__ilaSetNotificationPrefs", func(rawJSON string) string {
-		prefs := vault.NotificationPrefs()
-		if err := json.Unmarshal([]byte(rawJSON), &prefs); err != nil {
-			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
+		case "browseMT5Folder":
+			dir, cancelled, err := BrowseMT5Folder()
+			if err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			if cancelled {
+				return map[string]any{"ok": false, "cancelled": true}, nil
+			}
+			term, err := InspectMT5Portable(dir)
+			if err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			return map[string]any{"ok": true, "terminal": term}, nil
+
+		case "installMT5":
+			var payload MT5InstallPayload
+			if err := json.Unmarshal([]byte(arg), &payload); err != nil {
+				return MT5InstallResult{OK: false, Error: "Payload konfigurasi MT5 tidak valid: " + err.Error()}, nil
+			}
+			if strings.TrimSpace(payload.ServerURL) == "" {
+				payload.ServerURL = vault.Snapshot().ServerURL
+			}
+			return InstallMT5EA(ctx, payload, allowedHost), nil
+
+		case "getNotificationPrefs":
+			return vault.NotificationPrefs(), nil
+
+		case "setNotificationPrefs":
+			prefs := vault.NotificationPrefs()
+			if err := json.Unmarshal([]byte(arg), &prefs); err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			if err := vault.SetNotificationPrefs(prefs); err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			return map[string]any{"ok": true, "prefs": prefs}, nil
+
+		case "sendTestNotification":
+			toasts.Show(engine.AlertEvent{
+				Title: "Tes Notifikasi Desktop",
+				Body:  "Notifikasi ILA Platform aktif dan siap menerima alert trading serta status broker.",
+				Level: "success",
+				URL:   "/app/pengaturan/notifikasi",
+				Tag:   "test:desktop",
+			})
+			return map[string]any{"ok": true}, nil
+
+		case "quitApp":
+			quitClean()
+			return nil, nil
+
+		default:
+			return nil, fmt.Errorf("unknown desktop rpc method: %s", method)
 		}
-		if err := vault.SetNotificationPrefs(prefs); err != nil {
-			return fmt.Sprintf(`{"ok":false,"error":%q}`, err.Error())
-		}
-		out, _ := json.Marshal(map[string]any{"ok": true, "prefs": prefs})
-		return string(out)
-	})
+	}
 
-	_ = w.Bind("__ilaSendTestNotification", func() string {
-		toasts.Show(engine.AlertEvent{
-			Title: "Tes Notifikasi Desktop",
-			Body:  "Notifikasi ILA Platform aktif dan siap menerima alert trading serta status broker.",
-			Level: "success",
-			URL:   "/app/pengaturan/notifikasi",
-			Tag:   "test:desktop",
-		})
-		return `{"ok":true}`
-	})
-
-	_ = w.Bind("__ilaQuitApp", func() {
-		quitClean()
+	_ = w.Bind("__ilaRpc", func(id string, method string, arg string) {
+		go func() {
+			res, err := handleRPC(method, arg)
+			if appClosing.Load() {
+				return
+			}
+			idJSON, _ := json.Marshal(id)
+			if err != nil {
+				errJSON, _ := json.Marshal(err.Error())
+				script := fmt.Sprintf("window.__ilaRpcResolve && window.__ilaRpcResolve(%s, null, %s);", string(idJSON), string(errJSON))
+				dispatchUI(func() {
+					if !appClosing.Load() {
+						w.Eval(script)
+					}
+				})
+				return
+			}
+			resJSON, mErr := json.Marshal(res)
+			if mErr != nil {
+				errJSON, _ := json.Marshal(mErr.Error())
+				script := fmt.Sprintf("window.__ilaRpcResolve && window.__ilaRpcResolve(%s, null, %s);", string(idJSON), string(errJSON))
+				dispatchUI(func() {
+					if !appClosing.Load() {
+						w.Eval(script)
+					}
+				})
+				return
+			}
+			script := fmt.Sprintf("window.__ilaRpcResolve && window.__ilaRpcResolve(%s, %s, null);", string(idJSON), string(resJSON))
+			dispatchUI(func() {
+				if !appClosing.Load() {
+					w.Eval(script)
+				}
+			})
+		}()
 	})
 
 	// Ekspos window.RekaviaDesktop HANYA pada host server tepercaya; hapus binding global
@@ -415,37 +479,75 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	initScript := fmt.Sprintf(`(function(){
 		var host = (window.location && window.location.hostname || '').toLowerCase();
 		var trusted = (host === %q || host === 'rekavia.com' || host === 'localhost' || host === '127.0.0.1');
-		var fns = ['__ilaGetStatus','__ilaSetPaused','__ilaUpsertAccount','__ilaDeleteAccount','__ilaGetSettings','__ilaSetAutoStartup','__ilaSetStartMinimized','__ilaCreateShortcuts','__ilaOpenExternal','__ilaQuitApp','__ilaGetUpdateState','__ilaCheckForUpdates','__ilaRestartToUpdate','__ilaDiscoverMT5','__ilaBrowseMT5Folder','__ilaInstallMT5','__ilaGetNotificationPrefs','__ilaSetNotificationPrefs','__ilaSendTestNotification'];
-		if (!trusted) {
-			fns.forEach(function(k){ try { delete window[k]; } catch(e){} });
+		var rpc = window.__ilaRpc;
+		try { delete window.__ilaRpc; } catch(e){}
+		if (!trusted || typeof rpc !== 'function') {
 			return;
 		}
-		var refs = {};
-		fns.forEach(function(k){ refs[k] = window[k]; try { delete window[k]; } catch(e){} });
+		var seq = 0;
+		var pending = Object.create(null);
+		Object.defineProperty(window, '__ilaRpcResolve', {
+			configurable: false,
+			writable: false,
+			enumerable: false,
+			value: function(id, result, errMsg) {
+				var cb = pending[id];
+				if (!cb) return;
+				delete pending[id];
+				if (errMsg) {
+					cb.reject(new Error(String(errMsg)));
+				} else {
+					cb.resolve(result);
+				}
+			}
+		});
+		function call(method, arg) {
+			return new Promise(function(resolve, reject) {
+				var id = 'r' + (++seq);
+				pending[id] = { resolve: resolve, reject: reject };
+				try {
+					var p = rpc(id, method, arg == null ? '' : String(arg));
+					if (p && typeof p.catch === 'function') {
+						p.catch(function(e) {
+							if (pending[id]) {
+								delete pending[id];
+								reject(e);
+							}
+						});
+					}
+				} catch (e) {
+					delete pending[id];
+					reject(e);
+				}
+			});
+		}
+		function toJSON(obj) {
+			return typeof obj === 'string' ? obj : JSON.stringify(obj);
+		}
 		Object.defineProperty(window, 'RekaviaDesktop', {
 			configurable: false,
 			writable: false,
 			value: Object.freeze({
 				isDesktopApp: function(){ return true; },
-				getStatus: function(){ return refs.__ilaGetStatus().then(function(s){ return JSON.parse(s); }); },
-				setPaused: function(p){ return refs.__ilaSetPaused(!!p); },
-				upsertAccount: function(obj){ return refs.__ilaUpsertAccount(typeof obj === 'string' ? obj : JSON.stringify(obj)).then(function(s){ return JSON.parse(s); }); },
-				deleteAccount: function(id){ return refs.__ilaDeleteAccount(String(id || '')).then(function(s){ return JSON.parse(s); }); },
-				getSettings: function(){ return refs.__ilaGetSettings().then(function(s){ return JSON.parse(s); }); },
-				setAutoStartup: function(v){ return refs.__ilaSetAutoStartup(!!v).then(function(s){ return JSON.parse(s); }); },
-				setStartMinimized: function(v){ return refs.__ilaSetStartMinimized(!!v).then(function(s){ return JSON.parse(s); }); },
-				createShortcuts: function(){ return refs.__ilaCreateShortcuts().then(function(s){ return JSON.parse(s); }); },
-				openExternal: function(u){ return refs.__ilaOpenExternal(String(u || '')); },
-				quitApp: function(){ return refs.__ilaQuitApp(); },
-				getUpdateState: function(){ return refs.__ilaGetUpdateState().then(function(s){ return JSON.parse(s); }); },
-				checkForUpdates: function(){ return refs.__ilaCheckForUpdates().then(function(s){ return JSON.parse(s); }); },
-				restartToUpdate: function(){ return refs.__ilaRestartToUpdate().then(function(s){ return JSON.parse(s); }); },
-				discoverMT5: function(){ return refs.__ilaDiscoverMT5().then(function(s){ return JSON.parse(s); }); },
-				browseMT5Folder: function(){ return refs.__ilaBrowseMT5Folder().then(function(s){ return JSON.parse(s); }); },
-				installMT5: function(obj){ return refs.__ilaInstallMT5(typeof obj === 'string' ? obj : JSON.stringify(obj)).then(function(s){ return JSON.parse(s); }); },
-				getNotificationPrefs: function(){ return refs.__ilaGetNotificationPrefs().then(function(s){ return JSON.parse(s); }); },
-				setNotificationPrefs: function(obj){ return refs.__ilaSetNotificationPrefs(typeof obj === 'string' ? obj : JSON.stringify(obj)).then(function(s){ return JSON.parse(s); }); },
-				sendTestNotification: function(){ return refs.__ilaSendTestNotification().then(function(s){ return JSON.parse(s); }); }
+				getStatus: function(){ return call('getStatus'); },
+				setPaused: function(p){ return call('setPaused', p ? 'true' : 'false'); },
+				upsertAccount: function(obj){ return call('upsertAccount', toJSON(obj)); },
+				deleteAccount: function(id){ return call('deleteAccount', String(id || '')); },
+				getSettings: function(){ return call('getSettings'); },
+				setAutoStartup: function(v){ return call('setAutoStartup', v ? 'true' : 'false'); },
+				setStartMinimized: function(v){ return call('setStartMinimized', v ? 'true' : 'false'); },
+				createShortcuts: function(){ return call('createShortcuts'); },
+				openExternal: function(u){ return call('openExternal', String(u || '')); },
+				quitApp: function(){ return call('quitApp'); },
+				getUpdateState: function(){ return call('getUpdateState'); },
+				checkForUpdates: function(){ return call('checkForUpdates'); },
+				restartToUpdate: function(){ return call('restartToUpdate'); },
+				discoverMT5: function(){ return call('discoverMT5'); },
+				browseMT5Folder: function(){ return call('browseMT5Folder'); },
+				installMT5: function(obj){ return call('installMT5', toJSON(obj)); },
+				getNotificationPrefs: function(){ return call('getNotificationPrefs'); },
+				setNotificationPrefs: function(obj){ return call('setNotificationPrefs', toJSON(obj)); },
+				sendTestNotification: function(){ return call('sendTestNotification'); }
 			})
 		});
 	})();`, allowedHost)

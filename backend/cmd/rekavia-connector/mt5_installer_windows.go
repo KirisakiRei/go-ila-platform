@@ -262,7 +262,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		return MT5InstallResult{OK: false, Error: "Gagal membuat folder MQL5\\Experts: " + err.Error()}
 	}
 	eaDst := filepath.Join(expertsDir, "RekaviaConnector.ex5")
-	if err := downloadMT5CompiledEA(ctx, serverURL+"/api/v1/connectors/downloads/mt5-ea", eaDst); err != nil {
+	if err := downloadMT5CompiledEA(ctx, serverURL+"/api/v1/connectors/downloads/mt5-ea", token, eaDst); err != nil {
 		return MT5InstallResult{OK: false, Error: err.Error()}
 	}
 
@@ -383,13 +383,16 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 	}
 }
 
-func downloadMT5CompiledEA(ctx context.Context, downloadURL, dstPath string) error {
+func downloadMT5CompiledEA(ctx context.Context, downloadURL, bearerToken, dstPath string) error {
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, downloadURL, nil)
 	if err != nil {
 		return fmt.Errorf("URL unduhan EA tidak valid: %w", err)
+	}
+	if tok := strings.TrimSpace(bearerToken); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
 	}
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
@@ -398,6 +401,9 @@ func downloadMT5CompiledEA(ctx context.Context, downloadURL, dstPath string) err
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return fmt.Errorf("autentikasi ditolak (HTTP %d) saat mengunduh EA. Pastikan token konektor akun ini masih aktif lalu coba lagi", resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("server mengembalikan HTTP %d saat mengunduh EA", resp.StatusCode)
 	}
