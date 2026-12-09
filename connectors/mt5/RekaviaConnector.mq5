@@ -3,8 +3,8 @@
 //| Local Connector EA untuk MetaTrader 5 (Zero DLL, Zero Leak)      |
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
-#property copyright "Rekavia"
-#property version   "1.10"
+#property copyright "ILA Platform"
+#property version   "1.20"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -383,10 +383,27 @@ void HandleOpenCommand(const string cmdJSON)
       return;
    }
 
-   // 4. Cek harga live & slippage guard lokal.
-   double ask = SymbolInfoDouble(brokerSym, SYMBOL_ASK);
-   double bid = SymbolInfoDouble(brokerSym, SYMBOL_BID);
+   // 4. Cek harga live (tunggu singkat bila simbol baru ditambahkan ke Market Watch) & slippage guard lokal.
+   double ask = 0.0;
+   double bid = 0.0;
+   for(int wait = 0; wait < 10; wait++)
+   {
+      ask = SymbolInfoDouble(brokerSym, SYMBOL_ASK);
+      bid = SymbolInfoDouble(brokerSym, SYMBOL_BID);
+      if(ask > 0.0 && bid > 0.0)
+         break;
+      Sleep(50);
+   }
    double execPrice = (side == "BUY") ? ask : bid;
+   if(execPrice <= 0.0)
+   {
+      string rej = "{\"status\":\"REJECTED\",\"error_code\":\"NO_QUOTE\",\"error_message\":\"Harga live simbol " + JsonEscape(brokerSym) + " belum tersedia di MT5\"}";
+      string r = "";
+      int l = 0;
+      if(ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/commands/" + cmdID + "/report", rej, 5000, r, l) != 200)
+         EnqueueRetry("POST", "/api/v1/connector/commands/" + cmdID + "/report", rej);
+      return;
+   }
    int digits = (int)SymbolInfoInteger(brokerSym, SYMBOL_DIGITS);
 
    if(entryRef > 0.0 && maxSlipPips > 0.0)
@@ -508,9 +525,14 @@ void EvaluateLocalProtection()
 
       string sym = g_tracked[i].symbol;
       int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      double symPoint = SymbolInfoDouble(sym, SYMBOL_POINT);
+      if(symPoint <= 0.0)
+         symPoint = 0.00001;
       double curPrice = (g_tracked[i].side == "BUY")
          ? SymbolInfoDouble(sym, SYMBOL_BID)
          : SymbolInfoDouble(sym, SYMBOL_ASK);
+      if(curPrice <= 0.0)
+         continue;
       double dir = (g_tracked[i].side == "BUY") ? 1.0 : -1.0;
       double currentR = ((curPrice - g_tracked[i].openPrice) * dir) / riskDist;
 
@@ -528,7 +550,7 @@ void EvaluateLocalProtection()
             double tp = PositionGetDouble(POSITION_TP);
             double curSL = PositionGetDouble(POSITION_SL);
             double newSL = NormalizeDouble(g_tracked[i].openPrice + dir * g_tracked[i].slMoveToR[targetIdx] * riskDist, digits);
-            bool alreadyProtected = (curSL > 0.0) && ((g_tracked[i].side == "BUY" && curSL >= newSL - _Point) || (g_tracked[i].side == "SELL" && curSL <= newSL + _Point));
+            bool alreadyProtected = (curSL > 0.0) && ((g_tracked[i].side == "BUY" && curSL >= newSL - symPoint) || (g_tracked[i].side == "SELL" && curSL <= newSL + symPoint));
             if(alreadyProtected)
             {
                g_tracked[i].slStepDone = targetIdx + 1;
@@ -632,6 +654,8 @@ void OnTimer()
       return;
    g_inTimer = true;
 
+   // Evaluasi proteksi multi-pair tiap 500ms agar tetap berjalan meski simbol chart tempat EA nempel sedang tidak ada tick.
+   EvaluateLocalProtection();
    FlushRetryQueue(g_baseURL, InpConnectorToken, g_deviceID);
 
    datetime now = TimeGMT();

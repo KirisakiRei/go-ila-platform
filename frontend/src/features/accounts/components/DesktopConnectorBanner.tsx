@@ -266,6 +266,16 @@ export function DesktopConnectorBanner() {
         </div>
       </div>
 
+      {(updateState?.status === 'ready' || updateState?.status === 'downloading') &&
+        updateState.notes && (
+          <div className="mt-2.5 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2 text-[11.5px] leading-relaxed text-foreground/90">
+            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+              Catatan v{updateState.latest_version}:
+            </span>{' '}
+            {updateState.notes}
+          </div>
+        )}
+
       {notice && (
         <Alert variant="default" className="mt-3 text-xs">
           {notice}

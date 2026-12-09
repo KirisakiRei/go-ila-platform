@@ -42,7 +42,7 @@ export function MobileTopBar({ user, onOpenMenu, onStartTour }: MobileTopBarProp
         </Link>
       </div>
 
-      {/* Kanan: Update Notes (Tablet) + Panduan (?) + Tema + Notifikasi + Avatar Profil */}
+      {/* Kanan: Update Notes + Panduan (?) + Tema + Notifikasi + Avatar Profil */}
       <div className="flex items-center gap-1">
         {latestVersion && (
           <button
@@ -50,7 +50,7 @@ export function MobileTopBar({ user, onOpenMenu, onStartTour }: MobileTopBarProp
             onClick={openNotes}
             aria-label={`Buka Update Notes versi ${latestVersion}`}
             title="Update Notes"
-            className="mr-0.5 hidden h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-secondary/50 px-2.5 font-mono text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex"
+            className="mr-0.5 inline-flex h-8 items-center gap-1 rounded-lg border border-border/80 bg-secondary/50 px-2 font-mono text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:gap-1.5 sm:px-2.5"
           >
             <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>v{latestVersion}</span>
