@@ -52,30 +52,32 @@ type StringSealer interface {
 
 // SignalConfig adalah pengaturan broadcast sinyal ke Discord yang dikelola admin.
 type SignalConfig struct {
-	Enabled         bool           `json:"enabled"`
-	WebhookURLEnc   string         `json:"webhook_url_enc,omitempty"`
-	MaxDailySignals int            `json:"max_daily_signals"`
-	Symbols         []string       `json:"symbols"`
-	Strategies      []string       `json:"strategies"`
-	Cycles          []string       `json:"cycles"`
-	CycleLimits     map[string]int `json:"cycle_limits,omitempty"`
-	FeedSources     []string       `json:"feed_sources"`
-	RecapEnabled    bool           `json:"recap_enabled"`
-	RecapHourWIB    int            `json:"recap_hour_wib"`
+	Enabled             bool           `json:"enabled"`
+	WebhookURLEnc       string         `json:"webhook_url_enc,omitempty"`
+	MaxDailySignals     int            `json:"max_daily_signals"`
+	Symbols             []string       `json:"symbols"`
+	Strategies          []string       `json:"strategies"`
+	Cycles              []string       `json:"cycles"`
+	CycleLimits         map[string]int `json:"cycle_limits,omitempty"`
+	FeedSources         []string       `json:"feed_sources"`
+	OutcomeAlertEnabled bool           `json:"outcome_alert_enabled"`
+	RecapEnabled        bool           `json:"recap_enabled"`
+	RecapHourWIB        int            `json:"recap_hour_wib"`
 }
 
 // DefaultConfig mengembalikan nilai bawaan yang aman (nonaktif, fokus XAUUSD).
 func DefaultConfig() SignalConfig {
 	return SignalConfig{
-		Enabled:         false,
-		MaxDailySignals: 3,
-		Symbols:         []string{"XAUUSD"},
-		Strategies:      []string{},
-		Cycles:          []string{},
-		CycleLimits:     map[string]int{},
-		FeedSources:     []string{},
-		RecapEnabled:    true,
-		RecapHourWIB:    6,
+		Enabled:             false,
+		MaxDailySignals:     3,
+		Symbols:             []string{"XAUUSD"},
+		Strategies:          []string{},
+		Cycles:              []string{},
+		CycleLimits:         map[string]int{},
+		FeedSources:         []string{},
+		OutcomeAlertEnabled: false,
+		RecapEnabled:        true,
+		RecapHourWIB:        6,
 	}
 }
 

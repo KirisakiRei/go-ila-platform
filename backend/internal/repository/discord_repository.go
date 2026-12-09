@@ -18,22 +18,31 @@ import (
 // DiscordBroadcastView menggabungkan catatan kiriman Discord dengan hasil
 // evaluasi harga sinyal terkini dari tabel signal.
 type DiscordBroadcastView struct {
-	ID              string    `json:"id"`
-	SignalID        string    `json:"signal_id"`
-	Symbol          string    `json:"symbol"`
-	FeedSource      string    `json:"feed_source"`
-	StrategyVersion string    `json:"strategy_version"`
-	Htf             string    `json:"htf"`
-	Ltf             string    `json:"ltf"`
-	Direction       string    `json:"direction"`
-	EntryPrice      float64   `json:"entry_price"`
-	StopLoss        float64   `json:"stop_loss"`
-	TakeProfit      float64   `json:"take_profit"`
-	RiskReward      float64   `json:"risk_reward"`
-	SentDate        string    `json:"sent_date"`
-	SentAt          time.Time `json:"sent_at"`
-	EvalStatus      string    `json:"eval_status"`
-	EvalRLower      float64   `json:"eval_r_lower"`
+	ID                string     `json:"id"`
+	SignalID          string     `json:"signal_id"`
+	Symbol            string     `json:"symbol"`
+	FeedSource        string     `json:"feed_source"`
+	StrategyVersion   string     `json:"strategy_version"`
+	Htf               string     `json:"htf"`
+	Ltf               string     `json:"ltf"`
+	Direction         string     `json:"direction"`
+	EntryPrice        float64    `json:"entry_price"`
+	StopLoss          float64    `json:"stop_loss"`
+	TakeProfit        float64    `json:"take_profit"`
+	RiskReward        float64    `json:"risk_reward"`
+	DailySeq          int        `json:"daily_seq"`
+	CycleSeq          int        `json:"cycle_seq"`
+	CycleLimit        int        `json:"cycle_limit"`
+	MessageID         string     `json:"message_id"`
+	ChannelID         string     `json:"channel_id"`
+	GuildID           string     `json:"guild_id"`
+	OutcomeStatus     string     `json:"outcome_status"`
+	OutcomeNotifiedAt *time.Time `json:"outcome_notified_at,omitempty"`
+	SentDate          string     `json:"sent_date"`
+	SentAt            time.Time  `json:"sent_at"`
+	EvalStatus        string     `json:"eval_status"`
+	EvalRLower        float64    `json:"eval_r_lower"`
+	EvalAt            *time.Time `json:"eval_at,omitempty"`
 }
 
 // DiscordRepository mengelola penyimpanan konfigurasi & riwayat siaran Discord.
@@ -207,9 +216,12 @@ func (r *DiscordRepository) ListRecent(ctx context.Context, limit int) ([]Discor
 		Table("discord_broadcast AS db").
 		Select(`db.id, db.signal_id, db.symbol, db.feed_source, db.strategy_version,
 			db.htf, db.ltf, db.direction, db.entry_price, db.stop_loss, db.take_profit,
-			db.risk_reward, db.sent_date, db.sent_at,
+			db.risk_reward, db.daily_seq, db.cycle_seq, db.cycle_limit,
+			db.message_id, db.channel_id, db.guild_id, db.outcome_status, db.outcome_notified_at,
+			db.sent_date, db.sent_at,
 			COALESCE(s.setup_eval_status, '') AS eval_status,
-			COALESCE(s.setup_eval_r_lower, 0) AS eval_r_lower`).
+			COALESCE(s.setup_eval_r_lower, 0) AS eval_r_lower,
+			s.setup_eval_at AS eval_at`).
 		Joins("LEFT JOIN signal AS s ON s.signal_id = db.signal_id").
 		Order("db.sent_at DESC").
 		Limit(limit).
@@ -218,4 +230,51 @@ func (r *DiscordRepository) ListRecent(ctx context.Context, limit int) ([]Discor
 		return nil, fmt.Errorf("membaca riwayat siaran discord: %w", err)
 	}
 	return rows, nil
+}
+
+// ListPendingOutcomeAlerts mengambil siaran Discord terbaru yang sinyal aslinya
+// sudah berstatus TP atau SL namun alert hasilnya belum pernah dikirim.
+func (r *DiscordRepository) ListPendingOutcomeAlerts(ctx context.Context, since time.Time, limit int) ([]DiscordBroadcastView, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	var rows []DiscordBroadcastView
+	err := r.db.WithContext(ctx).
+		Table("discord_broadcast AS db").
+		Select(`db.id, db.signal_id, db.symbol, db.feed_source, db.strategy_version,
+			db.htf, db.ltf, db.direction, db.entry_price, db.stop_loss, db.take_profit,
+			db.risk_reward, db.daily_seq, db.cycle_seq, db.cycle_limit,
+			db.message_id, db.channel_id, db.guild_id, db.outcome_status, db.outcome_notified_at,
+			db.sent_date, db.sent_at,
+			COALESCE(s.setup_eval_status, '') AS eval_status,
+			COALESCE(s.setup_eval_r_lower, 0) AS eval_r_lower,
+			s.setup_eval_at AS eval_at`).
+		Joins("LEFT JOIN signal AS s ON s.signal_id = db.signal_id").
+		Where("db.outcome_notified_at IS NULL AND db.sent_at >= ?", since).
+		Where("UPPER(COALESCE(s.setup_eval_status, '')) IN ?", []string{model.EvalTP, model.EvalSL}).
+		Order("db.sent_at ASC").
+		Limit(limit).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca pending outcome discord: %w", err)
+	}
+	return rows, nil
+}
+
+// MarkOutcomeNotified menandai satu siaran Discord sudah dikirimkan alert TP/SL-nya.
+func (r *DiscordRepository) MarkOutcomeNotified(ctx context.Context, id, outcomeStatus string, at time.Time) error {
+	if at.IsZero() {
+		at = r.now()
+	}
+	err := r.db.WithContext(ctx).
+		Model(&model.DiscordBroadcast{}).
+		Where("id = ? AND outcome_notified_at IS NULL", id).
+		Updates(map[string]any{
+			"outcome_status":      strings.ToUpper(strings.TrimSpace(outcomeStatus)),
+			"outcome_notified_at": at,
+		}).Error
+	if err != nil {
+		return fmt.Errorf("menandai hasil discord %s: %w", id, err)
+	}
+	return nil
 }

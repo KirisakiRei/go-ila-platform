@@ -29,10 +29,12 @@ func (f watchScopeFlags) Int(_ context.Context, _ string, fallback int) int {
 
 type watchScopeStore struct {
 	Store
-	user       *model.User
-	accounts   []model.BrokerAccount
-	strategies map[string]map[string]bool
-	timeframes map[string]map[string]map[repository.TimeframeKey]repository.TimeframeState
+	user        *model.User
+	accounts    []model.BrokerAccount
+	strategies  map[string]map[string]bool
+	timeframes  map[string]map[string]map[repository.TimeframeKey]repository.TimeframeState
+	usersBySym  []model.User
+	userSignals []*model.UserSignal
 }
 
 func (s *watchScopeStore) FindUserByID(_ context.Context, _ string) (*model.User, error) {
@@ -42,6 +44,60 @@ func (s *watchScopeStore) FindUserByID(_ context.Context, _ string) (*model.User
 func (s *watchScopeStore) ListBrokerAccountsByUser(_ context.Context, _ string) ([]model.BrokerAccount, error) {
 	return s.accounts, nil
 }
+
+func (s *watchScopeStore) ListAccountsBySymbol(_ context.Context, _ string) ([]model.SubscriptionAccount, error) {
+	return nil, nil
+}
+
+func (s *watchScopeStore) ListUsersBySymbol(_ context.Context, _ string) ([]model.User, error) {
+	return s.usersBySym, nil
+}
+
+func (s *watchScopeStore) UpsertUserSignal(_ context.Context, us *model.UserSignal) error {
+	cp := *us
+	s.userSignals = append(s.userSignals, &cp)
+	return nil
+}
+
+func (s *watchScopeStore) RecordSignalEvent(_ context.Context, _ *model.SignalEvent) error {
+	return nil
+}
+
+func (s *watchScopeStore) FindUserSignal(_ context.Context, _, _ string) (*model.UserSignal, error) {
+	return nil, nil
+}
+
+func (s *watchScopeStore) FindSignal(_ context.Context, _ string) (*model.Signal, error) {
+	return nil, nil
+}
+
+type watchScopePublisher struct {
+	published []struct {
+		userID   string
+		signalID string
+		status   string
+		reason   string
+	}
+}
+
+func (p *watchScopePublisher) PublishSignal(_ context.Context, userID, signalID, status, reason string) {
+	p.published = append(p.published, struct {
+		userID   string
+		signalID string
+		status   string
+		reason   string
+	}{userID: userID, signalID: signalID, status: status, reason: reason})
+}
+func (p *watchScopePublisher) PublishTelemetry(_ context.Context, _ string) {}
+func (p *watchScopePublisher) PublishPositionClosed(_ context.Context, _ *model.Position, _ *DailyOutcome) {
+}
+func (p *watchScopePublisher) PublishPositionOpened(_ context.Context, _ *model.Position, _ *model.Signal, _ bool) {
+}
+func (p *watchScopePublisher) PublishPositionBreakeven(_ context.Context, _ *model.Position, _ float64) {
+}
+func (p *watchScopePublisher) PublishPositionPartialClose(_ context.Context, _ *model.Position, _ float64, _ int, _ float64, _ bool) {
+}
+func (p *watchScopePublisher) PublishDailyTradeWarning(_ context.Context, _, _ string, _, _ int) {}
 
 func (s *watchScopeStore) EnabledAccountStrategies(_ context.Context, _ string) (map[string]map[string]bool, error) {
 	return s.strategies, nil
@@ -114,5 +170,90 @@ func TestUserWantsSignal_DefaultOffDanTransisiTanpaBrokerKeBroker(t *testing.T) 
 	}
 	if !svc.userWantsSignal(ctx, userID, sig) {
 		t.Fatal("akun broker yang menyalakan Pantau seharusnya menerima sinyal")
+	}
+}
+
+func TestFanOutReady_UserTanpaBrokerMenerimaOpportunity(t *testing.T) {
+	ctx := context.Background()
+	userID := "d5b146b4-bff8-4e7a-a9d5-36468d058b7c"
+	scopeID := model.UserWatchScopeID(userID)
+	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+
+	user := model.User{
+		Base:   model.Base{ID: userID},
+		Tier:   model.TierPioneer,
+		Status: "active",
+	}
+	st := &watchScopeStore{
+		user:       &user,
+		usersBySym: []model.User{user},
+		timeframes: map[string]map[string]map[repository.TimeframeKey]repository.TimeframeState{
+			scopeID: {
+				"ila-2.0": {
+					{Htf: "H4", Ltf: "M15"}: {Watch: true, Auto: false},
+				},
+			},
+		},
+	}
+	pub := &watchScopePublisher{}
+	svc := &Service{
+		store:  st,
+		pub:    pub,
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		opts: Options{
+			Clock: func() time.Time { return now },
+			Flags: watchScopeFlags{timeframeSwitch: true},
+		},
+	}
+
+	sig := &model.Signal{
+		SignalID:        "sig-xau-1",
+		Symbol:          "XAUUSD",
+		FeedSource:      "FOREXCOM",
+		StrategyVersion: "ila-2.0",
+		Htf:             "H4",
+		Ltf:             "M15",
+		Direction:       "BUY",
+		EntryPrice:      2650,
+		StopLoss:        2640,
+		TakeProfit:      2670,
+		Status:          model.SignalStatusReadyToEntry,
+		PublishedAt:     now,
+		ExpiresAt:       now.Add(15 * time.Minute),
+	}
+
+	// 1. User 0 broker dengan Pantau ON harus menerima OPPORTUNITY (memicu Web Push entry).
+	svc.fanOutReady(ctx, sig)
+	if len(pub.published) != 1 {
+		t.Fatalf("jumlah sinyal terbit = %d, ingin 1", len(pub.published))
+	}
+	if pub.published[0].status != model.SignalStatusOpportunity {
+		t.Fatalf("status = %q, ingin %q", pub.published[0].status, model.SignalStatusOpportunity)
+	}
+	if pub.published[0].reason == string(RejectEntitlement) {
+		t.Fatalf("reason tidak boleh RejectEntitlement agar Web Push tidak diblokir")
+	}
+
+	// 2. Cycle yang Pantau-nya OFF tidak boleh diterbitkan.
+	pub.published = nil
+	sigOff := *sig
+	sigOff.SignalID = "sig-xau-2"
+	sigOff.Htf = "M15"
+	sigOff.Ltf = "M1"
+	svc.fanOutReady(ctx, &sigOff)
+	if len(pub.published) != 0 {
+		t.Fatalf("cycle dengan Pantau OFF tidak boleh menerima sinyal, dapat %d", len(pub.published))
+	}
+
+	// 3. Jika user sudah punya akun broker, jalur watch-only tidak boleh bocor.
+	st.accounts = []model.BrokerAccount{{
+		Base:       model.Base{ID: "acc-1"},
+		UserID:     userID,
+		BrokerType: "matchtrader",
+		IsActive:   true,
+	}}
+	svc.fanOutReady(ctx, sig)
+	if len(pub.published) != 0 {
+		t.Fatalf("user yang sudah punya akun broker tidak boleh lewat jalur watch-only, dapat %d", len(pub.published))
 	}
 }

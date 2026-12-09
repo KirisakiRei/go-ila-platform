@@ -318,6 +318,7 @@ func main() {
 		for {
 			svc.MonitorDryRunPositions(ctx)
 			svc.MonitorSignalEvaluations(ctx)
+			discordNotifier.MaybeSendOutcomeUpdates(ctx)
 			discordNotifier.MaybeSendDailyRecap(ctx)
 			select {
 			case <-ctx.Done():

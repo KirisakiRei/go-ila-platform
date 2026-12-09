@@ -24,38 +24,40 @@ type DiscordBroadcastItem struct {
 
 // DiscordSignalConfigResponse adalah state lengkap panel Discord Signal di Admin.
 type DiscordSignalConfigResponse struct {
-	Enabled          bool                   `json:"enabled"`
-	HasWebhook       bool                   `json:"has_webhook"`
-	WebhookURLMasked string                 `json:"webhook_url_masked"`
-	MaxDailySignals  int                    `json:"max_daily_signals"`
-	SentToday        int64                  `json:"sent_today"`
-	SentTodayByCycle map[string]int64       `json:"sent_today_by_cycle"`
-	TodayWIB         string                 `json:"today_wib"`
-	Symbols          []string               `json:"symbols"`
-	Strategies       []string               `json:"strategies"`
-	Cycles           []string               `json:"cycles"`
-	CycleLimits      map[string]int         `json:"cycle_limits"`
-	FeedSources      []string               `json:"feed_sources"`
-	RecapEnabled     bool                   `json:"recap_enabled"`
-	RecapHourWIB     int                    `json:"recap_hour_wib"`
-	LastRecapDate    string                 `json:"last_recap_date"`
-	AvailableSymbols []string               `json:"available_symbols"`
-	AvailableFeeds   []string               `json:"available_feeds"`
-	AvailableCycles  []discord.CycleOption  `json:"available_cycles"`
-	RecentBroadcasts []DiscordBroadcastItem `json:"recent_broadcasts"`
+	Enabled             bool                   `json:"enabled"`
+	HasWebhook          bool                   `json:"has_webhook"`
+	WebhookURLMasked    string                 `json:"webhook_url_masked"`
+	MaxDailySignals     int                    `json:"max_daily_signals"`
+	SentToday           int64                  `json:"sent_today"`
+	SentTodayByCycle    map[string]int64       `json:"sent_today_by_cycle"`
+	TodayWIB            string                 `json:"today_wib"`
+	Symbols             []string               `json:"symbols"`
+	Strategies          []string               `json:"strategies"`
+	Cycles              []string               `json:"cycles"`
+	CycleLimits         map[string]int         `json:"cycle_limits"`
+	FeedSources         []string               `json:"feed_sources"`
+	OutcomeAlertEnabled bool                   `json:"outcome_alert_enabled"`
+	RecapEnabled        bool                   `json:"recap_enabled"`
+	RecapHourWIB        int                    `json:"recap_hour_wib"`
+	LastRecapDate       string                 `json:"last_recap_date"`
+	AvailableSymbols    []string               `json:"available_symbols"`
+	AvailableFeeds      []string               `json:"available_feeds"`
+	AvailableCycles     []discord.CycleOption  `json:"available_cycles"`
+	RecentBroadcasts    []DiscordBroadcastItem `json:"recent_broadcasts"`
 }
 
 // UpdateDiscordSignalConfigRequest adalah payload pembaruan konfigurasi Discord dari Admin.
 type UpdateDiscordSignalConfigRequest struct {
-	Enabled         bool     `json:"enabled"`
-	WebhookURL      string   `json:"webhook_url"`
-	ClearWebhook    bool     `json:"clear_webhook"`
-	MaxDailySignals int      `json:"max_daily_signals" binding:"min=0,max=50"`
-	Symbols         []string       `json:"symbols"`
-	Strategies      []string       `json:"strategies"`
-	Cycles          []string       `json:"cycles"`
-	CycleLimits     map[string]int `json:"cycle_limits"`
-	FeedSources     []string       `json:"feed_sources"`
-	RecapEnabled    bool     `json:"recap_enabled"`
-	RecapHourWIB    int      `json:"recap_hour_wib" binding:"min=0,max=23"`
+	Enabled             bool           `json:"enabled"`
+	WebhookURL          string         `json:"webhook_url"`
+	ClearWebhook        bool           `json:"clear_webhook"`
+	MaxDailySignals     int            `json:"max_daily_signals" binding:"min=0,max=50"`
+	Symbols             []string       `json:"symbols"`
+	Strategies          []string       `json:"strategies"`
+	Cycles              []string       `json:"cycles"`
+	CycleLimits         map[string]int `json:"cycle_limits"`
+	FeedSources         []string       `json:"feed_sources"`
+	OutcomeAlertEnabled bool           `json:"outcome_alert_enabled"`
+	RecapEnabled        bool           `json:"recap_enabled"`
+	RecapHourWIB        int            `json:"recap_hour_wib" binding:"min=0,max=23"`
 }

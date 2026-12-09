@@ -101,6 +101,7 @@ export default function AdminDiscordPage() {
     c: data.cycles,
     cl: data.cycle_limits,
     f: data.feed_sources,
+    oa: data.outcome_alert_enabled,
     re: data.recap_enabled,
     rh: data.recap_hour_wib,
   })
@@ -125,6 +126,7 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
     return init
   })
   const [feedSources, setFeedSources] = useState<string[]>(config.feed_sources ?? [])
+  const [outcomeAlertEnabled, setOutcomeAlertEnabled] = useState(config.outcome_alert_enabled ?? false)
   const [recapEnabled, setRecapEnabled] = useState(config.recap_enabled)
   const [recapHour, setRecapHour] = useState(config.recap_hour_wib)
   const [pairSearch, setPairSearch] = useState('')
@@ -174,6 +176,7 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
         cycles,
         cycle_limits: parsedCycleLimits,
         feed_sources: feedSources,
+        outcome_alert_enabled: outcomeAlertEnabled,
         recap_enabled: recapEnabled,
         recap_hour_wib: recapHour,
       }),
@@ -611,6 +614,26 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
               </div>
             )}
           </CardContent>
+        </Card>
+
+        {/* Alert Hasil TP / SL */}
+        <Card>
+          <CardHeader className="pb-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <CardTitle className="text-sm">Alert Hasil TP / SL</CardTitle>
+                <CardDescription className="text-xs">
+                  Kirim alert otomatis saat sinyal menyentuh TP atau SL (dilengkapi nomor kode, tautan ke pesan entry, dan pembaruan status kartu entry).
+                </CardDescription>
+              </div>
+              <Switch
+                id="discord-outcome-alert-enabled"
+                checked={outcomeAlertEnabled}
+                onCheckedChange={setOutcomeAlertEnabled}
+                aria-label="Aktifkan alert hasil TP atau SL Discord"
+              />
+            </div>
+          </CardHeader>
         </Card>
 
         {/* Rekap Harian */}

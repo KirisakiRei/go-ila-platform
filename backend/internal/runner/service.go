@@ -892,12 +892,14 @@ func (s *Service) fanOutReady(ctx context.Context, signal *model.Signal) {
 	if err == nil {
 		mulai := s.opts.Clock()
 		s.prosesParalel(ctx, signal, pairs)
+		watchCount := s.fanOutWatchOnlyUsers(ctx, signal, target, pairs)
 		s.logger.Info("penyebaran sinyal selesai",
 			"evt", "signal.fanout",
 			"signal_id", signal.SignalID,
 			"symbol", signal.Symbol,
 			"feed_source", signal.FeedSource,
 			"akun", len(pairs),
+			"pemantau_tanpa_broker", watchCount,
 			"durasi_ms", s.opts.Clock().Sub(mulai).Milliseconds())
 		return
 	}
@@ -963,6 +965,56 @@ func (s *Service) prosesParalel(ctx context.Context, signal *model.Signal, pairs
 	}
 
 	wg.Wait()
+}
+
+// fanOutWatchOnlyUsers meneruskan sinyal READY_TO_ENTRY ke pemantau simbol yang belum
+// memiliki akun broker sama sekali. Jalur ListAccountsBySymbol melakukan INNER JOIN
+// broker_account sehingga user tanpa broker tidak pernah masuk ke prosesParalel.
+func (s *Service) fanOutWatchOnlyUsers(
+	ctx context.Context,
+	signal *model.Signal,
+	target string,
+	accountPairs []model.SubscriptionAccount,
+) int {
+	users, err := s.store.ListUsersBySymbol(ctx, target)
+	if err != nil || len(users) == 0 {
+		return 0
+	}
+
+	seen := make(map[string]struct{}, len(accountPairs))
+	for i := range accountPairs {
+		seen[accountPairs[i].User.ID] = struct{}{}
+	}
+
+	now := s.opts.Clock()
+	if reason := s.validateSignal(ctx, signal, now); reason != RejectNone {
+		return 0
+	}
+
+	sent := 0
+	for i := range users {
+		user := &users[i]
+		if _, already := seen[user.ID]; already {
+			continue
+		}
+		if user.Status != "" && user.Status != "active" {
+			continue
+		}
+		// Begitu user punya akun broker (aktif maupun tidak), evaluasi mengikuti
+		// pengaturan akun broker, bukan scope pantau tanpa broker (`u:<userID>`).
+		accounts, accErr := s.store.ListBrokerAccountsByUser(ctx, user.ID)
+		if accErr != nil || len(accounts) > 0 {
+			continue
+		}
+		if !s.userWantsSignal(ctx, user.ID, signal) {
+			continue
+		}
+		note := pesanPeluang(signal)
+		s.recordUserSignal(ctx, user.ID, signal.SignalID, model.SignalStatusOpportunity, note, nil)
+		s.pub.PublishSignal(ctx, user.ID, signal.SignalID, model.SignalStatusOpportunity, note)
+		sent++
+	}
+	return sent
 }
 
 // processSignalForAccount menjalankan urutan pemeriksaan untuk SATU akun.

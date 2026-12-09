@@ -13,17 +13,20 @@ import (
 )
 
 type fakeStore struct {
-	mu         sync.Mutex
-	settings   map[string]string
-	broadcasts []model.DiscordBroadcast
-	recapRows  map[string][]repository.DiscordBroadcastView
+	mu          sync.Mutex
+	settings    map[string]string
+	broadcasts  []model.DiscordBroadcast
+	recapRows   map[string][]repository.DiscordBroadcastView
+	pendingOut  []repository.DiscordBroadcastView
+	notifiedIDs map[string]string
 }
 
 func newFakeStore(cfg discord.SignalConfig) *fakeStore {
 	raw, _ := json.Marshal(cfg)
 	return &fakeStore{
-		settings:  map[string]string{discord.SettingKeyConfig: string(raw)},
-		recapRows: map[string][]repository.DiscordBroadcastView{},
+		settings:    map[string]string{discord.SettingKeyConfig: string(raw)},
+		recapRows:   map[string][]repository.DiscordBroadcastView{},
+		notifiedIDs: map[string]string{},
 	}
 }
 
@@ -103,9 +106,34 @@ func (f *fakeStore) ListForRecapDate(_ context.Context, dateWIB string) ([]repos
 	return f.recapRows[dateWIB], nil
 }
 
+func (f *fakeStore) ListPendingOutcomeAlerts(_ context.Context, since time.Time, _ int) ([]repository.DiscordBroadcastView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []repository.DiscordBroadcastView
+	for _, r := range f.pendingOut {
+		if _, done := f.notifiedIDs[r.ID]; done {
+			continue
+		}
+		if !r.SentAt.Before(since) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) MarkOutcomeNotified(_ context.Context, id, outcomeStatus string, _ time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.notifiedIDs[id] = outcomeStatus
+	return nil
+}
+
 type fakeSender struct {
-	mu     sync.Mutex
-	embeds []discord.Embed
+	mu          sync.Mutex
+	embeds      []discord.Embed
+	editedIDs   []string
+	editedEmbed []discord.Embed
+	meta        discord.WebhookMeta
 }
 
 func (s *fakeSender) SendEmbed(_ context.Context, _ string, embed discord.Embed) (string, error) {
@@ -113,6 +141,30 @@ func (s *fakeSender) SendEmbed(_ context.Context, _ string, embed discord.Embed)
 	defer s.mu.Unlock()
 	s.embeds = append(s.embeds, embed)
 	return "msg-1", nil
+}
+
+func (s *fakeSender) SendEmbedWithMeta(_ context.Context, _ string, embed discord.Embed) (discord.SendResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.embeds = append(s.embeds, embed)
+	return discord.SendResult{
+		MessageID: "msg-entry-1",
+		ChannelID: s.meta.ChannelID,
+	}, nil
+}
+
+func (s *fakeSender) EditEmbed(_ context.Context, _, messageID string, embed discord.Embed) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.editedIDs = append(s.editedIDs, messageID)
+	s.editedEmbed = append(s.editedEmbed, embed)
+	return nil
+}
+
+func (s *fakeSender) FetchWebhookMeta(_ context.Context, _ string) (discord.WebhookMeta, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.meta, nil
 }
 
 func TestNotifierRespectsDailyQuotaAndCrossFeedDedup(t *testing.T) {
@@ -240,5 +292,112 @@ func TestNotifierRespectsPerCycleLimits(t *testing.T) {
 
 	if len(sender.embeds) != 3 {
 		t.Fatalf("jumlah embed terkirim = %d, ingin 3 (1 H4/M15 + 2 H1/M5)", len(sender.embeds))
+	}
+}
+
+func TestNotifierCycleCounterAndOutcomeAlert(t *testing.T) {
+	cfg := discord.SignalConfig{
+		Enabled:             true,
+		WebhookURLEnc:       "plain:https://discord.com/api/webhooks/1/tok",
+		MaxDailySignals:     0, // tanpa batas harian
+		Symbols:             []string{"XAUUSD"},
+		CycleLimits:         map[string]int{"H4/M15": 2},
+		OutcomeAlertEnabled: true,
+	}
+	store := newFakeStore(cfg)
+	sender := &fakeSender{
+		meta: discord.WebhookMeta{GuildID: "999", ChannelID: "888"},
+	}
+
+	n := New(store, sender, nil, nil)
+	base := time.Date(2026, 12, 9, 10, 0, 0, 0, discord.WIBLocation).UTC()
+	n.clock = func() time.Time { return base }
+
+	n.NotifySignal(&model.Signal{
+		SignalID: "sig-a", Symbol: "XAUUSD", Direction: "BUY",
+		StrategyVersion: "ila-2.0", Htf: "H4", Ltf: "M15",
+		EntryPrice: 2650, StopLoss: 2640, TakeProfit: 2670, RiskReward: 2,
+	})
+	n.NotifySignal(&model.Signal{
+		SignalID: "sig-b", Symbol: "XAUUSD", Direction: "SELL",
+		StrategyVersion: "ila-2.0", Htf: "H4", Ltf: "M15",
+		EntryPrice: 2660, StopLoss: 2670, TakeProfit: 2640, RiskReward: 2,
+	})
+	n.Close()
+
+	if len(sender.embeds) != 2 {
+		t.Fatalf("embed entry terkirim = %d, ingin 2", len(sender.embeds))
+	}
+	// Pastikan entry 1 dan entry 2 menampilkan 1/2 dan 2/2 pada field Sinyal Cycle
+	findField := func(e discord.Embed, name string) string {
+		for _, f := range e.Fields {
+			if f.Name == name {
+				return f.Value
+			}
+		}
+		return ""
+	}
+	if got := findField(sender.embeds[0], "Sinyal Cycle"); got != "`1/2`" {
+		t.Fatalf("entry #1 Sinyal Cycle = %q, ingin `1/2`", got)
+	}
+	if got := findField(sender.embeds[1], "Sinyal Cycle"); got != "`2/2`" {
+		t.Fatalf("entry #2 Sinyal Cycle = %q, ingin `2/2`", got)
+	}
+	if got := findField(sender.embeds[0], "Kuota Harian"); got != "" {
+		t.Fatalf("saat MaxDailySignals=0, Kuota Harian tidak boleh muncul, dapat %q", got)
+	}
+
+	// Simulasikan sig-a kena TP -> alert outcome terkirim + entry lama di-edit
+	closedAt := base.Add(2*time.Hour + 15*time.Minute)
+	store.pendingOut = []repository.DiscordBroadcastView{{
+		ID:              "bc-1",
+		SignalID:        "sig-a",
+		Symbol:          "XAUUSD",
+		Direction:       "BUY",
+		StrategyVersion: "ila-2.0",
+		Htf:             "H4",
+		Ltf:             "M15",
+		EntryPrice:      2650,
+		StopLoss:        2640,
+		TakeProfit:      2670,
+		RiskReward:      2.0,
+		DailySeq:        1,
+		CycleSeq:        1,
+		CycleLimit:      2,
+		MessageID:       "msg-entry-1",
+		ChannelID:       "888",
+		GuildID:         "999",
+		SentAt:          base,
+		EvalStatus:      model.EvalTP,
+		EvalRLower:      2.0,
+		EvalAt:          &closedAt,
+	}}
+
+	// Jika toggle dimatikan -> tidak mengirim outcome alert
+	cfgOff := cfg
+	cfgOff.OutcomeAlertEnabled = false
+	rawOff, _ := json.Marshal(cfgOff)
+	store.settings[discord.SettingKeyConfig] = string(rawOff)
+	n.cachedExp = time.Time{}
+	n.MaybeSendOutcomeUpdates(context.Background())
+	if len(sender.embeds) != 2 {
+		t.Fatalf("saat OutcomeAlertEnabled=false tidak boleh mengirim alert TP/SL, total=%d", len(sender.embeds))
+	}
+
+	// Nyalakan kembali toggle -> kirim 1 alert TP + edit 1 kartu entry + idempoten
+	rawOn, _ := json.Marshal(cfg)
+	store.settings[discord.SettingKeyConfig] = string(rawOn)
+	n.cachedExp = time.Time{}
+	n.MaybeSendOutcomeUpdates(context.Background())
+	n.MaybeSendOutcomeUpdates(context.Background()) // idempoten
+
+	if len(sender.embeds) != 3 {
+		t.Fatalf("total embed = %d, ingin 3 (2 entry + 1 TP alert)", len(sender.embeds))
+	}
+	if len(sender.editedIDs) != 1 || sender.editedIDs[0] != "msg-entry-1" {
+		t.Fatalf("editedIDs = %v, ingin [msg-entry-1]", sender.editedIDs)
+	}
+	if store.notifiedIDs["bc-1"] != model.EvalTP {
+		t.Fatalf("status tertandai = %q, ingin %q", store.notifiedIDs["bc-1"], model.EvalTP)
 	}
 }

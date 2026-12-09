@@ -164,6 +164,41 @@ func TestClientRetry429(t *testing.T) {
 	}
 }
 
+func TestBuildOutcomeEmbedAndJumpLink(t *testing.T) {
+	sent := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
+	closed := sent.Add(3*time.Hour + 25*time.Minute)
+	e := BuildOutcomeEmbed(OutcomeEmbedInput{
+		Symbol:          "XAUUSD",
+		Direction:       "BUY",
+		StrategyVersion: "ila-2.0",
+		Htf:             "H4",
+		Ltf:             "M15",
+		EntryPrice:      2650,
+		StopLoss:        2640,
+		TakeProfit:      2670,
+		RiskReward:      2,
+		DailySeq:        2,
+		CycleSeq:        1,
+		CycleLimit:      2,
+		OutcomeStatus:   model.EvalTP,
+		OutcomeR:        2.0,
+		SentAt:          sent,
+		ClosedAt:        closed,
+		GuildID:         "100",
+		ChannelID:       "200",
+		MessageID:       "300",
+	})
+	if !strings.Contains(e.Title, "TP TERCAPAI") || !strings.Contains(e.Title, "#02") {
+		t.Fatalf("judul outcome tidak sesuai: %q", e.Title)
+	}
+	if !strings.Contains(e.Description, "https://discord.com/channels/100/200/300") {
+		t.Fatalf("jump link tidak muncul di deskripsi: %q", e.Description)
+	}
+	if !strings.Contains(e.Description, "`1/2`") {
+		t.Fatalf("counter cycle 1/2 tidak muncul di deskripsi: %q", e.Description)
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

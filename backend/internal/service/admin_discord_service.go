@@ -132,25 +132,26 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 	}
 
 	return &dto.DiscordSignalConfigResponse{
-		Enabled:          cfg.Enabled,
-		HasWebhook:       hasWebhook,
-		WebhookURLMasked: masked,
-		MaxDailySignals:  cfg.MaxDailySignals,
-		SentToday:        sentToday,
-		SentTodayByCycle: sentByCycle,
-		TodayWIB:         todayWIB,
-		Symbols:          cfg.Symbols,
-		Strategies:       cfg.Strategies,
-		Cycles:           cfg.Cycles,
-		CycleLimits:      cfg.CycleLimits,
-		FeedSources:      cfg.FeedSources,
-		RecapEnabled:     cfg.RecapEnabled,
-		RecapHourWIB:     cfg.RecapHourWIB,
-		LastRecapDate:    strings.TrimSpace(lastRecap),
-		AvailableSymbols: availSymbols,
-		AvailableFeeds:   availFeeds,
-		AvailableCycles:  discord.KnownCycles,
-		RecentBroadcasts: recent,
+		Enabled:             cfg.Enabled,
+		HasWebhook:          hasWebhook,
+		WebhookURLMasked:    masked,
+		MaxDailySignals:     cfg.MaxDailySignals,
+		SentToday:           sentToday,
+		SentTodayByCycle:    sentByCycle,
+		TodayWIB:            todayWIB,
+		Symbols:             cfg.Symbols,
+		Strategies:          cfg.Strategies,
+		Cycles:              cfg.Cycles,
+		CycleLimits:         cfg.CycleLimits,
+		FeedSources:         cfg.FeedSources,
+		OutcomeAlertEnabled: cfg.OutcomeAlertEnabled,
+		RecapEnabled:        cfg.RecapEnabled,
+		RecapHourWIB:        cfg.RecapHourWIB,
+		LastRecapDate:       strings.TrimSpace(lastRecap),
+		AvailableSymbols:    availSymbols,
+		AvailableFeeds:      availFeeds,
+		AvailableCycles:     discord.KnownCycles,
+		RecentBroadcasts:    recent,
 	}, nil
 }
 
@@ -162,16 +163,17 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 	existing := discord.ParseConfig(raw)
 
 	next := discord.SignalConfig{
-		Enabled:         req.Enabled,
-		WebhookURLEnc:   existing.WebhookURLEnc,
-		MaxDailySignals: req.MaxDailySignals,
-		Symbols:         req.Symbols,
-		Strategies:      req.Strategies,
-		Cycles:          req.Cycles,
-		CycleLimits:     req.CycleLimits,
-		FeedSources:     req.FeedSources,
-		RecapEnabled:    req.RecapEnabled,
-		RecapHourWIB:    req.RecapHourWIB,
+		Enabled:             req.Enabled,
+		WebhookURLEnc:       existing.WebhookURLEnc,
+		MaxDailySignals:     req.MaxDailySignals,
+		Symbols:             req.Symbols,
+		Strategies:          req.Strategies,
+		Cycles:              req.Cycles,
+		CycleLimits:         req.CycleLimits,
+		FeedSources:         req.FeedSources,
+		OutcomeAlertEnabled: req.OutcomeAlertEnabled,
+		RecapEnabled:        req.RecapEnabled,
+		RecapHourWIB:        req.RecapHourWIB,
 	}
 
 	if req.ClearWebhook {
@@ -210,20 +212,22 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 			Reason:     "pembaruan pengaturan Discord Signal",
 			RequestID:  actor.RequestID,
 			Before: map[string]any{
-				"enabled":           existing.Enabled,
-				"max_daily_signals": existing.MaxDailySignals,
-				"recap_enabled":     existing.RecapEnabled,
-				"recap_hour_wib":    existing.RecapHourWIB,
+				"enabled":               existing.Enabled,
+				"max_daily_signals":     existing.MaxDailySignals,
+				"outcome_alert_enabled": existing.OutcomeAlertEnabled,
+				"recap_enabled":         existing.RecapEnabled,
+				"recap_hour_wib":        existing.RecapHourWIB,
 			},
 			After: map[string]any{
-				"enabled":           next.Enabled,
-				"max_daily_signals": next.MaxDailySignals,
-				"symbols":           next.Symbols,
-				"strategies":        next.Strategies,
-				"cycles":            next.Cycles,
-				"cycle_limits":      next.CycleLimits,
-				"recap_enabled":     next.RecapEnabled,
-				"recap_hour_wib":    next.RecapHourWIB,
+				"enabled":               next.Enabled,
+				"max_daily_signals":     next.MaxDailySignals,
+				"symbols":               next.Symbols,
+				"strategies":            next.Strategies,
+				"cycles":                next.Cycles,
+				"cycle_limits":          next.CycleLimits,
+				"outcome_alert_enabled": next.OutcomeAlertEnabled,
+				"recap_enabled":         next.RecapEnabled,
+				"recap_hour_wib":        next.RecapHourWIB,
 			},
 		})
 	}
@@ -251,7 +255,15 @@ func (s *adminDiscordService) SendTestSignal(ctx context.Context, _ AdminActor) 
 		PublishedAt:     now,
 		ExpiresAt:       now.Add(15 * time.Minute),
 	}
-	embed := discord.BuildSignalEmbed(sample)
+	rawCfg, _ := s.store.LoadSetting(ctx, discord.SettingKeyConfig)
+	cfg := discord.ParseConfig(rawCfg)
+	sampleCycleLimit := cfg.LimitForCycle(sample.Htf, sample.Ltf)
+	embed := discord.BuildSignalEmbedWithMeta(sample, discord.SignalEmbedMeta{
+		DailySeq:   1,
+		DailyLimit: cfg.MaxDailySignals,
+		CycleSeq:   1,
+		CycleLimit: sampleCycleLimit,
+	})
 	embed.Title = "[TEST] " + embed.Title
 	if _, err := s.sender.SendEmbed(ctx, webhookURL, embed); err != nil {
 		return httpx.WrapValidation("Gagal mengirim ke Discord: " + err.Error())

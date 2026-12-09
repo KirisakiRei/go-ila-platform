@@ -28,6 +28,8 @@ type Store interface {
 	HasRecentDuplicate(ctx context.Context, symbol, direction, strategy, htf, ltf string, since time.Time) (bool, error)
 	RecordBroadcast(ctx context.Context, rec *model.DiscordBroadcast) error
 	ListForRecapDate(ctx context.Context, dateWIB string) ([]repository.DiscordBroadcastView, error)
+	ListPendingOutcomeAlerts(ctx context.Context, since time.Time, limit int) ([]repository.DiscordBroadcastView, error)
+	MarkOutcomeNotified(ctx context.Context, id, outcomeStatus string, at time.Time) error
 }
 
 // Sender mengirim embed ke webhook Discord.
@@ -35,8 +37,15 @@ type Sender interface {
 	SendEmbed(ctx context.Context, webhookURL string, embed discord.Embed) (string, error)
 }
 
+// extendedSender menyediakan fitur tambahan webhook (channel_id, edit embed, metadata guild).
+type extendedSender interface {
+	SendEmbedWithMeta(ctx context.Context, webhookURL string, embed discord.Embed) (discord.SendResult, error)
+	EditEmbed(ctx context.Context, webhookURL, messageID string, embed discord.Embed) error
+	FetchWebhookMeta(ctx context.Context, webhookURL string) (discord.WebhookMeta, error)
+}
+
 // Notifier menyiarkan sinyal READY ke Discord secara asinkron dan mengirim
-// rekap harian sesuai jadwal WIB tanpa mengganggu eksekusi order broker.
+// alert hasil TP/SL serta rekap harian sesuai jadwal WIB tanpa mengganggu order broker.
 type Notifier struct {
 	store  Store
 	sender Sender
@@ -44,9 +53,11 @@ type Notifier struct {
 	logger *slog.Logger
 	clock  func() time.Time
 
-	mu        sync.RWMutex
-	cachedCfg discord.SignalConfig
-	cachedExp time.Time
+	mu            sync.RWMutex
+	cachedCfg     discord.SignalConfig
+	cachedExp     time.Time
+	cachedMetaURL string
+	cachedMeta    discord.WebhookMeta
 
 	queue chan *model.Signal
 	wg    sync.WaitGroup
@@ -156,25 +167,26 @@ func (n *Notifier) processSignal(sig *model.Signal) {
 
 	now := n.clock()
 	dateWIB := discord.WIBDateKey(now)
-	if cfg.MaxDailySignals > 0 {
-		sentToday, err := n.store.CountSentOnDate(ctx, dateWIB)
-		if err != nil {
-			n.logger.Warn("gagal memeriksa kuota harian discord", "evt", "discord.kuota.gagal", "error", err.Error())
-			return
-		}
-		if int(sentToday) >= cfg.MaxDailySignals {
-			return
-		}
+	sentToday, err := n.store.CountSentOnDate(ctx, dateWIB)
+	if err != nil {
+		n.logger.Warn("gagal memeriksa kuota harian discord", "evt", "discord.kuota.gagal", "error", err.Error())
+		return
+	}
+	if cfg.MaxDailySignals > 0 && int(sentToday) >= cfg.MaxDailySignals {
+		return
 	}
 
-	if cycleLimit := cfg.LimitForCycle(sig.Htf, sig.Ltf); cycleLimit > 0 {
+	cycleKey := discord.CanonicalCycle(sig.Htf, sig.Ltf)
+	cycleLimit := cfg.LimitForCycle(sig.Htf, sig.Ltf)
+	var cycleSentToday int64
+	if cycleKey != "" {
 		byCycle, err := n.store.CountSentByCycleOnDate(ctx, dateWIB)
 		if err != nil {
 			n.logger.Warn("gagal memeriksa kuota cycle discord", "evt", "discord.kuota_cycle.gagal", "error", err.Error())
 			return
 		}
-		key := discord.CanonicalCycle(sig.Htf, sig.Ltf)
-		if int(byCycle[key]) >= cycleLimit {
+		cycleSentToday = byCycle[cycleKey]
+		if cycleLimit > 0 && int(cycleSentToday) >= cycleLimit {
 			return
 		}
 	}
@@ -184,13 +196,27 @@ func (n *Notifier) processSignal(sig *model.Signal) {
 		return
 	}
 
-	embed := discord.BuildSignalEmbed(sig)
-	msgID, err := n.sender.SendEmbed(ctx, webhookURL, embed)
+	dailySeq := int(sentToday) + 1
+	cycleSeq := int(cycleSentToday) + 1
+
+	embed := discord.BuildSignalEmbedWithMeta(sig, discord.SignalEmbedMeta{
+		DailySeq:   dailySeq,
+		DailyLimit: cfg.MaxDailySignals,
+		CycleSeq:   cycleSeq,
+		CycleLimit: cycleLimit,
+	})
+
+	msgID, channelID, err := n.sendWithMeta(ctx, webhookURL, embed)
 	if err != nil {
 		n.logger.Warn("gagal mengirim sinyal ke discord",
 			"evt", "discord.kirim.gagal",
 			"signal_id", sig.SignalID, "symbol", sig.Symbol, "error", err.Error())
 		return
+	}
+
+	meta := n.webhookMeta(ctx, webhookURL)
+	if channelID == "" {
+		channelID = meta.ChannelID
 	}
 
 	rec := &model.DiscordBroadcast{
@@ -205,7 +231,12 @@ func (n *Notifier) processSignal(sig *model.Signal) {
 		StopLoss:        sig.StopLoss,
 		TakeProfit:      sig.TakeProfit,
 		RiskReward:      sig.RiskReward,
+		DailySeq:        dailySeq,
+		CycleSeq:        cycleSeq,
+		CycleLimit:      cycleLimit,
 		MessageID:       msgID,
+		ChannelID:       channelID,
+		GuildID:         meta.GuildID,
 		SentDate:        dateWIB,
 		SentAt:          now,
 	}
@@ -215,7 +246,157 @@ func (n *Notifier) processSignal(sig *model.Signal) {
 		return
 	}
 	n.logger.Info("sinyal terkirim ke discord",
-		"evt", "discord.kirim.ok", "signal_id", sig.SignalID, "symbol", sig.Symbol, "date_wib", dateWIB)
+		"evt", "discord.kirim.ok", "signal_id", sig.SignalID, "symbol", sig.Symbol,
+		"date_wib", dateWIB, "daily_seq", dailySeq, "cycle_seq", cycleSeq, "cycle_limit", cycleLimit)
+}
+
+func (n *Notifier) sendWithMeta(ctx context.Context, webhookURL string, embed discord.Embed) (string, string, error) {
+	if ext, ok := n.sender.(extendedSender); ok {
+		res, err := ext.SendEmbedWithMeta(ctx, webhookURL, embed)
+		if err != nil {
+			return "", "", err
+		}
+		return res.MessageID, res.ChannelID, nil
+	}
+	id, err := n.sender.SendEmbed(ctx, webhookURL, embed)
+	return id, "", err
+}
+
+func (n *Notifier) webhookMeta(ctx context.Context, webhookURL string) discord.WebhookMeta {
+	n.mu.RLock()
+	if n.cachedMetaURL == webhookURL && (n.cachedMeta.GuildID != "" || n.cachedMeta.ChannelID != "") {
+		m := n.cachedMeta
+		n.mu.RUnlock()
+		return m
+	}
+	n.mu.RUnlock()
+
+	ext, ok := n.sender.(extendedSender)
+	if !ok {
+		return discord.WebhookMeta{}
+	}
+	meta, err := ext.FetchWebhookMeta(ctx, webhookURL)
+	if err != nil {
+		return discord.WebhookMeta{}
+	}
+	n.mu.Lock()
+	n.cachedMetaURL = webhookURL
+	n.cachedMeta = meta
+	n.mu.Unlock()
+	return meta
+}
+
+// MaybeSendOutcomeUpdates memeriksa sinyal Discord yang baru menyentuh TP atau SL,
+// mengirim alert hasil beserta jump link ke pesan entry, dan memperbarui status
+// pada kartu entry aslinya.
+func (n *Notifier) MaybeSendOutcomeUpdates(ctx context.Context) {
+	if n == nil {
+		return
+	}
+	cfg, webhookURL, ok := n.loadConfig(ctx)
+	if !ok || !cfg.OutcomeAlertEnabled {
+		return
+	}
+
+	now := n.clock()
+	rows, err := n.store.ListPendingOutcomeAlerts(ctx, now.AddDate(0, 0, -7), 20)
+	if err != nil {
+		n.logger.Warn("gagal memeriksa hasil TP/SL discord",
+			"evt", "discord.outcome.query.gagal", "error", err.Error())
+		return
+	}
+	if len(rows) == 0 {
+		return
+	}
+
+	fallbackMeta := n.webhookMeta(ctx, webhookURL)
+	ext, hasExt := n.sender.(extendedSender)
+
+	for _, r := range rows {
+		status := strings.ToUpper(strings.TrimSpace(r.EvalStatus))
+		if status != model.EvalTP && status != model.EvalSL {
+			continue
+		}
+
+		guildID := r.GuildID
+		if guildID == "" {
+			guildID = fallbackMeta.GuildID
+		}
+		channelID := r.ChannelID
+		if channelID == "" {
+			channelID = fallbackMeta.ChannelID
+		}
+		closedAt := now
+		if r.EvalAt != nil && !r.EvalAt.IsZero() {
+			closedAt = *r.EvalAt
+		}
+
+		outcomeEmbed := discord.BuildOutcomeEmbed(discord.OutcomeEmbedInput{
+			Symbol:          r.Symbol,
+			Direction:       r.Direction,
+			StrategyVersion: r.StrategyVersion,
+			Htf:             r.Htf,
+			Ltf:             r.Ltf,
+			EntryPrice:      r.EntryPrice,
+			StopLoss:        r.StopLoss,
+			TakeProfit:      r.TakeProfit,
+			RiskReward:      r.RiskReward,
+			DailySeq:        r.DailySeq,
+			CycleSeq:        r.CycleSeq,
+			CycleLimit:      r.CycleLimit,
+			OutcomeStatus:   status,
+			OutcomeR:        r.EvalRLower,
+			SentAt:          r.SentAt,
+			ClosedAt:        closedAt,
+			GuildID:         guildID,
+			ChannelID:       channelID,
+			MessageID:       r.MessageID,
+		})
+
+		if _, err := n.sender.SendEmbed(ctx, webhookURL, outcomeEmbed); err != nil {
+			n.logger.Warn("gagal mengirim alert TP/SL ke discord",
+				"evt", "discord.outcome.kirim.gagal", "signal_id", r.SignalID, "status", status, "error", err.Error())
+			continue
+		}
+
+		// Best-effort: perbarui kartu entry asli dengan badge hasil TP/SL.
+		if hasExt && strings.TrimSpace(r.MessageID) != "" {
+			origSig := &model.Signal{
+				SignalID:        r.SignalID,
+				Symbol:          r.Symbol,
+				FeedSource:      r.FeedSource,
+				StrategyVersion: r.StrategyVersion,
+				Htf:             r.Htf,
+				Ltf:             r.Ltf,
+				Direction:       r.Direction,
+				EntryPrice:      r.EntryPrice,
+				StopLoss:        r.StopLoss,
+				TakeProfit:      r.TakeProfit,
+				RiskReward:      r.RiskReward,
+				PublishedAt:     r.SentAt,
+			}
+			updatedEntry := discord.BuildSignalEmbedWithMeta(origSig, discord.SignalEmbedMeta{
+				DailySeq:   r.DailySeq,
+				DailyLimit: cfg.MaxDailySignals,
+				CycleSeq:   r.CycleSeq,
+				CycleLimit: r.CycleLimit,
+				Outcome:    status,
+				OutcomeR:   r.EvalRLower,
+			})
+			if editErr := ext.EditEmbed(ctx, webhookURL, r.MessageID, updatedEntry); editErr != nil {
+				n.logger.Warn("gagal memperbarui status kartu entry discord",
+					"evt", "discord.outcome.edit.gagal", "signal_id", r.SignalID, "message_id", r.MessageID, "error", editErr.Error())
+			}
+		}
+
+		if err := n.store.MarkOutcomeNotified(ctx, r.ID, status, now); err != nil {
+			n.logger.Warn("gagal menandai alert TP/SL discord terkirim",
+				"evt", "discord.outcome.catat.gagal", "signal_id", r.SignalID, "error", err.Error())
+			continue
+		}
+		n.logger.Info("alert hasil sinyal terkirim ke discord",
+			"evt", "discord.outcome.ok", "signal_id", r.SignalID, "symbol", r.Symbol, "status", status)
+	}
 }
 
 // MaybeSendDailyRecap mengirim rekap harian satu kali per tanggal target ketika

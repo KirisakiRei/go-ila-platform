@@ -208,6 +208,7 @@ export type DiscordSignalConfig = {
   cycles: string[]
   cycle_limits: Record<string, number>
   feed_sources: string[]
+  outcome_alert_enabled: boolean
   recap_enabled: boolean
   recap_hour_wib: number
   last_recap_date: string
@@ -227,6 +228,7 @@ export type UpdateDiscordSignalConfigPayload = {
   cycles: string[]
   cycle_limits: Record<string, number>
   feed_sources: string[]
+  outcome_alert_enabled: boolean
   recap_enabled: boolean
   recap_hour_wib: number
 }

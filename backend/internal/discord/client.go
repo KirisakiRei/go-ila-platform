@@ -76,10 +76,64 @@ func NewClient(httpClient *http.Client) *Client {
 	return &Client{http: httpClient}
 }
 
+// SendResult menyimpan identitas pesan yang baru dikirim melalui webhook Discord.
+type SendResult struct {
+	MessageID string
+	ChannelID string
+}
+
+// WebhookMeta menyimpan guild_id dan channel_id milik webhook untuk membangun jump link.
+type WebhookMeta struct {
+	GuildID   string `json:"guild_id"`
+	ChannelID string `json:"channel_id"`
+}
+
+// SignalEmbedMeta memuat nomor urut, kuota, dan status hasil untuk kartu sinyal entry.
+type SignalEmbedMeta struct {
+	DailySeq   int
+	DailyLimit int
+	CycleSeq   int
+	CycleLimit int
+	Outcome    string // "", "TP", atau "SL" (saat kartu entry di-update)
+	OutcomeR   float64
+}
+
+// OutcomeEmbedInput adalah bahan menyusun alert hasil TP/SL di Discord.
+type OutcomeEmbedInput struct {
+	Symbol          string
+	Direction       string
+	StrategyVersion string
+	Htf             string
+	Ltf             string
+	EntryPrice      float64
+	StopLoss        float64
+	TakeProfit      float64
+	RiskReward      float64
+	DailySeq        int
+	CycleSeq        int
+	CycleLimit      int
+	OutcomeStatus   string // "TP" atau "SL"
+	OutcomeR        float64
+	SentAt          time.Time
+	ClosedAt        time.Time
+	GuildID         string
+	ChannelID       string
+	MessageID       string
+}
+
 // SendEmbed mengirim satu embed ke webhookURL (pakai ?wait=true) dan mengembalikan message_id.
 func (c *Client) SendEmbed(ctx context.Context, webhookURL string, embed Embed) (string, error) {
-	if err := ValidateWebhookURL(webhookURL); err != nil {
+	res, err := c.SendEmbedWithMeta(ctx, webhookURL, embed)
+	if err != nil {
 		return "", err
+	}
+	return res.MessageID, nil
+}
+
+// SendEmbedWithMeta mengirim satu embed ke webhookURL dan mengembalikan message_id + channel_id.
+func (c *Client) SendEmbedWithMeta(ctx context.Context, webhookURL string, embed Embed) (SendResult, error) {
+	if err := ValidateWebhookURL(webhookURL); err != nil {
+		return SendResult{}, err
 	}
 	endpoint := strings.TrimSpace(webhookURL)
 	if strings.Contains(endpoint, "?") {
@@ -93,19 +147,79 @@ func (c *Client) SendEmbed(ctx context.Context, webhookURL string, embed Embed) 
 		Embeds:   []Embed{embed},
 	})
 	if err != nil {
-		return "", fmt.Errorf("marshal embed discord: %w", err)
+		return SendResult{}, fmt.Errorf("marshal embed discord: %w", err)
 	}
 
+	respBody, err := c.doWithRetry(ctx, http.MethodPost, endpoint, body)
+	if err != nil {
+		return SendResult{}, err
+	}
+
+	var created struct {
+		ID        string `json:"id"`
+		ChannelID string `json:"channel_id"`
+	}
+	_ = json.Unmarshal(respBody, &created)
+	return SendResult{MessageID: created.ID, ChannelID: created.ChannelID}, nil
+}
+
+// EditEmbed memperbarui embed pesan webhook yang sudah terkirim sebelumnya (PATCH).
+func (c *Client) EditEmbed(ctx context.Context, webhookURL, messageID string, embed Embed) error {
+	if err := ValidateWebhookURL(webhookURL); err != nil {
+		return err
+	}
+	msgID := strings.TrimSpace(messageID)
+	if msgID == "" {
+		return fmt.Errorf("message_id kosong")
+	}
+	base := strings.TrimRight(strings.SplitN(strings.TrimSpace(webhookURL), "?", 2)[0], "/")
+	endpoint := base + "/messages/" + msgID
+
+	body, err := json.Marshal(struct {
+		Embeds []Embed `json:"embeds"`
+	}{Embeds: []Embed{embed}})
+	if err != nil {
+		return fmt.Errorf("marshal edit embed discord: %w", err)
+	}
+
+	_, err = c.doWithRetry(ctx, http.MethodPatch, endpoint, body)
+	return err
+}
+
+// FetchWebhookMeta membaca guild_id dan channel_id dari endpoint webhook Discord.
+func (c *Client) FetchWebhookMeta(ctx context.Context, webhookURL string) (WebhookMeta, error) {
+	if err := ValidateWebhookURL(webhookURL); err != nil {
+		return WebhookMeta{}, err
+	}
+	base := strings.SplitN(strings.TrimSpace(webhookURL), "?", 2)[0]
+	respBody, err := c.doWithRetry(ctx, http.MethodGet, base, nil)
+	if err != nil {
+		return WebhookMeta{}, err
+	}
+	var meta WebhookMeta
+	if err := json.Unmarshal(respBody, &meta); err != nil {
+		return WebhookMeta{}, fmt.Errorf("decode metadata webhook discord: %w", err)
+	}
+	return meta, nil
+}
+
+func (c *Client) doWithRetry(ctx context.Context, method, endpoint string, body []byte) ([]byte, error) {
 	for attempt := 0; attempt < 2; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-		if err != nil {
-			return "", fmt.Errorf("buat request discord: %w", err)
+		var reader io.Reader
+		if len(body) > 0 {
+			reader = bytes.NewReader(body)
 		}
-		req.Header.Set("Content-Type", "application/json")
+		req, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
+		if err != nil {
+			return nil, fmt.Errorf("buat request discord: %w", err)
+		}
+		if len(body) > 0 {
+			req.Header.Set("Content-Type", "application/json")
+		}
 
 		resp, err := c.http.Do(req)
 		if err != nil {
-			return "", fmt.Errorf("kirim webhook discord: %w", err)
+			return nil, fmt.Errorf("kirim webhook discord: %w", err)
 		}
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
@@ -117,23 +231,18 @@ func (c *Client) SendEmbed(ctx context.Context, webhookURL string, embed Embed) 
 			}
 			select {
 			case <-ctx.Done():
-				return "", ctx.Err()
+				return nil, ctx.Err()
 			case <-time.After(wait):
 				continue
 			}
 		}
 
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return "", fmt.Errorf("discord membalas HTTP %d", resp.StatusCode)
+			return nil, fmt.Errorf("discord membalas HTTP %d", resp.StatusCode)
 		}
-
-		var created struct {
-			ID string `json:"id"`
-		}
-		_ = json.Unmarshal(respBody, &created)
-		return created.ID, nil
+		return respBody, nil
 	}
-	return "", fmt.Errorf("discord rate limit terlampaui")
+	return nil, fmt.Errorf("discord rate limit terlampaui")
 }
 
 func parseRetryAfter(header string, body []byte) time.Duration {
@@ -153,6 +262,12 @@ func parseRetryAfter(header string, body []byte) time.Duration {
 
 // BuildSignalEmbed menyusun embed sinyal entry yang rapi dan mudah dipindai trader.
 func BuildSignalEmbed(sig *model.Signal) Embed {
+	return BuildSignalEmbedWithMeta(sig, SignalEmbedMeta{})
+}
+
+// BuildSignalEmbedWithMeta menyusun embed sinyal entry lengkap dengan kode harian (#01),
+// counter kuota per-cycle (1/2, 2/2) maupun harian, serta badge hasil saat di-edit.
+func BuildSignalEmbedWithMeta(sig *model.Signal, meta SignalEmbedMeta) Embed {
 	dir := strings.ToUpper(strings.TrimSpace(sig.Direction))
 	emoji := "🟢"
 	color := colorBuy
@@ -161,15 +276,22 @@ func BuildSignalEmbed(sig *model.Signal) Embed {
 		color = colorSell
 	}
 
-	meta := make([]string, 0, 3)
+	outcome := strings.ToUpper(strings.TrimSpace(meta.Outcome))
+	if outcome == model.EvalTP {
+		color = colorBuy
+	} else if outcome == model.EvalSL {
+		color = colorSell
+	}
+
+	descParts := make([]string, 0, 3)
 	if strat := formatStrategyLabel(sig.StrategyVersion); strat != "" {
-		meta = append(meta, "**"+strat+"**")
+		descParts = append(descParts, "**"+strat+"**")
 	}
 	if cyc := CycleDisplayName(sig.StrategyVersion, sig.Htf, sig.Ltf); cyc != "" {
-		meta = append(meta, cyc)
+		descParts = append(descParts, cyc)
 	}
 	if feed := strings.ToUpper(strings.TrimSpace(sig.FeedSource)); feed != "" {
-		meta = append(meta, feed)
+		descParts = append(descParts, feed)
 	}
 
 	fields := []EmbedField{
@@ -199,21 +321,199 @@ func BuildSignalEmbed(sig *model.Signal) Embed {
 			Inline: true,
 		})
 	}
+	if meta.CycleLimit > 0 && meta.CycleSeq > 0 {
+		fields = append(fields, EmbedField{
+			Name:   "Sinyal Cycle",
+			Value:  fmt.Sprintf("`%d/%d`", meta.CycleSeq, meta.CycleLimit),
+			Inline: true,
+		})
+	}
+	if meta.DailyLimit > 0 && meta.DailySeq > 0 {
+		fields = append(fields, EmbedField{
+			Name:   "Kuota Harian",
+			Value:  fmt.Sprintf("`%d/%d`", meta.DailySeq, meta.DailyLimit),
+			Inline: true,
+		})
+	}
+
+	if outcome == model.EvalTP {
+		r := meta.OutcomeR
+		if r <= 0 {
+			r = rr
+		}
+		if r <= 0 {
+			r = 2.0
+		}
+		fields = append(fields, EmbedField{
+			Name:   "Status",
+			Value:  fmt.Sprintf("✅ **TP Tercapai (`+%.1fR`)**", r),
+			Inline: false,
+		})
+	} else if outcome == model.EvalSL {
+		r := meta.OutcomeR
+		if r >= 0 {
+			r = -1.0
+		}
+		fields = append(fields, EmbedField{
+			Name:   "Status",
+			Value:  fmt.Sprintf("❌ **Stop Loss (`%.1fR`)**", r),
+			Inline: false,
+		})
+	}
 
 	ts := sig.PublishedAt
 	if ts.IsZero() {
 		ts = time.Now().UTC()
 	}
 
+	title := fmt.Sprintf("%s %s · %s", emoji, dir, strings.ToUpper(strings.TrimSpace(sig.Symbol)))
+	if meta.DailySeq > 0 {
+		title += fmt.Sprintf(" (#%02d)", meta.DailySeq)
+	}
+	if outcome == model.EvalTP {
+		title += " · TP"
+	} else if outcome == model.EvalSL {
+		title += " · SL"
+	}
+
 	return Embed{
-		Title:       fmt.Sprintf("%s %s · %s", emoji, dir, strings.ToUpper(strings.TrimSpace(sig.Symbol))),
-		Description: strings.Join(meta, " · "),
+		Title:       title,
+		Description: strings.Join(descParts, " · "),
 		Color:       color,
 		Fields:      fields,
 		Footer: &EmbedFooter{
 			Text: "ILA Platform · Bukan nasihat keuangan. Kelola risiko masing-masing.",
 		},
 		Timestamp: ts.UTC().Format(time.RFC3339),
+	}
+}
+
+// BuildOutcomeEmbed menyusun alert terpisah saat sinyal menyentuh TP atau SL,
+// dilengkapi nomor kode harian (#01), counter cycle, dan jump link ke pesan entry.
+func BuildOutcomeEmbed(in OutcomeEmbedInput) Embed {
+	outcome := strings.ToUpper(strings.TrimSpace(in.OutcomeStatus))
+	dir := strings.ToUpper(strings.TrimSpace(in.Direction))
+	sym := strings.ToUpper(strings.TrimSpace(in.Symbol))
+
+	isTP := outcome == model.EvalTP
+	emoji := "❌"
+	headline := "STOP LOSS"
+	color := colorSell
+	exitLabel := "Stop Loss"
+	exitPrice := in.StopLoss
+	r := in.OutcomeR
+	if isTP {
+		emoji = "✅"
+		headline = "TP TERCAPAI"
+		color = colorBuy
+		exitLabel = "Take Profit"
+		exitPrice = in.TakeProfit
+		if r <= 0 {
+			r = in.RiskReward
+		}
+		if r <= 0 {
+			r = 2.0
+		}
+	} else if r >= 0 {
+		r = -1.0
+	}
+
+	title := fmt.Sprintf("%s %s · %s %s", emoji, headline, dir, sym)
+	if in.DailySeq > 0 {
+		title += fmt.Sprintf(" (#%02d)", in.DailySeq)
+	}
+
+	metaParts := make([]string, 0, 3)
+	if strat := formatStrategyLabel(in.StrategyVersion); strat != "" {
+		metaParts = append(metaParts, "**"+strat+"**")
+	}
+	if cyc := CycleDisplayName(in.StrategyVersion, in.Htf, in.Ltf); cyc != "" {
+		if in.CycleLimit > 0 && in.CycleSeq > 0 {
+			cyc += fmt.Sprintf(" (`%d/%d`)", in.CycleSeq, in.CycleLimit)
+		}
+		metaParts = append(metaParts, cyc)
+	}
+
+	desc := strings.Join(metaParts, " · ")
+	if link := MessageJumpURL(in.GuildID, in.ChannelID, in.MessageID); link != "" {
+		label := "Lihat Sinyal Entry"
+		if in.DailySeq > 0 {
+			label = fmt.Sprintf("Lihat Sinyal Entry #%02d", in.DailySeq)
+		}
+		if desc != "" {
+			desc += "\n"
+		}
+		desc += fmt.Sprintf("[↗ %s](%s)", label, link)
+	}
+
+	rStr := fmt.Sprintf("%.1fR", r)
+	if r > 0 {
+		rStr = fmt.Sprintf("+%.1fR", r)
+	}
+
+	fields := []EmbedField{
+		{Name: "Entry", Value: "`" + FormatPrice(in.EntryPrice) + "`", Inline: true},
+		{Name: exitLabel, Value: "`" + FormatPrice(exitPrice) + "`", Inline: true},
+		{Name: "Hasil", Value: "`" + rStr + "`", Inline: true},
+	}
+
+	if !in.SentAt.IsZero() && !in.ClosedAt.IsZero() && in.ClosedAt.After(in.SentAt) {
+		fields = append(fields, EmbedField{
+			Name:   "Durasi",
+			Value:  "`" + formatDurationShort(in.ClosedAt.Sub(in.SentAt)) + "`",
+			Inline: true,
+		})
+	}
+
+	ts := in.ClosedAt
+	if ts.IsZero() {
+		ts = time.Now().UTC()
+	}
+
+	return Embed{
+		Title:       title,
+		Description: desc,
+		Color:       color,
+		Fields:      fields,
+		Footer: &EmbedFooter{
+			Text: "ILA Platform · Hasil sinyal",
+		},
+		Timestamp: ts.UTC().Format(time.RFC3339),
+	}
+}
+
+// MessageJumpURL membentuk tautan Discord langsung ke pesan entry asli.
+func MessageJumpURL(guildID, channelID, messageID string) string {
+	g := strings.TrimSpace(guildID)
+	c := strings.TrimSpace(channelID)
+	m := strings.TrimSpace(messageID)
+	if g == "" || c == "" || m == "" {
+		return ""
+	}
+	return fmt.Sprintf("https://discord.com/channels/%s/%s/%s", g, c, m)
+}
+
+func formatDurationShort(d time.Duration) string {
+	if d < time.Minute {
+		return "< 1m"
+	}
+	mins := int(d.Minutes())
+	days := mins / (24 * 60)
+	hours := (mins % (24 * 60)) / 60
+	remMin := mins % 60
+	switch {
+	case days > 0:
+		if hours > 0 {
+			return fmt.Sprintf("%dh %dj", days, hours)
+		}
+		return fmt.Sprintf("%dh", days)
+	case hours > 0:
+		if remMin > 0 {
+			return fmt.Sprintf("%dj %dm", hours, remMin)
+		}
+		return fmt.Sprintf("%dj", hours)
+	default:
+		return fmt.Sprintf("%dm", remMin)
 	}
 }
 
