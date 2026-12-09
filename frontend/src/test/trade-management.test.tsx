@@ -113,4 +113,23 @@ describe('TradeManagementSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Info Target Risk Reward' }))
     expect(screen.getByRole('tooltip')).toBeInTheDocument()
   })
+
+  it('diagram vertikal mobile mengurutkan milestone dari R tertinggi ke terendah di atas Entry', () => {
+    render(<Harness />)
+    fireEvent.click(screen.getByRole('button', { name: 'Safe Runner 3R' }))
+    const mobileDiagram = screen.getByLabelText('Diagram vertikal rasio Risk Reward')
+    const text = mobileDiagram.textContent ?? ''
+    const idxTP = text.indexOf('+3R')
+    const idx2R = text.indexOf('SL → +1R')
+    const idx15R = text.indexOf('TP 50%')
+    const idx1R = text.indexOf('SL → BE')
+    const idxEntry = text.indexOf('0R')
+    const idxSL = text.indexOf('-1R')
+    expect(idxTP).toBeGreaterThanOrEqual(0)
+    expect(idxTP).toBeLessThan(idx2R)
+    expect(idx2R).toBeLessThan(idx15R)
+    expect(idx15R).toBeLessThan(idx1R)
+    expect(idx1R).toBeLessThan(idxEntry)
+    expect(idxEntry).toBeLessThan(idxSL)
+  })
 })

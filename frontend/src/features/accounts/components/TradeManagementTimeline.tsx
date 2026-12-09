@@ -17,11 +17,12 @@ type TimelineEvent = {
   detail: string
 }
 
+const EASE_OUT = [0.23, 1, 0.32, 1] as const
+
 function fmtR(v: number): string {
   const rounded = Math.round(v * 100) / 100
   if (rounded === 0) return 'BE'
-  const txt = Number.isInteger(rounded) ? String(rounded) : String(rounded)
-  return rounded > 0 ? `+${txt}R` : `${txt}R`
+  return rounded > 0 ? `+${rounded}R` : `${rounded}R`
 }
 
 export function TradeManagementTimeline({
@@ -75,6 +76,12 @@ export function TradeManagementTimeline({
     return Array.from(map.entries()).map(([triggerR, items]) => ({ triggerR, items }))
   }, [events])
 
+  // Urutan menurun (R tertinggi di atas) untuk diagram vertikal mobile ala Long Position.
+  const groupedTriggersDesc = useMemo(
+    () => [...groupedTriggers].reverse(),
+    [groupedTriggers],
+  )
+
   // Posisi pada track: -1R = 0%, 0R = 1/(maxR+1), +maxR = 100%.
   const pctOfR = (r: number) => {
     const span = effectiveMaxR + 1
@@ -83,6 +90,8 @@ export function TradeManagementTimeline({
   }
 
   const entryPct = pctOfR(0)
+  // Tinggi minimum zona profit pada mobile naik proporsional terhadap Target RR, tetap ringkas.
+  const mobileRewardMinH = 64 + Math.min(5, Math.max(0, effectiveMaxR - 1)) * 10
 
   return (
     <div
@@ -165,10 +174,10 @@ export function TradeManagementTimeline({
                 <motion.div
                   key={group.triggerR}
                   layout={!reduceMotion}
-                  initial={reduceMotion ? { opacity: 1 } : { opacity: 0, scale: 0.7 }}
+                  initial={reduceMotion ? { opacity: 1 } : { opacity: 0, scale: 0.92 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }}
-                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.92 }}
+                  transition={{ duration: 0.18, ease: EASE_OUT }}
                   className="absolute top-4 flex -translate-x-1/2 flex-col items-center"
                   style={{ left: `${leftPct}%` }}
                 >
@@ -237,36 +246,155 @@ export function TradeManagementTimeline({
         </div>
       </div>
 
-      {/* Mobile (< 640px): Compact Vertical Step List */}
-      <div className="mt-3 space-y-1.5 sm:hidden">
-        <div className="flex items-center gap-2 text-[11px]">
-          <span className="h-2 w-2 rounded-full bg-rose-500" aria-hidden="true" />
-          <span className="w-12 font-mono font-semibold text-rose-600 dark:text-rose-400 tabular-nums">-1R</span>
-          <span className="text-muted-foreground">Stop Loss awal</span>
-        </div>
-        <div className="flex items-center gap-2 text-[11px]">
-          <span className="h-2 w-2 rounded-full bg-foreground" aria-hidden="true" />
-          <span className="w-12 font-mono font-semibold text-foreground tabular-nums">0R</span>
-          <span className="text-muted-foreground">Harga Entry</span>
-        </div>
-        {events.map((ev) => (
-          <div key={ev.id} className="flex items-center gap-2 text-[11px]">
-            <span
-              className={`h-2 w-2 rounded-full ${ev.kind === 'sl' ? 'bg-sky-500' : 'bg-emerald-500'}`}
+      {/* Mobile (< 640px): Vertical Long Position Diagram ala TradingView */}
+      <div className="mt-3.5 sm:hidden" aria-label="Diagram vertikal rasio Risk Reward">
+        <div className="overflow-hidden rounded-lg border border-border/70 bg-background/60">
+          {/* Reward Zone (TP di atas → Entry 0R) */}
+          <div className="relative border-t-2 border-emerald-500 bg-emerald-500/[0.08] px-3 py-2.5 dark:bg-emerald-500/[0.11]">
+            {/* Rel vertikal hijau (pusat 18px sejajar dengan semua node) */}
+            <div
               aria-hidden="true"
+              className="pointer-events-none absolute bottom-0 left-[17px] top-3 w-[2px] rounded-t-full bg-emerald-500/75"
             />
-            <span className="w-12 font-mono font-semibold text-foreground tabular-nums">{fmtR(ev.triggerR)}</span>
-            <span className="font-medium text-foreground">{ev.label}</span>
+
+            {/* Header level Take Profit */}
+            <div className="relative flex items-center justify-between gap-2 pl-5">
+              <span
+                aria-hidden="true"
+                className="absolute left-0 top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-2 border-emerald-600 bg-emerald-500 ring-2 ring-background dark:border-emerald-400"
+              />
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  {targetRR ? `+${effectiveMaxR}R` : 'Sinyal'}
+                </span>
+                <span className="text-[10.5px] font-medium text-emerald-700/80 dark:text-emerald-300/80">
+                  TP
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-emerald-700 dark:text-emerald-300 tabular-nums">
+                <Target className="h-3 w-3 shrink-0" aria-hidden="true" />
+                Sisa {runnerPct}% lot
+              </span>
+            </div>
+
+            {/* Area milestone di dalam zona profit (urutan R tertinggi ke terendah) */}
+            <motion.div
+              layout={!reduceMotion}
+              transition={{ duration: 0.2, ease: EASE_OUT }}
+              style={{ minHeight: `${mobileRewardMinH}px` }}
+              className="relative mt-2.5 flex flex-col justify-center gap-2 py-1"
+            >
+              {groupedTriggersDesc.length === 0 ? (
+                <div className="pl-5 text-[11px] text-muted-foreground">
+                  Belum ada proteksi · berjalan penuh 100% ke TP
+                </div>
+              ) : (
+                <AnimatePresence initial={false}>
+                  {groupedTriggersDesc.map((group) => {
+                    const hasSL = group.items.some((it) => it.kind === 'sl')
+                    const hasPartial = group.items.some((it) => it.kind === 'partial')
+                    const dotClass =
+                      hasSL && hasPartial
+                        ? 'border-sky-500 bg-emerald-500'
+                        : hasSL
+                          ? 'border-sky-500 bg-sky-500'
+                          : 'border-emerald-500 bg-emerald-500'
+                    const lineClass =
+                      hasSL && !hasPartial
+                        ? 'border-sky-500/35'
+                        : 'border-emerald-500/35'
+
+                    return (
+                      <motion.div
+                        key={group.triggerR}
+                        layout={!reduceMotion}
+                        initial={reduceMotion ? { opacity: 1 } : { opacity: 0, scale: 0.96, y: 4 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, scale: 0.96, transition: { duration: 0.14, ease: EASE_OUT } }
+                        }
+                        transition={{ duration: 0.18, ease: EASE_OUT }}
+                        className="relative flex items-center gap-2 pl-5"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`absolute left-[1px] top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 ring-2 ring-background ${dotClass}`}
+                        />
+                        <span className="shrink-0 font-mono text-[11px] font-semibold text-foreground tabular-nums">
+                          {fmtR(group.triggerR)}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`min-w-[12px] flex-1 border-t border-dashed ${lineClass}`}
+                        />
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {group.items.map((ev) => (
+                            <span
+                              key={ev.id}
+                              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums ${
+                                ev.kind === 'sl'
+                                  ? 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                                  : 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                              }`}
+                            >
+                              {ev.kind === 'sl' ? (
+                                <Shield className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                              ) : (
+                                <Scissors className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                              )}
+                              <span>{ev.label}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </motion.div>
+                    )
+                  })}
+                </AnimatePresence>
+              )}
+            </motion.div>
           </div>
-        ))}
-        <div className="flex items-center gap-2 text-[11px]">
-          <span className="h-2 w-2 rounded-full bg-emerald-600 dark:bg-emerald-400" aria-hidden="true" />
-          <span className="w-12 font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-            {targetRR ? `+${effectiveMaxR}R` : 'Sinyal'}
-          </span>
-          <span className="text-muted-foreground">
-            Take Profit ({runnerPct}% sisa lot)
-          </span>
+
+          {/* Garis Entry (0R) */}
+          <div className="relative flex items-center justify-between border-y border-foreground/30 bg-background/95 px-3 py-1.5">
+            <span
+              aria-hidden="true"
+              className="absolute left-[12px] top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-2 border-foreground bg-background"
+            />
+            <span className="pl-5 font-mono text-[11px] font-bold text-foreground tabular-nums">
+              0R
+            </span>
+            <span className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">
+              Entry
+            </span>
+          </div>
+
+          {/* Risk Zone (Entry 0R → SL -1R di bawah) */}
+          <div className="relative flex min-h-[52px] flex-col justify-end border-b-2 border-rose-500 bg-rose-500/[0.08] px-3 py-2.5 dark:bg-rose-500/[0.11]">
+            {/* Rel vertikal merah (pusat 18px sejajar dengan semua node) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-3 left-[17px] top-0 w-[2px] rounded-b-full bg-rose-500/75"
+            />
+            <div className="relative flex items-center justify-between gap-2 pl-5">
+              <span
+                aria-hidden="true"
+                className="absolute left-0 top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-2 border-rose-500 bg-background ring-2 ring-background"
+              />
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] font-bold text-rose-600 dark:text-rose-400 tabular-nums">
+                  -1R
+                </span>
+                <span className="text-[10.5px] font-medium text-rose-600/80 dark:text-rose-400/80">
+                  SL
+                </span>
+              </div>
+              <span className="text-[10.5px] text-rose-700/80 dark:text-rose-300/80">
+                Stop Loss awal
+              </span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
