@@ -109,6 +109,17 @@ export async function requestList<T>(
   return { data: payload.data ?? [], meta: payload.meta }
 }
 
+/**
+ * requestWithMeta mengembalikan payload objek beserta metadata paginasi.
+ */
+export async function requestWithMeta<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ data: T; meta?: PaginationMeta }> {
+  const payload = await requestEnvelope<T>(path, options)
+  return { data: payload.data as T, meta: payload.meta }
+}
+
 /** requestEnvelope adalah inti semua panggilan: header, CSRF, timeout, parsing. */
 async function requestEnvelope<T>(
   path: string,

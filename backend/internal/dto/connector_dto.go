@@ -106,20 +106,25 @@ type ConnectorProtectionPayload struct {
 
 // ConnectorOpenPayload adalah muatan perintah OPEN untuk MT5 EA / Desktop / Android APK.
 type ConnectorOpenPayload struct {
-	SignalID        string                     `json:"signal_id"`
-	Symbol          string                     `json:"symbol"`
-	Side            string                     `json:"side"`
-	StrategyVersion string                     `json:"strategy_version"`
-	RiskMode        string                     `json:"risk_mode"`
-	RiskPercent     float64                    `json:"risk_percent"`
-	FixedLot        float64                    `json:"fixed_lot"`
-	EntryRef        float64                    `json:"entry_ref"`
-	StopLoss        float64                    `json:"stop_loss"`
-	TakeProfit      float64                    `json:"take_profit"`
-	MaxSlippagePips float64                    `json:"max_slippage_pips"`
-	MagicNumber     int64                      `json:"magic_number"`
-	JitterMS        int                        `json:"jitter_ms"`
-	Protection      ConnectorProtectionPayload `json:"protection"`
+	SignalID              string                     `json:"signal_id"`
+	Symbol                string                     `json:"symbol"`
+	Side                  string                     `json:"side"`
+	StrategyVersion       string                     `json:"strategy_version"`
+	RiskMode              string                     `json:"risk_mode"`
+	RiskPercent           float64                    `json:"risk_percent"`
+	FixedLot              float64                    `json:"fixed_lot"`
+	EntryRef              float64                    `json:"entry_ref"`
+	StopLoss              float64                    `json:"stop_loss"`
+	TakeProfit            float64                    `json:"take_profit"`
+	MaxSlippagePips       float64                    `json:"max_slippage_pips"`
+	MagicNumber           int64                      `json:"magic_number"`
+	JitterMS              int                        `json:"jitter_ms"`
+	Htf                   string                     `json:"htf,omitempty"`
+	Ltf                   string                     `json:"ltf,omitempty"`
+	EffectiveTargetRR     float64                    `json:"effective_target_rr,omitempty"`
+	TradeMgmtHash         string                     `json:"trade_mgmt_hash,omitempty"`
+	TradeMgmtSnapshotJSON string                     `json:"trade_mgmt_snapshot_json,omitempty"`
+	Protection            ConnectorProtectionPayload `json:"protection"`
 }
 
 // ConnectorCommandResponse adalah perintah yang dikirim ke konektor lewat poll/ws.

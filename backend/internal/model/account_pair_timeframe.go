@@ -56,6 +56,33 @@ type AccountPairTimeframe struct {
 	IsWatch bool `gorm:"not null;default:false" json:"is_watch"`
 	// IsAuto menandai pasangan ini boleh dieksekusi otomatis.
 	IsAuto bool `gorm:"not null;default:false" json:"is_auto"`
+
+	// Override Trade Management opsional khusus pair & time cycle ini.
+	// Nilai nil berarti mewarisi setelan Default Akun (BrokerAccount).
+	TargetRR         *float64 `gorm:"column:target_rr;type:numeric(4,2)" json:"target_rr,omitempty"`
+	SLRulesJSON      *string  `gorm:"column:sl_rules_json;type:text" json:"-"`
+	PartialRulesJSON *string  `gorm:"column:partial_rules_json;type:text" json:"-"`
+}
+
+// TradeManagementOverride mengembalikan struct override bila minimal satu field
+// kustom terpasang; nil jika cycle ini mewarisi Default Akun.
+func (a *AccountPairTimeframe) TradeManagementOverride() *TradeManagementOverride {
+	if a == nil {
+		return nil
+	}
+	if a.TargetRR == nil && a.SLRulesJSON == nil && a.PartialRulesJSON == nil {
+		return nil
+	}
+	return &TradeManagementOverride{
+		TargetRR:         a.TargetRR,
+		SLRulesJSON:      a.SLRulesJSON,
+		PartialRulesJSON: a.PartialRulesJSON,
+	}
+}
+
+// HasTradeManagementOverride melaporkan apakah baris ini punya override khusus.
+func (a *AccountPairTimeframe) HasTradeManagementOverride() bool {
+	return a.TradeManagementOverride() != nil
 }
 
 // TableName menetapkan nama tabel.

@@ -1,5 +1,7 @@
 package dto
 
+import "ila/backend/internal/model"
+
 // TimeframePair adalah satu pasangan timeframe yang tersedia untuk sebuah
 // metode analisis.
 //
@@ -15,10 +17,15 @@ type TimeframePair struct {
 
 // TimeframeSwitchItem adalah saklar satu akun untuk satu pasangan timeframe.
 type TimeframeSwitchItem struct {
-	Htf   string `json:"htf"`
-	Ltf   string `json:"ltf"`
-	Watch bool   `json:"watch"`
-	Auto  bool   `json:"auto"`
+	Htf                        string                   `json:"htf"`
+	Ltf                        string                   `json:"ltf"`
+	Watch                      bool                     `json:"watch"`
+	Auto                       bool                     `json:"auto"`
+	HasTradeManagementOverride bool                     `json:"has_trade_management_override"`
+	TradeManagementSummary     string                   `json:"trade_management_summary,omitempty"`
+	TargetRR                   *float64                 `json:"target_rr,omitempty"`
+	SLRules                    []model.SLMoveRule       `json:"sl_rules,omitempty"`
+	PartialRules               []model.PartialCloseRule `json:"partial_rules,omitempty"`
 }
 
 // TimeframeSwitchAccount adalah seluruh saklar timeframe satu akun untuk satu

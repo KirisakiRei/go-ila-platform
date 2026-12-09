@@ -1639,6 +1639,38 @@ func (s *Service) execute(ctx context.Context, user *model.User, account *model.
 	return s.executeBrokerOrder(ctx, user, account, signal, key, dryRun, isAuto)
 }
 
+func (s *Service) resolveSignalTradeManagement(
+	ctx context.Context,
+	account *model.BrokerAccount,
+	signal *model.Signal,
+) model.ResolvedTradeManagement {
+	var override *model.TradeManagementOverride
+	if account != nil && signal != nil && strings.TrimSpace(signal.Htf) != "" && strings.TrimSpace(signal.Ltf) != "" {
+		switches, err := s.store.TimeframeSwitches(ctx, signal.Symbol)
+		if err == nil {
+			if perMetode, ok := switches[account.ID]; ok {
+				if pasangan, ok := perMetode[signal.StrategyVersion]; ok {
+					canonHtf := repository.CanonTimeframe(signal.Htf)
+					canonLtf := repository.CanonTimeframe(signal.Ltf)
+					for k, st := range pasangan {
+						if repository.CanonTimeframe(k.Htf) == canonHtf && repository.CanonTimeframe(k.Ltf) == canonLtf {
+							if st.TargetRR != nil || st.SLRulesJSON != nil || st.PartialRulesJSON != nil {
+								override = &model.TradeManagementOverride{
+									TargetRR:         st.TargetRR,
+									SLRulesJSON:      st.SLRulesJSON,
+									PartialRulesJSON: st.PartialRulesJSON,
+								}
+							}
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	return model.ResolveAccountTradeManagement(account, override)
+}
+
 func (s *Service) executeBrokerOrder(
 	ctx context.Context,
 	user *model.User,
@@ -1649,27 +1681,32 @@ func (s *Service) executeBrokerOrder(
 	isAuto bool,
 ) error {
 	now := s.opts.Clock()
+	resolved := s.resolveSignalTradeManagement(ctx, account, signal)
 	effectiveTP, effectiveRR := model.ResolveTakeProfit(
 		signal.Direction,
 		signal.EntryPrice,
 		signal.StopLoss,
 		signal.TakeProfit,
-		account.TargetRR,
+		resolved.TargetRR,
 	)
 	position := &model.Position{
-		UserID:            user.ID,
-		BrokerAccountID:   account.ID,
-		SourceSignalID:    signal.SignalID,
-		Symbol:            signal.Symbol,
-		StrategyVersion:   signal.StrategyVersion,
-		Direction:         signal.Direction,
-		StopLoss:          signal.StopLoss,
-		TakeProfit:        effectiveTP,
-		InitialStopLoss:   signal.StopLoss,
-		EffectiveTargetRR: effectiveRR,
-		IsDryRun:          dryRun,
-		Status:            PositionOpen,
-		OpenedAt:          now,
+		UserID:                user.ID,
+		BrokerAccountID:       account.ID,
+		SourceSignalID:        signal.SignalID,
+		Symbol:                signal.Symbol,
+		StrategyVersion:       signal.StrategyVersion,
+		Htf:                   repository.CanonTimeframe(signal.Htf),
+		Ltf:                   repository.CanonTimeframe(signal.Ltf),
+		Direction:             signal.Direction,
+		StopLoss:              signal.StopLoss,
+		TakeProfit:            effectiveTP,
+		InitialStopLoss:       signal.StopLoss,
+		EffectiveTargetRR:     effectiveRR,
+		TradeMgmtHash:         resolved.Hash,
+		TradeMgmtSnapshotJSON: resolved.CanonicalJSON,
+		IsDryRun:              dryRun,
+		Status:                PositionOpen,
+		OpenedAt:              now,
 	}
 
 	// Langkah 4: hitung lot dari equity live (plans/05 §6.2).

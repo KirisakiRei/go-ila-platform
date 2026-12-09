@@ -395,6 +395,9 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	riskHandler := handler.NewRiskHandler(service.NewRiskSimulator(accountService, pairCatalogService, nil))
 	strategySwitchHandler := handler.NewStrategySwitchHandler(strategySwitchService)
 	timeframeSwitchHandler := handler.NewTimeframeSwitchHandler(timeframeSwitchService)
+	tradeManagementStatRepo := repository.NewTradeManagementStatRepository(db)
+	tradeManagementPresetService := service.NewTradeManagementPresetService(tradeManagementStatRepo)
+	tradeManagementPresetHandler := handler.NewTradeManagementPresetHandler(tradeManagementPresetService)
 	adminPairHandler := handler.NewAdminPairHandler(service.NewPairAdminService(pairRepo, auditRepo))
 	tradingHandler := handler.NewTradingHandler(tradingService)
 
@@ -775,6 +778,8 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 
 		// Saklar pasangan timeframe per akun × pair.
 		timeframeSwitchHandler.Register(me)
+		// Rekomendasi setelan Trade Management komunitas.
+		tradeManagementPresetHandler.Register(me)
 
 		// Backtest ILA 2.0 atas data historis. Batas per menit menahan banjir run
 		// pada container 224 MB meski kuota harian sedang dibuka selama invite-only.

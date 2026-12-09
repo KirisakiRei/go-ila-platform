@@ -27,20 +27,25 @@ type connectorProtectionPayload struct {
 }
 
 type connectorOpenPayload struct {
-	SignalID        string                     `json:"signal_id"`
-	Symbol          string                     `json:"symbol"`
-	Side            string                     `json:"side"`
-	StrategyVersion string                     `json:"strategy_version"`
-	RiskMode        string                     `json:"risk_mode"`
-	RiskPercent     float64                    `json:"risk_percent"`
-	FixedLot        float64                    `json:"fixed_lot"`
-	EntryRef        float64                    `json:"entry_ref"`
-	StopLoss        float64                    `json:"stop_loss"`
-	TakeProfit      float64                    `json:"take_profit"`
-	MaxSlippagePips float64                    `json:"max_slippage_pips"`
-	MagicNumber     int64                      `json:"magic_number"`
-	JitterMS        int                        `json:"jitter_ms"`
-	Protection      connectorProtectionPayload `json:"protection"`
+	SignalID              string                     `json:"signal_id"`
+	Symbol                string                     `json:"symbol"`
+	Side                  string                     `json:"side"`
+	StrategyVersion       string                     `json:"strategy_version"`
+	RiskMode              string                     `json:"risk_mode"`
+	RiskPercent           float64                    `json:"risk_percent"`
+	FixedLot              float64                    `json:"fixed_lot"`
+	EntryRef              float64                    `json:"entry_ref"`
+	StopLoss              float64                    `json:"stop_loss"`
+	TakeProfit            float64                    `json:"take_profit"`
+	MaxSlippagePips       float64                    `json:"max_slippage_pips"`
+	MagicNumber           int64                      `json:"magic_number"`
+	JitterMS              int                        `json:"jitter_ms"`
+	Htf                   string                     `json:"htf,omitempty"`
+	Ltf                   string                     `json:"ltf,omitempty"`
+	EffectiveTargetRR     float64                    `json:"effective_target_rr,omitempty"`
+	TradeMgmtHash         string                     `json:"trade_mgmt_hash,omitempty"`
+	TradeMgmtSnapshotJSON string                     `json:"trade_mgmt_snapshot_json,omitempty"`
+	Protection            connectorProtectionPayload `json:"protection"`
 }
 
 // connectorRouteMode menentukan bagaimana satu akun harus dieksekusi.
@@ -113,36 +118,55 @@ func (s *Service) dispatchConnectorOpen(
 		jitterMS = 1500
 	}
 
-	effectiveTP, _ := model.ResolveTakeProfit(
+	resolved := s.resolveSignalTradeManagement(ctx, account, signal)
+	effectiveTP, effectiveRR := model.ResolveTakeProfit(
 		signal.Direction,
 		signal.EntryPrice,
 		signal.StopLoss,
 		signal.TakeProfit,
-		account.TargetRR,
+		resolved.TargetRR,
 	)
 
+	beEnabled := len(resolved.SLRules) > 0
+	beTrigger := 0.0
+	if beEnabled {
+		beTrigger = resolved.SLRules[0].TriggerR
+	}
+	pcEnabled := len(resolved.PartialRules) > 0
+	pcTrigger := 0.0
+	pcPercent := 0
+	if pcEnabled {
+		pcTrigger = resolved.PartialRules[0].TriggerR
+		pcPercent = resolved.PartialRules[0].Percent
+	}
+
 	payload := connectorOpenPayload{
-		SignalID:        signal.SignalID,
-		Symbol:          signal.Symbol,
-		Side:            signal.Direction,
-		StrategyVersion: signal.StrategyVersion,
-		RiskMode:        account.RiskMode,
-		RiskPercent:     account.RiskPercent,
-		FixedLot:        account.LotSize,
-		EntryRef:        signal.EntryPrice,
-		StopLoss:        signal.StopLoss,
-		TakeProfit:      effectiveTP,
-		MaxSlippagePips: 3.0,
-		MagicNumber:     account.ConnectorMagic,
-		JitterMS:        jitterMS,
+		SignalID:              signal.SignalID,
+		Symbol:                signal.Symbol,
+		Side:                  signal.Direction,
+		StrategyVersion:       signal.StrategyVersion,
+		RiskMode:              account.RiskMode,
+		RiskPercent:           account.RiskPercent,
+		FixedLot:              account.LotSize,
+		EntryRef:              signal.EntryPrice,
+		StopLoss:              signal.StopLoss,
+		TakeProfit:            effectiveTP,
+		MaxSlippagePips:       3.0,
+		MagicNumber:           account.ConnectorMagic,
+		JitterMS:              jitterMS,
+		Htf:                   repository.CanonTimeframe(signal.Htf),
+		Ltf:                   repository.CanonTimeframe(signal.Ltf),
+		EffectiveTargetRR:     effectiveRR,
+		TradeMgmtHash:         resolved.Hash,
+		TradeMgmtSnapshotJSON: resolved.CanonicalJSON,
 		Protection: connectorProtectionPayload{
-			BreakevenEnabled:     account.BreakevenEnabled,
-			BreakevenTriggerR:    account.BreakevenTriggerR,
-			PartialCloseEnabled:  account.PartialCloseEnabled,
-			PartialClosePercent:  account.PartialClosePercent,
-			PartialCloseTriggerR: account.PartialCloseTriggerR,
-			SLRules:              account.EffectiveSLRules(),
-			PartialRules:         account.EffectivePartialRules(),
+			BreakevenEnabled:     beEnabled,
+			BreakevenTriggerR:    beTrigger,
+			PartialCloseEnabled:  pcEnabled,
+			PartialClosePercent:  pcPercent,
+			PartialCloseTriggerR: pcTrigger,
+			SLRules:              resolved.SLRules,
+			PartialRules:         resolved.PartialRules,
 		},
 	}
 	raw, err := json.Marshal(payload)

@@ -1230,8 +1230,11 @@ func CanonTimeframe(s string) string {
 
 // TimeframeState adalah saklar satu pasangan timeframe untuk satu akun.
 type TimeframeState struct {
-	Watch bool
-	Auto  bool
+	Watch            bool
+	Auto             bool
+	TargetRR         *float64
+	SLRulesJSON      *string
+	PartialRulesJSON *string
 }
 
 // TimeframeSwitches membaca saklar pasangan timeframe untuk satu simbol.
@@ -1262,8 +1265,11 @@ func (r *runnerRepository) TimeframeSwitches(ctx context.Context, symbol string)
 			out[row.BrokerAccountID][row.Strategy] = make(map[TimeframeKey]TimeframeState, 2)
 		}
 		out[row.BrokerAccountID][row.Strategy][TimeframeKey{Htf: row.Htf, Ltf: row.Ltf}] = TimeframeState{
-			Watch: row.IsWatch,
-			Auto:  row.IsAuto,
+			Watch:            row.IsWatch,
+			Auto:             row.IsAuto,
+			TargetRR:         row.TargetRR,
+			SLRulesJSON:      row.SLRulesJSON,
+			PartialRulesJSON: row.PartialRulesJSON,
 		}
 	}
 	return out, nil

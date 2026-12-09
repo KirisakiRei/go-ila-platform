@@ -1,5 +1,6 @@
-import { request, requestList } from './http'
+import { request, requestList, requestWithMeta } from './http'
 import type {
+  AccountCycleOverrideSummary,
   AccountPairSelectionResponse,
   BacktestCoverage,
   BacktestCreatePayload,
@@ -38,8 +39,11 @@ import type {
   TelegramLink,
   TimeframeSwitchItem,
   TimeframeSwitchMatrix,
+  TradeManagementPresetsQuery,
+  TradeManagementPresetsResponse,
   Trial,
   UpdateAccountPayload,
+  UpdatePairTimeframeTradeManagementPayload,
 } from '@/types/api'
 
 /** Akun broker. Token kredensial hanya dikirim sekali saat dibuat. */
@@ -139,6 +143,35 @@ export const timeframeSwitchApi = {
       `/accounts/${accountID}/pairs/${encodeURIComponent(symbol)}/timeframes`,
       { method: 'PUT', body: { strategy, pairs } },
     ),
+  listAccountOverrides: (accountID: string) =>
+    request<AccountCycleOverrideSummary[]>(
+      `/accounts/${encodeURIComponent(accountID)}/pair-timeframes/trade-management`,
+    ),
+  setTradeManagement: (
+    accountID: string,
+    payload: UpdatePairTimeframeTradeManagementPayload,
+  ) =>
+    request<TimeframeSwitchMatrix>(
+      `/accounts/${encodeURIComponent(accountID)}/pair-timeframes/trade-management`,
+      { method: 'PUT', body: payload },
+    ),
+}
+
+export const tradeManagementPresetApi = {
+  list: (query: TradeManagementPresetsQuery = {}) =>
+    requestWithMeta<TradeManagementPresetsResponse>('/trade-management/presets', {
+      query: {
+        page: query.page,
+        per_page: query.per_page,
+        symbol: query.symbol || undefined,
+        htf: query.htf || undefined,
+        ltf: query.ltf || undefined,
+        style: query.style && query.style !== 'all' ? query.style : undefined,
+        sort: query.sort,
+        qualified_only: query.qualified_only ? true : undefined,
+        current_hash: query.current_hash || undefined,
+      },
+    }),
 }
 
 export const subscriptionApi = {

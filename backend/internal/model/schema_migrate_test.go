@@ -40,6 +40,8 @@ func allModels() []any {
 		&model.WebPushVAPID{}, &model.WebPushSubscription{},
 		&model.AISession{}, &model.AIMessage{}, &model.AIUserMemory{}, &model.AIQuota{},
 		&model.ConnectorSession{}, &model.ConnectorCommand{}, &model.ConnectorEventLog{},
+		&model.DiscordBroadcast{},
+		&model.TradeManagementStat{},
 	}
 }
 

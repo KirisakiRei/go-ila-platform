@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import {
   TradeManagementSection,
   validateTradeManagement,
 } from '@/features/accounts/components/TradeManagementSection'
+import { computeTradeManagementHash } from '@/features/accounts/lib/trade-management-hash'
+import { tradeManagementPresetApi } from '@/lib/api'
 import type { PartialCloseRule, SLMoveRule } from '@/types/api'
 
 describe('validateTradeManagement', () => {
@@ -69,13 +72,49 @@ function Harness() {
 const readState = () => JSON.parse(screen.getByTestId('state').textContent ?? '{}')
 
 describe('TradeManagementSection', () => {
-  it('preset Safe Runner 3R mengisi target, SL, dan partial sekaligus', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('computeTradeManagementHash konsisten dengan hash kanonik backend Go', () => {
+    // Standard 2R: target_rr=0, sl=[{1,0}], partial=[] -> 59ffe4a82ea7d4cc
+    expect(computeTradeManagementHash(null, [{ trigger_r: 1, move_sl_to_r: 0 }], [])).toBe(
+      '59ffe4a82ea7d4cc',
+    )
+    // Urutan rule berbeda tetap menghasilkan hash identik
+    const h1 = computeTradeManagementHash(
+      3,
+      [
+        { trigger_r: 2, move_sl_to_r: 1 },
+        { trigger_r: 1, move_sl_to_r: 0 },
+      ],
+      [{ trigger_r: 1.5, percent: 50 }],
+    )
+    const h2 = computeTradeManagementHash(
+      3,
+      [
+        { trigger_r: 1, move_sl_to_r: 0 },
+        { trigger_r: 2, move_sl_to_r: 1 },
+      ],
+      [{ trigger_r: 1.5, percent: 50 }],
+    )
+    expect(h1).toBe(h2)
+    expect(h1).toHaveLength(16)
+  })
+
+  it('preset Safe Runner 3R mengisi target, SL, dan partial sekaligus lalu beralih ke Custom jika diubah', () => {
     render(<Harness />)
-    fireEvent.click(screen.getByRole('button', { name: 'Safe Runner 3R' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Terapkan Safe Runner 3R' }))
     const s = readState()
     expect(s.targetRR).toBe(3)
     expect(s.sl).toHaveLength(2)
     expect(s.partial).toEqual([{ trigger_r: 1.5, percent: 50 }])
+    expect(screen.queryByText('Custom')).not.toBeInTheDocument()
+
+    // Ubah satu parameter -> status otomatis jadi Custom
+    const group = screen.getByRole('group', { name: 'Pilihan Target Risk Reward' })
+    fireEvent.click(Array.from(group.querySelectorAll('button')).find((b) => b.textContent === '4R')!)
+    expect(screen.getByText('Custom')).toBeInTheDocument()
   })
 
   it('pilihan Target RR dan Ikuti Sinyal berganti', () => {
@@ -116,7 +155,7 @@ describe('TradeManagementSection', () => {
 
   it('diagram vertikal mobile mengurutkan milestone dari R tertinggi ke terendah di atas Entry', () => {
     render(<Harness />)
-    fireEvent.click(screen.getByRole('button', { name: 'Safe Runner 3R' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Terapkan Safe Runner 3R' }))
     const mobileDiagram = screen.getByLabelText('Diagram vertikal rasio Risk Reward')
     const text = mobileDiagram.textContent ?? ''
     const idxTP = text.indexOf('+3R')
@@ -131,5 +170,94 @@ describe('TradeManagementSection', () => {
     expect(idx15R).toBeLessThan(idx1R)
     expect(idx1R).toBeLessThan(idxEntry)
     expect(idxEntry).toBeLessThan(idxSL)
+  })
+
+  it('rak komunitas memuat statistik, membuka Modal Lihat Semua, Intip, dan Terapkan', async () => {
+    const hash4 = computeTradeManagementHash(
+      4,
+      [{ trigger_r: 1, move_sl_to_r: 0 }],
+      [{ trigger_r: 2, percent: 50 }],
+    )
+    vi.spyOn(tradeManagementPresetApi, 'list').mockResolvedValue({
+      data: {
+        scope_resolved: { fallback_used: false },
+        current_config: {
+          trade_mgmt_hash: hash4,
+          rank: 1,
+          total_ranked: 4,
+          win_rate: 66.7,
+          avg_r: 0.85,
+          total_trades: 48,
+          active_account_count: 9,
+        },
+        filters: {
+          symbols: ['XAUUSD', 'EURUSD'],
+          cycles: [{ htf: '4H', ltf: '15M', label: 'H4 · M15' }],
+        },
+        items: [
+          {
+            rank: 1,
+            badge: '#1 Populer',
+            trade_mgmt_hash: hash4,
+            label: 'Runner 4R · BE 1R · Partial 50%',
+            is_official: false,
+            is_qualified: true,
+            style_bucket: 'runner',
+            target_rr: 4,
+            sl_rules: [{ trigger_r: 1, move_sl_to_r: 0 }],
+            partial_rules: [{ trigger_r: 2, percent: 50 }],
+            win_rate: 66.7,
+            avg_r: 0.85,
+            total_trades: 48,
+            win_trades: 32,
+            breakeven_trades: 4,
+            loss_trades: 12,
+            active_account_count: 9,
+            unique_account_count: 7,
+          },
+        ],
+      },
+      meta: {
+        page: 1,
+        current_page: 1,
+        per_page: 10,
+        total: 1,
+        total_items: 1,
+        total_pages: 1,
+      },
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <Harness />
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('66.7% WR')).toBeInTheDocument()
+    })
+
+    // Buka Modal Lihat Semua
+    fireEvent.click(screen.getByRole('button', { name: /Lihat Semua/i }))
+    await waitFor(() => {
+      expect(screen.getByText('Setelan Populer Komunitas')).toBeInTheDocument()
+    })
+
+    // Klik Intip untuk melihat rincian Menang/BE/Kalah
+    const intipBtn = await screen.findByRole('button', { name: /Intip/i })
+    fireEvent.click(intipBtn)
+    expect(screen.getByText(/Menang:/i)).toBeInTheDocument()
+
+    // Klik Terapkan di dalam modal -> menutup modal dan mengisi form
+    const dialog = screen.getByRole('dialog')
+    const applyBtns = Array.from(dialog.querySelectorAll('button')).filter(
+      (b) => b.textContent?.trim() === 'Terapkan',
+    )
+    fireEvent.click(applyBtns[0]!)
+    await waitFor(() => {
+      expect(screen.queryByText('Setelan Populer Komunitas')).not.toBeInTheDocument()
+    })
+    expect(readState().targetRR).toBe(4)
   })
 })

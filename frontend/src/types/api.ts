@@ -14,8 +14,10 @@ export type ApiResponse<T> = {
 
 export type PaginationMeta = {
   page: number
+  current_page?: number
   per_page: number
   total: number
+  total_items?: number
   total_pages: number
   has_more?: boolean
   sort?: string
@@ -359,6 +361,100 @@ export type TimeframeSwitchItem = {
   watch: boolean
   /** Diizinkan dieksekusi otomatis. Selalu false bila tidak dipantau. */
   auto: boolean
+  /** Menandai apakah cycle ini memakai override Trade Management khusus. */
+  has_trade_management_override?: boolean
+  /** Ringkasan singkat aturan khusus (mis. "Runner 4R · BE 1R · Partial 50%"). */
+  trade_management_summary?: string
+  target_rr?: number | null
+  sl_rules?: SLMoveRule[]
+  partial_rules?: PartialCloseRule[]
+}
+
+export type TradeManagementPresetStyle = 'all' | 'official' | 'conservative' | 'balanced' | 'runner'
+export type TradeManagementPresetSort = 'recommended' | 'popular' | 'winrate' | 'avg_r'
+
+export type TradeManagementPresetsQuery = {
+  page?: number
+  per_page?: number
+  symbol?: string
+  htf?: string
+  ltf?: string
+  style?: TradeManagementPresetStyle
+  sort?: TradeManagementPresetSort
+  qualified_only?: boolean
+  current_hash?: string
+}
+
+export type TradeManagementScopeResolved = {
+  requested_symbol?: string
+  requested_cycle?: string
+  fallback_used: boolean
+  fallback_label?: string
+}
+
+export type TradeManagementCurrentConfig = {
+  trade_mgmt_hash: string
+  rank: number
+  total_ranked: number
+  win_rate: number
+  avg_r: number
+  total_trades: number
+  active_account_count: number
+}
+
+export type TradeManagementPresetItem = {
+  rank: number
+  badge: string
+  scope_hint?: string
+  trade_mgmt_hash: string
+  label: string
+  hint?: string
+  is_official: boolean
+  is_qualified: boolean
+  style_bucket: string
+  target_rr: number | null
+  sl_rules: SLMoveRule[]
+  partial_rules: PartialCloseRule[]
+  win_rate: number
+  avg_r: number
+  total_trades: number
+  win_trades: number
+  breakeven_trades: number
+  loss_trades: number
+  active_account_count: number
+  unique_account_count: number
+}
+
+export type TradeManagementPresetsResponse = {
+  scope_resolved: TradeManagementScopeResolved
+  current_config?: TradeManagementCurrentConfig
+  filters: {
+    symbols: string[]
+    cycles: TimeframePair[]
+  }
+  items: TradeManagementPresetItem[]
+}
+
+export type UpdatePairTimeframeTradeManagementPayload = {
+  symbol: string
+  strategy: StrategyVersion
+  htf: string
+  ltf: string
+  use_account_default: boolean
+  target_rr: number | null
+  sl_rules: SLMoveRule[]
+  partial_rules: PartialCloseRule[]
+}
+
+export type AccountCycleOverrideSummary = {
+  symbol: string
+  strategy: StrategyVersion
+  htf: string
+  ltf: string
+  summary: string
+  target_rr: number | null
+  sl_rules: SLMoveRule[]
+  partial_rules: PartialCloseRule[]
 }
 
 export type TimeframeSwitchAccount = {

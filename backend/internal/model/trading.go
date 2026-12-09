@@ -135,24 +135,28 @@ type Position struct {
 	TakeProfit      float64 `json:"take_profit"`
 	// Snapshot awal saat posisi dibuka agar R & proteksi tetap akurat
 	// setelah Break Even menggeser SL atau Partial Close mengurangi lot.
-	InitialStopLoss     float64    `gorm:"not null;default:0" json:"initial_stop_loss"`
-	InitialLotSize      float64    `gorm:"not null;default:0" json:"initial_lot_size"`
-	BreakevenMovedAt    *time.Time `json:"breakeven_moved_at,omitempty"`
-	PartialClosedAt     *time.Time `json:"partial_closed_at,omitempty"`
-	PartialClosedLot    float64    `gorm:"not null;default:0" json:"partial_closed_lot"`
-	PartialClosePrice   float64    `gorm:"not null;default:0" json:"partial_close_price"`
-	PartialClosedProfit *float64   `json:"partial_closed_profit,omitempty"`
-	SLRuleStepDone      int        `gorm:"not null;default:0" json:"sl_rule_step_done"`
-	PartialRuleStepDone int        `gorm:"not null;default:0" json:"partial_rule_step_done"`
-	EffectiveTargetRR   float64    `gorm:"type:numeric(4,2);not null;default:0" json:"effective_target_rr"`
-	ExitPrice           float64    `json:"exit_price"`
-	ProfitLoss          float64    `json:"profit_loss"`
-	OutcomeR            float64    `json:"outcome_r"`
-	RiskPercent         float64    `json:"risk_percent"`
-	Status              string     `gorm:"type:varchar(24);index;not null" json:"status"`
-	IsDryRun            bool       `gorm:"not null;default:false" json:"is_dry_run"`
-	OpenedAt            time.Time  `json:"opened_at"`
-	ClosedAt            *time.Time `json:"closed_at"`
+	InitialStopLoss       float64    `gorm:"not null;default:0" json:"initial_stop_loss"`
+	InitialLotSize        float64    `gorm:"not null;default:0" json:"initial_lot_size"`
+	BreakevenMovedAt      *time.Time `json:"breakeven_moved_at,omitempty"`
+	PartialClosedAt       *time.Time `json:"partial_closed_at,omitempty"`
+	PartialClosedLot      float64    `gorm:"not null;default:0" json:"partial_closed_lot"`
+	PartialClosePrice     float64    `gorm:"not null;default:0" json:"partial_close_price"`
+	PartialClosedProfit   *float64   `json:"partial_closed_profit,omitempty"`
+	SLRuleStepDone        int        `gorm:"not null;default:0" json:"sl_rule_step_done"`
+	PartialRuleStepDone   int        `gorm:"not null;default:0" json:"partial_rule_step_done"`
+	EffectiveTargetRR     float64    `gorm:"type:numeric(4,2);not null;default:0" json:"effective_target_rr"`
+	Htf                   string     `gorm:"type:varchar(10);not null;default:''" json:"htf,omitempty"`
+	Ltf                   string     `gorm:"type:varchar(10);not null;default:''" json:"ltf,omitempty"`
+	TradeMgmtHash         string     `gorm:"column:trade_mgmt_hash;type:varchar(32);index;not null;default:''" json:"trade_mgmt_hash,omitempty"`
+	TradeMgmtSnapshotJSON string     `gorm:"column:trade_mgmt_snapshot_json;type:text;not null;default:''" json:"-"`
+	ExitPrice             float64    `json:"exit_price"`
+	ProfitLoss            float64    `json:"profit_loss"`
+	OutcomeR              float64    `json:"outcome_r"`
+	RiskPercent           float64    `json:"risk_percent"`
+	Status                string     `gorm:"type:varchar(24);index;not null" json:"status"`
+	IsDryRun              bool       `gorm:"not null;default:false" json:"is_dry_run"`
+	OpenedAt              time.Time  `json:"opened_at"`
+	ClosedAt              *time.Time `json:"closed_at"`
 }
 
 // TableName menetapkan nama tabel.

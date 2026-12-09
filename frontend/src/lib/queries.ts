@@ -11,6 +11,7 @@ import {
   strategyApi,
   strategySwitchApi,
   timeframeSwitchApi,
+  tradeManagementPresetApi,
   subscriptionApi,
   systemApi,
   telegramApi,
@@ -26,7 +27,9 @@ import type {
   JournalEvalStatus,
   StrategyVersion,
   TimeframeSwitchItem,
+  TradeManagementPresetsQuery,
   UpdateAccountPayload,
+  UpdatePairTimeframeTradeManagementPayload,
 } from '@/types/api'
 
 /** Kunci query dipusatkan agar invalidasi tidak salah sasaran. */
@@ -36,6 +39,20 @@ export const queryKeys = {
   strategies: ['strategies'] as const,
   strategySwitch: (symbol: string) => ['strategy-switch', symbol] as const,
   timeframeSwitch: (symbol: string) => ['timeframe-switch', symbol] as const,
+  accountCycleOverrides: (accountID: string) => ['accounts', accountID, 'cycle-overrides'] as const,
+  tradeManagementPresets: (query: TradeManagementPresetsQuery) =>
+    [
+      'trade-management-presets',
+      query.page ?? 1,
+      query.per_page ?? 10,
+      query.symbol ?? '',
+      query.htf ?? '',
+      query.ltf ?? '',
+      query.style ?? 'all',
+      query.sort ?? 'recommended',
+      Boolean(query.qualified_only),
+      query.current_hash ?? '',
+    ] as const,
   signals: (limit: number) => ['signals', limit] as const,
   marketCandles: (symbol: string, timeframe: string, limit: number, feed?: string) =>
     ['market', 'candles', symbol, timeframe, limit, feed ?? ''] as const,
@@ -266,6 +283,43 @@ export function useSetTimeframeSwitch(symbol: string) {
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.timeframeSwitch(symbol), data)
     },
+  })
+}
+
+/** Daftar override Trade Management khusus per time cycle milik satu akun. */
+export function useAccountCycleOverrides(accountID: string | null | undefined) {
+  return useQuery({
+    queryKey: queryKeys.accountCycleOverrides(accountID ?? ''),
+    queryFn: () => timeframeSwitchApi.listAccountOverrides(accountID ?? ''),
+    enabled: Boolean(accountID),
+  })
+}
+
+/** Menyimpan atau mereset override Trade Management satu pasangan timeframe. */
+export function useSetPairTimeframeTradeManagement(accountID: string, symbol: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: UpdatePairTimeframeTradeManagementPayload) =>
+      timeframeSwitchApi.setTradeManagement(accountID, payload),
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.timeframeSwitch(symbol), data)
+      void qc.invalidateQueries({ queryKey: queryKeys.accountCycleOverrides(accountID) })
+      void qc.invalidateQueries({ queryKey: ['trade-management-presets'] })
+    },
+  })
+}
+
+/** Rekomendasi setelan Trade Management komunitas (Top 3 & daftar penuh). */
+export function useTradeManagementPresets(
+  query: TradeManagementPresetsQuery,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.tradeManagementPresets(query),
+    queryFn: () => tradeManagementPresetApi.list(query),
+    enabled,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
   })
 }
 

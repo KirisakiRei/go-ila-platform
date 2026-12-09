@@ -45,6 +45,7 @@ import {
 } from '@/components/ui'
 import {
   useAccounts,
+  useAccountCycleOverrides,
   useAccountPairs,
   useDeleteAccount,
   usePositions,
@@ -256,7 +257,12 @@ export default function AccountDetailPage() {
             description={subMeta[mobileSub].desc}
           />
           {mobileSub === 'risiko' && (
-            <TabRiskSettings key={account.id} account={account} tier={user?.tier ?? 'free'} />
+            <TabRiskSettings
+              key={account.id}
+              account={account}
+              tier={user?.tier ?? 'free'}
+              onManageOverrides={() => setMobileSub('pair')}
+            />
           )}
           {mobileSub === 'pair' && (
             <TabPairFilter
@@ -580,7 +586,14 @@ export default function AccountDetailPage() {
         </button>
       </div>
       {/* Konten Tab Aktif */}
-      {activeTab === 'risk' && <TabRiskSettings key={account.id} account={account} tier={user?.tier ?? 'free'} />}
+      {activeTab === 'risk' && (
+        <TabRiskSettings
+          key={account.id}
+          account={account}
+          tier={user?.tier ?? 'free'}
+          onManageOverrides={() => setActiveTab('pairs')}
+        />
+      )}
       {activeTab === 'pairs' && (
         <TabPairFilter
           accountId={account.id}
@@ -667,12 +680,15 @@ function TabRiskSettings({
   account,
   tier,
   hideSimulator = false,
+  onManageOverrides,
 }: {
   account: BrokerAccount
   tier: string
   hideSimulator?: boolean
+  onManageOverrides?: () => void
 }) {
   const update = useUpdateAccount()
+  const { data: cycleOverrides = [] } = useAccountCycleOverrides(account.id)
   const isCrypto = isCryptoBrokerType(account.broker_type)
   const autoAllowed = canAutoExecute(tier)
   const tierDailyCap = Math.max(1, tierMaxDailyTrades(tier))
@@ -1216,6 +1232,8 @@ function TabRiskSettings({
               onPartialRulesChange={setPartialRules}
               validation={tmValidation}
               isLocalConnector={Boolean(account.execution_via && account.execution_via !== 'cloud')}
+              accountOverrides={cycleOverrides}
+              onManageOverrides={onManageOverrides}
             />
           </section>
 

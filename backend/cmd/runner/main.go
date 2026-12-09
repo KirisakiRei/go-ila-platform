@@ -342,6 +342,13 @@ func main() {
 		pruneLoop(ctx, repository.NewTelegramMessageRepository(db), logger)
 	}()
 
+	// Agregasi statistik rekomendasi Trade Management komunitas tiap 15 menit.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		runTradeManagementStats(ctx, repository.NewTradeManagementStatRepository(db), logger)
+	}()
+
 	// Koneksi engine: setiap strategi punya proses sendiri (plans/15 par.1.1).
 	targets := engineTargets(cfg, features)
 	for _, target := range targets {
@@ -415,16 +422,36 @@ func ila3Running(cfg *config.Config, features runner.ILA3StatusReader) bool {
 // Jalan pertama langsung agar dashboard tidak kosong setelah restart.
 func runTelemetry(ctx context.Context, svc *runner.Service, logger *slog.Logger) {
 	svc.RefreshTelemetry(ctx)
-
 	ticker := time.NewTicker(runner.TelemetryInterval)
 	defer ticker.Stop()
-
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			svc.RefreshTelemetry(ctx)
+		}
+	}
+}
+
+func runTradeManagementStats(ctx context.Context, repo repository.TradeManagementStatRepository, logger *slog.Logger) {
+	runOnce := func() {
+		count, err := runner.RefreshTradeManagementStats(ctx, repo, time.Now().UTC())
+		if err != nil {
+			logger.Warn("agregasi statistik trade management gagal", "error", err.Error())
+			return
+		}
+		logger.Info("agregasi statistik trade management selesai", "rows", count)
+	}
+	runOnce()
+	ticker := time.NewTicker(runner.TradeManagementStatsInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runOnce()
 		}
 	}
 }

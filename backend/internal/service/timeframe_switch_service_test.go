@@ -64,6 +64,36 @@ func (f *fakeTimeframeRepo) Ensure(_ context.Context, rows []model.AccountPairTi
 	return nil
 }
 
+func (f *fakeTimeframeRepo) UpsertTradeManagement(
+	_ context.Context,
+	accountID, userID, symbol, strategy, htf, ltf string,
+	targetRR *float64,
+	slRulesJSON, partialRulesJSON *string,
+) error {
+	for i := range f.rows {
+		r := &f.rows[i]
+		if r.BrokerAccountID == accountID && strings.EqualFold(r.Symbol, symbol) &&
+			r.Strategy == strategy && r.Htf == htf && r.Ltf == ltf {
+			r.TargetRR = targetRR
+			r.SLRulesJSON = slRulesJSON
+			r.PartialRulesJSON = partialRulesJSON
+			return nil
+		}
+	}
+	f.rows = append(f.rows, model.AccountPairTimeframe{
+		BrokerAccountID:  accountID,
+		UserID:           userID,
+		Symbol:           symbol,
+		Strategy:         strategy,
+		Htf:              htf,
+		Ltf:              ltf,
+		TargetRR:         targetRR,
+		SLRulesJSON:      slRulesJSON,
+		PartialRulesJSON: partialRulesJSON,
+	})
+	return nil
+}
+
 func (f *fakeTimeframeRepo) DisableAutoExcept(_ context.Context, accountID string, allowedSymbols []string) error {
 	allowed := make(map[string]bool, len(allowedSymbols))
 	for _, s := range allowedSymbols {
@@ -375,5 +405,69 @@ func TestTimeframeSwitch_ModeTanpaBrokerDanBerhentiSaatAdaBroker(t *testing.T) {
 		Pairs:    []dto.TimeframeSwitchItem{{Htf: "H4", Ltf: "M15", Watch: true, Auto: false}},
 	}); err == nil {
 		t.Fatal("Set pada scope tanpa broker harus ditolak setelah user punya akun broker")
+	}
+}
+
+func TestTimeframeSwitch_SetTradeManagementAndOverrides(t *testing.T) {
+	svc, _, _ := siapkanTimeframe(t)
+
+	rr4 := 4.0
+	matrix, err := svc.SetTradeManagement(context.Background(), "u1", "acc-1", dto.UpdatePairTimeframeTradeManagementRequest{
+		Symbol:            "XAUUSD",
+		Strategy:          "ila-2.0",
+		Htf:               "H4",
+		Ltf:               "M15",
+		UseAccountDefault: false,
+		TargetRR:          &rr4,
+		SLRules:           []model.SLMoveRule{{TriggerR: 1, MoveSLToR: 0}},
+		PartialRules:      []model.PartialCloseRule{{TriggerR: 2, Percent: 50}},
+	})
+	if err != nil {
+		t.Fatalf("SetTradeManagement: %v", err)
+	}
+	var foundOverride bool
+	for _, g := range matrix.Groups {
+		if g.Strategy != "ila-2.0" {
+			continue
+		}
+		for _, a := range g.Akun {
+			for _, p := range a.Pairs {
+				if p.Htf == "H4" && p.Ltf == "M15" && p.HasTradeManagementOverride {
+					foundOverride = true
+					if p.TargetRR == nil || *p.TargetRR != 4.0 {
+						t.Fatalf("expected override TargetRR=4.0, got %+v", p.TargetRR)
+					}
+				}
+			}
+		}
+	}
+	if !foundOverride {
+		t.Fatal("override H4-M15 tidak muncul pada Matrix")
+	}
+
+	overrides, err := svc.ListAccountOverrides(context.Background(), "u1", "acc-1")
+	if err != nil {
+		t.Fatalf("ListAccountOverrides: %v", err)
+	}
+	if len(overrides) != 1 || overrides[0].Symbol != "XAUUSD" || overrides[0].Htf != "H4" {
+		t.Fatalf("overrides = %+v, want 1 XAUUSD H4-M15", overrides)
+	}
+
+	// Reset kembali ke default akun.
+	if _, err := svc.SetTradeManagement(context.Background(), "u1", "acc-1", dto.UpdatePairTimeframeTradeManagementRequest{
+		Symbol:            "XAUUSD",
+		Strategy:          "ila-2.0",
+		Htf:               "H4",
+		Ltf:               "M15",
+		UseAccountDefault: true,
+	}); err != nil {
+		t.Fatalf("reset SetTradeManagement: %v", err)
+	}
+	afterReset, err := svc.ListAccountOverrides(context.Background(), "u1", "acc-1")
+	if err != nil {
+		t.Fatalf("ListAccountOverrides after reset: %v", err)
+	}
+	if len(afterReset) != 0 {
+		t.Fatalf("expected 0 overrides after reset, got %+v", afterReset)
 	}
 }

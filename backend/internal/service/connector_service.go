@@ -492,32 +492,46 @@ func (s *connectorService) ReportCommand(ctx context.Context, account *model.Bro
 		riskPct = payload.RiskPercent
 	}
 
-	effectiveRR := account.EffectiveTargetRR()
+	effectiveRR := payload.EffectiveTargetRR
+	if effectiveRR <= 0 {
+		effectiveRR = account.EffectiveTargetRR()
+	}
 	if effectiveRR <= 0 && openPrice > 0 && sl > 0 && tp > 0 {
 		if riskDist := math.Abs(openPrice - sl); riskDist > 0 {
 			effectiveRR = math.Round((math.Abs(tp-openPrice)/riskDist)*100) / 100
 		}
 	}
+	tmHash := strings.TrimSpace(payload.TradeMgmtHash)
+	tmSnapshot := strings.TrimSpace(payload.TradeMgmtSnapshotJSON)
+	if tmHash == "" || tmSnapshot == "" {
+		resolved := model.ResolveAccountTradeManagement(account, nil)
+		tmHash = resolved.Hash
+		tmSnapshot = resolved.CanonicalJSON
+	}
 
 	pos := &model.Position{
-		UserID:            account.UserID,
-		BrokerAccountID:   account.ID,
-		SourceSignalID:    cmd.SignalID,
-		Symbol:            payload.Symbol,
-		StrategyVersion:   payload.StrategyVersion,
-		Direction:         payload.Side,
-		TicketNumber:      ticket,
-		LotSize:           lots,
-		OpenPrice:         openPrice,
-		StopLoss:          sl,
-		TakeProfit:        tp,
-		InitialStopLoss:   sl,
-		InitialLotSize:    lots,
-		EffectiveTargetRR: effectiveRR,
-		RiskPercent:       riskPct,
-		Status:            model.PositionStatusOpen,
-		IsDryRun:          account.IsDryRun,
-		OpenedAt:          openedAt,
+		UserID:                account.UserID,
+		BrokerAccountID:       account.ID,
+		SourceSignalID:        cmd.SignalID,
+		Symbol:                payload.Symbol,
+		StrategyVersion:       payload.StrategyVersion,
+		Htf:                   strings.ToUpper(strings.TrimSpace(payload.Htf)),
+		Ltf:                   strings.ToUpper(strings.TrimSpace(payload.Ltf)),
+		Direction:             payload.Side,
+		TicketNumber:          ticket,
+		LotSize:               lots,
+		OpenPrice:             openPrice,
+		StopLoss:              sl,
+		TakeProfit:            tp,
+		InitialStopLoss:       sl,
+		InitialLotSize:        lots,
+		EffectiveTargetRR:     effectiveRR,
+		TradeMgmtHash:         tmHash,
+		TradeMgmtSnapshotJSON: tmSnapshot,
+		RiskPercent:           riskPct,
+		Status:                model.PositionStatusOpen,
+		IsDryRun:              account.IsDryRun,
+		OpenedAt:              openedAt,
 	}
 	if err := s.repo.CreatePosition(ctx, pos); err != nil {
 		return err

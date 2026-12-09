@@ -36,6 +36,10 @@ func (s *Service) evaluateProtection(
 ) bool {
 	slRules := account.EffectiveSLRules()
 	partialRules := account.EffectivePartialRules()
+	if snap, ok := model.ParseTradeManagementSnapshot(pos.TradeMgmtSnapshotJSON); ok {
+		slRules = snap.SLRules
+		partialRules = snap.PartialRules
+	}
 
 	slDone := pos.SLRuleStepDone
 	if slDone == 0 && pos.BreakevenMovedAt != nil {

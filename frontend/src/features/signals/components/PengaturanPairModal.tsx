@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { SlidersHorizontal } from 'lucide-react'
 import { Badge, Modal, Skeleton, Switch } from '@/components/ui'
+import { CycleTradeManagementModal } from '@/features/signals/components/CycleTradeManagementModal'
 import { getCycleBadge, getIla3Mtf } from '@/features/signals/lib/status'
 import {
   useSetStrategySwitch,
@@ -41,9 +43,18 @@ export function PengaturanPairModal({
   accountLabel?: string
 }) {
   const [selectedTab, setSelectedTab] = useState<Metode | null>(null)
+  const [editingCycle, setEditingCycle] = useState<{
+    accountId: string
+    accountLabel: string
+    strategy: Metode
+    pair: TimeframeSwitchItem
+    cycleLabel: string
+  } | null>(null)
   const tab: Metode = !adaIla3 ? 'ila-2.0' : (selectedTab ?? initialStrategy)
+
   const handleClose = () => {
     setSelectedTab(null)
+    setEditingCycle(null)
     onClose()
   }
 
@@ -237,13 +248,13 @@ export function PengaturanPairModal({
                         tab === 'ila-3.0'
                           ? `${pair.htf} · ${getIla3Mtf(pair.htf, pair.ltf)} · ${pair.ltf}`
                           : `${pair.htf} · ${pair.ltf}`
-
+                      const hasOverride = Boolean(pair.has_trade_management_override)
                       return (
                         <div
                           key={`${account.account_id}-${pair.htf}-${pair.ltf}`}
-                          className="flex items-center justify-between gap-2 px-3.5 py-2.5"
+                          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3.5 py-2.5 sm:flex-nowrap"
                         >
-                          <div className="min-w-0">
+                          <div className="order-1 min-w-0 flex-1 sm:min-w-[112px] sm:flex-initial">
                             <p className="truncate text-xs font-semibold text-foreground">
                               {cycle ?? tfLabel}
                             </p>
@@ -254,7 +265,7 @@ export function PengaturanPairModal({
                             )}
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-3 sm:gap-5">
+                          <div className="order-2 flex shrink-0 items-center gap-3 sm:order-3 sm:gap-5">
                             <div className="flex w-14 justify-center">
                               <Switch
                                 aria-label={`Pantau ${cycle ?? tfLabel} untuk ${namaAkun}`}
@@ -292,6 +303,47 @@ export function PengaturanPairModal({
                               </div>
                             )}
                           </div>
+
+                          {!isVirtualWatch && (
+                            <div className="order-3 w-full sm:order-2 sm:min-w-0 sm:flex-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditingCycle({
+                                    accountId: account.account_id,
+                                    accountLabel: namaAkun,
+                                    strategy: tab,
+                                    pair,
+                                    cycleLabel: cycle ? `${cycle} (${tfLabel})` : tfLabel,
+                                  })
+                                }
+                                title={
+                                  hasOverride
+                                    ? `Setelan khusus: ${pair.trade_management_summary || 'Kustom'}`
+                                    : 'Ikuti Default Akun — klik untuk mengatur khusus cycle ini'
+                                }
+                                className={cn(
+                                  'flex min-h-[34px] w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-[transform,border-color,background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]',
+                                  'sm:inline-flex sm:min-h-0 sm:w-auto sm:max-w-[240px] sm:justify-start sm:rounded-md sm:px-2 sm:py-1 sm:text-[10.5px]',
+                                  hasOverride
+                                    ? 'border-foreground/35 bg-secondary/65 text-foreground hover:border-foreground/60'
+                                    : 'border-border/75 bg-secondary/20 text-muted-foreground hover:border-foreground/30 hover:text-foreground sm:bg-background',
+                                )}
+                              >
+                                <span className="flex min-w-0 items-center gap-1.5">
+                                  <SlidersHorizontal className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                  <span className="truncate">
+                                    {hasOverride
+                                      ? `Khusus: ${pair.trade_management_summary || 'Kustom'}`
+                                      : 'Default Akun'}
+                                  </span>
+                                </span>
+                                <span className="shrink-0 text-[10px] font-semibold text-foreground sm:hidden">
+                                  Atur
+                                </span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )
                     })}
@@ -316,6 +368,19 @@ export function PengaturanPairModal({
             )
           })}
         </div>
+      )}
+
+      {editingCycle && (
+        <CycleTradeManagementModal
+          open
+          onClose={() => setEditingCycle(null)}
+          accountId={editingCycle.accountId}
+          accountLabel={editingCycle.accountLabel}
+          symbol={symbol}
+          strategy={editingCycle.strategy}
+          pair={editingCycle.pair}
+          cycleLabel={editingCycle.cycleLabel}
+        />
       )}
     </Modal>
   )

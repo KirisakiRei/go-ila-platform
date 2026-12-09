@@ -156,3 +156,55 @@ func TestProtectionLegacyOpenPositionSkipsCompletedStep1(t *testing.T) {
 		t.Fatalf("expected step 2 SL=3010, got %+v", pb.modifyCalls)
 	}
 }
+
+func TestProtectionUsesPositionSnapshotOverAccountDefault(t *testing.T) {
+	now := time.Date(2026, 4, 20, 10, 0, 0, 0, time.UTC)
+	// Akun default TIDAK punya SL rule, tapi posisi punya snapshot override SL 1R -> BE.
+	acct := &model.BrokerAccount{
+		Base:       model.Base{ID: "acct-snap"},
+		UserID:     "user-1",
+		BrokerType: "matchtrader",
+		Mode:       "auto",
+		IsActive:   true,
+	}
+	acct.SetSLRules(nil)
+	acct.SetPartialRules(nil)
+
+	rr3 := 3.0
+	_, snapJSON, snapHash := model.CanonicalizeTradeManagement(
+		&rr3,
+		[]model.SLMoveRule{{TriggerR: 1.0, MoveSLToR: 0.0}},
+		nil,
+	)
+
+	pb := newProtectionBroker(acct.ID)
+	pb.live = []broker.PositionState{
+		{Ticket: "T-SNAP", Symbol: "XAUUSD", Side: "BUY", Lots: 0.10, OpenPrice: 3000, StopLoss: 2990, TakeProfit: 3030, CurrentPrice: 3011},
+	}
+	svc, store := setupProtectionService(t, acct, pb, &now)
+	store.positions["pos-snap"] = &model.Position{
+		Base:                  model.Base{ID: "pos-snap"},
+		UserID:                acct.UserID,
+		BrokerAccountID:       acct.ID,
+		Symbol:                "XAUUSD",
+		Htf:                   "4H",
+		Ltf:                   "15M",
+		Direction:             "BUY",
+		TicketNumber:          "T-SNAP",
+		LotSize:               0.10,
+		InitialLotSize:        0.10,
+		OpenPrice:             3000,
+		StopLoss:              2990,
+		InitialStopLoss:       2990,
+		TakeProfit:            3030,
+		TradeMgmtHash:         snapHash,
+		TradeMgmtSnapshotJSON: snapJSON,
+		Status:                model.PositionStatusOpen,
+		OpenedAt:              now.Add(-2 * time.Minute),
+	}
+
+	svc.MonitorPositions(context.Background())
+	if len(pb.modifyCalls) != 1 || math.Abs(*pb.modifyCalls[0].StopLoss-3000) > 1e-6 {
+		t.Fatalf("expected snapshot SL move to BE (3000), got %+v", pb.modifyCalls)
+	}
+}

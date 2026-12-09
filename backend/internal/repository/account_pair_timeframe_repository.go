@@ -28,6 +28,9 @@ type AccountPairTimeframeRepository interface {
 	ListByAccount(ctx context.Context, accountID string) ([]model.AccountPairTimeframe, error)
 	// Replace menimpa seluruh saklar satu akun untuk satu pair dan metode.
 	Replace(ctx context.Context, accountID, userID, symbol, strategy string, rows []TimeframeSwitch) error
+	// UpsertTradeManagement menyimpan atau menghapus (nil) override Trade Management
+	// pada satu pasangan timeframe milik akun tanpa mengubah saklar watch/auto.
+	UpsertTradeManagement(ctx context.Context, accountID, userID, symbol, strategy, htf, ltf string, targetRR *float64, slRulesJSON, partialRulesJSON *string) error
 	// Ensure membuat saklar bawaan tanpa mengubah yang sudah ada.
 	Ensure(ctx context.Context, rows []model.AccountPairTimeframe) error
 	// DisableAutoExcept mematikan is_auto tanpa mengubah is_watch untuk seluruh
@@ -102,6 +105,43 @@ func (r *accountPairTimeframeRepository) Replace(ctx context.Context, accountID,
 		}
 		return nil
 	})
+}
+
+func (r *accountPairTimeframeRepository) UpsertTradeManagement(
+	ctx context.Context,
+	accountID, userID, symbol, strategy, htf, ltf string,
+	targetRR *float64,
+	slRulesJSON, partialRulesJSON *string,
+) error {
+	record := &model.AccountPairTimeframe{
+		BrokerAccountID:  accountID,
+		UserID:           userID,
+		Symbol:           symbol,
+		Strategy:         strategy,
+		Htf:              htf,
+		Ltf:              ltf,
+		IsWatch:          false,
+		IsAuto:           false,
+		TargetRR:         targetRR,
+		SLRulesJSON:      slRulesJSON,
+		PartialRulesJSON: partialRulesJSON,
+	}
+	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{
+			{Name: "broker_account_id"}, {Name: "symbol"}, {Name: "strategy"},
+			{Name: "htf"}, {Name: "ltf"},
+		},
+		DoUpdates: clause.Assignments(map[string]any{
+			"target_rr":          targetRR,
+			"sl_rules_json":      slRulesJSON,
+			"partial_rules_json": partialRulesJSON,
+			"updated_at":         gorm.Expr("CURRENT_TIMESTAMP"),
+		}),
+	}).Create(record).Error
+	if err != nil {
+		return fmt.Errorf("menyimpan override trade management %s/%s: %w", htf, ltf, err)
+	}
+	return nil
 }
 
 // Ensure membuat baris yang belum ada tanpa mengubah yang sudah ada.

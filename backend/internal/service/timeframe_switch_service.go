@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -23,6 +26,12 @@ type TimeframeSwitchService interface {
 	Matrix(ctx context.Context, userID, symbol string) (*dto.TimeframeSwitchMatrix, error)
 	// Set mengubah saklar satu akun untuk satu metode pada satu pair.
 	Set(ctx context.Context, userID, accountID, symbol string, req dto.UpdateTimeframeSwitchRequest) (*dto.TimeframeSwitchMatrix, error)
+	// SetTradeManagement menyimpan atau mereset override Trade Management khusus
+	// satu pasangan timeframe milik akun broker.
+	SetTradeManagement(ctx context.Context, userID, accountID string, req dto.UpdatePairTimeframeTradeManagementRequest) (*dto.TimeframeSwitchMatrix, error)
+	// ListAccountOverrides mengembalikan daftar cycle yang memakai override
+	// Trade Management khusus pada satu akun broker.
+	ListAccountOverrides(ctx context.Context, userID, accountID string) ([]dto.AccountCycleOverrideSummary, error)
 }
 
 // timeframeSignalReader membaca pasangan timeframe yang pernah terlihat.
@@ -185,6 +194,14 @@ func (s *timeframeSwitchService) Matrix(ctx context.Context, userID, symbol stri
 						// Tier tanpa auto_execute atau pair yang tidak dicentang di filter
 						// pair akun tidak boleh melihat auto menyala; setelan pantau tetap utuh.
 						saklar.Auto = false
+					}
+					if !noBrokerMode && row.HasTradeManagementOverride() {
+						resolved := model.ResolveAccountTradeManagement(&account, row.TradeManagementOverride())
+						saklar.HasTradeManagementOverride = true
+						saklar.TargetRR = resolved.TargetRR
+						saklar.SLRules = resolved.SLRules
+						saklar.PartialRules = resolved.PartialRules
+						saklar.TradeManagementSummary = model.AutoLabelTradeManagement(resolved.Snapshot)
 					}
 				}
 				item.Pairs = append(item.Pairs, saklar)
@@ -492,6 +509,134 @@ func (s *timeframeSwitchService) pastikanBatasCycle(
 			apperror.ErrForbidden, tier, limit)
 	}
 	return nil
+}
+
+func (s *timeframeSwitchService) SetTradeManagement(
+	ctx context.Context,
+	userID, accountID string,
+	req dto.UpdatePairTimeframeTradeManagementRequest,
+) (*dto.TimeframeSwitchMatrix, error) {
+	if model.IsUserWatchScope(accountID) {
+		return nil, fmt.Errorf("%w: setelan trade management hanya berlaku untuk akun broker terhubung", apperror.ErrBadRequest)
+	}
+	account, err := s.accounts.FindByID(ctx, accountID)
+	if err != nil || account == nil || account.UserID != userID {
+		return nil, apperror.ErrNotFound
+	}
+
+	symbol := strings.ToUpper(strings.TrimSpace(req.Symbol))
+	if symbol == "" {
+		return nil, fmt.Errorf("%w: simbol wajib diisi", apperror.ErrBadRequest)
+	}
+	strategy := strings.TrimSpace(req.Strategy)
+	if strategy != "ila-2.0" && strategy != "ila-3.0" {
+		return nil, fmt.Errorf("%w: metode %s tidak dikenal", apperror.ErrBadRequest, strategy)
+	}
+	htf := strings.ToUpper(strings.TrimSpace(req.Htf))
+	ltf := strings.ToUpper(strings.TrimSpace(req.Ltf))
+	if htf == "" || ltf == "" {
+		return nil, fmt.Errorf("%w: pasangan timeframe wajib diisi", apperror.ErrBadRequest)
+	}
+
+	if req.UseAccountDefault {
+		if err := s.timeframes.UpsertTradeManagement(ctx, accountID, userID, symbol, strategy, htf, ltf, nil, nil, nil); err != nil {
+			return nil, err
+		}
+		return s.Matrix(ctx, userID, symbol)
+	}
+
+	// Validasi Target RR (nil atau <= 0 berarti eksplisit ikuti TP sinyal -> disimpan 0).
+	var storedRR float64
+	var validationTargetRR *float64
+	if req.TargetRR != nil && *req.TargetRR > 0 {
+		if math.IsNaN(*req.TargetRR) || math.IsInf(*req.TargetRR, 0) {
+			return nil, fmt.Errorf("%w: target RR tidak valid", apperror.ErrBadRequest)
+		}
+		rr := math.Round(*req.TargetRR*100) / 100
+		if rr < model.MinTargetRR || rr > model.MaxTargetRR {
+			return nil, fmt.Errorf("%w: target RR harus antara %.1fR sampai %.1fR", apperror.ErrBadRequest, model.MinTargetRR, model.MaxTargetRR)
+		}
+		storedRR = rr
+		validationTargetRR = &rr
+	}
+
+	validSL, err := validateSLMoveRules(req.SLRules, validationTargetRR)
+	if err != nil {
+		return nil, err
+	}
+	validPartial, err := validatePartialCloseRules(req.PartialRules, validationTargetRR)
+	if err != nil {
+		return nil, err
+	}
+
+	if validSL == nil {
+		validSL = []model.SLMoveRule{}
+	}
+	if validPartial == nil {
+		validPartial = []model.PartialCloseRule{}
+	}
+	slRaw, err := json.Marshal(validSL)
+	if err != nil {
+		return nil, err
+	}
+	pcRaw, err := json.Marshal(validPartial)
+	if err != nil {
+		return nil, err
+	}
+	slStr := string(slRaw)
+	pcStr := string(pcRaw)
+
+	if err := s.timeframes.UpsertTradeManagement(ctx, accountID, userID, symbol, strategy, htf, ltf, &storedRR, &slStr, &pcStr); err != nil {
+		return nil, err
+	}
+	return s.Matrix(ctx, userID, symbol)
+}
+
+func (s *timeframeSwitchService) ListAccountOverrides(
+	ctx context.Context,
+	userID, accountID string,
+) ([]dto.AccountCycleOverrideSummary, error) {
+	if model.IsUserWatchScope(accountID) {
+		return []dto.AccountCycleOverrideSummary{}, nil
+	}
+	account, err := s.accounts.FindByID(ctx, accountID)
+	if err != nil || account == nil || account.UserID != userID {
+		return nil, apperror.ErrNotFound
+	}
+	rows, err := s.timeframes.ListByAccount(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]dto.AccountCycleOverrideSummary, 0)
+	for _, row := range rows {
+		if !row.HasTradeManagementOverride() {
+			continue
+		}
+		resolved := model.ResolveAccountTradeManagement(account, row.TradeManagementOverride())
+		out = append(out, dto.AccountCycleOverrideSummary{
+			Symbol:       row.Symbol,
+			Strategy:     row.Strategy,
+			Htf:          row.Htf,
+			Ltf:          row.Ltf,
+			Summary:      model.AutoLabelTradeManagement(resolved.Snapshot),
+			TargetRR:     resolved.TargetRR,
+			SLRules:      resolved.SLRules,
+			PartialRules: resolved.PartialRules,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Symbol != out[j].Symbol {
+			return out[i].Symbol < out[j].Symbol
+		}
+		if out[i].Strategy != out[j].Strategy {
+			return out[i].Strategy < out[j].Strategy
+		}
+		if out[i].Htf != out[j].Htf {
+			return out[i].Htf < out[j].Htf
+		}
+		return out[i].Ltf < out[j].Ltf
+	})
+	return out, nil
 }
 
 func berisi(list []string, value string) bool {
