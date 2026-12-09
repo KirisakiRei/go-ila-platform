@@ -52,6 +52,20 @@ func (f *fakeStore) CountSentOnDate(_ context.Context, dateWIB string) (int64, e
 	return n, nil
 }
 
+func (f *fakeStore) CountSentByCycleOnDate(_ context.Context, dateWIB string) (map[string]int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]int64{}
+	for _, b := range f.broadcasts {
+		if b.SentDate == dateWIB {
+			if k := discord.CanonicalCycle(b.Htf, b.Ltf); k != "" {
+				out[k]++
+			}
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeStore) HasBroadcast(_ context.Context, signalID string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -175,5 +189,56 @@ func TestMaybeSendDailyRecapOncePerDate(t *testing.T) {
 	n.MaybeSendDailyRecap(context.Background())
 	if len(sender.embeds) != 1 {
 		t.Fatalf("rekap harus terkirim tepat 1 kali, dapat %d", len(sender.embeds))
+	}
+}
+
+func TestNotifierRespectsPerCycleLimits(t *testing.T) {
+	cfg := discord.SignalConfig{
+		Enabled:         true,
+		WebhookURLEnc:   "plain:https://discord.com/api/webhooks/1/tok",
+		MaxDailySignals: 0, // ikuti limit per cycle saja
+		Symbols:         []string{"XAUUSD"},
+		Strategies:      []string{"ila-2.0"},
+		Cycles:          []string{"H4/M15", "H1/M5"},
+		CycleLimits: map[string]int{
+			"H4/M15": 1,
+			"H1/M5":  2,
+		},
+	}
+	store := newFakeStore(cfg)
+	sender := &fakeSender{}
+	n := New(store, sender, nil, nil)
+	base := time.Date(2026, 12, 9, 10, 0, 0, 0, discord.WIBLocation).UTC()
+	n.clock = func() time.Time { return base }
+
+	// H4/M15 BUY -> lolos (1/1)
+	n.NotifySignal(&model.Signal{
+		SignalID: "c1", Symbol: "XAUUSD", Direction: "BUY",
+		StrategyVersion: "ila-2.0", Htf: "H4", Ltf: "M15",
+		EntryPrice: 2650, StopLoss: 2640, TakeProfit: 2670, RiskReward: 2,
+	})
+	// H4/M15 SELL -> ditahan (kuota H4/M15 sudah 1/1)
+	n.NotifySignal(&model.Signal{
+		SignalID: "c2", Symbol: "XAUUSD", Direction: "SELL",
+		StrategyVersion: "ila-2.0", Htf: "H4", Ltf: "M15",
+		EntryPrice: 2660, StopLoss: 2670, TakeProfit: 2640, RiskReward: 2,
+	})
+	// H1/M5 BUY -> lolos (1/2)
+	n.NotifySignal(&model.Signal{
+		SignalID: "c3", Symbol: "XAUUSD", Direction: "BUY",
+		StrategyVersion: "ila-2.0", Htf: "H1", Ltf: "M5",
+		EntryPrice: 2652, StopLoss: 2647, TakeProfit: 2662, RiskReward: 2,
+	})
+	// H1/M5 SELL -> lolos (2/2)
+	n.NotifySignal(&model.Signal{
+		SignalID: "c4", Symbol: "XAUUSD", Direction: "SELL",
+		StrategyVersion: "ila-2.0", Htf: "H1", Ltf: "M5",
+		EntryPrice: 2655, StopLoss: 2660, TakeProfit: 2645, RiskReward: 2,
+	})
+
+	n.Close()
+
+	if len(sender.embeds) != 3 {
+		t.Fatalf("jumlah embed terkirim = %d, ingin 3 (1 H4/M15 + 2 H1/M5)", len(sender.embeds))
 	}
 }

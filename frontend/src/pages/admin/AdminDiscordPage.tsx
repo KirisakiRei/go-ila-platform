@@ -99,6 +99,7 @@ export default function AdminDiscordPage() {
     s: data.symbols,
     st: data.strategies,
     c: data.cycles,
+    cl: data.cycle_limits,
     f: data.feed_sources,
     re: data.recap_enabled,
     rh: data.recap_hour_wib,
@@ -116,6 +117,13 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
   const [symbols, setSymbols] = useState<string[]>(config.symbols ?? [])
   const [strategies, setStrategies] = useState<string[]>(config.strategies ?? [])
   const [cycles, setCycles] = useState<string[]>(config.cycles ?? [])
+  const [cycleLimits, setCycleLimits] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {}
+    for (const [k, v] of Object.entries(config.cycle_limits ?? {})) {
+      if (v > 0) init[k] = String(v)
+    }
+    return init
+  })
   const [feedSources, setFeedSources] = useState<string[]>(config.feed_sources ?? [])
   const [recapEnabled, setRecapEnabled] = useState(config.recap_enabled)
   const [recapHour, setRecapHour] = useState(config.recap_hour_wib)
@@ -133,6 +141,28 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
     return base.filter((s) => s.includes(q))
   }, [config.available_symbols, pairSearch])
 
+  const parsedCycleLimits = useMemo(() => {
+    const out: Record<string, number> = {}
+    for (const [k, raw] of Object.entries(cycleLimits)) {
+      const trimmed = raw.trim()
+      if (!trimmed) continue
+      const n = Number(trimmed)
+      if (Number.isInteger(n) && n > 0 && n <= 50) {
+        out[k] = n
+      }
+    }
+    return out
+  }, [cycleLimits])
+
+  const cycleLimitsValid = useMemo(() => {
+    return Object.values(cycleLimits).every((raw) => {
+      const trimmed = raw.trim()
+      if (!trimmed) return true
+      const n = Number(trimmed)
+      return Number.isInteger(n) && n >= 0 && n <= 50
+    })
+  }, [cycleLimits])
+
   const save = useMutation({
     mutationFn: () =>
       adminSystemApi.updateDiscordConfig({
@@ -142,6 +172,7 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
         symbols,
         strategies,
         cycles,
+        cycle_limits: parsedCycleLimits,
         feed_sources: feedSources,
         recap_enabled: recapEnabled,
         recap_hour_wib: recapHour,
@@ -189,6 +220,10 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
     setNotice(null)
     if (!limitValid) {
       setNotice({ kind: 'error', text: 'Batas sinyal harian harus angka bulat 0 sampai 50.' })
+      return
+    }
+    if (!cycleLimitsValid) {
+      setNotice({ kind: 'error', text: 'Batas sinyal per cycle harus angka bulat 0 sampai 50.' })
       return
     }
     if (enabled && !config.has_webhook && !webhookURL.trim()) {
@@ -376,45 +411,97 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
               </div>
             </div>
 
-            {/* Time Cycle */}
-            <div className="space-y-2.5 py-5">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs font-medium">Time Cycle</Label>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-muted-foreground">
-                    {cycles.length === 0 ? 'Semua cycle' : `${cycles.length} dipilih`}
-                  </span>
-                  {cycles.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setCycles([])}
-                      className="text-[11px] font-medium text-muted-foreground underline hover:text-foreground"
-                    >
-                      Reset
-                    </button>
-                  )}
+            {/* Time Cycle & Kuota per Cycle */}
+            <div className="space-y-3 py-5">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <Label className="text-xs font-medium">Time Cycle &amp; Kuota per Cycle</Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    Pilih cycle yang diizinkan (kosong = semua). Isi angka di kanan jika ingin membatasi jumlah sinyal per hari khusus cycle tersebut.
+                  </p>
                 </div>
+                {(cycles.length > 0 || Object.keys(parsedCycleLimits).length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCycles([])
+                      setCycleLimits({})
+                    }}
+                    className="self-start text-[11px] font-medium text-muted-foreground underline hover:text-foreground sm:self-auto"
+                  >
+                    Reset
+                  </button>
+                )}
               </div>
-              <div className="flex flex-wrap gap-2">
+
+              <div className="grid gap-2 sm:grid-cols-2">
                 {(config.available_cycles ?? []).map((cyc) => {
                   const active = cycles.includes(cyc.key)
+                  const rawLim = cycleLimits[cyc.key] ?? ''
+                  const limNum = parsedCycleLimits[cyc.key] ?? 0
+                  const sentCount = config.sent_today_by_cycle?.[cyc.key] ?? 0
+                  const dimmed = cycles.length > 0 && !active
                   return (
-                    <button
+                    <div
                       key={cyc.key}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setCycles((prev) => toggleItem(prev, cyc.key))}
-                      className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 transition-colors ${
                         active
-                          ? 'border-foreground bg-foreground text-background'
-                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                          ? 'border-foreground/50 bg-secondary/40'
+                          : dimmed
+                            ? 'border-border/50 bg-muted/20 opacity-65'
+                            : 'border-border/80 bg-background'
                       }`}
                     >
-                      {cyc.label}
-                    </button>
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setCycles((prev) => toggleItem(prev, cyc.key))}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-bold ${
+                            active
+                              ? 'border-foreground bg-foreground text-background'
+                              : 'border-border bg-background text-transparent'
+                          }`}
+                        >
+                          ✓
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-foreground">{cyc.label}</p>
+                          <p className="text-[10.5px] tabular-nums text-muted-foreground">
+                            Hari ini: {sentCount}
+                            {limNum > 0 ? ` / ${limNum}` : ''}
+                          </p>
+                        </div>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Input
+                          type="number"
+                          min={0}
+                          max={50}
+                          step={1}
+                          value={rawLim}
+                          onChange={(e) =>
+                            setCycleLimits((prev) => ({ ...prev, [cyc.key]: e.target.value }))
+                          }
+                          placeholder="∞"
+                          aria-label={`Batas harian ${cyc.label}`}
+                          className="h-7 w-14 px-1.5 text-center text-xs tabular-nums"
+                        />
+                        <span className="text-[10.5px] text-muted-foreground">/hr</span>
+                      </div>
+                    </div>
                   )
                 })}
               </div>
+              {!cycleLimitsValid && (
+                <p className="text-[11px] text-destructive">
+                  Batas harian tiap cycle harus bilangan bulat 0 sampai 50.
+                </p>
+              )}
             </div>
 
             {/* Filter Pair */}
@@ -428,8 +515,17 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
                       : `${symbols.length} pair dipilih: ${symbols.slice(0, 6).join(', ')}${symbols.length > 6 ? '…' : ''}`}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="relative w-44">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSymbols(['XAUUSD'])}
+                    className="h-8 text-xs"
+                  >
+                    Fokus XAUUSD
+                  </Button>
+                  <div className="relative w-40">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       value={pairSearch}
@@ -560,7 +656,13 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
               </p>
             </div>
 
-            <Button type="submit" size="sm" isLoading={save.isPending} disabled={!limitValid} className="gap-1.5">
+            <Button
+              type="submit"
+              size="sm"
+              isLoading={save.isPending}
+              disabled={!limitValid || !cycleLimitsValid}
+              className="gap-1.5"
+            >
               <Save className="h-3.5 w-3.5" />
               Simpan Pengaturan
             </Button>

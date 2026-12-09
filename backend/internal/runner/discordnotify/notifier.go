@@ -23,6 +23,7 @@ type Store interface {
 	LoadSetting(ctx context.Context, key string) (string, error)
 	SaveSetting(ctx context.Context, key, value, reason, actorID string) error
 	CountSentOnDate(ctx context.Context, dateWIB string) (int64, error)
+	CountSentByCycleOnDate(ctx context.Context, dateWIB string) (map[string]int64, error)
 	HasBroadcast(ctx context.Context, signalID string) (bool, error)
 	HasRecentDuplicate(ctx context.Context, symbol, direction, strategy, htf, ltf string, since time.Time) (bool, error)
 	RecordBroadcast(ctx context.Context, rec *model.DiscordBroadcast) error
@@ -162,6 +163,18 @@ func (n *Notifier) processSignal(sig *model.Signal) {
 			return
 		}
 		if int(sentToday) >= cfg.MaxDailySignals {
+			return
+		}
+	}
+
+	if cycleLimit := cfg.LimitForCycle(sig.Htf, sig.Ltf); cycleLimit > 0 {
+		byCycle, err := n.store.CountSentByCycleOnDate(ctx, dateWIB)
+		if err != nil {
+			n.logger.Warn("gagal memeriksa kuota cycle discord", "evt", "discord.kuota_cycle.gagal", "error", err.Error())
+			return
+		}
+		key := discord.CanonicalCycle(sig.Htf, sig.Ltf)
+		if int(byCycle[key]) >= cycleLimit {
 			return
 		}
 	}

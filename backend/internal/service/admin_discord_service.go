@@ -29,6 +29,7 @@ type DiscordStore interface {
 	LoadSetting(ctx context.Context, key string) (string, error)
 	SaveSetting(ctx context.Context, key, value, reason, actorID string) error
 	CountSentOnDate(ctx context.Context, dateWIB string) (int64, error)
+	CountSentByCycleOnDate(ctx context.Context, dateWIB string) (map[string]int64, error)
 	ListForRecapDate(ctx context.Context, dateWIB string) ([]repository.DiscordBroadcastView, error)
 	ListRecent(ctx context.Context, limit int) ([]repository.DiscordBroadcastView, error)
 }
@@ -94,6 +95,13 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 	if err != nil {
 		return nil, err
 	}
+	sentByCycle, err := s.store.CountSentByCycleOnDate(ctx, todayWIB)
+	if err != nil {
+		return nil, err
+	}
+	if sentByCycle == nil {
+		sentByCycle = map[string]int64{}
+	}
 	lastRecap, _ := s.store.LoadSetting(ctx, discord.SettingKeyLastRecapDate)
 
 	availSymbols, availFeeds := s.loadAvailablePairs(ctx)
@@ -129,10 +137,12 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 		WebhookURLMasked: masked,
 		MaxDailySignals:  cfg.MaxDailySignals,
 		SentToday:        sentToday,
+		SentTodayByCycle: sentByCycle,
 		TodayWIB:         todayWIB,
 		Symbols:          cfg.Symbols,
 		Strategies:       cfg.Strategies,
 		Cycles:           cfg.Cycles,
+		CycleLimits:      cfg.CycleLimits,
 		FeedSources:      cfg.FeedSources,
 		RecapEnabled:     cfg.RecapEnabled,
 		RecapHourWIB:     cfg.RecapHourWIB,
@@ -158,6 +168,7 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 		Symbols:         req.Symbols,
 		Strategies:      req.Strategies,
 		Cycles:          req.Cycles,
+		CycleLimits:     req.CycleLimits,
 		FeedSources:     req.FeedSources,
 		RecapEnabled:    req.RecapEnabled,
 		RecapHourWIB:    req.RecapHourWIB,
@@ -210,6 +221,7 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 				"symbols":           next.Symbols,
 				"strategies":        next.Strategies,
 				"cycles":            next.Cycles,
+				"cycle_limits":      next.CycleLimits,
 				"recap_enabled":     next.RecapEnabled,
 				"recap_hour_wib":    next.RecapHourWIB,
 			},

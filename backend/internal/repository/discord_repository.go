@@ -94,6 +94,29 @@ func (r *DiscordRepository) CountSentOnDate(ctx context.Context, dateWIB string)
 	return count, nil
 }
 
+// CountSentByCycleOnDate menghitung jumlah kiriman per cycle kanonik (mis. "H4/M15")
+// pada satu tanggal WIB tertentu.
+func (r *DiscordRepository) CountSentByCycleOnDate(ctx context.Context, dateWIB string) (map[string]int64, error) {
+	var rows []struct {
+		Htf string
+		Ltf string
+	}
+	err := r.db.WithContext(ctx).Model(&model.DiscordBroadcast{}).
+		Select("htf, ltf").
+		Where("sent_date = ?", dateWIB).
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("menghitung kuota per cycle discord: %w", err)
+	}
+	out := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		if key := discord.CanonicalCycle(row.Htf, row.Ltf); key != "" {
+			out[key]++
+		}
+	}
+	return out, nil
+}
+
 // HasBroadcast mengecek apakah signal_id tertentu sudah pernah dikirim ke Discord.
 func (r *DiscordRepository) HasBroadcast(ctx context.Context, signalID string) (bool, error) {
 	var count int64

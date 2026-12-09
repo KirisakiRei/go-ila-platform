@@ -201,10 +201,12 @@ export type DiscordSignalConfig = {
   webhook_url_masked: string
   max_daily_signals: number
   sent_today: number
+  sent_today_by_cycle: Record<string, number>
   today_wib: string
   symbols: string[]
   strategies: string[]
   cycles: string[]
+  cycle_limits: Record<string, number>
   feed_sources: string[]
   recap_enabled: boolean
   recap_hour_wib: number
@@ -223,6 +225,7 @@ export type UpdateDiscordSignalConfigPayload = {
   symbols: string[]
   strategies: string[]
   cycles: string[]
+  cycle_limits: Record<string, number>
   feed_sources: string[]
   recap_enabled: boolean
   recap_hour_wib: number

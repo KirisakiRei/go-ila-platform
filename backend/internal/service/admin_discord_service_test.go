@@ -31,6 +31,10 @@ func (m *memDiscordStore) CountSentOnDate(_ context.Context, _ string) (int64, e
 	return m.sent, nil
 }
 
+func (m *memDiscordStore) CountSentByCycleOnDate(_ context.Context, _ string) (map[string]int64, error) {
+	return map[string]int64{}, nil
+}
+
 func (m *memDiscordStore) ListForRecapDate(_ context.Context, _ string) ([]repository.DiscordBroadcastView, error) {
 	return m.recent, nil
 }
@@ -81,6 +85,7 @@ func TestAdminDiscordServiceUpdateAndTests(t *testing.T) {
 		Symbols:         []string{"xauusd", "eurusd"},
 		Strategies:      []string{"ILA-2.0"},
 		Cycles:          []string{"4H/15M"},
+		CycleLimits:     map[string]int{"4H/15M": 2},
 		RecapEnabled:    true,
 		RecapHourWIB:    6,
 	})
@@ -90,8 +95,8 @@ func TestAdminDiscordServiceUpdateAndTests(t *testing.T) {
 	if !res.HasWebhook || strings.Contains(res.WebhookURLMasked, "supersecrettoken") {
 		t.Fatalf("webhook tidak dimasking dengan benar: %+v", res)
 	}
-	if len(res.Cycles) != 1 || res.Cycles[0] != "H4/M15" {
-		t.Fatalf("cycle tidak dinormalisasi: %+v", res.Cycles)
+	if len(res.Cycles) != 1 || res.Cycles[0] != "H4/M15" || res.CycleLimits["H4/M15"] != 2 {
+		t.Fatalf("cycle atau cycle_limits tidak dinormalisasi: %+v", res)
 	}
 
 	// Kirim test signal & test recap.

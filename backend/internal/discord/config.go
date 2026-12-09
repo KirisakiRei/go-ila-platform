@@ -52,25 +52,27 @@ type StringSealer interface {
 
 // SignalConfig adalah pengaturan broadcast sinyal ke Discord yang dikelola admin.
 type SignalConfig struct {
-	Enabled         bool     `json:"enabled"`
-	WebhookURLEnc   string   `json:"webhook_url_enc,omitempty"`
-	MaxDailySignals int      `json:"max_daily_signals"`
-	Symbols         []string `json:"symbols"`
-	Strategies      []string `json:"strategies"`
-	Cycles          []string `json:"cycles"`
-	FeedSources     []string `json:"feed_sources"`
-	RecapEnabled    bool     `json:"recap_enabled"`
-	RecapHourWIB    int      `json:"recap_hour_wib"`
+	Enabled         bool           `json:"enabled"`
+	WebhookURLEnc   string         `json:"webhook_url_enc,omitempty"`
+	MaxDailySignals int            `json:"max_daily_signals"`
+	Symbols         []string       `json:"symbols"`
+	Strategies      []string       `json:"strategies"`
+	Cycles          []string       `json:"cycles"`
+	CycleLimits     map[string]int `json:"cycle_limits,omitempty"`
+	FeedSources     []string       `json:"feed_sources"`
+	RecapEnabled    bool           `json:"recap_enabled"`
+	RecapHourWIB    int            `json:"recap_hour_wib"`
 }
 
-// DefaultConfig mengembalikan nilai bawaan yang aman (nonaktif sampai admin menyalakan).
+// DefaultConfig mengembalikan nilai bawaan yang aman (nonaktif, fokus XAUUSD).
 func DefaultConfig() SignalConfig {
 	return SignalConfig{
 		Enabled:         false,
 		MaxDailySignals: 3,
-		Symbols:         []string{},
+		Symbols:         []string{"XAUUSD"},
 		Strategies:      []string{},
 		Cycles:          []string{},
+		CycleLimits:     map[string]int{},
 		FeedSources:     []string{},
 		RecapEnabled:    true,
 		RecapHourWIB:    6,
@@ -105,6 +107,20 @@ func (c *SignalConfig) Normalize() {
 	c.Strategies = normalizeUniqueLower(c.Strategies)
 	c.FeedSources = normalizeUniqueUpper(c.FeedSources)
 	c.Cycles = normalizeCycles(c.Cycles)
+	c.CycleLimits = normalizeCycleLimits(c.CycleLimits)
+}
+
+// LimitForCycle mengembalikan kuota harian khusus untuk pasangan HTF/LTF,
+// atau 0 bila cycle tersebut tidak punya batas per-cycle sendiri.
+func (c SignalConfig) LimitForCycle(htf, ltf string) int {
+	if len(c.CycleLimits) == 0 {
+		return 0
+	}
+	key := CanonicalCycle(htf, ltf)
+	if key == "" {
+		return 0
+	}
+	return c.CycleLimits[key]
 }
 
 // SealWebhook mengenkripsi webhook URL bila sealer tersedia.
@@ -370,5 +386,27 @@ func normalizeCycles(in []string) []string {
 		out = append(out, cyc)
 	}
 	sort.Strings(out)
+	return out
+}
+
+func normalizeCycleLimits(in map[string]int) map[string]int {
+	out := make(map[string]int)
+	for rawKey, lim := range in {
+		if lim <= 0 {
+			continue
+		}
+		if lim > MaxDailySignalsCap {
+			lim = MaxDailySignalsCap
+		}
+		parts := strings.Split(strings.TrimSpace(rawKey), "/")
+		if len(parts) != 2 {
+			continue
+		}
+		key := CanonicalCycle(parts[0], parts[1])
+		if key == "" {
+			continue
+		}
+		out[key] = lim
+	}
 	return out
 }
