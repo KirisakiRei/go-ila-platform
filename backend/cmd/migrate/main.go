@@ -111,6 +111,7 @@ func main() {
 		&model.ManualJournalScreenshot{}, &model.ManualJournalImportToken{},
 		&model.ManualJournalReview{}, &model.ManualJournalReviewSetting{},
 		&model.ConnectorSession{}, &model.ConnectorCommand{}, &model.ConnectorEventLog{},
+		&model.DiscordBroadcast{},
 	}
 
 	// Siapkan skema multi-server sebelum AutoMigrate membuat indeks komposit

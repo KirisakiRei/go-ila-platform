@@ -1,0 +1,198 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"ila/backend/internal/discord"
+	"ila/backend/internal/model"
+)
+
+// DiscordBroadcastView menggabungkan catatan kiriman Discord dengan hasil
+// evaluasi harga sinyal terkini dari tabel signal.
+type DiscordBroadcastView struct {
+	ID              string    `json:"id"`
+	SignalID        string    `json:"signal_id"`
+	Symbol          string    `json:"symbol"`
+	FeedSource      string    `json:"feed_source"`
+	StrategyVersion string    `json:"strategy_version"`
+	Htf             string    `json:"htf"`
+	Ltf             string    `json:"ltf"`
+	Direction       string    `json:"direction"`
+	EntryPrice      float64   `json:"entry_price"`
+	StopLoss        float64   `json:"stop_loss"`
+	TakeProfit      float64   `json:"take_profit"`
+	RiskReward      float64   `json:"risk_reward"`
+	SentDate        string    `json:"sent_date"`
+	SentAt          time.Time `json:"sent_at"`
+	EvalStatus      string    `json:"eval_status"`
+	EvalRLower      float64   `json:"eval_r_lower"`
+}
+
+// DiscordRepository mengelola penyimpanan konfigurasi & riwayat siaran Discord.
+type DiscordRepository struct {
+	db  *gorm.DB
+	now func() time.Time
+}
+
+// NewDiscordRepository membuat repository Discord berbasis GORM.
+func NewDiscordRepository(db *gorm.DB) *DiscordRepository {
+	return &DiscordRepository{
+		db:  db,
+		now: func() time.Time { return time.Now().UTC() },
+	}
+}
+
+// LoadSetting membaca satu nilai mentah dari system_setting; kosong bila belum ada.
+func (r *DiscordRepository) LoadSetting(ctx context.Context, key string) (string, error) {
+	var row model.SystemSetting
+	err := r.db.WithContext(ctx).Where("key = ?", key).First(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", nil
+		}
+		return "", fmt.Errorf("membaca pengaturan %s: %w", key, err)
+	}
+	return row.Value, nil
+}
+
+// SaveSetting menulis nilai ke system_setting secara upsert.
+func (r *DiscordRepository) SaveSetting(ctx context.Context, key, value, reason, actorID string) error {
+	row := &model.SystemSetting{
+		Key:       key,
+		Value:     value,
+		Reason:    reason,
+		UpdatedBy: actorID,
+		UpdatedAt: r.now(),
+	}
+	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "key"}},
+		DoUpdates: clause.AssignmentColumns([]string{"value", "reason", "updated_by", "updated_at"}),
+	}).Create(row).Error
+	if err != nil {
+		return fmt.Errorf("menyimpan pengaturan %s: %w", key, err)
+	}
+	return nil
+}
+
+// CountSentOnDate menghitung jumlah sinyal yang sudah terkirim ke Discord pada tanggal WIB tertentu.
+func (r *DiscordRepository) CountSentOnDate(ctx context.Context, dateWIB string) (int64, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&model.DiscordBroadcast{}).
+		Where("sent_date = ?", dateWIB).
+		Count(&count).Error
+	if err != nil {
+		return 0, fmt.Errorf("menghitung kuota harian discord: %w", err)
+	}
+	return count, nil
+}
+
+// HasBroadcast mengecek apakah signal_id tertentu sudah pernah dikirim ke Discord.
+func (r *DiscordRepository) HasBroadcast(ctx context.Context, signalID string) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&model.DiscordBroadcast{}).
+		Where("signal_id = ?", signalID).
+		Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("memeriksa duplikat signal_id discord: %w", err)
+	}
+	return count > 0, nil
+}
+
+// HasRecentDuplicate mencegah spam lintas broker feed saat setup identik
+// (pair + arah + strategi + cycle) terbit hampir bersamaan.
+func (r *DiscordRepository) HasRecentDuplicate(ctx context.Context, symbol, direction, strategy, htf, ltf string, since time.Time) (bool, error) {
+	var rows []model.DiscordBroadcast
+	err := r.db.WithContext(ctx).
+		Where("UPPER(symbol) = ? AND UPPER(direction) = ? AND LOWER(strategy_version) = ? AND sent_at >= ?",
+			strings.ToUpper(strings.TrimSpace(symbol)),
+			strings.ToUpper(strings.TrimSpace(direction)),
+			strings.ToLower(strings.TrimSpace(strategy)),
+			since).
+		Find(&rows).Error
+	if err != nil {
+		return false, fmt.Errorf("memeriksa duplikat lintas feed discord: %w", err)
+	}
+	targetCycle := discord.CanonicalCycle(htf, ltf)
+	for _, row := range rows {
+		if targetCycle == "" || discord.CanonicalCycle(row.Htf, row.Ltf) == targetCycle {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// RecordBroadcast menyimpan catatan kiriman Discord (idempoten berdasarkan signal_id).
+func (r *DiscordRepository) RecordBroadcast(ctx context.Context, rec *model.DiscordBroadcast) error {
+	if rec.ID == "" {
+		rec.ID = uuid.New().String()
+	}
+	if rec.SentAt.IsZero() {
+		rec.SentAt = r.now()
+	}
+	if rec.SentDate == "" {
+		rec.SentDate = discord.WIBDateKey(rec.SentAt)
+	}
+	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "signal_id"}},
+		DoNothing: true,
+	}).Create(rec).Error
+	if err != nil {
+		return fmt.Errorf("mencatat siaran discord: %w", err)
+	}
+	return nil
+}
+
+// ListForRecapDate mengambil seluruh sinyal Discord pada satu tanggal WIB
+// beserta status evaluasi TP/SL/Running dari tabel signal.
+func (r *DiscordRepository) ListForRecapDate(ctx context.Context, dateWIB string) ([]DiscordBroadcastView, error) {
+	var rows []DiscordBroadcastView
+	err := r.db.WithContext(ctx).
+		Table("discord_broadcast AS db").
+		Select(`db.id, db.signal_id, db.symbol, db.feed_source, db.strategy_version,
+			db.htf, db.ltf, db.direction, db.entry_price, db.stop_loss, db.take_profit,
+			db.risk_reward, db.sent_date, db.sent_at,
+			COALESCE(s.setup_eval_status, '') AS eval_status,
+			COALESCE(s.setup_eval_r_lower, 0) AS eval_r_lower`).
+		Joins("LEFT JOIN signal AS s ON s.signal_id = db.signal_id").
+		Where("db.sent_date = ?", dateWIB).
+		Order("db.sent_at ASC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca daftar rekap discord %s: %w", dateWIB, err)
+	}
+	return rows, nil
+}
+
+// ListRecent mengambil riwayat kiriman Discord terbaru untuk tampilan admin.
+func (r *DiscordRepository) ListRecent(ctx context.Context, limit int) ([]DiscordBroadcastView, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	var rows []DiscordBroadcastView
+	err := r.db.WithContext(ctx).
+		Table("discord_broadcast AS db").
+		Select(`db.id, db.signal_id, db.symbol, db.feed_source, db.strategy_version,
+			db.htf, db.ltf, db.direction, db.entry_price, db.stop_loss, db.take_profit,
+			db.risk_reward, db.sent_date, db.sent_at,
+			COALESCE(s.setup_eval_status, '') AS eval_status,
+			COALESCE(s.setup_eval_r_lower, 0) AS eval_r_lower`).
+		Joins("LEFT JOIN signal AS s ON s.signal_id = db.signal_id").
+		Order("db.sent_at DESC").
+		Limit(limit).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca riwayat siaran discord: %w", err)
+	}
+	return rows, nil
+}

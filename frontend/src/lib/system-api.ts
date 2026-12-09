@@ -2,6 +2,7 @@ import { request } from './http'
 import type {
   AnnouncementItem,
   BrokerHealth,
+  DiscordSignalConfig,
   EngineOverview,
   FaqItem,
   MaintenanceState,
@@ -13,6 +14,7 @@ import type {
   SocialLinks,
   SupportNoteItem,
   SystemOverview,
+  UpdateDiscordSignalConfigPayload,
 } from '@/types/system'
 import type { PublicSignalPreview } from '@/types/public-signal'
 
@@ -36,6 +38,13 @@ export const adminSystemApi = {
     expected_end?: string
     confirm?: string
   }) => request<MaintenanceState>(`${ADMIN}/system/mode`, { method: 'PUT', body: payload }),
+  discordConfig: () => request<DiscordSignalConfig>(`${ADMIN}/system/discord`),
+  updateDiscordConfig: (payload: UpdateDiscordSignalConfigPayload) =>
+    request<DiscordSignalConfig>(`${ADMIN}/system/discord`, { method: 'PUT', body: payload }),
+  testDiscordSignal: () =>
+    request<void>(`${ADMIN}/system/discord/test-signal`, { method: 'POST' }),
+  testDiscordRecap: () =>
+    request<void>(`${ADMIN}/system/discord/test-recap`, { method: 'POST' }),
   supportNotes: (userID: string) =>
     request<SupportNoteItem[]>(`${ADMIN}/users/${userID}/support-notes`),
   addSupportNote: (

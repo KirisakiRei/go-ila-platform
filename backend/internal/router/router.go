@@ -522,7 +522,14 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	auditAdminHandler := handler.NewAdminAuditHandler(auditAdminService)
 	adminReportHandler := handler.NewAdminReportHandler(adminReportService)
 	adminSignalHandler := handler.NewAdminSignalHandler(adminSignalService)
-	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService)
+	adminDiscordService := service.NewAdminDiscordService(
+		repository.NewDiscordRepository(db),
+		pairRepo,
+		nil,
+		sealer,
+		adminAudit,
+	)
+	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).WithDiscord(adminDiscordService)
 	publicStatusHandler := handler.NewPublicStatusHandler(systemOpsService)
 	// Ringkasan arah sinyal untuk halaman depan. Membaca jadwal pasar dari
 	// layanan status yang sama, sehingga buka/tutup pasar dihitung di satu

@@ -1,0 +1,636 @@
+import { useMemo, useState, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { BarChart3, Save, Search, Send } from 'lucide-react'
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  Input,
+  Label,
+  Select,
+  Skeleton,
+  Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui'
+import { adminSystemApi } from '@/lib/system-api'
+import { formatDateTime } from '@/lib/format'
+import type { DiscordBroadcastItem, DiscordSignalConfig } from '@/types/system'
+
+const STRATEGY_OPTIONS = [
+  { key: 'ila-2.0', label: 'ILA 2.0' },
+  { key: 'ila-3.0', label: 'ILA 3.0' },
+] as const
+
+const DAILY_LIMIT_PRESETS = [
+  { value: 1, label: '1 / hari' },
+  { value: 2, label: '2 / hari' },
+  { value: 3, label: '3 / hari' },
+  { value: 5, label: '5 / hari' },
+  { value: 0, label: 'Tanpa batas' },
+] as const
+
+function toggleItem(list: string[], value: string): string[] {
+  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
+}
+
+function evalBadge(item: DiscordBroadcastItem) {
+  const status = (item.eval_status || '').toUpperCase()
+  if (status === 'TP') {
+    const r = item.eval_r_lower > 0 ? item.eval_r_lower : item.risk_reward || 2
+    return (
+      <Badge variant="outline" className="border-emerald-500/40 text-emerald-600 dark:text-emerald-400">
+        TP (+{r.toFixed(1)}R)
+      </Badge>
+    )
+  }
+  if (status === 'SL') {
+    return (
+      <Badge variant="outline" className="border-rose-500/40 text-rose-600 dark:text-rose-400">
+        SL (-1.0R)
+      </Badge>
+    )
+  }
+  if (status === 'NO_ENTRY') {
+    return <Badge variant="default">No Entry</Badge>
+  }
+  return <Badge variant="muted">Running</Badge>
+}
+
+export default function AdminDiscordPage() {
+  const { data, isLoading, isError, error } = useQuery({
+    queryKey: ['admin', 'system', 'discord'],
+    queryFn: adminSystemApi.discordConfig,
+  })
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-28 w-full rounded-xl" />
+        <Skeleton className="h-64 w-full rounded-xl" />
+      </div>
+    )
+  }
+
+  if (isError || !data) {
+    return (
+      <EmptyState
+        title="Gagal memuat pengaturan Discord"
+        description={error instanceof Error ? error.message : 'Coba muat ulang halaman.'}
+      />
+    )
+  }
+
+  // Key berubah tiap config diperbarui dari server agar form sinkron tanpa useEffect.
+  const formKey = JSON.stringify({
+    e: data.enabled,
+    w: data.webhook_url_masked,
+    m: data.max_daily_signals,
+    s: data.symbols,
+    st: data.strategies,
+    c: data.cycles,
+    f: data.feed_sources,
+    re: data.recap_enabled,
+    rh: data.recap_hour_wib,
+  })
+
+  return <DiscordConfigForm key={formKey} config={data} />
+}
+
+function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
+  const queryClient = useQueryClient()
+
+  const [enabled, setEnabled] = useState(config.enabled)
+  const [webhookURL, setWebhookURL] = useState('')
+  const [maxDaily, setMaxDaily] = useState(String(config.max_daily_signals))
+  const [symbols, setSymbols] = useState<string[]>(config.symbols ?? [])
+  const [strategies, setStrategies] = useState<string[]>(config.strategies ?? [])
+  const [cycles, setCycles] = useState<string[]>(config.cycles ?? [])
+  const [feedSources, setFeedSources] = useState<string[]>(config.feed_sources ?? [])
+  const [recapEnabled, setRecapEnabled] = useState(config.recap_enabled)
+  const [recapHour, setRecapHour] = useState(config.recap_hour_wib)
+  const [pairSearch, setPairSearch] = useState('')
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+
+  const parsedLimit = Number(maxDaily)
+  const limitValid =
+    maxDaily.trim() !== '' && Number.isInteger(parsedLimit) && parsedLimit >= 0 && parsedLimit <= 50
+
+  const filteredSymbols = useMemo(() => {
+    const q = pairSearch.trim().toUpperCase()
+    const base = config.available_symbols ?? []
+    if (!q) return base
+    return base.filter((s) => s.includes(q))
+  }, [config.available_symbols, pairSearch])
+
+  const save = useMutation({
+    mutationFn: () =>
+      adminSystemApi.updateDiscordConfig({
+        enabled,
+        webhook_url: webhookURL.trim() || undefined,
+        max_daily_signals: limitValid ? parsedLimit : 3,
+        symbols,
+        strategies,
+        cycles,
+        feed_sources: feedSources,
+        recap_enabled: recapEnabled,
+        recap_hour_wib: recapHour,
+      }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['admin', 'system', 'discord'], updated)
+      setWebhookURL('')
+      setNotice({
+        kind: 'success',
+        text: 'Pengaturan Discord disimpan. Berlaku di Runner maksimal 10 detik tanpa restart.',
+      })
+    },
+    onError: (err) => {
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Gagal menyimpan pengaturan Discord.',
+      })
+    },
+  })
+
+  const testSignal = useMutation({
+    mutationFn: () => adminSystemApi.testDiscordSignal(),
+    onSuccess: () =>
+      setNotice({ kind: 'success', text: 'Contoh sinyal terkirim ke channel Discord.' }),
+    onError: (err) =>
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Gagal mengirim contoh sinyal.',
+      }),
+  })
+
+  const testRecap = useMutation({
+    mutationFn: () => adminSystemApi.testDiscordRecap(),
+    onSuccess: () =>
+      setNotice({ kind: 'success', text: 'Rekap harian terkirim ke channel Discord.' }),
+    onError: (err) =>
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Gagal mengirim rekap harian.',
+      }),
+  })
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    setNotice(null)
+    if (!limitValid) {
+      setNotice({ kind: 'error', text: 'Batas sinyal harian harus angka bulat 0 sampai 50.' })
+      return
+    }
+    if (enabled && !config.has_webhook && !webhookURL.trim()) {
+      setNotice({ kind: 'error', text: 'Masukkan URL Webhook Discord terlebih dahulu.' })
+      return
+    }
+    save.mutate()
+  }
+
+  return (
+    <div className="space-y-5">
+      {notice && (
+        <Alert variant={notice.kind === 'error' ? 'destructive' : 'success'} className="text-xs">
+          {notice.text}
+        </Alert>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {/* Status & Webhook */}
+        <Card>
+          <CardHeader className="border-b border-border/70 pb-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <CardTitle className="text-sm">Siaran Sinyal Discord</CardTitle>
+                  <Badge variant={enabled ? 'solid' : 'default'}>
+                    {enabled ? 'Aktif' : 'Nonaktif'}
+                  </Badge>
+                  <Badge variant="muted" className="tabular-nums">
+                    Hari ini: {config.sent_today}
+                    {config.max_daily_signals > 0 ? ` / ${config.max_daily_signals}` : ' (∞)'}
+                  </Badge>
+                </div>
+                <CardDescription className="text-xs">
+                  Kirim sinyal gratis pilihan ke channel Discord komunitas dengan kuota harian dan rekap otomatis.
+                </CardDescription>
+              </div>
+              <div className="flex items-center gap-2.5 self-start sm:self-auto">
+                <Label htmlFor="discord-enabled" className="cursor-pointer text-xs font-medium">
+                  Aktifkan Siaran
+                </Label>
+                <Switch
+                  id="discord-enabled"
+                  checked={enabled}
+                  onCheckedChange={setEnabled}
+                  aria-label="Aktifkan siaran Discord"
+                />
+              </div>
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-4 pt-5">
+            <div className="space-y-1.5">
+              <Label htmlFor="discord-webhook" className="text-xs font-medium">
+                Discord Webhook URL
+              </Label>
+              <Input
+                id="discord-webhook"
+                type="password"
+                autoComplete="off"
+                value={webhookURL}
+                onChange={(e) => setWebhookURL(e.target.value)}
+                placeholder={
+                  config.has_webhook
+                    ? `Tersimpan: ${config.webhook_url_masked} (kosongkan jika tidak diubah)`
+                    : 'https://discord.com/api/webhooks/...'
+                }
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Disimpan terenkripsi di server. Hanya menerima URL resmi <code>discord.com/api/webhooks/...</code>.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!config.has_webhook || testSignal.isPending}
+                isLoading={testSignal.isPending}
+                onClick={() => {
+                  setNotice(null)
+                  testSignal.mutate()
+                }}
+                className="gap-1.5"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Test Sinyal
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!config.has_webhook || testRecap.isPending}
+                isLoading={testRecap.isPending}
+                onClick={() => {
+                  setNotice(null)
+                  testRecap.mutate()
+                }}
+                className="gap-1.5"
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                Test Rekap
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Kuota & Filter */}
+        <Card>
+          <CardHeader className="border-b border-border/70 pb-4">
+            <CardTitle className="text-sm">Kuota &amp; Filter Sinyal</CardTitle>
+            <CardDescription className="text-xs">
+              Kosongkan pilihan filter jika ingin mengizinkan semua item pada kategori tersebut.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="divide-y divide-border/60 pt-5">
+            {/* Kuota Harian */}
+            <div className="space-y-2.5 pb-5">
+              <Label htmlFor="discord-daily-limit" className="text-xs font-medium">
+                Batas Sinyal per Hari (Reset 00:00 WIB)
+              </Label>
+              <div className="flex flex-wrap items-center gap-2">
+                {DAILY_LIMIT_PRESETS.map((p) => {
+                  const active = limitValid && parsedLimit === p.value
+                  return (
+                    <button
+                      key={p.value}
+                      type="button"
+                      onClick={() => setMaxDaily(String(p.value))}
+                      className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                        active
+                          ? 'border-foreground bg-foreground text-background'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  )
+                })}
+                <Input
+                  id="discord-daily-limit"
+                  type="number"
+                  min={0}
+                  max={50}
+                  step={1}
+                  value={maxDaily}
+                  onChange={(e) => setMaxDaily(e.target.value)}
+                  className="h-8 w-20 text-center text-xs tabular-nums"
+                />
+              </div>
+              {!limitValid && (
+                <p className="text-[11px] text-destructive">Masukkan bilangan bulat 0 sampai 50.</p>
+              )}
+            </div>
+
+            {/* Strategi */}
+            <div className="space-y-2.5 py-5">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-medium">Strategi</Label>
+                <span className="text-[11px] text-muted-foreground">
+                  {strategies.length === 0 ? 'Semua strategi' : `${strategies.length} dipilih`}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {STRATEGY_OPTIONS.map((st) => {
+                  const active = strategies.includes(st.key)
+                  return (
+                    <button
+                      key={st.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setStrategies((prev) => toggleItem(prev, st.key))}
+                      className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        active
+                          ? 'border-foreground bg-foreground text-background'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Time Cycle */}
+            <div className="space-y-2.5 py-5">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-medium">Time Cycle</Label>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-muted-foreground">
+                    {cycles.length === 0 ? 'Semua cycle' : `${cycles.length} dipilih`}
+                  </span>
+                  {cycles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCycles([])}
+                      className="text-[11px] font-medium text-muted-foreground underline hover:text-foreground"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(config.available_cycles ?? []).map((cyc) => {
+                  const active = cycles.includes(cyc.key)
+                  return (
+                    <button
+                      key={cyc.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setCycles((prev) => toggleItem(prev, cyc.key))}
+                      className={`rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                        active
+                          ? 'border-foreground bg-foreground text-background'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {cyc.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Filter Pair */}
+            <div className="space-y-3 py-5">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <Label className="text-xs font-medium">Filter Pair</Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    {symbols.length === 0
+                      ? 'Semua pair aktif diizinkan'
+                      : `${symbols.length} pair dipilih: ${symbols.slice(0, 6).join(', ')}${symbols.length > 6 ? '…' : ''}`}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative w-44">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={pairSearch}
+                      onChange={(e) => setPairSearch(e.target.value)}
+                      placeholder="Cari pair..."
+                      className="h-8 pl-8 text-xs"
+                    />
+                  </div>
+                  {symbols.length > 0 && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setSymbols([])}>
+                      Reset
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-border/70 bg-muted/20 p-2.5">
+                {filteredSymbols.length === 0 ? (
+                  <p className="py-2 text-xs text-muted-foreground">Tidak ada pair cocok.</p>
+                ) : (
+                  filteredSymbols.map((sym) => {
+                    const active = symbols.includes(sym)
+                    return (
+                      <button
+                        key={sym}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSymbols((prev) => toggleItem(prev, sym))}
+                        className={`rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'border-foreground bg-foreground text-background'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {sym}
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Broker Feed (Opsional) */}
+            {(config.available_feeds ?? []).length > 0 && (
+              <div className="space-y-2.5 pt-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-xs font-medium">Broker Feed (Opsional)</Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Kosong = semua feed (otomatis anti-duplikat 30 menit lintas feed untuk setup yang sama).
+                    </p>
+                  </div>
+                  {feedSources.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setFeedSources([])}
+                      className="text-[11px] font-medium text-muted-foreground underline hover:text-foreground"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {config.available_feeds.map((feed) => {
+                    const active = feedSources.includes(feed)
+                    return (
+                      <button
+                        key={feed}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setFeedSources((prev) => toggleItem(prev, feed))}
+                        className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                          active
+                            ? 'border-foreground bg-foreground text-background'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {feed}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Rekap Harian */}
+        <Card>
+          <CardHeader className="border-b border-border/70 pb-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <CardTitle className="text-sm">Rekap Harian Otomatis</CardTitle>
+                <CardDescription className="text-xs">
+                  Kirim ringkasan TP, SL, Running, dan Net R hanya pada hari yang memiliki sinyal terkirim.
+                </CardDescription>
+              </div>
+              <Switch
+                id="discord-recap-enabled"
+                checked={recapEnabled}
+                onCheckedChange={setRecapEnabled}
+                aria-label="Aktifkan rekap harian Discord"
+              />
+            </div>
+          </CardHeader>
+
+          <CardContent className="flex flex-col gap-3 pt-5 sm:flex-row sm:items-end sm:justify-between">
+            <div className="w-full space-y-1.5 sm:max-w-xs">
+              <Label htmlFor="discord-recap-hour" className="text-xs font-medium">
+                Jam Kirim Rekap (WIB)
+              </Label>
+              <Select
+                id="discord-recap-hour"
+                value={String(recapHour)}
+                onChange={(e) => setRecapHour(Number(e.target.value))}
+                disabled={!recapEnabled}
+              >
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={String(h)}>
+                    {String(h).padStart(2, '0')}:00 WIB ({h < 12 ? 'rekap hari kemarin' : 'rekap hari ini'})
+                  </option>
+                ))}
+              </Select>
+              <p className="text-[11px] text-muted-foreground">
+                {config.last_recap_date
+                  ? `Rekap terakhir terkirim untuk tanggal ${config.last_recap_date}.`
+                  : 'Belum pernah mengirim rekap harian otomatis.'}
+              </p>
+            </div>
+
+            <Button type="submit" size="sm" isLoading={save.isPending} disabled={!limitValid} className="gap-1.5">
+              <Save className="h-3.5 w-3.5" />
+              Simpan Pengaturan
+            </Button>
+          </CardContent>
+        </Card>
+      </form>
+
+      {/* Riwayat Kiriman Terbaru */}
+      <Card>
+        <CardHeader className="border-b border-border/70 pb-4">
+          <CardTitle className="text-sm">Riwayat Kiriman Terbaru</CardTitle>
+          <CardDescription className="text-xs">
+            Sinyal yang terkirim ke Discord beserta hasil evaluasi otomatisnya.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          {config.recent_broadcasts.length === 0 ? (
+            <div className="px-6 py-8 text-center text-xs text-muted-foreground">
+              Belum ada sinyal yang dikirim ke Discord.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Waktu</TableHead>
+                    <TableHead>Pair</TableHead>
+                    <TableHead>Arah</TableHead>
+                    <TableHead>Cycle</TableHead>
+                    <TableHead>Hasil</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {config.recent_broadcasts.map((item) => (
+                    <TableRow key={item.id}>
+                      <TableCell className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+                        {formatDateTime(item.sent_at)}
+                      </TableCell>
+                      <TableCell className="font-mono text-xs font-semibold">
+                        {item.symbol}
+                        {item.feed_source && (
+                          <span className="ml-1.5 font-normal text-muted-foreground">
+                            {item.feed_source}
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          variant="outline"
+                          className={
+                            item.direction === 'BUY'
+                              ? 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                              : 'border-rose-500/40 text-rose-600 dark:text-rose-400'
+                          }
+                        >
+                          {item.direction}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {item.strategy_version.toUpperCase()} · {item.htf}/{item.ltf}
+                      </TableCell>
+                      <TableCell>{evalBadge(item)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

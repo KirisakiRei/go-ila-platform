@@ -155,6 +155,9 @@ type Options struct {
 	// pada container backend-api.
 	BackendBaseURL string
 	InternalSecret string
+	// OnSignalReady dipanggil secara non-blocking setelah sinyal READY lolos
+	// validasi pasar dan dedup (dipakai mis. siaran Discord komunitas).
+	OnSignalReady func(*model.Signal)
 }
 
 // PairGate memberi tahu Runner simbol mana yang masih boleh diminta ke engine.
@@ -723,6 +726,9 @@ func (s *Service) prosesSinyalMasuk(ctx context.Context, signal *model.Signal) {
 		// ACK gagal bukan alasan membuang sinyal: engine boleh mengulang.
 		s.logger.Warn("ACK sinyal gagal", "evt", "signal.ack.gagal",
 			"signal_id", signal.SignalID, "error", err.Error())
+	}
+	if s.opts.OnSignalReady != nil {
+		s.opts.OnSignalReady(signal)
 	}
 	s.fanOutReady(ctx, signal)
 }

@@ -14,14 +14,21 @@ import (
 
 // AdminSystemHandler adalah pintu HTTP pengaturan sistem dan operasional.
 type AdminSystemHandler struct {
-	flags  service.AdminSystemService
-	ops    service.AdminSystemOps
-	public service.PublicStatusService
+	flags   service.AdminSystemService
+	ops     service.AdminSystemOps
+	public  service.PublicStatusService
+	discord service.AdminDiscordService
 }
 
 // NewAdminSystemHandler merangkai handler sistem.
 func NewAdminSystemHandler(flags service.AdminSystemService, ops service.AdminSystemOps, public service.PublicStatusService) *AdminSystemHandler {
 	return &AdminSystemHandler{flags: flags, ops: ops, public: public}
+}
+
+// WithDiscord memasang layanan manajemen siaran sinyal Discord.
+func (h *AdminSystemHandler) WithDiscord(discordSvc service.AdminDiscordService) *AdminSystemHandler {
+	h.discord = discordSvc
+	return h
 }
 
 // Register memasang route pengaturan dan operasional.
@@ -36,6 +43,13 @@ func (h *AdminSystemHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 	g.DELETE("/system/settings/:key", guard(http.MethodDelete, "/system/settings/:key", authz.SystemSettings), h.ResetSetting)
 
 	g.PUT("/system/mode", guard(http.MethodPut, "/system/mode", authz.SystemMaintenance), h.ChangeMode)
+
+	if h.discord != nil {
+		g.GET("/system/discord", guard(http.MethodGet, "/system/discord", authz.SystemSettings), h.DiscordConfig)
+		g.PUT("/system/discord", guard(http.MethodPut, "/system/discord", authz.SystemSettings), h.UpdateDiscordConfig)
+		g.POST("/system/discord/test-signal", guard(http.MethodPost, "/system/discord/test-signal", authz.SystemSettings), h.TestDiscordSignal)
+		g.POST("/system/discord/test-recap", guard(http.MethodPost, "/system/discord/test-recap", authz.SystemSettings), h.TestDiscordRecap)
+	}
 
 	g.GET("/users/:id/support-notes", guard(http.MethodGet, "/users/:id/support-notes", authz.UserView), h.SupportNotes)
 	g.POST("/users/:id/support-notes", guard(http.MethodPost, "/users/:id/support-notes", authz.UserEdit), h.AddSupportNote)
@@ -133,6 +147,49 @@ func (h *AdminSystemHandler) ChangeMode(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Mode platform diperbarui", result)
+}
+
+// DiscordConfig menangani GET /api/v1/admin/system/discord.
+func (h *AdminSystemHandler) DiscordConfig(c *gin.Context) {
+	result, err := h.discord.GetConfig(c.Request.Context())
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Pengaturan siaran Discord", result)
+}
+
+// UpdateDiscordConfig menangani PUT /api/v1/admin/system/discord.
+func (h *AdminSystemHandler) UpdateDiscordConfig(c *gin.Context) {
+	var req dto.UpdateDiscordSignalConfigRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	result, err := h.discord.UpdateConfig(c.Request.Context(), actorOf(c), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Pengaturan Discord diperbarui", result)
+}
+
+// TestDiscordSignal menangani POST /api/v1/admin/system/discord/test-signal.
+func (h *AdminSystemHandler) TestDiscordSignal(c *gin.Context) {
+	if err := h.discord.SendTestSignal(c.Request.Context(), actorOf(c)); err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Contoh sinyal terkirim ke Discord", nil)
+}
+
+// TestDiscordRecap menangani POST /api/v1/admin/system/discord/test-recap.
+func (h *AdminSystemHandler) TestDiscordRecap(c *gin.Context) {
+	if err := h.discord.SendTestRecap(c.Request.Context(), actorOf(c)); err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Rekap harian terkirim ke Discord", nil)
 }
 
 // SupportNotes menangani GET /api/v1/admin/users/:id/support-notes.

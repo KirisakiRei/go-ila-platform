@@ -1,0 +1,127 @@
+package service
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"ila/backend/internal/discord"
+	"ila/backend/internal/dto"
+	"ila/backend/internal/model"
+	"ila/backend/internal/repository"
+)
+
+type memDiscordStore struct {
+	settings map[string]string
+	sent     int64
+	recent   []repository.DiscordBroadcastView
+}
+
+func (m *memDiscordStore) LoadSetting(_ context.Context, key string) (string, error) {
+	return m.settings[key], nil
+}
+
+func (m *memDiscordStore) SaveSetting(_ context.Context, key, value, _, _ string) error {
+	m.settings[key] = value
+	return nil
+}
+
+func (m *memDiscordStore) CountSentOnDate(_ context.Context, _ string) (int64, error) {
+	return m.sent, nil
+}
+
+func (m *memDiscordStore) ListForRecapDate(_ context.Context, _ string) ([]repository.DiscordBroadcastView, error) {
+	return m.recent, nil
+}
+
+func (m *memDiscordStore) ListRecent(_ context.Context, _ int) ([]repository.DiscordBroadcastView, error) {
+	return m.recent, nil
+}
+
+type fakeDiscordSender struct {
+	embeds []discord.Embed
+}
+
+func (f *fakeDiscordSender) SendEmbed(_ context.Context, _ string, embed discord.Embed) (string, error) {
+	f.embeds = append(f.embeds, embed)
+	return "m1", nil
+}
+
+func TestAdminDiscordServiceUpdateAndTests(t *testing.T) {
+	store := &memDiscordStore{settings: map[string]string{}}
+	sender := &fakeDiscordSender{}
+	svc := NewAdminDiscordService(store, nil, sender, nil, nil)
+	actor := AdminActor{ID: "admin-1", RequestID: "req-1"}
+
+	// Menyalakan tanpa webhook harus ditolak.
+	if _, err := svc.UpdateConfig(context.Background(), actor, dto.UpdateDiscordSignalConfigRequest{
+		Enabled:         true,
+		MaxDailySignals: 3,
+		RecapHourWIB:    6,
+	}); err == nil {
+		t.Fatal("seharusnya ditolak saat enabled=true tanpa webhook")
+	}
+
+	// Host non-Discord harus ditolak (anti-SSRF).
+	if _, err := svc.UpdateConfig(context.Background(), actor, dto.UpdateDiscordSignalConfigRequest{
+		Enabled:         true,
+		WebhookURL:      "https://evil.test/api/webhooks/1/tok",
+		MaxDailySignals: 3,
+		RecapHourWIB:    6,
+	}); err == nil {
+		t.Fatal("host selain discord.com seharusnya ditolak")
+	}
+
+	// Simpan konfigurasi valid.
+	res, err := svc.UpdateConfig(context.Background(), actor, dto.UpdateDiscordSignalConfigRequest{
+		Enabled:         true,
+		WebhookURL:      "https://discord.com/api/webhooks/123456/supersecrettoken",
+		MaxDailySignals: 3,
+		Symbols:         []string{"xauusd", "eurusd"},
+		Strategies:      []string{"ILA-2.0"},
+		Cycles:          []string{"4H/15M"},
+		RecapEnabled:    true,
+		RecapHourWIB:    6,
+	})
+	if err != nil {
+		t.Fatalf("UpdateConfig gagal: %v", err)
+	}
+	if !res.HasWebhook || strings.Contains(res.WebhookURLMasked, "supersecrettoken") {
+		t.Fatalf("webhook tidak dimasking dengan benar: %+v", res)
+	}
+	if len(res.Cycles) != 1 || res.Cycles[0] != "H4/M15" {
+		t.Fatalf("cycle tidak dinormalisasi: %+v", res.Cycles)
+	}
+
+	// Kirim test signal & test recap.
+	if err := svc.SendTestSignal(context.Background(), actor); err != nil {
+		t.Fatalf("SendTestSignal gagal: %v", err)
+	}
+	if err := svc.SendTestRecap(context.Background(), actor); err != nil {
+		t.Fatalf("SendTestRecap gagal: %v", err)
+	}
+	if len(sender.embeds) != 2 {
+		t.Fatalf("jumlah embed terkirim = %d, ingin 2", len(sender.embeds))
+	}
+
+	// Update tanpa mengirim webhook_url baru harus mempertahankan webhook lama.
+	res2, err := svc.UpdateConfig(context.Background(), actor, dto.UpdateDiscordSignalConfigRequest{
+		Enabled:         false,
+		MaxDailySignals: 5,
+		RecapEnabled:    true,
+		RecapHourWIB:    22,
+	})
+	if err != nil || !res2.HasWebhook || res2.MaxDailySignals != 5 {
+		t.Fatalf("webhook lama tidak boleh hilang saat update filter: res=%+v err=%v", res2, err)
+	}
+
+	// Pastikan riwayat juga terbaca dengan benar.
+	store.recent = []repository.DiscordBroadcastView{
+		{ID: "b1", SignalID: "s1", Symbol: "XAUUSD", Direction: "BUY", SentAt: time.Now().UTC(), EvalStatus: model.EvalTP, EvalRLower: 2},
+	}
+	got, err := svc.GetConfig(context.Background())
+	if err != nil || len(got.RecentBroadcasts) != 1 {
+		t.Fatalf("GetConfig recent gagal: %+v err=%v", got, err)
+	}
+}

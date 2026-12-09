@@ -35,6 +35,7 @@ import (
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/internal/runner"
+	"ila/backend/internal/runner/discordnotify"
 	"ila/backend/internal/runner/notify"
 	"ila/backend/internal/runner/pushnotify"
 	"ila/backend/internal/service"
@@ -160,6 +161,9 @@ func main() {
 	}
 	defer pushNotifier.Close()
 
+	discordNotifier := discordnotify.New(repository.NewDiscordRepository(db), nil, vapidSealer, logger)
+	defer discordNotifier.Close()
+
 	// Peringatan gangguan platform ke admin; anti-banjir 15 menit per pemicu.
 	alerts := alert.New(tgClient, cfg.TelegramAdminChatID, logger)
 
@@ -254,6 +258,7 @@ func main() {
 		ConnectorRepo:  repository.NewConnectorRepository(db),
 		BackendBaseURL: cfg.BackendBaseURL,
 		InternalSecret: cfg.InternalSecret,
+		OnSignalReady:  discordNotifier.NotifySignal,
 	}
 
 	svc := runner.NewService(store, registry, publisher, logger, opts)
@@ -313,6 +318,7 @@ func main() {
 		for {
 			svc.MonitorDryRunPositions(ctx)
 			svc.MonitorSignalEvaluations(ctx)
+			discordNotifier.MaybeSendDailyRecap(ctx)
 			select {
 			case <-ctx.Done():
 				return

@@ -69,10 +69,13 @@ var harapanAksiAudit = map[string]audit.Action{
 	"DELETE /api/v1/admin/admins/:id":        audit.AdminDelete,
 
 	// Flag sistem dan mode platform selalu menyentuh jalur trading.
-	"PUT /api/v1/admin/system/settings/:key":     audit.SystemFlagChange,
-	"DELETE /api/v1/admin/system/settings/:key":  audit.SystemFlagChange,
-	"PUT /api/v1/admin/system/mode":              audit.SystemModeChange,
-	"POST /api/v1/admin/users/:id/support-notes": audit.SupportNoteAdd,
+	"PUT /api/v1/admin/system/settings/:key":        audit.SystemFlagChange,
+	"DELETE /api/v1/admin/system/settings/:key":     audit.SystemFlagChange,
+	"PUT /api/v1/admin/system/mode":                 audit.SystemModeChange,
+	"PUT /api/v1/admin/system/discord":              audit.SystemFlagChange,
+	"POST /api/v1/admin/system/discord/test-signal": audit.SystemFlagChange,
+	"POST /api/v1/admin/system/discord/test-recap":  audit.SystemFlagChange,
+	"POST /api/v1/admin/users/:id/support-notes":    audit.SupportNoteAdd,
 
 	// Undangan komunitas: membuat tautan berarti memberi akses masuk, jadi
 	// jejaknya wajib tercatat seperti pembuatan akun.

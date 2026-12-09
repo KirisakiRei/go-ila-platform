@@ -170,3 +170,60 @@ export type PublicStatus = {
   /** Tautan komunitas publik yang dikelola dari dashboard admin. */
   social_links?: SocialLinks
 }
+
+export type DiscordCycleOption = {
+  key: string
+  label: string
+}
+
+export type DiscordBroadcastItem = {
+  id: string
+  signal_id: string
+  symbol: string
+  feed_source: string
+  strategy_version: string
+  htf: string
+  ltf: string
+  direction: string
+  entry_price: number
+  stop_loss: number
+  take_profit: number
+  risk_reward: number
+  sent_date: string
+  sent_at: string
+  eval_status: string
+  eval_r_lower: number
+}
+
+export type DiscordSignalConfig = {
+  enabled: boolean
+  has_webhook: boolean
+  webhook_url_masked: string
+  max_daily_signals: number
+  sent_today: number
+  today_wib: string
+  symbols: string[]
+  strategies: string[]
+  cycles: string[]
+  feed_sources: string[]
+  recap_enabled: boolean
+  recap_hour_wib: number
+  last_recap_date: string
+  available_symbols: string[]
+  available_feeds: string[]
+  available_cycles: DiscordCycleOption[]
+  recent_broadcasts: DiscordBroadcastItem[]
+}
+
+export type UpdateDiscordSignalConfigPayload = {
+  enabled: boolean
+  webhook_url?: string
+  clear_webhook?: boolean
+  max_daily_signals: number
+  symbols: string[]
+  strategies: string[]
+  cycles: string[]
+  feed_sources: string[]
+  recap_enabled: boolean
+  recap_hour_wib: number
+}

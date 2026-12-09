@@ -7,6 +7,7 @@ const AdminRunnerPage = lazy(() => import('@/pages/admin/AdminRunnerPage'))
 const AdminBrokerHealthPage = lazy(() => import('@/pages/admin/AdminBrokerHealthPage'))
 const AdminMaintenancePage = lazy(() => import('@/pages/admin/AdminMaintenancePage'))
 const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminSettingsPage'))
+const AdminDiscordPage = lazy(() => import('@/pages/admin/AdminDiscordPage'))
 const AdminInvoicesPage = lazy(() => import('@/pages/admin/AdminInvoicesPage'))
 const AdminPlansPage = lazy(() => import('@/pages/admin/AdminPlansPage'))
 const AdminPaymentSandboxPage = lazy(() => import('@/pages/admin/AdminPaymentSandboxPage'))
@@ -44,6 +45,7 @@ export function AdminSystemControlHub() {
       tabs={[
         { id: 'mode', label: 'Mode Pemeliharaan', permission: 'system.maintenance', render: () => <AdminMaintenancePage /> },
         { id: 'flags', label: 'System Flags', permission: 'system.settings', render: () => <AdminSettingsPage /> },
+        { id: 'discord', label: 'Discord Signal', permission: 'system.settings', render: () => <AdminDiscordPage /> },
       ]}
     />
   )
