@@ -11,6 +11,7 @@ import {
   Save,
   Search,
   Settings,
+  Shield,
   Sliders,
   Trash2,
 } from 'lucide-react'
@@ -87,13 +88,14 @@ import type {
   SLMoveRule,
 } from '@/types/api'
 
-type MobileAccountSub = 'risiko' | 'pair' | 'riwayat'
-type DesktopAccountTab = 'risk' | 'pairs' | 'history'
+type MobileAccountSub = 'risiko' | 'manajemen' | 'pair' | 'riwayat'
+type DesktopAccountTab = 'risk' | 'trade-mgmt' | 'pairs' | 'history'
 
 function parseMobileSub(raw: string | null, tabRaw: string | null): MobileAccountSub | null {
-  if (raw === 'risiko' || raw === 'pair' || raw === 'riwayat') {
+  if (raw === 'risiko' || raw === 'manajemen' || raw === 'pair' || raw === 'riwayat') {
     return raw
   }
+  if (tabRaw === 'trade-mgmt') return 'manajemen'
   if (tabRaw === 'pairs') return 'pair'
   if (tabRaw === 'history') return 'riwayat'
   if (tabRaw === 'risk') return 'risiko'
@@ -101,7 +103,8 @@ function parseMobileSub(raw: string | null, tabRaw: string | null): MobileAccoun
 }
 
 function parseDesktopTab(raw: string | null, subRaw: string | null): DesktopAccountTab {
-  if (raw === 'risk' || raw === 'pairs' || raw === 'history') return raw
+  if (raw === 'risk' || raw === 'trade-mgmt' || raw === 'pairs' || raw === 'history') return raw
+  if (subRaw === 'manajemen') return 'trade-mgmt'
   if (subRaw === 'pair') return 'pairs'
   if (subRaw === 'riwayat') return 'history'
   return 'risk'
@@ -195,6 +198,8 @@ export default function AccountDetailPage() {
     account.risk_mode === 'lot'
       ? `${formatNumber(account.lot_size ?? 0.01, 2)} lot`
       : `${formatNumber(account.risk_percent, 2)}%`
+  const tmTargetRR = normalizeAccountTargetRR(account)
+  const tmBadgeLabel = tmTargetRR ? `TP ${tmTargetRR}R` : 'TP Sinyal'
 
   const deleteModal = (
     <Modal
@@ -237,7 +242,11 @@ export default function AccountDetailPage() {
       const subMeta: Record<MobileAccountSub, { title: string; desc: string }> = {
         risiko: {
           title: 'Risiko & Mode',
-          desc: `Atur mode eksekusi, batas risiko, simulasi lot, dan proteksi untuk ${account.label}.`,
+          desc: `Atur mode eksekusi, batas risiko, batas harian, dan simulasi lot untuk ${account.label}.`,
+        },
+        manajemen: {
+          title: 'Manajemen Trade',
+          desc: `Atur Target RR, Auto Move SL, Partial Close, atau terapkan setelan populer untuk ${account.label}.`,
         },
         pair: {
           title: 'Pengaturan Pair',
@@ -261,6 +270,12 @@ export default function AccountDetailPage() {
               key={account.id}
               account={account}
               tier={user?.tier ?? 'free'}
+            />
+          )}
+          {mobileSub === 'manajemen' && (
+            <TabTradeManagement
+              key={account.id}
+              account={account}
               onManageOverrides={() => setMobileSub('pair')}
             />
           )}
@@ -384,13 +399,24 @@ export default function AccountDetailPage() {
           <MobileMenuRow
             icon={Sliders}
             label="Risiko & Mode"
-            description="Mode manual/otomatis, risiko, simulasi lot, & proteksi"
+            description="Mode manual/otomatis, ukuran risiko, batas harian, & simulasi lot"
             badge={
               <Badge variant="outline" className="text-[10px]">
                 {riskLabel}
               </Badge>
             }
             onClick={() => setMobileSub('risiko')}
+          />
+          <MobileMenuRow
+            icon={Shield}
+            label="Manajemen Trade"
+            description="Target RR, Auto Move SL, Partial Close, & setelan populer"
+            badge={
+              <Badge variant="outline" className="text-[10px]">
+                {tmBadgeLabel}
+              </Badge>
+            }
+            onClick={() => setMobileSub('manajemen')}
           />
           <MobileMenuRow
             icon={Settings}
@@ -562,6 +588,18 @@ export default function AccountDetailPage() {
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('trade-mgmt')}
+          className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-semibold transition-all ${
+            activeTab === 'trade-mgmt'
+              ? 'border-foreground text-foreground'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <Shield className="h-3.5 w-3.5 shrink-0" />
+          <span>Manajemen Trade</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('pairs')}
           className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-semibold transition-all ${
             activeTab === 'pairs'
@@ -591,6 +629,12 @@ export default function AccountDetailPage() {
           key={account.id}
           account={account}
           tier={user?.tier ?? 'free'}
+        />
+      )}
+      {activeTab === 'trade-mgmt' && (
+        <TabTradeManagement
+          key={account.id}
+          account={account}
           onManageOverrides={() => setActiveTab('pairs')}
         />
       )}
@@ -675,20 +719,17 @@ function SegmentedToggle<T extends string>({
   )
 }
 
-/** TAB 1: MANAJEMEN RISIKO & PENGATURAN */
+/** TAB 1: RISIKO & MODE */
 function TabRiskSettings({
   account,
   tier,
   hideSimulator = false,
-  onManageOverrides,
 }: {
   account: BrokerAccount
   tier: string
   hideSimulator?: boolean
-  onManageOverrides?: () => void
 }) {
   const update = useUpdateAccount()
-  const { data: cycleOverrides = [] } = useAccountCycleOverrides(account.id)
   const isCrypto = isCryptoBrokerType(account.broker_type)
   const autoAllowed = canAutoExecute(tier)
   const tierDailyCap = Math.max(1, tierMaxDailyTrades(tier))
@@ -711,19 +752,11 @@ function TabRiskSettings({
   const [applyWinStopGlobal, setApplyWinStopGlobal] = useState(false)
   const [isActive, setIsActive] = useState(account.is_active)
 
-  const [targetRR, setTargetRR] = useState<number | null>(() => normalizeAccountTargetRR(account))
-  const [slRules, setSLRules] = useState<SLMoveRule[]>(() => normalizeAccountSLRules(account))
-  const [partialRules, setPartialRules] = useState<PartialCloseRule[]>(() =>
-    normalizeAccountPartialRules(account),
-  )
   const reduceMotion = useReducedMotion()
 
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [konfirmasiRisiko, setKonfirmasiRisiko] = useState(false)
   const [simulasiOpen, setSimulasiOpen] = useState(false)
-
-  const tmValidation = validateTradeManagement(targetRR, slRules, partialRules)
-  const initialTargetRR = normalizeAccountTargetRR(account)
 
   const parsedMaxDailyTrades = Number(maxDailyTradesInput)
   const maxDailyTradesValid =
@@ -758,10 +791,7 @@ function TabRiskSettings({
     parsedMaxDailyTrades !== Math.min(tierDailyCap, normalizeMaxDailyTrades(account.max_daily_trades)) ||
     maxWinStop !== initialMaxWinStop ||
     applyWinStopGlobal ||
-    isActive !== account.is_active ||
-    targetRR !== initialTargetRR ||
-    !rulesEqualSL(slRules, normalizeAccountSLRules(account)) ||
-    !rulesEqualPartial(partialRules, normalizeAccountPartialRules(account))
+    isActive !== account.is_active
 
   const simpan = async () => {
     setNotice(null)
@@ -787,14 +817,6 @@ function TabRiskSettings({
           max_daily_trades: effectiveMaxDaily,
           max_win_stop: effectiveWinStop,
           apply_max_win_stop_global: applyWinStopGlobal,
-          target_rr: targetRR ?? 0,
-          sl_rules: slRules,
-          partial_rules: partialRules,
-          breakeven_enabled: slRules.length > 0,
-          breakeven_trigger_r: slRules[0]?.trigger_r ?? 1,
-          partial_close_enabled: partialRules.length > 0,
-          partial_close_percent: partialRules[0]?.percent ?? 50,
-          partial_close_trigger_r: partialRules[0]?.trigger_r ?? 1,
           is_dry_run: false,
           is_active: Boolean(isActive),
         },
@@ -831,10 +853,6 @@ function TabRiskSettings({
       })
       return
     }
-    if (!tmValidation.valid) {
-      setNotice({ kind: 'error', text: tmValidation.firstError ?? 'Pengaturan Trade Management tidak valid.' })
-      return
-    }
     if (!leverageValid) {
       setNotice({ kind: 'error', text: 'Default leverage harus bilangan bulat antara 1x sampai 50x.' })
       return
@@ -857,12 +875,9 @@ function TabRiskSettings({
       setMarginMode('isolated')
     }
     setIsActive(true)
-    setTargetRR(null)
-    setSLRules([])
-    setPartialRules([])
     setNotice({
       kind: 'success',
-      text: 'Setelan dikembalikan ke default (Manual, Risk 0,5%, 2 trade/hari, TP ikuti sinyal, tanpa Auto SL & Partial). Klik Simpan untuk menerapkan.',
+      text: 'Setelan risiko dikembalikan ke default (Manual, Risk 0,5%, 2 trade/hari). Klik Simpan untuk menerapkan.',
     })
   }
 
@@ -871,9 +886,9 @@ function TabRiskSettings({
       <CardHeader className="border-b border-border/70 pb-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle className="text-sm font-semibold">Pengaturan Risiko & Proteksi</CardTitle>
+            <CardTitle className="text-sm font-semibold">Pengaturan Risiko & Mode</CardTitle>
             <CardDescription className="mt-0.5 text-xs">
-              Berlaku khusus untuk eksekusi dan manajemen posisi pada akun broker ini.
+              Berlaku khusus untuk ukuran lot, mode eksekusi, dan batas harian akun broker ini.
             </CardDescription>
           </div>
           <Button
@@ -1221,22 +1236,6 @@ function TabRiskSettings({
             </div>
           </section>
 
-          {/* Bagian 3: Target RR, Auto Move SL & Partial Close */}
-          <section className="py-6">
-            <TradeManagementSection
-              targetRR={targetRR}
-              onTargetRRChange={setTargetRR}
-              slRules={slRules}
-              onSLRulesChange={setSLRules}
-              partialRules={partialRules}
-              onPartialRulesChange={setPartialRules}
-              validation={tmValidation}
-              isLocalConnector={Boolean(account.execution_via && account.execution_via !== 'cloud')}
-              accountOverrides={cycleOverrides}
-              onManageOverrides={onManageOverrides}
-            />
-          </section>
-
           {!hideSimulator && (
             <div className="pt-5">
               <Button
@@ -1272,7 +1271,7 @@ function TabRiskSettings({
                     type="submit"
                     size="sm"
                     isLoading={update.isPending}
-                    disabled={risikoTidakSah || lotTidakSah || !tmValidation.valid}
+                    disabled={risikoTidakSah || lotTidakSah || dailyTradesTidakSah || !leverageValid}
                     className="shrink-0 gap-1.5"
                   >
                     <Save className="h-3.5 w-3.5" />
@@ -1339,6 +1338,147 @@ function TabRiskSettings({
           <p>Gunakan simulasi risiko untuk melihat padanan lot dan nominal risikonya.</p>
         </div>
       </Modal>
+    </Card>
+  )
+}
+
+/** TAB 2: MANAJEMEN TRADE (TARGET RR, AUTO MOVE SL, PARTIAL CLOSE, & SETELAN POPULER) */
+function TabTradeManagement({
+  account,
+  onManageOverrides,
+}: {
+  account: BrokerAccount
+  onManageOverrides?: () => void
+}) {
+  const update = useUpdateAccount()
+  const { data: cycleOverrides = [] } = useAccountCycleOverrides(account.id)
+  const reduceMotion = useReducedMotion()
+
+  const initialTargetRR = normalizeAccountTargetRR(account)
+  const initialSLRules = normalizeAccountSLRules(account)
+  const initialPartialRules = normalizeAccountPartialRules(account)
+
+  const [targetRR, setTargetRR] = useState<number | null>(() => initialTargetRR)
+  const [slRules, setSLRules] = useState<SLMoveRule[]>(() => initialSLRules)
+  const [partialRules, setPartialRules] = useState<PartialCloseRule[]>(() => initialPartialRules)
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+
+  const tmValidation = validateTradeManagement(targetRR, slRules, partialRules)
+
+  const isDirty =
+    targetRR !== initialTargetRR ||
+    !rulesEqualSL(slRules, initialSLRules) ||
+    !rulesEqualPartial(partialRules, initialPartialRules)
+
+  const resetForm = () => {
+    setTargetRR(initialTargetRR)
+    setSLRules(initialSLRules)
+    setPartialRules(initialPartialRules)
+    setNotice(null)
+  }
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    setNotice(null)
+    if (!tmValidation.valid) {
+      setNotice({
+        kind: 'error',
+        text: tmValidation.firstError ?? 'Pengaturan Manajemen Trade tidak valid.',
+      })
+      return
+    }
+    try {
+      await update.mutateAsync({
+        id: account.id,
+        payload: {
+          target_rr: targetRR ?? 0,
+          sl_rules: slRules,
+          partial_rules: partialRules,
+          breakeven_enabled: slRules.length > 0,
+          breakeven_trigger_r: slRules[0]?.trigger_r ?? 1,
+          partial_close_enabled: partialRules.length > 0,
+          partial_close_percent: partialRules[0]?.percent ?? 50,
+          partial_close_trigger_r: partialRules[0]?.trigger_r ?? 1,
+        },
+      })
+      setNotice({
+        kind: 'success',
+        text: 'Pengaturan Manajemen Trade berhasil disimpan.',
+      })
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof ApiError ? err.message : 'Gagal menyimpan Manajemen Trade.',
+      })
+    }
+  }
+
+  return (
+    <Card className="border-border/80">
+      <CardContent className="p-5 sm:p-6">
+        <form onSubmit={(e) => void onSubmit(e)} className="space-y-5">
+          {notice && (
+            <Alert variant={notice.kind === 'error' ? 'destructive' : 'success'} className="text-xs">
+              {notice.text}
+            </Alert>
+          )}
+
+          <TradeManagementSection
+            targetRR={targetRR}
+            onTargetRRChange={setTargetRR}
+            slRules={slRules}
+            onSLRulesChange={setSLRules}
+            partialRules={partialRules}
+            onPartialRulesChange={setPartialRules}
+            validation={tmValidation}
+            isLocalConnector={Boolean(account.execution_via && account.execution_via !== 'cloud')}
+            accountOverrides={cycleOverrides}
+            onManageOverrides={onManageOverrides}
+          />
+
+          <AnimatePresence>
+            {isDirty && (
+              <motion.div
+                key="tm-save-bar"
+                initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 16 }}
+                transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+                className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 mt-5 lg:bottom-4"
+              >
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur">
+                  <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+                    <span className="truncate">Perubahan belum disimpan</span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={update.isPending}
+                      onClick={resetForm}
+                      className="text-xs"
+                    >
+                      Batal
+                    </Button>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      isLoading={update.isPending}
+                      disabled={!tmValidation.valid}
+                      className="gap-1.5"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      Simpan Manajemen Trade
+                    </Button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </form>
+      </CardContent>
     </Card>
   )
 }

@@ -185,8 +185,8 @@ function TradeManagementPresetsModalInner({
       </div>
 
       {/* 2. Kontrol Filter & Pengurutan */}
-      <div className="space-y-3 rounded-xl border border-border/80 bg-card p-3">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div className="space-y-2.5 rounded-xl border border-border/80 bg-card p-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <label className="space-y-1">
             <span className="block text-[10.5px] font-medium text-muted-foreground">Pair</span>
             <select
@@ -230,65 +230,75 @@ function TradeManagementPresetsModalInner({
           </label>
         </div>
 
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          {/* Pill Filter Gaya */}
-          <div
-            role="group"
-            aria-label="Filter gaya trading"
-            className="flex flex-wrap items-center gap-1"
-          >
-            {STYLE_OPTIONS.map((opt) => {
-              const active = style === opt.value
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    setStyle(opt.value)
-                    setPage(1)
-                  }}
-                  className={cn(
-                    'min-h-[30px] rounded-md border px-2.5 text-[11px] font-medium transition-[background-color,border-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    active
-                      ? 'border-foreground bg-foreground text-background'
-                      : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground',
-                  )}
-                >
-                  {opt.label}
-                </button>
-              )
-            })}
+        <div className="space-y-2 border-t border-border/60 pt-2.5">
+          {/* Baris Filter Gaya */}
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2.5">
+            <span className="shrink-0 text-[10.5px] font-medium text-muted-foreground sm:w-14">
+              Gaya
+            </span>
+            <div
+              role="group"
+              aria-label="Filter gaya trading"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {STYLE_OPTIONS.map((opt) => {
+                const active = style === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setStyle(opt.value)
+                      setPage(1)
+                    }}
+                    className={cn(
+                      'min-h-[30px] whitespace-nowrap rounded-md border px-2.5 text-[11px] font-medium transition-[background-color,border-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      active
+                        ? 'border-foreground bg-foreground text-background'
+                        : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground',
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
-          {/* Segmented Control Urutkan */}
-          <div
-            role="group"
-            aria-label="Urutkan daftar setelan"
-            className="inline-flex items-center gap-0.5 self-start rounded-lg border border-border/80 bg-muted/40 p-0.5 sm:self-auto"
-          >
-            {SORT_OPTIONS.map((opt) => {
-              const active = sort === opt.value
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    setSort(opt.value)
-                    setPage(1)
-                  }}
-                  className={cn(
-                    'min-h-[28px] rounded-md px-2 text-[11px] font-medium transition-[background-color,color] duration-150 ease-out',
-                    active
-                      ? 'bg-background text-foreground shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {opt.label}
-                </button>
-              )
-            })}
+          {/* Baris Urutkan */}
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2.5">
+            <span className="shrink-0 text-[10.5px] font-medium text-muted-foreground sm:w-14">
+              Urutkan
+            </span>
+            <div
+              role="group"
+              aria-label="Urutkan daftar setelan"
+              className="inline-flex w-full items-center gap-0.5 rounded-lg border border-border/80 bg-muted/40 p-0.5 sm:w-auto"
+            >
+              {SORT_OPTIONS.map((opt) => {
+                const active = sort === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setSort(opt.value)
+                      setPage(1)
+                    }}
+                    className={cn(
+                      'min-h-[28px] flex-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-medium transition-[background-color,color] duration-150 ease-out sm:flex-initial',
+                      active
+                        ? 'bg-background text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
           </div>
         </div>
       </div>

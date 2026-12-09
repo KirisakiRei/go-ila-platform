@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Shield, Scissors, Target } from 'lucide-react'
 import type { PartialCloseRule, SLMoveRule } from '@/types/api'
@@ -31,6 +31,7 @@ export function TradeManagementTimeline({
   partialRules,
 }: TradeManagementTimelineProps) {
   const reduceMotion = useReducedMotion()
+  const [openTipId, setOpenTipId] = useState<string | null>(null)
   const effectiveMaxR = targetRR && targetRR >= 1 ? targetRR : 2
   const totalPartialPct = partialRules.reduce((acc, r) => acc + (Number.isFinite(r.percent) ? r.percent : 0), 0)
   const runnerPct = Math.max(0, 100 - totalPartialPct)
@@ -44,7 +45,10 @@ export function TradeManagementTimeline({
         triggerR: rule.trigger_r,
         kind: 'sl',
         label: rule.move_sl_to_r === 0 ? 'SL → BE' : `SL → ${fmtR(rule.move_sl_to_r)}`,
-        detail: `Saat profit ${fmtR(rule.trigger_r)}, geser SL ke ${rule.move_sl_to_r === 0 ? 'Break Even (0R)' : fmtR(rule.move_sl_to_r)}`,
+        detail:
+          rule.move_sl_to_r === 0
+            ? `Saat profit sentuh ${fmtR(rule.trigger_r)}, SL digeser ke titik impas (BE / 0R).`
+            : `Saat profit sentuh ${fmtR(rule.trigger_r)}, SL digeser ke ${fmtR(rule.move_sl_to_r)} untuk kunci profit.`,
       })
     })
     partialRules.forEach((rule, idx) => {
@@ -54,7 +58,7 @@ export function TradeManagementTimeline({
         triggerR: rule.trigger_r,
         kind: 'partial',
         label: `TP ${rule.percent}%`,
-        detail: `Saat profit ${fmtR(rule.trigger_r)}, tutup ${rule.percent}% dari lot awal`,
+        detail: `Saat profit sentuh ${fmtR(rule.trigger_r)}, tutup sebagian ${rule.percent}% posisi (partial TP).`,
       })
     })
     // Jika trigger R sama, SL dijalankan lebih dulu sebelum Partial Close.
@@ -211,30 +215,51 @@ export function TradeManagementTimeline({
             </span>
           ) : (
             <AnimatePresence initial={false}>
-              {events.map((ev) => (
-                <motion.span
-                  key={ev.id}
-                  layout={!reduceMotion}
-                  initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94 }}
-                  transition={{ duration: 0.16 }}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium tabular-nums ${
-                    ev.kind === 'sl'
-                      ? 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300'
-                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                  }`}
-                >
-                  {ev.kind === 'sl' ? (
-                    <Shield className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <Scissors className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  )}
-                  <span className="font-mono">{fmtR(ev.triggerR)}</span>
-                  <span className="opacity-70">→</span>
-                  <span>{ev.label}</span>
-                </motion.span>
-              ))}
+              {events.map((ev) => {
+                const isOpen = openTipId === ev.id
+                return (
+                  <motion.div
+                    key={ev.id}
+                    layout={!reduceMotion}
+                    initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.94 }}
+                    transition={{ duration: 0.16 }}
+                    className="group/chip relative inline-flex"
+                  >
+                    <button
+                      type="button"
+                      aria-label={ev.detail}
+                      onClick={() => setOpenTipId((prev) => (prev === ev.id ? null : ev.id))}
+                      onBlur={() => setOpenTipId((prev) => (prev === ev.id ? null : prev))}
+                      className={`inline-flex cursor-help items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium tabular-nums transition-[border-color,background-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        ev.kind === 'sl'
+                          ? 'border-sky-500/30 bg-sky-500/10 text-sky-700 hover:border-sky-500/60 dark:text-sky-300'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:border-emerald-500/60 dark:text-emerald-300'
+                      }`}
+                    >
+                      {ev.kind === 'sl' ? (
+                        <Shield className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Scissors className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      )}
+                      <span className="font-mono">{fmtR(ev.triggerR)}</span>
+                      <span className="opacity-70">→</span>
+                      <span>{ev.label}</span>
+                    </button>
+                    <div
+                      role="tooltip"
+                      className={`pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 w-max max-w-[240px] origin-bottom-left rounded-lg border border-border bg-popover px-2.5 py-1.5 text-left text-[11px] font-normal leading-snug text-popover-foreground shadow-md transition-[opacity,transform] duration-150 ease-out ${
+                        isOpen
+                          ? 'scale-100 opacity-100'
+                          : 'scale-95 opacity-0 group-hover/chip:scale-100 group-hover/chip:opacity-100 group-focus-within/chip:scale-100 group-focus-within/chip:opacity-100'
+                      }`}
+                    >
+                      {ev.detail}
+                    </div>
+                  </motion.div>
+                )
+              })}
             </AnimatePresence>
           )}
           {events.length > 0 && (
@@ -330,23 +355,46 @@ export function TradeManagementTimeline({
                           className={`min-w-[12px] flex-1 border-t border-dashed ${lineClass}`}
                         />
                         <div className="flex flex-wrap justify-end gap-1">
-                          {group.items.map((ev) => (
-                            <span
-                              key={ev.id}
-                              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums ${
-                                ev.kind === 'sl'
-                                  ? 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
-                                  : 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                              }`}
-                            >
-                              {ev.kind === 'sl' ? (
-                                <Shield className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                              ) : (
-                                <Scissors className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                              )}
-                              <span>{ev.label}</span>
-                            </span>
-                          ))}
+                          {group.items.map((ev) => {
+                            const mobileKey = `m-${ev.id}`
+                            const isOpen = openTipId === mobileKey
+                            return (
+                              <div key={ev.id} className="group/mchip relative inline-flex">
+                                <button
+                                  type="button"
+                                  aria-label={ev.detail}
+                                  onClick={() =>
+                                    setOpenTipId((prev) => (prev === mobileKey ? null : mobileKey))
+                                  }
+                                  onBlur={() =>
+                                    setOpenTipId((prev) => (prev === mobileKey ? null : prev))
+                                  }
+                                  className={`inline-flex cursor-help items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums transition-[border-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                    ev.kind === 'sl'
+                                      ? 'border-sky-500/35 bg-sky-500/12 text-sky-700 hover:border-sky-500/60 dark:text-sky-300'
+                                      : 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 hover:border-emerald-500/60 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  {ev.kind === 'sl' ? (
+                                    <Shield className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                  ) : (
+                                    <Scissors className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+                                  )}
+                                  <span>{ev.label}</span>
+                                </button>
+                                <div
+                                  role="tooltip"
+                                  className={`pointer-events-none absolute bottom-full right-0 z-30 mb-1.5 w-max max-w-[220px] origin-bottom-right rounded-lg border border-border bg-popover px-2.5 py-1.5 text-left text-[11px] font-normal leading-snug text-popover-foreground shadow-md transition-[opacity,transform] duration-150 ease-out ${
+                                    isOpen
+                                      ? 'scale-100 opacity-100'
+                                      : 'scale-95 opacity-0 group-hover/mchip:scale-100 group-hover/mchip:opacity-100 group-focus-within/mchip:scale-100 group-focus-within/mchip:opacity-100'
+                                  }`}
+                                >
+                                  {ev.detail}
+                                </div>
+                              </div>
+                            )
+                          })}
                         </div>
                       </motion.div>
                     )
