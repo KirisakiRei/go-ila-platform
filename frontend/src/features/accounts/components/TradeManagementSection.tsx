@@ -475,21 +475,26 @@ export function TradeManagementSection({
 
       {/* B. Auto Move SL (Multi-Step Break Even & Trailing) */}
       <div className="rounded-xl border border-border/75 bg-card p-3.5 sm:p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5">
-            <Label htmlFor="auto-move-sl-switch" className="cursor-pointer text-xs font-medium">
-              Auto Move SL (Break Even &amp; Trailing)
-            </Label>
-            <InfoTooltip
-              label="Info Auto Move SL"
-              content="Geser Stop Loss otomatis bertahap (maks. 4 tahap) saat profit mencapai level R. Isi 0R untuk Break Even tepat di harga entry. Jika trigger sama dengan Partial Close, SL digeser lebih dulu."
-            />
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="auto-move-sl-switch" className="cursor-pointer text-xs font-semibold text-foreground">
+                Auto Move SL
+              </Label>
+              <InfoTooltip
+                align="left"
+                label="Info Auto Move SL"
+                content="Geser Stop Loss otomatis bertahap (maks. 4 tahap) saat profit mencapai level R. Isi 0R untuk Break Even tepat di harga entry. Jika trigger sama dengan Partial Close, SL digeser lebih dulu."
+              />
+            </div>
+            <p className="text-[11px] text-muted-foreground">Break Even &amp; Trailing</p>
           </div>
           <Switch
             id="auto-move-sl-switch"
             checked={slEnabled}
             onCheckedChange={toggleSL}
             aria-label="Aktifkan Auto Move SL"
+            className="shrink-0"
           />
         </div>
 
@@ -500,7 +505,7 @@ export function TradeManagementSection({
               initial={reduceMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
               className="overflow-hidden"
             >
               <div className="mt-3.5 space-y-2.5 border-t border-border/60 pt-3.5">
@@ -511,72 +516,94 @@ export function TradeManagementSection({
                       <motion.div
                         key={`sl-row-${idx}`}
                         layout={!reduceMotion}
-                        initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                        transition={{ duration: 0.16 }}
+                        initial={reduceMotion ? { opacity: 1 } : { opacity: 0, scale: 0.98, y: -3 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, scale: 0.98, transition: { duration: 0.14, ease: [0.23, 1, 0.32, 1] } }
+                        }
+                        transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
                         className="space-y-1"
                       >
-                        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-secondary/20 px-2.5 py-2 text-xs">
-                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-sky-500/15 font-mono text-[10px] font-semibold text-sky-700 dark:text-sky-300">
-                            {idx + 1}
-                          </span>
-                          <span className="text-muted-foreground">Saat profit</span>
-                          <div className="relative w-20">
-                            <Input
-                              type="number"
-                              step={0.25}
-                              min={MIN_PROTECTION_TRIGGER_R}
-                              max={maxTrigger}
-                              value={Number.isFinite(rule.trigger_r) ? rule.trigger_r : ''}
-                              onChange={(e) => updateSLStep(idx, { trigger_r: Number(e.target.value) })}
-                              aria-label={`Trigger R Move SL tahap ${idx + 1}`}
-                              className="h-8 pr-6 text-xs tabular-nums"
-                            />
-                            <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
-                              R
+                        <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2 rounded-lg border border-border/70 bg-secondary/20 p-2.5 text-xs sm:flex sm:items-center sm:gap-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-sky-500/15 font-mono text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                              {idx + 1}
+                            </span>
+                            <span className="text-[11px] font-medium text-foreground sm:hidden">
+                              Tahap {idx + 1}
                             </span>
                           </div>
-                          <span className="text-muted-foreground">→ geser SL ke</span>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => updateSLStep(idx, { move_sl_to_r: 0 })}
-                              aria-pressed={rule.move_sl_to_r === 0}
-                              className={`h-8 rounded-md border px-2 text-[11px] font-medium transition-colors ${
-                                rule.move_sl_to_r === 0
-                                  ? 'border-sky-500/50 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                                  : 'border-input bg-background text-muted-foreground hover:text-foreground'
-                              }`}
-                            >
-                              BE
-                            </button>
-                            <div className="relative w-20">
-                              <Input
-                                type="number"
-                                step={0.25}
-                                min={0}
-                                max={Math.max(0, round2(rule.trigger_r - MIN_SL_MOVE_GAP_R))}
-                                value={Number.isFinite(rule.move_sl_to_r) ? rule.move_sl_to_r : ''}
-                                onChange={(e) => updateSLStep(idx, { move_sl_to_r: Number(e.target.value) })}
-                                aria-label={`Target SL tahap ${idx + 1}`}
-                                className="h-8 pr-6 text-xs tabular-nums"
-                              />
-                              <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
-                                R
-                              </span>
-                            </div>
-                          </div>
+
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
                             onClick={() => removeSLStep(idx)}
                             aria-label={`Hapus tahap Move SL ${idx + 1}`}
-                            className="ml-auto h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive active:scale-[0.95] sm:order-last sm:ml-auto sm:h-8 sm:w-8"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
+
+                          <div className="col-span-2 grid grid-cols-2 gap-2.5 sm:flex sm:flex-1 sm:items-center sm:gap-2.5">
+                            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                              <span className="text-[11px] text-muted-foreground sm:whitespace-nowrap">
+                                Saat profit
+                              </span>
+                              <div className="relative sm:w-20">
+                                <Input
+                                  type="number"
+                                  step={0.25}
+                                  min={MIN_PROTECTION_TRIGGER_R}
+                                  max={maxTrigger}
+                                  value={Number.isFinite(rule.trigger_r) ? rule.trigger_r : ''}
+                                  onChange={(e) => updateSLStep(idx, { trigger_r: Number(e.target.value) })}
+                                  aria-label={`Trigger R Move SL tahap ${idx + 1}`}
+                                  className="h-8 pr-6 text-xs tabular-nums"
+                                />
+                                <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
+                                  R
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                              <span className="text-[11px] text-muted-foreground sm:whitespace-nowrap">
+                                <span className="hidden sm:inline">→ </span>Geser SL ke
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => updateSLStep(idx, { move_sl_to_r: 0 })}
+                                  aria-pressed={rule.move_sl_to_r === 0}
+                                  className={`h-8 shrink-0 rounded-md border px-2 text-[11px] font-medium transition-[transform,colors] duration-150 active:scale-[0.96] ${
+                                    rule.move_sl_to_r === 0
+                                      ? 'border-sky-500/50 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                      : 'border-input bg-background text-muted-foreground hover:text-foreground'
+                                  }`}
+                                >
+                                  BE
+                                </button>
+                                <div className="relative min-w-0 flex-1 sm:w-20 sm:flex-none">
+                                  <Input
+                                    type="number"
+                                    step={0.25}
+                                    min={0}
+                                    max={Math.max(0, round2(rule.trigger_r - MIN_SL_MOVE_GAP_R))}
+                                    value={Number.isFinite(rule.move_sl_to_r) ? rule.move_sl_to_r : ''}
+                                    onChange={(e) => updateSLStep(idx, { move_sl_to_r: Number(e.target.value) })}
+                                    aria-label={`Target SL tahap ${idx + 1}`}
+                                    className="h-8 pr-6 text-xs tabular-nums"
+                                  />
+                                  <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
+                                    R
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                         {rowError && <p className="pl-1 text-[11px] text-destructive">{rowError}</p>}
                       </motion.div>
@@ -591,7 +618,7 @@ export function TradeManagementSection({
                     size="sm"
                     onClick={addSLStep}
                     disabled={slRules.length >= MAX_PROTECTION_STEPS}
-                    className="h-8 gap-1 text-xs"
+                    className="h-8 gap-1 text-xs active:scale-[0.97]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Tambah Tahap
@@ -608,18 +635,21 @@ export function TradeManagementSection({
 
       {/* C. Auto Partial Close (Multi-Step, Basis Lot Awal) */}
       <div className="rounded-xl border border-border/75 bg-card p-3.5 sm:p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Label htmlFor="auto-partial-switch" className="cursor-pointer text-xs font-medium">
-              Auto Partial Close
-            </Label>
-            <InfoTooltip
-              label="Info Auto Partial Close"
-              content="Tutup sebagian posisi otomatis (maks. 4 tahap). Persentase selalu dihitung dari lot awal posisi, maksimal total 90% agar minimal 10% tetap berjalan ke TP."
-            />
-            {partialEnabled && (
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor="auto-partial-switch" className="cursor-pointer text-xs font-semibold text-foreground">
+                Auto Partial Close
+              </Label>
+              <InfoTooltip
+                align="left"
+                label="Info Auto Partial Close"
+                content="Tutup sebagian posisi otomatis (maks. 4 tahap). Persentase selalu dihitung dari lot awal posisi, maksimal total 90% agar minimal 10% tetap berjalan ke TP."
+              />
+            </div>
+            {partialEnabled ? (
               <span
-                className={`ml-1 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums ${
+                className={`inline-block rounded-md px-1.5 py-0.5 font-mono text-[10.5px] font-medium tabular-nums ${
                   totalPartialPct > MAX_TOTAL_PARTIAL_PERCENT
                     ? 'bg-destructive/15 text-destructive'
                     : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
@@ -627,6 +657,8 @@ export function TradeManagementSection({
               >
                 Terpakai {totalPartialPct}% · Sisa {runnerPct}%
               </span>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">Take profit bertahap dari lot awal</p>
             )}
           </div>
           <Switch
@@ -634,6 +666,7 @@ export function TradeManagementSection({
             checked={partialEnabled}
             onCheckedChange={togglePartial}
             aria-label="Aktifkan Auto Partial Close"
+            className="shrink-0"
           />
         </div>
 
@@ -644,7 +677,7 @@ export function TradeManagementSection({
               initial={reduceMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
               className="overflow-hidden"
             >
               <div className="mt-3.5 space-y-2.5 border-t border-border/60 pt-3.5">
@@ -655,60 +688,85 @@ export function TradeManagementSection({
                       <motion.div
                         key={`pc-row-${idx}`}
                         layout={!reduceMotion}
-                        initial={reduceMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                        transition={{ duration: 0.16 }}
+                        initial={reduceMotion ? { opacity: 1 } : { opacity: 0, scale: 0.98, y: -3 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, scale: 0.98, transition: { duration: 0.14, ease: [0.23, 1, 0.32, 1] } }
+                        }
+                        transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
                         className="space-y-1"
                       >
-                        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-secondary/20 px-2.5 py-2 text-xs">
-                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-emerald-500/15 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                            {idx + 1}
-                          </span>
-                          <span className="text-muted-foreground">Saat profit</span>
-                          <div className="relative w-20">
-                            <Input
-                              type="number"
-                              step={0.25}
-                              min={MIN_PROTECTION_TRIGGER_R}
-                              max={maxTrigger}
-                              value={Number.isFinite(rule.trigger_r) ? rule.trigger_r : ''}
-                              onChange={(e) => updatePartialStep(idx, { trigger_r: Number(e.target.value) })}
-                              aria-label={`Trigger R Partial Close tahap ${idx + 1}`}
-                              className="h-8 pr-6 text-xs tabular-nums"
-                            />
-                            <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
-                              R
+                        <div className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2 rounded-lg border border-border/70 bg-secondary/20 p-2.5 text-xs sm:flex sm:items-center sm:gap-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-emerald-500/15 font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                              {idx + 1}
+                            </span>
+                            <span className="text-[11px] font-medium text-foreground sm:hidden">
+                              Tahap {idx + 1}
                             </span>
                           </div>
-                          <span className="text-muted-foreground">→ tutup</span>
-                          <div className="relative w-20">
-                            <Input
-                              type="number"
-                              inputMode="numeric"
-                              step={5}
-                              min={5}
-                              max={MAX_TOTAL_PARTIAL_PERCENT}
-                              value={Number.isFinite(rule.percent) ? rule.percent : ''}
-                              onChange={(e) => updatePartialStep(idx, { percent: Math.round(Number(e.target.value)) })}
-                              aria-label={`Persentase Partial Close tahap ${idx + 1}`}
-                              className="h-8 pr-6 text-xs tabular-nums"
-                            />
-                            <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
-                              %
-                            </span>
-                          </div>
-                          <span className="text-muted-foreground">lot awal</span>
+
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
                             onClick={() => removePartialStep(idx)}
                             aria-label={`Hapus tahap Partial Close ${idx + 1}`}
-                            className="ml-auto h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive active:scale-[0.95] sm:order-last sm:ml-auto sm:h-8 sm:w-8"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
+
+                          <div className="col-span-2 grid grid-cols-2 gap-2.5 sm:flex sm:flex-1 sm:items-center sm:gap-2.5">
+                            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                              <span className="text-[11px] text-muted-foreground sm:whitespace-nowrap">
+                                Saat profit
+                              </span>
+                              <div className="relative sm:w-20">
+                                <Input
+                                  type="number"
+                                  step={0.25}
+                                  min={MIN_PROTECTION_TRIGGER_R}
+                                  max={maxTrigger}
+                                  value={Number.isFinite(rule.trigger_r) ? rule.trigger_r : ''}
+                                  onChange={(e) => updatePartialStep(idx, { trigger_r: Number(e.target.value) })}
+                                  aria-label={`Trigger R Partial Close tahap ${idx + 1}`}
+                                  className="h-8 pr-6 text-xs tabular-nums"
+                                />
+                                <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
+                                  R
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                              <span className="text-[11px] text-muted-foreground sm:whitespace-nowrap">
+                                <span className="hidden sm:inline">→ </span>Tutup{' '}
+                                <span className="sm:hidden">(% lot)</span>
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <div className="relative min-w-0 flex-1 sm:w-20 sm:flex-none">
+                                  <Input
+                                    type="number"
+                                    inputMode="numeric"
+                                    step={5}
+                                    min={5}
+                                    max={MAX_TOTAL_PARTIAL_PERCENT}
+                                    value={Number.isFinite(rule.percent) ? rule.percent : ''}
+                                    onChange={(e) => updatePartialStep(idx, { percent: Math.round(Number(e.target.value)) })}
+                                    aria-label={`Persentase Partial Close tahap ${idx + 1}`}
+                                    className="h-8 pr-6 text-xs tabular-nums"
+                                  />
+                                  <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
+                                    %
+                                  </span>
+                                </div>
+                                <span className="hidden text-muted-foreground sm:inline">lot awal</span>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                         {rowError && <p className="pl-1 text-[11px] text-destructive">{rowError}</p>}
                       </motion.div>
@@ -730,7 +788,7 @@ export function TradeManagementSection({
                       partialRules.length >= MAX_PROTECTION_STEPS ||
                       totalPartialPct >= MAX_TOTAL_PARTIAL_PERCENT
                     }
-                    className="h-8 gap-1 text-xs"
+                    className="h-8 gap-1 text-xs active:scale-[0.97]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Tambah Tahap
