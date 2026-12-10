@@ -37,6 +37,7 @@ type ChatResult struct {
 	Content      string
 	ToolCalls    []ToolCall
 	FinishReason string
+	Usage        TokenUsage
 }
 
 // LLMClient mendefinisikan kontrak panggilan model OpenAI-compatible.
@@ -75,14 +76,53 @@ func NewOpenAIClient(cfg ClientConfig) LLMClient {
 	}
 }
 
+type openAIWireMessage struct {
+	Role       string     `json:"role"`
+	Content    any        `json:"content"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+	Name       string     `json:"name,omitempty"`
+}
+
+func encodeOpenAIMessages(msgs []ChatMessage) []openAIWireMessage {
+	out := make([]openAIWireMessage, 0, len(msgs))
+	for _, m := range msgs {
+		var content any = m.Content
+		if len(m.Images) > 0 {
+			parts := make([]any, 0, 1+len(m.Images))
+			if m.Content != "" {
+				parts = append(parts, map[string]any{"type": "text", "text": m.Content})
+			}
+			for _, img := range m.Images {
+				if strings.TrimSpace(img.DataURI) == "" {
+					continue
+				}
+				parts = append(parts, map[string]any{
+					"type":      "image_url",
+					"image_url": map[string]any{"url": img.DataURI},
+				})
+			}
+			content = parts
+		}
+		out = append(out, openAIWireMessage{
+			Role:       m.Role,
+			Content:    content,
+			ToolCalls:  m.ToolCalls,
+			ToolCallID: m.ToolCallID,
+			Name:       m.Name,
+		})
+	}
+	return out
+}
+
 type openAIPayload struct {
-	Model       string           `json:"model"`
-	Messages    []ChatMessage    `json:"messages"`
-	Tools       []ToolDefinition `json:"tools,omitempty"`
-	ToolChoice  string           `json:"tool_choice,omitempty"`
-	Temperature *float64         `json:"temperature,omitempty"`
-	MaxTokens   int              `json:"max_tokens,omitempty"`
-	Stream      bool             `json:"stream"`
+	Model       string              `json:"model"`
+	Messages    []openAIWireMessage `json:"messages"`
+	Tools       []ToolDefinition    `json:"tools,omitempty"`
+	ToolChoice  string              `json:"tool_choice,omitempty"`
+	Temperature *float64            `json:"temperature,omitempty"`
+	MaxTokens   int                 `json:"max_tokens,omitempty"`
+	Stream      bool                `json:"stream"`
 }
 
 func (c *openAIClient) endpoint() string {
@@ -95,7 +135,7 @@ func (c *openAIClient) endpoint() string {
 func (c *openAIClient) Complete(ctx context.Context, req ChatRequest) (*ChatResult, error) {
 	payload := openAIPayload{
 		Model:       req.Model,
-		Messages:    req.Messages,
+		Messages:    encodeOpenAIMessages(req.Messages),
 		Tools:       req.Tools,
 		Temperature: req.Temperature,
 		MaxTokens:   req.MaxTokens,
@@ -139,6 +179,17 @@ func (c *openAIClient) Complete(ctx context.Context, req ChatRequest) (*ChatResu
 			} `json:"message"`
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
+		Usage *struct {
+			PromptTokens        int `json:"prompt_tokens"`
+			CompletionTokens    int `json:"completion_tokens"`
+			TotalTokens         int `json:"total_tokens"`
+			PromptTokensDetails *struct {
+				CachedTokens int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
+			CompletionTokensDetails *struct {
+				ReasoningTokens int `json:"reasoning_tokens"`
+			} `json:"completion_tokens_details"`
+		} `json:"usage"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return nil, fmt.Errorf("mengurai JSON respons LLM: %w", err)
@@ -147,18 +198,37 @@ func (c *openAIClient) Complete(ctx context.Context, req ChatRequest) (*ChatResu
 		return nil, errors.New("respons LLM tidak memiliki choices")
 	}
 
+	var usage TokenUsage
+	if parsed.Usage != nil {
+		usage.InputTokens = parsed.Usage.PromptTokens
+		usage.OutputTokens = parsed.Usage.CompletionTokens
+		usage.TotalTokens = parsed.Usage.TotalTokens
+		if parsed.Usage.PromptTokensDetails != nil {
+			usage.CachedInputTokens = parsed.Usage.PromptTokensDetails.CachedTokens
+		}
+		if parsed.Usage.CompletionTokensDetails != nil {
+			usage.ReasoningTokens = parsed.Usage.CompletionTokensDetails.ReasoningTokens
+			if usage.OutputTokens >= usage.ReasoningTokens {
+				usage.TextTokens = usage.OutputTokens - usage.ReasoningTokens
+			}
+		} else {
+			usage.TextTokens = usage.OutputTokens
+		}
+	}
+
 	ch := parsed.Choices[0]
 	return &ChatResult{
 		Content:      ch.Message.Content,
 		ToolCalls:    ch.Message.ToolCalls,
 		FinishReason: ch.FinishReason,
+		Usage:        usage,
 	}, nil
 }
 
 func (c *openAIClient) Stream(ctx context.Context, req ChatRequest, onDelta func(text string) error) (*ChatResult, error) {
 	payload := openAIPayload{
 		Model:       req.Model,
-		Messages:    req.Messages,
+		Messages:    encodeOpenAIMessages(req.Messages),
 		Tools:       req.Tools,
 		Temperature: req.Temperature,
 		MaxTokens:   req.MaxTokens,

@@ -348,3 +348,19 @@ func (r *DiscordRepository) FindSignalByBroadcastMessageID(ctx context.Context, 
 	}
 	return &sig, nil
 }
+
+// FindSignalBySignalID membaca satu sinyal penuh berdasarkan signal_id untuk analisa detail.
+func (r *DiscordRepository) FindSignalBySignalID(ctx context.Context, signalID string) (*model.Signal, error) {
+	id := strings.TrimSpace(signalID)
+	if id == "" {
+		return nil, nil
+	}
+	var sig model.Signal
+	if err := r.db.WithContext(ctx).Where("signal_id = ?", id).First(&sig).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("membaca detail sinyal discord: %w", err)
+	}
+	return &sig, nil
+}
