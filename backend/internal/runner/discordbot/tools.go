@@ -456,7 +456,9 @@ func (e *discordToolExecutor) toolGetSignalDetail(ctx context.Context, rawArgs s
 	if sig == nil && matched != nil && matched.MessageID != "" {
 		sig, _ = e.signals.FindSignalByBroadcastMessageID(ctx, matched.MessageID)
 	}
-
+	if matched == nil && sig == nil {
+		return map[string]any{"ok": false, "error": "sinyal yang diminta tidak ditemukan di riwayat #ila-signals"}, cacheHit, nil
+	}
 	res := map[string]any{
 		"ok":        true,
 		"signal_id": targetSigID,
@@ -829,7 +831,11 @@ func formatCycleLabel(htf, ltf string) string {
 
 // normalizeDiscordTimeframe mencegah jebakan 3M/1M TradingView (bulan) vs menit.
 func normalizeDiscordTimeframe(raw string) (canonical string, tvInput string, err error) {
-	u := strings.ToUpper(strings.TrimSpace(raw))
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "1M" {
+		return "", "", fmt.Errorf("timeframe '1M' ambigu (di TradingView 1M = Monthly/1 bulan, di feed 1m = 1 menit); gunakan 'MN' untuk Monthly atau 'M1' untuk 1 menit")
+	}
+	u := strings.ToUpper(trimmed)
 	switch u {
 	case "3M":
 		return "", "", fmt.Errorf("timeframe '3M' ambigu (di TradingView 3M = Quarterly/3 bulan, di feed 3M = 3 menit); gunakan 'Q' untuk Quarterly (3 bulan) atau 'M5'/'M1' untuk menit")

@@ -178,15 +178,11 @@ func (s *channelMemoryStore) Commit(channelID string, turn channelTurn, chartCtx
 func (s *channelMemoryStore) ApplyCompaction(channelID, sessionID string, foldedCount int, newSummary, newMemory string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
 	m, ok := s.channels[channelID]
-	if !ok {
+	if !ok || m.SessionID != sessionID {
 		return
 	}
 	m.Compacting = false
-	if m.SessionID != sessionID {
-		return
-	}
 	if foldedCount > 0 && len(m.Turns) >= foldedCount {
 		m.Turns = append([]channelTurn(nil), m.Turns[foldedCount:]...)
 	}
@@ -201,15 +197,11 @@ func (s *channelMemoryStore) ApplyCompaction(channelID, sessionID string, folded
 func (s *channelMemoryStore) FinishCompactionFailed(channelID, sessionID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
 	m, ok := s.channels[channelID]
-	if !ok {
+	if !ok || m.SessionID != sessionID {
 		return
 	}
 	m.Compacting = false
-	if m.SessionID != sessionID {
-		return
-	}
 	if len(m.Turns) > channelCompactMaxTurns && len(m.Turns) > channelFallbackKeep {
 		m.Turns = append([]channelTurn(nil), m.Turns[len(m.Turns)-channelFallbackKeep:]...)
 	}

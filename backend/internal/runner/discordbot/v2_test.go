@@ -332,6 +332,12 @@ func TestTimeframeGuardAndEvaluateILA2Tool(t *testing.T) {
 	if _, _, err := normalizeDiscordTimeframe("3M"); err == nil {
 		t.Fatalf("3M mentah harus ditolak karena ambigu (menit vs Quarterly)")
 	}
+	if _, _, err := normalizeDiscordTimeframe("1M"); err == nil {
+		t.Fatalf("1M huruf besar harus ditolak karena ambigu (menit vs Monthly)")
+	}
+	if c, tv, err := normalizeDiscordTimeframe("1m"); err != nil || c != "M1" || tv != "M1" {
+		t.Fatalf("1m huruf kecil harus tetap diterima sebagai M1: %q %q %v", c, tv, err)
+	}
 	if c, tv, err := normalizeDiscordTimeframe("Q"); err != nil || c != "Q" || tv != "Q" {
 		t.Fatalf("Q gagal dinormalisasi: %q %q %v", c, tv, err)
 	}

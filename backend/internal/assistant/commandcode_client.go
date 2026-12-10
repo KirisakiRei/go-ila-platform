@@ -26,6 +26,7 @@ const (
 	commandCodeTextMinMaxTokens = 2048
 	commandCodeVisionHeadroom   = 3072
 	commandCodeVisionMinTokens  = 4096
+	commandCodeMaxTokensCap     = 8192
 )
 
 type commandCodeClient struct {
@@ -320,6 +321,9 @@ func buildCommandCodePayload(req ChatRequest, threadID string, now time.Time) co
 			if maxTokens < commandCodeTextMinMaxTokens {
 				maxTokens = commandCodeTextMinMaxTokens
 			}
+		}
+		if req.MaxTokens <= commandCodeMaxTokensCap && maxTokens > commandCodeMaxTokensCap {
+			maxTokens = commandCodeMaxTokensCap
 		}
 	}
 

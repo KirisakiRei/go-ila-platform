@@ -553,10 +553,18 @@ func (r *Responder) runToolLoop(
 			content := strings.TrimSpace(res.Content)
 			if content == "" && res.FinishReason == "length" {
 				// Recovery 1x darurat saat reasoning memakan seluruh max_tokens.
-				retryMsgs := append(append([]assistant.ChatMessage(nil), messages...), assistant.ChatMessage{
-					Role:    "user",
-					Content: "Langsung berikan jawaban ringkas maksimal 6 baris tanpa penjelasan panjang.",
-				})
+				retryMsgs := append([]assistant.ChatMessage(nil), messages...)
+				const brevityHint = "Langsung berikan jawaban ringkas maksimal 6 baris tanpa penjelasan panjang."
+				if n := len(retryMsgs); n > 0 && retryMsgs[n-1].Role == "user" {
+					lastMsg := retryMsgs[n-1]
+					lastMsg.Content = strings.TrimSpace(lastMsg.Content + "\n\n[CATATAN_FORMAT: " + brevityHint + "]")
+					retryMsgs[n-1] = lastMsg
+				} else {
+					retryMsgs = append(retryMsgs, assistant.ChatMessage{
+						Role:    "user",
+						Content: brevityHint,
+					})
+				}
 				retryStart := r.now()
 				retryRes, retryErr := r.toolLLM.Complete(ctx, assistant.ChatRequest{
 					Model:       r.modelName,
@@ -565,7 +573,17 @@ func (r *Responder) runToolLoop(
 					MaxTokens:   6144,
 					SessionID:   sessionID,
 				})
-				if retryErr == nil && retryRes != nil {
+				if retryErr != nil {
+					r.logger.Warn("recovery empty-reply discord ai gagal",
+						"evt", "discord.ai.llm_round",
+						"req_id", reqID,
+						"round", rounds,
+						"model", r.modelName,
+						"empty_retry", true,
+						"error", retryErr.Error(),
+						"dur_ms", r.now().Sub(retryStart).Milliseconds(),
+					)
+				} else if retryRes != nil {
 					r.logger.Info("recovery empty-reply discord ai selesai",
 						"evt", "discord.ai.llm_round",
 						"req_id", reqID,
