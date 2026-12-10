@@ -130,3 +130,41 @@ func TestAdminDiscordServiceUpdateAndTests(t *testing.T) {
 		t.Fatalf("GetConfig recent gagal: %+v err=%v", got, err)
 	}
 }
+
+type fakeRichDiscordSender struct {
+	fakeDiscordSender
+	attCount int
+	reacted  []string
+}
+
+func (f *fakeRichDiscordSender) SendEmbedWithAttachment(_ context.Context, _ string, embed discord.Embed, att *discord.Attachment) (discord.SendResult, error) {
+	f.embeds = append(f.embeds, embed)
+	if att != nil && len(att.Data) > 0 {
+		f.attCount++
+	}
+	return discord.SendResult{MessageID: "msg-test-1", ChannelID: "ch-test-1"}, nil
+}
+
+func (f *fakeRichDiscordSender) HasBotToken() bool { return true }
+
+func (f *fakeRichDiscordSender) AddRunningReactions(_ context.Context, channelID, messageID string) error {
+	f.reacted = append(f.reacted, channelID+":"+messageID)
+	return nil
+}
+
+func TestAdminDiscordTestSignalSendsChartAndRunningReaction(t *testing.T) {
+	store := &memDiscordStore{settings: map[string]string{
+		discord.SettingKeyConfig: `{"enabled":true,"webhook_url_enc":"plain:https://discord.com/api/webhooks/1/tok","symbols":["XAUUSD"]}`,
+	}}
+	sender := &fakeRichDiscordSender{}
+	svc := NewAdminDiscordService(store, nil, sender, nil, nil)
+	if err := svc.SendTestSignal(context.Background(), AdminActor{ID: "admin-1"}); err != nil {
+		t.Fatalf("SendTestSignal gagal: %v", err)
+	}
+	if sender.attCount != 1 {
+		t.Fatalf("chart PNG attachment tidak terkirim: attCount=%d", sender.attCount)
+	}
+	if len(sender.reacted) != 1 || sender.reacted[0] != "ch-test-1:msg-test-1" {
+		t.Fatalf("reaction running tidak dipasang pada test signal: %v", sender.reacted)
+	}
+}

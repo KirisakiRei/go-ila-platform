@@ -17,6 +17,7 @@ import (
 	"ila/backend/internal/config"
 	"ila/backend/internal/connector"
 	"ila/backend/internal/ctraderapi"
+	"ila/backend/internal/discord"
 	"ila/backend/internal/handler"
 	"ila/backend/internal/market"
 	"ila/backend/internal/middleware"
@@ -527,12 +528,14 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	auditAdminHandler := handler.NewAdminAuditHandler(auditAdminService)
 	adminReportHandler := handler.NewAdminReportHandler(adminReportService)
 	adminSignalHandler := handler.NewAdminSignalHandler(adminSignalService)
+	adminDiscordClient := discord.NewClient(nil).WithBotToken(cfg.DiscordBotToken)
 	adminDiscordService := service.NewAdminDiscordService(
 		repository.NewDiscordRepository(db),
 		pairRepo,
-		nil,
+		adminDiscordClient,
 		sealer,
 		adminAudit,
+		marketProvider.FetchCandles,
 	)
 	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).WithDiscord(adminDiscordService)
 	publicStatusHandler := handler.NewPublicStatusHandler(systemOpsService)

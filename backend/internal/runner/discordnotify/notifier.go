@@ -55,6 +55,7 @@ type attachmentSender interface {
 
 type reactionSender interface {
 	HasBotToken() bool
+	AddRunningReactions(ctx context.Context, channelID, messageID string) error
 	AddOutcomeReactions(ctx context.Context, channelID, messageID, outcomeStatus string) error
 }
 
@@ -243,6 +244,14 @@ func (n *Notifier) processSignal(sig *model.Signal) {
 	meta := n.webhookMeta(ctx, webhookURL)
 	if channelID == "" {
 		channelID = meta.ChannelID
+	}
+
+	// Best-effort: tandai sinyal yang baru masuk dengan reaction 🔄 🇷 🇺 🇳 lewat bot ILA AI.
+	if reactor, ok := n.sender.(reactionSender); ok && reactor.HasBotToken() && channelID != "" && msgID != "" {
+		if reactErr := reactor.AddRunningReactions(ctx, channelID, msgID); reactErr != nil {
+			n.logger.Warn("gagal menambah reaction running discord",
+				"evt", "discord.running.react.gagal", "signal_id", sig.SignalID, "message_id", msgID, "error", reactErr.Error())
+		}
 	}
 
 	rec := &model.DiscordBroadcast{

@@ -6,15 +6,20 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"ila/backend/internal/audit"
 	"ila/backend/internal/discord"
 	"ila/backend/internal/dto"
+	"ila/backend/internal/market"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/pkg/httpx"
 )
+
+// DiscordCandleFetcher menarik candle pasar untuk potongan chart pada Test Sinyal.
+type DiscordCandleFetcher func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error)
 
 // AdminDiscordService mengelola konfigurasi dan uji kirim sinyal Discord dari Admin.
 type AdminDiscordService interface {
@@ -44,13 +49,23 @@ type DiscordSender interface {
 	SendEmbed(ctx context.Context, webhookURL string, embed discord.Embed) (string, error)
 }
 
+type discordAttachmentSender interface {
+	SendEmbedWithAttachment(ctx context.Context, webhookURL string, embed discord.Embed, att *discord.Attachment) (discord.SendResult, error)
+}
+
+type discordRunningReactor interface {
+	HasBotToken() bool
+	AddRunningReactions(ctx context.Context, channelID, messageID string) error
+}
+
 type adminDiscordService struct {
-	store  DiscordStore
-	pairs  DiscordPairLister
-	sender DiscordSender
-	sealer discord.StringSealer
-	audit  AdminAudit
-	clock  func() time.Time
+	store         DiscordStore
+	pairs         DiscordPairLister
+	sender        DiscordSender
+	sealer        discord.StringSealer
+	audit         AdminAudit
+	candleFetcher DiscordCandleFetcher
+	clock         func() time.Time
 }
 
 // NewAdminDiscordService merangkai service pengelolaan Discord Signal.
@@ -60,17 +75,23 @@ func NewAdminDiscordService(
 	sender DiscordSender,
 	sealer discord.StringSealer,
 	auditRecorder AdminAudit,
+	candleFetcher ...DiscordCandleFetcher,
 ) AdminDiscordService {
 	if sender == nil {
 		sender = discord.NewClient(nil)
 	}
+	var fetcher DiscordCandleFetcher
+	if len(candleFetcher) > 0 {
+		fetcher = candleFetcher[0]
+	}
 	return &adminDiscordService{
-		store:  store,
-		pairs:  pairs,
-		sender: sender,
-		sealer: sealer,
-		audit:  auditRecorder,
-		clock:  func() time.Time { return time.Now().UTC() },
+		store:         store,
+		pairs:         pairs,
+		sender:        sender,
+		sealer:        sealer,
+		audit:         auditRecorder,
+		candleFetcher: fetcher,
+		clock:         func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -241,22 +262,57 @@ func (s *adminDiscordService) SendTestSignal(ctx context.Context, _ AdminActor) 
 		return err
 	}
 	now := s.clock()
-	sample := &model.Signal{
-		Symbol:          "XAUUSD",
-		Direction:       "BUY",
-		StrategyVersion: "ila-2.0",
-		FeedSource:      "FOREXCOM",
-		Htf:             "H4",
-		Ltf:             "M15",
-		EntryPrice:      2648.50,
-		StopLoss:        2641.20,
-		TakeProfit:      2663.10,
-		RiskReward:      2.0,
-		PublishedAt:     now,
-		ExpiresAt:       now.Add(15 * time.Minute),
-	}
 	rawCfg, _ := s.store.LoadSetting(ctx, discord.SettingKeyConfig)
 	cfg := discord.ParseConfig(rawCfg)
+
+	sym := "XAUUSD"
+	if len(cfg.Symbols) > 0 && strings.TrimSpace(cfg.Symbols[0]) != "" {
+		sym = strings.ToUpper(strings.TrimSpace(cfg.Symbols[0]))
+	}
+	feed := "FOREXCOM"
+	if len(cfg.FeedSources) > 0 && strings.TrimSpace(cfg.FeedSources[0]) != "" {
+		feed = strings.ToUpper(strings.TrimSpace(cfg.FeedSources[0]))
+	}
+	htf, ltf := "H1", "M5"
+
+	htfCandles, ltfCandles := s.fetchSampleCandles(ctx, sym, feed, htf, ltf, now)
+	entry := 3785.26
+	sl := 3773.08
+	tp := 3809.62
+	fvgTop, fvgBot, sweptLow, cisdLvl := 3782.00, 3777.50, 3774.20, 3783.40
+	if len(ltfCandles) >= 2 {
+		last := ltfCandles[len(ltfCandles)-1]
+		entry = last.Close
+		risk := entry * 0.0025
+		if risk <= 0 {
+			risk = 8.0
+		}
+		sl = entry - risk
+		tp = entry + risk*2.0
+		fvgTop = entry - risk*0.25
+		fvgBot = entry - risk*0.65
+		sweptLow = entry - risk*0.85
+		cisdLvl = entry - risk*0.15
+	}
+
+	sample := &model.Signal{
+		SignalID:        "test-signal",
+		Symbol:          sym,
+		Direction:       "BUY",
+		StrategyVersion: "ila-2.0",
+		FeedSource:      feed,
+		Htf:             htf,
+		Ltf:             ltf,
+		EntryPrice:      entry,
+		StopLoss:        sl,
+		TakeProfit:      tp,
+		RiskReward:      2.0,
+		PublishedAt:     now,
+		ExpiresAt:       now.Add(5 * time.Minute),
+		HtfSweepJSON:    fmt.Sprintf(`{"detected":true,"direction":"BULLISH","fvg":{"top":%.5f,"bottom":%.5f},"sweptCandle":{"low":%.5f,"high":%.5f}}`, fvgTop, fvgBot, sweptLow, entry),
+		CisdJSON:        fmt.Sprintf(`{"detected":true,"direction":"BULLISH","cisdLevel":%.5f,"entryPrice":%.5f}`, cisdLvl, entry),
+	}
+
 	sampleCycleLimit := cfg.LimitForCycle(sample.Htf, sample.Ltf)
 	embed := discord.BuildSignalEmbedWithMeta(sample, discord.SignalEmbedMeta{
 		DailySeq:   1,
@@ -265,10 +321,91 @@ func (s *adminDiscordService) SendTestSignal(ctx context.Context, _ AdminActor) 
 		CycleLimit: sampleCycleLimit,
 	})
 	embed.Title = "[TEST] " + embed.Title
-	if _, err := s.sender.SendEmbed(ctx, webhookURL, embed); err != nil {
-		return httpx.WrapValidation("Gagal mengirim ke Discord: " + err.Error())
+
+	var att *discord.Attachment
+	if pngBytes, renderErr := discord.RenderSignalChartPNG(discord.ChartSnapshotInput{
+		Signal:     sample,
+		HTFCandles: htfCandles,
+		LTFCandles: ltfCandles,
+	}); renderErr == nil && len(pngBytes) > 0 {
+		att = &discord.Attachment{
+			Filename:    "chart.png",
+			ContentType: "image/png",
+			Data:        pngBytes,
+		}
+	}
+
+	var msgID, channelID string
+	if attSender, ok := s.sender.(discordAttachmentSender); ok && att != nil {
+		res, sendErr := attSender.SendEmbedWithAttachment(ctx, webhookURL, embed, att)
+		if sendErr != nil {
+			return httpx.WrapValidation("Gagal mengirim ke Discord: " + sendErr.Error())
+		}
+		msgID, channelID = res.MessageID, res.ChannelID
+	} else {
+		id, sendErr := s.sender.SendEmbed(ctx, webhookURL, embed)
+		if sendErr != nil {
+			return httpx.WrapValidation("Gagal mengirim ke Discord: " + sendErr.Error())
+		}
+		msgID = id
+	}
+
+	if reactor, ok := s.sender.(discordRunningReactor); ok && reactor.HasBotToken() && channelID != "" && msgID != "" {
+		_ = reactor.AddRunningReactions(ctx, channelID, msgID)
 	}
 	return nil
+}
+
+func (s *adminDiscordService) fetchSampleCandles(ctx context.Context, symbol, feed, htf, ltf string, now time.Time) ([]market.Candle, []market.Candle) {
+	var htfCandles, ltfCandles []market.Candle
+	if s.candleFetcher != nil {
+		fetchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			htfCandles, _ = s.candleFetcher(fetchCtx, symbol, feed, htf, 60)
+		}()
+		go func() {
+			defer wg.Done()
+			ltfCandles, _ = s.candleFetcher(fetchCtx, symbol, feed, ltf, 80)
+		}()
+		wg.Wait()
+	}
+	if len(htfCandles) < 2 {
+		htfCandles = syntheticSampleCandles(now.Add(-34*time.Hour), time.Hour, 34, 3768.0)
+	}
+	if len(ltfCandles) < 2 {
+		ltfCandles = syntheticSampleCandles(now.Add(-42*5*time.Minute), 5*time.Minute, 42, 3776.0)
+	}
+	return htfCandles, ltfCandles
+}
+
+func syntheticSampleCandles(start time.Time, step time.Duration, count int, base float64) []market.Candle {
+	out := make([]market.Candle, count)
+	p := base
+	for i := 0; i < count; i++ {
+		delta := 0.85
+		if i%3 == 0 {
+			delta = -0.55
+		}
+		open := p
+		closeP := p + delta
+		high, low := open, closeP
+		if closeP > open {
+			high, low = closeP, open
+		}
+		out[i] = market.Candle{
+			Time:  start.Add(time.Duration(i) * step).Unix(),
+			Open:  open,
+			High:  high + 0.45,
+			Low:   low - 0.45,
+			Close: closeP,
+		}
+		p = closeP
+	}
+	return out
 }
 
 func (s *adminDiscordService) SendTestRecap(ctx context.Context, _ AdminActor) error {

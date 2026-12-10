@@ -423,6 +423,13 @@ func (s *fakeFullSender) SendEmbedWithAttachment(_ context.Context, _ string, em
 
 func (s *fakeFullSender) HasBotToken() bool { return s.botEnabled }
 
+func (s *fakeFullSender) AddRunningReactions(_ context.Context, channelID, messageID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reactions = append(s.reactions, channelID+":"+messageID+":RUN")
+	return nil
+}
+
 func (s *fakeFullSender) AddOutcomeReactions(_ context.Context, channelID, messageID, outcomeStatus string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -494,8 +501,8 @@ func TestNotifierChartAttachmentAndReactionOnlyOutcome(t *testing.T) {
 	if len(sender.embeds) != 1 {
 		t.Fatalf("mode reaction-only tidak boleh kirim embed follow-up baru, total=%d", len(sender.embeds))
 	}
-	if len(sender.reactions) != 1 || sender.reactions[0] != "888:msg-chart-1:TP" {
-		t.Fatalf("reactions = %v, ingin [888:msg-chart-1:TP]", sender.reactions)
+	if len(sender.reactions) != 2 || sender.reactions[0] != "888:msg-chart-1:RUN" || sender.reactions[1] != "888:msg-chart-1:TP" {
+		t.Fatalf("reactions = %v, ingin [888:msg-chart-1:RUN 888:msg-chart-1:TP]", sender.reactions)
 	}
 	if store.notifiedIDs["bc-chart"] != model.EvalTP {
 		t.Fatalf("status tertandai = %q, ingin TP", store.notifiedIDs["bc-chart"])

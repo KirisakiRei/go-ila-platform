@@ -289,8 +289,62 @@ func (c *Client) AddReaction(ctx context.Context, channelID, messageID, emoji st
 	return err
 }
 
-// AddOutcomeReactions memberi reaction emoji berurutan pada pesan sinyal asli:
-// TP -> 🇹 🇵, SL -> 🇸 🇱.
+// RemoveReaction menghapus satu emoji reaction milik bot sendiri (@me).
+// Status 404 diabaikan karena berarti reaction memang tidak ada.
+func (c *Client) RemoveReaction(ctx context.Context, channelID, messageID, emoji string) error {
+	if !c.HasBotToken() {
+		return nil
+	}
+	ch := strings.TrimSpace(channelID)
+	msg := strings.TrimSpace(messageID)
+	em := strings.TrimSpace(emoji)
+	if ch == "" || msg == "" || em == "" {
+		return nil
+	}
+	base := strings.TrimRight(c.apiBase, "/")
+	if base == "" {
+		base = defaultDiscordAPIBase
+	}
+	endpoint := fmt.Sprintf("%s/channels/%s/messages/%s/reactions/%s/@me",
+		base, url.PathEscape(ch), url.PathEscape(msg), url.PathEscape(em))
+	headers := map[string]string{
+		"Authorization": "Bot " + c.botToken,
+	}
+	_, err := c.doRequestWithRetry(ctx, http.MethodDelete, endpoint, "", nil, headers)
+	if err != nil && strings.Contains(err.Error(), "HTTP 404") {
+		return nil
+	}
+	return err
+}
+
+var (
+	runningReactionEmojis = []string{"\U0001F504", "\U0001F1F7", "\U0001F1FA", "\U0001F1F3"} // 🔄 🇷 🇺 🇳
+	tpReactionEmojis      = []string{"\U0001F3AF", "\U0001F1F9", "\U0001F1F5"}               // 🎯 🇹 🇵
+	slReactionEmojis      = []string{"\U0001F480", "\U0001F1F8", "\U0001F1F1"}               // 💀 🇸 🇱
+)
+
+// AddRunningReactions menandai pesan sinyal yang sedang berjalan dengan 🔄 🇷 🇺 🇳.
+func (c *Client) AddRunningReactions(ctx context.Context, channelID, messageID string) error {
+	if !c.HasBotToken() || strings.TrimSpace(channelID) == "" || strings.TrimSpace(messageID) == "" {
+		return nil
+	}
+	for i, em := range runningReactionEmojis {
+		if i > 0 && c.reactionDelay > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(c.reactionDelay):
+			}
+		}
+		if err := c.AddReaction(ctx, channelID, messageID, em); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// AddOutcomeReactions mengganti reaction berjalan (🔄 🇷 🇺 🇳) dengan hasil akhir:
+// TP -> 🎯 🇹 🇵, SL -> 💀 🇸 🇱.
 func (c *Client) AddOutcomeReactions(ctx context.Context, channelID, messageID, outcomeStatus string) error {
 	if !c.HasBotToken() || strings.TrimSpace(channelID) == "" || strings.TrimSpace(messageID) == "" {
 		return nil
@@ -298,11 +352,22 @@ func (c *Client) AddOutcomeReactions(ctx context.Context, channelID, messageID, 
 	var emojis []string
 	switch strings.ToUpper(strings.TrimSpace(outcomeStatus)) {
 	case model.EvalTP:
-		emojis = []string{"\U0001F1F9", "\U0001F1F5"} // 🇹 🇵
+		emojis = tpReactionEmojis
 	case model.EvalSL:
-		emojis = []string{"\U0001F1F8", "\U0001F1F1"} // 🇸 🇱
+		emojis = slReactionEmojis
 	default:
 		return nil
+	}
+	// Best-effort: bersihkan reaction running lama sebelum memasang hasil akhir.
+	for i, em := range runningReactionEmojis {
+		if i > 0 && c.reactionDelay > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(c.reactionDelay):
+			}
+		}
+		_ = c.RemoveReaction(ctx, channelID, messageID, em)
 	}
 	for i, em := range emojis {
 		if i > 0 && c.reactionDelay > 0 {

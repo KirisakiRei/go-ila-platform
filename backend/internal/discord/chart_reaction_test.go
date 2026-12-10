@@ -96,14 +96,18 @@ func TestRenderSignalChartPNG(t *testing.T) {
 }
 
 func TestAddOutcomeReactionsOrderAndAuth(t *testing.T) {
-	var paths []string
-	var auths []string
+	type reqLog struct {
+		method string
+		path   string
+		auth   string
+	}
+	var calls []reqLog
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPut {
-			t.Errorf("method = %s, ingin PUT", r.Method)
-		}
-		paths = append(paths, r.URL.EscapedPath())
-		auths = append(auths, r.Header.Get("Authorization"))
+		calls = append(calls, reqLog{
+			method: r.Method,
+			path:   r.URL.EscapedPath(),
+			auth:   r.Header.Get("Authorization"),
+		})
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
@@ -112,6 +116,9 @@ func TestAddOutcomeReactionsOrderAndAuth(t *testing.T) {
 	client.apiBase = srv.URL
 	client.reactionDelay = 0
 
+	if err := client.AddRunningReactions(context.Background(), "111", "222"); err != nil {
+		t.Fatalf("AddRunningReactions gagal: %v", err)
+	}
 	if err := client.AddOutcomeReactions(context.Background(), "111", "222", model.EvalTP); err != nil {
 		t.Fatalf("AddOutcomeReactions TP gagal: %v", err)
 	}
@@ -119,21 +126,38 @@ func TestAddOutcomeReactionsOrderAndAuth(t *testing.T) {
 		t.Fatalf("AddOutcomeReactions SL gagal: %v", err)
 	}
 
-	want := []string{
-		"/channels/111/messages/222/reactions/" + url.PathEscape("\U0001F1F9") + "/@me",
-		"/channels/111/messages/222/reactions/" + url.PathEscape("\U0001F1F5") + "/@me",
-		"/channels/111/messages/333/reactions/" + url.PathEscape("\U0001F1F8") + "/@me",
-		"/channels/111/messages/333/reactions/" + url.PathEscape("\U0001F1F1") + "/@me",
+	pathOf := func(msg, emoji string) string {
+		return "/channels/111/messages/" + msg + "/reactions/" + url.PathEscape(emoji) + "/@me"
 	}
-	if len(paths) != len(want) {
-		t.Fatalf("jumlah request reaction = %d, ingin %d (%v)", len(paths), len(want), paths)
+	want := []reqLog{
+		// Running: 🔄 🇷 🇺 🇳
+		{http.MethodPut, pathOf("222", "\U0001F504"), "Bot test-bot-tok"},
+		{http.MethodPut, pathOf("222", "\U0001F1F7"), "Bot test-bot-tok"},
+		{http.MethodPut, pathOf("222", "\U0001F1FA"), "Bot test-bot-tok"},
+		{http.MethodPut, pathOf("222", "\U0001F1F3"), "Bot test-bot-tok"},
+		// TP: hapus 🔄 🇷 🇺 🇳 lalu pasang 🎯 🇹 🇵
+		{http.MethodDelete, pathOf("222", "\U0001F504"), "Bot test-bot-tok"},
+		{http.MethodDelete, pathOf("222", "\U0001F1F7"), "Bot test-bot-tok"},
+		{http.MethodDelete, pathOf("222", "\U0001F1FA"), "Bot test-bot-tok"},
+		{http.MethodDelete, pathOf("222", "\U0001F1F3"), "Bot test-bot-tok"},
+		{http.MethodPut, pathOf("222", "\U0001F3AF"), "Bot test-bot-tok"},
+		{http.MethodPut, pathOf("222", "\U0001F1F9"), "Bot test-bot-tok"},
+		{http.MethodPut, pathOf("222", "\U0001F1F5"), "Bot test-bot-tok"},
+		// SL: hapus 🔄 🇷 🇺 🇳 lalu pasang 💀 🇸 🇱
+		{http.MethodDelete, pathOf("333", "\U0001F504"), "Bot test-bot-tok"},
+		{http.MethodDelete, pathOf("333", "\U0001F1F7"), "Bot test-bot-tok"},
+		{http.MethodDelete, pathOf("333", "\U0001F1FA"), "Bot test-bot-tok"},
+		{http.MethodDelete, pathOf("333", "\U0001F1F3"), "Bot test-bot-tok"},
+		{http.MethodPut, pathOf("333", "\U0001F480"), "Bot test-bot-tok"},
+		{http.MethodPut, pathOf("333", "\U0001F1F8"), "Bot test-bot-tok"},
+		{http.MethodPut, pathOf("333", "\U0001F1F1"), "Bot test-bot-tok"},
+	}
+	if len(calls) != len(want) {
+		t.Fatalf("jumlah request reaction = %d, ingin %d", len(calls), len(want))
 	}
 	for i := range want {
-		if paths[i] != want[i] {
-			t.Errorf("path[%d] = %q, ingin %q", i, paths[i], want[i])
-		}
-		if auths[i] != "Bot test-bot-tok" {
-			t.Errorf("auth[%d] = %q, ingin Bot test-bot-tok", i, auths[i])
+		if calls[i] != want[i] {
+			t.Errorf("call[%d] = %+v, ingin %+v", i, calls[i], want[i])
 		}
 	}
 }
