@@ -60,9 +60,9 @@ func TestSeedAndSyncFiveTierPlans(t *testing.T) {
 	for _, p := range plans {
 		byCode[p.Code] = p
 	}
-	if byCode[model.TierBasic].PriceIDR != 45000 || byCode[model.TierPlus].PriceIDR != 150000 || byCode[model.TierUltimate].PriceIDR != 235000 {
+	if byCode[model.TierBasic].PriceUSDCents != 300 || byCode[model.TierPlus].PriceUSDCents != 500 || byCode[model.TierUltimate].PriceUSDCents != 900 {
 		t.Fatalf("harga paket tidak sesuai: basic=%d plus=%d ultimate=%d",
-			byCode[model.TierBasic].PriceIDR, byCode[model.TierPlus].PriceIDR, byCode[model.TierUltimate].PriceIDR)
+			byCode[model.TierBasic].PriceUSDCents, byCode[model.TierPlus].PriceUSDCents, byCode[model.TierUltimate].PriceUSDCents)
 	}
 	if byCode[model.TierPioneer].IsPublic {
 		t.Fatal("pioneer wajib is_public=false")
@@ -73,9 +73,9 @@ func TestSeedAndSyncFiveTierPlans(t *testing.T) {
 		}
 	}
 
-	// Simulasi data produksi lama: ubah harga basic ke 666000; SeedPlans tidak
+	// Simulasi data produksi lama: ubah harga basic ke 1200 cents ($12); SeedPlans tidak
 	// boleh menimpa, sedangkan SyncFiveTierPlans wajib menyelaraskan kembali.
-	if err := db.Model(&model.Plan{}).Where("code = ?", model.TierBasic).Update("price_idr", 666000).Error; err != nil {
+	if err := db.Model(&model.Plan{}).Where("code = ?", model.TierBasic).Update("price_usd_cents", 1200).Error; err != nil {
 		t.Fatalf("update dummy legacy price: %v", err)
 	}
 	if err := SeedPlans(ctx, db); err != nil {
@@ -83,8 +83,8 @@ func TestSeedAndSyncFiveTierPlans(t *testing.T) {
 	}
 	var basicAfterSeed model.Plan
 	_ = db.Where("code = ?", model.TierBasic).First(&basicAfterSeed).Error
-	if basicAfterSeed.PriceIDR != 666000 {
-		t.Fatalf("SeedPlans menimpa harga yang sudah diubah admin: dapat %d", basicAfterSeed.PriceIDR)
+	if basicAfterSeed.PriceUSDCents != 1200 {
+		t.Fatalf("SeedPlans menimpa harga yang sudah diubah admin: dapat %d", basicAfterSeed.PriceUSDCents)
 	}
 
 	if err := SyncFiveTierPlans(ctx, db); err != nil {
@@ -92,8 +92,8 @@ func TestSeedAndSyncFiveTierPlans(t *testing.T) {
 	}
 	var basicAfterSync model.Plan
 	_ = db.Where("code = ?", model.TierBasic).First(&basicAfterSync).Error
-	if basicAfterSync.PriceIDR != 45000 {
-		t.Fatalf("SyncFiveTierPlans gagal menyelaraskan harga basic: dapat %d, ingin 45000", basicAfterSync.PriceIDR)
+	if basicAfterSync.PriceUSDCents != 300 {
+		t.Fatalf("SyncFiveTierPlans gagal menyelaraskan harga basic: dapat %d, ingin 300", basicAfterSync.PriceUSDCents)
 	}
 	if got := TierFeature(ctx, db, model.TierFree, model.FeatureAccountLimit, "99"); got != "0" {
 		t.Fatalf("free.account_limit = %q, ingin 0", got)

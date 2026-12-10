@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminInvoiceApi } from '@/lib/admin-api'
-import { formatIDR, formatInvoice } from '@/features/admin/lib/format'
+import { dollarsToCents, formatIDR, formatInvoice, formatUSD } from '@/features/admin/lib/format'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import {
   Alert,
@@ -67,7 +67,7 @@ export default function AdminInvoicesPage() {
 
   const markPaid = useMutation({
     mutationFn: (payload: { id: string; amount: number; note: string }) =>
-      adminInvoiceApi.markPaid(payload.id, { amount_idr: payload.amount, note: payload.note }),
+      adminInvoiceApi.markPaid(payload.id, { amount_usd_cents: payload.amount, note: payload.note }),
     onSuccess: () => {
       setNotice('Pembayaran manual dicatat. Hak paket diberikan sesuai periode invoice.')
       setSelected(null)
@@ -81,7 +81,7 @@ export default function AdminInvoicesPage() {
     mutationFn: (payload: { id: string; amount: number; reason: string; paymentId: string }) =>
       adminInvoiceApi.refund(payload.id, {
         payment_id: payload.paymentId,
-        amount_idr: payload.amount,
+        amount_usd_cents: payload.amount,
         reason: payload.reason,
       }),
     onSuccess: () => {
@@ -148,7 +148,14 @@ export default function AdminInvoicesPage() {
                   <TableCell className="text-[12px] font-medium">{row.number}</TableCell>
                   <TableCell className="text-[12px] uppercase">{row.plan_code}</TableCell>
                   <TableCell className="text-right text-[12px] tabular-nums">
-                    {formatIDR(row.total_idr)}
+                    <span>{formatUSD(row.total_usd_cents)}</span>
+                    {row.rail === 'fiat' && row.total_idr ? (
+                      <span className="block text-[10px] text-muted-foreground">
+                        Fiat · {formatIDR(row.total_idr)}
+                      </span>
+                    ) : row.rail === 'crypto' ? (
+                      <span className="block text-[10px] text-muted-foreground">Crypto · USDT</span>
+                    ) : null}
                   </TableCell>
                   <TableCell className="text-[11px] text-muted-foreground">
                     {formatInvoice(row.period_start.wib)} → {formatInvoice(row.period_end.wib)}
@@ -173,7 +180,8 @@ export default function AdminInvoicesPage() {
                   </TableCell>
                 </TableRow>
               ))}
-            </TableBody>          </Table>
+            </TableBody>
+          </Table>
           {paginasi.total > 0 && (
             <div className="border-t border-border px-3 py-2">
               <Pagination
@@ -225,7 +233,7 @@ function MarkPaidForm({
   onClose: () => void
   onSubmit: (amount: number, note: string) => void
 }) {
-  const [amount, setAmount] = useState(String(invoice.total_idr))
+  const [amount, setAmount] = useState(String(invoice.total_usd_cents / 100))
   const [note, setNote] = useState('')
 
   return (
@@ -236,11 +244,12 @@ function MarkPaidForm({
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
-          <Label htmlFor="manual-amount">Nominal diterima (Rp)</Label>
+          <Label htmlFor="manual-amount">Nominal diterima (USD, contoh: 3 atau 5)</Label>
           <Input
             id="manual-amount"
             value={amount}
-            onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, ''))}
+            inputMode="decimal"
+            onChange={(event) => setAmount(event.target.value)}
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -249,7 +258,11 @@ function MarkPaidForm({
         </div>
       </div>
       <div className="mt-3 flex gap-2">
-        <Button size="sm" disabled={pending || note.trim().length < 3} onClick={() => onSubmit(Number(amount), note)}>
+        <Button
+          size="sm"
+          disabled={pending || note.trim().length < 3 || dollarsToCents(amount) <= 0}
+          onClick={() => onSubmit(dollarsToCents(amount), note)}
+        >
           Tandai lunas
         </Button>
         <Button size="sm" variant="ghost" onClick={onClose}>
@@ -271,7 +284,7 @@ function RefundForm({
   onClose: () => void
   onSubmit: (amount: number, reason: string, paymentId: string) => void
 }) {
-  const [amount, setAmount] = useState(String(invoice.total_idr))
+  const [amount, setAmount] = useState(String(invoice.total_usd_cents / 100))
   const [reason, setReason] = useState('')
   const [paymentId, setPaymentId] = useState('')
 
@@ -283,11 +296,12 @@ function RefundForm({
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
-          <Label htmlFor="refund-amount">Nominal refund (Rp)</Label>
+          <Label htmlFor="refund-amount">Nominal refund (USD, contoh: 3)</Label>
           <Input
             id="refund-amount"
             value={amount}
-            onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, ''))}
+            inputMode="decimal"
+            onChange={(event) => setAmount(event.target.value)}
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -307,8 +321,8 @@ function RefundForm({
       <div className="mt-3 flex gap-2">
         <Button
           size="sm"
-          disabled={pending || reason.trim().length < 5 || paymentId.trim() === ''}
-          onClick={() => onSubmit(Number(amount), reason, paymentId.trim())}
+          disabled={pending || reason.trim().length < 5 || paymentId.trim() === '' || dollarsToCents(amount) <= 0}
+          onClick={() => onSubmit(dollarsToCents(amount), reason, paymentId.trim())}
         >
           Catat refund
         </Button>

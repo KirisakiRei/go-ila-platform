@@ -113,7 +113,7 @@ export const adminUserApi = {
     request<void>(`${ADMIN}/accounts/${accountID}/unfreeze`, { method: 'POST', body: {} }),
 
   credit: (id: string) => request<CreditSummary>(`${ADMIN}/users/${id}/credit`),
-  adjustCredit: (id: string, payload: { amount_idr: number; reason: string }) =>
+  adjustCredit: (id: string, payload: { amount_usd_cents: number; reason: string }) =>
     request<CreditSummary>(`${ADMIN}/users/${id}/credit`, { method: 'POST', body: payload }),
 }
 
@@ -200,7 +200,7 @@ export const adminPlanApi = {
   list: () => request<PublicPlan[]>(`${ADMIN}/plans`),
   update: (code: string, payload: Record<string, unknown>) =>
     request<void>(`${ADMIN}/plans/${code}`, { method: 'PATCH', body: payload }),
-  setGuard: (code: string, payload: { min_price_idr: number; reason: string }) =>
+  setGuard: (code: string, payload: { min_price_usd_cents: number; reason: string }) =>
     request<void>(`${ADMIN}/plans/${code}/guard`, { method: 'PUT', body: payload }),
 }
 
@@ -218,12 +218,21 @@ export const adminCouponApi = {
 export const adminInvoiceApi = {
   list: (query?: Record<string, string | undefined>) =>
     request<AdminInvoiceItem[]>(`${ADMIN}/invoices`, { query }),
-  markPaid: (id: string, payload: { amount_idr: number; note: string }) =>
+  markPaid: (id: string, payload: { amount_usd_cents: number; note: string }) =>
     request<void>(`${ADMIN}/invoices/${id}/mark-paid`, { method: 'POST', body: payload }),
   refund: (
     id: string,
-    payload: { payment_id: string; amount_idr: number; reason: string; gateway_ref?: string },
+    payload: { payment_id: string; amount_usd_cents: number; reason: string; gateway_ref?: string },
   ) => request<void>(`${ADMIN}/invoices/${id}/refund`, { method: 'POST', body: payload }),
+}
+
+export type AdminRailStatus = {
+  rail: 'fiat' | 'crypto' | string
+  provider: string
+  env: string
+  ready: boolean
+  is_sandbox: boolean
+  callback_url?: string
 }
 
 export type AdminGatewayOverview = {
@@ -232,10 +241,16 @@ export type AdminGatewayOverview = {
   ready: boolean
   is_sandbox: boolean
   callback_url?: string
+  fx_rate?: number
+  fx_source?: string
+  fiat?: AdminRailStatus
+  crypto?: AdminRailStatus
   methods: {
     code: string
     name: string
-    category: 'qris' | 'va' | 'ewallet'
+    category: 'qris' | 'va' | 'ewallet' | 'crypto'
+    rail?: 'fiat' | 'crypto'
+    currency?: string
     description: string
     fee_idr: number
     fee_by_customer: boolean
@@ -245,9 +260,14 @@ export type AdminGatewayOverview = {
 
 export type AdminSandboxCheckoutResult = {
   invoice_number: string
-  total_idr: number
+  rail?: 'fiat' | 'crypto' | string
+  payable_currency?: string
+  total_usd_cents?: number
+  fx_rate?: number
+  total_idr?: number
   fee_idr?: number
   payment_method?: string
+  reference?: string
   payment_url?: string
   va_number?: string
   qr_string?: string
@@ -256,22 +276,26 @@ export type AdminSandboxCheckoutResult = {
 }
 
 export type AdminSandboxStatus = {
+  rail?: 'fiat' | 'crypto' | string
   order_id: string
   reference?: string
-  amount_idr: number
-  fee_idr: number
+  amount_usd_cents?: number
+  amount_idr?: number
+  fee_idr?: number
   status: string
   raw_status: string
   status_message?: string
 }
 
 export const adminPaymentGatewayApi = {
-  overview: (amount = 299000) =>
+  overview: (amountUSDCents = 300) =>
     request<AdminGatewayOverview>(`${ADMIN}/payment-gateway/overview`, {
-      query: { amount: String(amount) },
+      query: { amount_usd_cents: String(amountUSDCents) },
     }),
   sandboxCheckout: (payload: {
-    amount_idr: number
+    rail?: 'fiat' | 'crypto'
+    amount_usd_cents?: number
+    amount_idr?: number
     payment_method: string
     customer_email?: string
     customer_name?: string
@@ -280,8 +304,11 @@ export const adminPaymentGatewayApi = {
       method: 'POST',
       body: payload,
     }),
-  sandboxStatus: (orderId: string) =>
-    request<AdminSandboxStatus>(`${ADMIN}/payment-gateway/sandbox-status/${encodeURIComponent(orderId)}`),
+  sandboxStatus: (orderId: string, rail?: 'fiat' | 'crypto') =>
+    request<AdminSandboxStatus>(
+      `${ADMIN}/payment-gateway/sandbox-status/${encodeURIComponent(orderId)}`,
+      rail ? { query: { rail } } : undefined,
+    ),
 }
 
 export const adminCreditCodeApi = {

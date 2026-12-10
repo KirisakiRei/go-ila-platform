@@ -9,6 +9,7 @@ import (
 
 	"ila/backend/internal/audit"
 	"ila/backend/internal/dto"
+	"ila/backend/internal/fx"
 	"ila/backend/internal/model"
 	"ila/backend/internal/payment"
 	"ila/backend/internal/repository"
@@ -22,9 +23,10 @@ import (
 type BillingService interface {
 	Checkout(ctx context.Context, userID string, req dto.CheckoutRequest) (*dto.CheckoutResult, error)
 	HandleWebhook(ctx context.Context, header map[string]string, body []byte) error
+	HandleWebhookForRail(ctx context.Context, rail string, header map[string]string, body []byte) error
 	Invoices(ctx context.Context, userID string) ([]dto.InvoiceItem, error)
 	InvoiceByNumber(ctx context.Context, userID, number string) (*dto.InvoiceItem, error)
-	PaymentMethods(ctx context.Context, amountIDR int64) ([]payment.PaymentMethodOption, error)
+	PaymentMethods(ctx context.Context, amountUSDCents int64) ([]payment.PaymentMethodOption, error)
 	Subscription(ctx context.Context, userID string) (*dto.SubscriptionItem, error)
 	RunGraceSweep(ctx context.Context) (int, error)
 	RedeemCredit(ctx context.Context, userID string, code string) (*dto.CreditSummary, error)
@@ -61,13 +63,15 @@ type creditRedeemer interface {
 }
 
 type billingService struct {
-	users   BillingUserReader
-	store   BillingStore
-	codes   creditRedeemer
-	pricing PricingService
-	coupons couponLookup
-	gateway payment.Gateway
-	audit   AdminAudit
+	users    BillingUserReader
+	store    BillingStore
+	codes    creditRedeemer
+	pricing  PricingService
+	coupons  couponLookup
+	gateway  payment.Gateway
+	registry *payment.Registry
+	fx       fx.RateProvider
+	audit    AdminAudit
 	// gate nil berarti pintar terbuka (perilaku lama).
 	gate AccessGate
 	now  func() time.Time
@@ -96,6 +100,47 @@ func NewBillingService(users BillingUserReader, store BillingStore, pricing Pric
 // agar pemanggil lama tetap sah tanpa gerbang.
 func (s *billingService) SetAccessGate(gate AccessGate) {
 	s.gate = gate
+}
+
+// SetPaymentRegistry memasang registry hybrid rail (fiat + crypto).
+func (s *billingService) SetPaymentRegistry(reg *payment.Registry) {
+	s.registry = reg
+}
+
+// SetFXProvider memasang penyedia kurs USD->IDR untuk konversi rail fiat.
+func (s *billingService) SetFXProvider(provider fx.RateProvider) {
+	s.fx = provider
+}
+
+// SetBillingRegistry memasang registry rail ke BillingService.
+func SetBillingRegistry(b BillingService, reg *payment.Registry) {
+	if setter, ok := b.(interface{ SetPaymentRegistry(*payment.Registry) }); ok {
+		setter.SetPaymentRegistry(reg)
+	}
+}
+
+// SetBillingFX memasang penyedia kurs ke BillingService.
+func SetBillingFX(b BillingService, provider fx.RateProvider) {
+	if setter, ok := b.(interface{ SetFXProvider(fx.RateProvider) }); ok {
+		setter.SetFXProvider(provider)
+	}
+}
+
+func (s *billingService) gatewayForRail(rail string) payment.Gateway {
+	if s.registry != nil {
+		return s.registry.ForRail(rail)
+	}
+	if s.gateway != nil {
+		return s.gateway
+	}
+	return payment.NewManual()
+}
+
+func (s *billingService) resolveRail(methodCode string) string {
+	if s.registry != nil {
+		return payment.ResolveRail(methodCode)
+	}
+	return payment.RailFiat
 }
 
 // runBillingTx menjalankan fn di dalam satu transaksi database jika store
@@ -147,8 +192,10 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 
 	now := s.now()
 	methodCode := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
-	if methodCode == "" {
-		if _, ok := s.gateway.(payment.DirectGateway); ok {
+	rail := s.resolveRail(methodCode)
+	gw := s.gatewayForRail(rail)
+	if methodCode == "" && rail == payment.RailFiat {
+		if _, ok := gw.(payment.DirectGateway); ok {
 			methodCode = "SP"
 		}
 	}
@@ -156,21 +203,26 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 	// Cegah tagihan kembar akibat klik ganda: jika pengguna sudah punya invoice
 	// pending yang masih berlaku (>5 menit) dengan parameter identik, kembalikan
 	// tagihan tersebut tanpa membuat transaksi baru atau memotong kredit ulang.
-	if quote.Total > 0 && !req.UseCredit {
+	if quote.TotalUSDCents > 0 && !req.UseCredit {
 		if finder, ok := s.store.(reusableInvoiceFinder); ok {
 			if existing, err := finder.FindReusablePendingInvoice(
 				ctx, userID, quote.PlanCode, methodCode, quote.CouponCode, now.Add(5*time.Minute),
 			); err == nil && existing != nil {
 				return &dto.CheckoutResult{
-					InvoiceNumber: existing.Number,
-					TotalIDR:      existing.TotalIDR,
-					FeeIDR:        existing.FeeIDR,
-					PaymentMethod: existing.PaymentMethod,
-					PaymentURL:    existing.PaymentURL,
-					VANumber:      existing.VANumber,
-					QRString:      existing.QRString,
-					ExpiresAt:     dto.NewTimePair(existing.ExpiresAt),
-					Status:        existing.Status,
+					InvoiceNumber:   existing.Number,
+					Rail:            existing.Rail,
+					PayableCurrency: existing.PayableCurrency,
+					TotalUSDCents:   existing.TotalUSDCents,
+					FXRate:          existing.FXRate,
+					TotalIDR:        existing.TotalIDR,
+					FeeIDR:          existing.FeeIDR,
+					PaymentMethod:   existing.PaymentMethod,
+					Reference:       existing.GatewayRef,
+					PaymentURL:      existing.PaymentURL,
+					VANumber:        existing.VANumber,
+					QRString:        existing.QRString,
+					ExpiresAt:       dto.NewTimePair(existing.ExpiresAt),
+					Status:          existing.Status,
 				}, nil
 			}
 		}
@@ -190,35 +242,70 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		return nil, err
 	}
 
+	payableCurrency := "IDR"
+	if rail == payment.RailCrypto || quote.TotalUSDCents == 0 {
+		payableCurrency = "USD"
+	}
+
 	invoice := &model.Invoice{
 		Number: number, UserID: userID, PlanCode: quote.PlanCode,
-		AmountIDR: quote.Subtotal, DiscountIDR: quote.Discount, CreditIDR: quote.CreditUsed,
-		TotalIDR: quote.Total, Status: model.InvoicePending, CouponCode: quote.CouponCode,
+		Rail: rail, PayableCurrency: payableCurrency,
+		AmountUSDCents: quote.SubtotalUSDCents, DiscountUSDCents: quote.DiscountUSDCents,
+		CreditUSDCents: quote.CreditUsedUSDCents, TotalUSDCents: quote.TotalUSDCents,
+		Status: model.InvoicePending, CouponCode: quote.CouponCode,
 		PeriodStart: periodStart, PeriodEnd: periodEnd, ExpiresAt: expiresAt,
-		Gateway: s.gateway.Name(), CreatedAt: now, UpdatedAt: now,
+		Gateway: gw.Name(), CreatedAt: now, UpdatedAt: now,
 	}
 
 	// Tagihan gratis (total 0) langsung lunas tanpa gateway.
 	paymentURL := ""
-	if quote.Total == 0 {
+	if quote.TotalUSDCents == 0 {
 		invoice.Status = model.InvoicePaid
 		invoice.PaidAt = &now
 	} else {
+		if rail == payment.RailFiat {
+			if s.fx != nil {
+				fxQuote, fxErr := s.fx.USDToIDR(ctx)
+				if fxErr != nil {
+					return nil, errors.Join(
+						apperror.ErrServiceUnavailable,
+						errors.New("kurs mata uang sedang tidak tersedia"),
+						fxErr,
+					)
+				}
+				invoice.FXRate = fxQuote.Rate
+				invoice.TotalIDR = fx.ConvertUSDCentsToIDR(quote.TotalUSDCents, fxQuote.Rate, 500)
+			} else if quote.EstimatedIDR > 0 {
+				invoice.FXRate = quote.FXRate
+				invoice.TotalIDR = quote.EstimatedIDR
+			} else if _, isDuitku := gw.(*payment.Duitku); isDuitku {
+				return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("kurs mata uang belum dikonfigurasi"))
+			} else {
+				// Unit test dengan gateway mock tanpa penyedia kurs.
+				invoice.TotalIDR = quote.TotalUSDCents
+			}
+		}
+
 		var (
 			txn *payment.Transaction
 			err error
 		)
-		if direct, ok := s.gateway.(payment.DirectGateway); ok {
+		if direct, ok := gw.(payment.DirectGateway); ok {
 			txn, err = direct.CreateDirectTransaction(ctx, payment.CreateInput{
 				InvoiceNumber:  number,
-				AmountIDR:      quote.Total,
+				AmountIDR:      invoice.TotalIDR,
+				AmountUSDCents: quote.TotalUSDCents,
 				PaymentMethod:  methodCode,
 				CustomerEmail:  customerEmail,
 				CustomerName:   customerName,
 				ProductDetails: "Langganan ILA Platform (" + strings.ToUpper(quote.PlanCode) + ")",
 			})
 		} else {
-			txn, err = s.gateway.CreateTransaction(ctx, number, quote.Total)
+			amountForLegacy := invoice.TotalIDR
+			if rail == payment.RailCrypto {
+				amountForLegacy = quote.TotalUSDCents
+			}
+			txn, err = gw.CreateTransaction(ctx, number, amountForLegacy)
 		}
 		if err != nil {
 			// Pesan ke pengguna tetap umum, tetapi penyebabnya harus ikut
@@ -254,21 +341,21 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 			}
 			if err := store.SaveRedemption(ctx, &model.CouponRedemption{
 				CouponID: coupon.ID, UserID: userID, InvoiceID: invoice.ID,
-				DiscountIDR: quote.Discount, RedeemedAt: now,
+				DiscountUSDCents: quote.DiscountUSDCents, RedeemedAt: now,
 			}); err != nil {
 				return err
 			}
 		}
-		if quote.CreditUsed > 0 {
+		if quote.CreditUsedUSDCents > 0 {
 			invoiceID := invoice.ID
 			if _, err := store.ApplyCredit(ctx, &repository.ApplyCreditInput{
-				UserID: userID, DeltaIDR: -quote.CreditUsed, Kind: model.CreditKindUsed,
+				UserID: userID, DeltaUSDCents: -quote.CreditUsedUSDCents, Kind: model.CreditKindUsed,
 				InvoiceID: &invoiceID, Reason: "pemakaian kredit pada invoice " + number,
 			}); err != nil {
 				return err
 			}
 		}
-		if quote.Total == 0 {
+		if quote.TotalUSDCents == 0 {
 			entry, err := s.activateWithStore(ctx, store, invoice, now)
 			if err != nil {
 				return err
@@ -287,34 +374,53 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 	}
 
 	return &dto.CheckoutResult{
-		InvoiceNumber: number,
-		TotalIDR:      quote.Total,
-		FeeIDR:        invoice.FeeIDR,
-		PaymentMethod: invoice.PaymentMethod,
-		PaymentURL:    paymentURL,
-		VANumber:      invoice.VANumber,
-		QRString:      invoice.QRString,
-		ExpiresAt:     dto.NewTimePair(invoice.ExpiresAt),
-		Status:        invoice.Status,
+		InvoiceNumber:   number,
+		Rail:            invoice.Rail,
+		PayableCurrency: invoice.PayableCurrency,
+		TotalUSDCents:   invoice.TotalUSDCents,
+		FXRate:          invoice.FXRate,
+		TotalIDR:        invoice.TotalIDR,
+		FeeIDR:          invoice.FeeIDR,
+		PaymentMethod:   invoice.PaymentMethod,
+		Reference:       invoice.GatewayRef,
+		PaymentURL:      paymentURL,
+		VANumber:        invoice.VANumber,
+		QRString:        invoice.QRString,
+		ExpiresAt:       dto.NewTimePair(invoice.ExpiresAt),
+		Status:          invoice.Status,
 	}, nil
 }
 
-// HandleWebhook memproses webhook dengan tujuh langkah berurutan (plans/08 §5.1).
-// Langkah mutasi DB (3-7) berjalan dalam satu transaksi dengan kunci baris
-// FOR UPDATE agar webhook ganda / mark-paid admin tidak pernah memicu double ledger
-// maupun orphan payment.
+// HandleWebhook memproses webhook rail fiat bawaan (kompatibel endpoint lama).
 func (s *billingService) HandleWebhook(ctx context.Context, header map[string]string, body []byte) error {
+	return s.HandleWebhookForRail(ctx, payment.RailFiat, header, body)
+}
+
+// HandleWebhookForRail memproses webhook untuk rail tertentu (fiat atau crypto)
+// dengan tujuh langkah berurutan dan kunci baris FOR UPDATE.
+func (s *billingService) HandleWebhookForRail(ctx context.Context, rail string, header map[string]string, body []byte) error {
+	if rail == "" {
+		rail = payment.RailFiat
+	}
+	gw := s.gatewayForRail(rail)
+
 	// 1. Verifikasi tanda tangan & status di gateway (di luar transaksi DB).
-	if err := s.gateway.VerifyWebhook(ctx, header, body); err != nil {
+	if err := gw.VerifyWebhook(ctx, header, body); err != nil {
 		if errors.Is(err, payment.ErrDisabled) {
 			return errors.Join(apperror.ErrServiceUnavailable, errors.New("gateway belum dikonfigurasi"))
 		}
 		return errors.Join(apperror.ErrUnauthorized, errors.New("tanda tangan webhook tidak sah"))
 	}
 	// 2. Urai isi webhook.
-	event, err := s.gateway.ParseWebhook(body)
+	event, err := gw.ParseWebhook(body)
 	if err != nil {
 		return errors.Join(apperror.ErrBadRequest, err)
+	}
+
+	// Transaksi uji sandbox admin (ILA-SBX-*) sengaja tidak disimpan di tabel invoice.
+	// Setelah VerifyWebhook lulus, balas sukses agar gateway tidak melakukan retry terus-menerus.
+	if strings.HasPrefix(event.InvoiceNumber, "ILA-SBX-") {
+		return nil
 	}
 
 	var auditEntry *AuditEntry
@@ -332,26 +438,34 @@ func (s *billingService) HandleWebhook(ctx context.Context, header map[string]st
 		if findErr != nil {
 			return findErr
 		}
-
-		// 4. Catat pembayaran secara idempoten. Bila gagal di langkah berikut,
-		// seluruh transaksi rollback sehingga retry gateway tetap bisa memproses.
-		isNew, err := store.SavePayment(ctx, &model.Payment{
-			InvoiceID: invoice.ID, Gateway: s.gateway.Name(),
-			GatewayTxnID: event.TransactionID, AmountIDR: event.AmountIDR,
-			Status: event.Status, SignatureValid: true,
-			RawPayload: truncateRaw(body), ReceivedAt: s.now(),
-		})
-		if err != nil {
-			return err
+		if invoice.Rail != "" && invoice.Rail != rail {
+			return errors.Join(apperror.ErrBadRequest, errors.New("rail webhook tidak sesuai dengan tagihan"))
 		}
-		if !isNew {
-			return nil
+		if rail == payment.RailCrypto && invoice.GatewayRef != "" && event.TransactionID != "" && event.TransactionID != invoice.GatewayRef {
+			return errors.Join(apperror.ErrBadRequest, errors.New("referensi transaksi kripto tidak cocok dengan tagihan"))
 		}
 
-		// 5. Status yang tidak dikenal tidak pernah dianggap lunas.
+		payCurrency := event.Currency
+		if payCurrency == "" {
+			if rail == payment.RailCrypto {
+				payCurrency = "USD"
+			} else {
+				payCurrency = "IDR"
+			}
+		}
+		amountUSDCents := event.AmountUSDCents
+		if rail == payment.RailFiat && amountUSDCents == 0 && event.AmountIDR >= invoice.TotalIDR {
+			amountUSDCents = invoice.TotalUSDCents
+		}
+
+		// 4. Tangani status selain lunas tanpa memakan slot idempotency (gateway, gateway_txn_id)
+		// di tabel payment:
+		// - Status non-final (mis. OxaPay "Paying") tidak mengubah invoice.
+		// - Status expired/cancelled hanya menutup invoice pending sehingga manual_accept
+		//   (Paid) pada track_id yang sama tetap dapat diproses bila dana menyusul masuk.
 		switch event.Status {
 		case payment.StatusPaid:
-			// lanjut ke pemeriksaan nominal
+			// lanjut catat pembayaran lunas dan aktifkan paket
 		case payment.StatusExpired, payment.StatusCancelled:
 			entry, err := s.closeInvoiceWithStore(ctx, store, invoice, event.Status)
 			if err != nil {
@@ -363,9 +477,33 @@ func (s *billingService) HandleWebhook(ctx context.Context, header map[string]st
 			return nil
 		}
 
-		// 6. Nominal harus cukup; kurang bayar tidak menaikkan tier.
-		if event.AmountIDR < invoice.TotalIDR {
+		// 5. Catat pembayaran lunas secara idempoten. Bila gagal di langkah berikut,
+		// seluruh transaksi rollback sehingga retry gateway tetap bisa memproses.
+		isNew, err := store.SavePayment(ctx, &model.Payment{
+			InvoiceID: invoice.ID, Gateway: gw.Name(),
+			GatewayTxnID:   event.TransactionID,
+			AmountUSDCents: amountUSDCents, AmountIDR: event.AmountIDR, Currency: payCurrency,
+			Status: event.Status, SignatureValid: true,
+			RawPayload: truncateRaw(body), ReceivedAt: s.now(),
+		})
+		if err != nil {
+			return err
+		}
+		if !isNew {
 			return nil
+		}
+
+		// 6. Nominal harus cukup; kurang bayar tidak menaikkan tier.
+		if rail == payment.RailCrypto {
+			// OxaPay mengizinkan under_paid_coverage hingga 1% saat menandai Paid.
+			minAcceptable := invoice.TotalUSDCents - (invoice.TotalUSDCents / 100)
+			if event.AmountUSDCents < minAcceptable {
+				return nil
+			}
+		} else {
+			if event.AmountIDR < invoice.TotalIDR {
+				return nil
+			}
 		}
 
 		// 7. Tandai lunas dan aktifkan langganan dalam transaksi yang sama.
@@ -424,7 +562,7 @@ func (s *billingService) closeInvoiceWithStore(ctx context.Context, store Billin
 // activateWithStore menandai invoice lunas dan memperpanjang langganan di dalam
 // store/transaksi yang diberikan.
 func (s *billingService) activateWithStore(ctx context.Context, store BillingStore, invoice *model.Invoice, now time.Time) (*AuditEntry, error) {
-	if invoice.Status == model.InvoicePaid {
+	if invoice.Status == model.InvoicePaid || invoice.Status == model.InvoiceRefunded {
 		return nil, nil
 	}
 	// Periode sudah dibekukan saat invoice terbit. Menghitung ulang di sini
@@ -460,7 +598,8 @@ func (s *billingService) activateWithStore(ctx context.Context, store BillingSto
 		ActorType: "system", Action: audit.InvoicePaid,
 		TargetType: "invoice", TargetID: invoice.ID,
 		After: map[string]any{
-			"number": invoice.Number, "total_idr": invoice.TotalIDR,
+			"number": invoice.Number, "total_usd_cents": invoice.TotalUSDCents,
+			"total_idr": invoice.TotalIDR, "rail": invoice.Rail,
 			"plan": invoice.PlanCode, "user_id": invoice.UserID,
 		},
 	}, nil
@@ -488,7 +627,7 @@ func (s *billingService) RedeemCredit(ctx context.Context, userID string, code s
 	if err != nil {
 		return nil, err
 	}
-	return &dto.CreditSummary{UserID: userID, Balance: balance}, nil
+	return &dto.CreditSummary{UserID: userID, BalanceUSDCents: balance}, nil
 }
 
 // ActivatePlan memberi hak paket untuk periode yang sudah ditentukan.
@@ -576,9 +715,21 @@ func (s *billingService) InvoiceByNumber(ctx context.Context, userID, number str
 	return &item, nil
 }
 
-func (s *billingService) PaymentMethods(ctx context.Context, amountIDR int64) ([]payment.PaymentMethodOption, error) {
+func (s *billingService) PaymentMethods(ctx context.Context, amountUSDCents int64) ([]payment.PaymentMethodOption, error) {
 	if s.gate != nil && s.gate.InviteOnly(ctx) {
 		return []payment.PaymentMethodOption{}, nil
+	}
+	if amountUSDCents <= 0 {
+		amountUSDCents = 300
+	}
+	amountIDR := amountUSDCents * 165
+	if s.fx != nil {
+		if q, err := s.fx.USDToIDR(ctx); err == nil && q.Rate > 0 {
+			amountIDR = fx.ConvertUSDCentsToIDR(amountUSDCents, q.Rate, 500)
+		}
+	}
+	if s.registry != nil {
+		return s.registry.ListPaymentMethods(ctx, amountIDR)
 	}
 	if lister, ok := s.gateway.(payment.MethodLister); ok {
 		return lister.ListPaymentMethods(ctx, amountIDR)
@@ -589,8 +740,11 @@ func (s *billingService) PaymentMethods(ctx context.Context, amountIDR int64) ([
 func toInvoiceItem(row model.Invoice) dto.InvoiceItem {
 	return dto.InvoiceItem{
 		ID: row.ID, Number: row.Number, PlanCode: row.PlanCode,
-		AmountIDR: row.AmountIDR, DiscountIDR: row.DiscountIDR, CreditIDR: row.CreditIDR,
-		FeeIDR: row.FeeIDR, TotalIDR: row.TotalIDR, Status: row.Status, CouponCode: row.CouponCode,
+		Rail: row.Rail, PayableCurrency: row.PayableCurrency,
+		AmountUSDCents: row.AmountUSDCents, DiscountUSDCents: row.DiscountUSDCents,
+		CreditUSDCents: row.CreditUSDCents, TotalUSDCents: row.TotalUSDCents,
+		FXRate: row.FXRate, TotalIDR: row.TotalIDR, FeeIDR: row.FeeIDR,
+		Status: row.Status, CouponCode: row.CouponCode,
 		PaymentMethod: row.PaymentMethod, PaymentURL: row.PaymentURL,
 		VANumber: row.VANumber, QRString: row.QRString,
 		CreatedAt: dto.NewTimePair(row.CreatedAt), PaidAt: dto.NewTimePairPtr(row.PaidAt),

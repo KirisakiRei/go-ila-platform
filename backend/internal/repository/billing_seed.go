@@ -16,31 +16,31 @@ import (
 func fiveTierCatalog(now time.Time) ([]model.Plan, map[string]map[string]string, map[string]int64) {
 	plans := []model.Plan{
 		{
-			Code: model.TierFree, Name: "Free", PriceIDR: 0, Interval: "monthly",
+			Code: model.TierFree, Name: "Free", PriceUSDCents: 0, Interval: "monthly",
 			IsActive: true, IsPublic: true, SortOrder: 0,
 			Description: "Pantau 1 pair (maks 2 cycle) ILA 2.0 tanpa penundaan.",
 			UpdatedAt:   now,
 		},
 		{
-			Code: model.TierBasic, Name: "Basic", PriceIDR: 45000, Interval: "monthly",
+			Code: model.TierBasic, Name: "Basic", PriceUSDCents: 300, Interval: "monthly",
 			IsActive: true, IsPublic: true, SortOrder: 1,
 			Description: "6 pair ILA 2.0, 1 pair ILA 3.0, eksekusi manual 1x/hari, dan ILA AI.",
 			UpdatedAt:   now,
 		},
 		{
-			Code: model.TierPlus, Name: "Plus", PriceIDR: 150000, Interval: "monthly",
+			Code: model.TierPlus, Name: "Plus", PriceUSDCents: 500, Interval: "monthly",
 			IsActive: true, IsPublic: true, SortOrder: 2,
 			Description: "12 pair, 2 akun broker, eksekusi otomatis maks 3x/hari/akun, ILA 2.0 & 3.0, serta Backtest.",
 			UpdatedAt:   now,
 		},
 		{
-			Code: model.TierUltimate, Name: "Ultimate", PriceIDR: 235000, Interval: "monthly",
+			Code: model.TierUltimate, Name: "Ultimate", PriceUSDCents: 900, Interval: "monthly",
 			IsActive: true, IsPublic: true, SortOrder: 3,
 			Description: "15 pair, 5 akun broker, eksekusi otomatis maks 5x/hari/akun, serta konektor lokal (MT5 EA, Desktop, Android).",
 			UpdatedAt:   now,
 		},
 		{
-			Code: model.TierPioneer, Name: "Pioneer", PriceIDR: 0, Interval: "monthly",
+			Code: model.TierPioneer, Name: "Pioneer", PriceUSDCents: 0, Interval: "monthly",
 			IsActive: true, IsPublic: false, SortOrder: 4,
 			Description: "Akses privat inner circle (invite-only): 20 pair, 10 akun broker, fitur penuh.",
 			UpdatedAt:   now,
@@ -142,27 +142,102 @@ func fiveTierCatalog(now time.Time) ([]model.Plan, map[string]map[string]string,
 
 	guards := map[string]int64{
 		model.TierFree:     0,
-		model.TierBasic:    25000,
-		model.TierPlus:     75000,
-		model.TierUltimate: 120000,
+		model.TierBasic:    150,
+		model.TierPlus:     300,
+		model.TierUltimate: 500,
 		model.TierPioneer:  0,
 	}
-
 	return plans, features, guards
 }
 
 func planRowMap(plan model.Plan) map[string]any {
 	return map[string]any{
-		"code":        plan.Code,
-		"name":        plan.Name,
-		"price_idr":   plan.PriceIDR,
-		"interval":    plan.Interval,
-		"is_active":   plan.IsActive,
-		"is_public":   plan.IsPublic,
-		"sort_order":  plan.SortOrder,
-		"description": plan.Description,
-		"updated_at":  plan.UpdatedAt,
+		"code":            plan.Code,
+		"name":            plan.Name,
+		"price_usd_cents": plan.PriceUSDCents,
+		"interval":        plan.Interval,
+		"is_active":       plan.IsActive,
+		"is_public":       plan.IsPublic,
+		"sort_order":      plan.SortOrder,
+		"description":     plan.Description,
+		"updated_at":      plan.UpdatedAt,
 	}
+}
+
+// MigrateBillingToUSD memastikan kolom legacy *_idr pada PostgreSQL memiliki
+// nilai bawaan 0 (tidak menolak INSERT baru) dan menyelaraskan paket berbayar
+// yang masih bernilai price_usd_cents=0 ke katalog USD awal ($3/$5/$9).
+func MigrateBillingToUSD(ctx context.Context, db *gorm.DB) error {
+	if db.Dialector.Name() == "postgres" {
+		legacyCols := []struct {
+			table string
+			col   string
+		}{
+			{"plan", "price_idr"},
+			{"price_override", "price_idr"},
+			{"pricing_guard", "min_price_idr"},
+			{"coupon", "min_amount_idr"},
+			{"coupon_redemption", "discount_idr"},
+			{"credit_balance", "balance_idr"},
+			{"credit_code", "amount_idr"},
+			{"credit_redemption", "amount_idr"},
+			{"credit_transaction", "delta_idr"},
+			{"credit_transaction", "balance_after"},
+			{"invoice", "amount_idr"},
+			{"invoice", "discount_idr"},
+			{"invoice", "credit_idr"},
+			{"invoice", "tax_idr"},
+			{"invoice", "total_idr"},
+			{"payment", "amount_idr"},
+			{"payment", "fee_idr"},
+			{"refund", "amount_idr"},
+		}
+		for _, item := range legacyCols {
+			stmt := fmt.Sprintf(
+				`DO $$ BEGIN
+					IF EXISTS (
+						SELECT 1 FROM information_schema.columns
+						WHERE table_name = '%s' AND column_name = '%s'
+					) THEN
+						ALTER TABLE %s ALTER COLUMN %s SET DEFAULT 0;
+						ALTER TABLE %s ALTER COLUMN %s DROP NOT NULL;
+					END IF;
+				END $$;`,
+				item.table, item.col, item.table, item.col, item.table, item.col,
+			)
+			if err := db.WithContext(ctx).Exec(stmt).Error; err != nil {
+				return fmt.Errorf("melonggarkan kolom legacy %s.%s: %w", item.table, item.col, err)
+			}
+		}
+	}
+
+	// Isi price_usd_cents & min_price_usd_cents bila baris lama baru ditambah
+	// kolom USD sehingga nilainya masih 0 untuk tier berbayar.
+	now := time.Now().UTC()
+	plans, _, guards := fiveTierCatalog(now)
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, p := range plans {
+			if p.PriceUSDCents <= 0 {
+				continue
+			}
+			if err := tx.Model(&model.Plan{}).
+				Where("code = ? AND price_usd_cents = 0", p.Code).
+				Updates(map[string]any{"price_usd_cents": p.PriceUSDCents, "updated_at": now}).Error; err != nil {
+				return fmt.Errorf("backfill price_usd_cents %s: %w", p.Code, err)
+			}
+		}
+		for code, minCents := range guards {
+			if minCents <= 0 {
+				continue
+			}
+			if err := tx.Model(&model.PricingGuard{}).
+				Where("plan_code = ? AND min_price_usd_cents = 0", code).
+				Updates(map[string]any{"min_price_usd_cents": minCents, "updated_at": now}).Error; err != nil {
+				return fmt.Errorf("backfill min_price_usd_cents %s: %w", code, err)
+			}
+		}
+		return nil
+	})
 }
 
 // SeedPlans mengisi paket bawaan bila belum ada. Nilainya sengaja dapat
@@ -194,27 +269,25 @@ func SeedPlans(ctx context.Context, db *gorm.DB) error {
 			// Pagar harga wajib ada: tanpa baris ini paket berbayar ditolak
 			// saat checkout. Paket yang ditambah admin juga harus punya pagar,
 			// jadi baris yang hilang dibuatkan dengan batas yang sama.
-			guard := &model.PricingGuard{PlanCode: code, MinPriceIDR: min, UpdatedBy: "seed", UpdatedAt: now}
+			guard := &model.PricingGuard{PlanCode: code, MinPriceUSDCents: min, UpdatedBy: "seed", UpdatedAt: now}
 			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(guard).Error; err != nil {
 				return fmt.Errorf("mengisi batas bawah %s: %w", code, err)
 			}
 		}
-
 		return nil
 	})
 }
 
 // SyncFiveTierPlans menyelaraskan harga, visibilitas, fitur, dan batas bawah
-// 5 tier ke database produksi secara eksplisit dan idempoten (plans/30).
+// 5 tier ke database produksi secara eksplisit dan idempoten (plans/30, plans/33).
 func SyncFiveTierPlans(ctx context.Context, db *gorm.DB) error {
 	now := time.Now().UTC()
 	plans, features, guards := fiveTierCatalog(now)
-
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, plan := range plans {
 			if err := tx.Model(&model.Plan{}).Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "code"}},
-				DoUpdates: clause.AssignmentColumns([]string{"name", "price_idr", "interval", "is_active", "is_public", "sort_order", "description", "updated_at"}),
+				DoUpdates: clause.AssignmentColumns([]string{"name", "price_usd_cents", "interval", "is_active", "is_public", "sort_order", "description", "updated_at"}),
 			}).Create(planRowMap(plan)).Error; err != nil {
 				return fmt.Errorf("menyelaraskan paket %s: %w", plan.Code, err)
 			}
@@ -233,10 +306,10 @@ func SyncFiveTierPlans(ctx context.Context, db *gorm.DB) error {
 		}
 
 		for code, min := range guards {
-			guard := &model.PricingGuard{PlanCode: code, MinPriceIDR: min, UpdatedBy: "sync-five-tier", UpdatedAt: now}
+			guard := &model.PricingGuard{PlanCode: code, MinPriceUSDCents: min, UpdatedBy: "sync-five-tier", UpdatedAt: now}
 			if err := tx.Clauses(clause.OnConflict{
 				Columns:   []clause.Column{{Name: "plan_code"}},
-				DoUpdates: clause.AssignmentColumns([]string{"min_price_idr", "updated_by", "updated_at"}),
+				DoUpdates: clause.AssignmentColumns([]string{"min_price_usd_cents", "updated_by", "updated_at"}),
 			}).Create(guard).Error; err != nil {
 				return fmt.Errorf("menyelaraskan batas bawah %s: %w", code, err)
 			}

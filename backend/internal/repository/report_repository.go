@@ -20,12 +20,12 @@ type ReportRepository interface {
 	NotificationSummary(ctx context.Context, from, to time.Time) (NotificationRow, error)
 }
 
-// RevenueRow adalah pendapatan satu hari.
+// RevenueRow adalah pendapatan satu hari dalam sen USD.
 type RevenueRow struct {
-	Day       time.Time
-	PaidIDR   int64
-	RefundIDR int64
-	Count     int64
+	Day            time.Time
+	PaidUSDCents   int64
+	RefundUSDCents int64
+	Count          int64
 }
 
 // CustomerRow adalah ringkasan pelanggan pada satu rentang.
@@ -38,9 +38,9 @@ type CustomerRow struct {
 
 // CouponUsageRow adalah pemakaian satu kupon.
 type CouponUsageRow struct {
-	Code        string
-	Uses        int64
-	DiscountIDR int64
+	Code             string
+	Uses             int64
+	DiscountUSDCents int64
 }
 
 // ExecutionRow adalah ringkasan eksekusi.
@@ -69,8 +69,8 @@ func NewReportRepository(db *gorm.DB) ReportRepository {
 // tidak terhitung dua kali (plans/15).
 func (r *reportRepository) Revenue(ctx context.Context, from, to time.Time) ([]RevenueRow, error) {
 	const query = `SELECT date_trunc('day', paid_at) AS day,
-			COALESCE(SUM(total_idr), 0) AS paid_idr,
-			0 AS refund_idr,
+			COALESCE(SUM(total_usd_cents), 0) AS paid_usd_cents,
+			0 AS refund_usd_cents,
 			COUNT(*) AS count
 		FROM invoice
 		WHERE status = 'paid' AND paid_at >= ? AND paid_at < ?
@@ -81,10 +81,10 @@ func (r *reportRepository) Revenue(ctx context.Context, from, to time.Time) ([]R
 	}
 
 	var refunds []struct {
-		Day      time.Time
-		TotalIDR int64
+		Day           time.Time
+		TotalUSDCents int64
 	}
-	refundQuery := `SELECT date_trunc('day', created_at) AS day, COALESCE(SUM(amount_idr), 0) AS total_idr
+	refundQuery := `SELECT date_trunc('day', created_at) AS day, COALESCE(SUM(amount_usd_cents), 0) AS total_usd_cents
 		FROM refund WHERE created_at >= ? AND created_at < ? GROUP BY 1`
 	if err := r.db.WithContext(ctx).Raw(refundQuery, from, to).Scan(&refunds).Error; err != nil {
 		return nil, fmt.Errorf("membaca refund: %w", err)
@@ -104,7 +104,7 @@ func (r *reportRepository) Revenue(ctx context.Context, from, to time.Time) ([]R
 			pos = len(rows) - 1
 			index[key] = pos
 		}
-		rows[pos].RefundIDR = refund.TotalIDR
+		rows[pos].RefundUSDCents = refund.TotalUSDCents
 	}
 	return rows, nil
 }
@@ -125,7 +125,7 @@ func (r *reportRepository) CustomerSummary(ctx context.Context, from, to time.Ti
 }
 
 func (r *reportRepository) CouponUsage(ctx context.Context, from, to time.Time) ([]CouponUsageRow, error) {
-	const query = `SELECT c.code, COUNT(r.id) AS uses, COALESCE(SUM(r.discount_idr), 0) AS discount_idr
+	const query = `SELECT c.code, COUNT(r.id) AS uses, COALESCE(SUM(r.discount_usd_cents), 0) AS discount_usd_cents
 		FROM coupon c
 		LEFT JOIN coupon_redemption r ON r.coupon_id = c.id AND r.redeemed_at >= ? AND r.redeemed_at < ?
 		GROUP BY c.code ORDER BY uses DESC`

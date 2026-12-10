@@ -16,7 +16,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { Button, Skeleton } from '@/components/ui'
-import { formatIDR } from '@/features/admin/lib/format'
+import { formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { cn } from '@/lib/utils'
 import type { PlanBenefit } from '@/pages/public/lib/plan-benefits'
 import {
@@ -49,7 +49,9 @@ type CheckoutMobileViewProps = {
   onCopy: (text: string) => void
   basePrice: number
   finalPrice: number
+  fxRate?: number
   estimatedTotal: number
+  estimatedTotalIDR?: number
   coupon: string
   onCouponChange: (value: string) => void
   appliedCoupon: string | null
@@ -88,7 +90,9 @@ export function CheckoutMobileView({
   onCopy,
   basePrice,
   finalPrice,
+  fxRate,
   estimatedTotal,
+  estimatedTotalIDR,
   coupon,
   onCouponChange,
   appliedCoupon,
@@ -141,7 +145,22 @@ export function CheckoutMobileView({
   }, [invoice?.paid_at?.wib])
 
   const currentFee = formatFeeDisplay(currentMethod)
-  const invoiceGrandTotal = invoice ? invoice.total_idr + (invoice.fee_idr ?? 0) : finalPrice
+  const isCryptoSelected = currentMethod.category === 'crypto' || currentMethod.rail === 'crypto'
+  const isCryptoInvoice = Boolean(
+    invoice &&
+      (invoice.rail === 'crypto' || invoice.payable_currency === 'USD' || invoiceMethod.category === 'crypto'),
+  )
+  const invoiceGrandTotalIDR = invoice ? invoice.total_idr + (invoice.fee_idr ?? 0) : 0
+  const invoiceDisplayTotal = invoice
+    ? isCryptoInvoice
+      ? formatUSD(invoice.total_usd_cents)
+      : formatIDR(invoiceGrandTotalIDR)
+    : formatUSD(finalPrice)
+  const summaryTotalLabel = isCryptoSelected
+    ? formatUSD(estimatedTotal)
+    : estimatedTotalIDR && estimatedTotalIDR > 0
+      ? formatIDR(estimatedTotalIDR)
+      : formatUSD(estimatedTotal)
   const paymentSteps = getPaymentSteps(invoice?.payment_method ?? invoiceMethod.code, invoiceMethod.category)
 
   return (
@@ -211,7 +230,7 @@ export function CheckoutMobileView({
                 <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">{planAudience}</p>
                 <div className="mt-3 flex items-baseline justify-between gap-2 border-t border-border/70 pt-3">
                   <span className="text-[11px] text-muted-foreground">Masa aktif 30 hari</span>
-                  <span className="text-base font-bold tabular-nums text-foreground">{formatIDR(basePrice)}</span>
+                  <span className="text-base font-bold tabular-nums text-foreground">{formatUSD(basePrice)}</span>
                 </div>
                 {benefits.length > 0 && (
                   <ul className="mt-3 grid grid-cols-1 gap-1.5 border-t border-border/70 pt-3">
@@ -343,12 +362,12 @@ export function CheckoutMobileView({
             <div className="mt-2.5 space-y-2 text-[11.5px]">
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">Harga paket</span>
-                <span className="font-medium tabular-nums text-foreground">{formatIDR(basePrice)}</span>
+                <span className="font-medium tabular-nums text-foreground">{formatUSD(basePrice)}</span>
               </div>
               {couponDiscount > 0 && (
                 <div className="flex justify-between gap-2 text-emerald-700 dark:text-emerald-400">
                   <span>Diskon voucher</span>
-                  <span className="font-semibold tabular-nums">− {formatIDR(couponDiscount)}</span>
+                  <span className="font-semibold tabular-nums">− {formatUSD(couponDiscount)}</span>
                 </div>
               )}
               {useCredit && (
@@ -365,16 +384,24 @@ export function CheckoutMobileView({
                     currentFee.isFree ? 'text-emerald-700 dark:text-emerald-400' : 'text-foreground',
                   )}
                 >
-                  {currentFee.isFree
-                    ? 'Gratis'
-                    : currentMethod.fee_idr > 0
-                      ? `+ ${formatIDR(currentMethod.fee_idr)}`
-                      : 'Ditanggung pembeli'}
+                  {isCryptoSelected
+                    ? 'Network fee (BEP20)'
+                    : currentFee.isFree
+                      ? 'Gratis'
+                      : currentMethod.fee_idr > 0
+                        ? `+ ${formatIDR(currentMethod.fee_idr)}`
+                        : 'Ditanggung pembeli'}
                 </span>
               </div>
+              {!isCryptoSelected && fxRate && fxRate > 0 ? (
+                <div className="flex justify-between gap-2 text-muted-foreground">
+                  <span>Kurs estimasi</span>
+                  <span className="tabular-nums">1 USD ≈ {formatIDR(Math.round(fxRate))}</span>
+                </div>
+              ) : null}
               <div className="flex items-baseline justify-between gap-2 border-t border-border pt-2.5">
                 <span className="text-[12.5px] font-bold text-foreground">Total Pembayaran</span>
-                <span className="text-lg font-bold tabular-nums text-foreground">{formatIDR(estimatedTotal)}</span>
+                <span className="text-lg font-bold tabular-nums text-foreground">{summaryTotalLabel}</span>
               </div>
             </div>
           </div>
@@ -391,7 +418,7 @@ export function CheckoutMobileView({
             <div className="flex items-center gap-3">
               <div className="min-w-0">
                 <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Total Bayar</p>
-                <p className="text-base font-bold tabular-nums text-foreground">{formatIDR(estimatedTotal)}</p>
+                <p className="text-base font-bold tabular-nums text-foreground">{summaryTotalLabel}</p>
               </div>
               <Button
                 className="ml-auto h-10 flex-1 gap-1.5 text-xs font-semibold"
@@ -439,13 +466,15 @@ export function CheckoutMobileView({
               Total Yang Harus Dibayar
             </p>
             <p className="mt-1 text-2xl font-bold tracking-tight tabular-nums text-foreground">
-              {formatIDR(invoiceGrandTotal)}
+              {invoiceDisplayTotal}
             </p>
-            {invoice.fee_idr > 0 && (
+            {isCryptoInvoice ? (
+              <p className="mt-1 text-[10.5px] text-muted-foreground">USDT (BEP20) · OxaPay Hosted Invoice</p>
+            ) : invoice.fee_idr > 0 ? (
               <p className="mt-1 text-[10.5px] text-muted-foreground tabular-nums">
                 Paket {formatIDR(invoice.total_idr)} + Biaya layanan {formatIDR(invoice.fee_idr)}
               </p>
-            )}
+            ) : null}
             <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
               Nomor invoice <span className="font-mono font-semibold text-foreground">{invoice.number}</span>
             </p>
@@ -617,7 +646,7 @@ export function CheckoutMobileView({
               Terima kasih, pembayaran Anda telah kami terima dan paket langsung aktif.
             </p>
             <p className="mt-3 text-2xl font-bold tracking-tight tabular-nums text-foreground">
-              {formatIDR(invoiceGrandTotal)}
+              {invoiceDisplayTotal}
             </p>
             <span className="mt-2 inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
               <Check className="h-3 w-3" />
@@ -656,15 +685,17 @@ export function CheckoutMobileView({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11.5px] font-semibold text-foreground">{planName}</span>
                 <span className="text-[11.5px] tabular-nums text-muted-foreground">
-                  {formatIDR(invoice.total_idr)}
+                  {formatUSD(invoice.total_usd_cents)}
                 </span>
               </div>
               <div className="mt-2 space-y-1.5 border-t border-border/70 pt-2 text-[11px]">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Subtotal</span>
-                  <span className="tabular-nums text-foreground">{formatIDR(invoice.total_idr)}</span>
-                </div>
-                {invoice.fee_idr > 0 && (
+                {!isCryptoInvoice && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Subtotal</span>
+                    <span className="tabular-nums text-foreground">{formatIDR(invoice.total_idr)}</span>
+                  </div>
+                )}
+                {!isCryptoInvoice && invoice.fee_idr > 0 && (
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Biaya layanan</span>
                     <span className="tabular-nums text-foreground">{formatIDR(invoice.fee_idr)}</span>
@@ -672,7 +703,7 @@ export function CheckoutMobileView({
                 )}
                 <div className="flex items-baseline justify-between border-t border-border/70 pt-1.5">
                   <span className="font-bold text-foreground">Total Dibayar</span>
-                  <span className="font-bold tabular-nums text-foreground">{formatIDR(invoiceGrandTotal)}</span>
+                  <span className="font-bold tabular-nums text-foreground">{invoiceDisplayTotal}</span>
                 </div>
               </div>
             </div>

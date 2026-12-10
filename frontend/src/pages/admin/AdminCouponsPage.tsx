@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminCouponApi } from '@/lib/admin-api'
-import { formatIDR, formatInvoice, formatPercent } from '@/features/admin/lib/format'
+import { dollarsToCents, formatInvoice, formatPercent, formatUSD } from '@/features/admin/lib/format'
 import { Can } from '@/features/admin/components/Can'
 import {
   Alert,
@@ -153,7 +153,7 @@ export default function AdminCouponsPage() {
                   <TableCell className="text-[12px]">
                     {row.discount_type === 'percent'
                       ? formatPercent(row.discount_value)
-                      : formatIDR(row.discount_value)}
+                      : formatUSD(row.discount_value)}
                   </TableCell>
                   <TableCell className="text-[11px] text-muted-foreground">
                     {formatInvoice(row.starts_at.wib)} → {formatInvoice(row.ends_at.wib)}
@@ -181,7 +181,8 @@ export default function AdminCouponsPage() {
                   </TableCell>
                 </TableRow>
               ))}
-            </TableBody>          </Table>
+            </TableBody>
+          </Table>
           {paginasi.total > 0 && (
             <div className="border-t border-border px-3 py-2">
               <Pagination
@@ -224,7 +225,7 @@ function CreateCouponForm({
         code: code.toUpperCase(),
         description: '',
         discount_type: type,
-        discount_value: Number(value.replace(/[^\d]/g, '')),
+        discount_value: type === 'fixed' ? dollarsToCents(value) : Number(value.replace(/[^\d]/g, '')),
         starts_at: new Date(startsAt).toISOString(),
         ends_at: new Date(endsAt).toISOString(),
         max_per_user: Number(maxPerUser) || 1,
@@ -249,13 +250,18 @@ function CreateCouponForm({
             value={type}
             onChange={(event) => setType(event.target.value as 'percent' | 'fixed')}
           >
-            <option value="percent">Persen</option>
-            <option value="fixed">Rupiah</option>
+            <option value="percent">Persen (%)</option>
+            <option value="fixed">Nominal Tetap (USD)</option>
           </Select>
         </div>
         <div className="flex flex-col gap-1">
-          <Label htmlFor="coupon-value">Nilai</Label>
-          <Input id="coupon-value" value={value} onChange={(event) => setValue(event.target.value)} />
+          <Label htmlFor="coupon-value">{type === 'fixed' ? 'Nilai potongan (USD, contoh: 1.50)' : 'Nilai (%)'}</Label>
+          <Input
+            id="coupon-value"
+            value={value}
+            inputMode={type === 'fixed' ? 'decimal' : 'numeric'}
+            onChange={(event) => setValue(event.target.value)}
+          />
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="coupon-per-user">Maksimal per pengguna</Label>

@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, ShieldCheck, Sparkles, Tag, Wallet } from 'lucide-react'
 import { request } from '@/lib/http'
 import { publicPlanApi } from '@/lib/admin-api'
-import { formatIDR } from '@/features/admin/lib/format'
+import { formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { cn } from '@/lib/utils'
 import {
   Alert,
@@ -24,6 +24,7 @@ import { formatPlanBenefits, getPlanAudience } from '@/pages/public/lib/plan-ben
 import { CheckoutMobileView } from '@/pages/components/CheckoutMobileView'
 import { CheckoutPaymentView } from '@/pages/components/CheckoutPaymentView'
 import {
+  estimateIDRFromUSDCents,
   FALLBACK_PAYMENT_METHODS,
   PAYMENT_CATEGORIES,
   formatFeeDisplay,
@@ -35,9 +36,14 @@ import type { TimePair } from '@/types/api'
 
 type CheckoutResult = {
   invoice_number: string
-  total_idr: number
+  rail?: 'fiat' | 'crypto' | string
+  payable_currency?: string
+  total_usd_cents: number
+  fx_rate?: number
+  total_idr?: number
   fee_idr?: number
   payment_method?: string
+  reference?: string
   payment_url?: string
   va_number?: string
   qr_string?: string
@@ -48,7 +54,11 @@ type CheckoutResult = {
 type InvoiceDetailResponse = {
   number: string
   plan_code: string
-  total_idr: number
+  rail?: 'fiat' | 'crypto' | string
+  payable_currency?: string
+  total_usd_cents: number
+  fx_rate?: number
+  total_idr?: number
   fee_idr?: number
   status: string
   payment_method?: string
@@ -104,7 +114,11 @@ export default function CheckoutPage() {
       return {
         number: polled.number,
         plan_code: polled.plan_code,
-        total_idr: polled.total_idr,
+        rail: polled.rail || createdInvoice?.rail,
+        payable_currency: polled.payable_currency || createdInvoice?.payable_currency,
+        total_usd_cents: polled.total_usd_cents ?? createdInvoice?.total_usd_cents ?? 0,
+        fx_rate: polled.fx_rate ?? createdInvoice?.fx_rate,
+        total_idr: polled.total_idr ?? createdInvoice?.total_idr ?? 0,
         fee_idr: polled.fee_idr ?? createdInvoice?.fee_idr ?? 0,
         status: polled.status,
         payment_method: polled.payment_method || createdInvoice?.payment_method,
@@ -131,13 +145,14 @@ export default function CheckoutPage() {
   }, [plans.data, effectivePlanCode])
 
   const benefits = activePlan ? formatPlanBenefits(activePlan) : []
-  const basePrice = activePlan?.price_idr ?? 299000
+  const basePrice = activePlan?.price_usd_cents ?? 300
   const finalPrice = Math.max(0, basePrice - couponDiscount)
+  const fxRate = activePlan?.fx_rate ?? 0
 
-  // Ambil daftar metode & biaya layanan dinamis dari gateway (fallback ke 7 kanal aktif).
+  // Ambil daftar metode & biaya layanan dinamis dari gateway (Fiat + Crypto).
   const methodsQuery = useQuery({
     queryKey: ['billing', 'payment-methods', finalPrice],
-    queryFn: () => request<PaymentMethodOption[]>(`/billing/payment-methods?amount=${finalPrice}`),
+    queryFn: () => request<PaymentMethodOption[]>(`/billing/payment-methods?amount_usd_cents=${finalPrice}`),
     staleTime: 5 * 60 * 1000,
   })
 
@@ -161,7 +176,13 @@ export default function CheckoutPage() {
     return currentMethod
   }, [activeInvoice?.payment_method, paymentMethods, currentMethod])
 
-  const estimatedTotal = finalPrice + (currentMethod.fee_by_customer ? currentMethod.fee_idr : 0)
+  const isCryptoSelected = currentMethod.category === 'crypto' || currentMethod.rail === 'crypto'
+  const estimatedSubtotalIDR = estimateIDRFromUSDCents(finalPrice, fxRate)
+  const estimatedTotal = finalPrice
+  const estimatedTotalIDR =
+    estimatedSubtotalIDR > 0
+      ? estimatedSubtotalIDR + (currentMethod.fee_by_customer ? currentMethod.fee_idr : 0)
+      : 0
 
   const checkout = useMutation({
     mutationFn: () =>
@@ -178,10 +199,15 @@ export default function CheckoutPage() {
       setCreatedInvoice({
         number: result.invoice_number,
         plan_code: planCodeParam,
-        total_idr: result.total_idr,
+        rail: result.rail,
+        payable_currency: result.payable_currency,
+        total_usd_cents: result.total_usd_cents ?? finalPrice,
+        fx_rate: result.fx_rate,
+        total_idr: result.total_idr ?? 0,
         fee_idr: result.fee_idr ?? 0,
         status: result.status,
         payment_method: result.payment_method ?? selectedMethod,
+        reference: result.reference,
         payment_url: result.payment_url,
         va_number: result.va_number,
         qr_string: result.qr_string,
@@ -285,7 +311,9 @@ export default function CheckoutPage() {
         onCopy={handleCopy}
         basePrice={basePrice}
         finalPrice={finalPrice}
+        fxRate={fxRate}
         estimatedTotal={estimatedTotal}
+        estimatedTotalIDR={estimatedTotalIDR}
         coupon={coupon}
         onCouponChange={setCoupon}
         appliedCoupon={appliedCoupon}
@@ -414,7 +442,7 @@ export default function CheckoutPage() {
                           </p>
                         </div>
                         <div className="shrink-0 text-right">
-                          <p className="text-lg font-bold tabular-nums text-foreground">{formatIDR(basePrice)}</p>
+                          <p className="text-lg font-bold tabular-nums text-foreground">{formatUSD(basePrice)}</p>
                           <p className="text-[11px] text-muted-foreground">/ 30 hari</p>
                         </div>
                       </div>
@@ -576,12 +604,12 @@ export default function CheckoutPage() {
                   <div className="space-y-2 text-xs">
                     <div className="flex justify-between text-muted-foreground">
                       <span>Harga Paket ({activePlan?.name ?? effectivePlanCode})</span>
-                      <span className="font-medium tabular-nums text-foreground">{formatIDR(basePrice)}</span>
+                      <span className="font-medium tabular-nums text-foreground">{formatUSD(basePrice)}</span>
                     </div>
                     {couponDiscount > 0 && (
                       <div className="flex justify-between font-medium text-emerald-600 dark:text-emerald-400">
                         <span>Potongan Voucher</span>
-                        <span className="tabular-nums">- {formatIDR(couponDiscount)}</span>
+                        <span className="tabular-nums">- {formatUSD(couponDiscount)}</span>
                       </div>
                     )}
                     {useCredit && (
@@ -602,20 +630,38 @@ export default function CheckoutPage() {
                           currentFee.isFree ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground',
                         )}
                       >
-                        {currentFee.isFree
-                          ? 'Gratis'
-                          : currentMethod.fee_idr > 0
-                            ? `+ ${formatIDR(currentMethod.fee_idr)}`
-                            : 'Ditanggung pembeli'}
+                        {isCryptoSelected
+                          ? 'Network fee (BEP20)'
+                          : currentFee.isFree
+                            ? 'Gratis'
+                            : currentMethod.fee_idr > 0
+                              ? `+ ${formatIDR(currentMethod.fee_idr)}`
+                              : 'Ditanggung pembeli'}
                       </span>
                     </div>
+                    {!isCryptoSelected && fxRate > 0 && (
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Estimasi Kurs</span>
+                        <span className="tabular-nums">1 USD ≈ {formatIDR(Math.round(fxRate))}</span>
+                      </div>
+                    )}
                     <div className="flex items-baseline justify-between border-t border-border pt-3">
                       <div>
                         <p className="text-sm font-bold text-foreground">Total Pembayaran</p>
-                        <p className="text-[11px] text-muted-foreground">Masa aktif 30 hari</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {isCryptoSelected
+                            ? 'Dibayar dalam USDT (BEP20)'
+                            : estimatedTotalIDR > 0
+                              ? `Setara ${formatUSD(finalPrice)} · Masa aktif 30 hari`
+                              : 'Masa aktif 30 hari'}
+                        </p>
                       </div>
                       <span className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
-                        {formatIDR(estimatedTotal)}
+                        {isCryptoSelected
+                          ? formatUSD(estimatedTotal)
+                          : estimatedTotalIDR > 0
+                            ? formatIDR(estimatedTotalIDR)
+                            : formatUSD(estimatedTotal)}
                       </span>
                     </div>
                   </div>

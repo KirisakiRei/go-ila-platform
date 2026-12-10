@@ -51,3 +51,46 @@ func TestManualMenolakPembayaranDaring(t *testing.T) {
 		t.Fatalf("refund manual harus boleh: %v", err)
 	}
 }
+
+func TestHybridRegistryFiatAndCrypto(t *testing.T) {
+	cfg := &config.Config{
+		PublicURL:             "https://rekavia.com",
+		PaymentFiatProvider:   payment.ProviderDuitku,
+		DuitkuEnv:             "sandbox",
+		DuitkuMerchantCode:    "DS001",
+		DuitkuAPIKey:          "duitku-key",
+		PaymentCryptoProvider: payment.ProviderOxaPay,
+		PaymentCryptoSandbox:  true,
+		PaymentCryptoNetwork:  "BSC",
+		OxaPayMerchantAPIKey:  "oxapay-key",
+	}
+	reg, err := payment.NewRegistryFromConfig(cfg)
+	if err != nil {
+		t.Fatalf("NewRegistryFromConfig gagal: %v", err)
+	}
+	if reg.ForRail(payment.RailFiat).Name() != payment.ProviderDuitku {
+		t.Fatalf("fiat = %q", reg.ForRail(payment.RailFiat).Name())
+	}
+	if reg.ForRail(payment.RailCrypto).Name() != payment.ProviderOxaPay {
+		t.Fatalf("crypto = %q", reg.ForRail(payment.RailCrypto).Name())
+	}
+	if payment.ResolveRail("CRYPTO_USDT_BEP20") != payment.RailCrypto {
+		t.Fatal("CRYPTO_USDT_BEP20 seharusnya masuk rail crypto")
+	}
+	if payment.ResolveRail("SP") != payment.RailFiat {
+		t.Fatal("SP seharusnya masuk rail fiat")
+	}
+	methods, err := reg.ListPaymentMethods(context.Background(), 55000)
+	if err != nil {
+		t.Fatalf("ListPaymentMethods gagal: %v", err)
+	}
+	foundCrypto := false
+	for _, m := range methods {
+		if m.Code == payment.MethodCryptoUSDTBEP20 && m.Rail == payment.RailCrypto {
+			foundCrypto = true
+		}
+	}
+	if !foundCrypto {
+		t.Fatalf("metode crypto tidak muncul: %+v", methods)
+	}
+}

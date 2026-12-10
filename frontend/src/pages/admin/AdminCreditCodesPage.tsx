@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminCreditCodeApi } from '@/lib/admin-api'
-import { formatIDR, formatInvoice } from '@/features/admin/lib/format'
+import { dollarsToCents, formatInvoice, formatUSD } from '@/features/admin/lib/format'
 import { Can } from '@/features/admin/components/Can'
 import {
   Alert,
@@ -146,7 +146,7 @@ export default function AdminCreditCodesPage() {
                 <TableRow key={row.id}>
                   <TableCell className="text-[13px] font-medium">{row.code}</TableCell>
                   <TableCell className="text-right text-[12px] tabular-nums">
-                    {formatIDR(row.amount_idr)}
+                    {formatUSD(row.amount_usd_cents)}
                   </TableCell>
                   <TableCell className="text-[11px] text-muted-foreground">
                     {formatInvoice(row.starts_at.wib)} → {formatInvoice(row.ends_at.wib)}
@@ -174,7 +174,8 @@ export default function AdminCreditCodesPage() {
                   </TableCell>
                 </TableRow>
               ))}
-            </TableBody>          </Table>
+            </TableBody>
+          </Table>
           {paginasi.total > 0 && (
             <div className="border-t border-border px-3 py-2">
               <Pagination
@@ -215,7 +216,7 @@ function CreateCreditCodeForm({
     mutationFn: () =>
       adminCreditCodeApi.create({
         code: code.toUpperCase(),
-        amount_idr: Number(amount.replace(/[^\d]/g, '')),
+        amount_usd_cents: dollarsToCents(amount),
         max_redemptions: Number(maxRedemptions) || 1,
         max_per_user: Number(maxPerUser) || 1,
         starts_at: new Date(startsAt).toISOString(),
@@ -240,11 +241,12 @@ function CreateCreditCodeForm({
           />
         </div>
         <div className="flex flex-col gap-1">
-          <Label htmlFor="credit-amount">Nilai (Rp)</Label>
+          <Label htmlFor="credit-amount">Nilai (USD, contoh: 2 atau 1.50)</Label>
           <Input
             id="credit-amount"
             value={amount}
-            onChange={(event) => setAmount(event.target.value.replace(/[^\d]/g, ''))}
+            inputMode="decimal"
+            onChange={(event) => setAmount(event.target.value)}
           />
         </div>
         <div className="flex flex-col gap-1">

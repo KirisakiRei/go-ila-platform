@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Check, Minus } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatIDR } from '@/features/admin/lib/format'
+import { formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { publicPlanApi } from '@/lib/admin-api'
 import type { PublicPlan } from '@/types/admin'
 import type { PageSection } from '@/types/system'
@@ -231,16 +231,20 @@ export default function PricingPage() {
                     }
                   >
                     <p className="tabular text-[30px] font-semibold leading-none tracking-tight">
-                      {plan.price_idr === 0 ? 'Gratis' : formatIDR(plan.price_idr)}
+                      {plan.price_usd_cents === 0 ? 'Gratis' : formatUSD(plan.price_usd_cents)}
                     </p>
                     <p
                       className={
                         highlight
-                          ? 'mt-1.5 text-[11px] uppercase tracking-[0.1em] text-zinc-500'
-                          : 'mt-1.5 text-[11px] uppercase tracking-[0.1em] text-[#a1a1aa]'
+                          ? 'mt-1.5 text-[11px] uppercase tracking-[0.1em] text-zinc-400'
+                          : 'mt-1.5 text-[11px] uppercase tracking-[0.1em] text-[#71717a]'
                       }
                     >
-                      {plan.price_idr === 0 ? 'Selamanya' : 'Per bulan'}
+                      {plan.price_usd_cents === 0
+                        ? 'Selamanya'
+                        : plan.estimated_idr
+                          ? `≈ ${formatIDR(plan.estimated_idr)} / bulan`
+                          : 'Per bulan'}
                     </p>
                   </div>
 
@@ -282,7 +286,7 @@ export default function PricingPage() {
                         : 'mt-7 inline-flex items-center justify-center rounded-lg border border-zinc-300 px-4 py-2.5 text-[13px] font-medium text-[#09090b] transition-colors hover:bg-zinc-100'
                     }
                   >
-                    {plan.price_idr === 0 ? 'Mulai gratis' : `Pilih ${plan.name}`}
+                    {plan.price_usd_cents === 0 ? 'Mulai gratis' : `Pilih ${plan.name}`}
                   </a>
                 </article>
               )
@@ -323,7 +327,7 @@ export default function PricingPage() {
                       >
                         {plan.name}
                         <span className="tabular mt-0.5 block text-[11px] font-normal text-[#71717a]">
-                          {plan.price_idr === 0 ? 'Gratis' : formatIDR(plan.price_idr)}
+                          {plan.price_usd_cents === 0 ? 'Gratis' : formatUSD(plan.price_usd_cents)}
                         </span>
                       </th>
                     ))}

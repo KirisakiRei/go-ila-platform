@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ExternalLink, ShieldCheck, Wallet } from 'lucide-react'
 import { adminPaymentGatewayApi } from '@/lib/admin-api'
-import { formatIDR } from '@/features/admin/lib/format'
+import { formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import { useInviteOnly } from '@/lib/use-invite-only'
 import { cn } from '@/lib/utils'
@@ -21,6 +21,7 @@ import {
 } from '@/components/ui'
 import { CheckoutPaymentView } from '@/pages/components/CheckoutPaymentView'
 import {
+  estimateIDRFromUSDCents,
   FALLBACK_PAYMENT_METHODS,
   PAYMENT_CATEGORIES,
   formatFeeDisplay,
@@ -30,24 +31,26 @@ import {
 import { PaymentChannelBadge } from '@/pages/components/QrisCanvas'
 
 const PRESET_AMOUNTS = [
-  { label: 'ILA Basic', amount: 299000 },
-  { label: 'ILA Plus', amount: 599000 },
-  { label: 'Tes Nominal Kecil', amount: 50000 },
+  { label: 'ILA Basic ($3)', cents: 300 },
+  { label: 'ILA Plus ($5)', cents: 500 },
+  { label: 'ILA Ultimate ($9)', cents: 900 },
+  { label: 'Tes $1', cents: 100 },
 ]
 
 const FALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000
 
 /**
  * Tab Sandbox Pembayaran — khusus Dashboard Admin (tersembunyi total dari user
- * biasa saat INVITE_ONLY aktif). Memakai UI white-label checkout yang sama agar
- * admin bisa menguji seluruh channel Duitku Sandbox tanpa menyentuh tabel invoice pelanggan.
+ * biasa saat INVITE_ONLY aktif). Memakai UI checkout yang sama agar admin bisa
+ * menguji rail Fiat (Duitku Sandbox) maupun Crypto (OxaPay Sandbox) tanpa
+ * menyentuh tabel invoice pelanggan.
  */
 export default function AdminPaymentSandboxPage() {
   const { can } = usePermissions()
   const inviteOnly = useInviteOnly()
   const canRunSandbox = can('billing.manual')
 
-  const [amountIDR, setAmountIDR] = useState<number>(299000)
+  const [amountUSDCents, setAmountUSDCents] = useState<number>(300)
   const [selectedMethod, setSelectedMethod] = useState<string>('SP')
   const [customerEmail, setCustomerEmail] = useState('sandbox-tester@rekavia.com')
   const [customerName, setCustomerName] = useState('Tester Sandbox ILA')
@@ -55,8 +58,8 @@ export default function AdminPaymentSandboxPage() {
   const [sandboxInvoice, setSandboxInvoice] = useState<CheckoutInvoiceState | null>(null)
 
   const overview = useQuery({
-    queryKey: ['admin', 'payment-gateway', 'overview', amountIDR],
-    queryFn: () => adminPaymentGatewayApi.overview(amountIDR),
+    queryKey: ['admin', 'payment-gateway', 'overview', amountUSDCents],
+    queryFn: () => adminPaymentGatewayApi.overview(amountUSDCents),
     staleTime: 60 * 1000,
   })
 
@@ -71,6 +74,8 @@ export default function AdminPaymentSandboxPage() {
     return methods.find((m) => m.code === selectedMethod) ?? methods[0] ?? FALLBACK_PAYMENT_METHODS[0]!
   }, [methods, selectedMethod])
 
+  const isCryptoSelected = currentMethod.category === 'crypto' || currentMethod.rail === 'crypto'
+
   const invoiceMethod = useMemo(() => {
     const code = sandboxInvoice?.payment_method?.toUpperCase()
     if (code) {
@@ -80,11 +85,20 @@ export default function AdminPaymentSandboxPage() {
     return currentMethod
   }, [sandboxInvoice?.payment_method, methods, currentMethod])
 
-  // Polling status langsung ke Duitku Sandbox tiap 5 detik selama masih pending.
+  const isCryptoInvoice = sandboxInvoice?.rail === 'crypto'
+  const statusTargetId = isCryptoInvoice
+    ? sandboxInvoice?.reference || sandboxInvoice?.number || ''
+    : sandboxInvoice?.number || ''
+
+  // Polling status langsung ke Duitku / OxaPay Sandbox tiap 5 detik selama masih pending.
   const statusQuery = useQuery({
-    queryKey: ['admin', 'payment-gateway', 'sandbox-status', sandboxInvoice?.number ?? ''],
-    queryFn: () => adminPaymentGatewayApi.sandboxStatus(sandboxInvoice!.number),
-    enabled: Boolean(sandboxInvoice?.number),
+    queryKey: ['admin', 'payment-gateway', 'sandbox-status', statusTargetId, sandboxInvoice?.rail ?? 'fiat'],
+    queryFn: () =>
+      adminPaymentGatewayApi.sandboxStatus(
+        statusTargetId,
+        isCryptoInvoice ? 'crypto' : 'fiat',
+      ),
+    enabled: Boolean(statusTargetId),
     refetchInterval: (q) => {
       const st = q.state.data?.status ?? sandboxInvoice?.status
       return st === 'pending' ? 5000 : false
@@ -103,7 +117,8 @@ export default function AdminPaymentSandboxPage() {
   const createSandbox = useMutation({
     mutationFn: () =>
       adminPaymentGatewayApi.sandboxCheckout({
-        amount_idr: amountIDR,
+        rail: isCryptoSelected ? 'crypto' : 'fiat',
+        amount_usd_cents: amountUSDCents,
         payment_method: selectedMethod,
         customer_email: customerEmail.trim() || undefined,
         customer_name: customerName.trim() || undefined,
@@ -111,10 +126,15 @@ export default function AdminPaymentSandboxPage() {
     onSuccess: (res) => {
       setSandboxInvoice({
         number: res.invoice_number,
-        total_idr: res.total_idr,
+        rail: res.rail ?? (isCryptoSelected ? 'crypto' : 'fiat'),
+        payable_currency: res.payable_currency ?? (isCryptoSelected ? 'USD' : 'IDR'),
+        total_usd_cents: res.total_usd_cents ?? amountUSDCents,
+        fx_rate: res.fx_rate,
+        total_idr: res.total_idr ?? 0,
         fee_idr: res.fee_idr ?? 0,
         status: res.status,
         payment_method: res.payment_method ?? selectedMethod,
+        reference: res.reference,
         payment_url: res.payment_url,
         va_number: res.va_number,
         qr_string: res.qr_string,
@@ -146,7 +166,14 @@ export default function AdminPaymentSandboxPage() {
 
   const remainingMs = expiresAtMs ? Math.max(0, expiresAtMs - now) : FALLBACK_WINDOW_MS
   const currentFee = formatFeeDisplay(currentMethod)
-  const estimatedTotal = amountIDR + (currentMethod.fee_by_customer ? currentMethod.fee_idr : 0)
+  const fxRate = overview.data?.fx_rate ?? 0
+  const estimatedSubtotalIDR = estimateIDRFromUSDCents(amountUSDCents, fxRate)
+  const estimatedTotalIDR =
+    estimatedSubtotalIDR > 0
+      ? estimatedSubtotalIDR + (currentMethod.fee_by_customer ? currentMethod.fee_idr : 0)
+      : 0
+  const selectedRailStatus = isCryptoSelected ? overview.data?.crypto : (overview.data?.fiat ?? overview.data)
+  const selectedRailReady = Boolean(selectedRailStatus?.is_sandbox && selectedRailStatus?.ready)
 
   const paidAtLabel = useMemo(
     () =>
@@ -178,11 +205,19 @@ export default function AdminPaymentSandboxPage() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-bold text-foreground">Payment Gateway &amp; Uji Coba Sandbox</span>
               <Badge variant="outline" className="font-mono text-[10.5px] uppercase">
-                {overview.data?.provider ?? 'duitku'}
+                Fiat: {overview.data?.fiat?.provider ?? overview.data?.provider ?? 'duitku'} (
+                {overview.data?.fiat?.env ?? overview.data?.env ?? 'sandbox'})
               </Badge>
-              <Badge variant={overview.data?.is_sandbox ? 'outline' : 'solid'} className="text-[10.5px] uppercase">
-                {overview.data?.env ?? 'sandbox'}
-              </Badge>
+              {overview.data?.crypto && overview.data.crypto.provider !== 'manual' && (
+                <Badge variant="outline" className="font-mono text-[10.5px] uppercase">
+                  Crypto: {overview.data.crypto.provider} ({overview.data.crypto.env})
+                </Badge>
+              )}
+              {fxRate > 0 && (
+                <Badge variant="muted" className="font-mono text-[10.5px] tabular-nums">
+                  Kurs: 1 USD ≈ {formatIDR(Math.round(fxRate))}
+                </Badge>
+              )}
               {inviteOnly && (
                 <Badge variant="muted" className="text-[10.5px]">
                   User Publik Terkunci (Invite-Only)
@@ -190,7 +225,7 @@ export default function AdminPaymentSandboxPage() {
               )}
             </div>
             <p className="text-xs text-muted-foreground">
-              Uji coba langsung seluruh 5 channel aktif Duitku Sandbox (QRIS + 4 Bank VA) memakai UI white-label kita
+              Uji coba langsung rail Fiat (Duitku QRIS + Bank VA) dan rail Crypto (OxaPay USDT BEP20 Sandbox)
               tanpa memengaruhi tagihan pelanggan atau membuka halaman bayar ke publik.
             </p>
           </div>
@@ -217,9 +252,10 @@ export default function AdminPaymentSandboxPage() {
         </Alert>
       )}
 
-      {overview.data && !overview.data.is_sandbox && (
+      {overview.data && !selectedRailStatus?.is_sandbox && (
         <Alert variant="destructive">
-          Gateway sedang berada di mode <strong>production</strong>. Simulator sandbox dinonaktifkan demi keamanan.
+          Rail <strong>{isCryptoSelected ? 'Crypto' : 'Fiat'}</strong> sedang tidak berada di mode{' '}
+          <strong>sandbox</strong>. Simulator dinonaktifkan untuk rail ini demi keamanan.
         </Alert>
       )}
 
@@ -233,11 +269,11 @@ export default function AdminPaymentSandboxPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/20 px-4 py-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-muted-foreground">
-                Respon live <span className="font-mono text-foreground">transactionStatus</span> Duitku:
+                Respon live status {isCryptoInvoice ? 'OxaPay' : 'Duitku'}:
               </span>
               <span className="font-mono font-semibold text-foreground">
                 {statusQuery.data
-                  ? `code=${statusQuery.data.raw_status} (${statusQuery.data.status_message || statusQuery.data.status})${statusQuery.data.reference ? ` · ref=${statusQuery.data.reference}` : ''}`
+                  ? `status=${statusQuery.data.raw_status} (${statusQuery.data.status_message || statusQuery.data.status})${statusQuery.data.reference ? ` · ref=${statusQuery.data.reference}` : ''}`
                   : 'Menunggu respon…'}
               </span>
             </div>
@@ -278,7 +314,7 @@ export default function AdminPaymentSandboxPage() {
             mode={viewMode}
             invoice={activeInvoice}
             invoiceMethod={invoiceMethod}
-            planName={`Uji Coba Sandbox (${formatIDR(activeInvoice.total_idr)})`}
+            planName={`Uji Coba Sandbox (${formatUSD(activeInvoice.total_usd_cents)})`}
             remainingMs={remainingMs}
             paidAtLabel={paidAtLabel}
             copied={copied}
@@ -382,15 +418,15 @@ export default function AdminPaymentSandboxPage() {
               </CardHeader>
               <CardContent className="space-y-4 pt-4">
                 <div className="space-y-2">
-                  <Label className="text-xs">Nominal Uji Coba (IDR)</Label>
+                  <Label className="text-xs">Nominal Uji Coba (USD)</Label>
                   <div className="flex flex-wrap gap-1.5">
                     {PRESET_AMOUNTS.map((preset) => (
                       <Button
-                        key={preset.amount}
+                        key={preset.cents}
                         type="button"
                         size="sm"
-                        variant={amountIDR === preset.amount ? 'default' : 'outline'}
-                        onClick={() => setAmountIDR(preset.amount)}
+                        variant={amountUSDCents === preset.cents ? 'default' : 'outline'}
+                        onClick={() => setAmountUSDCents(preset.cents)}
                         className="h-7 px-2.5 text-[11px]"
                       >
                         {preset.label}
@@ -399,10 +435,15 @@ export default function AdminPaymentSandboxPage() {
                   </div>
                   <Input
                     type="number"
-                    min={10000}
-                    step={1000}
-                    value={amountIDR}
-                    onChange={(e) => setAmountIDR(Math.max(10000, Number(e.target.value) || 10000))}
+                    min={1}
+                    step={0.5}
+                    value={amountUSDCents / 100}
+                    onChange={(e) => {
+                      const dollars = Number(e.target.value)
+                      if (Number.isFinite(dollars) && dollars >= 1) {
+                        setAmountUSDCents(Math.round(dollars * 100))
+                      }
+                    }}
                     className="h-8 font-mono text-xs tabular-nums"
                   />
                 </div>
@@ -436,7 +477,7 @@ export default function AdminPaymentSandboxPage() {
                 <div className="space-y-2 border-t border-border pt-3 text-xs">
                   <div className="flex justify-between text-muted-foreground">
                     <span>Nominal Paket</span>
-                    <span className="font-medium tabular-nums text-foreground">{formatIDR(amountIDR)}</span>
+                    <span className="font-medium tabular-nums text-foreground">{formatUSD(amountUSDCents)}</span>
                   </div>
                   <div className="flex justify-between text-muted-foreground">
                     <span>Metode</span>
@@ -450,17 +491,23 @@ export default function AdminPaymentSandboxPage() {
                         currentFee.isFree ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground',
                       )}
                     >
-                      {currentFee.isFree
-                        ? 'Gratis'
-                        : currentMethod.fee_idr > 0
-                          ? `+ ${formatIDR(currentMethod.fee_idr)}`
-                          : 'Ditanggung pembeli'}
+                      {isCryptoSelected
+                        ? 'Network fee (BEP20)'
+                        : currentFee.isFree
+                          ? 'Gratis'
+                          : currentMethod.fee_idr > 0
+                            ? `+ ${formatIDR(currentMethod.fee_idr)}`
+                            : 'Ditanggung pembeli'}
                     </span>
                   </div>
                   <div className="flex items-baseline justify-between border-t border-border pt-2.5">
                     <span className="text-sm font-bold text-foreground">Total Bayar</span>
                     <span className="text-xl font-bold tracking-tight tabular-nums text-foreground">
-                      {formatIDR(estimatedTotal)}
+                      {isCryptoSelected
+                        ? formatUSD(amountUSDCents)
+                        : estimatedTotalIDR > 0
+                          ? formatIDR(estimatedTotalIDR)
+                          : formatUSD(amountUSDCents)}
                     </span>
                   </div>
                 </div>
@@ -468,12 +515,7 @@ export default function AdminPaymentSandboxPage() {
                 <Button
                   className="w-full text-xs font-semibold"
                   size="sm"
-                  disabled={
-                    !canRunSandbox ||
-                    createSandbox.isPending ||
-                    !overview.data?.is_sandbox ||
-                    !overview.data?.ready
-                  }
+                  disabled={!canRunSandbox || createSandbox.isPending || !selectedRailReady}
                   onClick={() => createSandbox.mutate()}
                 >
                   {createSandbox.isPending ? 'Membuat Transaksi Sandbox...' : 'Buat Transaksi Sandbox'}
@@ -481,7 +523,9 @@ export default function AdminPaymentSandboxPage() {
 
                 <div className="flex items-center justify-center gap-2 border-t border-border pt-3 text-[11px] text-muted-foreground">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>Hanya muncul di Dashboard Admin · HMAC-SHA256 V2</span>
+                  <span>
+                    Hanya muncul di Dashboard Admin · {isCryptoSelected ? 'OxaPay HMAC-SHA512' : 'Duitku HMAC-SHA256'}
+                  </span>
                 </div>
               </CardContent>
             </Card>

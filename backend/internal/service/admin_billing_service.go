@@ -7,7 +7,9 @@ import (
 
 	"ila/backend/internal/audit"
 	"ila/backend/internal/dto"
+	"ila/backend/internal/fx"
 	"ila/backend/internal/model"
+	"ila/backend/internal/payment"
 	"ila/backend/internal/repository"
 )
 
@@ -34,9 +36,9 @@ type AdminBillingService interface {
 	MarkInvoicePaid(ctx context.Context, actor AdminActor, id string, req dto.ManualPaymentRequest) error
 	RefundPayment(ctx context.Context, actor AdminActor, id string, req dto.RefundRequest) error
 	// Payment gateway & uji coba sandbox khusus admin (aman meski INVITE_ONLY=true).
-	PaymentGatewayOverview(ctx context.Context, amountIDR int64) (*dto.AdminGatewayOverview, error)
+	PaymentGatewayOverview(ctx context.Context, amountUSDCents int64) (*dto.AdminGatewayOverview, error)
 	CreateSandboxPayment(ctx context.Context, actor AdminActor, req dto.AdminSandboxCheckoutRequest) (*dto.CheckoutResult, error)
-	CheckSandboxStatus(ctx context.Context, orderID string) (*dto.AdminSandboxStatusResponse, error)
+	CheckSandboxStatus(ctx context.Context, orderID, rail string) (*dto.AdminSandboxStatusResponse, error)
 }
 
 // billingStore adalah kebutuhan kelola uang di sisi admin.
@@ -80,7 +82,33 @@ type adminBillingService struct {
 	audit    AdminAudit
 	subsaver SubscriptionExtender
 	gateway  RefundGateway
+	registry *payment.Registry
+	fx       fx.RateProvider
 	now      func() time.Time
+}
+
+// SetPaymentRegistry memasang registry hybrid rail (fiat + crypto) ke panel admin.
+func (s *adminBillingService) SetPaymentRegistry(reg *payment.Registry) {
+	s.registry = reg
+}
+
+// SetFXProvider memasang penyedia kurs USD->IDR ke panel admin.
+func (s *adminBillingService) SetFXProvider(provider fx.RateProvider) {
+	s.fx = provider
+}
+
+// SetAdminBillingRegistry memasang registry ke AdminBillingService.
+func SetAdminBillingRegistry(a AdminBillingService, reg *payment.Registry) {
+	if setter, ok := a.(interface{ SetPaymentRegistry(*payment.Registry) }); ok {
+		setter.SetPaymentRegistry(reg)
+	}
+}
+
+// SetAdminBillingFX memasang penyedia kurs ke AdminBillingService.
+func SetAdminBillingFX(a AdminBillingService, provider fx.RateProvider) {
+	if setter, ok := a.(interface{ SetFXProvider(fx.RateProvider) }); ok {
+		setter.SetFXProvider(provider)
+	}
 }
 
 // RefundGateway meneruskan pengajuan refund ke penyedia pembayaran.
@@ -106,7 +134,9 @@ func NewAdminBillingService(store billingStore, recorder AdminAudit, subs Subscr
 }
 
 func (s *adminBillingService) Plans(ctx context.Context) ([]dto.PublicPlan, error) {
-	return NewPricingService(s.store).AllPlans(ctx)
+	p := NewPricingService(s.store)
+	SetPricingFX(p, s.fx)
+	return p.AllPlans(ctx)
 }
 
 func (s *adminBillingService) UpdatePlan(ctx context.Context, actor AdminActor, code string, req dto.PlanRequest) error {
@@ -121,16 +151,16 @@ func (s *adminBillingService) UpdatePlan(ctx context.Context, actor AdminActor, 
 	// Harga tidak boleh turun di bawah pagar: satu salah ketik tidak boleh
 	// menjual paket berbayar hampir gratis (plans/14 §6).
 	if guard, err := s.store.FindGuard(ctx, code); err == nil && guard != nil {
-		if req.PriceIDR < guard.MinPriceIDR {
+		if req.PriceUSDCents < guard.MinPriceUSDCents {
 			return validation("harga tidak boleh di bawah batas bawah paket ini")
 		}
 	}
 
-	before := map[string]any{"price_idr": plan.PriceIDR, "name": plan.Name, "is_active": plan.IsActive, "is_public": plan.IsPublic}
+	before := map[string]any{"price_usd_cents": plan.PriceUSDCents, "name": plan.Name, "is_active": plan.IsActive, "is_public": plan.IsPublic}
 
 	updated := *plan
 	updated.Name = strings.TrimSpace(req.Name)
-	updated.PriceIDR = req.PriceIDR
+	updated.PriceUSDCents = req.PriceUSDCents
 	updated.Description = strings.TrimSpace(req.Description)
 	if req.IsActive != nil {
 		updated.IsActive = *req.IsActive
@@ -147,7 +177,7 @@ func (s *adminBillingService) UpdatePlan(ctx context.Context, actor AdminActor, 
 		ActorID: actor.ID, Action: audit.PlanPriceChange,
 		TargetType: "plan", TargetID: code, Reason: req.Reason, RequestID: actor.RequestID,
 		Before: before,
-		After:  map[string]any{"price_idr": req.PriceIDR, "name": updated.Name, "is_active": updated.IsActive, "is_public": updated.IsPublic},
+		After:  map[string]any{"price_usd_cents": req.PriceUSDCents, "name": updated.Name, "is_active": updated.IsActive, "is_public": updated.IsPublic},
 	})
 }
 
@@ -157,17 +187,17 @@ func (s *adminBillingService) SetGuard(ctx context.Context, actor AdminActor, co
 	}
 	before := int64(0)
 	if current, err := s.store.FindGuard(ctx, code); err == nil && current != nil {
-		before = current.MinPriceIDR
+		before = current.MinPriceUSDCents
 	}
-	guard := &model.PricingGuard{PlanCode: code, MinPriceIDR: req.MinPriceIDR, UpdatedBy: actor.ID}
+	guard := &model.PricingGuard{PlanCode: code, MinPriceUSDCents: req.MinPriceUSDCents, UpdatedBy: actor.ID}
 	if err := s.store.SaveGuard(ctx, guard); err != nil {
 		return err
 	}
 	return s.audit.Record(ctx, AuditEntry{
 		ActorID: actor.ID, Action: audit.PricingGuardChange,
 		TargetType: "plan", TargetID: code, Reason: req.Reason, RequestID: actor.RequestID,
-		Before: map[string]any{"min_price_idr": before},
-		After:  map[string]any{"min_price_idr": req.MinPriceIDR},
+		Before: map[string]any{"min_price_usd_cents": before},
+		After:  map[string]any{"min_price_usd_cents": req.MinPriceUSDCents},
 	})
 }
 
@@ -277,11 +307,11 @@ func (s *adminBillingService) CreditSummary(ctx context.Context, actor AdminActo
 	history := make([]dto.CreditEntryItem, 0, len(rows))
 	for _, row := range rows {
 		history = append(history, dto.CreditEntryItem{
-			ID: row.ID, DeltaIDR: row.DeltaIDR, BalanceAfter: row.BalanceAfter,
+			ID: row.ID, DeltaUSDCents: row.DeltaUSDCents, BalanceAfterUSDCents: row.BalanceAfterUSDCents,
 			Kind: row.Kind, Reason: row.Reason, CreatedAt: dto.NewTimePair(row.CreatedAt),
 		})
 	}
-	return &dto.CreditSummary{UserID: userID, Balance: balance, History: history}, nil
+	return &dto.CreditSummary{UserID: userID, BalanceUSDCents: balance, History: history}, nil
 }
 
 func (s *adminBillingService) AdjustCredit(ctx context.Context, actor AdminActor, userID string, req dto.CreditRequest) (*dto.CreditSummary, error) {
@@ -292,13 +322,13 @@ func (s *adminBillingService) AdjustCredit(ctx context.Context, actor AdminActor
 	if actor.ID == userID {
 		return nil, validation("tidak dapat menyesuaikan kredit akun sendiri")
 	}
-	if req.AmountIDR == 0 {
+	if req.AmountUSDCents == 0 {
 		return nil, validation("jumlah kredit tidak boleh nol")
 	}
 
 	actorID := actor.ID
 	if _, err := s.store.ApplyCredit(ctx, &repository.ApplyCreditInput{
-		UserID: userID, DeltaIDR: req.AmountIDR, Kind: model.CreditKindManual,
+		UserID: userID, DeltaUSDCents: req.AmountUSDCents, Kind: model.CreditKindManual,
 		Reason: req.Reason, ActorID: &actorID,
 	}); err != nil {
 		return nil, err
@@ -306,7 +336,7 @@ func (s *adminBillingService) AdjustCredit(ctx context.Context, actor AdminActor
 	if err := s.audit.Record(ctx, AuditEntry{
 		ActorID: actor.ID, Action: audit.CreditAdjust,
 		TargetType: "user", TargetID: userID, Reason: req.Reason, RequestID: actor.RequestID,
-		After: map[string]any{"delta_idr": req.AmountIDR},
+		After: map[string]any{"delta_usd_cents": req.AmountUSDCents},
 	}); err != nil {
 		return nil, err
 	}
@@ -345,19 +375,19 @@ func (s *adminBillingService) buildCoupon(req dto.CouponRequest) (model.Coupon, 
 	}
 
 	return model.Coupon{
-		Code:              code,
-		Description:       strings.TrimSpace(req.Description),
-		DiscountType:      req.DiscountType,
-		DiscountValue:     req.DiscountValue,
-		MaxDiscountIDR:    req.MaxDiscountIDR,
-		MinAmountIDR:      req.MinAmountIDR,
-		AppliesToPlans:    strings.TrimSpace(req.AppliesToPlans),
-		FirstPurchaseOnly: req.FirstPurchaseOnly,
-		StartsAt:          startsAt.UTC(),
-		EndsAt:            endsAt.UTC(),
-		MaxRedemptions:    req.MaxRedemptions,
-		MaxPerUser:        maxPerUser,
-		IsActive:          true,
+		Code:                code,
+		Description:         strings.TrimSpace(req.Description),
+		DiscountType:        req.DiscountType,
+		DiscountValue:       req.DiscountValue,
+		MaxDiscountUSDCents: req.MaxDiscountUSDCents,
+		MinAmountUSDCents:   req.MinAmountUSDCents,
+		AppliesToPlans:      strings.TrimSpace(req.AppliesToPlans),
+		FirstPurchaseOnly:   req.FirstPurchaseOnly,
+		StartsAt:            startsAt.UTC(),
+		EndsAt:              endsAt.UTC(),
+		MaxRedemptions:      req.MaxRedemptions,
+		MaxPerUser:          maxPerUser,
+		IsActive:            true,
 	}, nil
 }
 
@@ -378,7 +408,7 @@ func toCouponItem(row model.Coupon, used int64, now time.Time) dto.CouponItem {
 	return dto.CouponItem{
 		ID: row.ID, Code: row.Code, Description: row.Description,
 		DiscountType: row.DiscountType, DiscountValue: row.DiscountValue,
-		MaxDiscountIDR: row.MaxDiscountIDR, MinAmountIDR: row.MinAmountIDR,
+		MaxDiscountUSDCents: row.MaxDiscountUSDCents, MinAmountUSDCents: row.MinAmountUSDCents,
 		AppliesToPlans: row.AppliesToPlans, FirstOnly: row.FirstPurchaseOnly,
 		StartsAt: dto.NewTimePair(row.StartsAt), EndsAt: dto.NewTimePair(row.EndsAt),
 		MaxRedemptions: row.MaxRedemptions, MaxPerUser: row.MaxPerUser,

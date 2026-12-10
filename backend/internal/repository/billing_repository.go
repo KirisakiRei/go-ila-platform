@@ -349,7 +349,7 @@ func (r *billingRepository) CreditBalance(ctx context.Context, userID string) (i
 	if err := r.db.WithContext(ctx).Where("user_id = ?", userID).Limit(1).Find(&row).Error; err != nil {
 		return 0, fmt.Errorf("membaca saldo kredit: %w", err)
 	}
-	return row.BalanceIDR, nil
+	return row.BalanceUSDCents, nil
 }
 
 // FindCouponByCode mencari kupon untuk dicatat pemakaiannya saat invoice terbit.
@@ -391,7 +391,7 @@ func (r *billingRepository) ListInvoicesByStatus(ctx context.Context, status, q 
 func (r *billingRepository) RefundedAmount(ctx context.Context, paymentID string) (int64, error) {
 	var total struct{ Sum int64 }
 	err := r.db.WithContext(ctx).Model(&model.Refund{}).
-		Select("COALESCE(SUM(amount_idr), 0) AS sum").
+		Select("COALESCE(SUM(amount_usd_cents), 0) AS sum").
 		Where("payment_id = ?", paymentID).Scan(&total).Error
 	if err != nil {
 		return 0, fmt.Errorf("menghitung refund: %w", err)

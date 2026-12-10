@@ -115,7 +115,9 @@ export type PublicPlan = {
   code: Tier
   name: string
   description: string
-  price_idr: number
+  price_usd_cents: number
+  fx_rate?: number
+  estimated_idr?: number
   interval: string
   promo?: string
   features: Record<string, string>
@@ -131,13 +133,18 @@ export type AdminInvoiceItem = {
   user_id: string
   user_email: string
   plan_code: string
-  amount_idr: number
-  discount_idr: number
-  credit_idr: number
-  total_idr: number
+  rail?: 'fiat' | 'crypto' | string
+  payable_currency?: string
+  amount_usd_cents: number
+  discount_usd_cents: number
+  credit_usd_cents: number
+  total_usd_cents: number
+  fx_rate?: number
+  total_idr?: number
   status: 'pending' | 'paid' | 'expired' | 'cancelled' | 'refunded'
   coupon_code?: string
   gateway?: string
+  payment_method?: string
   period_start: TimePair
   period_end: TimePair
   created_at: TimePair
@@ -164,7 +171,7 @@ export type AdminTrialItem = {
 export type CreditCodeItem = {
   id: string
   code: string
-  amount_idr: number
+  amount_usd_cents: number
   max_redemptions: number
   max_per_user: number
   starts_at: TimePair
@@ -180,8 +187,8 @@ export type CouponItem = {
   description: string
   discount_type: 'percent' | 'fixed'
   discount_value: number
-  max_discount_idr?: number
-  min_amount_idr: number
+  max_discount_usd_cents?: number
+  min_amount_usd_cents: number
   applies_to_plans: string
   first_purchase_only: boolean
   starts_at: TimePair
@@ -195,8 +202,8 @@ export type CouponItem = {
 
 export type CreditEntry = {
   id: string
-  delta_idr: number
-  balance_after: number
+  delta_usd_cents: number
+  balance_after_usd_cents: number
   kind: string
   reason: string
   created_at: TimePair
@@ -204,17 +211,17 @@ export type CreditEntry = {
 
 export type CreditSummary = {
   user_id: string
-  balance_idr: number
+  balance_usd_cents: number
   history: CreditEntry[]
 }
 
 export type RevenueReport = {
   from: TimePair
   to: TimePair
-  gross_idr: number
-  refund_idr: number
-  net_idr: number
-  daily: { date: string; paid_idr: number; refund_idr: number; count: number }[]
+  gross_usd_cents: number
+  refund_usd_cents: number
+  net_usd_cents: number
+  daily: { date: string; paid_usd_cents: number; refund_usd_cents: number; count: number }[]
 }
 
 export type CustomerReport = {
@@ -229,7 +236,7 @@ export type CustomerReport = {
 export type CouponReport = {
   from: TimePair
   to: TimePair
-  items: { code: string; uses: number; discount_idr: number }[]
+  items: { code: string; uses: number; discount_usd_cents: number }[]
 }
 
 export type OperationReport = {

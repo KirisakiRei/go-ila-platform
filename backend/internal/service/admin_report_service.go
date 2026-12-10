@@ -84,22 +84,22 @@ func (s *adminReportService) Revenue(ctx context.Context, from, to string) (*dto
 	daily := make([]dto.RevenueDay, 0, len(rows))
 	var gross, refunds int64
 	for _, row := range rows {
-		gross += row.PaidIDR
-		refunds += row.RefundIDR
+		gross += row.PaidUSDCents
+		refunds += row.RefundUSDCents
 		daily = append(daily, dto.RevenueDay{
-			Date:      row.Day.In(pagination.WIBLocation()).Format("2006-01-02"),
-			PaidIDR:   row.PaidIDR,
-			RefundIDR: row.RefundIDR,
-			Count:     row.Count,
+			Date:           row.Day.In(pagination.WIBLocation()).Format("2006-01-02"),
+			PaidUSDCents:   row.PaidUSDCents,
+			RefundUSDCents: row.RefundUSDCents,
+			Count:          row.Count,
 		})
 	}
 	return &dto.RevenueReport{
-		From:      dto.NewTimePair(start),
-		To:        dto.NewTimePair(end),
-		GrossIDR:  gross,
-		RefundIDR: refunds,
-		NetIDR:    gross - refunds,
-		Daily:     daily,
+		From:           dto.NewTimePair(start),
+		To:             dto.NewTimePair(end),
+		GrossUSDCents:  gross,
+		RefundUSDCents: refunds,
+		NetUSDCents:    gross - refunds,
+		Daily:          daily,
 	}, nil
 }
 
@@ -134,7 +134,7 @@ func (s *adminReportService) Coupons(ctx context.Context, from, to string) (*dto
 	items := make([]dto.CouponUsageItem, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, dto.CouponUsageItem{
-			Code: row.Code, Uses: row.Uses, DiscountIDR: row.DiscountIDR,
+			Code: row.Code, Uses: row.Uses, DiscountUSDCents: row.DiscountUSDCents,
 		})
 	}
 	return &dto.CouponReport{From: dto.NewTimePair(start), To: dto.NewTimePair(end), Items: items}, nil
@@ -154,13 +154,13 @@ func (s *adminReportService) Export(ctx context.Context, actor AdminActor, kind,
 		if err != nil {
 			return nil, err
 		}
-		if err := builder.Header("tanggal", "dibayar_idr", "refund_idr", "jumlah_invoice"); err != nil {
+		if err := builder.Header("tanggal", "dibayar_usd_cents", "refund_usd_cents", "jumlah_invoice"); err != nil {
 			return nil, err
 		}
 		for _, day := range report.Daily {
 			if err := builder.Row(day.Date,
-				strconv.FormatInt(day.PaidIDR, 10),
-				strconv.FormatInt(day.RefundIDR, 10),
+				strconv.FormatInt(day.PaidUSDCents, 10),
+				strconv.FormatInt(day.RefundUSDCents, 10),
 				strconv.FormatInt(day.Count, 10),
 			); err != nil {
 				return nil, err
@@ -169,8 +169,8 @@ func (s *adminReportService) Export(ctx context.Context, actor AdminActor, kind,
 		// Baris penutup berisi angka yang dipakai laporan: tanpa ini pembaca
 		// harus menjumlahkan sendiri dan mudah salah.
 		if err := builder.Row("TOTAL",
-			strconv.FormatInt(report.GrossIDR, 10),
-			strconv.FormatInt(report.RefundIDR, 10),
+			strconv.FormatInt(report.GrossUSDCents, 10),
+			strconv.FormatInt(report.RefundUSDCents, 10),
 			"",
 		); err != nil {
 			return nil, err
@@ -201,13 +201,13 @@ func (s *adminReportService) Export(ctx context.Context, actor AdminActor, kind,
 		if err != nil {
 			return nil, err
 		}
-		if err := builder.Header("kode", "pemakaian", "diskon_idr"); err != nil {
+		if err := builder.Header("kode", "pemakaian", "diskon_usd_cents"); err != nil {
 			return nil, err
 		}
 		for _, item := range report.Items {
 			if err := builder.Row(item.Code,
 				strconv.FormatInt(item.Uses, 10),
-				strconv.FormatInt(item.DiscountIDR, 10),
+				strconv.FormatInt(item.DiscountUSDCents, 10),
 			); err != nil {
 				return nil, err
 			}

@@ -26,19 +26,19 @@ type fakePricingStore struct {
 func newFakePricingStore() *fakePricingStore {
 	return &fakePricingStore{
 		plans: map[string]model.Plan{
-			model.TierFree:     {Code: model.TierFree, Name: "Free", PriceIDR: 0, IsActive: true, IsPublic: true},
-			model.TierBasic:    {Code: model.TierBasic, Name: "Basic", PriceIDR: 666000, IsActive: true, IsPublic: true},
-			model.TierPlus:     {Code: model.TierPlus, Name: "Plus", PriceIDR: 999000, IsActive: true, IsPublic: true},
-			model.TierUltimate: {Code: model.TierUltimate, Name: "Ultimate", PriceIDR: 235000, IsActive: true, IsPublic: true},
-			model.TierPioneer:  {Code: model.TierPioneer, Name: "Pioneer", PriceIDR: 0, IsActive: true, IsPublic: false},
+			model.TierFree:     {Code: model.TierFree, Name: "Free", PriceUSDCents: 0, IsActive: true, IsPublic: true},
+			model.TierBasic:    {Code: model.TierBasic, Name: "Basic", PriceUSDCents: 300, IsActive: true, IsPublic: true},
+			model.TierPlus:     {Code: model.TierPlus, Name: "Plus", PriceUSDCents: 500, IsActive: true, IsPublic: true},
+			model.TierUltimate: {Code: model.TierUltimate, Name: "Ultimate", PriceUSDCents: 900, IsActive: true, IsPublic: true},
+			model.TierPioneer:  {Code: model.TierPioneer, Name: "Pioneer", PriceUSDCents: 0, IsActive: true, IsPublic: false},
 		},
 		features: map[string]map[string]string{},
 		// Pagar harga tidak boleh kosong: paket berbayar tanpa batas bawah
 		// ditolak, jadi fikstur memberi batas yang wajar.
 		guard: map[string]int64{
-			model.TierBasic:    100000,
-			model.TierPlus:     150000,
-			model.TierUltimate: 120000,
+			model.TierBasic:    150,
+			model.TierPlus:     300,
+			model.TierUltimate: 500,
 		},
 		coupons: map[string]model.Coupon{},
 	}
@@ -73,7 +73,7 @@ func (f *fakePricingStore) FindGuard(ctx context.Context, planCode string) (*mod
 	if !ok {
 		return nil, nil
 	}
-	return &model.PricingGuard{PlanCode: planCode, MinPriceIDR: min}, nil
+	return &model.PricingGuard{PlanCode: planCode, MinPriceUSDCents: min}, nil
 }
 
 func (f *fakePricingStore) FindCouponByCode(ctx context.Context, code string) (*model.Coupon, error) {
@@ -118,19 +118,19 @@ func TestQuoteAppliesPercentCoupon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("kupon sah harus diterima: %v", err)
 	}
-	if quote.Discount != 133200 {
-		t.Fatalf("potongan 20%% dari 666.000 harus 133.200, dapat %d", quote.Discount)
+	if quote.DiscountUSDCents != 60 {
+		t.Fatalf("potongan 20%% dari $3.00 (300 cents) harus 60 cents, dapat %d", quote.DiscountUSDCents)
 	}
-	if quote.Total != 532800 {
-		t.Fatalf("total harus 532.800, dapat %d", quote.Total)
+	if quote.TotalUSDCents != 240 {
+		t.Fatalf("total harus 240 cents, dapat %d", quote.TotalUSDCents)
 	}
 }
 
 func TestPercentCapApplied(t *testing.T) {
 	store := newFakePricingStore()
 	coupon := newCoupon("BESAR", model.DiscountPercent, 50)
-	cap := int64(50000)
-	coupon.MaxDiscountIDR = &cap
+	cap := int64(100)
+	coupon.MaxDiscountUSDCents = &cap
 	store.coupons["BESAR"] = coupon
 	svc := NewPricingService(store)
 
@@ -138,8 +138,8 @@ func TestPercentCapApplied(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tidak boleh gagal: %v", err)
 	}
-	if quote.Discount != 50000 {
-		t.Fatalf("potongan harus dibatasi 50.000, dapat %d", quote.Discount)
+	if quote.DiscountUSDCents != 100 {
+		t.Fatalf("potongan harus dibatasi 100 cents, dapat %d", quote.DiscountUSDCents)
 	}
 }
 
@@ -210,11 +210,11 @@ func TestFirstPurchaseOnlyRejected(t *testing.T) {
 
 func TestGuardRejectsTooCheapTotal(t *testing.T) {
 	store := newFakePricingStore()
-	store.guard[model.TierPlus] = 499000
+	store.guard[model.TierPlus] = 300
 	svc := NewPricingService(store)
 
 	// Kredit besar tidak boleh menjatuhkan total di bawah batas bawah.
-	store.balance = 900000
+	store.balance = 400
 	_, err := svc.Quote(context.Background(), "u1", model.TierPlus, "", true)
 	if err == nil {
 		t.Fatal("total di bawah batas bawah harus ditolak")
@@ -238,7 +238,7 @@ func TestCouponForOtherPlanRejected(t *testing.T) {
 
 func TestCreditNeverMakesTotalZero(t *testing.T) {
 	store := newFakePricingStore()
-	store.balance = 5000000
+	store.balance = 5000
 	svc := NewPricingService(store)
 
 	quote, err := svc.Quote(context.Background(), "u1", model.TierBasic, "", true)
@@ -246,8 +246,8 @@ func TestCreditNeverMakesTotalZero(t *testing.T) {
 		// Ditolak pagar juga dapat diterima; yang penting bukan total nol.
 		return
 	}
-	if quote.Total <= 0 {
-		t.Fatalf("kredit tidak boleh membuat total nol, dapat %d", quote.Total)
+	if quote.TotalUSDCents <= 0 {
+		t.Fatalf("kredit tidak boleh membuat total nol, dapat %d", quote.TotalUSDCents)
 	}
 }
 

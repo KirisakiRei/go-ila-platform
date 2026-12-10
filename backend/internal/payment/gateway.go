@@ -8,6 +8,12 @@ import (
 	"time"
 )
 
+// Rail pembayaran generik agar layer billing tidak bergantung pada merek gateway.
+const (
+	RailFiat   = "fiat"
+	RailCrypto = "crypto"
+)
+
 // Status internal. Nama gateway dipetakan ke nilai ini lebih dulu.
 const (
 	StatusPending   = "pending"
@@ -24,15 +30,17 @@ type Transaction struct {
 	PaymentMethod string
 	VANumber      string
 	QRString      string
+	Currency      string
 	FeeIDR        int64
 	ExpiresAt     time.Time
 }
 
-// CreateInput membawa detail lengkap untuk gateway white-label / direct API
-// (seperti Duitku v2/inquiry) yang membutuhkan metode bayar dan identitas pelanggan.
+// CreateInput membawa detail lengkap untuk gateway direct/hosted API
+// pada rail fiat (IDR) maupun rail crypto (USD cents).
 type CreateInput struct {
 	InvoiceNumber  string
 	AmountIDR      int64
+	AmountUSDCents int64
 	PaymentMethod  string
 	CustomerEmail  string
 	CustomerName   string
@@ -47,11 +55,13 @@ type DirectGateway interface {
 }
 
 // PaymentMethodOption menjelaskan satu channel pembayaran yang bisa dipilih
-// pelanggan pada halaman checkout kustom.
+// pelanggan pada halaman checkout.
 type PaymentMethodOption struct {
 	Code          string `json:"code"`
 	Name          string `json:"name"`
-	Category      string `json:"category"` // "qris" | "va" | "ewallet"
+	Category      string `json:"category"`           // "qris" | "va" | "ewallet" | "crypto"
+	Rail          string `json:"rail,omitempty"`     // "fiat" | "crypto"
+	Currency      string `json:"currency,omitempty"` // "IDR" | "USD"
 	Description   string `json:"description"`
 	FeeIDR        int64  `json:"fee_idr"`
 	FeeByCustomer bool   `json:"fee_by_customer"`
@@ -66,11 +76,13 @@ type MethodLister interface {
 
 // WebhookEvent adalah isi webhook yang sudah diurai.
 type WebhookEvent struct {
-	TransactionID string
-	InvoiceNumber string
-	AmountIDR     int64
-	Status        string
-	PaidAt        time.Time
+	TransactionID  string
+	InvoiceNumber  string
+	AmountIDR      int64
+	AmountUSDCents int64
+	Currency       string
+	Status         string
+	PaidAt         time.Time
 }
 
 // Gateway adalah antarmuka penyedia pembayaran. Implementasinya bisa diganti

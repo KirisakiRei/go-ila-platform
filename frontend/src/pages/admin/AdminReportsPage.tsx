@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { adminReportApi } from '@/lib/admin-api'
-import { formatIDR } from '@/features/admin/lib/format'
+import { formatUSD } from '@/features/admin/lib/format'
 import {
   Card,
   CardContent,
@@ -79,9 +79,9 @@ export default function AdminReportsPage() {
 
       {revenue.data && (
         <StatGrid>
-          <Stat label="Pendapatan kotor" value={formatIDR(revenue.data.gross_idr)} />
-          <Stat label="Refund" value={formatIDR(revenue.data.refund_idr)} />
-          <Stat label="Bersih" value={formatIDR(revenue.data.net_idr)} />
+          <Stat label="Pendapatan kotor" value={formatUSD(revenue.data.gross_usd_cents)} />
+          <Stat label="Refund" value={formatUSD(revenue.data.refund_usd_cents)} />
+          <Stat label="Bersih" value={formatUSD(revenue.data.net_usd_cents)} />
         </StatGrid>
       )}
 
@@ -117,10 +117,10 @@ export default function AdminReportsPage() {
                     <TableCell className="text-[12px]">{row.date}</TableCell>
                     <TableCell className="text-right text-[12px] tabular-nums">{row.count}</TableCell>
                     <TableCell className="text-right text-[12px] tabular-nums">
-                      {formatIDR(row.paid_idr)}
+                      {formatUSD(row.paid_usd_cents)}
                     </TableCell>
                     <TableCell className="text-right text-[12px] tabular-nums">
-                      {formatIDR(row.refund_idr)}
+                      {formatUSD(row.refund_usd_cents)}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -167,7 +167,7 @@ export default function AdminReportsPage() {
                     <TableCell className="text-[12px]">{row.code}</TableCell>
                     <TableCell className="text-right text-[12px] tabular-nums">{row.uses}</TableCell>
                     <TableCell className="text-right text-[12px] tabular-nums">
-                      {formatIDR(row.discount_idr)}
+                      {formatUSD(row.discount_usd_cents)}
                     </TableCell>
                   </TableRow>
                 ))}

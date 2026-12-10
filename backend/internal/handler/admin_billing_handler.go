@@ -247,15 +247,19 @@ func (h *AdminBillingHandler) Refund(c *gin.Context) {
 	httpx.OK(c, "Refund dicatat", nil)
 }
 
-// GatewayOverview menangani GET /api/v1/admin/payment-gateway/overview?amount=299000.
+// GatewayOverview menangani GET /api/v1/admin/payment-gateway/overview?amount_usd_cents=300.
 func (h *AdminBillingHandler) GatewayOverview(c *gin.Context) {
-	var amountIDR int64
-	if raw := c.Query("amount"); raw != "" {
+	var amountUSDCents int64
+	if raw := c.Query("amount_usd_cents"); raw != "" {
 		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
-			amountIDR = parsed
+			amountUSDCents = parsed
+		}
+	} else if raw := c.Query("amount"); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
+			amountUSDCents = parsed
 		}
 	}
-	out, err := h.billing.PaymentGatewayOverview(c.Request.Context(), amountIDR)
+	out, err := h.billing.PaymentGatewayOverview(c.Request.Context(), amountUSDCents)
 	if err != nil {
 		c.Error(err)
 		return
@@ -278,9 +282,9 @@ func (h *AdminBillingHandler) SandboxCheckout(c *gin.Context) {
 	httpx.Created(c, "Transaksi sandbox dibuat", res)
 }
 
-// SandboxStatus menangani GET /api/v1/admin/payment-gateway/sandbox-status/:orderId.
+// SandboxStatus menangani GET /api/v1/admin/payment-gateway/sandbox-status/:orderId?rail=fiat|crypto.
 func (h *AdminBillingHandler) SandboxStatus(c *gin.Context) {
-	res, err := h.billing.CheckSandboxStatus(c.Request.Context(), c.Param("orderId"))
+	res, err := h.billing.CheckSandboxStatus(c.Request.Context(), c.Param("orderId"), c.Query("rail"))
 	if err != nil {
 		c.Error(err)
 		return

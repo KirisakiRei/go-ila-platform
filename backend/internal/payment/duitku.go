@@ -174,6 +174,8 @@ func (d *Duitku) ListPaymentMethods(ctx context.Context, amountIDR int64) ([]Pay
 			Code:          ch.Code,
 			Name:          ch.Name,
 			Category:      ch.Category,
+			Rail:          RailFiat,
+			Currency:      "IDR",
 			Description:   ch.Description,
 			FeeIDR:        fee,
 			FeeByCustomer: ch.FeeByCustomer,

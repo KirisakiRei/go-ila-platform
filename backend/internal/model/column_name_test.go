@@ -35,6 +35,10 @@ func TestKolomRupiahTidakTerpecah(t *testing.T) {
 				t.Fatalf("%s.%s menjadi kolom %q, seharusnya berakhiran _idr",
 					parsed.Table, field.Name, field.DBName)
 			}
+			if strings.Contains(field.DBName, "_us_d") || strings.Contains(field.DBName, "_u_s_d") {
+				t.Fatalf("%s.%s menjadi kolom %q, seharusnya memakai _usd_cents",
+					parsed.Table, field.Name, field.DBName)
+			}
 		}
 	}
 }

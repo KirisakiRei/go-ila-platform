@@ -12,7 +12,7 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui'
-import { formatIDR } from '@/features/admin/lib/format'
+import { formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { cn } from '@/lib/utils'
 import {
   downloadReceipt,
@@ -52,7 +52,9 @@ export function CheckoutPaymentView({
   onCheckStatus,
   onResetInvoice,
 }: CheckoutPaymentViewProps) {
-  const grandTotal = invoice.total_idr + (invoice.fee_idr ?? 0)
+  const isCrypto = invoice.rail === 'crypto' || invoice.payable_currency === 'USD' || invoiceMethod.category === 'crypto'
+  const grandTotalIDR = invoice.total_idr + (invoice.fee_idr ?? 0)
+  const displayTotal = isCrypto ? formatUSD(invoice.total_usd_cents) : formatIDR(grandTotalIDR)
   const steps = getPaymentSteps(invoice.payment_method ?? invoiceMethod.code, invoiceMethod.category)
 
   if (mode === 'receipt') {
@@ -93,7 +95,7 @@ export function CheckoutPaymentView({
                   <dt className="text-muted-foreground">Waktu Pembayaran</dt>
                   <dd className="font-medium text-foreground">{paidAtLabel}</dd>
                 </div>
-                {invoice.fee_idr > 0 && (
+                {!isCrypto && invoice.fee_idr > 0 && (
                   <>
                     <div className="flex items-center justify-between border-t border-border/70 pt-2.5">
                       <dt className="text-muted-foreground">Subtotal Paket</dt>
@@ -107,7 +109,7 @@ export function CheckoutPaymentView({
                 )}
                 <div className="flex items-center justify-between border-t border-border pt-2.5">
                   <dt className="font-semibold text-foreground">Total Dibayar</dt>
-                  <dd className="text-lg font-bold tabular-nums text-foreground">{formatIDR(grandTotal)}</dd>
+                  <dd className="text-lg font-bold tabular-nums text-foreground">{displayTotal}</dd>
                 </div>
               </dl>
             </div>
@@ -223,12 +225,23 @@ export function CheckoutPaymentView({
             ) : invoice.payment_url ? (
               <div className="space-y-4 rounded-xl border border-border bg-secondary/20 p-5 text-center">
                 <p className="mx-auto max-w-md text-xs leading-relaxed text-muted-foreground">
-                  Pembayaran via <strong className="text-foreground">{invoiceMethod.name}</strong> memerlukan otorisasi
-                  PIN di aplikasi. Klik tombol di bawah untuk membuka halaman pembayaran, lalu kembali ke tab ini.
+                  {isCrypto ? (
+                    <>
+                      Selesaikan pembayaran <strong className="text-foreground">{formatUSD(invoice.total_usd_cents)}</strong>{' '}
+                      via <strong className="text-foreground">{invoiceMethod.name}</strong> di halaman resmi OxaPay,
+                      lalu kembali ke tab ini.
+                    </>
+                  ) : (
+                    <>
+                      Pembayaran via <strong className="text-foreground">{invoiceMethod.name}</strong> memerlukan
+                      otorisasi PIN di aplikasi. Klik tombol di bawah untuk membuka halaman pembayaran, lalu kembali ke
+                      tab ini.
+                    </>
+                  )}
                 </p>
                 <Button size="sm" className="gap-1.5 px-5 text-xs font-semibold" asChild>
                   <a href={invoice.payment_url} target="_blank" rel="noopener noreferrer">
-                    Lanjutkan ke {invoiceMethod.name}
+                    {isCrypto ? 'Bayar dengan Crypto (OxaPay)' : `Lanjutkan ke ${invoiceMethod.name}`}
                     <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 </Button>
@@ -282,9 +295,13 @@ export function CheckoutPaymentView({
                 Total Yang Harus Dibayar
               </p>
               <p className="mt-1 text-2xl font-extrabold tracking-tight text-foreground tabular-nums">
-                {formatIDR(grandTotal)}
+                {displayTotal}
               </p>
-              {invoice.fee_idr > 0 ? (
+              {isCrypto ? (
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Dibayar dalam USDT (BEP20) · Network fee ditanggung pengirim
+                </p>
+              ) : invoice.fee_idr > 0 ? (
                 <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
                   Paket {formatIDR(invoice.total_idr)} + Biaya layanan {formatIDR(invoice.fee_idr)}
                 </p>
@@ -293,6 +310,11 @@ export function CheckoutPaymentView({
                   Bebas biaya layanan
                 </p>
               )}
+              {!isCrypto && invoice.total_usd_cents > 0 && invoice.fx_rate ? (
+                <p className="mt-1 text-[10.5px] text-muted-foreground tabular-nums">
+                  Setara {formatUSD(invoice.total_usd_cents)} · Kurs 1 USD = {formatIDR(Math.round(invoice.fx_rate))}
+                </p>
+              ) : null}
             </div>
 
             <dl className="space-y-2 text-xs">

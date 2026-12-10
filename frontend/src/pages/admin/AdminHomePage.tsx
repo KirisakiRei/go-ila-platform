@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { adminReportApi, adminUserApi } from '@/lib/admin-api'
 import { adminSystemApi } from '@/lib/system-api'
-import { formatIDR } from '@/features/admin/lib/format'
+import { formatUSD } from '@/features/admin/lib/format'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import {
   Alert,
@@ -167,7 +167,7 @@ export default function AdminHomePage() {
     <>
       <PageHeader
         title="Ringkasan"
-        description="Command center operasional platform dalam 30 hari terakhir. Angka rupiah hanya menghitung invoice lunas."
+        description="Command center operasional platform dalam 30 hari terakhir. Angka pendapatan hanya menghitung invoice lunas (USD)."
       />
 
       {failed.length > 0 && (
@@ -305,7 +305,7 @@ export default function AdminHomePage() {
           <KpiLinkCard
             to="/admin/tagihan"
             label="Pendapatan Bersih"
-            value={formatIDR(revenue.data.net_idr)}
+            value={formatUSD(revenue.data.net_usd_cents)}
             sub="Invoice lunas · 30 hari"
           />
           <KpiLinkCard

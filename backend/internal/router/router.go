@@ -18,6 +18,7 @@ import (
 	"ila/backend/internal/connector"
 	"ila/backend/internal/ctraderapi"
 	"ila/backend/internal/discord"
+	"ila/backend/internal/fx"
 	"ila/backend/internal/handler"
 	"ila/backend/internal/market"
 	"ila/backend/internal/middleware"
@@ -46,14 +47,19 @@ const emailAccountMaxPerMinute = 3
 func Billing(cfg *config.Config, db *gorm.DB, logger *slog.Logger) service.BillingService {
 	userRepo := repository.NewUserRepository(db)
 	billingRepo := repository.NewBillingRepository(db)
-	gateway, err := payment.NewFromConfig(cfg)
+	fxService := fx.NewClient()
+	registry, err := payment.NewRegistryFromConfig(cfg)
 	if err != nil {
 		logger.Error("gateway pembayaran tidak dikenal; pembayaran daring dimatikan", "error", err.Error())
-		gateway = payment.NewManual()
+		registry = &payment.Registry{Fiat: payment.NewManual(), Crypto: payment.NewManual()}
 	}
 	pricing := service.NewPricingService(repository.NewPricingRepository(db))
+	service.SetPricingFX(pricing, fxService)
 	adminAudit := service.NewAuditRecorder(repository.NewAuditRepository(db))
-	return service.NewBillingService(userRepo, billingRepo, pricing, billingRepo, gateway, adminAudit, repository.NewCreditCodeRepository(db))
+	svc := service.NewBillingService(userRepo, billingRepo, pricing, billingRepo, registry.Fiat, adminAudit, repository.NewCreditCodeRepository(db))
+	service.SetBillingRegistry(svc, registry)
+	service.SetBillingFX(svc, fxService)
+	return svc
 }
 
 // SystemOps mengembalikan layanan operasional untuk dipakai proses latar
@@ -311,7 +317,9 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	auditAdminService := service.NewAdminAuditService(repository.NewAuditReader(db), adminAudit)
 
 	pricingRepo := repository.NewPricingRepository(db)
+	fxService := fx.NewClient()
 	pricingService := service.NewPricingService(pricingRepo)
+	service.SetPricingFX(pricingService, fxService)
 	adminReportService := service.NewAdminReportService(repository.NewReportRepository(db), adminAudit)
 	adminSignalService := service.NewAdminSignalService(repository.NewAdminSignalRepository(db), adminAudit)
 
@@ -554,21 +562,28 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Daftar paket ikut ditutup selama mode undangan.
 	pricingHandler.SetAccessGate(accessGate)
 
-	// Gateway pembayaran: kunci tidak pernah ditampilkan ke siapa pun.
-	// Penyedia dipilih lewat PAYMENT_PROVIDER agar penggantian gateway tidak
-	// menyentuh service billing (plans/08 §6).
-	gateway, gatewayErr := payment.NewFromConfig(cfg)
-	if gatewayErr != nil {
-		logger.Error("gateway pembayaran tidak dikenal; pembayaran daring dimatikan", "error", gatewayErr.Error())
-		gateway = payment.NewManual()
+	// Gateway pembayaran hybrid: rail fiat (Duitku) & rail crypto (OxaPay).
+	// Kunci tidak pernah ditampilkan ke siapa pun (plans/08 §6).
+	registry, regErr := payment.NewRegistryFromConfig(cfg)
+	if regErr != nil {
+		logger.Error("gateway pembayaran tidak dikenal; pembayaran daring dimatikan", "error", regErr.Error())
+		registry = &payment.Registry{Fiat: payment.NewManual(), Crypto: payment.NewManual()}
 	}
-	logger.Info("gateway pembayaran", "provider", gateway.Name())
+	cryptoProviderName := "off"
+	if registry.Crypto != nil {
+		cryptoProviderName = registry.Crypto.Name()
+	}
+	logger.Info("gateway pembayaran", "fiat_provider", registry.Fiat.Name(), "crypto_provider", cryptoProviderName)
 	billingRepo := repository.NewBillingStore(db)
-	billingService := service.NewBillingService(userRepo, billingRepo, pricingService, billingRepo, gateway, adminAudit, billingRepo)
+	billingService := service.NewBillingService(userRepo, billingRepo, pricingService, billingRepo, registry.Fiat, adminAudit, billingRepo)
+	service.SetBillingRegistry(billingService, registry)
+	service.SetBillingFX(billingService, fxService)
 	// Pembayaran ditutup selama mode undangan, memakai gerbang yang sama
 	// dengan pendaftaran dan uji coba.
 	service.SetBillingAccessGate(billingService, accessGate)
-	adminBillingService := service.NewAdminBillingService(billingRepo, adminAudit, billingService, gateway)
+	adminBillingService := service.NewAdminBillingService(billingRepo, adminAudit, billingService, registry.Fiat)
+	service.SetAdminBillingRegistry(adminBillingService, registry)
+	service.SetAdminBillingFX(adminBillingService, fxService)
 	adminTrialService := service.NewAdminTrialService(userRepo, adminAudit)
 	adminTrialHandler := handler.NewAdminTrialHandler(adminTrialService)
 	adminBillingHandler := handler.NewAdminBillingHandler(adminBillingService)
@@ -630,6 +645,8 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	webhook.Use(middleware.RateLimitByIP(middleware.NewRateLimiter(0, 0)))
 	{
 		webhook.POST("/payment", billingHandler.Webhook)
+		webhook.POST("/payment/fiat", billingHandler.WebhookFiat)
+		webhook.POST("/payment/crypto", billingHandler.WebhookCrypto)
 	}
 
 	// Daftar paket publik: dibaca halaman harga sebelum masuk.

@@ -51,7 +51,7 @@ func newFakeBillingService(store *fakeBillingStore) *billingService {
 }
 
 func (f *fakeBillingStore) FindPlan(ctx context.Context, code string) (*model.Plan, error) {
-	return &model.Plan{Code: code, Name: code, PriceIDR: 666000, IsActive: true, IsPublic: true}, nil
+	return &model.Plan{Code: code, Name: code, PriceUSDCents: 300, IsActive: true, IsPublic: true}, nil
 }
 
 func (f *fakeBillingStore) CreditBalance(ctx context.Context, userID string) (int64, error) {

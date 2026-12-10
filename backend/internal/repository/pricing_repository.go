@@ -156,13 +156,13 @@ func (r *pricingRepository) CreditBalance(ctx context.Context, userID string) (i
 	if err != nil {
 		return 0, fmt.Errorf("membaca saldo kredit: %w", err)
 	}
-	return balance.BalanceIDR, nil
+	return balance.BalanceUSDCents, nil
 }
 
 // ApplyCredit mengubah saldo dan menulis buku besar dalam satu transaksi.
 // Saldo negatif ditolak di sini dan oleh CHECK constraint di tabel.
 func (r *pricingRepository) ApplyCredit(ctx context.Context, tx *ApplyCreditInput) (int64, error) {
-	if tx.DeltaIDR == 0 {
+	if tx.DeltaUSDCents == 0 {
 		return 0, errors.Join(apperror.ErrBadRequest, errors.New("perubahan kredit tidak boleh nol"))
 	}
 
@@ -175,30 +175,30 @@ func (r *pricingRepository) ApplyCredit(ctx context.Context, tx *ApplyCreditInpu
 		if err != nil {
 			return err
 		}
-		current := balance.BalanceIDR
-		next := current + tx.DeltaIDR
+		current := balance.BalanceUSDCents
+		next := current + tx.DeltaUSDCents
 		if next < 0 {
 			return errors.Join(apperror.ErrBadRequest, errors.New("saldo kredit tidak boleh negatif"))
 		}
 
 		now := time.Now().UTC()
-		row := &model.CreditBalance{UserID: tx.UserID, BalanceIDR: next, UpdatedAt: now}
+		row := &model.CreditBalance{UserID: tx.UserID, BalanceUSDCents: next, UpdatedAt: now}
 		if err := db.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "user_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"balance_idr", "updated_at"}),
+			DoUpdates: clause.AssignmentColumns([]string{"balance_usd_cents", "updated_at"}),
 		}).Create(row).Error; err != nil {
 			return fmt.Errorf("menyimpan saldo kredit: %w", err)
 		}
 
 		entry := &model.CreditTransaction{
-			UserID:       tx.UserID,
-			DeltaIDR:     tx.DeltaIDR,
-			BalanceAfter: next,
-			Kind:         tx.Kind,
-			InvoiceID:    tx.InvoiceID,
-			Reason:       tx.Reason,
-			ActorID:      tx.ActorID,
-			CreatedAt:    now,
+			UserID:               tx.UserID,
+			DeltaUSDCents:        tx.DeltaUSDCents,
+			BalanceAfterUSDCents: next,
+			Kind:                 tx.Kind,
+			InvoiceID:            tx.InvoiceID,
+			Reason:               tx.Reason,
+			ActorID:              tx.ActorID,
+			CreatedAt:            now,
 		}
 		if entry.ID == "" {
 			entry.ID = uuid.NewString()
@@ -217,12 +217,12 @@ func (r *pricingRepository) ApplyCredit(ctx context.Context, tx *ApplyCreditInpu
 
 // ApplyCreditInput adalah masukan satu perubahan saldo kredit.
 type ApplyCreditInput struct {
-	UserID    string
-	DeltaIDR  int64
-	Kind      string
-	InvoiceID *string
-	Reason    string
-	ActorID   *string
+	UserID        string
+	DeltaUSDCents int64
+	Kind          string
+	InvoiceID     *string
+	Reason        string
+	ActorID       *string
 }
 
 func (r *pricingRepository) CreditHistory(ctx context.Context, userID string, limit int) ([]model.CreditTransaction, error) {

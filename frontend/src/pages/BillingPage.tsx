@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Check, Crown, Sparkles, Tag } from 'lucide-react
 import { request } from '@/lib/http'
 import { publicPlanApi } from '@/lib/admin-api'
 import { tierLabel, TIER_SUMMARY } from '@/lib/tier'
-import { formatIDR, formatInvoice } from '@/features/admin/lib/format'
+import { formatIDR, formatInvoice, formatUSD } from '@/features/admin/lib/format'
 import {
   Alert,
   Badge,
@@ -36,7 +36,9 @@ type Invoice = {
   id: string
   number: string
   plan_code: string
-  total_idr: number
+  rail?: string
+  total_usd_cents: number
+  total_idr?: number
   status: string
   created_at: TimePair
   paid_at?: TimePair
@@ -77,12 +79,12 @@ export default function BillingPage() {
 
   const redeem = useMutation({
     mutationFn: () =>
-      request<{ balance_idr: number }>('/billing/credit/redeem', {
+      request<{ balance_usd_cents: number }>('/billing/credit/redeem', {
         method: 'POST',
         body: { code: creditCode.trim().toUpperCase() },
       }),
     onSuccess: (data) => {
-      setRedeemNotice(`Kode berhasil ditukar! Saldo kredit Anda: ${formatIDR(data.balance_idr)}.`)
+      setRedeemNotice(`Kode berhasil ditukar! Saldo kredit Anda: ${formatUSD(data.balance_usd_cents)}.`)
       setCreditCode('')
       void queryClient.invalidateQueries({ queryKey: ['billing'] })
     },
@@ -262,14 +264,18 @@ export default function BillingPage() {
                       <div className="border-t border-border pt-4">
                         <div className="flex items-baseline gap-1">
                           <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
-                            {plan.code === 'free' ? 'Gratis' : formatIDR(plan.price_idr)}
+                            {plan.code === 'free' ? 'Gratis' : formatUSD(plan.price_usd_cents)}
                           </span>
                           {plan.code !== 'free' && (
                             <span className="text-xs text-muted-foreground">/ 30 hari</span>
                           )}
                         </div>
                         <p className="mt-1 text-[11px] text-muted-foreground">
-                          {plan.code === 'free' ? 'Akses selamanya tanpa biaya' : 'Pembayaran per 30 hari, tanpa perpanjangan otomatis'}
+                          {plan.code === 'free'
+                            ? 'Akses selamanya tanpa biaya'
+                            : plan.estimated_idr
+                              ? `≈ ${formatIDR(plan.estimated_idr)} (QRIS/VA) atau bayar USDT BEP20`
+                              : 'Pembayaran per 30 hari, tanpa perpanjangan otomatis'}
                         </p>
                       </div>
 
@@ -362,7 +368,14 @@ export default function BillingPage() {
                           <TableCell className="font-mono text-xs font-semibold">{row.number}</TableCell>
                           <TableCell className="text-xs font-medium uppercase">{row.plan_code}</TableCell>
                           <TableCell className="text-right text-xs font-semibold tabular-nums">
-                            {formatIDR(row.total_idr)}
+                            <span>{formatUSD(row.total_usd_cents)}</span>
+                            {row.rail === 'fiat' && row.total_idr ? (
+                              <span className="block text-[10.5px] font-normal text-muted-foreground">
+                                {formatIDR(row.total_idr)}
+                              </span>
+                            ) : row.rail === 'crypto' ? (
+                              <span className="block text-[10.5px] font-normal text-muted-foreground">USDT</span>
+                            ) : null}
                           </TableCell>
                           <TableCell className="text-xs">
                             <Badge

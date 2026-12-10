@@ -73,7 +73,7 @@ func TestCatatBayarDitolakBilaInvoiceKedaluwarsa(t *testing.T) {
 	now := time.Now().UTC()
 	store.invoices["ILA-1"] = &model.Invoice{
 		ID: "inv-1", Number: "ILA-1", UserID: "u1", PlanCode: model.TierBasic,
-		TotalIDR: 666000, Status: model.InvoiceExpired, ExpiresAt: now.Add(-time.Hour),
+		TotalUSDCents: 300, Status: model.InvoiceExpired, ExpiresAt: now.Add(-time.Hour),
 	}
 
 	// Uji ini hanya menyentuh baca invoice + tulis status.
@@ -82,7 +82,7 @@ func TestCatatBayarDitolakBilaInvoiceKedaluwarsa(t *testing.T) {
 		now: func() time.Time { return now },
 	}
 	err := svc.MarkInvoicePaid(context.Background(), AdminActor{ID: "a1"}, "inv-1",
-		dto.ManualPaymentRequest{AmountIDR: 666000, Note: "transfer bank terverifikasi"})
+		dto.ManualPaymentRequest{AmountUSDCents: 300, Note: "transfer bank terverifikasi"})
 	if err == nil {
 		t.Fatal("pelunasan invoice kedaluwarsa seharusnya ditolak")
 	}

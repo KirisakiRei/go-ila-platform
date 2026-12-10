@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"ila/backend/internal/dto"
+	"ila/backend/internal/fx"
 	"ila/backend/internal/model"
 	"ila/backend/pkg/apperror"
 )
@@ -36,12 +37,25 @@ type PricingStore interface {
 
 type pricingService struct {
 	store PricingStore
+	fx    fx.RateProvider
 	now   func() time.Time
 }
 
 // NewPricingService merangkai perhitungan harga.
 func NewPricingService(store PricingStore) PricingService {
 	return &pricingService{store: store, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// SetFXProvider memasang penyedia kurs USD->IDR untuk estimasi tampilan.
+func (s *pricingService) SetFXProvider(provider fx.RateProvider) {
+	s.fx = provider
+}
+
+// SetPricingFX memasang penyedia kurs ke PricingService melalui interface kecil.
+func SetPricingFX(p PricingService, provider fx.RateProvider) {
+	if setter, ok := p.(interface{ SetFXProvider(fx.RateProvider) }); ok {
+		setter.SetFXProvider(provider)
+	}
 }
 
 // Quote menghitung harga satu paket untuk satu pengguna.
@@ -58,19 +72,19 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 	}
 
 	now := s.now()
-	subtotal := plan.PriceIDR
+	subtotal := plan.PriceUSDCents
 	overrideLabel := ""
 	if override, err := s.store.ActiveOverride(ctx, plan.Code, now); err == nil && override != nil {
-		subtotal = override.PriceIDR
+		subtotal = override.PriceUSDCents
 		overrideLabel = override.Label
 	}
 
 	quote := &dto.PriceQuote{
-		PlanCode: plan.Code,
-		PlanName: plan.Name,
-		Subtotal: subtotal,
-		Total:    subtotal,
-		Promo:    overrideLabel,
+		PlanCode:         plan.Code,
+		PlanName:         plan.Name,
+		SubtotalUSDCents: subtotal,
+		TotalUSDCents:    subtotal,
+		Promo:            overrideLabel,
 	}
 
 	if strings.TrimSpace(couponCode) != "" {
@@ -80,7 +94,7 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 		}
 		quote.CouponCode = discount.Code
 		quote.CouponLabel = discount.Label
-		quote.Discount = discount.Amount
+		quote.DiscountUSDCents = discount.Amount
 	}
 
 	if useCredit {
@@ -89,19 +103,19 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 			balance = 0
 		}
 		usable := balance
-		remaining := subtotal - quote.Discount
+		remaining := subtotal - quote.DiscountUSDCents
 		if usable > remaining-1 {
-			// Kredit tidak boleh membuat total nol: total Rp 0 hanya sah bila
+			// Kredit tidak boleh membuat total nol: total $0 hanya sah bila
 			// paketnya memang gratis.
 			usable = remaining - 1
 		}
 		if usable < 0 {
 			usable = 0
 		}
-		quote.CreditUsed = usable
+		quote.CreditUsedUSDCents = usable
 	}
 
-	quote.Total = subtotal - quote.Discount - quote.CreditUsed
+	quote.TotalUSDCents = subtotal - quote.DiscountUSDCents - quote.CreditUsedUSDCents
 
 	// Pagar terakhir: total tidak boleh di bawah batas yang ditetapkan admin.
 	//
@@ -113,14 +127,20 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 		return nil, guardErr
 	}
 	if guard == nil {
-		if plan.PriceIDR > 0 || subtotal > 0 {
+		if plan.PriceUSDCents > 0 || subtotal > 0 {
 			return nil, validation("batas harga minimum paket ini belum ditetapkan admin")
 		}
-	} else if quote.Total < guard.MinPriceIDR {
+	} else if quote.TotalUSDCents < guard.MinPriceUSDCents {
 		return nil, validation("total setelah diskon berada di bawah batas harga yang diizinkan")
 	}
-	if quote.Total < 0 {
+	if quote.TotalUSDCents < 0 {
 		return nil, validation("total tidak boleh negatif")
+	}
+	if s.fx != nil && quote.TotalUSDCents > 0 {
+		if q, err := s.fx.USDToIDR(ctx); err == nil && q.Rate > 0 {
+			quote.FXRate = q.Rate
+			quote.EstimatedIDR = fx.ConvertUSDCentsToIDR(quote.TotalUSDCents, q.Rate, 500)
+		}
 	}
 	return quote, nil
 }
@@ -185,7 +205,7 @@ func (s *pricingService) evaluateCoupon(ctx context.Context, userID string, plan
 		}
 	}
 
-	if subtotal < coupon.MinAmountIDR {
+	if subtotal < coupon.MinAmountUSDCents {
 		return nil, validation("minimal transaksi belum terpenuhi untuk kode ini")
 	}
 
@@ -199,8 +219,8 @@ func (s *pricingService) evaluateCoupon(ctx context.Context, userID string, plan
 	switch coupon.DiscountType {
 	case model.DiscountPercent:
 		amount = subtotal * coupon.DiscountValue / 100
-		if coupon.MaxDiscountIDR != nil && amount > *coupon.MaxDiscountIDR {
-			amount = *coupon.MaxDiscountIDR
+		if coupon.MaxDiscountUSDCents != nil && amount > *coupon.MaxDiscountUSDCents {
+			amount = *coupon.MaxDiscountUSDCents
 		}
 	case model.DiscountFixed:
 		amount = coupon.DiscountValue
@@ -251,6 +271,12 @@ func (s *pricingService) listPlans(ctx context.Context, publicOnly bool) ([]dto.
 	}
 
 	now := s.now()
+	var fxRate float64
+	if s.fx != nil {
+		if q, err := s.fx.USDToIDR(ctx); err == nil && q.Rate > 0 {
+			fxRate = q.Rate
+		}
+	}
 	out := make([]dto.PublicPlan, 0, len(plans))
 	for _, plan := range plans {
 		if publicOnly && !plan.IsPublic {
@@ -260,20 +286,26 @@ func (s *pricingService) listPlans(ctx context.Context, publicOnly bool) ([]dto.
 		if err != nil {
 			return nil, err
 		}
-		price := plan.PriceIDR
+		price := plan.PriceUSDCents
 		label := ""
 		if override, err := s.store.ActiveOverride(ctx, plan.Code, now); err == nil && override != nil {
-			price = override.PriceIDR
+			price = override.PriceUSDCents
 			label = override.Label
 		}
+		estimatedIDR := int64(0)
+		if fxRate > 0 && price > 0 {
+			estimatedIDR = fx.ConvertUSDCentsToIDR(price, fxRate, 500)
+		}
 		out = append(out, dto.PublicPlan{
-			Code:        plan.Code,
-			Name:        plan.Name,
-			Description: plan.Description,
-			PriceIDR:    price,
-			Interval:    plan.Interval,
-			Promo:       label,
-			Features:    features,
+			Code:          plan.Code,
+			Name:          plan.Name,
+			Description:   plan.Description,
+			PriceUSDCents: price,
+			FXRate:        fxRate,
+			EstimatedIDR:  estimatedIDR,
+			Interval:      plan.Interval,
+			Promo:         label,
+			Features:      features,
 			// ILA 3.0 masih penelitian: tampil sebagai coming soon dan mati.
 			ILA3ComingSoon: strings.EqualFold(features[model.FeatureILA3Status], "coming_soon"),
 			Active:         plan.IsActive,

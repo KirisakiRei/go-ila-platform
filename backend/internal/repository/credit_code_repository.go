@@ -68,7 +68,7 @@ func (r *creditCodeRepository) Redeem(ctx context.Context, userID, code string, 
 
 		redemption := &model.CreditRedemption{
 			ID: uuid.NewString(), CodeID: row.ID, UserID: userID,
-			AmountIDR: row.AmountIDR, RedeemedAt: now,
+			AmountUSDCents: row.AmountUSDCents, RedeemedAt: now,
 		}
 		if err := tx.Create(redemption).Error; err != nil {
 			return errors.Join(apperror.ErrConflict, errors.New("kode kredit ini sudah Anda pakai"))
@@ -76,7 +76,7 @@ func (r *creditCodeRepository) Redeem(ctx context.Context, userID, code string, 
 
 		// Saldo dan buku besar ditulis oleh jalur yang sama dengan penyesuaian admin.
 		after, err := NewPricingRepository(tx).ApplyCredit(ctx, &ApplyCreditInput{
-			UserID: userID, DeltaIDR: row.AmountIDR, Kind: model.CreditKindCode,
+			UserID: userID, DeltaUSDCents: row.AmountUSDCents, Kind: model.CreditKindCode,
 			Reason: "penukaran kode " + row.Code,
 		})
 		if err != nil {

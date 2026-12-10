@@ -11,7 +11,7 @@ import {
   Tag,
 } from 'lucide-react'
 import { Button, EmptyState, Skeleton } from '@/components/ui'
-import { formatIDR, formatInvoice } from '@/features/admin/lib/format'
+import { formatIDR, formatInvoice, formatUSD } from '@/features/admin/lib/format'
 import { formatPlanBenefits, getPlanAudience } from '@/pages/public/lib/plan-benefits'
 import { tierLabel, TIER_SUMMARY } from '@/lib/tier'
 import { cn } from '@/lib/utils'
@@ -22,7 +22,9 @@ export type MobileInvoice = {
   id: string
   number: string
   plan_code: string
-  total_idr: number
+  rail?: string
+  total_usd_cents: number
+  total_idr?: number
   status: string
   created_at: TimePair
   paid_at?: TimePair
@@ -201,7 +203,12 @@ export function BillingMobileView({
                       Paket {tierLabel(row.plan_code)}
                     </p>
                     <p className="text-[15px] font-bold tabular-nums text-foreground">
-                      {formatIDR(row.total_idr)}
+                      {formatUSD(row.total_usd_cents)}
+                      {row.rail === 'fiat' && row.total_idr ? (
+                        <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+                          ({formatIDR(row.total_idr)})
+                        </span>
+                      ) : null}
                     </p>
                   </div>
                   <span className="shrink-0 text-[11px] font-semibold text-muted-foreground">
@@ -386,11 +393,16 @@ export function BillingMobileView({
                   </div>
                 </div>
 
-                <div className="mt-3 flex items-baseline gap-1">
+                <div className="mt-3 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                   <span className="text-xl font-bold tracking-tight tabular-nums text-foreground">
-                    {isFree ? 'Gratis' : formatIDR(plan.price_idr)}
+                    {isFree ? 'Gratis' : formatUSD(plan.price_usd_cents)}
                   </span>
                   {!isFree && <span className="text-[11px] text-muted-foreground">/ 30 hari</span>}
+                  {!isFree && plan.estimated_idr ? (
+                    <span className="w-full text-[10.5px] text-muted-foreground tabular-nums">
+                      ≈ {formatIDR(plan.estimated_idr)} (QRIS/VA) · atau USDT BEP20
+                    </span>
+                  ) : null}
                 </div>
 
                 <ul className="mt-3 space-y-1.5 border-t border-border/70 pt-3">
@@ -472,7 +484,7 @@ export function BillingMobileView({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span className="text-[11.5px] font-semibold tabular-nums text-foreground">
-                    {formatIDR(row.total_idr)}
+                    {formatUSD(row.total_usd_cents)}
                   </span>
                   <span
                     className={cn(

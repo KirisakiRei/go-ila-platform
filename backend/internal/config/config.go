@@ -110,18 +110,28 @@ type Config struct {
 
 	// Gateway pembayaran. Kunci tidak pernah dikirim ke klien; hanya dipakai
 	// server untuk membuat tagihan dan memeriksa tanda tangan webhook.
-	// PaymentProvider memilih adapter gateway pembayaran (pakasir/duitku/manual).
-	PaymentProvider    string
-	PakasirBaseURL     string
-	PakasirSlug        string
-	PakasirAPIKey      string
-	PakasirWebhookKey  string
-	DuitkuEnv          string
-	DuitkuBaseURL      string
-	DuitkuMerchantCode string
-	DuitkuAPIKey       string
-	DuitkuCallbackURL  string
-	DuitkuReturnURL    string
+	// PaymentProvider dipertahankan sebagai fallback legacy untuk PaymentFiatProvider.
+	PaymentProvider         string
+	PaymentFiatProvider     string
+	PaymentCryptoProvider   string
+	PaymentCryptoSandbox    bool
+	PaymentCryptoNetwork    string
+	PakasirBaseURL          string
+	PakasirSlug             string
+	PakasirAPIKey           string
+	PakasirWebhookKey       string
+	DuitkuEnv               string
+	DuitkuBaseURL           string
+	DuitkuMerchantCode      string
+	DuitkuAPIKey            string
+	DuitkuCallbackURL       string
+	DuitkuReturnURL         string
+	OxaPayBaseURL           string
+	OxaPayMerchantAPIKey    string
+	OxaPayCallbackURL       string
+	OxaPayReturnURL         string
+	OxaPayFeePaidByPayer    int
+	OxaPayUnderPaidCoverage float64
 
 	// InternalSecret melindungi endpoint internal Runner dari pemanggil liar.
 	InternalSecret string
@@ -244,6 +254,10 @@ func Load(service string) (*Config, error) {
 		MasterKeyVersion:         envInt("MASTER_KEY_VERSION", 1),
 		MasterKeysLegacy:         env("MASTER_KEYS_LEGACY", ""),
 		PaymentProvider:          env("PAYMENT_PROVIDER", "pakasir"),
+		PaymentFiatProvider:      env("PAYMENT_FIAT_PROVIDER", ""),
+		PaymentCryptoProvider:    env("PAYMENT_CRYPTO_PROVIDER", "off"),
+		PaymentCryptoSandbox:     envBool("PAYMENT_CRYPTO_SANDBOX", true),
+		PaymentCryptoNetwork:     env("PAYMENT_CRYPTO_NETWORK", "BSC"),
 		PakasirBaseURL:           env("PAKASIR_BASE_URL", "https://pakasir.com"),
 		PakasirSlug:              env("PAKASIR_SLUG", ""),
 		PakasirAPIKey:            env("PAKASIR_API_KEY", ""),
@@ -254,6 +268,12 @@ func Load(service string) (*Config, error) {
 		DuitkuAPIKey:             env("DUITKU_API_KEY", ""),
 		DuitkuCallbackURL:        env("DUITKU_CALLBACK_URL", ""),
 		DuitkuReturnURL:          env("DUITKU_RETURN_URL", ""),
+		OxaPayBaseURL:            env("OXAPAY_BASE_URL", "https://api.oxapay.com/v1"),
+		OxaPayMerchantAPIKey:     env("OXAPAY_MERCHANT_API_KEY", ""),
+		OxaPayCallbackURL:        env("OXAPAY_CALLBACK_URL", ""),
+		OxaPayReturnURL:          env("OXAPAY_RETURN_URL", ""),
+		OxaPayFeePaidByPayer:     envInt("OXAPAY_FEE_PAID_BY_PAYER", 1),
+		OxaPayUnderPaidCoverage:  envFloat("OXAPAY_UNDERPAID_COVERAGE", 1.0),
 		InternalSecret:           env("INTERNAL_SECRET", ""),
 		RunnerBaseURL:            env("RUNNER_BASE_URL", "http://runner:8081"),
 		BackendBaseURL:           env("BACKEND_BASE_URL", "http://backend-api:8080"),
@@ -426,6 +446,18 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return fallback
+	}
+	return v
+}
+
+func envFloat(key string, fallback float64) float64 {
+	raw, ok := os.LookupEnv(key)
+	if !ok || raw == "" {
+		return fallback
+	}
+	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 	if err != nil {
 		return fallback
 	}

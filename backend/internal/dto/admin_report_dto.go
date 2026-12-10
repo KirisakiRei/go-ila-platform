@@ -1,21 +1,21 @@
 package dto
 
-// RevenueDay adalah pendapatan satu hari.
+// RevenueDay adalah pendapatan satu hari dalam sen USD.
 type RevenueDay struct {
-	Date      string `json:"date"`
-	PaidIDR   int64  `json:"paid_idr"`
-	RefundIDR int64  `json:"refund_idr"`
-	Count     int64  `json:"count"`
+	Date           string `json:"date"`
+	PaidUSDCents   int64  `json:"paid_usd_cents"`
+	RefundUSDCents int64  `json:"refund_usd_cents"`
+	Count          int64  `json:"count"`
 }
 
-// RevenueReport adalah laporan pendapatan pada satu rentang.
+// RevenueReport adalah laporan pendapatan pada satu rentang dalam sen USD.
 type RevenueReport struct {
-	From      TimePair     `json:"from"`
-	To        TimePair     `json:"to"`
-	GrossIDR  int64        `json:"gross_idr"`
-	RefundIDR int64        `json:"refund_idr"`
-	NetIDR    int64        `json:"net_idr"`
-	Daily     []RevenueDay `json:"daily"`
+	From           TimePair     `json:"from"`
+	To             TimePair     `json:"to"`
+	GrossUSDCents  int64        `json:"gross_usd_cents"`
+	RefundUSDCents int64        `json:"refund_usd_cents"`
+	NetUSDCents    int64        `json:"net_usd_cents"`
+	Daily          []RevenueDay `json:"daily"`
 }
 
 // CustomerReport adalah ringkasan pelanggan.
@@ -30,9 +30,9 @@ type CustomerReport struct {
 
 // CouponUsageItem adalah pemakaian satu kupon.
 type CouponUsageItem struct {
-	Code        string `json:"code"`
-	Uses        int64  `json:"uses"`
-	DiscountIDR int64  `json:"discount_idr"`
+	Code             string `json:"code"`
+	Uses             int64  `json:"uses"`
+	DiscountUSDCents int64  `json:"discount_usd_cents"`
 }
 
 // CouponReport adalah laporan pemakaian kupon.

@@ -128,6 +128,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Longgarkan kolom legacy *_idr (DEFAULT 0) dan selaraskan harga paket awal ke USD cents.
+	if err := repository.MigrateBillingToUSD(ctx, db); err != nil {
+		logger.Error("migrasi billing ke USD gagal", "error", err.Error())
+		os.Exit(1)
+	}
+
 	// Katalog permission dan role bawaan diselaraskan setiap migrasi agar
 	// permission baru di kode ikut masuk tanpa langkah manual (plans/04 §3).
 	roles := repository.NewRoleRepository(db)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminPlanApi } from '@/lib/admin-api'
-import { formatIDR } from '@/features/admin/lib/format'
+import { dollarsToCents, formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import {
   Alert,
@@ -39,10 +39,10 @@ export default function AdminPlansPage() {
 
   const save = useMutation({
     mutationFn: async (code: string) => {
-      const value = Number(price.replace(/[^\d]/g, ''))
+      const value = dollarsToCents(price)
       return adminPlanApi.update(code, {
         name: data?.find((plan) => plan.code === code)?.name ?? code,
-        price_idr: value,
+        price_usd_cents: value,
         description: data?.find((plan) => plan.code === code)?.description ?? '',
         features: data?.find((plan) => plan.code === code)?.features ?? {},
         reason,
@@ -62,7 +62,7 @@ export default function AdminPlansPage() {
   const saveGuard = useMutation({
     mutationFn: (code: string) =>
       adminPlanApi.setGuard(code, {
-        min_price_idr: Number(guard.replace(/[^\d]/g, '')),
+        min_price_usd_cents: dollarsToCents(guard),
         reason,
       }),
     onSuccess: () => {
@@ -110,8 +110,13 @@ export default function AdminPlansPage() {
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <p className="text-lg font-semibold tabular-nums">
-                {plan.code === 'pioneer' ? 'Undangan Khusus' : formatIDR(plan.price_idr)}
+                {plan.code === 'pioneer' ? 'Undangan Khusus' : formatUSD(plan.price_usd_cents)}
               </p>
+              {plan.code !== 'pioneer' && plan.estimated_idr ? (
+                <p className="-mt-2 text-[11px] text-muted-foreground tabular-nums">
+                  ≈ {formatIDR(plan.estimated_idr)}
+                </p>
+              ) : null}
 
               <dl className="flex flex-col gap-1 text-[12px] text-muted-foreground tabular-nums">
                 <div className="flex justify-between">
@@ -174,7 +179,7 @@ export default function AdminPlansPage() {
                   className="mt-2"
                   onClick={() => {
                     setEditing(plan.code)
-                    setPrice(String(plan.price_idr))
+                    setPrice(String(plan.price_usd_cents / 100))
                     setGuard('')
                     setReason('')
                   }}
@@ -198,20 +203,20 @@ export default function AdminPlansPage() {
         {editing && (
           <div className="space-y-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`price-${editing}`}>Harga baru (IDR)</Label>
+              <Label htmlFor={`price-${editing}`}>Harga baru (USD, contoh: 3 atau 5.50)</Label>
               <Input
                 id={`price-${editing}`}
                 value={price}
-                inputMode="numeric"
+                inputMode="decimal"
                 onChange={(event) => setPrice(event.target.value)}
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`guard-${editing}`}>Batas bawah harga</Label>
+              <Label htmlFor={`guard-${editing}`}>Batas bawah harga (USD, contoh: 1.50)</Label>
               <Input
                 id={`guard-${editing}`}
                 value={guard}
-                inputMode="numeric"
+                inputMode="decimal"
                 onChange={(event) => setGuard(event.target.value)}
               />
             </div>

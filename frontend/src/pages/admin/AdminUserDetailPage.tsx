@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { adminUserApi } from '@/lib/admin-api'
-import { formatIDR, formatInvoice } from '@/features/admin/lib/format'
+import { formatInvoice, formatUSD } from '@/features/admin/lib/format'
 import { Can } from '@/features/admin/components/Can'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import {
@@ -173,7 +173,7 @@ export default function AdminUserDetailPage() {
           <Card className="p-4">
             <p className="text-[13px]">
               Saldo:{' '}
-              <span className="font-semibold tabular-nums">{formatIDR(credit.data.balance_idr)}</span>
+              <span className="font-semibold tabular-nums">{formatUSD(credit.data.balance_usd_cents)}</span>
             </p>
           </Card>
         ) : (

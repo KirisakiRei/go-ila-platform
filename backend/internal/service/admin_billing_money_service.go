@@ -11,6 +11,7 @@ import (
 
 	"ila/backend/internal/audit"
 	"ila/backend/internal/dto"
+	"ila/backend/internal/fx"
 	"ila/backend/internal/model"
 	"ila/backend/internal/payment"
 	"ila/backend/internal/repository"
@@ -69,7 +70,7 @@ func (s *adminBillingService) CreateCreditCode(ctx context.Context, actor AdminA
 	}
 
 	row := &model.CreditCode{
-		Code: code, AmountIDR: req.AmountIDR,
+		Code: code, AmountUSDCents: req.AmountUSDCents,
 		MaxRedemptions: maxRedemptions, MaxPerUser: maxPerUser,
 		StartsAt: startsAt.UTC(), EndsAt: endsAt.UTC(),
 		IsActive: true, CreatedBy: actor.ID, CreatedAt: s.now(),
@@ -84,7 +85,7 @@ func (s *adminBillingService) CreateCreditCode(ctx context.Context, actor AdminA
 		ActorID: actor.ID, Action: audit.CreditAdjust,
 		TargetType: "credit_code", TargetID: row.ID, Reason: req.Reason,
 		RequestID: actor.RequestID,
-		After:     map[string]any{"code": row.Code, "amount_idr": row.AmountIDR, "max_redemptions": row.MaxRedemptions},
+		After:     map[string]any{"code": row.Code, "amount_usd_cents": row.AmountUSDCents, "max_redemptions": row.MaxRedemptions},
 	}); err != nil {
 		return nil, err
 	}
@@ -123,10 +124,14 @@ func (s *adminBillingService) Invoices(ctx context.Context, status, q string, li
 	for _, row := range rows {
 		item := dto.AdminInvoiceItem{
 			ID: row.ID, Number: row.Number, UserID: row.UserID, PlanCode: row.PlanCode,
-			AmountIDR: row.AmountIDR, DiscountIDR: row.DiscountIDR, CreditIDR: row.CreditIDR,
-			TotalIDR: row.TotalIDR, Status: row.Status, CouponCode: row.CouponCode,
-			Gateway: row.Gateway, PeriodStart: dto.NewTimePair(row.PeriodStart),
-			PeriodEnd: dto.NewTimePair(row.PeriodEnd), CreatedAt: dto.NewTimePair(row.CreatedAt),
+			Rail: row.Rail, PayableCurrency: row.PayableCurrency,
+			AmountUSDCents: row.AmountUSDCents, DiscountUSDCents: row.DiscountUSDCents,
+			CreditUSDCents: row.CreditUSDCents, TotalUSDCents: row.TotalUSDCents,
+			FXRate: row.FXRate, TotalIDR: row.TotalIDR,
+			Status: row.Status, CouponCode: row.CouponCode,
+			Gateway: row.Gateway, PaymentMethod: row.PaymentMethod,
+			PeriodStart: dto.NewTimePair(row.PeriodStart),
+			PeriodEnd:   dto.NewTimePair(row.PeriodEnd), CreatedAt: dto.NewTimePair(row.CreatedAt),
 			ExpiresAt: dto.NewTimePair(row.ExpiresAt),
 		}
 		if row.PaidAt != nil {
@@ -185,13 +190,13 @@ func (s *adminBillingService) MarkInvoicePaid(ctx context.Context, actor AdminAc
 		}
 		// Nominal manual tidak boleh kurang dari tagihan: kekurangan bayar tetap
 		// ditolak seperti pada webhook.
-		if req.AmountIDR < invoice.TotalIDR {
+		if req.AmountUSDCents < invoice.TotalUSDCents {
 			return validation("nominal pembayaran kurang dari total tagihan")
 		}
 		txnID := "manual-" + invoice.Number
 		if _, err := store.SavePayment(ctx, &model.Payment{
 			InvoiceID: invoice.ID, Gateway: "manual",
-			GatewayTxnID: txnID, AmountIDR: req.AmountIDR,
+			GatewayTxnID: txnID, AmountUSDCents: req.AmountUSDCents, Currency: "USD",
 			Status: model.InvoicePaid, SignatureValid: false,
 			RawPayload: truncateNote(req.Note), ReceivedAt: now,
 		}); err != nil {
@@ -262,7 +267,7 @@ func (s *adminBillingService) MarkInvoicePaid(ctx context.Context, actor AdminAc
 		TargetType: "invoice", TargetID: id, Reason: req.Note, RequestID: actor.RequestID,
 		Before: map[string]any{"status": model.InvoicePending},
 		After: map[string]any{
-			"status": model.InvoicePaid, "amount_idr": req.AmountIDR,
+			"status": model.InvoicePaid, "amount_usd_cents": req.AmountUSDCents,
 			"number": paidNumber, "plan": paidPlan, "user_id": paidUserID,
 		},
 	})
@@ -276,61 +281,103 @@ func (s *adminBillingService) RefundPayment(ctx context.Context, actor AdminActo
 	if err := ValidateReason(audit.RefundCreate, req.Reason); err != nil {
 		return err
 	}
-	invoice, err := s.store.FindInvoiceByID(ctx, invoiceID)
-	if err != nil {
-		return err
+	if req.AmountUSDCents <= 0 {
+		return validation("nominal refund harus lebih dari nol")
 	}
-	if invoice.Status != model.InvoicePaid && invoice.Status != model.InvoiceRefunded {
-		return errors.Join(apperror.ErrConflict, errors.New("hanya invoice lunas yang dapat direfund"))
-	}
-
 	paymentID := strings.TrimSpace(req.PaymentID)
 	if paymentID == "" {
 		return validation("pembayaran yang direfund wajib dipilih")
 	}
 
-	// Total refund tidak boleh melebihi nilai yang benar-benar dibayar.
-	refunded, err := s.store.RefundedAmount(ctx, paymentID)
-	if err != nil {
-		return err
+	type refundStore interface {
+		FindInvoiceByID(ctx context.Context, id string) (*model.Invoice, error)
+		RefundedAmount(ctx context.Context, paymentID string) (int64, error)
+		AddRefund(ctx context.Context, refund *model.Refund) error
+		UpdateInvoice(ctx context.Context, invoice *model.Invoice) error
 	}
-	if refunded+req.AmountIDR > invoice.TotalIDR {
-		return validation("total refund melebihi nilai pembayaran")
-	}
-
-	refund := &model.Refund{
-		PaymentID: paymentID, AmountIDR: req.AmountIDR, Reason: req.Reason,
-		ActorID: actor.ID, GatewayRef: strings.TrimSpace(req.GatewayRef),
-		Status: "pending", CreatedAt: s.now(),
+	type invoiceIDLocker interface {
+		FindInvoiceByIDForUpdate(ctx context.Context, id string) (*model.Invoice, error)
 	}
 
-	// Penyedia yang punya API refund dijalankan lebih dulu. Bila gagal, tidak
-	// ada catatan refund sama sekali sehingga laporan tidak mengklaim dana
-	// kembali padahal tidak.
-	if s.gateway != nil {
-		if err := s.gateway.RequestRefund(ctx, paymentID, req.AmountIDR, req.Reason); err != nil {
-			return errors.Join(apperror.ErrServiceUnavailable, errors.New("gateway menolak refund: "), err)
+	var (
+		recordedRefund *model.Refund
+		finalStatus    string
+	)
+	applyRefund := func(store refundStore) error {
+		var (
+			invoice *model.Invoice
+			err     error
+		)
+		if locker, ok := store.(invoiceIDLocker); ok {
+			invoice, err = locker.FindInvoiceByIDForUpdate(ctx, invoiceID)
+		} else {
+			invoice, err = store.FindInvoiceByID(ctx, invoiceID)
 		}
+		if err != nil {
+			return err
+		}
+		if invoice.Status != model.InvoicePaid && invoice.Status != model.InvoiceRefunded {
+			return errors.Join(apperror.ErrConflict, errors.New("hanya invoice lunas yang dapat direfund"))
+		}
+
+		// Total refund tidak boleh melebihi nilai yang benar-benar dibayar.
+		refunded, err := store.RefundedAmount(ctx, paymentID)
+		if err != nil {
+			return err
+		}
+		if refunded+req.AmountUSDCents > invoice.TotalUSDCents {
+			return validation("total refund melebihi nilai pembayaran")
+		}
+
+		refund := &model.Refund{
+			PaymentID: paymentID, AmountUSDCents: req.AmountUSDCents, Reason: req.Reason,
+			ActorID: actor.ID, GatewayRef: strings.TrimSpace(req.GatewayRef),
+			Status: "pending", CreatedAt: s.now(),
+		}
+
+		// Penyedia yang punya API refund dijalankan lebih dulu. Bila gagal, tidak
+		// ada catatan refund sama sekali sehingga laporan tidak mengklaim dana
+		// kembali padahal tidak.
+		if s.gateway != nil {
+			if err := s.gateway.RequestRefund(ctx, paymentID, req.AmountUSDCents, req.Reason); err != nil {
+				return errors.Join(apperror.ErrServiceUnavailable, errors.New("gateway menolak refund: "), err)
+			}
+		}
+
+		if err := store.AddRefund(ctx, refund); err != nil {
+			return err
+		}
+
+		if refunded+req.AmountUSDCents == invoice.TotalUSDCents {
+			invoice.Status = model.InvoiceRefunded
+			invoice.UpdatedAt = s.now()
+			if err := store.UpdateInvoice(ctx, invoice); err != nil {
+				return err
+			}
+		}
+		recordedRefund = refund
+		finalStatus = invoice.Status
+		return nil
 	}
 
-	if err := s.store.AddRefund(ctx, refund); err != nil {
-		return err
-	}
-
-	if refunded+req.AmountIDR == invoice.TotalIDR {
-		invoice.Status = model.InvoiceRefunded
-		invoice.UpdatedAt = s.now()
-		if err := s.store.UpdateInvoice(ctx, invoice); err != nil {
+	if txCapable, ok := s.store.(repository.BillingTx); ok {
+		if err := txCapable.RunInTx(ctx, func(tx repository.BillingStore) error {
+			return applyRefund(tx)
+		}); err != nil {
+			return err
+		}
+	} else {
+		if err := applyRefund(s.store); err != nil {
 			return err
 		}
 	}
 
 	return s.audit.Record(ctx, AuditEntry{
 		ActorID: actor.ID, Action: audit.RefundCreate,
-		TargetType: "invoice", TargetID: invoice.ID, Reason: req.Reason, RequestID: actor.RequestID,
+		TargetType: "invoice", TargetID: invoiceID, Reason: req.Reason, RequestID: actor.RequestID,
 		After: map[string]any{
-			"refund_idr": refund.AmountIDR, "payment_id": paymentID,
-			"gateway_ref": refund.GatewayRef, "invoice_status": invoice.Status,
+			"refund_usd_cents": recordedRefund.AmountUSDCents, "payment_id": paymentID,
+			"gateway_ref": recordedRefund.GatewayRef, "invoice_status": finalStatus,
 		},
 	})
 }
@@ -349,14 +396,13 @@ func toCreditCodeItem(row model.CreditCode, used int64, now time.Time) dto.Credi
 		status = "exhausted"
 	}
 	return dto.CreditCodeItem{
-		ID: row.ID, Code: row.Code, AmountIDR: row.AmountIDR,
+		ID: row.ID, Code: row.Code, AmountUSDCents: row.AmountUSDCents,
 		MaxRedemptions: row.MaxRedemptions, MaxPerUser: row.MaxPerUser,
 		StartsAt: dto.NewTimePair(row.StartsAt), EndsAt: dto.NewTimePair(row.EndsAt),
 		IsActive: row.IsActive, Redeemed: used, Status: status,
 	}
 }
 
-// truncateNote memotong catatan bebas sebelum disimpan sebagai payload.
 func truncateNote(note string) string {
 	if len(note) > 500 {
 		return note[:500]
@@ -364,27 +410,91 @@ func truncateNote(note string) string {
 	return note
 }
 
-// PaymentGatewayOverview menampilkan ringkasan gateway aktif dan daftar metode
-// beserta biaya layanan langsung di panel admin.
-func (s *adminBillingService) PaymentGatewayOverview(ctx context.Context, amountIDR int64) (*dto.AdminGatewayOverview, error) {
-	if amountIDR <= 0 {
-		amountIDR = 299000
+func (s *adminBillingService) fiatGateway() payment.Gateway {
+	if s.registry != nil && s.registry.Fiat != nil {
+		return s.registry.Fiat
 	}
-	out := &dto.AdminGatewayOverview{
-		Provider: "manual",
+	if gw, ok := s.gateway.(payment.Gateway); ok {
+		return gw
+	}
+	return payment.NewManual()
+}
+
+func (s *adminBillingService) cryptoGateway() payment.Gateway {
+	if s.registry != nil && s.registry.Crypto != nil {
+		return s.registry.Crypto
+	}
+	return payment.NewManual()
+}
+
+// PaymentGatewayOverview menampilkan ringkasan gateway aktif (Fiat & Crypto),
+// kurs USD->IDR live, dan daftar metode beserta biaya layanan di panel admin.
+func (s *adminBillingService) PaymentGatewayOverview(ctx context.Context, amountUSDCents int64) (*dto.AdminGatewayOverview, error) {
+	if amountUSDCents <= 0 {
+		amountUSDCents = 300
+	}
+	fiatGw := s.fiatGateway()
+	cryptoGw := s.cryptoGateway()
+
+	fiatStatus := &dto.AdminRailStatus{
+		Rail:     payment.RailFiat,
+		Provider: fiatGw.Name(),
 		Env:      "none",
-		Methods:  []payment.PaymentMethodOption{},
 	}
-	if s.gateway != nil {
-		out.Provider = s.gateway.Name()
+	if duitku, ok := fiatGw.(*payment.Duitku); ok {
+		fiatStatus.Env = duitku.Env
+		fiatStatus.Ready = duitku.Ready()
+		fiatStatus.IsSandbox = duitku.IsSandbox()
+		fiatStatus.CallbackURL = duitku.CallbackURL
 	}
-	if duitku, ok := s.gateway.(*payment.Duitku); ok {
-		out.Env = duitku.Env
-		out.Ready = duitku.Ready()
-		out.IsSandbox = duitku.IsSandbox()
-		out.CallbackURL = duitku.CallbackURL
+
+	cryptoStatus := &dto.AdminRailStatus{
+		Rail:     payment.RailCrypto,
+		Provider: cryptoGw.Name(),
+		Env:      "none",
 	}
-	if lister, ok := s.gateway.(payment.MethodLister); ok {
+	if oxa, ok := cryptoGw.(*payment.OxaPay); ok {
+		if oxa.IsSandbox() {
+			cryptoStatus.Env = "sandbox"
+		} else {
+			cryptoStatus.Env = "production"
+		}
+		cryptoStatus.Ready = oxa.Ready()
+		cryptoStatus.IsSandbox = oxa.IsSandbox()
+		cryptoStatus.CallbackURL = oxa.CallbackURL
+	}
+
+	var fxRate float64
+	var fxSource string
+	amountIDR := amountUSDCents * 165
+	if s.fx != nil {
+		if q, err := s.fx.USDToIDR(ctx); err == nil && q.Rate > 0 {
+			fxRate = q.Rate
+			fxSource = q.Source
+			amountIDR = fx.ConvertUSDCentsToIDR(amountUSDCents, q.Rate, 500)
+		}
+	}
+
+	out := &dto.AdminGatewayOverview{
+		Provider:    fiatStatus.Provider,
+		Env:         fiatStatus.Env,
+		Ready:       fiatStatus.Ready,
+		IsSandbox:   fiatStatus.IsSandbox,
+		CallbackURL: fiatStatus.CallbackURL,
+		FXRate:      fxRate,
+		FXSource:    fxSource,
+		Fiat:        fiatStatus,
+		Crypto:      cryptoStatus,
+		Methods:     []payment.PaymentMethodOption{},
+	}
+
+	if s.registry != nil {
+		methods, err := s.registry.ListPaymentMethods(ctx, amountIDR)
+		if err != nil {
+			return nil, err
+		}
+		out.Methods = methods
+	} else if lister, ok := fiatGw.(payment.MethodLister); ok {
 		methods, err := lister.ListPaymentMethods(ctx, amountIDR)
 		if err != nil {
 			return nil, err
@@ -394,23 +504,21 @@ func (s *adminBillingService) PaymentGatewayOverview(ctx context.Context, amount
 	return out, nil
 }
 
-// CreateSandboxPayment membuat satu transaksi uji coba ke Duitku Sandbox dari
-// dashboard admin tanpa menyentuh tabel invoice pelanggan dan selalu menolak
-// bila gateway sedang di mode produksi.
+// CreateSandboxPayment membuat satu transaksi uji coba ke Duitku Sandbox atau
+// OxaPay Sandbox dari dashboard admin tanpa menyentuh tabel invoice pelanggan
+// dan selalu menolak bila rail tujuan berada di mode produksi.
 func (s *adminBillingService) CreateSandboxPayment(ctx context.Context, actor AdminActor, req dto.AdminSandboxCheckoutRequest) (*dto.CheckoutResult, error) {
-	duitku, ok := s.gateway.(*payment.Duitku)
-	if !ok || !duitku.IsSandbox() {
-		return nil, errors.Join(apperror.ErrForbidden, errors.New("simulasi hanya diizinkan saat gateway Duitku berada di mode sandbox"))
+	method := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
+	rail := strings.ToLower(strings.TrimSpace(req.Rail))
+	if rail == "" {
+		rail = payment.ResolveRail(method)
 	}
-	if !duitku.Ready() {
-		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("kredensial Duitku sandbox belum lengkap"))
-	}
+
 	var raw [3]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return nil, err
 	}
 	now := s.now()
-	orderID := "ILA-SBX-" + now.Format("20060102") + "-" + strings.ToUpper(hex.EncodeToString(raw[:]))
 	email := strings.TrimSpace(req.CustomerEmail)
 	if email == "" {
 		email = "sandbox-admin@rekavia.com"
@@ -419,10 +527,85 @@ func (s *adminBillingService) CreateSandboxPayment(ctx context.Context, actor Ad
 	if name == "" {
 		name = "Admin Sandbox ILA"
 	}
-	method := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
+
+	if rail == payment.RailCrypto {
+		oxa, ok := s.cryptoGateway().(*payment.OxaPay)
+		if !ok || !oxa.IsSandbox() {
+			return nil, errors.Join(apperror.ErrForbidden, errors.New("simulasi crypto hanya diizinkan saat gateway OxaPay berada di mode sandbox"))
+		}
+		if !oxa.Ready() {
+			return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("kredensial OxaPay sandbox belum lengkap"))
+		}
+		amountUSDCents := req.AmountUSDCents
+		if amountUSDCents <= 0 {
+			amountUSDCents = 300
+		}
+		orderID := "ILA-SBX-CRYPTO-" + now.Format("20060102") + "-" + strings.ToUpper(hex.EncodeToString(raw[:]))
+		txn, err := oxa.CreateDirectTransaction(ctx, payment.CreateInput{
+			InvoiceNumber:  orderID,
+			AmountUSDCents: amountUSDCents,
+			PaymentMethod:  method,
+			CustomerEmail:  email,
+			CustomerName:   name,
+			ProductDetails: "Uji Coba Sandbox Crypto ILA (" + method + ")",
+		})
+		if err != nil {
+			return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("gagal membuat transaksi sandbox OxaPay"), err)
+		}
+		if err := s.audit.Record(ctx, AuditEntry{
+			ActorID: actor.ID, Action: audit.InvoiceCreate,
+			TargetType: "sandbox_payment", TargetID: orderID,
+			Reason:    "tes sandbox payment gateway crypto dari panel admin",
+			RequestID: actor.RequestID,
+			After: map[string]any{
+				"rail": payment.RailCrypto, "order_id": orderID, "reference": txn.Reference,
+				"amount_usd_cents": amountUSDCents, "payment_method": txn.PaymentMethod,
+			},
+		}); err != nil {
+			return nil, err
+		}
+		return &dto.CheckoutResult{
+			InvoiceNumber:   orderID,
+			Rail:            payment.RailCrypto,
+			PayableCurrency: "USD",
+			TotalUSDCents:   amountUSDCents,
+			PaymentMethod:   txn.PaymentMethod,
+			Reference:       txn.Reference,
+			PaymentURL:      txn.PaymentURL,
+			ExpiresAt:       dto.NewTimePair(txn.ExpiresAt),
+			Status:          model.InvoicePending,
+		}, nil
+	}
+
+	duitku, ok := s.fiatGateway().(*payment.Duitku)
+	if !ok || !duitku.IsSandbox() {
+		return nil, errors.Join(apperror.ErrForbidden, errors.New("simulasi hanya diizinkan saat gateway Duitku berada di mode sandbox"))
+	}
+	if !duitku.Ready() {
+		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("kredensial Duitku sandbox belum lengkap"))
+	}
+	amountUSDCents := req.AmountUSDCents
+	amountIDR := req.AmountIDR
+	var fxRate float64
+	if amountIDR <= 0 {
+		if amountUSDCents <= 0 {
+			amountUSDCents = 300
+		}
+		if s.fx != nil {
+			if q, err := s.fx.USDToIDR(ctx); err == nil && q.Rate > 0 {
+				fxRate = q.Rate
+				amountIDR = fx.ConvertUSDCentsToIDR(amountUSDCents, q.Rate, 500)
+			}
+		}
+		if amountIDR <= 0 {
+			amountIDR = amountUSDCents * 165
+		}
+	}
+	orderID := "ILA-SBX-" + now.Format("20060102") + "-" + strings.ToUpper(hex.EncodeToString(raw[:]))
 	txn, err := duitku.CreateDirectTransaction(ctx, payment.CreateInput{
 		InvoiceNumber:  orderID,
-		AmountIDR:      req.AmountIDR,
+		AmountIDR:      amountIDR,
+		AmountUSDCents: amountUSDCents,
 		PaymentMethod:  method,
 		CustomerEmail:  email,
 		CustomerName:   name,
@@ -437,32 +620,70 @@ func (s *adminBillingService) CreateSandboxPayment(ctx context.Context, actor Ad
 		Reason:    "tes sandbox payment gateway dari panel admin",
 		RequestID: actor.RequestID,
 		After: map[string]any{
-			"order_id": orderID, "amount_idr": req.AmountIDR,
+			"rail": payment.RailFiat, "order_id": orderID,
+			"amount_usd_cents": amountUSDCents, "amount_idr": amountIDR,
 			"payment_method": txn.PaymentMethod, "fee_idr": txn.FeeIDR,
 		},
 	}); err != nil {
 		return nil, err
 	}
 	return &dto.CheckoutResult{
-		InvoiceNumber: orderID,
-		TotalIDR:      req.AmountIDR,
-		FeeIDR:        txn.FeeIDR,
-		PaymentMethod: txn.PaymentMethod,
-		PaymentURL:    txn.PaymentURL,
-		VANumber:      txn.VANumber,
-		QRString:      txn.QRString,
-		ExpiresAt:     dto.NewTimePair(txn.ExpiresAt),
-		Status:        model.InvoicePending,
+		InvoiceNumber:   orderID,
+		Rail:            payment.RailFiat,
+		PayableCurrency: "IDR",
+		TotalUSDCents:   amountUSDCents,
+		FXRate:          fxRate,
+		TotalIDR:        amountIDR,
+		FeeIDR:          txn.FeeIDR,
+		PaymentMethod:   txn.PaymentMethod,
+		Reference:       txn.Reference,
+		PaymentURL:      txn.PaymentURL,
+		VANumber:        txn.VANumber,
+		QRString:        txn.QRString,
+		ExpiresAt:       dto.NewTimePair(txn.ExpiresAt),
+		Status:          model.InvoicePending,
 	}, nil
 }
 
-// CheckSandboxStatus memeriksa status transaksi ILA-SBX-* langsung ke Duitku Sandbox.
-func (s *adminBillingService) CheckSandboxStatus(ctx context.Context, orderID string) (*dto.AdminSandboxStatusResponse, error) {
+// CheckSandboxStatus memeriksa status transaksi sandbox langsung ke Duitku atau OxaPay.
+func (s *adminBillingService) CheckSandboxStatus(ctx context.Context, orderID, rail string) (*dto.AdminSandboxStatusResponse, error) {
 	cleanID := strings.TrimSpace(orderID)
+	if cleanID == "" {
+		return nil, validation("nomor transaksi sandbox wajib diisi")
+	}
+	cleanRail := strings.ToLower(strings.TrimSpace(rail))
+	if cleanRail == "" {
+		if strings.HasPrefix(cleanID, "ILA-SBX-") {
+			cleanRail = payment.RailFiat
+		} else {
+			cleanRail = payment.RailCrypto
+		}
+	}
+
+	if cleanRail == payment.RailCrypto {
+		oxa, ok := s.cryptoGateway().(*payment.OxaPay)
+		if !ok || !oxa.IsSandbox() {
+			return nil, errors.Join(apperror.ErrForbidden, errors.New("cek status sandbox crypto hanya tersedia di mode sandbox"))
+		}
+		info, err := oxa.TransactionDetail(ctx, cleanID)
+		if err != nil {
+			return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("gagal memeriksa status ke OxaPay Sandbox"), err)
+		}
+		return &dto.AdminSandboxStatusResponse{
+			Rail:           payment.RailCrypto,
+			OrderID:        info.OrderID,
+			Reference:      info.TrackID,
+			AmountUSDCents: info.AmountUSDCents,
+			Status:         info.Status,
+			RawStatus:      info.RawStatus,
+			StatusMessage:  info.Currency,
+		}, nil
+	}
+
 	if !strings.HasPrefix(cleanID, "ILA-SBX-") {
 		return nil, validation("nomor transaksi sandbox tidak valid")
 	}
-	duitku, ok := s.gateway.(*payment.Duitku)
+	duitku, ok := s.fiatGateway().(*payment.Duitku)
 	if !ok || !duitku.IsSandbox() {
 		return nil, errors.Join(apperror.ErrForbidden, errors.New("cek status sandbox hanya tersedia di mode sandbox"))
 	}
@@ -473,6 +694,7 @@ func (s *adminBillingService) CheckSandboxStatus(ctx context.Context, orderID st
 	amt, _ := parseAdminAmount(st.Amount)
 	fee, _ := parseAdminAmount(st.Fee)
 	return &dto.AdminSandboxStatusResponse{
+		Rail:          payment.RailFiat,
 		OrderID:       cleanID,
 		Reference:     st.Reference,
 		AmountIDR:     amt,

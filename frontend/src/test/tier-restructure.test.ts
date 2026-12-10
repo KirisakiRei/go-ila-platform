@@ -91,7 +91,7 @@ describe('5-tier helper & plan benefits (Plan 30)', () => {
       code: 'ultimate',
       name: 'Ultimate',
       description: 'Paket Ultimate',
-      price_idr: 235000,
+      price_usd_cents: 900,
       interval: 'monthly',
       ila3_coming_soon: false,
       active: true,

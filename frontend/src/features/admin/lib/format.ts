@@ -1,6 +1,31 @@
 /**
- * formatInvoice memformat rupiah untuk dokumen dan laporan.
- * Selalu tanpa desimal: harga paket dalam rupiah bulat.
+ * formatUSD memformat nominal dalam sen USD (int64) ke tampilan dolar.
+ * Nominal bulat tampil ringkas ($3), sedangkan pecahan tampil 2 desimal ($2.50).
+ */
+export function formatUSD(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined || !Number.isFinite(cents)) return '—'
+  const sign = cents < 0 ? '-' : ''
+  const abs = Math.abs(cents) / 100
+  const hasFraction = Math.abs(cents) % 100 !== 0
+  return `${sign}${new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: hasFraction ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(abs)}`
+}
+
+/** dollarsToCents mengubah input dolar (mis. "3.5" atau "3,50") menjadi sen bulat. */
+export function dollarsToCents(raw: string | number): number {
+  const normalized = String(raw).trim().replace(',', '.')
+  const parsed = Number(normalized)
+  if (!Number.isFinite(parsed)) return 0
+  return Math.round(parsed * 100)
+}
+
+/**
+ * formatIDR memformat rupiah untuk dokumen, estimasi kurs, dan settlement Fiat.
+ * Selalu tanpa desimal: nominal tagihan rupiah bulat.
  */
 export function formatIDR(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'

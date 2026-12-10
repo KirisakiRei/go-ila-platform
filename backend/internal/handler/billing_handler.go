@@ -2,12 +2,14 @@ package handler
 
 import (
 	"io"
+	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 
 	"ila/backend/internal/dto"
 	"ila/backend/internal/middleware"
+	"ila/backend/internal/payment"
 	"ila/backend/internal/service"
 	"ila/backend/pkg/httpx"
 )
@@ -32,15 +34,19 @@ func (h *BillingHandler) RegisterUser(g *gin.RouterGroup) {
 	g.POST("/billing/credit/redeem", h.RedeemCredit)
 }
 
-// PaymentMethods menangani GET /api/v1/billing/payment-methods?amount=299000.
+// PaymentMethods menangani GET /api/v1/billing/payment-methods?amount_usd_cents=300.
 func (h *BillingHandler) PaymentMethods(c *gin.Context) {
-	var amountIDR int64
-	if raw := c.Query("amount"); raw != "" {
+	var amountUSDCents int64
+	if raw := c.Query("amount_usd_cents"); raw != "" {
 		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
-			amountIDR = parsed
+			amountUSDCents = parsed
+		}
+	} else if raw := c.Query("amount"); raw != "" {
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil && parsed > 0 {
+			amountUSDCents = parsed
 		}
 	}
-	items, err := h.billing.PaymentMethods(c.Request.Context(), amountIDR)
+	items, err := h.billing.PaymentMethods(c.Request.Context(), amountUSDCents)
 	if err != nil {
 		c.Error(err)
 		return
@@ -108,9 +114,24 @@ func (h *BillingHandler) RedeemCredit(c *gin.Context) {
 	httpx.OK(c, "Saldo kredit diperbarui", result)
 }
 
-// Webhook menangani POST /api/v1/webhook/payment.
+// Webhook menangani POST /api/v1/webhook/payment (alias legacy ke rail fiat).
 // Diautentikasi tanda tangan gateway, bukan sesi pengguna.
 func (h *BillingHandler) Webhook(c *gin.Context) {
+	h.handleWebhookRail(c, payment.RailFiat, false)
+}
+
+// WebhookFiat menangani POST /api/v1/webhook/payment/fiat (Duitku).
+func (h *BillingHandler) WebhookFiat(c *gin.Context) {
+	h.handleWebhookRail(c, payment.RailFiat, false)
+}
+
+// WebhookCrypto menangani POST /api/v1/webhook/payment/crypto (OxaPay).
+// OxaPay mewajibkan balasan HTTP 200 plain text "ok" agar tidak menganggap pengiriman gagal.
+func (h *BillingHandler) WebhookCrypto(c *gin.Context) {
+	h.handleWebhookRail(c, payment.RailCrypto, true)
+}
+
+func (h *BillingHandler) handleWebhookRail(c *gin.Context, rail string, plainOK bool) {
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
 	if err != nil {
 		c.Error(httpx.WrapValidation("isi webhook tidak terbaca"))
@@ -122,8 +143,12 @@ func (h *BillingHandler) Webhook(c *gin.Context) {
 		header[name] = c.Request.Header.Get(name)
 	}
 
-	if err := h.billing.HandleWebhook(c.Request.Context(), header, body); err != nil {
+	if err := h.billing.HandleWebhookForRail(c.Request.Context(), rail, header, body); err != nil {
 		c.Error(err)
+		return
+	}
+	if plainOK {
+		c.String(http.StatusOK, "ok")
 		return
 	}
 	httpx.OK(c, "Webhook diproses", nil)
