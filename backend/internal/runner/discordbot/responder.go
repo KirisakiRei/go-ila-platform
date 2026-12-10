@@ -699,8 +699,9 @@ func composeUserPrompt(username, userText, replyContext string, imageCount, imag
 }
 
 var (
-	reRoleMention = regexp.MustCompile(`<@&\d+>`)
-	reSecretLeak  = regexp.MustCompile(`(?i)\b(sk-[a-z0-9_-]{12,}|mt[a-z0-9_-]{20,}\.[a-z0-9_-]{6}\.[a-z0-9_-]{20,})\b`)
+	reRoleMention        = regexp.MustCompile(`<@&\d+>`)
+	reSecretLeak         = regexp.MustCompile(`(?i)\b(sk-[a-z0-9_-]{12,}|mt[a-z0-9_-]{20,}\.[a-z0-9_-]{6}\.[a-z0-9_-]{20,})\b`)
+	reTrailingMetaFooter = regexp.MustCompile(`(?is)\n+\s*(?:—|–|-{2,3})\s+[^\n]*(?:dicek|ngecek|dilewati|skipped|unchecked|risiko:|risk:|di luar aksesku|cuma sapaan)[\s\S]{0,400}$`)
 )
 
 func sanitizeReply(text string) string {
@@ -708,6 +709,7 @@ func sanitizeReply(text string) string {
 	if s == "" {
 		return ""
 	}
+	s = reTrailingMetaFooter.ReplaceAllString(s, "")
 	s = strings.ReplaceAll(s, "@everyone", "@\u200beveryone")
 	s = strings.ReplaceAll(s, "@here", "@\u200bhere")
 	s = reRoleMention.ReplaceAllString(s, "@role")
@@ -733,6 +735,7 @@ func buildSystemPrompt(ila2Knowledge string) string {
   - Bedah sinyal atau analisa gambar chart -> jelasin rapi pakai poin singkat yang jelas dan mudah dibaca (bias/struktur, FVG/sweep/CISD, validitas setup, risiko/catatan).
   - Sapaan atau obrolan ringan -> balas santai dan singkat aja.
 - Jangan pakai kalimat pembuka klise seperti "Tentu! Berikut adalah..." atau "Sebagai AI...". Langsung masuk ke inti aja.
+- DILARANG menambahkan footer/catatan penutup bergaya audit atau coding-agent di akhir balasan (misalnya garis pemisah "—"/"---" diikuti catatan tentang apa yang dicek, tidak dicek, dilewati, atau risiko). Akhiri pesan langsung dengan kalimat obrolan biasa.
 
 ## RUANG LINGKUP & ATURAN KONTEN
 1. **Strategi New ILA 2.0**: Jadikan dokumentasi resmi New ILA 2.0 di bawah sebagai sumber utama. Jangan mengarang istilah atau aturan ILA 2.0 yang bertentangan dengan dokumentasi.

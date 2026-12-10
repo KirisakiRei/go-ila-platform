@@ -243,3 +243,28 @@ func TestValidateDiscordCDNURL_SSRFGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestSanitizeReply_StripsTrailingMetaFooter(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{
+			in:   "Halo bro! Ada yang mau dibahas?\n\n—\nNggak ada yang dicek, cuma sapaan.",
+			want: "Halo bro! Ada yang mau dibahas?",
+		},
+		{
+			in:   "Kirim screenshot chart-nya bro.\n\n—\nNggak ngecek harga/data pasar sama sekali. Risiko: bias tanpa chart valid itu murni nebak.",
+			want: "Kirim screenshot chart-nya bro.",
+		},
+		{
+			in:   "Cek channel sinyal ya bro.\n\n---\nNggak ngecek channel/riwayat server sama sekali, itu di luar aksesku.",
+			want: "Cek channel sinyal ya bro.",
+		},
+	}
+	for _, tc := range cases {
+		if got := sanitizeReply(tc.in); got != tc.want {
+			t.Errorf("sanitizeReply mismatch:\ngot:  %q\nwant: %q", got, tc.want)
+		}
+	}
+}
