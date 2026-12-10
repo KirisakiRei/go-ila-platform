@@ -33,6 +33,13 @@ func (s *Service) RefreshTelemetry(ctx context.Context) {
 
 // refreshAccount memperbarui satu akun, termasuk saat akun tidak terjangkau.
 func (s *Service) refreshAccount(ctx context.Context, account *model.BrokerAccount) {
+	// Akun MT5 dan akun yang berjalan lewat Local Connector tidak boleh dipolling
+	// dari IP VPS cloud: telemetry & saldo dikirim langsung oleh konektor lokal
+	// via /api/v1/connector/heartbeat.
+	if account.BrokerType == model.BrokerTypeMT5 || s.resolveExecutionRoute(ctx, account) != routeCloud {
+		return
+	}
+
 	now := s.opts.Clock()
 
 	state := &model.BrokerAccountState{

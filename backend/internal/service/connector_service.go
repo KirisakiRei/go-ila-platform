@@ -350,18 +350,16 @@ func (s *connectorService) Heartbeat(
 	account.LastError = ""
 	_ = s.repo.UpdateAccountConnectorFields(ctx, account)
 
-	if req.Balance > 0 || req.Equity > 0 {
-		_ = s.repo.UpsertBrokerAccountState(ctx, &model.BrokerAccountState{
-			BrokerAccountID: account.ID,
-			UserID:          account.UserID,
-			Connected:       true,
-			Balance:         req.Balance,
-			Equity:          req.Equity,
-			FreeMargin:      req.Equity,
-			LastSyncedAt:    &now,
-			UpdatedAt:       now,
-		})
-	}
+	_ = s.repo.UpsertBrokerAccountState(ctx, &model.BrokerAccountState{
+		BrokerAccountID: account.ID,
+		UserID:          account.UserID,
+		Connected:       true,
+		Balance:         req.Balance,
+		Equity:          req.Equity,
+		FreeMargin:      req.Equity,
+		LastSyncedAt:    &now,
+		UpdatedAt:       now,
+	})
 
 	return &dto.ConnectorHeartbeatResponse{
 		ServerTime: now,

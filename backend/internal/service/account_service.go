@@ -327,6 +327,24 @@ func (s *accountService) List(ctx context.Context, userID string) ([]dto.Account
 		resp := s.toResponse(ctx, &accounts[i], states[accounts[i].ID])
 		health := BuildConnectorHealth(&accounts[i], sessions[accounts[i].ID], s.clock())
 		resp.ConnectorHealth = &health
+		if health.Status == "online" {
+			resp.Connected = true
+			resp.LastError = ""
+			if resp.Balance == 0 && health.Balance > 0 {
+				resp.Balance = health.Balance
+			}
+			if resp.Equity == 0 && health.Equity > 0 {
+				resp.Equity = health.Equity
+			}
+			if resp.FreeMargin == 0 && health.Equity > 0 {
+				resp.FreeMargin = health.Equity
+			}
+			if health.LastHeartbeatAt != nil && (resp.LastSyncedAt == nil || health.LastHeartbeatAt.After(*resp.LastSyncedAt)) {
+				resp.LastSyncedAt = health.LastHeartbeatAt
+			}
+		} else if accounts[i].BrokerType == model.BrokerTypeMT5 || accounts[i].ExecutionVia == model.ExecutionViaConnector {
+			resp.Connected = false
+		}
 		out = append(out, resp)
 	}
 	return out, nil

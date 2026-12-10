@@ -391,9 +391,11 @@ func (r *connectorRepository) UpsertBrokerAccountState(ctx context.Context, stat
 			return err
 		}
 		existing.Connected = state.Connected
-		existing.Balance = state.Balance
-		existing.Equity = state.Equity
-		existing.FreeMargin = state.FreeMargin
+		if state.Balance > 0 || state.Equity > 0 {
+			existing.Balance = state.Balance
+			existing.Equity = state.Equity
+			existing.FreeMargin = state.FreeMargin
+		}
 		existing.LastSyncedAt = state.LastSyncedAt
 		existing.LastError = state.LastError
 		return tx.Save(&existing).Error
