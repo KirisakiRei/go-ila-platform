@@ -58,6 +58,10 @@ type discordRunningReactor interface {
 	AddRunningReactions(ctx context.Context, channelID, messageID string) error
 }
 
+type discordStructuredSignalFinder interface {
+	FindLatestStructuredSignal(ctx context.Context, symbols, strategies []string) (*model.Signal, error)
+}
+
 type adminDiscordService struct {
 	store         DiscordStore
 	pairs         DiscordPairLister
@@ -265,52 +269,20 @@ func (s *adminDiscordService) SendTestSignal(ctx context.Context, _ AdminActor) 
 	rawCfg, _ := s.store.LoadSetting(ctx, discord.SettingKeyConfig)
 	cfg := discord.ParseConfig(rawCfg)
 
-	sym := "XAUUSD"
-	if len(cfg.Symbols) > 0 && strings.TrimSpace(cfg.Symbols[0]) != "" {
-		sym = strings.ToUpper(strings.TrimSpace(cfg.Symbols[0]))
-	}
-	feed := "FOREXCOM"
-	if len(cfg.FeedSources) > 0 && strings.TrimSpace(cfg.FeedSources[0]) != "" {
-		feed = strings.ToUpper(strings.TrimSpace(cfg.FeedSources[0]))
-	}
-	htf, ltf := "H1", "M5"
-
-	htfCandles, ltfCandles := s.fetchSampleCandles(ctx, sym, feed, htf, ltf, now)
-	entry := 3785.26
-	sl := 3773.08
-	tp := 3809.62
-	fvgTop, fvgBot, sweptLow, cisdLvl := 3782.00, 3777.50, 3774.20, 3783.40
-	if len(ltfCandles) >= 2 {
-		last := ltfCandles[len(ltfCandles)-1]
-		entry = last.Close
-		risk := entry * 0.0025
-		if risk <= 0 {
-			risk = 8.0
+	var sample *model.Signal
+	if finder, ok := s.store.(discordStructuredSignalFinder); ok {
+		if realSig, findErr := finder.FindLatestStructuredSignal(ctx, cfg.Symbols, cfg.Strategies); findErr == nil && realSig != nil {
+			copySig := *realSig
+			sample = &copySig
 		}
-		sl = entry - risk
-		tp = entry + risk*2.0
-		fvgTop = entry - risk*0.25
-		fvgBot = entry - risk*0.65
-		sweptLow = entry - risk*0.85
-		cisdLvl = entry - risk*0.15
 	}
 
-	sample := &model.Signal{
-		SignalID:        "test-signal",
-		Symbol:          sym,
-		Direction:       "BUY",
-		StrategyVersion: "ila-2.0",
-		FeedSource:      feed,
-		Htf:             htf,
-		Ltf:             ltf,
-		EntryPrice:      entry,
-		StopLoss:        sl,
-		TakeProfit:      tp,
-		RiskReward:      2.0,
-		PublishedAt:     now,
-		ExpiresAt:       now.Add(5 * time.Minute),
-		HtfSweepJSON:    fmt.Sprintf(`{"detected":true,"direction":"BULLISH","fvg":{"top":%.5f,"bottom":%.5f},"sweptCandle":{"low":%.5f,"high":%.5f}}`, fvgTop, fvgBot, sweptLow, entry),
-		CisdJSON:        fmt.Sprintf(`{"detected":true,"direction":"BULLISH","cisdLevel":%.5f,"entryPrice":%.5f}`, cisdLvl, entry),
+	var htfCandles, ltfCandles []market.Candle
+	if sample != nil {
+		htfCandles, ltfCandles = s.fetchSignalCandles(ctx, sample.Symbol, sample.FeedSource, sample.Htf, sample.Ltf)
+	}
+	if sample == nil || (len(htfCandles) < 2 && len(ltfCandles) < 2) {
+		sample, htfCandles, ltfCandles = buildSyntheticILA2Sample(cfg, now)
 	}
 
 	sampleCycleLimit := cfg.LimitForCycle(sample.Htf, sample.Ltf)
@@ -356,56 +328,115 @@ func (s *adminDiscordService) SendTestSignal(ctx context.Context, _ AdminActor) 
 	return nil
 }
 
-func (s *adminDiscordService) fetchSampleCandles(ctx context.Context, symbol, feed, htf, ltf string, now time.Time) ([]market.Candle, []market.Candle) {
+func (s *adminDiscordService) fetchSignalCandles(ctx context.Context, symbol, feed, htf, ltf string) ([]market.Candle, []market.Candle) {
+	if s.candleFetcher == nil {
+		return nil, nil
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
 	var htfCandles, ltfCandles []market.Candle
-	if s.candleFetcher != nil {
-		fetchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		var wg sync.WaitGroup
-		wg.Add(2)
+	var wg sync.WaitGroup
+	if strings.TrimSpace(htf) != "" {
+		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			htfCandles, _ = s.candleFetcher(fetchCtx, symbol, feed, htf, 60)
+			htfCandles, _ = s.candleFetcher(fetchCtx, symbol, feed, htf, 120)
 		}()
+	}
+	if strings.TrimSpace(ltf) != "" {
+		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ltfCandles, _ = s.candleFetcher(fetchCtx, symbol, feed, ltf, 80)
+			ltfCandles, _ = s.candleFetcher(fetchCtx, symbol, feed, ltf, 260)
 		}()
-		wg.Wait()
 	}
-	if len(htfCandles) < 2 {
-		htfCandles = syntheticSampleCandles(now.Add(-34*time.Hour), time.Hour, 34, 3768.0)
-	}
-	if len(ltfCandles) < 2 {
-		ltfCandles = syntheticSampleCandles(now.Add(-42*5*time.Minute), 5*time.Minute, 42, 3776.0)
-	}
+	wg.Wait()
 	return htfCandles, ltfCandles
 }
 
-func syntheticSampleCandles(start time.Time, step time.Duration, count int, base float64) []market.Candle {
-	out := make([]market.Candle, count)
-	p := base
-	for i := 0; i < count; i++ {
-		delta := 0.85
-		if i%3 == 0 {
-			delta = -0.55
-		}
-		open := p
-		closeP := p + delta
-		high, low := open, closeP
-		if closeP > open {
-			high, low = closeP, open
-		}
-		out[i] = market.Candle{
-			Time:  start.Add(time.Duration(i) * step).Unix(),
-			Open:  open,
-			High:  high + 0.45,
-			Low:   low - 0.45,
-			Close: closeP,
-		}
-		p = closeP
+// buildSyntheticILA2Sample membangun contoh ILA 2.0 (BISI FVG -> C2 Sweep -> LTF +CISD)
+// yang konsisten secara geometris bila belum ada sinyal asli di database.
+func buildSyntheticILA2Sample(cfg discord.SignalConfig, now time.Time) (*model.Signal, []market.Candle, []market.Candle) {
+	sym := "XAUUSD"
+	if len(cfg.Symbols) > 0 && strings.TrimSpace(cfg.Symbols[0]) != "" {
+		sym = strings.ToUpper(strings.TrimSpace(cfg.Symbols[0]))
 	}
-	return out
+	feed := "FOREXCOM"
+	if len(cfg.FeedSources) > 0 && strings.TrimSpace(cfg.FeedSources[0]) != "" {
+		feed = strings.ToUpper(strings.TrimSpace(cfg.FeedSources[0]))
+	}
+	anchor := now.Truncate(time.Hour)
+	htf := make([]market.Candle, 24)
+	base := 3760.0
+	for i := 0; i < 20; i++ {
+		d := 0.9
+		if i%3 == 0 {
+			d = -0.5
+		}
+		o := base
+		c := base + d
+		htf[i] = market.Candle{Time: anchor.Add(-time.Duration(24-i) * time.Hour).Unix(), Open: o, High: maxFloat(o, c) + 0.5, Low: minFloat(o, c) - 0.5, Close: c}
+		base = c
+	}
+	// 3 batang pembentuk BISI FVG (20, 21, 22) + C2 sweep (23) menyapu low candle 22.
+	htf[20] = market.Candle{Time: anchor.Add(-4 * time.Hour).Unix(), Open: 3770.0, High: 3772.5, Low: 3769.0, Close: 3772.0}
+	htf[21] = market.Candle{Time: anchor.Add(-3 * time.Hour).Unix(), Open: 3772.0, High: 3781.0, Low: 3771.8, Close: 3780.5}
+	htf[22] = market.Candle{Time: anchor.Add(-2 * time.Hour).Unix(), Open: 3780.5, High: 3786.0, Low: 3776.0, Close: 3784.0}
+	htf[23] = market.Candle{Time: anchor.Add(-1 * time.Hour).Unix(), Open: 3784.0, High: 3785.0, Low: 3773.8, Close: 3778.5}
+
+	ltf := make([]market.Candle, 30)
+	lp := 3783.0
+	for i := 0; i < 28; i++ {
+		d := -0.35
+		if i%4 == 0 {
+			d = 0.25
+		}
+		o := lp
+		c := lp + d
+		ltf[i] = market.Candle{Time: anchor.Add(-time.Duration(30-i) * 5 * time.Minute).Unix(), Open: o, High: maxFloat(o, c) + 0.4, Low: minFloat(o, c) - 0.4, Close: c}
+		lp = c
+	}
+	// Ref candle bearish (28) & break candle +CISD (29) menembus open ref candle (3780.5).
+	ltf[28] = market.Candle{Time: anchor.Add(-10 * time.Minute).Unix(), Open: 3780.5, High: 3781.0, Low: 3774.2, Close: 3775.2}
+	ltf[29] = market.Candle{Time: anchor.Add(-5 * time.Minute).Unix(), Open: 3775.2, High: 3785.5, Low: 3773.8, Close: 3784.2}
+
+	fvgT := time.Unix(htf[22].Time, 0).UTC().Format(time.RFC3339)
+	sweepT := time.Unix(htf[23].Time, 0).UTC().Format(time.RFC3339)
+	refT := time.Unix(ltf[28].Time, 0).UTC().Format(time.RFC3339)
+	breakT := time.Unix(ltf[29].Time, 0).UTC().Format(time.RFC3339)
+
+	sig := &model.Signal{
+		SignalID:        "test-signal",
+		Symbol:          sym,
+		Direction:       "BUY",
+		StrategyVersion: "ila-2.0",
+		FeedSource:      feed,
+		Htf:             "H1",
+		Ltf:             "M5",
+		EntryPrice:      3784.20,
+		StopLoss:        3773.80,
+		TakeProfit:      3805.00,
+		RiskReward:      2.0,
+		PublishedAt:     anchor,
+		ExpiresAt:       anchor.Add(5 * time.Minute),
+		HtfSweepJSON:    fmt.Sprintf(`{"detected":true,"direction":"BULLISH","fvg":{"type":"BISI","top":3776.0,"bottom":3772.5,"candle3Time":%q},"sweptCandle":{"timestamp":%q,"low":3776.0,"high":3786.0},"sweepCandle":{"timestamp":%q,"low":3773.8,"high":3785.0},"sweepTime":%q,"stopLoss":3773.8}`, fvgT, fvgT, sweepT, sweepT),
+		CisdJSON:        fmt.Sprintf(`{"detected":true,"direction":"BULLISH","refCandle":{"timestamp":%q,"open":3780.5},"breakCandle":{"timestamp":%q,"close":3784.2},"breakTime":%q,"cisdLevel":3780.5,"entryPrice":3784.2}`, refT, breakT, breakT),
+	}
+	return sig, htf, ltf
+}
+
+func minFloat(a, b float64) float64 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func maxFloat(a, b float64) float64 {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func (s *adminDiscordService) SendTestRecap(ctx context.Context, _ AdminActor) error {

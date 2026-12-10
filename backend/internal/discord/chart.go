@@ -25,19 +25,21 @@ type ChartSnapshotInput struct {
 	LTFCandles []market.Candle
 }
 
+// Palet mengikuti tepat frontend/src/features/charts/lib/theme.ts (DARK).
 var (
-	colCanvasBg  = color.RGBA{11, 15, 23, 255}
-	colPanelBg   = color.RGBA{17, 24, 39, 255}
-	colBorder    = color.RGBA{31, 41, 55, 255}
-	colGrid      = color.RGBA{30, 41, 59, 255}
-	colTextMain  = color.RGBA{226, 232, 240, 255}
-	colTextMuted = color.RGBA{148, 163, 184, 255}
-	colBull      = color.RGBA{34, 197, 94, 255}
-	colBear      = color.RGBA{239, 68, 68, 255}
-	colEntry     = color.RGBA{56, 189, 248, 255}
-	colAmber     = color.RGBA{245, 158, 11, 255}
-	colFVG       = color.RGBA{59, 130, 246, 255}
+	colCanvasBg  = color.RGBA{11, 11, 13, 255}    // #0b0b0d
+	colPanelBg   = color.RGBA{17, 17, 20, 255}    // #111114
+	colBorder    = color.RGBA{39, 39, 42, 255}    // #27272a
+	colGrid      = color.RGBA{28, 28, 32, 255}    // #1c1c20
+	colTextMain  = color.RGBA{228, 228, 231, 255} // #e4e4e7
+	colTextMuted = color.RGBA{161, 161, 170, 255} // #a1a1aa
+	colBull      = color.RGBA{52, 211, 153, 255}  // #34d399 (up & TP)
+	colBear      = color.RGBA{251, 113, 133, 255} // #fb7185 (down & SL)
+	colEntry     = color.RGBA{96, 165, 250, 255}  // #60a5fa (entry & FVG)
+	colSweep     = color.RGBA{251, 191, 36, 255}  // #fbbf24 (sweep likuiditas)
+	colCISD      = color.RGBA{167, 139, 250, 255} // #a78bfa (CISD trigger)
 	colWhite     = color.RGBA{255, 255, 255, 255}
+	colDarkText  = color.RGBA{11, 11, 13, 255}
 )
 
 type chartPaneSpec struct {
@@ -45,25 +47,50 @@ type chartPaneSpec struct {
 	title    string
 	subtitle string
 	candles  []market.Candle
+	rightPad int
 	isHTF    bool
 }
 
 type chartPriceLevel struct {
-	price  float64
-	label  string
-	col    color.RGBA
-	dashed bool
-	pill   bool
+	price float64
+	line  string
+	pill  string
+	col   color.RGBA
+	style string // "solid" | "dashed" | "dotted"
+	width int
+	showP bool
 }
 
-// RenderSignalChartPNG merender potongan chart HTF + LTF berdampingan menjadi PNG
-// siap lampir ke Discord Webhook tanpa ketergantungan browser atau font eksternal.
+type chartMarker struct {
+	idx   int
+	above bool
+	col   color.RGBA
+	shape string // "circle" | "arrowUp" | "arrowDown"
+	text  string
+}
+
+// RenderSignalChartPNG merender potongan chart HTF + LTF berdampingan sesuai
+// kaidah ILA 2.0 di TradingRadarChart.tsx (FVG BISI/SIBI, Sweep Likuiditas,
+// SL Sweep, Target DOL di HTF; CISD Trigger, Entry, SL, TP, dan marker di LTF).
 func RenderSignalChartPNG(in ChartSnapshotInput) ([]byte, error) {
 	if in.Signal == nil {
 		return nil, fmt.Errorf("sinyal kosong")
 	}
-	htf := tailCandles(in.HTFCandles, 34)
-	ltf := tailCandles(in.LTFCandles, 42)
+
+	var sweep enginev1.HTFSweepInfo
+	hasSweep := strings.TrimSpace(in.Signal.HtfSweepJSON) != "" &&
+		protojson.Unmarshal([]byte(in.Signal.HtfSweepJSON), &sweep) == nil
+	var cisd enginev1.CISDInfo
+	hasCISD := strings.TrimSpace(in.Signal.CisdJSON) != "" &&
+		protojson.Unmarshal([]byte(in.Signal.CisdJSON), &cisd) == nil
+
+	htfSec := tfDurationSeconds(in.Signal.Htf)
+	ltfSec := tfDurationSeconds(in.Signal.Ltf)
+	htfAnchor := signalAnchorUnix(in.Signal, htfSec, sweepTimeUnix(&sweep))
+	ltfAnchor := signalAnchorUnix(in.Signal, ltfSec, breakTimeUnix(&cisd))
+
+	htf := sliceSnapshotCandles(in.HTFCandles, htfAnchor, 32)
+	ltf := sliceSnapshotCandles(in.LTFCandles, ltfAnchor, 36)
 	if len(htf) < 2 && len(ltf) < 2 {
 		return nil, fmt.Errorf("data candle tidak cukup untuk merender chart")
 	}
@@ -77,13 +104,6 @@ func RenderSignalChartPNG(in ChartSnapshotInput) ([]byte, error) {
 
 	img := image.NewRGBA(image.Rect(0, 0, imgW, imgH))
 	fillRect(img, img.Bounds(), colCanvasBg)
-
-	var sweep enginev1.HTFSweepInfo
-	hasSweep := strings.TrimSpace(in.Signal.HtfSweepJSON) != "" &&
-		protojson.Unmarshal([]byte(in.Signal.HtfSweepJSON), &sweep) == nil
-	var cisd enginev1.CISDInfo
-	hasCISD := strings.TrimSpace(in.Signal.CisdJSON) != "" &&
-		protojson.Unmarshal([]byte(in.Signal.CisdJSON), &cisd) == nil
 
 	drawChartHeader(img, imgW, headerH, in.Signal)
 
@@ -100,15 +120,19 @@ func RenderSignalChartPNG(in ChartSnapshotInput) ([]byte, error) {
 		ltfLabel = "LTF"
 	}
 
-	htfSub := "STRUKTUR"
+	htfSub := "KONTEKS"
 	if hasSweep && sweep.GetFvg() != nil {
-		htfSub = "SWEEP + FVG"
-	} else if hasSweep && sweep.GetDetected() {
-		htfSub = "SWEEP"
+		fvgType := strings.ToUpper(strings.TrimSpace(sweep.GetFvg().GetType()))
+		if fvgType == "" {
+			fvgType = "FVG"
+		}
+		htfSub = "SWEEP + " + fvgType
+	} else if hasSweep && (sweep.GetDetected() || sweep.GetSweepInProgress()) {
+		htfSub = "SWEEP LIKUIDITAS"
 	}
-	ltfSub := "ENTRY + RR"
-	if hasCISD && cisd.GetCisdLevel() > 0 {
-		ltfSub = "CISD + RR"
+	ltfSub := "EKSEKUSI"
+	if hasCISD && cisd.GetDetected() && cisd.GetCisdLevel() > 0 {
+		ltfSub = "CISD TRIGGER + ENTRY"
 	}
 
 	switch {
@@ -120,6 +144,7 @@ func RenderSignalChartPNG(in ChartSnapshotInput) ([]byte, error) {
 				title:    "HTF " + htfLabel,
 				subtitle: htfSub,
 				candles:  htf,
+				rightPad: 4,
 				isHTF:    true,
 			},
 			{
@@ -127,6 +152,7 @@ func RenderSignalChartPNG(in ChartSnapshotInput) ([]byte, error) {
 				title:    "LTF " + ltfLabel,
 				subtitle: ltfSub,
 				candles:  ltf,
+				rightPad: 7,
 				isHTF:    false,
 			},
 		}
@@ -136,6 +162,7 @@ func RenderSignalChartPNG(in ChartSnapshotInput) ([]byte, error) {
 			title:    "HTF " + htfLabel,
 			subtitle: htfSub,
 			candles:  htf,
+			rightPad: 5,
 			isHTF:    true,
 		}}
 	default:
@@ -144,6 +171,7 @@ func RenderSignalChartPNG(in ChartSnapshotInput) ([]byte, error) {
 			title:    "LTF " + ltfLabel,
 			subtitle: ltfSub,
 			candles:  ltf,
+			rightPad: 7,
 			isHTF:    false,
 		}}
 	}
@@ -175,7 +203,7 @@ func drawChartHeader(img *image.RGBA, w, h int, sig *model.Signal) {
 	x := 16
 	pillW := textWidth(dir, 2) + 18
 	fillRect(img, image.Rect(x, 12, x+pillW, 39), dirCol)
-	drawText(img, x+9, 19, dir, colWhite, 2)
+	drawText(img, x+9, 19, dir, colDarkText, 2)
 	x += pillW + 14
 
 	sym := strings.ToUpper(strings.TrimSpace(sig.Symbol))
@@ -196,7 +224,6 @@ func drawChartHeader(img *image.RGBA, w, h int, sig *model.Signal) {
 		drawText(img, x, 24, strings.Join(meta, " | "), colTextMuted, 1)
 	}
 
-	// Ringkasan harga di sisi kanan header.
 	rr := sig.RiskReward
 	if rr <= 0 && sig.EntryPrice > 0 && sig.StopLoss > 0 && sig.TakeProfit > 0 {
 		if risk := math.Abs(sig.EntryPrice - sig.StopLoss); risk > 0 {
@@ -237,63 +264,183 @@ func drawChartPane(
 
 	const (
 		topStrip = 28
-		axisW    = 88
+		axisW    = 92
 		axisH    = 22
-		innerPad = 10
+		innerPad = 12
 	)
 
-	// Header strip pane.
 	drawHLine(img, p.rect.Min.X, p.rect.Max.X-1, p.rect.Min.Y+topStrip, colBorder)
-	badgeCol := colFVG
+	badgeCol := colEntry
 	if !p.isHTF {
-		badgeCol = colEntry
+		badgeCol = colCISD
 	}
 	bw := textWidth(p.title, 1) + 12
 	fillRect(img, image.Rect(p.rect.Min.X+8, p.rect.Min.Y+6, p.rect.Min.X+8+bw, p.rect.Min.Y+22), badgeCol)
-	drawText(img, p.rect.Min.X+14, p.rect.Min.Y+11, p.title, colWhite, 1)
+	drawText(img, p.rect.Min.X+14, p.rect.Min.Y+11, p.title, colDarkText, 1)
 	drawText(img, p.rect.Min.X+16+bw, p.rect.Min.Y+11, p.subtitle, colTextMuted, 1)
 
 	plot := image.Rect(
 		p.rect.Min.X+innerPad,
-		p.rect.Min.Y+topStrip+innerPad,
+		p.rect.Min.Y+topStrip+innerPad+8,
 		p.rect.Max.X-axisW,
-		p.rect.Max.Y-axisH,
+		p.rect.Max.Y-axisH-8,
 	)
 	drawVLine(img, plot.Max.X, p.rect.Min.Y+topStrip, p.rect.Max.Y-1, colBorder)
-	drawHLine(img, p.rect.Min.X, p.rect.Max.X-1, plot.Max.Y, colBorder)
+	drawHLine(img, p.rect.Min.X, p.rect.Max.X-1, p.rect.Max.Y-axisH, colBorder)
 
-	// Hitung rentang harga visible.
+	// Kumpulkan level & marker sesuai TradingRadarChart.tsx.
+	var levels []chartPriceLevel
+	var markers []chartMarker
 	minP, maxP := candleRange(p.candles)
-	if !p.isHTF {
-		// Di LTF, selalu muat Entry, SL, dan TP agar kotak R:R tampak utuh.
-		minP, maxP = includePrice(minP, maxP, sig.EntryPrice)
-		minP, maxP = includePrice(minP, maxP, sig.StopLoss)
-		minP, maxP = includePrice(minP, maxP, sig.TakeProfit)
-		if hasCISD && cisd.GetCisdLevel() > 0 {
-			minP, maxP = includePrice(minP, maxP, cisd.GetCisdLevel())
+
+	if p.isHTF {
+		if hasSweep && (sweep.GetDetected() || sweep.GetSweepInProgress()) {
+			bearish := isBearishDir(sweep.GetDirection(), sig.Direction)
+			if lvl := sweepLevelPrice(sweep, bearish); lvl > 0 {
+				minP, maxP = includePrice(minP, maxP, lvl)
+				levels = append(levels, chartPriceLevel{
+					price: lvl,
+					line:  "SWEEP LIKUIDITAS",
+					pill:  FormatPrice(lvl),
+					col:   colSweep,
+					style: "dashed",
+					width: 2,
+					showP: true,
+				})
+			}
+			if st := sweepTimeUnix(sweep); st > 0 {
+				if idx := snapCandleIndex(p.candles, st); idx >= 0 {
+					markers = append(markers, chartMarker{
+						idx:   idx,
+						above: bearish,
+						col:   colSweep,
+						shape: "circle",
+						text:  "SWEEP",
+					})
+				}
+			}
+			if sweep.GetStopLoss() > 0 {
+				minP, maxP = includePrice(minP, maxP, sweep.GetStopLoss())
+				levels = append(levels, chartPriceLevel{
+					price: sweep.GetStopLoss(),
+					line:  "SL SWEEP",
+					pill:  FormatPrice(sweep.GetStopLoss()),
+					col:   colBear,
+					style: "dotted",
+					width: 1,
+					showP: true,
+				})
+			}
+			if sweep.GetTargetDol() > 0 {
+				minP, maxP = includePrice(minP, maxP, sweep.GetTargetDol())
+				levels = append(levels, chartPriceLevel{
+					price: sweep.GetTargetDol(),
+					line:  "TARGET DOL",
+					pill:  FormatPrice(sweep.GetTargetDol()),
+					col:   colBull,
+					style: "dotted",
+					width: 1,
+					showP: true,
+				})
+			}
 		}
-	} else {
-		// Di HTF, muat FVG/Sweep & Entry; ikutkan SL/TP selama tidak terlalu ekstrem.
-		candleSpan := maxP - minP
-		minP, maxP = includePrice(minP, maxP, sig.EntryPrice)
-		if hasSweep && sweep.GetFvg() != nil {
+		if hasSweep && sweep.GetFvg() != nil && sweep.GetFvg().GetTop() > sweep.GetFvg().GetBottom() {
 			minP, maxP = includePrice(minP, maxP, sweep.GetFvg().GetTop())
 			minP, maxP = includePrice(minP, maxP, sweep.GetFvg().GetBottom())
 		}
-		if candleSpan <= 0 || math.Abs(sig.StopLoss-sig.EntryPrice) <= candleSpan*2.5 {
-			minP, maxP = includePrice(minP, maxP, sig.StopLoss)
+	} else {
+		if hasCISD && cisd.GetDetected() && cisd.GetCisdLevel() > 0 {
+			minP, maxP = includePrice(minP, maxP, cisd.GetCisdLevel())
+			levels = append(levels, chartPriceLevel{
+				price: cisd.GetCisdLevel(),
+				line:  "CISD TRIGGER",
+				pill:  FormatPrice(cisd.GetCisdLevel()),
+				col:   colCISD,
+				style: "dashed",
+				width: 2,
+				showP: true,
+			})
+			if bt := breakTimeUnix(cisd); bt > 0 {
+				if idx := snapCandleIndex(p.candles, bt); idx >= 0 {
+					markers = append(markers, chartMarker{
+						idx:   idx,
+						above: isBearishDir(cisd.GetDirection(), sig.Direction),
+						col:   colCISD,
+						shape: "circle",
+						text:  "CISD",
+					})
+				}
+			}
 		}
-		if candleSpan <= 0 || math.Abs(sig.TakeProfit-sig.EntryPrice) <= candleSpan*2.5 {
+		if sig.TakeProfit > 0 {
 			minP, maxP = includePrice(minP, maxP, sig.TakeProfit)
+			levels = append(levels, chartPriceLevel{
+				price: sig.TakeProfit,
+				line:  "TP",
+				pill:  "TP " + FormatPrice(sig.TakeProfit),
+				col:   colBull,
+				style: "solid",
+				width: 1,
+				showP: true,
+			})
 		}
+		if sig.EntryPrice > 0 {
+			minP, maxP = includePrice(minP, maxP, sig.EntryPrice)
+			levels = append(levels, chartPriceLevel{
+				price: sig.EntryPrice,
+				line:  "ENTRY",
+				pill:  "E " + FormatPrice(sig.EntryPrice),
+				col:   colEntry,
+				style: "solid",
+				width: 2,
+				showP: true,
+			})
+		}
+		if sig.StopLoss > 0 {
+			minP, maxP = includePrice(minP, maxP, sig.StopLoss)
+			levels = append(levels, chartPriceLevel{
+				price: sig.StopLoss,
+				line:  "SL",
+				pill:  "SL " + FormatPrice(sig.StopLoss),
+				col:   colBear,
+				style: "solid",
+				width: 1,
+				showP: true,
+			})
+		}
+		// Penanda panah Setup BUY / SELL pada lilin publikasi / break terakhir.
+		entryIdx := len(p.candles) - 1
+		if bt := breakTimeUnix(cisd); bt > 0 {
+			if idx := snapCandleIndex(p.candles, bt); idx >= 0 {
+				entryIdx = idx
+			}
+		} else if !sig.PublishedAt.IsZero() {
+			if idx := snapCandleIndex(p.candles, sig.PublishedAt.Unix()); idx >= 0 {
+				entryIdx = idx
+			}
+		}
+		isBuy := !strings.EqualFold(sig.Direction, "SELL")
+		arrowShape := "arrowUp"
+		arrowCol := colBull
+		if !isBuy {
+			arrowShape = "arrowDown"
+			arrowCol = colBear
+		}
+		markers = append(markers, chartMarker{
+			idx:   entryIdx,
+			above: !isBuy,
+			col:   arrowCol,
+			shape: arrowShape,
+			text:  "SETUP " + strings.ToUpper(strings.TrimSpace(sig.Direction)),
+		})
 	}
 
 	span := maxP - minP
 	if span <= 0 {
 		span = math.Max(math.Abs(maxP)*0.001, 0.0001)
 	}
-	minP -= span * 0.08
-	maxP += span * 0.08
+	minP -= span * 0.11
+	maxP += span * 0.11
 	span = maxP - minP
 
 	priceToY := func(price float64) int {
@@ -315,58 +462,69 @@ func drawChartPane(
 		y := plot.Min.Y + int(math.Round(ratio*float64(plot.Dy()-1)))
 		price := maxP - ratio*span
 		drawDashedHLine(img, plot.Min.X, plot.Max.X-1, y, colGrid, 3, 4)
-		lbl := FormatPrice(price)
-		drawText(img, plot.Max.X+6, y-3, lbl, colTextMuted, 1)
+		drawText(img, plot.Max.X+6, y-3, FormatPrice(price), colTextMuted, 1)
 	}
 
-	// Koordinat X per candle.
+	// Koordinat X per candle (sisakan ruang kanan agar tidak mepet sumbu harga).
 	n := len(p.candles)
-	slotW := float64(plot.Dx()-12) / float64(n)
+	totalSlots := n + p.rightPad
+	slotW := float64(plot.Dx()-10) / float64(totalSlots)
 	candleX := func(idx int) int {
-		return plot.Min.X + 6 + int(math.Round((float64(idx)+0.5)*slotW))
+		return plot.Min.X + 5 + int(math.Round((float64(idx)+0.5)*slotW))
 	}
 
-	// Overlay latar belakang (zona FVG di HTF atau kotak R:R di LTF).
-	if p.isHTF && hasSweep {
-		if sc := sweep.GetSweepCandle(); sc != nil && sc.GetTimestamp() != nil {
-			idx := nearestCandleIndex(p.candles, sc.GetTimestamp().AsTime().Unix())
-			if idx >= 0 {
-				cx := candleX(idx)
-				hw := int(math.Max(slotW*0.6, 4))
-				blendRect(img, image.Rect(cx-hw, plot.Min.Y, cx+hw, plot.Max.Y), colAmber, 28)
-			}
-		}
-		if fvg := sweep.GetFvg(); fvg != nil && fvg.GetTop() > fvg.GetBottom() {
-			startX := plot.Min.X + int(float64(plot.Dx())*0.55)
-			if fvg.GetCandle3Time() != nil {
-				if idx := nearestCandleIndex(p.candles, fvg.GetCandle3Time().AsTime().Unix()); idx >= 0 {
+	// Overlay zona latar: FVG (BISI/SIBI) di HTF, atau proyeksi R:R di sisi kanan candle entry LTF.
+	if p.isHTF && hasSweep && sweep.GetFvg() != nil && sweep.GetFvg().GetTop() > sweep.GetFvg().GetBottom() {
+		fvg := sweep.GetFvg()
+		startX := plot.Min.X
+		if fvg.GetCandle3Time() != nil {
+			ct := fvg.GetCandle3Time().AsTime().Unix()
+			if ct >= p.candles[0].Time {
+				if idx := snapCandleIndex(p.candles, ct); idx >= 0 {
 					startX = candleX(idx)
 				}
 			}
-			yTop := priceToY(fvg.GetTop())
-			yBot := priceToY(fvg.GetBottom())
-			if yBot > yTop {
-				r := image.Rect(startX, yTop, plot.Max.X-1, yBot)
-				blendRect(img, r, colFVG, 46)
-				drawHLine(img, startX, plot.Max.X-1, yTop, color.RGBA{96, 165, 250, 255})
-				drawHLine(img, startX, plot.Max.X-1, yBot, color.RGBA{96, 165, 250, 255})
-				drawText(img, startX+4, yTop+3, "FVG", color.RGBA{147, 197, 253, 255}, 1)
-			}
 		}
+		yTop := priceToY(fvg.GetTop())
+		yBot := priceToY(fvg.GetBottom())
+		if yBot <= yTop {
+			yBot = yTop + 2
+		}
+		blendRect(img, image.Rect(startX, yTop, plot.Max.X-1, yBot), colEntry, 42)
+		fvgBorder := color.RGBA{96, 165, 250, 200}
+		drawHLine(img, startX, plot.Max.X-1, yTop, fvgBorder)
+		drawHLine(img, startX, plot.Max.X-1, yBot, fvgBorder)
+		drawVLine(img, startX, yTop, yBot, fvgBorder)
+
+		fvgName := strings.ToUpper(strings.TrimSpace(fvg.GetType()))
+		if fvgName == "" {
+			fvgName = "FVG"
+		}
+		fvgLabel := fmt.Sprintf("%s %s - %s", fvgName, FormatPrice(fvg.GetBottom()), FormatPrice(fvg.GetTop()))
+		labelX := startX + 4
+		if maxLX := plot.Max.X - textWidth(fvgLabel, 1) - 4; labelX > maxLX {
+			labelX = maxInt(plot.Min.X+4, maxLX)
+		}
+		labelY := yTop - 9
+		if labelY < plot.Min.Y+2 {
+			labelY = yTop + 3
+		}
+		drawText(img, labelX, labelY, fvgLabel, colEntry, 1)
 	}
 
 	if !p.isHTF && sig.EntryPrice > 0 && sig.StopLoss > 0 && sig.TakeProfit > 0 {
-		startX := plot.Min.X + int(float64(plot.Dx())*0.72)
-		if hasCISD && cisd.GetBreakCandle() != nil && cisd.GetBreakCandle().GetTimestamp() != nil {
-			if idx := nearestCandleIndex(p.candles, cisd.GetBreakCandle().GetTimestamp().AsTime().Unix()); idx >= 0 {
-				startX = candleX(idx)
+		entryIdx := len(p.candles) - 1
+		if bt := breakTimeUnix(cisd); bt > 0 {
+			if idx := snapCandleIndex(p.candles, bt); idx >= 0 {
+				entryIdx = idx
 			}
 		}
+		startX := candleX(entryIdx)
 		yEntry := priceToY(sig.EntryPrice)
 		yTP := priceToY(sig.TakeProfit)
 		ySL := priceToY(sig.StopLoss)
-		blendRect(img, image.Rect(startX, minInt(yEntry, yTP), plot.Max.X-1, maxInt(yEntry, yTP)), colBull, 34)
-		blendRect(img, image.Rect(startX, minInt(yEntry, ySL), plot.Max.X-1, maxInt(yEntry, ySL)), colBear, 34)
+		blendRect(img, image.Rect(startX, minInt(yEntry, yTP), plot.Max.X-1, maxInt(yEntry, yTP)), colBull, 28)
+		blendRect(img, image.Rect(startX, minInt(yEntry, ySL), plot.Max.X-1, maxInt(yEntry, ySL)), colBear, 28)
 	}
 
 	// Gambar candlestick.
@@ -398,42 +556,7 @@ func drawChartPane(
 		fillRect(img, image.Rect(cx-bodyHalf, top, cx+bodyHalf+1, bot+1), col)
 	}
 
-	// Garis level penting + pill harga di sumbu kanan.
-	var levels []chartPriceLevel
-	if p.isHTF {
-		if hasSweep && sweep.GetSweptCandle() != nil {
-			lvl := sweep.GetSweptCandle().GetLow()
-			if strings.EqualFold(sig.Direction, "SELL") {
-				lvl = sweep.GetSweptCandle().GetHigh()
-			}
-			if lvl > 0 && lvl >= minP && lvl <= maxP {
-				levels = append(levels, chartPriceLevel{price: lvl, label: "SWEEP", col: colAmber, dashed: true, pill: true})
-			}
-		}
-		if sig.EntryPrice > 0 && sig.EntryPrice >= minP && sig.EntryPrice <= maxP {
-			levels = append(levels, chartPriceLevel{price: sig.EntryPrice, label: FormatPrice(sig.EntryPrice), col: colEntry, dashed: true, pill: true})
-		}
-		if sig.TakeProfit > 0 && sig.TakeProfit >= minP && sig.TakeProfit <= maxP {
-			levels = append(levels, chartPriceLevel{price: sig.TakeProfit, label: "TP", col: colBull, dashed: true, pill: false})
-		}
-		if sig.StopLoss > 0 && sig.StopLoss >= minP && sig.StopLoss <= maxP {
-			levels = append(levels, chartPriceLevel{price: sig.StopLoss, label: "SL", col: colBear, dashed: true, pill: false})
-		}
-	} else {
-		if hasCISD && cisd.GetCisdLevel() > 0 && cisd.GetCisdLevel() >= minP && cisd.GetCisdLevel() <= maxP {
-			levels = append(levels, chartPriceLevel{price: cisd.GetCisdLevel(), label: "CISD", col: colAmber, dashed: true, pill: true})
-		}
-		if sig.TakeProfit > 0 {
-			levels = append(levels, chartPriceLevel{price: sig.TakeProfit, label: "TP " + FormatPrice(sig.TakeProfit), col: colBull, dashed: false, pill: true})
-		}
-		if sig.EntryPrice > 0 {
-			levels = append(levels, chartPriceLevel{price: sig.EntryPrice, label: "E " + FormatPrice(sig.EntryPrice), col: colEntry, dashed: false, pill: true})
-		}
-		if sig.StopLoss > 0 {
-			levels = append(levels, chartPriceLevel{price: sig.StopLoss, label: "SL " + FormatPrice(sig.StopLoss), col: colBear, dashed: false, pill: true})
-		}
-	}
-
+	// Garis level penting + label judul di sisi kiri garis + pill harga di sumbu kanan.
 	type placedPill struct {
 		y     int
 		label string
@@ -442,19 +565,86 @@ func drawChartPane(
 	var pills []placedPill
 	for _, lv := range levels {
 		y := priceToY(lv.price)
-		if lv.dashed {
-			drawDashedHLine(img, plot.Min.X, plot.Max.X-1, y, lv.col, 5, 4)
-		} else {
-			drawHLine(img, plot.Min.X, plot.Max.X-1, y, lv.col)
+		for dy := 0; dy < maxInt(lv.width, 1); dy++ {
+			switch lv.style {
+			case "dashed":
+				drawDashedHLine(img, plot.Min.X, plot.Max.X-1, y+dy, lv.col, 6, 4)
+			case "dotted":
+				drawDashedHLine(img, plot.Min.X, plot.Max.X-1, y+dy, lv.col, 2, 4)
+			default:
+				drawHLine(img, plot.Min.X, plot.Max.X-1, y+dy, lv.col)
+			}
 		}
-		if lv.pill {
-			pills = append(pills, placedPill{y: y, label: lv.label, col: lv.col})
-		} else {
-			drawText(img, plot.Min.X+4, y-9, lv.label, lv.col, 1)
+		if lv.line != "" {
+			ly := y - 9
+			if ly < plot.Min.Y+2 {
+				ly = y + 3
+			}
+			drawText(img, plot.Min.X+4, ly, lv.line, lv.col, 1)
+		}
+		if lv.showP {
+			pills = append(pills, placedPill{y: y, label: lv.pill, col: lv.col})
 		}
 	}
 
-	// Hindari tabrakan label pill di sumbu harga kanan.
+	// Gambar marker candle (circle Sweep / CISD, arrow Setup BUY/SELL).
+	usedOffsets := make(map[string]int)
+	for _, m := range markers {
+		if m.idx < 0 || m.idx >= len(p.candles) {
+			continue
+		}
+		c := p.candles[m.idx]
+		cx := candleX(m.idx)
+		sideKey := fmt.Sprintf("%d:%v", m.idx, m.above)
+		stack := usedOffsets[sideKey]
+		usedOffsets[sideKey] = stack + 1
+
+		var my int
+		if m.above {
+			my = priceToY(c.High) - 10 - stack*18
+			if my < plot.Min.Y+10 {
+				my = plot.Min.Y + 10
+			}
+		} else {
+			my = priceToY(c.Low) + 10 + stack*18
+			if my > plot.Max.Y-12 {
+				my = plot.Max.Y - 12
+			}
+		}
+
+		switch m.shape {
+		case "arrowUp":
+			drawArrowUp(img, cx, my, m.col)
+		case "arrowDown":
+			drawArrowDown(img, cx, my, m.col)
+		default:
+			drawCircle(img, cx, my, 4, m.col)
+		}
+
+		if m.text != "" {
+			tw := textWidth(m.text, 1)
+			tx := cx - tw/2
+			if tx < plot.Min.X+2 {
+				tx = plot.Min.X + 2
+			}
+			if tx+tw > plot.Max.X-2 {
+				tx = plot.Max.X - 2 - tw
+			}
+			ty := my + 7
+			if m.above {
+				ty = my - 13
+			}
+			if ty < plot.Min.Y+1 {
+				ty = plot.Min.Y + 1
+			}
+			if ty > plot.Max.Y-8 {
+				ty = plot.Max.Y - 8
+			}
+			drawText(img, tx, ty, m.text, m.col, 1)
+		}
+	}
+
+	// Anti-overlap pill harga di sumbu kanan.
 	sort.Slice(pills, func(i, j int) bool { return pills[i].y < pills[j].y })
 	lastY := plot.Min.Y - 20
 	for i := range pills {
@@ -467,7 +657,7 @@ func drawChartPane(
 		lastY = pills[i].y
 		pr := image.Rect(plot.Max.X+2, pills[i].y-8, p.rect.Max.X-2, pills[i].y+8)
 		fillRect(img, pr, pills[i].col)
-		drawText(img, plot.Max.X+5, pills[i].y-3, pills[i].label, colWhite, 1)
+		drawText(img, plot.Max.X+5, pills[i].y-3, pills[i].label, colDarkText, 1)
 	}
 
 	// Label waktu WIB di sumbu bawah.
@@ -493,15 +683,121 @@ func drawChartPane(
 		if maxX := plot.Max.X - textWidth(lbl, 1) - 2; tx > maxX {
 			tx = maxX
 		}
-		drawText(img, tx, plot.Max.Y+7, lbl, colTextMuted, 1)
+		drawText(img, tx, p.rect.Max.Y-axisH+7, lbl, colTextMuted, 1)
 	}
 }
 
-func tailCandles(candles []market.Candle, max int) []market.Candle {
-	if len(candles) <= max {
-		return candles
+func isBearishDir(primary, fallback string) bool {
+	for _, raw := range []string{primary, fallback} {
+		s := strings.ToUpper(strings.TrimSpace(raw))
+		if s == "BEARISH" || s == "SELL" {
+			return true
+		}
+		if s == "BULLISH" || s == "BUY" {
+			return false
+		}
 	}
-	return candles[len(candles)-max:]
+	return false
+}
+
+func sweepLevelPrice(sweep *enginev1.HTFSweepInfo, bearish bool) float64 {
+	if sweep == nil || sweep.GetSweptCandle() == nil {
+		return 0
+	}
+	if bearish {
+		return sweep.GetSweptCandle().GetHigh()
+	}
+	return sweep.GetSweptCandle().GetLow()
+}
+
+func sweepTimeUnix(sweep *enginev1.HTFSweepInfo) int64 {
+	if sweep == nil {
+		return 0
+	}
+	if sweep.GetSweepTime() != nil {
+		return sweep.GetSweepTime().AsTime().Unix()
+	}
+	if sweep.GetSweepCandle() != nil && sweep.GetSweepCandle().GetTimestamp() != nil {
+		return sweep.GetSweepCandle().GetTimestamp().AsTime().Unix()
+	}
+	return 0
+}
+
+func breakTimeUnix(cisd *enginev1.CISDInfo) int64 {
+	if cisd == nil {
+		return 0
+	}
+	if cisd.GetBreakCandle() != nil && cisd.GetBreakCandle().GetTimestamp() != nil {
+		return cisd.GetBreakCandle().GetTimestamp().AsTime().Unix()
+	}
+	if cisd.GetBreakTime() != nil {
+		return cisd.GetBreakTime().AsTime().Unix()
+	}
+	return 0
+}
+
+func tfDurationSeconds(tf string) int64 {
+	switch strings.ToUpper(strings.TrimSpace(tf)) {
+	case "M1", "1M":
+		return 60
+	case "M5", "5M":
+		return 5 * 60
+	case "M15", "15M":
+		return 15 * 60
+	case "M30", "30M":
+		return 30 * 60
+	case "H1", "1H":
+		return 60 * 60
+	case "H4", "4H":
+		return 4 * 60 * 60
+	case "D1", "1D", "D":
+		return 24 * 60 * 60
+	default:
+		return 0
+	}
+}
+
+// signalAnchorUnix menentukan waktu bar terakhir yang tampil pada snapshot
+// sinyal agar candle sesudah sinyal terbit tidak merusak konteks setup asli.
+func signalAnchorUnix(sig *model.Signal, tfSec, eventUnix int64) int64 {
+	var cutoff int64
+	if sig != nil && !sig.PublishedAt.IsZero() {
+		pub := sig.PublishedAt.Unix()
+		if tfSec > 0 {
+			// Tampilkan bar yang sudah tutup saat sinyal terbit (mis. C2 H1 / break M5).
+			cutoff = pub - tfSec
+		} else {
+			cutoff = pub
+		}
+	}
+	if eventUnix > cutoff {
+		cutoff = eventUnix
+	}
+	return cutoff
+}
+
+func sliceSnapshotCandles(candles []market.Candle, anchorUnix int64, max int) []market.Candle {
+	if len(candles) == 0 {
+		return nil
+	}
+	sorted := append([]market.Candle(nil), candles...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Time < sorted[j].Time })
+
+	if anchorUnix > 0 {
+		filtered := make([]market.Candle, 0, len(sorted))
+		for _, c := range sorted {
+			if c.Time <= anchorUnix {
+				filtered = append(filtered, c)
+			}
+		}
+		if len(filtered) >= 2 {
+			sorted = filtered
+		}
+	}
+	if len(sorted) <= max {
+		return sorted
+	}
+	return sorted[len(sorted)-max:]
 }
 
 func candleRange(candles []market.Candle) (float64, float64) {
@@ -534,7 +830,8 @@ func includePrice(minP, maxP, p float64) (float64, float64) {
 	return minP, maxP
 }
 
-func nearestCandleIndex(candles []market.Candle, unixSec int64) int {
+// snapCandleIndex mencocokkan timestamp ke indeks candle terdekat yang memuatnya.
+func snapCandleIndex(candles []market.Candle, unixSec int64) int {
 	if len(candles) == 0 || unixSec <= 0 {
 		return -1
 	}
@@ -550,10 +847,9 @@ func nearestCandleIndex(candles []market.Candle, unixSec int64) int {
 			best = i
 		}
 	}
-	// Hanya cocokkan bila masih dekat dengan rentang candle yang tampil.
 	if len(candles) >= 2 {
 		step := candles[len(candles)-1].Time - candles[len(candles)-2].Time
-		if step > 0 && bestDiff > step*3 {
+		if step > 0 && bestDiff > step*2 {
 			return -1
 		}
 	}
@@ -591,6 +887,32 @@ func strokeRect(img *image.RGBA, r image.Rectangle, c color.RGBA) {
 	drawHLine(img, r.Min.X, r.Max.X-1, r.Max.Y-1, c)
 	drawVLine(img, r.Min.X, r.Min.Y, r.Max.Y-1, c)
 	drawVLine(img, r.Max.X-1, r.Min.Y, r.Max.Y-1, c)
+}
+
+func drawCircle(img *image.RGBA, cx, cy, r int, c color.RGBA) {
+	b := img.Bounds()
+	for dy := -r; dy <= r; dy++ {
+		for dx := -r; dx <= r; dx++ {
+			if dx*dx+dy*dy <= r*r {
+				px, py := cx+dx, cy+dy
+				if px >= b.Min.X && px < b.Max.X && py >= b.Min.Y && py < b.Max.Y {
+					img.SetRGBA(px, py, c)
+				}
+			}
+		}
+	}
+}
+
+func drawArrowUp(img *image.RGBA, cx, cy int, c color.RGBA) {
+	for dy := 0; dy <= 5; dy++ {
+		drawHLine(img, cx-dy, cx+dy, cy-3+dy, c)
+	}
+}
+
+func drawArrowDown(img *image.RGBA, cx, cy int, c color.RGBA) {
+	for dy := 0; dy <= 5; dy++ {
+		drawHLine(img, cx-dy, cx+dy, cy+3-dy, c)
+	}
 }
 
 func drawHLine(img *image.RGBA, x0, x1, y int, c color.RGBA) {
@@ -658,8 +980,6 @@ func maxInt(a, b int) int {
 	return b
 }
 
-// Font bitmap 5x7 ASCII ringkas untuk label harga, waktu, dan judul chart
-// tanpa memerlukan berkas TTF di container Alpine.
 var font5x7 = map[rune][7]uint8{
 	' ': {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
 	'0': {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E},

@@ -278,3 +278,35 @@ func (r *DiscordRepository) MarkOutcomeNotified(ctx context.Context, id, outcome
 	}
 	return nil
 }
+
+// FindLatestStructuredSignal mencari sinyal asli terbaru yang memiliki struktur
+// lengkap (htf_sweep_json, cisd_json, entry/SL/TP) untuk contoh Test Sinyal.
+func (r *DiscordRepository) FindLatestStructuredSignal(ctx context.Context, symbols, strategies []string) (*model.Signal, error) {
+	query := func(useFilter bool) (*model.Signal, error) {
+		q := r.db.WithContext(ctx).Model(&model.Signal{}).
+			Where("entry_price > 0 AND stop_loss > 0 AND take_profit > 0").
+			Where("COALESCE(htf_sweep_json, '') <> '' AND COALESCE(cisd_json, '') <> ''").
+			Where("COALESCE(htf, '') <> '' AND COALESCE(ltf, '') <> ''")
+		if useFilter {
+			if len(symbols) > 0 {
+				q = q.Where("UPPER(symbol) IN ?", symbols)
+			}
+			if len(strategies) > 0 {
+				q = q.Where("LOWER(strategy_version) IN ?", strategies)
+			}
+		}
+		var sig model.Signal
+		err := q.Order("published_at DESC").First(&sig).Error
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, nil
+			}
+			return nil, err
+		}
+		return &sig, nil
+	}
+	if sig, err := query(true); err != nil || sig != nil {
+		return sig, err
+	}
+	return query(false)
+}
