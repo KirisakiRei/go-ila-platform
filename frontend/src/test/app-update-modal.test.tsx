@@ -1,0 +1,92 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { AppUpdateModal } from '@/features/releases/AppUpdateModal'
+
+describe('AppUpdateModal', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    delete window.RekaviaDesktop
+    delete window.RekaviaNative
+    window.sessionStorage.clear()
+  })
+
+  it('menampilkan modal update Desktop saat status ready, bisa Update Sekarang atau Nanti Aja', async () => {
+    vi.useFakeTimers()
+    const restartToUpdate = vi.fn().mockResolvedValue({ ok: true })
+    window.RekaviaDesktop = {
+      isDesktopApp: () => true,
+      getStatus: vi.fn(),
+      setPaused: vi.fn(),
+      upsertAccount: vi.fn(),
+      deleteAccount: vi.fn(),
+      getSettings: vi.fn(),
+      setAutoStartup: vi.fn(),
+      setStartMinimized: vi.fn(),
+      createShortcuts: vi.fn(),
+      openExternal: vi.fn(),
+      quitApp: vi.fn(),
+      getUpdateState: vi.fn().mockResolvedValue({
+        current_version: '1.4.4',
+        latest_version: '1.4.5',
+        notes: 'Perbaikan inject MT5 dan heartbeat cepat.',
+        status: 'ready',
+        progress: 100,
+      }),
+      restartToUpdate,
+    }
+
+    render(<AppUpdateModal />)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+
+    expect(screen.getByText(/Pembaruan Tersedia — v1\.4\.5/)).toBeInTheDocument()
+    expect(screen.getByText(/Perbaikan inject MT5/)).toBeInTheDocument()
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Update Sekarang/i }))
+    })
+    expect(restartToUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('menampilkan modal update Android saat status available dan menyimpan Nanti Aja di sessionStorage', async () => {
+    vi.useFakeTimers()
+    const downloadAndInstallUpdate = vi.fn().mockReturnValue('{}')
+    window.RekaviaNative = {
+      isAndroidApp: () => true,
+      getStatusJson: () => '{}',
+      startService: () => '{}',
+      stopService: () => '{}',
+      setPaused: () => '{}',
+      upsertAccountJson: () => '{}',
+      deleteAccount: () => '{}',
+      isBatteryOptimizationIgnored: () => true,
+      requestIgnoreBatteryOptimization: () => true,
+      isAutoStartOnBoot: () => true,
+      setAutoStartOnBoot: () => true,
+      getUpdateStateJson: () =>
+        JSON.stringify({
+          current_version: '1.2.3',
+          latest_version: '1.2.4',
+          notes: 'Dukungan Manajemen Trade multi-tahap.',
+          status: 'available',
+          progress: 0,
+        }),
+      downloadAndInstallUpdate,
+    }
+
+    render(<AppUpdateModal />)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+
+    expect(screen.getByText(/Pembaruan Tersedia — v1\.2\.4/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Nanti Aja/i }))
+    expect(screen.queryByText(/Pembaruan Tersedia — v1\.2\.4/)).not.toBeInTheDocument()
+    expect(window.sessionStorage.getItem('ila:app-update-dismissed:android:1.2.4')).toBe('1')
+  })
+})
