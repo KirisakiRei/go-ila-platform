@@ -384,7 +384,145 @@ func (c *Client) AddOutcomeReactions(ctx context.Context, channelID, messageID, 
 	return nil
 }
 
-// EditEmbed memperbarui embed pesan webhook yang sudah terkirim sebelumnya (PATCH).
+// ChannelMessage adalah representasi ringkas satu pesan Discord yang dibaca via Bot API.
+type ChannelMessage struct {
+	ID          string              `json:"id"`
+	ChannelID   string              `json:"channel_id"`
+	Content     string              `json:"content"`
+	Author      ChannelAuthor       `json:"author"`
+	Attachments []ChannelAttachment `json:"attachments"`
+}
+
+type ChannelAuthor struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+	Bot      bool   `json:"bot"`
+}
+
+type ChannelAttachment struct {
+	ID          string `json:"id"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	URL         string `json:"url"`
+	ProxyURL    string `json:"proxy_url"`
+	Size        int    `json:"size"`
+}
+
+// TriggerTyping memunculkan indikator "ILA AI is typing..." di channel Discord.
+func (c *Client) TriggerTyping(ctx context.Context, channelID string) error {
+	if !c.HasBotToken() || strings.TrimSpace(channelID) == "" {
+		return nil
+	}
+	base := strings.TrimRight(c.apiBase, "/")
+	if base == "" {
+		base = defaultDiscordAPIBase
+	}
+	endpoint := fmt.Sprintf("%s/channels/%s/typing", base, url.PathEscape(strings.TrimSpace(channelID)))
+	_, err := c.doRequestWithRetry(ctx, http.MethodPost, endpoint, "", nil, map[string]string{
+		"Authorization": "Bot " + c.botToken,
+	})
+	return err
+}
+
+// SendChannelReply mengirim balasan teks ke channel Discord (reply ke pesan user)
+// dengan allowed_mentions ketat agar bot mustahil memicu @everyone / @here / role ping.
+func (c *Client) SendChannelReply(ctx context.Context, channelID, replyToMessageID, content string) error {
+	if !c.HasBotToken() {
+		return fmt.Errorf("bot token discord belum diatur")
+	}
+	ch := strings.TrimSpace(channelID)
+	if ch == "" {
+		return fmt.Errorf("channel_id kosong")
+	}
+	chunks := splitDiscordMessage(content, 1950)
+	base := strings.TrimRight(c.apiBase, "/")
+	if base == "" {
+		base = defaultDiscordAPIBase
+	}
+	endpoint := fmt.Sprintf("%s/channels/%s/messages", base, url.PathEscape(ch))
+	headers := map[string]string{
+		"Authorization": "Bot " + c.botToken,
+	}
+
+	for i, chunk := range chunks {
+		payload := map[string]any{
+			"content": chunk,
+			"allowed_mentions": map[string]any{
+				"parse":        []string{},
+				"replied_user": true,
+			},
+		}
+		if i == 0 && strings.TrimSpace(replyToMessageID) != "" {
+			payload["message_reference"] = map[string]any{
+				"message_id":         strings.TrimSpace(replyToMessageID),
+				"fail_if_not_exists": false,
+			}
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return fmt.Errorf("marshal balasan discord: %w", err)
+		}
+		if _, err := c.doRequestWithRetry(ctx, http.MethodPost, endpoint, "application/json", raw, headers); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// FetchChannelMessage mengambil satu pesan lama dari channel (untuk konteks reply).
+func (c *Client) FetchChannelMessage(ctx context.Context, channelID, messageID string) (*ChannelMessage, error) {
+	if !c.HasBotToken() {
+		return nil, nil
+	}
+	ch := strings.TrimSpace(channelID)
+	msg := strings.TrimSpace(messageID)
+	if ch == "" || msg == "" {
+		return nil, nil
+	}
+	base := strings.TrimRight(c.apiBase, "/")
+	if base == "" {
+		base = defaultDiscordAPIBase
+	}
+	endpoint := fmt.Sprintf("%s/channels/%s/messages/%s", base, url.PathEscape(ch), url.PathEscape(msg))
+	body, err := c.doRequestWithRetry(ctx, http.MethodGet, endpoint, "", nil, map[string]string{
+		"Authorization": "Bot " + c.botToken,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out ChannelMessage
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func splitDiscordMessage(text string, limit int) []string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return []string{text}
+	}
+	var parts []string
+	for len(runes) > limit {
+		cut := limit
+		for i := limit; i > limit-300 && i > 0; i-- {
+			if runes[i] == '\n' {
+				cut = i
+				break
+			}
+		}
+		parts = append(parts, strings.TrimSpace(string(runes[:cut])))
+		runes = []rune(strings.TrimSpace(string(runes[cut:])))
+	}
+	if len(runes) > 0 {
+		parts = append(parts, string(runes))
+	}
+	return parts
+}
 func (c *Client) EditEmbed(ctx context.Context, webhookURL, messageID string, embed Embed) error {
 	if err := ValidateWebhookURL(webhookURL); err != nil {
 		return err

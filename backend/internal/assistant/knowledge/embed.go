@@ -25,10 +25,34 @@ var ila2Order = []string{
 }
 
 var (
-	loadOnce   sync.Once
-	cachedBase string
-	cachedErr  error
+	loadOnce     sync.Once
+	cachedBase   string
+	cachedErr    error
+	ila2Once     sync.Once
+	cachedILA2   string
+	cachedILA2Er error
 )
+
+// ILA2Knowledge mengembalikan dokumen baku strategi New ILA 2.0 saja (tanpa
+// instruksi internal atau daftar tool web assistant) agar aman dipakai bot publik.
+func ILA2Knowledge() (string, error) {
+	ila2Once.Do(func() {
+		var b strings.Builder
+		for i, path := range ila2Order {
+			raw, err := files.ReadFile(path)
+			if err != nil {
+				cachedILA2Er = fmt.Errorf("membaca knowledge %s: %w", path, err)
+				return
+			}
+			if i > 0 {
+				b.WriteString("\n\n---\n\n")
+			}
+			b.WriteString(strings.TrimSpace(string(raw)))
+		}
+		cachedILA2 = b.String()
+	})
+	return cachedILA2, cachedILA2Er
+}
 
 // BaseSystemPrompt mengembalikan gabungan persona nanobot (SOUL, SKILLS, MEMORY)
 // dan seluruh dokumen baku New ILA 2.0 dari berkas yang ter-embed di binary.

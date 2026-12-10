@@ -36,6 +36,7 @@ import (
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/internal/runner"
+	"ila/backend/internal/runner/discordbot"
 	"ila/backend/internal/runner/discordnotify"
 	"ila/backend/internal/runner/notify"
 	"ila/backend/internal/runner/pushnotify"
@@ -162,8 +163,9 @@ func main() {
 	}
 	defer pushNotifier.Close()
 
+	discordRepo := repository.NewDiscordRepository(db)
 	discordClient := discord.NewClient(nil).WithBotToken(cfg.DiscordBotToken)
-	discordNotifier := discordnotify.New(repository.NewDiscordRepository(db), discordClient, vapidSealer, logger)
+	discordNotifier := discordnotify.New(discordRepo, discordClient, vapidSealer, logger)
 	discordNotifier.SetCandleFetcher(func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
 		return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
 	})
@@ -353,6 +355,26 @@ func main() {
 		defer wg.Done()
 		runTradeManagementStats(ctx, repository.NewTradeManagementStatRepository(db), logger)
 	}()
+
+	// Bot komunitas Discord @ILA AI (hanya aktif bila token, AI, dan whitelist channel diset).
+	if cfg.DiscordBotToken != "" && cfg.IsAIConfigured() && len(cfg.DiscordAIAllowedChannels) > 0 {
+		aiLLM := discordbot.NewOpenAIMultimodalClient(cfg.AIBaseURL, cfg.AIAPIKey, cfg.AIModel, cfg.AITimeout)
+		aiResponder, err := discordbot.NewResponder(discordClient, discordRepo, aiLLM, logger, discordbot.Config{
+			AllowedChannels: cfg.DiscordAIAllowedChannels,
+			Cooldown:        cfg.DiscordAICooldown,
+			LLMTimeout:      cfg.AITimeout,
+		})
+		if err != nil {
+			logger.Error("gagal menyiapkan responder Discord ILA AI", "error", err.Error())
+		} else {
+			gw := discordbot.NewGateway(cfg.DiscordBotToken, aiResponder, logger)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				gw.Run(ctx)
+			}()
+		}
+	}
 
 	// Koneksi engine: setiap strategi punya proses sendiri (plans/15 par.1.1).
 	targets := engineTargets(cfg, features)

@@ -310,3 +310,41 @@ func (r *DiscordRepository) FindLatestStructuredSignal(ctx context.Context, symb
 	}
 	return query(false)
 }
+
+// FindSignalByBroadcastMessageID mengambil data sinyal asli berdasarkan message_id
+// Discord untuk keperluan bedah sinyal saat user me-reply kartu sinyal dan mention ILA AI.
+func (r *DiscordRepository) FindSignalByBroadcastMessageID(ctx context.Context, messageID string) (*model.Signal, error) {
+	msgID := strings.TrimSpace(messageID)
+	if msgID == "" {
+		return nil, nil
+	}
+	var bc model.DiscordBroadcast
+	err := r.db.WithContext(ctx).Where("message_id = ?", msgID).First(&bc).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var sig model.Signal
+	if err := r.db.WithContext(ctx).Where("signal_id = ?", bc.SignalID).First(&sig).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return &model.Signal{
+				SignalID:        bc.SignalID,
+				Symbol:          bc.Symbol,
+				FeedSource:      bc.FeedSource,
+				StrategyVersion: bc.StrategyVersion,
+				Htf:             bc.Htf,
+				Ltf:             bc.Ltf,
+				Direction:       bc.Direction,
+				EntryPrice:      bc.EntryPrice,
+				StopLoss:        bc.StopLoss,
+				TakeProfit:      bc.TakeProfit,
+				RiskReward:      bc.RiskReward,
+				PublishedAt:     bc.SentAt,
+			}, nil
+		}
+		return nil, err
+	}
+	return &sig, nil
+}
