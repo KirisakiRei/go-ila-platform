@@ -102,7 +102,7 @@ export function PengaturanPairModal({
     <Modal
       open={open}
       onClose={handleClose}
-      size="lg"
+      size="xl"
       title={accountLabel ? `Konfigurasi ${symbol} — ${accountLabel}` : `Pengaturan ${symbol}`}
       description={
         isSingleAccount
@@ -243,9 +243,14 @@ export function PengaturanPairModal({
                   </div>
                 ) : (
                   <div className="divide-y divide-border/60">
-                    <div className="flex items-center justify-between gap-2 bg-secondary/15 px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      <span>{tab === 'ila-2.0' ? 'Time Cycle' : 'Siklus Timeframe'}</span>
-                      <div className="flex shrink-0 items-center gap-3 sm:gap-5">
+                    <div className="flex items-center justify-between gap-3 bg-secondary/15 px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <span className="sm:w-[116px] sm:shrink-0">
+                        {tab === 'ila-2.0' ? 'Time Cycle' : 'Siklus Timeframe'}
+                      </span>
+                      {!isVirtualWatch && (
+                        <span className="hidden min-w-0 flex-1 sm:block">Manajemen Trade</span>
+                      )}
+                      <div className="flex shrink-0 items-center gap-3 sm:gap-4">
                         <span className="w-14 text-center">Pantau</span>
                         {autoAllowed && <span className="w-14 text-center">Eksekusi</span>}
                       </div>
@@ -263,7 +268,7 @@ export function PengaturanPairModal({
                           key={`${account.account_id}-${pair.htf}-${pair.ltf}`}
                           className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3.5 py-2.5 sm:flex-nowrap"
                         >
-                          <div className="order-1 min-w-0 flex-1 sm:min-w-[112px] sm:flex-initial">
+                          <div className="order-1 min-w-0 flex-1 sm:w-[116px] sm:flex-none">
                             <p className="truncate text-xs font-semibold text-foreground">
                               {cycle ?? tfLabel}
                             </p>
@@ -274,7 +279,7 @@ export function PengaturanPairModal({
                             )}
                           </div>
 
-                          <div className="order-2 flex shrink-0 items-center gap-3 sm:order-3 sm:gap-5">
+                          <div className="order-2 flex shrink-0 items-center gap-3 sm:order-3 sm:gap-4">
                             <div className="flex w-14 justify-center">
                               <Switch
                                 aria-label={`Pantau ${cycle ?? tfLabel} untuk ${namaAkun}`}
@@ -314,7 +319,7 @@ export function PengaturanPairModal({
                           </div>
 
                           {!isVirtualWatch && (
-                            <div className="order-3 w-full sm:order-2 sm:min-w-0 sm:flex-1">
+                            <div className="order-3 w-full sm:order-2 sm:w-auto sm:min-w-0 sm:flex-1 sm:overflow-hidden">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -332,14 +337,14 @@ export function PengaturanPairModal({
                                     : 'Ikuti Default Akun — klik untuk mengatur khusus cycle ini'
                                 }
                                 className={cn(
-                                  'flex min-h-[34px] w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-[transform,border-color,background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]',
-                                  'sm:inline-flex sm:min-h-0 sm:w-auto sm:max-w-[240px] sm:justify-start sm:rounded-md sm:px-2 sm:py-1 sm:text-[10.5px]',
+                                  'flex min-h-[34px] w-full max-w-full items-center justify-between gap-2 overflow-hidden rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-[transform,border-color,background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]',
+                                  'sm:inline-flex sm:min-h-0 sm:w-auto sm:max-w-full sm:justify-start sm:rounded-md sm:px-2.5 sm:py-1 sm:text-[11px]',
                                   hasOverride
                                     ? 'border-foreground/35 bg-secondary/65 text-foreground hover:border-foreground/60'
                                     : 'border-border/75 bg-secondary/20 text-muted-foreground hover:border-foreground/30 hover:text-foreground sm:bg-background',
                                 )}
                               >
-                                <span className="flex min-w-0 items-center gap-1.5">
+                                <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
                                   <SlidersHorizontal className="h-3 w-3 shrink-0" aria-hidden="true" />
                                   <span className="truncate">
                                     {hasOverride
