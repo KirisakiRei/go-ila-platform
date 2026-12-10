@@ -18,11 +18,14 @@ import (
 )
 
 const (
-	defaultCommandCodeEndpoint   = "https://api.commandcode.ai/alpha/generate"
-	commandCodeVersion           = "1.88.0"
-	commandCodeProjectSlug       = "ila-platform"
-	commandCodeWorkingDir        = "/workspace"
-	commandCodeReasoningHeadroom = 1024
+	defaultCommandCodeEndpoint  = "https://api.commandcode.ai/alpha/generate"
+	commandCodeVersion          = "1.88.0"
+	commandCodeProjectSlug      = "ila-platform"
+	commandCodeWorkingDir       = "/workspace"
+	commandCodeTextHeadroom     = 1536
+	commandCodeTextMinMaxTokens = 2048
+	commandCodeVisionHeadroom   = 3072
+	commandCodeVisionMinTokens  = 4096
 )
 
 type commandCodeClient struct {
@@ -295,10 +298,29 @@ func buildCommandCodePayload(req ChatRequest, threadID string, now time.Time) co
 		}
 	}
 
+	hasImages := false
+	for _, m := range req.Messages {
+		if len(m.Images) > 0 {
+			hasImages = true
+			break
+		}
+	}
+
 	maxTokens := req.MaxTokens
 	if maxTokens > 0 {
 		// Model reasoning CommandCode menghitung reasoningTokens + textTokens ke dalam max_tokens.
-		maxTokens += commandCodeReasoningHeadroom
+		// Gambar chart memicu reasoning lebih panjang sehingga diberi headroom lebih lega.
+		if hasImages {
+			maxTokens += commandCodeVisionHeadroom
+			if maxTokens < commandCodeVisionMinTokens {
+				maxTokens = commandCodeVisionMinTokens
+			}
+		} else {
+			maxTokens += commandCodeTextHeadroom
+			if maxTokens < commandCodeTextMinMaxTokens {
+				maxTokens = commandCodeTextMinMaxTokens
+			}
+		}
 	}
 
 	return commandCodePayload{
@@ -385,22 +407,67 @@ func resolveImageMimeType(explicit, dataURI string) string {
 	return "image/png"
 }
 
+type commandCodeUsagePayload struct {
+	InputTokens       int `json:"inputTokens"`
+	CachedInputTokens int `json:"cachedInputTokens"`
+	OutputTokens      int `json:"outputTokens"`
+	ReasoningTokens   int `json:"reasoningTokens"`
+	TotalTokens       int `json:"totalTokens"`
+	InputTokenDetails *struct {
+		CacheReadTokens int `json:"cacheReadTokens"`
+	} `json:"inputTokenDetails"`
+	OutputTokenDetails *struct {
+		TextTokens      int `json:"textTokens"`
+		ReasoningTokens int `json:"reasoningTokens"`
+	} `json:"outputTokenDetails"`
+}
+
+func (u *commandCodeUsagePayload) toTokenUsage() TokenUsage {
+	if u == nil {
+		return TokenUsage{}
+	}
+	cached := u.CachedInputTokens
+	if cached == 0 && u.InputTokenDetails != nil {
+		cached = u.InputTokenDetails.CacheReadTokens
+	}
+	reasoning := u.ReasoningTokens
+	textTok := 0
+	if u.OutputTokenDetails != nil {
+		if reasoning == 0 {
+			reasoning = u.OutputTokenDetails.ReasoningTokens
+		}
+		textTok = u.OutputTokenDetails.TextTokens
+	} else if u.OutputTokens >= reasoning {
+		textTok = u.OutputTokens - reasoning
+	}
+	return TokenUsage{
+		InputTokens:       u.InputTokens,
+		CachedInputTokens: cached,
+		OutputTokens:      u.OutputTokens,
+		ReasoningTokens:   reasoning,
+		TextTokens:        textTok,
+		TotalTokens:       u.TotalTokens,
+	}
+}
+
 type commandCodeStreamEvent struct {
-	Type           string          `json:"type"`
-	ID             string          `json:"id"`
-	Delta          string          `json:"delta"`
-	TextDelta      string          `json:"textDelta"`
-	Text           string          `json:"text"`
-	ToolCallID     string          `json:"toolCallId"`
-	ToolName       string          `json:"toolName"`
-	InputTextDelta string          `json:"inputTextDelta"`
-	ArgsTextDelta  string          `json:"argsTextDelta"`
-	Input          json.RawMessage `json:"input"`
-	Args           json.RawMessage `json:"args"`
-	FinishReason   string          `json:"finishReason"`
-	ErrorText      string          `json:"errorText"`
-	Error          json.RawMessage `json:"error"`
-	Message        string          `json:"message"`
+	Type           string                   `json:"type"`
+	ID             string                   `json:"id"`
+	Delta          string                   `json:"delta"`
+	TextDelta      string                   `json:"textDelta"`
+	Text           string                   `json:"text"`
+	ToolCallID     string                   `json:"toolCallId"`
+	ToolName       string                   `json:"toolName"`
+	InputTextDelta string                   `json:"inputTextDelta"`
+	ArgsTextDelta  string                   `json:"argsTextDelta"`
+	Input          json.RawMessage          `json:"input"`
+	Args           json.RawMessage          `json:"args"`
+	FinishReason   string                   `json:"finishReason"`
+	Usage          *commandCodeUsagePayload `json:"usage"`
+	TotalUsage     *commandCodeUsagePayload `json:"totalUsage"`
+	ErrorText      string                   `json:"errorText"`
+	Error          json.RawMessage          `json:"error"`
+	Message        string                   `json:"message"`
 }
 
 func parseCommandCodeNDJSON(r io.Reader, onDelta func(text string) error) (*ChatResult, bool, error) {
@@ -409,6 +476,7 @@ func parseCommandCodeNDJSON(r io.Reader, onDelta func(text string) error) (*Chat
 
 	var contentBuf strings.Builder
 	var finishReason string
+	var usage TokenUsage
 	hasContent := false
 	streamedToCaller := false
 
@@ -499,11 +567,19 @@ func parseCommandCodeNDJSON(r io.Reader, onDelta func(text string) error) (*Chat
 			if fr := mapCommandCodeFinishReason(ev.FinishReason); fr != "" {
 				finishReason = fr
 			}
+			if ev.Usage != nil {
+				usage = ev.Usage.toTokenUsage()
+			}
 
 		case "finish":
 			hasContent = true
 			if fr := mapCommandCodeFinishReason(ev.FinishReason); fr != "" {
 				finishReason = fr
+			}
+			if ev.TotalUsage != nil {
+				usage = ev.TotalUsage.toTokenUsage()
+			} else if ev.Usage != nil {
+				usage = ev.Usage.toTokenUsage()
 			}
 
 		case "error":
@@ -539,6 +615,7 @@ func parseCommandCodeNDJSON(r io.Reader, onDelta func(text string) error) (*Chat
 		Content:      contentBuf.String(),
 		ToolCalls:    toolCalls,
 		FinishReason: finishReason,
+		Usage:        usage,
 	}, streamedToCaller, nil
 }
 

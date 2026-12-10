@@ -359,21 +359,23 @@ func main() {
 
 	// Bot komunitas Discord @ILA AI (hanya aktif bila token, AI, dan whitelist channel diset).
 	if cfg.DiscordBotToken != "" && cfg.IsAIConfigured() && len(cfg.DiscordAIAllowedChannels) > 0 {
-		var aiLLM discordbot.LLMClient
-		if cfg.IsCommandCodeProvider() {
-			aiLLM = discordbot.NewAssistantLLMClient(assistant.NewClient(assistant.ClientConfig{
-				Provider: cfg.AIProvider,
-				BaseURL:  cfg.AIBaseURL,
-				APIKey:   cfg.AIAPIKey,
-				Timeout:  cfg.AITimeout,
-			}), cfg.AIModel)
-		} else {
-			aiLLM = discordbot.NewOpenAIMultimodalClient(cfg.AIBaseURL, cfg.AIAPIKey, cfg.AIModel, cfg.AITimeout)
-		}
-		aiResponder, err := discordbot.NewResponder(discordClient, discordRepo, aiLLM, logger, discordbot.Config{
+		toolLLM := assistant.NewClient(assistant.ClientConfig{
+			Provider: cfg.AIProvider,
+			BaseURL:  cfg.AIBaseURL,
+			APIKey:   cfg.AIAPIKey,
+			Timeout:  cfg.AITimeout,
+		})
+		aiResponder, err := discordbot.NewResponder(discordClient, discordRepo, nil, logger, discordbot.Config{
 			AllowedChannels: cfg.DiscordAIAllowedChannels,
 			Cooldown:        cfg.DiscordAICooldown,
 			LLMTimeout:      cfg.AITimeout,
+			ToolLLM:         toolLLM,
+			Model:           cfg.AIModel,
+			CompactModel:    cfg.AICompactModel,
+			CandleFetcher: func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
+				return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
+			},
+			PairCatalog: pairCatalog,
 		})
 		if err != nil {
 			logger.Error("gagal menyiapkan responder Discord ILA AI", "error", err.Error())

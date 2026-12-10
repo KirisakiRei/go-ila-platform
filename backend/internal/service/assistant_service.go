@@ -553,20 +553,21 @@ func buildSystemPrompt(baseKnowledge, userMemory, rollingSummary string, now tim
 	var b strings.Builder
 	b.WriteString(baseKnowledge)
 	b.WriteString("\n\n---\n\n")
+	if strings.TrimSpace(userMemory) != "" {
+		b.WriteString("[MEMORI PENGGUNA]\n")
+		b.WriteString(strings.TrimSpace(userMemory))
+		b.WriteString("\n\n")
+	}
+	if strings.TrimSpace(rollingSummary) != "" {
+		b.WriteString("[RINGKASAN SESI SEBELUMNYA]\n")
+		b.WriteString(strings.TrimSpace(rollingSummary))
+		b.WriteString("\n\n")
+	}
+	// Waktu ditaruh paling akhir agar prefix statis + memori + ringkasan tetap mengenai prompt cache.
 	b.WriteString(fmt.Sprintf("[WAKTU SAAT INI]\n- WIB: %s\n- New York: %s\n",
 		now.In(timezone.WIB).Format("02 Jan 2006 15:04 WIB (Monday)"),
 		now.In(timezone.NY).Format("02 Jan 2006 15:04 NY (Monday)"),
 	))
-	if strings.TrimSpace(userMemory) != "" {
-		b.WriteString("\n[MEMORI PENGGUNA]\n")
-		b.WriteString(strings.TrimSpace(userMemory))
-		b.WriteString("\n")
-	}
-	if strings.TrimSpace(rollingSummary) != "" {
-		b.WriteString("\n[RINGKASAN SESI SEBELUMNYA]\n")
-		b.WriteString(strings.TrimSpace(rollingSummary))
-		b.WriteString("\n")
-	}
 	return b.String()
 }
 

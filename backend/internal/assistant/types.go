@@ -8,6 +8,16 @@ type ImagePart struct {
 	MimeType string `json:"mime_type,omitempty"`
 }
 
+// TokenUsage mencatat pemakaian token satu panggilan LLM untuk observabilitas dan audit cache.
+type TokenUsage struct {
+	InputTokens       int `json:"input_tokens,omitempty"`
+	CachedInputTokens int `json:"cached_input_tokens,omitempty"`
+	OutputTokens      int `json:"output_tokens,omitempty"`
+	ReasoningTokens   int `json:"reasoning_tokens,omitempty"`
+	TextTokens        int `json:"text_tokens,omitempty"`
+	TotalTokens       int `json:"total_tokens,omitempty"`
+}
+
 // ChatMessage merepresentasikan satu pesan dalam format OpenAI-compatible
 // yang dikirim ke maupun diterima dari 9router atau provider LLM lainnya.
 type ChatMessage struct {

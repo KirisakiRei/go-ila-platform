@@ -30,3 +30,34 @@ func TestBaseSystemPromptLoadsAllFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscordSystemPromptLoadsPublicKnowledgeWithoutPrivateTools(t *testing.T) {
+	prompt, err := DiscordSystemPrompt()
+	if err != nil {
+		t.Fatalf("DiscordSystemPrompt error: %v", err)
+	}
+	mustContain := []string{
+		"get_channel_signals",
+		"get_signal_detail",
+		"fetch_chart_candles",
+		"evaluate_ila2_setup",
+		"get_supported_pairs",
+		"Time Cycle",
+		"90M",
+	}
+	for _, s := range mustContain {
+		if !strings.Contains(prompt, s) {
+			t.Fatalf("DiscordSystemPrompt kehilangan bagian wajib: %q", s)
+		}
+	}
+	mustNotContain := []string{
+		"subscribe_pair",
+		"run_backtest",
+		"get_positions_and_journal",
+	}
+	for _, s := range mustNotContain {
+		if strings.Contains(prompt, s) {
+			t.Fatalf("DiscordSystemPrompt tidak boleh memuat tool privat web assistant: %q", s)
+		}
+	}
+}

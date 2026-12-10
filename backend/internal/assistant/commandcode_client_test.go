@@ -60,8 +60,8 @@ func TestCommandCodeClient_PayloadHeadersAndStreamToolCalls(t *testing.T) {
 		fmt.Fprintln(w, `{"type":"tool-input-end","id":"call_1"}`)
 		fmt.Fprintln(w, `{"type":"tool-call","toolCallId":"call_1","toolName":"get_signals","input":{"symbol":"XAUUSD"}}`)
 		fmt.Fprintln(w, `{"type":"tool-call","toolCallId":"call_2","toolName":"get_watchlist","input":{"limit":5}}`)
-		fmt.Fprintln(w, `{"type":"finish-step","finishReason":"tool-calls"}`)
-		fmt.Fprintln(w, `{"type":"finish","finishReason":"tool-calls"}`)
+		fmt.Fprintln(w, `{"type":"finish-step","finishReason":"tool-calls","usage":{"inputTokens":328,"cachedInputTokens":200,"outputTokens":82,"reasoningTokens":26,"outputTokenDetails":{"textTokens":56,"reasoningTokens":26},"totalTokens":410}}`)
+		fmt.Fprintln(w, `{"type":"finish","finishReason":"tool-calls","totalUsage":{"inputTokens":328,"cachedInputTokens":200,"outputTokens":82,"reasoningTokens":26,"outputTokenDetails":{"textTokens":56,"reasoningTokens":26},"totalTokens":410}}`)
 	}))
 	defer srv.Close()
 
@@ -135,6 +135,9 @@ func TestCommandCodeClient_PayloadHeadersAndStreamToolCalls(t *testing.T) {
 	if res.FinishReason != "tool_calls" {
 		t.Fatalf("finish reason salah: %q", res.FinishReason)
 	}
+	if res.Usage.InputTokens != 328 || res.Usage.CachedInputTokens != 200 || res.Usage.ReasoningTokens != 26 || res.Usage.TextTokens != 56 {
+		t.Fatalf("usage tidak terurai dengan benar: %+v", res.Usage)
+	}
 
 	// Verifikasi struktur params payload
 	params := capturedBody["params"].(map[string]any)
@@ -147,8 +150,8 @@ func TestCommandCodeClient_PayloadHeadersAndStreamToolCalls(t *testing.T) {
 	if params["stream"] != true {
 		t.Fatalf("params.stream harus true")
 	}
-	if params["max_tokens"] != float64(1024+commandCodeReasoningHeadroom) {
-		t.Fatalf("params.max_tokens harus menyertakan headroom reasoning, dapat: %#v", params["max_tokens"])
+	if params["max_tokens"] != float64(1024+commandCodeVisionHeadroom) {
+		t.Fatalf("params.max_tokens vision harus menyertakan headroom vision, dapat: %#v", params["max_tokens"])
 	}
 	msgs := params["messages"].([]any)
 	if len(msgs) != 3 {
