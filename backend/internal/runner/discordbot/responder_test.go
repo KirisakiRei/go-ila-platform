@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"ila/backend/internal/assistant"
 	"ila/backend/internal/discord"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
@@ -293,10 +294,56 @@ func TestSanitizeReply_StripsTrailingMetaFooter(t *testing.T) {
 			in:   "Bisa bahas ILA 2.0 dan bedah chart bro.\n\nSkip: tidak ada.\nRisiko: bukan jaminan profit.",
 			want: "Bisa bahas ILA 2.0 dan bedah chart bro.",
 		},
+		{
+			in:   "Token bocor user_abcdefgh123456 jangan dipakai.",
+			want: "Token bocor [disensor] jangan dipakai.",
+		},
 	}
 	for _, tc := range cases {
 		if got := sanitizeReply(tc.in); got != tc.want {
 			t.Errorf("sanitizeReply mismatch:\ngot:  %q\nwant: %q", got, tc.want)
 		}
+	}
+}
+
+type fakeAssistantLLM struct {
+	gotReq assistant.ChatRequest
+}
+
+func (f *fakeAssistantLLM) Complete(ctx context.Context, req assistant.ChatRequest) (*assistant.ChatResult, error) {
+	f.gotReq = req
+	return &assistant.ChatResult{Content: "  Valid HTF FVG bro  "}, nil
+}
+
+func (f *fakeAssistantLLM) Stream(ctx context.Context, req assistant.ChatRequest, onDelta func(text string) error) (*assistant.ChatResult, error) {
+	return f.Complete(ctx, req)
+}
+
+func TestAssistantLLMClientAdapter_PreservesMultimodalParts(t *testing.T) {
+	fake := &fakeAssistantLLM{}
+	adapter := NewAssistantLLMClient(fake, "claude-sonnet-4")
+
+	reply, err := adapter.Complete(context.Background(), []ChatMessage{
+		{Role: "system", Text: "Sys prompt"},
+		{
+			Role: "user",
+			Parts: []ContentPart{
+				{Type: "text", Text: "Cek chart XAUUSD"},
+				{Type: "image_url", ImageURL: &ImageURL{URL: "data:image/png;base64,AAAA"}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Complete error: %v", err)
+	}
+	if reply != "Valid HTF FVG bro" {
+		t.Fatalf("balasan salah: %q", reply)
+	}
+	if fake.gotReq.Model != "claude-sonnet-4" || len(fake.gotReq.Messages) != 2 {
+		t.Fatalf("request tidak sesuai: %+v", fake.gotReq)
+	}
+	userMsg := fake.gotReq.Messages[1]
+	if userMsg.Content != "Cek chart XAUUSD" || len(userMsg.Images) != 1 || userMsg.Images[0].DataURI != "data:image/png;base64,AAAA" {
+		t.Fatalf("multimodal user message tidak diteruskan dengan benar: %+v", userMsg)
 	}
 }

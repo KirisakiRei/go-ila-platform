@@ -167,10 +167,11 @@ type Config struct {
 	VAPIDPrivateKey string
 	VAPIDSubject    string
 
-	// ILA AI Assistant (OpenAI-compatible via 9router).
+	// ILA AI Assistant (OpenAI-compatible via 9router atau CommandCode CLI).
 	// Bila AI_ENABLED=false atau kredensial belum diisi, asisten nonaktif
 	// tanpa mengganggu jalannya layanan platform lainnya.
 	AIEnabled            bool
+	AIProvider           string
 	AIBaseURL            string
 	AIAPIKey             string
 	AIModel              string
@@ -277,6 +278,7 @@ func Load(service string) (*Config, error) {
 		VAPIDPrivateKey:          env("VAPID_PRIVATE_KEY", ""),
 		VAPIDSubject:             env("VAPID_SUBJECT", "mailto:notifikasi@rekavia.com"),
 		AIEnabled:                envBool("AI_ENABLED", false),
+		AIProvider:               strings.ToLower(strings.TrimSpace(env("AI_PROVIDER", "openai"))),
 		AIBaseURL:                strings.TrimRight(env("AI_BASE_URL", ""), "/"),
 		AIAPIKey:                 env("AI_API_KEY", ""),
 		AIModel:                  env("AI_MODEL", ""),
@@ -383,13 +385,32 @@ func (c *Config) IsProduction() bool {
 	return strings.EqualFold(c.AppEnv, "production")
 }
 
+// IsCommandCodeProvider mengembalikan true bila AI_PROVIDER memilih CommandCode.
+func (c *Config) IsCommandCodeProvider() bool {
+	switch strings.ToLower(strings.TrimSpace(c.AIProvider)) {
+	case "commandcode", "cmc":
+		return true
+	default:
+		return false
+	}
+}
+
 // IsAIConfigured mengembalikan true bila fitur ILA AI diaktifkan dan
-// endpoint/kunci/model 9router sudah lengkap.
+// konfigurasi provider yang dipilih sudah lengkap.
 func (c *Config) IsAIConfigured() bool {
-	return c.AIEnabled &&
-		strings.TrimSpace(c.AIBaseURL) != "" &&
-		strings.TrimSpace(c.AIAPIKey) != "" &&
-		strings.TrimSpace(c.AIModel) != ""
+	if !c.AIEnabled ||
+		strings.TrimSpace(c.AIAPIKey) == "" ||
+		strings.TrimSpace(c.AIModel) == "" {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(c.AIProvider)) {
+	case "", "openai":
+		return strings.TrimSpace(c.AIBaseURL) != ""
+	case "commandcode", "cmc":
+		return true
+	default:
+		return false
+	}
 }
 
 func env(key, fallback string) string {

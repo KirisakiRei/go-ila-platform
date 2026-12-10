@@ -2,14 +2,21 @@ package assistant
 
 import "encoding/json"
 
+// ImagePart merepresentasikan lampiran gambar base64 data URI untuk input vision.
+type ImagePart struct {
+	DataURI  string `json:"data_uri"`
+	MimeType string `json:"mime_type,omitempty"`
+}
+
 // ChatMessage merepresentasikan satu pesan dalam format OpenAI-compatible
-// yang dikirim ke maupun diterima dari 9router.
+// yang dikirim ke maupun diterima dari 9router atau provider LLM lainnya.
 type ChatMessage struct {
-	Role       string     `json:"role"`
-	Content    string     `json:"content"`
-	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string     `json:"tool_call_id,omitempty"`
-	Name       string     `json:"name,omitempty"`
+	Role       string      `json:"role"`
+	Content    string      `json:"content"`
+	Images     []ImagePart `json:"-"`
+	ToolCalls  []ToolCall  `json:"tool_calls,omitempty"`
+	ToolCallID string      `json:"tool_call_id,omitempty"`
+	Name       string      `json:"name,omitempty"`
 }
 
 // ToolCall adalah permintaan eksekusi tool dari model LLM.

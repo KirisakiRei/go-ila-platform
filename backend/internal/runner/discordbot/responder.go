@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"ila/backend/internal/assistant"
 	"ila/backend/internal/assistant/knowledge"
 	"ila/backend/internal/discord"
 	"ila/backend/internal/model"
@@ -770,7 +771,7 @@ func composeUserPrompt(username, userText, replyContext, recentSignals string, i
 
 var (
 	reRoleMention      = regexp.MustCompile(`<@&\d+>`)
-	reSecretLeak       = regexp.MustCompile(`(?i)\b(sk-[a-z0-9_-]{12,}|mt[a-z0-9_-]{20,}\.[a-z0-9_-]{6}\.[a-z0-9_-]{20,})\b`)
+	reSecretLeak       = regexp.MustCompile(`(?i)\b(sk-[a-z0-9_-]{12,}|user_[a-z0-9_-]{12,}|mt[a-z0-9_-]{20,}\.[a-z0-9_-]{6}\.[a-z0-9_-]{20,})\b`)
 	reTrailingMetaDash = regexp.MustCompile(`(?is)\n+\s*(?:—|–|-{2,3})\s+[^\n]*(?:dicek|ngecek|dilewati|skip|unchecked|risiko|risk|di luar akses|cuma sapaan|cuma obrolan)[\s\S]{0,450}$`)
 	reTrailingMetaLine = regexp.MustCompile(`(?im)\n+\s*(?:\*{0,2}(?:skip|skipped|dilewati|yang dilewati|yang tidak dicek|yang nggak dicek|belum dicek|catatan cek|risiko|risk)\*{0,2}\s*:|(?:nggak|gak|ga|tidak)\s+(?:ada yang\s+)?(?:dicek|ngecek)\b)[^\n]{0,350}$`)
 )
@@ -966,4 +967,59 @@ func extractMessageText(content any) string {
 	default:
 		return ""
 	}
+}
+
+type assistantLLMAdapter struct {
+	client assistant.LLMClient
+	model  string
+}
+
+// NewAssistantLLMClient membungkus assistant.LLMClient (mis. CommandCode)
+// agar dapat dipakai langsung oleh Responder Discord multimodal.
+func NewAssistantLLMClient(client assistant.LLMClient, modelName string) LLMClient {
+	return &assistantLLMAdapter{
+		client: client,
+		model:  strings.TrimSpace(modelName),
+	}
+}
+
+func (a *assistantLLMAdapter) Complete(ctx context.Context, messages []ChatMessage) (string, error) {
+	wire := make([]assistant.ChatMessage, 0, len(messages))
+	for _, m := range messages {
+		if len(m.Parts) == 0 {
+			wire = append(wire, assistant.ChatMessage{Role: m.Role, Content: m.Text})
+			continue
+		}
+		var texts []string
+		var images []assistant.ImagePart
+		for _, p := range m.Parts {
+			switch p.Type {
+			case "text":
+				if p.Text != "" {
+					texts = append(texts, p.Text)
+				}
+			case "image_url":
+				if p.ImageURL != nil && strings.TrimSpace(p.ImageURL.URL) != "" {
+					images = append(images, assistant.ImagePart{DataURI: p.ImageURL.URL})
+				}
+			}
+		}
+		wire = append(wire, assistant.ChatMessage{
+			Role:    m.Role,
+			Content: strings.Join(texts, "\n"),
+			Images:  images,
+		})
+	}
+
+	temp := 0.7
+	res, err := a.client.Complete(ctx, assistant.ChatRequest{
+		Model:       a.model,
+		Messages:    wire,
+		MaxTokens:   900,
+		Temperature: &temp,
+	})
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(res.Content), nil
 }

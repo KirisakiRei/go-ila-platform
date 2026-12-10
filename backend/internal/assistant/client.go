@@ -14,20 +14,22 @@ import (
 	"time"
 )
 
-// ClientConfig mengatur koneksi ke 9router (OpenAI-compatible).
+// ClientConfig mengatur koneksi ke provider LLM (OpenAI-compatible/9router atau CommandCode).
 type ClientConfig struct {
-	BaseURL string
-	APIKey  string
-	Timeout time.Duration
+	Provider string
+	BaseURL  string
+	APIKey   string
+	Timeout  time.Duration
 }
 
-// ChatRequest adalah permintaan ke endpoint /chat/completions.
+// ChatRequest adalah permintaan ke provider LLM.
 type ChatRequest struct {
 	Model       string
 	Messages    []ChatMessage
 	Tools       []ToolDefinition
 	Temperature *float64
 	MaxTokens   int
+	SessionID   string
 }
 
 // ChatResult adalah hasil lengkap satu putaran LLM (teks dan/atau tool_calls).
@@ -47,6 +49,17 @@ type openAIClient struct {
 	baseURL    string
 	apiKey     string
 	httpClient *http.Client
+}
+
+// NewClient memilih implementasi LLMClient sesuai cfg.Provider
+// ("openai" default, "commandcode" / "cmc" untuk CommandCode CLI).
+func NewClient(cfg ClientConfig) LLMClient {
+	switch strings.ToLower(strings.TrimSpace(cfg.Provider)) {
+	case "commandcode", "cmc":
+		return NewCommandCodeClient(cfg)
+	default:
+		return NewOpenAIClient(cfg)
+	}
 }
 
 // NewOpenAIClient membuat klien OpenAI-compatible untuk 9router.

@@ -22,6 +22,7 @@ import (
 
 	enginev1 "ila/backend/gen/engine/v1"
 	"ila/backend/internal/alert"
+	"ila/backend/internal/assistant"
 	"ila/backend/internal/broker"
 	"ila/backend/internal/broker/binance"
 	"ila/backend/internal/broker/bybit"
@@ -358,7 +359,17 @@ func main() {
 
 	// Bot komunitas Discord @ILA AI (hanya aktif bila token, AI, dan whitelist channel diset).
 	if cfg.DiscordBotToken != "" && cfg.IsAIConfigured() && len(cfg.DiscordAIAllowedChannels) > 0 {
-		aiLLM := discordbot.NewOpenAIMultimodalClient(cfg.AIBaseURL, cfg.AIAPIKey, cfg.AIModel, cfg.AITimeout)
+		var aiLLM discordbot.LLMClient
+		if cfg.IsCommandCodeProvider() {
+			aiLLM = discordbot.NewAssistantLLMClient(assistant.NewClient(assistant.ClientConfig{
+				Provider: cfg.AIProvider,
+				BaseURL:  cfg.AIBaseURL,
+				APIKey:   cfg.AIAPIKey,
+				Timeout:  cfg.AITimeout,
+			}), cfg.AIModel)
+		} else {
+			aiLLM = discordbot.NewOpenAIMultimodalClient(cfg.AIBaseURL, cfg.AIAPIKey, cfg.AIModel, cfg.AITimeout)
+		}
 		aiResponder, err := discordbot.NewResponder(discordClient, discordRepo, aiLLM, logger, discordbot.Config{
 			AllowedChannels: cfg.DiscordAIAllowedChannels,
 			Cooldown:        cfg.DiscordAICooldown,

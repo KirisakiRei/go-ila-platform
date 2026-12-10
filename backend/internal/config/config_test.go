@@ -36,3 +36,21 @@ func TestLegacyMasterKeysMelewatiEntriRusak(t *testing.T) {
 		t.Fatalf("kunci versi 3 salah: %q", got[3])
 	}
 }
+
+func TestIsAIConfiguredByProvider(t *testing.T) {
+	if (&Config{AIEnabled: true, AIProvider: "openai", AIAPIKey: "sk-1", AIModel: "m1"}).IsAIConfigured() {
+		t.Fatalf("openai tanpa AI_BASE_URL harus tidak terkonfigurasi")
+	}
+	if !(&Config{AIEnabled: true, AIProvider: "openai", AIBaseURL: "http://9router", AIAPIKey: "sk-1", AIModel: "m1"}).IsAIConfigured() {
+		t.Fatalf("openai lengkap harus terkonfigurasi")
+	}
+	if !(&Config{AIEnabled: true, AIProvider: "commandcode", AIAPIKey: "user_1", AIModel: "claude-sonnet-4"}).IsAIConfigured() {
+		t.Fatalf("commandcode tanpa AI_BASE_URL harus terkonfigurasi (pakai endpoint default)")
+	}
+	if !(&Config{AIEnabled: true, AIProvider: "cmc", AIAPIKey: "user_1", AIModel: "claude-sonnet-4"}).IsAIConfigured() {
+		t.Fatalf("alias cmc harus terkonfigurasi")
+	}
+	if (&Config{AIEnabled: true, AIProvider: "unknown", AIBaseURL: "http://x", AIAPIKey: "k", AIModel: "m"}).IsAIConfigured() {
+		t.Fatalf("provider tidak dikenal harus false")
+	}
+}

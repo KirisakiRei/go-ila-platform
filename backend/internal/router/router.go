@@ -457,10 +457,11 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	}
 	var aiLLM assistant.LLMClient
 	if cfg.IsAIConfigured() {
-		aiLLM = assistant.NewOpenAIClient(assistant.ClientConfig{
-			BaseURL: cfg.AIBaseURL,
-			APIKey:  cfg.AIAPIKey,
-			Timeout: cfg.AITimeout,
+		aiLLM = assistant.NewClient(assistant.ClientConfig{
+			Provider: cfg.AIProvider,
+			BaseURL:  cfg.AIBaseURL,
+			APIKey:   cfg.AIAPIKey,
+			Timeout:  cfg.AITimeout,
 		})
 	}
 	manualJournalService := service.NewManualJournalService(repository.NewManualJournalRepository(db), filepath.Join(cfg.UploadDir, "manual-journal"))

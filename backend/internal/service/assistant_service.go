@@ -422,6 +422,7 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 			Tools:       roundTools,
 			Temperature: &temp,
 			MaxTokens:   2048,
+			SessionID:   sess.ID,
 		}, func(delta string) error {
 			if delta == "" {
 				return nil
