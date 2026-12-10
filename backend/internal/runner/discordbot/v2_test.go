@@ -420,6 +420,15 @@ func TestChannelMemoryStore_SharedTurnsCompactionAndIdleReset(t *testing.T) {
 	if snap.RollingSummary != "Ringkasan XAUUSD" || snap.ChannelMemory != "- Fokus XAUUSD H1/M5" {
 		t.Fatalf("hasil compaction tidak tersimpan: %+v", snap)
 	}
+	ctxMsgs := buildChannelContextMessages("sys", snap, "lanjut", nil)
+	for _, m := range ctxMsgs {
+		if m.Role == "assistant" && strings.Contains(m.Content, "[ILA AI ->") {
+			t.Fatalf("riwayat assistant tidak boleh memuat prefix speaker sintetis: %q", m.Content)
+		}
+	}
+	if cleaned := sanitizeReply("[ILA AI -> sikepalabiru]: ILA AI di sini."); cleaned != "ILA AI di sini." {
+		t.Fatalf("sanitizeReply gagal membersihkan prefix speaker: %q", cleaned)
+	}
 
 	// Lewat idle 2 jam -> reset bersih dengan sessionID baru.
 	oldSession := snap.SessionID

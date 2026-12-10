@@ -1116,10 +1116,11 @@ func composeUserPrompt(
 }
 
 var (
-	reRoleMention      = regexp.MustCompile(`<@&\d+>`)
-	reSecretLeak       = regexp.MustCompile(`(?i)\b(sk-[a-z0-9_-]{12,}|user_[a-z0-9_-]{12,}|mt[a-z0-9_-]{20,}\.[a-z0-9_-]{6}\.[a-z0-9_-]{20,})\b`)
-	reTrailingMetaDash = regexp.MustCompile(`(?is)\n+\s*(?:—|–|-{2,3})\s+[^\n]*(?:dicek|ngecek|dilewati|skip|unchecked|risiko|risk|di luar akses|cuma sapaan|cuma obrolan)[\s\S]{0,450}$`)
-	reTrailingMetaLine = regexp.MustCompile(`(?im)\n+\s*(?:\*{0,2}(?:skip|skipped|dilewati|yang dilewati|yang tidak dicek|yang nggak dicek|belum dicek|catatan cek|risiko|risk)\*{0,2}\s*:|(?:nggak|gak|ga|tidak)\s+(?:ada yang\s+)?(?:dicek|ngecek)\b)[^\n]{0,350}$`)
+	reRoleMention       = regexp.MustCompile(`<@&\d+>`)
+	reSecretLeak        = regexp.MustCompile(`(?i)\b(sk-[a-z0-9_-]{12,}|user_[a-z0-9_-]{12,}|mt[a-z0-9_-]{20,}\.[a-z0-9_-]{6}\.[a-z0-9_-]{20,})\b`)
+	reLeadingSpeakerTag = regexp.MustCompile(`(?i)^\s*\[ILA\s+AI(?:\s*(?:->|→)\s*[^\]]+)?\]\s*:?\s*`)
+	reTrailingMetaDash  = regexp.MustCompile(`(?is)\n+\s*(?:—|–|-{2,3})\s+[^\n]*(?:dicek|ngecek|dilewati|skip|unchecked|risiko|risk|di luar akses|cuma sapaan|cuma obrolan)[\s\S]{0,450}$`)
+	reTrailingMetaLine  = regexp.MustCompile(`(?im)\n+\s*(?:\*{0,2}(?:skip|skipped|dilewati|yang dilewati|yang tidak dicek|yang nggak dicek|belum dicek|catatan cek|risiko|risk)\*{0,2}\s*:|(?:nggak|gak|ga|tidak)\s+(?:ada yang\s+)?(?:dicek|ngecek)\b)[^\n]{0,350}$`)
 )
 
 func sanitizeReply(text string) string {
@@ -1127,6 +1128,7 @@ func sanitizeReply(text string) string {
 	if s == "" {
 		return ""
 	}
+	s = strings.TrimSpace(reLeadingSpeakerTag.ReplaceAllString(s, ""))
 	for i := 0; i < 3; i++ {
 		next := reTrailingMetaDash.ReplaceAllString(s, "")
 		next = reTrailingMetaLine.ReplaceAllString(next, "")

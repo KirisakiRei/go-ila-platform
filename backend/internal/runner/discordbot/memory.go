@@ -283,7 +283,7 @@ func buildChannelContextMessages(
 		}
 		msgs = append(msgs,
 			assistant.ChatMessage{Role: "user", Content: u.String()},
-			assistant.ChatMessage{Role: "assistant", Content: fmt.Sprintf("[ILA AI -> %s]: %s", author, t.BotReply)},
+			assistant.ChatMessage{Role: "assistant", Content: t.BotReply},
 		)
 	}
 
