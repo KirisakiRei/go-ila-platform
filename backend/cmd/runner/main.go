@@ -29,6 +29,7 @@ import (
 	"ila/backend/internal/broker/matchtrader"
 	"ila/backend/internal/broker/okx"
 	"ila/backend/internal/config"
+	"ila/backend/internal/discord"
 	"ila/backend/internal/engineclient"
 	"ila/backend/internal/logkit"
 	"ila/backend/internal/market"
@@ -161,7 +162,11 @@ func main() {
 	}
 	defer pushNotifier.Close()
 
-	discordNotifier := discordnotify.New(repository.NewDiscordRepository(db), nil, vapidSealer, logger)
+	discordClient := discord.NewClient(nil).WithBotToken(cfg.DiscordBotToken)
+	discordNotifier := discordnotify.New(repository.NewDiscordRepository(db), discordClient, vapidSealer, logger)
+	discordNotifier.SetCandleFetcher(func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
+		return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
+	})
 	defer discordNotifier.Close()
 
 	// Peringatan gangguan platform ke admin; anti-banjir 15 menit per pemicu.

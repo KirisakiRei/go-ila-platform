@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.21"
+#property version   "1.22"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -321,6 +321,7 @@ void HandleOpenCommand(const string cmdJSON)
    double sl = JsonGetDouble(payload, "stop_loss", 0.0);
    double tp = JsonGetDouble(payload, "take_profit", 0.0);
    double maxSlipPips = JsonGetDouble(payload, "max_slippage_pips", 3.0);
+   double maxSlipPrice = JsonGetDouble(payload, "max_slippage_price", 0.0);
    long magic = InpMagicNumber > 0 ? InpMagicNumber : JsonGetLong(payload, "magic_number", 0);
    int cmdJitter = (int)JsonGetLong(payload, "jitter_ms", 0);
 
@@ -421,7 +422,22 @@ void HandleOpenCommand(const string cmdJSON)
    }
    int digits = (int)SymbolInfoInteger(brokerSym, SYMBOL_DIGITS);
 
-   if(entryRef > 0.0 && maxSlipPips > 0.0)
+   if(entryRef > 0.0 && maxSlipPrice > 0.0)
+   {
+      double spread = MathAbs(ask - bid);
+      double effLimit = MathMax(maxSlipPrice, spread * 2.0);
+      double drift = MathAbs(execPrice - entryRef);
+      if(drift > effLimit * (1.0 + 1e-9))
+      {
+         string rej = StringFormat("{\"status\":\"REJECTED\",\"error_code\":\"SLIPPAGE_EXCEEDED\",\"error_message\":\"Slippage lokal %s melewati batas %s\"}", DoubleToString(drift, digits), DoubleToString(effLimit, digits));
+         string r = "";
+         int l = 0;
+         if(ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/commands/" + cmdID + "/report", rej, 5000, r, l) != 200)
+            EnqueueRetry("POST", "/api/v1/connector/commands/" + cmdID + "/report", rej);
+         return;
+      }
+   }
+   else if(entryRef > 0.0 && maxSlipPips > 0.0)
    {
       double pip = PipSizeOf(brokerSym);
       if(pip > 0.0)

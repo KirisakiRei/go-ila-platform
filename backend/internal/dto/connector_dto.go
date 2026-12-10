@@ -117,6 +117,7 @@ type ConnectorOpenPayload struct {
 	StopLoss              float64                    `json:"stop_loss"`
 	TakeProfit            float64                    `json:"take_profit"`
 	MaxSlippagePips       float64                    `json:"max_slippage_pips"`
+	MaxSlippagePrice      float64                    `json:"max_slippage_price,omitempty"`
 	MagicNumber           int64                      `json:"magic_number"`
 	JitterMS              int                        `json:"jitter_ms"`
 	Htf                   string                     `json:"htf,omitempty"`

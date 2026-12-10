@@ -142,6 +142,9 @@ type Config struct {
 	// TelegramAdminChatID menerima peringatan operasional admin (plans/18 §2).
 	TelegramAdminChatID string
 
+	// DiscordBotToken dipakai bot ILA AI untuk reaction emoji TP/SL via REST API.
+	DiscordBotToken string
+
 	// SMTP dipakai worker antrean surel. Kosong berarti surel dinonaktifkan
 	// dan pesan tetap menumpuk di antrean, bukan hilang (plans/17 §2.2).
 	SMTPHost string
@@ -257,6 +260,7 @@ func Load(service string) (*Config, error) {
 		TelegramBotUsername:   env("TELEGRAM_BOT_USERNAME", ""),
 		TelegramWebhookSecret: env("TELEGRAM_WEBHOOK_SECRET", ""),
 		TelegramAdminChatID:   env("TELEGRAM_ADMIN_CHAT_ID", ""),
+		DiscordBotToken:       env("DISCORD_BOT_TOKEN", ""),
 		SMTPHost:              env("SMTP_HOST", ""),
 		SMTPPort:              envInt("SMTP_PORT", 587),
 		SMTPUser:              env("SMTP_USER", ""),

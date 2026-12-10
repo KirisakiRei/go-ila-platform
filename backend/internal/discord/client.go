@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -35,12 +38,25 @@ type EmbedFooter struct {
 	Text string `json:"text"`
 }
 
+// EmbedImage menunjuk gambar yang ditampilkan di dalam Discord Embed.
+type EmbedImage struct {
+	URL string `json:"url"`
+}
+
+// Attachment adalah lampiran biner (mis. chart PNG) yang dikirim bersama embed.
+type Attachment struct {
+	Filename    string
+	ContentType string
+	Data        []byte
+}
+
 // Embed adalah struktur baku Discord Webhook Embed.
 type Embed struct {
 	Title       string       `json:"title,omitempty"`
 	Description string       `json:"description,omitempty"`
 	Color       int          `json:"color,omitempty"`
 	Fields      []EmbedField `json:"fields,omitempty"`
+	Image       *EmbedImage  `json:"image,omitempty"`
 	Footer      *EmbedFooter `json:"footer,omitempty"`
 	Timestamp   string       `json:"timestamp,omitempty"`
 }
@@ -63,9 +79,15 @@ type RecapItem struct {
 	EvalRLower      float64
 }
 
-// Client mengirim pesan embed ke Discord Webhook dengan timeout dan penanganan 429.
+const defaultDiscordAPIBase = "https://discord.com/api/v10"
+
+// Client mengirim pesan embed ke Discord Webhook (serta reaksi via Bot API
+// bila token bot disediakan) dengan timeout dan penanganan 429.
 type Client struct {
-	http *http.Client
+	http          *http.Client
+	botToken      string
+	apiBase       string
+	reactionDelay time.Duration
 }
 
 // NewClient membuat client webhook Discord dengan batas waktu 10 detik.
@@ -73,7 +95,22 @@ func NewClient(httpClient *http.Client) *Client {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 10 * time.Second}
 	}
-	return &Client{http: httpClient}
+	return &Client{
+		http:          httpClient,
+		apiBase:       defaultDiscordAPIBase,
+		reactionDelay: 300 * time.Millisecond,
+	}
+}
+
+// WithBotToken mengaktifkan akses Discord Bot REST API (mis. reaction emoji).
+func (c *Client) WithBotToken(token string) *Client {
+	c.botToken = strings.TrimSpace(token)
+	return c
+}
+
+// HasBotToken menandakan apakah token bot Discord telah dikonfigurasi.
+func (c *Client) HasBotToken() bool {
+	return c != nil && c.botToken != ""
 }
 
 // SendResult menyimpan identitas pesan yang baru dikirim melalui webhook Discord.
@@ -163,6 +200,125 @@ func (c *Client) SendEmbedWithMeta(ctx context.Context, webhookURL string, embed
 	return SendResult{MessageID: created.ID, ChannelID: created.ChannelID}, nil
 }
 
+// SendEmbedWithAttachment mengirim satu embed beserta lampiran gambar (multipart/form-data).
+func (c *Client) SendEmbedWithAttachment(ctx context.Context, webhookURL string, embed Embed, att *Attachment) (SendResult, error) {
+	if att == nil || len(att.Data) == 0 {
+		return c.SendEmbedWithMeta(ctx, webhookURL, embed)
+	}
+	if err := ValidateWebhookURL(webhookURL); err != nil {
+		return SendResult{}, err
+	}
+	filename := strings.TrimSpace(att.Filename)
+	if filename == "" {
+		filename = "chart.png"
+	}
+	contentType := strings.TrimSpace(att.ContentType)
+	if contentType == "" {
+		contentType = "image/png"
+	}
+
+	embed.Image = &EmbedImage{URL: "attachment://" + filename}
+	payloadBytes, err := json.Marshal(WebhookPayload{
+		Username: "ILA Platform",
+		Embeds:   []Embed{embed},
+	})
+	if err != nil {
+		return SendResult{}, fmt.Errorf("marshal embed lampiran discord: %w", err)
+	}
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	if err := mw.WriteField("payload_json", string(payloadBytes)); err != nil {
+		return SendResult{}, fmt.Errorf("tulis payload_json discord: %w", err)
+	}
+	hdr := make(textproto.MIMEHeader)
+	hdr.Set("Content-Disposition", fmt.Sprintf(`form-data; name="files[0]"; filename="%s"`, filename))
+	hdr.Set("Content-Type", contentType)
+	part, err := mw.CreatePart(hdr)
+	if err != nil {
+		return SendResult{}, fmt.Errorf("buat bagian file discord: %w", err)
+	}
+	if _, err := part.Write(att.Data); err != nil {
+		return SendResult{}, fmt.Errorf("tulis data file discord: %w", err)
+	}
+	if err := mw.Close(); err != nil {
+		return SendResult{}, fmt.Errorf("tutup multipart discord: %w", err)
+	}
+
+	endpoint := strings.TrimSpace(webhookURL)
+	if strings.Contains(endpoint, "?") {
+		endpoint += "&wait=true"
+	} else {
+		endpoint += "?wait=true"
+	}
+
+	respBody, err := c.doRequestWithRetry(ctx, http.MethodPost, endpoint, mw.FormDataContentType(), body.Bytes(), nil)
+	if err != nil {
+		return SendResult{}, err
+	}
+
+	var created struct {
+		ID        string `json:"id"`
+		ChannelID string `json:"channel_id"`
+	}
+	_ = json.Unmarshal(respBody, &created)
+	return SendResult{MessageID: created.ID, ChannelID: created.ChannelID}, nil
+}
+
+// AddReaction menambahkan satu emoji reaction pada pesan Discord lewat Bot Token.
+func (c *Client) AddReaction(ctx context.Context, channelID, messageID, emoji string) error {
+	if !c.HasBotToken() {
+		return nil
+	}
+	ch := strings.TrimSpace(channelID)
+	msg := strings.TrimSpace(messageID)
+	em := strings.TrimSpace(emoji)
+	if ch == "" || msg == "" || em == "" {
+		return fmt.Errorf("channel_id, message_id, dan emoji wajib diisi")
+	}
+	base := strings.TrimRight(c.apiBase, "/")
+	if base == "" {
+		base = defaultDiscordAPIBase
+	}
+	endpoint := fmt.Sprintf("%s/channels/%s/messages/%s/reactions/%s/@me",
+		base, url.PathEscape(ch), url.PathEscape(msg), url.PathEscape(em))
+	headers := map[string]string{
+		"Authorization": "Bot " + c.botToken,
+	}
+	_, err := c.doRequestWithRetry(ctx, http.MethodPut, endpoint, "", nil, headers)
+	return err
+}
+
+// AddOutcomeReactions memberi reaction emoji berurutan pada pesan sinyal asli:
+// TP -> 🇹 🇵, SL -> 🇸 🇱.
+func (c *Client) AddOutcomeReactions(ctx context.Context, channelID, messageID, outcomeStatus string) error {
+	if !c.HasBotToken() || strings.TrimSpace(channelID) == "" || strings.TrimSpace(messageID) == "" {
+		return nil
+	}
+	var emojis []string
+	switch strings.ToUpper(strings.TrimSpace(outcomeStatus)) {
+	case model.EvalTP:
+		emojis = []string{"\U0001F1F9", "\U0001F1F5"} // 🇹 🇵
+	case model.EvalSL:
+		emojis = []string{"\U0001F1F8", "\U0001F1F1"} // 🇸 🇱
+	default:
+		return nil
+	}
+	for i, em := range emojis {
+		if i > 0 && c.reactionDelay > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(c.reactionDelay):
+			}
+		}
+		if err := c.AddReaction(ctx, channelID, messageID, em); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // EditEmbed memperbarui embed pesan webhook yang sudah terkirim sebelumnya (PATCH).
 func (c *Client) EditEmbed(ctx context.Context, webhookURL, messageID string, embed Embed) error {
 	if err := ValidateWebhookURL(webhookURL); err != nil {
@@ -204,6 +360,14 @@ func (c *Client) FetchWebhookMeta(ctx context.Context, webhookURL string) (Webho
 }
 
 func (c *Client) doWithRetry(ctx context.Context, method, endpoint string, body []byte) ([]byte, error) {
+	ct := ""
+	if len(body) > 0 {
+		ct = "application/json"
+	}
+	return c.doRequestWithRetry(ctx, method, endpoint, ct, body, nil)
+}
+
+func (c *Client) doRequestWithRetry(ctx context.Context, method, endpoint, contentType string, body []byte, headers map[string]string) ([]byte, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		var reader io.Reader
 		if len(body) > 0 {
@@ -213,13 +377,16 @@ func (c *Client) doWithRetry(ctx context.Context, method, endpoint string, body 
 		if err != nil {
 			return nil, fmt.Errorf("buat request discord: %w", err)
 		}
-		if len(body) > 0 {
-			req.Header.Set("Content-Type", "application/json")
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		for k, v := range headers {
+			req.Header.Set(k, v)
 		}
 
 		resp, err := c.http.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("kirim webhook discord: %w", err)
+			return nil, fmt.Errorf("kirim request discord: %w", err)
 		}
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()

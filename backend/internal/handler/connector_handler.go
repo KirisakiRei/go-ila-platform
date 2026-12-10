@@ -432,15 +432,73 @@ func (h *ConnectorHandler) resolveArtifactPath(artifact string) (string, string,
 	return "", "", false
 }
 
+func sanitizeVersionTag(raw string) string {
+	raw = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(raw, "v"), "V"))
+	if raw == "" || len(raw) > 24 {
+		return ""
+	}
+	var b strings.Builder
+	for _, r := range raw {
+		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '.' || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func (h *ConnectorHandler) readManifestVersions() map[string]string {
+	dir := h.downloadsDir
+	if dir == "" {
+		dir = "/app/connectors"
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return nil
+	}
+	var parsed map[string]struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil
+	}
+	out := make(map[string]string, len(parsed))
+	for k, v := range parsed {
+		if ver := sanitizeVersionTag(v.Version); ver != "" {
+			out[k] = ver
+		}
+	}
+	return out
+}
+
+func (h *ConnectorHandler) versionedDownloadName(artifact, fallback string, versions map[string]string) (string, string) {
+	switch artifact {
+	case "desktop-win":
+		if ver := versions["desktop_win"]; ver != "" {
+			return fmt.Sprintf("ILA-Platform-Desktop-v%s.exe", ver), ver
+		}
+	case "android-apk":
+		if ver := versions["android_apk"]; ver != "" {
+			return fmt.Sprintf("ILA-Platform-Android-v%s.apk", ver), ver
+		}
+	case "mt5-ea":
+		// Nama file .ex5 wajib tetap RekaviaConnector.ex5 agar cocok dengan blok <expert> MT5.
+		return fallback, versions["mt5_ea"]
+	}
+	return fallback, ""
+}
+
 // ListDownloads menangani GET /api/v1/connectors/downloads.
 func (h *ConnectorHandler) ListDownloads(c *gin.Context) {
+	versions := h.readManifestVersions()
 	items := make([]gin.H, 0, 3)
 	for _, id := range []string{"mt5-ea", "desktop-win", "android-apk"} {
-		_, filename, ok := h.resolveArtifactPath(id)
+		_, rawName, ok := h.resolveArtifactPath(id)
+		filename, version := h.versionedDownloadName(id, rawName, versions)
 		items = append(items, gin.H{
 			"id":           id,
 			"available":    ok,
 			"filename":     filename,
+			"version":      version,
 			"download_url": "/api/v1/connectors/downloads/" + id,
 		})
 	}
@@ -481,11 +539,12 @@ func (h *ConnectorHandler) DownloadArtifact(c *gin.Context) {
 			return
 		}
 	}
-	path, filename, ok := h.resolveArtifactPath(c.Param("artifact"))
+	path, rawName, ok := h.resolveArtifactPath(c.Param("artifact"))
 	if !ok {
 		c.Error(fmt.Errorf("%w: file konektor belum tersedia di server", apperror.ErrNotFound))
 		return
 	}
+	filename, _ := h.versionedDownloadName(c.Param("artifact"), rawName, h.readManifestVersions())
 	switch strings.ToLower(filepath.Ext(filename)) {
 	case ".apk":
 		c.Header("Content-Type", "application/vnd.android.package-archive")

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"ila/backend/internal/discord"
+	"ila/backend/internal/market"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 )
@@ -16,7 +17,11 @@ const (
 	configCacheTTL    = 10 * time.Second
 	crossFeedDedupWin = 30 * time.Minute
 	queueCapacity     = 64
+	chartFetchTimeout = 6 * time.Second
 )
+
+// CandleFetcher mengambil riwayat candle pasar untuk merender potongan chart HTF/LTF.
+type CandleFetcher func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error)
 
 // Store memisahkan ketergantungan database agar notifier mudah diuji.
 type Store interface {
@@ -44,14 +49,24 @@ type extendedSender interface {
 	FetchWebhookMeta(ctx context.Context, webhookURL string) (discord.WebhookMeta, error)
 }
 
+type attachmentSender interface {
+	SendEmbedWithAttachment(ctx context.Context, webhookURL string, embed discord.Embed, att *discord.Attachment) (discord.SendResult, error)
+}
+
+type reactionSender interface {
+	HasBotToken() bool
+	AddOutcomeReactions(ctx context.Context, channelID, messageID, outcomeStatus string) error
+}
+
 // Notifier menyiarkan sinyal READY ke Discord secara asinkron dan mengirim
 // alert hasil TP/SL serta rekap harian sesuai jadwal WIB tanpa mengganggu order broker.
 type Notifier struct {
-	store  Store
-	sender Sender
-	sealer discord.StringSealer
-	logger *slog.Logger
-	clock  func() time.Time
+	store         Store
+	sender        Sender
+	sealer        discord.StringSealer
+	logger        *slog.Logger
+	clock         func() time.Time
+	candleFetcher CandleFetcher
 
 	mu            sync.RWMutex
 	cachedCfg     discord.SignalConfig
@@ -82,6 +97,16 @@ func New(store Store, sender Sender, sealer discord.StringSealer, logger *slog.L
 	n.wg.Add(1)
 	go n.worker()
 	return n
+}
+
+// SetCandleFetcher mengaktifkan lampiran potongan chart HTF/LTF pada kartu sinyal.
+func (n *Notifier) SetCandleFetcher(fn CandleFetcher) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.candleFetcher = fn
+	n.mu.Unlock()
 }
 
 // Close menghentikan worker dan menunggu antrean tersisa selesai.
@@ -206,7 +231,8 @@ func (n *Notifier) processSignal(sig *model.Signal) {
 		CycleLimit: cycleLimit,
 	})
 
-	msgID, channelID, err := n.sendWithMeta(ctx, webhookURL, embed)
+	chartAtt := n.buildChartAttachment(ctx, sig)
+	msgID, channelID, err := n.sendWithMeta(ctx, webhookURL, embed, chartAtt)
 	if err != nil {
 		n.logger.Warn("gagal mengirim sinyal ke discord",
 			"evt", "discord.kirim.gagal",
@@ -250,7 +276,85 @@ func (n *Notifier) processSignal(sig *model.Signal) {
 		"date_wib", dateWIB, "daily_seq", dailySeq, "cycle_seq", cycleSeq, "cycle_limit", cycleLimit)
 }
 
-func (n *Notifier) sendWithMeta(ctx context.Context, webhookURL string, embed discord.Embed) (string, string, error) {
+func (n *Notifier) buildChartAttachment(ctx context.Context, sig *model.Signal) *discord.Attachment {
+	n.mu.RLock()
+	fetcher := n.candleFetcher
+	n.mu.RUnlock()
+	if fetcher == nil || sig == nil {
+		return nil
+	}
+	htfTF := strings.TrimSpace(sig.Htf)
+	ltfTF := strings.TrimSpace(sig.Ltf)
+	if htfTF == "" && ltfTF == "" {
+		return nil
+	}
+
+	fetchCtx, cancel := context.WithTimeout(ctx, chartFetchTimeout)
+	defer cancel()
+
+	var (
+		htfCandles []market.Candle
+		ltfCandles []market.Candle
+		htfErr     error
+		ltfErr     error
+		wg         sync.WaitGroup
+	)
+	if htfTF != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			htfCandles, htfErr = fetcher(fetchCtx, sig.Symbol, sig.FeedSource, htfTF, 60)
+		}()
+	}
+	if ltfTF != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ltfCandles, ltfErr = fetcher(fetchCtx, sig.Symbol, sig.FeedSource, ltfTF, 80)
+		}()
+	}
+	wg.Wait()
+
+	if htfErr != nil {
+		n.logger.Warn("gagal mengambil candle HTF untuk chart discord",
+			"evt", "discord.chart.htf_gagal", "signal_id", sig.SignalID, "tf", htfTF, "error", htfErr.Error())
+	}
+	if ltfErr != nil {
+		n.logger.Warn("gagal mengambil candle LTF untuk chart discord",
+			"evt", "discord.chart.ltf_gagal", "signal_id", sig.SignalID, "tf", ltfTF, "error", ltfErr.Error())
+	}
+	if len(htfCandles) < 2 && len(ltfCandles) < 2 {
+		return nil
+	}
+
+	pngBytes, err := discord.RenderSignalChartPNG(discord.ChartSnapshotInput{
+		Signal:     sig,
+		HTFCandles: htfCandles,
+		LTFCandles: ltfCandles,
+	})
+	if err != nil {
+		n.logger.Warn("gagal merender gambar chart discord",
+			"evt", "discord.chart.render_gagal", "signal_id", sig.SignalID, "error", err.Error())
+		return nil
+	}
+	return &discord.Attachment{
+		Filename:    "chart.png",
+		ContentType: "image/png",
+		Data:        pngBytes,
+	}
+}
+
+func (n *Notifier) sendWithMeta(ctx context.Context, webhookURL string, embed discord.Embed, att *discord.Attachment) (string, string, error) {
+	if att != nil && len(att.Data) > 0 {
+		if attSender, ok := n.sender.(attachmentSender); ok {
+			res, err := attSender.SendEmbedWithAttachment(ctx, webhookURL, embed, att)
+			if err == nil {
+				return res.MessageID, res.ChannelID, nil
+			}
+			n.logger.Warn("gagal mengirim embed dengan lampiran chart, fallback ke teks",
+				"evt", "discord.chart.fallback", "error", err.Error())
+		}
+	}
 	if ext, ok := n.sender.(extendedSender); ok {
 		res, err := ext.SendEmbedWithMeta(ctx, webhookURL, embed)
 		if err != nil {
@@ -294,7 +398,13 @@ func (n *Notifier) MaybeSendOutcomeUpdates(ctx context.Context) {
 		return
 	}
 	cfg, webhookURL, ok := n.loadConfig(ctx)
-	if !ok || !cfg.OutcomeAlertEnabled {
+	if !ok {
+		return
+	}
+
+	reactor, hasReactor := n.sender.(reactionSender)
+	canReact := hasReactor && reactor.HasBotToken()
+	if !cfg.OutcomeAlertEnabled && !canReact {
 		return
 	}
 
@@ -331,61 +441,81 @@ func (n *Notifier) MaybeSendOutcomeUpdates(ctx context.Context) {
 			closedAt = *r.EvalAt
 		}
 
-		outcomeEmbed := discord.BuildOutcomeEmbed(discord.OutcomeEmbedInput{
-			Symbol:          r.Symbol,
-			Direction:       r.Direction,
-			StrategyVersion: r.StrategyVersion,
-			Htf:             r.Htf,
-			Ltf:             r.Ltf,
-			EntryPrice:      r.EntryPrice,
-			StopLoss:        r.StopLoss,
-			TakeProfit:      r.TakeProfit,
-			RiskReward:      r.RiskReward,
-			DailySeq:        r.DailySeq,
-			CycleSeq:        r.CycleSeq,
-			CycleLimit:      r.CycleLimit,
-			OutcomeStatus:   status,
-			OutcomeR:        r.EvalRLower,
-			SentAt:          r.SentAt,
-			ClosedAt:        closedAt,
-			GuildID:         guildID,
-			ChannelID:       channelID,
-			MessageID:       r.MessageID,
-		})
-
-		if _, err := n.sender.SendEmbed(ctx, webhookURL, outcomeEmbed); err != nil {
-			n.logger.Warn("gagal mengirim alert TP/SL ke discord",
-				"evt", "discord.outcome.kirim.gagal", "signal_id", r.SignalID, "status", status, "error", err.Error())
-			continue
-		}
-
-		// Best-effort: perbarui kartu entry asli dengan badge hasil TP/SL.
-		if hasExt && strings.TrimSpace(r.MessageID) != "" {
-			origSig := &model.Signal{
-				SignalID:        r.SignalID,
+		if cfg.OutcomeAlertEnabled {
+			outcomeEmbed := discord.BuildOutcomeEmbed(discord.OutcomeEmbedInput{
 				Symbol:          r.Symbol,
-				FeedSource:      r.FeedSource,
+				Direction:       r.Direction,
 				StrategyVersion: r.StrategyVersion,
 				Htf:             r.Htf,
 				Ltf:             r.Ltf,
-				Direction:       r.Direction,
 				EntryPrice:      r.EntryPrice,
 				StopLoss:        r.StopLoss,
 				TakeProfit:      r.TakeProfit,
 				RiskReward:      r.RiskReward,
-				PublishedAt:     r.SentAt,
-			}
-			updatedEntry := discord.BuildSignalEmbedWithMeta(origSig, discord.SignalEmbedMeta{
-				DailySeq:   r.DailySeq,
-				DailyLimit: cfg.MaxDailySignals,
-				CycleSeq:   r.CycleSeq,
-				CycleLimit: r.CycleLimit,
-				Outcome:    status,
-				OutcomeR:   r.EvalRLower,
+				DailySeq:        r.DailySeq,
+				CycleSeq:        r.CycleSeq,
+				CycleLimit:      r.CycleLimit,
+				OutcomeStatus:   status,
+				OutcomeR:        r.EvalRLower,
+				SentAt:          r.SentAt,
+				ClosedAt:        closedAt,
+				GuildID:         guildID,
+				ChannelID:       channelID,
+				MessageID:       r.MessageID,
 			})
-			if editErr := ext.EditEmbed(ctx, webhookURL, r.MessageID, updatedEntry); editErr != nil {
-				n.logger.Warn("gagal memperbarui status kartu entry discord",
-					"evt", "discord.outcome.edit.gagal", "signal_id", r.SignalID, "message_id", r.MessageID, "error", editErr.Error())
+
+			if _, err := n.sender.SendEmbed(ctx, webhookURL, outcomeEmbed); err != nil {
+				n.logger.Warn("gagal mengirim alert TP/SL ke discord",
+					"evt", "discord.outcome.kirim.gagal", "signal_id", r.SignalID, "status", status, "error", err.Error())
+				continue
+			}
+
+			// Best-effort: perbarui kartu entry asli dengan badge hasil TP/SL.
+			if hasExt && strings.TrimSpace(r.MessageID) != "" {
+				origSig := &model.Signal{
+					SignalID:        r.SignalID,
+					Symbol:          r.Symbol,
+					FeedSource:      r.FeedSource,
+					StrategyVersion: r.StrategyVersion,
+					Htf:             r.Htf,
+					Ltf:             r.Ltf,
+					Direction:       r.Direction,
+					EntryPrice:      r.EntryPrice,
+					StopLoss:        r.StopLoss,
+					TakeProfit:      r.TakeProfit,
+					RiskReward:      r.RiskReward,
+					PublishedAt:     r.SentAt,
+				}
+				updatedEntry := discord.BuildSignalEmbedWithMeta(origSig, discord.SignalEmbedMeta{
+					DailySeq:   r.DailySeq,
+					DailyLimit: cfg.MaxDailySignals,
+					CycleSeq:   r.CycleSeq,
+					CycleLimit: r.CycleLimit,
+					Outcome:    status,
+					OutcomeR:   r.EvalRLower,
+				})
+				if editErr := ext.EditEmbed(ctx, webhookURL, r.MessageID, updatedEntry); editErr != nil {
+					n.logger.Warn("gagal memperbarui status kartu entry discord",
+						"evt", "discord.outcome.edit.gagal", "signal_id", r.SignalID, "message_id", r.MessageID, "error", editErr.Error())
+				}
+			}
+
+			// Best-effort: tambah reaction 🇹 🇵 / 🇸 🇱 di pesan sinyal asli lewat bot ILA AI.
+			if canReact && channelID != "" && strings.TrimSpace(r.MessageID) != "" {
+				if reactErr := reactor.AddOutcomeReactions(ctx, channelID, r.MessageID, status); reactErr != nil {
+					n.logger.Warn("gagal menambah reaction TP/SL discord",
+						"evt", "discord.outcome.react.gagal", "signal_id", r.SignalID, "message_id", r.MessageID, "status", status, "error", reactErr.Error())
+				}
+			}
+		} else {
+			// Mode reaction-only: tanpa mengirim pesan follow-up baru, cukup react 🇹 🇵 / 🇸 🇱 pada kartu entry asli.
+			if channelID == "" || strings.TrimSpace(r.MessageID) == "" {
+				continue
+			}
+			if reactErr := reactor.AddOutcomeReactions(ctx, channelID, r.MessageID, status); reactErr != nil {
+				n.logger.Warn("gagal menambah reaction TP/SL discord",
+					"evt", "discord.outcome.react.gagal", "signal_id", r.SignalID, "message_id", r.MessageID, "status", status, "error", reactErr.Error())
+				continue
 			}
 		}
 
@@ -394,8 +524,9 @@ func (n *Notifier) MaybeSendOutcomeUpdates(ctx context.Context) {
 				"evt", "discord.outcome.catat.gagal", "signal_id", r.SignalID, "error", err.Error())
 			continue
 		}
-		n.logger.Info("alert hasil sinyal terkirim ke discord",
-			"evt", "discord.outcome.ok", "signal_id", r.SignalID, "symbol", r.Symbol, "status", status)
+		n.logger.Info("hasil sinyal TP/SL diproses ke discord",
+			"evt", "discord.outcome.ok", "signal_id", r.SignalID, "symbol", r.Symbol, "status", status,
+			"outcome_embed", cfg.OutcomeAlertEnabled, "reacted", canReact)
 	}
 }
 

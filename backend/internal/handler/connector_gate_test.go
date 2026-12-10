@@ -203,3 +203,37 @@ func TestFase3_HTTPGateDownloadDanConnectorWS(t *testing.T) {
 		t.Fatalf("download via token setelah downgrade ke Plus harus 403, dapat %d", wDownDL.Code)
 	}
 }
+
+func TestConnectorDownloadVersionedFilename(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "RekaviaConnector.exe"), []byte("exe"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "RekaviaConnector.apk"), []byte("apk"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "RekaviaConnector.ex5"), []byte("ex5"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{
+		"desktop_win": {"version": "1.4.5"},
+		"android_apk": {"version": "1.2.4"}
+	}`), 0o644)
+
+	h := handler.NewConnectorHandler(nil, "", "https://rekavia.com", dir)
+	r := gin.New()
+	r.GET("/downloads", h.ListDownloads)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/downloads", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{
+		`"filename":"ILA-Platform-Desktop-v1.4.5.exe"`,
+		`"version":"1.4.5"`,
+		`"filename":"ILA-Platform-Android-v1.2.4.apk"`,
+		`"version":"1.2.4"`,
+		`"filename":"RekaviaConnector.ex5"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("ListDownloads response missing %s:\n%s", want, body)
+		}
+	}
+}

@@ -141,6 +141,7 @@ export type ConnectorDownloadItem = {
   id: 'mt5-ea' | 'desktop-win' | 'android-apk' | string
   available: boolean
   filename: string
+  version?: string
   download_url: string
 }
 

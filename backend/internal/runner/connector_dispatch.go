@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -38,6 +39,7 @@ type connectorOpenPayload struct {
 	StopLoss              float64                    `json:"stop_loss"`
 	TakeProfit            float64                    `json:"take_profit"`
 	MaxSlippagePips       float64                    `json:"max_slippage_pips"`
+	MaxSlippagePrice      float64                    `json:"max_slippage_price,omitempty"`
 	MagicNumber           int64                      `json:"magic_number"`
 	JitterMS              int                        `json:"jitter_ms"`
 	Htf                   string                     `json:"htf,omitempty"`
@@ -140,6 +142,8 @@ func (s *Service) dispatchConnectorOpen(
 		pcPercent = resolved.PartialRules[0].Percent
 	}
 
+	maxSlipPrice, maxSlipPips := connectorSlippageGuard(signal.Symbol, signal.EntryPrice, signal.StopLoss)
+
 	payload := connectorOpenPayload{
 		SignalID:              signal.SignalID,
 		Symbol:                signal.Symbol,
@@ -151,7 +155,8 @@ func (s *Service) dispatchConnectorOpen(
 		EntryRef:              signal.EntryPrice,
 		StopLoss:              signal.StopLoss,
 		TakeProfit:            effectiveTP,
-		MaxSlippagePips:       3.0,
+		MaxSlippagePips:       maxSlipPips,
+		MaxSlippagePrice:      maxSlipPrice,
 		MagicNumber:           account.ConnectorMagic,
 		JitterMS:              jitterMS,
 		Htf:                   repository.CanonTimeframe(signal.Htf),
@@ -196,6 +201,37 @@ func (s *Service) dispatchConnectorOpen(
 		"signal_id", signal.SignalID,
 		"symbol", signal.Symbol)
 	return nil
+}
+
+// connectorSlippageGuard menghitung batas slippage dalam satuan harga asli
+// instrumen (selaras dengan EffectiveSlippageLimit) sekaligus nilai
+// max_slippage_pips kompatibel-mundur untuk EA MT5 v1.20/v1.21 yang memeriksa
+// slipPips > max_slippage_pips * 3.0.
+func connectorSlippageGuard(symbol string, entryPrice, stopLoss float64) (maxPrice, maxPips float64) {
+	decision := EffectiveSlippageLimit(symbol, entryPrice, stopLoss, LimitOptions{})
+	maxPrice = decision.Limit
+	if maxPrice <= 0 {
+		return 0, 3.0
+	}
+	pip := connectorPipSize(symbol)
+	maxPips = math.Round((maxPrice/(pip*3.0))*100) / 100
+	if maxPips < 3.0 {
+		maxPips = 3.0
+	}
+	return maxPrice, maxPips
+}
+
+func connectorPipSize(symbol string) float64 {
+	s := strings.ToUpper(strings.TrimSpace(symbol))
+	switch s {
+	case "EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "USDCAD", "USDCHF",
+		"EURGBP", "EURAUD", "EURNZD", "EURCAD", "EURCHF",
+		"GBPAUD", "GBPNZD", "GBPCAD", "GBPCHF",
+		"AUDNZD", "AUDCAD", "AUDCHF", "NZDCAD", "NZDCHF", "CADCHF":
+		return 0.0001
+	default:
+		return 0.01
+	}
 }
 
 // notifyConnector membangunkan koneksi Long-Poll/WS di backend-api (<10ms).

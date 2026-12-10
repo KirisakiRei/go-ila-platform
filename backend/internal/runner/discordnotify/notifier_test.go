@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"ila/backend/internal/discord"
+	"ila/backend/internal/market"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 )
@@ -399,5 +400,104 @@ func TestNotifierCycleCounterAndOutcomeAlert(t *testing.T) {
 	}
 	if store.notifiedIDs["bc-1"] != model.EvalTP {
 		t.Fatalf("status tertandai = %q, ingin %q", store.notifiedIDs["bc-1"], model.EvalTP)
+	}
+}
+
+type fakeFullSender struct {
+	fakeSender
+	botEnabled  bool
+	attachments []*discord.Attachment
+	reactions   []string
+}
+
+func (s *fakeFullSender) SendEmbedWithAttachment(_ context.Context, _ string, embed discord.Embed, att *discord.Attachment) (discord.SendResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.embeds = append(s.embeds, embed)
+	s.attachments = append(s.attachments, att)
+	return discord.SendResult{
+		MessageID: "msg-chart-1",
+		ChannelID: s.meta.ChannelID,
+	}, nil
+}
+
+func (s *fakeFullSender) HasBotToken() bool { return s.botEnabled }
+
+func (s *fakeFullSender) AddOutcomeReactions(_ context.Context, channelID, messageID, outcomeStatus string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reactions = append(s.reactions, channelID+":"+messageID+":"+outcomeStatus)
+	return nil
+}
+
+func TestNotifierChartAttachmentAndReactionOnlyOutcome(t *testing.T) {
+	cfg := discord.SignalConfig{
+		Enabled:             true,
+		WebhookURLEnc:       "plain:https://discord.com/api/webhooks/1/tok",
+		MaxDailySignals:     0,
+		Symbols:             []string{"XAUUSD"},
+		CycleLimits:         map[string]int{"H1/M5": 2},
+		OutcomeAlertEnabled: false, // reaction-only mode lewat bot ILA AI
+	}
+	store := newFakeStore(cfg)
+	sender := &fakeFullSender{
+		fakeSender: fakeSender{meta: discord.WebhookMeta{GuildID: "999", ChannelID: "888"}},
+		botEnabled: true,
+	}
+
+	n := New(store, sender, nil, nil)
+	base := time.Date(2026, 12, 10, 13, 5, 0, 0, time.UTC)
+	n.clock = func() time.Time { return base }
+	n.SetCandleFetcher(func(_ context.Context, _, _, tf string, _ int) ([]market.Candle, error) {
+		step := 5 * time.Minute
+		if tf == "H1" {
+			step = time.Hour
+		}
+		out := make([]market.Candle, 10)
+		for i := range out {
+			out[i] = market.Candle{
+				Time:  base.Add(-time.Duration(10-i) * step).Unix(),
+				Open:  3780 + float64(i),
+				High:  3782 + float64(i),
+				Low:   3779 + float64(i),
+				Close: 3781 + float64(i),
+			}
+		}
+		return out, nil
+	})
+
+	n.NotifySignal(&model.Signal{
+		SignalID: "sig-chart", Symbol: "XAUUSD", Direction: "BUY",
+		StrategyVersion: "ila-2.0", FeedSource: "FOREXCOM", Htf: "H1", Ltf: "M5",
+		EntryPrice: 3785.26, StopLoss: 3773.08, TakeProfit: 3809.62, RiskReward: 2.0,
+		PublishedAt: base,
+	})
+	n.Close()
+
+	if len(sender.attachments) != 1 || sender.attachments[0] == nil || len(sender.attachments[0].Data) == 0 {
+		t.Fatalf("lampiran chart PNG harus terkirim, dapat %d", len(sender.attachments))
+	}
+
+	// Simulasikan kena TP saat OutcomeAlertEnabled=false -> tetap react 🇹 🇵 tanpa spam embed baru.
+	store.pendingOut = []repository.DiscordBroadcastView{{
+		ID:         "bc-chart",
+		SignalID:   "sig-chart",
+		Symbol:     "XAUUSD",
+		MessageID:  "msg-chart-1",
+		ChannelID:  "888",
+		SentAt:     base,
+		EvalStatus: model.EvalTP,
+	}}
+	n.MaybeSendOutcomeUpdates(context.Background())
+	n.MaybeSendOutcomeUpdates(context.Background()) // idempoten
+
+	if len(sender.embeds) != 1 {
+		t.Fatalf("mode reaction-only tidak boleh kirim embed follow-up baru, total=%d", len(sender.embeds))
+	}
+	if len(sender.reactions) != 1 || sender.reactions[0] != "888:msg-chart-1:TP" {
+		t.Fatalf("reactions = %v, ingin [888:msg-chart-1:TP]", sender.reactions)
+	}
+	if store.notifiedIDs["bc-chart"] != model.EvalTP {
+		t.Fatalf("status tertandai = %q, ingin TP", store.notifiedIDs["bc-chart"])
 	}
 }

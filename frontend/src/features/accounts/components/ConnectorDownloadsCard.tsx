@@ -153,6 +153,11 @@ export function ConnectorDownloadsCard({ tier }: { tier: Tier }) {
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                         <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                         <span className="truncate">{info.title}</span>
+                        {item.version && (
+                          <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+                            v{item.version}
+                          </span>
+                        )}
                       </div>
                       <p className="truncate text-[11px] text-muted-foreground">{info.subtitle}</p>
                     </div>
