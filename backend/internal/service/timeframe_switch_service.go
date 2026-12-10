@@ -402,17 +402,17 @@ func (s *timeframeSwitchService) pasanganTersedia(ctx context.Context) (map[stri
 }
 
 // metodePerAkun mengembalikan metode yang menyala pada minimal satu akun.
-// Khusus mode tanpa broker (0 akun), bila user belum pernah menyimpan baris
-// saklar metode pada simbol ini, ILA 2.0 tetap dianggap menyala secara default
-// (mengikuti perilaku StrategySwitchService.Matrix) agar daftar time cycle
-// langsung bisa dinyalakan di UI.
-func (s *timeframeSwitchService) metodePerAkun(ctx context.Context, userID, symbol string, accounts []model.BrokerAccount, noBrokerMode bool) ([]string, error) {
+// Konsisten dengan StrategySwitchService.Matrix dan runner.akunMengizinkanMetode:
+// bila sebuah akun belum punya baris saklar untuk simbol ini, ILA 2.0 tetap
+// dianggap menyala secara bawaan agar daftar time cycle dan saklar Pantau/Eksekusi
+// langsung aktif (termasuk untuk akun MT5 yang baru dibuat).
+func (s *timeframeSwitchService) metodePerAkun(ctx context.Context, userID, symbol string, accounts []model.BrokerAccount, _ bool) ([]string, error) {
 	rows, err := s.strategies.ListByUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	menyala := make(map[string]bool, 2)
-	adaBarisSimbol := make(map[string]bool, 2)
+	adaBarisIla2 := make(map[string]bool, len(accounts))
 	scopeIDs := make(map[string]bool, len(accounts))
 	for _, acc := range accounts {
 		scopeIDs[acc.ID] = true
@@ -421,17 +421,21 @@ func (s *timeframeSwitchService) metodePerAkun(ctx context.Context, userID, symb
 		if len(scopeIDs) > 0 && !scopeIDs[row.BrokerAccountID] {
 			continue
 		}
-		if strings.EqualFold(row.Symbol, symbol) {
-			adaBarisSimbol[row.Strategy] = true
+		if !strings.EqualFold(row.Symbol, symbol) {
+			continue
+		}
+		if row.Strategy == "ila-2.0" {
+			adaBarisIla2[row.BrokerAccountID] = true
 		}
 		if row.IsEnabled {
 			menyala[row.Strategy] = true
 		}
 	}
-	// Pada mode tanpa broker, bila belum pernah diatur di account_pair_strategy,
-	// ILA 2.0 terbuka secara bawaan supaya user bisa langsung menyalakan toggle Pantau.
-	if noBrokerMode && !adaBarisSimbol["ila-2.0"] {
-		menyala["ila-2.0"] = true
+	for _, acc := range accounts {
+		if !adaBarisIla2[acc.ID] {
+			menyala["ila-2.0"] = true
+			break
+		}
 	}
 	out := make([]string, 0, 2)
 	for _, strategy := range []string{"ila-2.0", "ila-3.0"} {

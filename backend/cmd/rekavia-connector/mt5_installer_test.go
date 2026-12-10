@@ -34,6 +34,9 @@ func TestUTF16LEDecodeAndCommonIniPreservesEncryptedWebRequest(t *testing.T) {
 	if !strings.Contains(updated, "WebRequestUrl=A9A0CAE3061D60BE30CAE621F63906049188B9CFFF1648A633") {
 		t.Fatalf("encrypted WebRequestUrl was modified or dropped:\n%s", updated)
 	}
+	if !strings.Contains(updated, "Account=0") || !strings.Contains(updated, "Profile=0") {
+		t.Fatalf("expected Account=0 and Profile=0 in [Experts]:\n%s", updated)
+	}
 }
 
 func TestExtractSymbolFromChart(t *testing.T) {
@@ -151,5 +154,25 @@ func TestDownloadMT5CompiledEASendsBearerAuth(t *testing.T) {
 	err = downloadMT5CompiledEA(context.Background(), srv.URL, "wrong_token", filepath.Join(t.TempDir(), "fail.ex5"))
 	if err == nil || !strings.Contains(err.Error(), "HTTP 401") {
 		t.Fatalf("expected HTTP 401 error for invalid token, got: %v", err)
+	}
+}
+
+func TestDetectMT5ChartSymbolUsesActiveProfileAndOrderWnd(t *testing.T) {
+	tmp := t.TempDir()
+	customDir := filepath.Join(tmp, "MQL5", "Profiles", "Charts", "FTTrading")
+	if err := os.MkdirAll(customDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(customDir, "chart01.chr"), encodeUTF16LEBOM("<chart>\r\nsymbol=EURUSDm\r\n</chart>\r\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(customDir, "chart02.chr"), encodeUTF16LEBOM("<chart>\r\nsymbol=XAUUSDm\r\n</chart>\r\n"), 0o644)
+	// order.wnd menaruh chart02.chr di urutan pertama -> harus terpilih XAUUSDm.
+	_ = os.WriteFile(filepath.Join(customDir, "order.wnd"), encodeUTF16LEBOM("chart02.chr\r\nchart01.chr\r\n"), 0o644)
+
+	if got := detectMT5ChartSymbol(tmp, "FTTrading"); got != "XAUUSDm" {
+		t.Fatalf("want XAUUSDm from active profile order.wnd, got %q", got)
+	}
+	// Jika profil aktif kosong, fallback ke Default lalu EURUSD.
+	if got := detectMT5ChartSymbol(tmp, "Kosong"); got != "EURUSD" {
+		t.Fatalf("want fallback EURUSD when no charts exist, got %q", got)
 	}
 }

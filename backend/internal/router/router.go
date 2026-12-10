@@ -237,6 +237,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		Users:               userRepo,
 		Accounts:            accountRepo,
 		Credentials:         credentialRepo,
+		Subscriptions:       subscriptionRepo,
 		Keyring:             keyring,
 		CTraderClientID:     cfg.CTraderClientID,
 		CTraderClientSecret: cfg.CTraderClientSecret,
@@ -253,6 +254,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 
 	strategySwitchService := service.NewStrategySwitchService(accountRepo, accountPairStrategyRepo, pairCatalogService, accountService)
 	service.SetStrategySwitchSeeder(accountService, strategySwitchService)
+	service.SetConnectorStrategySeeder(connectorService, strategySwitchService)
 	service.SetStrategySwitchLimits(strategySwitchService, tierResolver, tierFeatureReader)
 	service.WithSignupSubscriber(authService, accountService)
 

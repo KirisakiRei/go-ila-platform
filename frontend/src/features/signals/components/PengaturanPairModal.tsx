@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
-import { Badge, Modal, Skeleton, Switch } from '@/components/ui'
+import { Alert, Badge, Modal, Skeleton, Switch } from '@/components/ui'
 import { CycleTradeManagementModal } from '@/features/signals/components/CycleTradeManagementModal'
 import { getCycleBadge, getIla3Mtf } from '@/features/signals/lib/status'
 import {
@@ -71,6 +71,7 @@ export function PengaturanPairModal({
 
   const ubahMetode = useSetStrategySwitch(symbol)
   const ubahTf = useSetTimeframeSwitch(symbol)
+  const mutasiError = ubahTf.error ?? ubahMetode.error
 
   const tabs: Metode[] = adaIla3 ? ['ila-2.0', 'ila-3.0'] : ['ila-2.0']
   const allAccounts = stratMatrix?.accounts ?? []
@@ -138,6 +139,14 @@ export function PengaturanPairModal({
           )
         })}
       </div>
+
+      {mutasiError && (
+        <Alert variant="destructive" className="text-xs">
+          {mutasiError instanceof Error
+            ? mutasiError.message
+            : 'Gagal menyimpan pengaturan. Coba lagi sesaat.'}
+        </Alert>
+      )}
 
       {/* Konten per Akun */}
       {loadingStrat || loadingTf ? (

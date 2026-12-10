@@ -403,6 +403,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 			if strings.TrimSpace(payload.ServerURL) == "" {
 				payload.ServerURL = vault.Snapshot().ServerURL
 			}
+			bridge.writeAlive()
 			return InstallMT5EA(ctx, payload, allowedHost), nil
 
 		case "getNotificationPrefs":

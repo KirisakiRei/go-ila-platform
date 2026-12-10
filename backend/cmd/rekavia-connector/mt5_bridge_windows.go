@@ -133,9 +133,18 @@ func (b *mt5Bridge) writeAlive() {
 	tmp := filepath.Join(b.dir, "bridge_alive.tmp")
 	dst := filepath.Join(b.dir, "bridge_alive.txt")
 	data := []byte(strconv.FormatInt(time.Now().UTC().Unix(), 10))
-	if err := os.WriteFile(tmp, data, 0o600); err == nil {
-		_ = os.Rename(tmp, dst)
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return
 	}
+	for i := 0; i < 3; i++ {
+		if err := os.Rename(tmp, dst); err == nil {
+			return
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	// Cadangan jika rename bentrok handle baca EA di Windows.
+	_ = os.WriteFile(dst, data, 0o600)
+	_ = os.Remove(tmp)
 }
 
 func (b *mt5Bridge) removeAlive() {

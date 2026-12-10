@@ -116,7 +116,7 @@ func DiscoverMT5Terminals() MT5DiscoverResult {
 		return MT5DiscoverResult{OK: true, Terminals: []MT5TerminalInfo{}}
 	}
 
-	runningByExe := findRunningMT5Processes()
+	runningByExe, _ := findRunningMT5Processes()
 	terminals := make([]MT5TerminalInfo, 0, len(entries))
 
 	for _, entry := range entries {
@@ -169,15 +169,20 @@ func InspectMT5Portable(dir string) (*MT5TerminalInfo, error) {
 	if info, err := os.Stat(exePath); err != nil || info.IsDir() {
 		return nil, errors.New("file terminal64.exe tidak ditemukan di folder tersebut")
 	}
-	runningByExe := findRunningMT5Processes()
+	runningByExe, _ := findRunningMT5Processes()
 	term := buildMT5TerminalInfo("portable:"+strings.ToLower(dir), dir, dir, true, runningByExe)
 	return &term, nil
 }
 
 func buildMT5TerminalInfo(id, installDir, dataDir string, portable bool, runningByExe map[string][]uint32) MT5TerminalInfo {
 	login, server, expertsEnabled := "", "", false
+	profileName := "Default"
 	if rawIni, err := os.ReadFile(filepath.Join(dataDir, "config", "common.ini")); err == nil {
-		login, server, expertsEnabled = parseCommonIni(decodeTextAuto(rawIni))
+		decodedIni := decodeTextAuto(rawIni)
+		login, server, expertsEnabled = parseCommonIni(decodedIni)
+		if p := parseCommonIniProfile(decodedIni); p != "" {
+			profileName = p
+		}
 	}
 
 	eaPath := filepath.Join(dataDir, "MQL5", "Experts", "RekaviaConnector.ex5")
@@ -203,7 +208,7 @@ func buildMT5TerminalInfo(id, installDir, dataDir string, portable bool, running
 		ExpertsEnabled: expertsEnabled,
 		EAInstalled:    eaErr == nil,
 		Running:        running,
-		DefaultSymbol:  detectMT5ChartSymbol(dataDir),
+		DefaultSymbol:  detectMT5ChartSymbol(dataDir, profileName),
 	}
 }
 
@@ -291,10 +296,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		return MT5InstallResult{OK: false, Error: "Gagal menulis file preset .set: " + err.Error()}
 	}
 
-	// 3. Pilih simbol chart yang pasti valid di broker ini.
-	symbol := detectMT5ChartSymbol(dataDir)
-
-	// 4. Siapkan folder config dan baca info login/profil aktif sebelum restart.
+	// 3. Siapkan folder config dan baca info login/profil aktif sebelum restart.
 	configDir := filepath.Join(dataDir, "config")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder config MT5: " + err.Error()}
@@ -315,22 +317,29 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 	}
 
 	restarted := false
+	symbol := ""
 	if shouldRestart {
-		// 5. Tutup MT5 secara halus (WM_CLOSE) jika sedang berjalan agar tidak menimpa
+		// 4. Tutup MT5 secara halus (WM_CLOSE) jika sedang berjalan agar tidak menimpa
 		// common.ini maupun profil chart saat keluar.
 		exeNorm := strings.ToLower(filepath.Clean(exePath))
-		if pids := findRunningMT5Processes()[exeNorm]; len(pids) > 0 {
+		runningByExe, unreadableMT5 := findRunningMT5Processes()
+		if pids := runningByExe[exeNorm]; len(pids) > 0 {
 			if !gracefulCloseProcesses(pids, 8*time.Second) {
 				return MT5InstallResult{
 					OK:    false,
 					Error: "MetaTrader 5 tidak merespons penutupan otomatis. Tutup MT5 secara manual lalu klik Pasang lagi.",
 				}
 			}
-			// Beri jeda singkat agar MT5 selesai flush profil chart & common.ini ke disk.
-			time.Sleep(500 * time.Millisecond)
+			// Beri jeda agar MT5 selesai flush profil chart & common.ini ke disk.
+			time.Sleep(800 * time.Millisecond)
+		} else if unreadableMT5 > 0 {
+			return MT5InstallResult{
+				OK:    false,
+				Error: "MetaTrader 5 masih berjalan (kemungkinan dibuka sebagai Administrator). Tutup MetaTrader 5 secara manual lalu klik Pasang lagi.",
+			}
 		}
 
-		// 6. Pastikan Algo Trading aktif pada common.ini tanpa merusak baris lain (termasuk WebRequestUrl hex).
+		// 5. Pastikan Algo Trading aktif pada common.ini tanpa merusak baris lain (termasuk WebRequestUrl hex).
 		if rawCommon, err := os.ReadFile(commonIniPath); err == nil {
 			updated := ensureCommonIniExpertsEnabled(decodeTextAuto(rawCommon))
 			_ = os.WriteFile(commonIniPath, encodeUTF16LEBOM(updated), 0o644)
@@ -339,6 +348,9 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 				profileName = p
 			}
 		}
+
+		// 6. Pilih simbol chart yang pasti valid di profil aktif setelah MT5 selesai flush.
+		symbol = detectMT5ChartSymbol(dataDir, profileName)
 
 		// 7. Sematkan EA secara PERMANEN ke profil chart aktif (MQL5\Profiles\Charts\<ProfileLast>\)
 		// agar tetap menempel walau MT5 ditutup dan dibuka biasa dari shortcut Windows.
@@ -358,6 +370,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		}
 		restarted = true
 	} else {
+		symbol = detectMT5ChartSymbol(dataDir, profileName)
 		if err := upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL, req.MagicNumber); err != nil {
 			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart MT5: " + err.Error()}
 		}
@@ -431,20 +444,56 @@ func downloadMT5CompiledEA(ctx context.Context, downloadURL, bearerToken, dstPat
 	return nil
 }
 
-func detectMT5ChartSymbol(dataDir string) string {
-	chartsDir := filepath.Join(dataDir, "MQL5", "Profiles", "Charts", "Default")
-	entries, err := os.ReadDir(chartsDir)
-	if err != nil {
-		return "EURUSD"
+func detectMT5ChartSymbol(dataDir, profileName string) string {
+	candidates := make([]string, 0, 2)
+	if p := strings.TrimSpace(profileName); p != "" && !strings.EqualFold(p, "Default") {
+		candidates = append(candidates, p)
 	}
-	var names []string
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".chr") {
-			names = append(names, e.Name())
+	candidates = append(candidates, "Default")
+
+	for _, prof := range candidates {
+		chartsDir := filepath.Join(dataDir, "MQL5", "Profiles", "Charts", prof)
+		if sym := detectSymbolInProfileDir(chartsDir); sym != "" {
+			return sym
 		}
 	}
-	sort.Strings(names)
-	for _, n := range names {
+	return "EURUSD"
+}
+
+func detectSymbolInProfileDir(chartsDir string) string {
+	entries, err := os.ReadDir(chartsDir)
+	if err != nil {
+		return ""
+	}
+	available := make(map[string]string)
+	var allNames []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(strings.ToLower(e.Name()), ".chr") {
+			available[strings.ToLower(e.Name())] = e.Name()
+			allNames = append(allNames, e.Name())
+		}
+	}
+	sort.Strings(allNames)
+
+	// Prioritaskan chart yang aktif terdaftar di order.wnd.
+	var ordered []string
+	seen := make(map[string]bool)
+	if rawOrder, err := os.ReadFile(filepath.Join(chartsDir, "order.wnd")); err == nil {
+		for _, line := range strings.Split(strings.ReplaceAll(decodeTextAuto(rawOrder), "\r\n", "\n"), "\n") {
+			t := strings.ToLower(strings.TrimSpace(line))
+			if actual, ok := available[t]; ok && !seen[t] {
+				ordered = append(ordered, actual)
+				seen[t] = true
+			}
+		}
+	}
+	for _, n := range allNames {
+		if !seen[strings.ToLower(n)] {
+			ordered = append(ordered, n)
+		}
+	}
+
+	for _, n := range ordered {
 		raw, err := os.ReadFile(filepath.Join(chartsDir, n))
 		if err != nil {
 			continue
@@ -456,7 +505,7 @@ func detectMT5ChartSymbol(dataDir string) string {
 			return sym
 		}
 	}
-	return "EURUSD"
+	return ""
 }
 
 func extractSymbolFromChart(content string) string {
@@ -725,23 +774,40 @@ func parseCommonIni(content string) (login, server string, expertsEnabled bool) 
 	return login, server, expertsEnabled
 }
 
-// ensureCommonIniExpertsEnabled menyalakan Enabled=1 pada section [Experts]
-// sambil mempertahankan seluruh baris lain (termasuk WebRequestUrl terenkripsi) utuh.
+// ensureCommonIniExpertsEnabled menyalakan Enabled=1 serta menonaktifkan auto-disable
+// saat pindah akun/profil (Account=0, Profile=0) pada section [Experts] sambil
+// mempertahankan seluruh baris lain (termasuk WebRequestUrl terenkripsi) utuh.
 func ensureCommonIniExpertsEnabled(content string) string {
 	normalized := strings.ReplaceAll(content, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
-	out := make([]string, 0, len(lines)+4)
+	out := make([]string, 0, len(lines)+6)
 
 	inExperts := false
 	foundExperts := false
 	wroteEnabled := false
+	wroteAccount := false
+	wroteProfile := false
+
+	flushMissing := func() {
+		if !wroteEnabled {
+			out = append(out, "Enabled=1")
+			wroteEnabled = true
+		}
+		if !wroteAccount {
+			out = append(out, "Account=0")
+			wroteAccount = true
+		}
+		if !wroteProfile {
+			out = append(out, "Profile=0")
+			wroteProfile = true
+		}
+	}
 
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			if inExperts && !wroteEnabled {
-				out = append(out, "Enabled=1")
-				wroteEnabled = true
+			if inExperts {
+				flushMissing()
 			}
 			sec := strings.ToLower(strings.TrimSpace(trimmed[1 : len(trimmed)-1]))
 			inExperts = sec == "experts"
@@ -753,22 +819,34 @@ func ensureCommonIniExpertsEnabled(content string) string {
 		}
 		if inExperts {
 			eq := strings.IndexByte(trimmed, '=')
-			if eq > 0 && strings.EqualFold(strings.TrimSpace(trimmed[:eq]), "enabled") {
-				out = append(out, "Enabled=1")
-				wroteEnabled = true
-				continue
+			if eq > 0 {
+				key := strings.ToLower(strings.TrimSpace(trimmed[:eq]))
+				switch key {
+				case "enabled":
+					out = append(out, "Enabled=1")
+					wroteEnabled = true
+					continue
+				case "account":
+					out = append(out, "Account=0")
+					wroteAccount = true
+					continue
+				case "profile":
+					out = append(out, "Profile=0")
+					wroteProfile = true
+					continue
+				}
 			}
 		}
 		out = append(out, line)
 	}
 
-	if inExperts && !wroteEnabled {
-		out = append(out, "Enabled=1")
+	if inExperts {
+		flushMissing()
 	} else if !foundExperts {
 		if len(out) > 0 && strings.TrimSpace(out[len(out)-1]) != "" {
 			out = append(out, "")
 		}
-		out = append(out, "[Experts]", "Enabled=1")
+		out = append(out, "[Experts]", "Enabled=1", "Account=0", "Profile=0")
 	}
 
 	return strings.Join(out, "\r\n")
@@ -842,12 +920,14 @@ func minInt(a, b int) int {
 	return b
 }
 
-// findRunningMT5Processes memetakan path lengkap terminal64.exe (lowercase) -> daftar PID.
-func findRunningMT5Processes() map[string][]uint32 {
+// findRunningMT5Processes memetakan path lengkap terminal64.exe (lowercase) -> daftar PID,
+// serta menghitung proses terminal64.exe yang gagal dibaca path-nya (mis. berjalan sebagai Admin).
+func findRunningMT5Processes() (map[string][]uint32, int) {
 	out := make(map[string][]uint32)
+	unreadable := 0
 	snap, _, _ := procCreateToolhelp32Snap.Call(th32csSnapProcess, 0)
 	if snap == 0 || snap == invalidHandleValueMT5 {
-		return out
+		return out, 0
 	}
 	defer procCloseHandleMT5.Call(snap)
 
@@ -860,11 +940,13 @@ func findRunningMT5Processes() map[string][]uint32 {
 			if fullPath := queryProcessImagePath(pe.th32ProcessID); fullPath != "" {
 				norm := strings.ToLower(filepath.Clean(fullPath))
 				out[norm] = append(out[norm], pe.th32ProcessID)
+			} else {
+				unreadable++
 			}
 		}
 		r, _, _ = procProcess32NextW.Call(snap, uintptr(unsafe.Pointer(&pe)))
 	}
-	return out
+	return out, unreadable
 }
 
 func queryProcessImagePath(pid uint32) string {
@@ -893,10 +975,8 @@ func gracefulCloseProcesses(pids []uint32, timeout time.Duration) bool {
 		var wpid uint32
 		procGetWindowThreadProcID.Call(hwnd, uintptr(unsafe.Pointer(&wpid)))
 		if _, ok := targetSet[wpid]; ok {
-			vis, _, _ := procIsWindowVisibleMT5.Call(hwnd)
-			if vis != 0 {
-				procPostMessageWMT5.Call(hwnd, wmCloseMT5, 0, 0)
-			}
+			// Kirim WM_CLOSE ke semua top-level window milik MT5 termasuk saat minimize/tray.
+			procPostMessageWMT5.Call(hwnd, wmCloseMT5, 0, 0)
 		}
 		return 1
 	})

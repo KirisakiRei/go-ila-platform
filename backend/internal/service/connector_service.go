@@ -78,6 +78,7 @@ type ConnectorServiceDeps struct {
 	Users               UserRepository
 	Accounts            BrokerAccountRepository
 	Credentials         CredentialRepository
+	Subscriptions       SubscriptionRepository
 	Keyring             CredentialOpener
 	CTraderClientID     string
 	CTraderClientSecret string
@@ -93,6 +94,8 @@ type connectorService struct {
 	users               UserRepository
 	accounts            BrokerAccountRepository
 	credentials         CredentialRepository
+	subs                SubscriptionRepository
+	seeder              StrategySwitchService
 	keyring             CredentialOpener
 	ctraderClientID     string
 	ctraderClientSecret string
@@ -117,6 +120,7 @@ func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
 		users:               deps.Users,
 		accounts:            deps.Accounts,
 		credentials:         deps.Credentials,
+		subs:                deps.Subscriptions,
 		keyring:             deps.Keyring,
 		ctraderClientID:     strings.TrimSpace(deps.CTraderClientID),
 		ctraderClientSecret: strings.TrimSpace(deps.CTraderClientSecret),
@@ -125,6 +129,32 @@ func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
 		audit:               deps.Audit,
 		hub:                 hub,
 		clock:               clock,
+	}
+}
+
+// SetConnectorStrategySeeder memasang penyiap saklar metode bawaan saat akun MT5
+// baru dibuat sehingga ILA 2.0/3.0 langsung siap di halaman Sinyal & Detail Akun.
+func SetConnectorStrategySeeder(target ConnectorService, seeder StrategySwitchService) {
+	if svc, ok := target.(*connectorService); ok {
+		svc.seeder = seeder
+	}
+}
+
+func (s *connectorService) seedSaklarUntukLangganan(ctx context.Context, userID string) {
+	if s.seeder == nil || s.subs == nil {
+		return
+	}
+	subs, err := s.subs.ListActiveByUser(ctx, userID)
+	if err != nil {
+		return
+	}
+	seen := make(map[string]bool, len(subs))
+	for _, sub := range subs {
+		if sub.Symbol == "" || seen[sub.Symbol] {
+			continue
+		}
+		seen[sub.Symbol] = true
+		_ = s.seeder.EnsureDefaults(ctx, userID, sub.Symbol)
 	}
 }
 
@@ -788,6 +818,9 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 	if err := s.accounts.Create(ctx, account); err != nil {
 		return nil, err
 	}
+
+	// Siapkan saklar metode (ILA 2.0 / 3.0) untuk seluruh pair watchlist yang sudah aktif.
+	s.seedSaklarUntukLangganan(ctx, userID)
 
 	if s.audit != nil {
 		_ = s.audit.Record(ctx, &model.AuditLog{

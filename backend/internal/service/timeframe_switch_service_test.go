@@ -471,3 +471,58 @@ func TestTimeframeSwitch_SetTradeManagementAndOverrides(t *testing.T) {
 		t.Fatalf("expected 0 overrides after reset, got %+v", afterReset)
 	}
 }
+
+func TestTimeframeSwitch_AkunBaruTanpaBarisStrategiTetapBisaPantauDanAutoIla2(t *testing.T) {
+	accounts := &fakeStrategyLister{
+		accounts: []model.BrokerAccount{
+			{Base: model.Base{ID: "acc-mt5"}, UserID: "u-mt5", Label: "MT5 Baru", BrokerType: model.BrokerTypeMT5, IsActive: true},
+		},
+	}
+	// Simulasi akun MT5 baru yang belum memiliki baris di account_pair_strategies.
+	strats := &fakeStrategyRepo{}
+	repo := &fakeTimeframeRepo{}
+	tierFeature := &fakeTierFeature{values: map[string]map[string]string{
+		model.TierUltimate: {model.FeatureAutoExecute: "true"},
+	}}
+	svc := NewTimeframeSwitchService(
+		accounts,
+		strats,
+		repo,
+		&fakeTimeframeSignals{},
+		accounts,
+		func(context.Context, string) (string, error) { return model.TierUltimate, nil },
+		tierFeature,
+	)
+
+	// Matrix harus langsung menampilkan grup ila-2.0 untuk akun MT5.
+	matrix, err := svc.Matrix(context.Background(), "u-mt5", "XAUUSD")
+	if err != nil {
+		t.Fatalf("Matrix: %v", err)
+	}
+	if len(matrix.Groups) != 1 || matrix.Groups[0].Strategy != "ila-2.0" {
+		t.Fatalf("expected ila-2.0 group for new MT5 account, got %+v", matrix.Groups)
+	}
+
+	// Set Pantau + Auto pada ila-2.0 harus berhasil.
+	if _, err := svc.Set(context.Background(), "u-mt5", "acc-mt5", "XAUUSD", dto.UpdateTimeframeSwitchRequest{
+		Strategy: "ila-2.0",
+		Pairs:    []dto.TimeframeSwitchItem{{Htf: "H4", Ltf: "M15", Watch: true, Auto: true}},
+	}); err != nil {
+		t.Fatalf("Set ila-2.0 untuk akun MT5 baru seharusnya berhasil, dapat: %v", err)
+	}
+
+	// Bila user secara eksplisit mematikan ila-2.0 untuk simbol tersebut, Set harus ditolak.
+	strats.rows = append(strats.rows, model.AccountPairStrategy{
+		BrokerAccountID: "acc-mt5",
+		UserID:          "u-mt5",
+		Symbol:          "XAUUSD",
+		Strategy:        "ila-2.0",
+		IsEnabled:       false,
+	})
+	if _, err := svc.Set(context.Background(), "u-mt5", "acc-mt5", "XAUUSD", dto.UpdateTimeframeSwitchRequest{
+		Strategy: "ila-2.0",
+		Pairs:    []dto.TimeframeSwitchItem{{Htf: "H4", Ltf: "M15", Watch: true, Auto: false}},
+	}); err == nil {
+		t.Fatal("Set harus ditolak ketika ila-2.0 dimatikan secara eksplisit")
+	}
+}

@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.20"
+#property version   "1.21"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -46,8 +46,11 @@ CTrade     g_trade;
 TrackedPos g_tracked[MAX_TRACKED_POSITIONS];
 string     g_deviceID      = "";
 string     g_baseURL       = "";
-datetime   g_lastHeartbeat = 0;
-datetime   g_lastSync      = 0;
+datetime   g_lastHeartbeat        = 0;
+datetime   g_lastHeartbeatAttempt = 0;
+int        g_heartbeatBackoffSec  = 0;
+bool       g_initialSynced        = false;
+datetime   g_lastSync             = 0;
 int        g_lastLatencyMS = 0;
 bool       g_inTimer       = false;
 
@@ -174,6 +177,7 @@ void SendHeartbeat(const bool includeSymbols)
       body += ",\"symbols\":" + BuildMarketWatchSymbolsJSON();
    body += "}";
 
+   g_lastHeartbeatAttempt = TimeGMT();
    string resp = "";
    int lat = 0;
    int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/heartbeat", body, 5000, resp, lat);
@@ -181,22 +185,33 @@ void SendHeartbeat(const bool includeSymbols)
    {
       g_lastLatencyMS = lat;
       g_lastHeartbeat = TimeGMT();
+      g_heartbeatBackoffSec = 0;
+      if(login > 0)
+         g_initialSynced = true;
    }
    else if(code == 409)
    {
+      g_heartbeatBackoffSec = 10;
       Print("[Rekavia] KONFLIK LEASE: token akun ini sudah aktif di chart/PC lain. Lepas salah satu EA.");
    }
    else if(code == 403)
    {
+      g_heartbeatBackoffSec = 10;
       Print("[Rekavia] TOKEN TERIKAT: token ini sudah dikunci ke nomor akun MT5 lain.");
    }
    else if(code == 401)
    {
+      g_heartbeatBackoffSec = 10;
       Print("[Rekavia] TOKEN TIDAK SAH: periksa InpConnectorToken di rekavia.com/app/akun.");
    }
    else if(code == -1)
    {
+      g_heartbeatBackoffSec = 3;
       Print("[Rekavia] Gagal koneksi: buka aplikasi ILA Platform Desktop di PC ini, atau tambahkan ", g_baseURL, " ke Tools -> Options -> Expert Advisors -> Allow WebRequest.");
+   }
+   else
+   {
+      g_heartbeatBackoffSec = 5;
    }
 }
 
@@ -659,8 +674,17 @@ void OnTimer()
    FlushRetryQueue(g_baseURL, InpConnectorToken, g_deviceID);
 
    datetime now = TimeGMT();
-   if(now - g_lastHeartbeat >= 20)
+   int retryWait = (g_heartbeatBackoffSec > 3 ? g_heartbeatBackoffSec : 3);
+   if(!g_initialSynced)
+   {
+      // Retry cepat saat startup sampai broker selesai login & server membalas 200.
+      if(now - g_lastHeartbeatAttempt >= retryWait)
+         SendHeartbeat(true);
+   }
+   else if(now - g_lastHeartbeat >= 20 && now - g_lastHeartbeatAttempt >= retryWait)
+   {
       SendHeartbeat(false);
+   }
    if(now - g_lastSync >= 60)
       SendPositionsSync();
 

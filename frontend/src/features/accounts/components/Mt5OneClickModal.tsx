@@ -92,7 +92,7 @@ export function Mt5OneClickModal({
     if (!open || phase !== 'waiting') return
     let cancelled = false
     let attempts = 0
-    const maxAttempts = 15 // ~30 detik
+    const maxAttempts = 22 // ~45 detik
 
     const poll = async () => {
       attempts += 1
@@ -460,16 +460,19 @@ export function Mt5OneClickModal({
             )}
 
             {phase === 'timeout' && (
-              <div className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-4">
+              <div className="space-y-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 p-4">
                 <div className="flex items-center gap-2 font-semibold text-amber-800 dark:text-amber-300">
                   <Wifi className="h-4 w-4 shrink-0" />
                   <span>EA sudah terpasang, tetapi belum terdeteksi online</span>
                 </div>
                 <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90">
-                  Periksa jendela MetaTrader 5 yang baru dibuka: pastikan Anda sudah login ke akun
-                  broker dan tombol <strong>Algo Trading</strong> menyala hijau. Begitu EA mulai
-                  berjalan, status akun di dashboard akan otomatis berubah hijau.
+                  Periksa hal berikut di jendela MetaTrader 5 Anda, lalu klik <strong>Coba Pasang Ulang</strong> bila perlu:
                 </p>
+                <ul className="list-disc space-y-1 pl-4 text-[11px] text-amber-900/90 dark:text-amber-200/90">
+                  <li>Pastikan MT5 sudah login ke akun broker dan tombol <strong>Algo Trading</strong> di toolbar atas berwarna hijau.</li>
+                  <li>Pastikan MT5 tidak dijalankan sebagai <strong>Administrator</strong> (tutup MT5 dulu jika tadi dibuka sebagai Admin).</li>
+                  <li>Buka tab <strong>Experts</strong> di bawah MT5 untuk melihat jika ada pesan error token/lease (401/403/409).</li>
+                </ul>
               </div>
             )}
           </>
