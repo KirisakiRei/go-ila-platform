@@ -103,12 +103,51 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 			if len(closed) == 0 {
 				return
 			}
+			finerCache := make(map[string][]market.Candle)
+			finerFailed := make(map[string]bool)
+			fetchFiner := func(tf string) ([]market.Candle, bool) {
+				if finerFailed[tf] {
+					return nil, false
+				}
+				if cached, ok := finerCache[tf]; ok {
+					return cached, true
+				}
+				sec := evalCandleSeconds(tf)
+				if sec == 0 {
+					finerFailed[tf] = true
+					return nil, false
+				}
+				fCtx, fStop := context.WithTimeout(ctx, 10*time.Second)
+				raw, fErr := s.opts.CandleFetcher(fCtx, key.symbol, key.feed, tf, EvalCandleLimit)
+				fStop()
+				if fErr != nil || len(raw) == 0 {
+					s.logger.Warn("signal evaluation drill-down feed unavailable",
+						"symbol", key.symbol, "tf", tf, "error", fErr)
+					finerFailed[tf] = true
+					return nil, false
+				}
+				raw = append([]market.Candle(nil), raw...)
+				sort.Slice(raw, func(i, j int) bool { return raw[i].Time < raw[j].Time })
+				fClosed := raw[:0]
+				for _, c := range raw {
+					if c.Time+sec <= now.Unix() {
+						fClosed = append(fClosed, c)
+					}
+				}
+				if len(fClosed) == 0 {
+					finerFailed[tf] = true
+					return nil, false
+				}
+				finerCache[tf] = fClosed
+				return fClosed, true
+			}
+
 			for _, job := range groups[key] {
 				in := evalprice.InputDariSinyal(&job.Signal)
 				in.ResumeEntryAt = job.UserSignal.EvalEntryAt
 				in.ResumeAfter = job.UserSignal.EvalCheckedAt
 				in.CandleSeconds = seconds
-				out, ok := evalprice.FromCandles(in, closed)
+				out, ok := evalWithDrillDown(in, key.timeframe, closed, fetchFiner)
 				if !ok {
 					continue
 				}
@@ -123,7 +162,7 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 					in.ResumeEntryAt = gjob.Signal.SetupEntryAt
 					in.ResumeAfter = gjob.Signal.SetupCheckedAt
 					in.CandleSeconds = seconds
-					out, ok := evalprice.FromCandles(in, closed)
+					out, ok := evalWithDrillDown(in, key.timeframe, closed, fetchFiner)
 					if !ok {
 						continue
 					}
@@ -136,6 +175,79 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 		}()
 	}
 	wg.Wait()
+}
+
+// drillDownTimeframe mengembalikan 1 tingkat timeframe lebih kecil untuk
+// memecah candle ambigu (TP & SL tersentuh di batang yang sama) tanpa
+// menyentuh engine.
+func drillDownTimeframe(tf string) string {
+	switch strings.ToUpper(strings.TrimSpace(tf)) {
+	case "H4", "4H":
+		return "H1"
+	case "H1", "1H":
+		return "M15"
+	case "M15", "15M":
+		return "M5"
+	case "M5", "5M":
+		return "M1"
+	default:
+		return ""
+	}
+}
+
+// evalWithDrillDown mengevaluasi sinyal pada LTF asalnya; hanya saat muncul
+// candle ambigu (UNKNOWN), penilai turun bertahap ke timeframe lebih kecil
+// (mis. M15 -> M5 -> M1) pada jendela candle ambigu tersebut.
+func evalWithDrillDown(
+	in evalprice.Input,
+	timeframe string,
+	closed []market.Candle,
+	fetchFiner func(tf string) ([]market.Candle, bool),
+) (evalprice.Outcome, bool) {
+	out, ok := evalprice.FromCandles(in, closed)
+	if !ok || out.Status != model.EvalUnknown || out.AmbiguousStart == nil || out.AmbiguousEnd == nil {
+		return out, ok
+	}
+
+	currTF := timeframe
+	currOut := out
+	for currOut.Status == model.EvalUnknown && currOut.AmbiguousStart != nil && currOut.AmbiguousEnd != nil {
+		nextTF := drillDownTimeframe(currTF)
+		if nextTF == "" {
+			return out, true
+		}
+		nextSec := evalCandleSeconds(nextTF)
+		finerClosed, fetched := fetchFiner(nextTF)
+		if !fetched {
+			// Gangguan feed sementara saat drill-down: biarkan checkpoint utuh agar dicoba lagi.
+			return evalprice.Outcome{}, false
+		}
+		startUnix := currOut.AmbiguousStart.Unix()
+		endUnix := currOut.AmbiguousEnd.Unix()
+		window := make([]market.Candle, 0, 16)
+		for _, c := range finerClosed {
+			if c.Time+nextSec > startUnix && c.Time < endUnix {
+				window = append(window, c)
+			}
+		}
+		if len(window) == 0 {
+			return out, true
+		}
+		subIn := in
+		subIn.ResumeEntryAt = currOut.EntryAt
+		subIn.ResumeAfter = currOut.AmbiguousStart
+		subIn.CandleSeconds = nextSec
+		subOut, subOK := evalprice.FromCandles(subIn, window)
+		if !subOK {
+			return out, true
+		}
+		if subOut.Status == model.EvalTP || subOut.Status == model.EvalSL {
+			return subOut, true
+		}
+		currTF = nextTF
+		currOut = subOut
+	}
+	return out, true
 }
 
 func evalCandleSeconds(tf string) int64 {

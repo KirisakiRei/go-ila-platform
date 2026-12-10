@@ -19,14 +19,16 @@ import (
 
 // Outcome adalah hasil penilaian satu setup.
 type Outcome struct {
-	Status    string
-	EntryAt   *time.Time
-	At        *time.Time
-	Price     float64
-	RLower    float64
-	Note      string
-	CheckedAt *time.Time
-	Evidence  string
+	Status         string
+	EntryAt        *time.Time
+	At             *time.Time
+	Price          float64
+	RLower         float64
+	Note           string
+	CheckedAt      *time.Time
+	Evidence       string
+	AmbiguousStart *time.Time
+	AmbiguousEnd   *time.Time
 }
 
 // Input adalah data sinyal yang dibutuhkan untuk menilai.
@@ -220,6 +222,8 @@ func forwardTest(in Input, candles []market.Candle) (Outcome, bool) {
 				safe = safe && c.Low > in.TakeProfit && c.High < in.StopLoss
 			}
 			if !safe {
+				out.AmbiguousStart = utcPtr(time.Unix(cursor, 0))
+				out.AmbiguousEnd = utcPtr(time.Unix(end, 0))
 				return unknown("Candle mencakup waktu sebelum sinyal terbit; urutan harga setelah entry tidak dapat dipastikan.")
 			}
 			out.CheckedAt = utcPtr(time.Unix(end, 0))
@@ -251,6 +255,8 @@ func forwardTest(in Input, candles []market.Candle) (Outcome, bool) {
 		}
 		out.Evidence = string(data)
 		if hitTP && hitSL {
+			out.AmbiguousStart = utcPtr(time.Unix(c.Time, 0))
+			out.AmbiguousEnd = utcPtr(time.Unix(end, 0))
 			return unknown("TP dan SL tersentuh pada candle yang sama; urutannya tidak dapat dipastikan.")
 		}
 		if hitTP || hitSL {

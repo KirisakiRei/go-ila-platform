@@ -127,3 +127,115 @@ func TestForwardMonitorRestartGroupedFetchAndFailureRetry(t *testing.T) {
 		t.Fatalf("partial publication candle produced unsafe result: %+v", unsafe)
 	}
 }
+
+func TestForwardMonitorDrillDownResolvesAmbiguousCandle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "drilldown.db")
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.Signal{}, &model.UserSignal{}, &model.Position{}, &model.ExecutionRecord{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Kasus 1: Sinyal H1/M5, candle M5 13:30 menyentuh SL (3773) dan TP (3809) bersamaan.
+	// Di M1, menit 13:31 kena SL lebih dulu, baru menit 13:33 naik ke TP -> wajib SL.
+	pub := time.Date(2026, 12, 10, 13, 25, 0, 0, time.UTC)
+	now := pub.Add(25 * time.Minute)
+	sigM5 := model.Signal{
+		SignalID: "sig-m5-ambig", Symbol: "XAUUSD", FeedSource: "FOREXCOM",
+		Htf: "H1", Ltf: "M5", Direction: "BUY",
+		EntryPrice: 3785, StopLoss: 3773, TakeProfit: 3809, RiskReward: 2,
+		PublishedAt: pub, ExpiresAt: pub.Add(5 * time.Minute),
+	}
+	// Kasus 2: Sinyal H4/M15, candle M15 ambigu, candle M5 pertama juga ambigu, baru M1 yang jelas kena TP.
+	sigM15 := model.Signal{
+		SignalID: "sig-m15-ladder", Symbol: "XAUUSD", FeedSource: "FOREXCOM",
+		Htf: "H4", Ltf: "M15", Direction: "BUY",
+		EntryPrice: 3785, StopLoss: 3773, TakeProfit: 3809, RiskReward: 2,
+		PublishedAt: pub.Add(-10 * time.Minute), ExpiresAt: pub,
+	}
+	// Kasus 3: Sinyal H1/M5 yang beneran kena TP & SL di 1 menit M1 yang sama -> tetap UNKNOWN.
+	sigM1Both := model.Signal{
+		SignalID: "sig-m1-still-ambig", Symbol: "EURUSD", FeedSource: "FOREXCOM",
+		Htf: "H1", Ltf: "M5", Direction: "BUY",
+		EntryPrice: 1.1000, StopLoss: 1.0980, TakeProfit: 1.1040, RiskReward: 2,
+		PublishedAt: pub, ExpiresAt: pub.Add(5 * time.Minute),
+	}
+	for _, s := range []model.Signal{sigM5, sigM15, sigM1Both} {
+		if err := db.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	bar1330 := pub.Add(5 * time.Minute) // 13:30 UTC
+	fetch := func(_ context.Context, symbol, _, tf string, _ int) ([]market.Candle, error) {
+		if symbol == "EURUSD" {
+			if tf == "M5" {
+				return []market.Candle{
+					{Time: pub.Unix(), Open: 1.1000, High: 1.1010, Low: 1.0990, Close: 1.1005},
+					{Time: bar1330.Unix(), Open: 1.1005, High: 1.1050, Low: 1.0970, Close: 1.1010},
+				}, nil
+			}
+			// Di M1 menit 13:30 juga kena keduanya sekaligus.
+			return []market.Candle{
+				{Time: bar1330.Unix(), Open: 1.1005, High: 1.1050, Low: 1.0970, Close: 1.1010},
+			}, nil
+		}
+		switch tf {
+		case "M15":
+			return []market.Candle{
+				{Time: pub.Add(-10 * time.Minute).Unix(), Open: 3785, High: 3790, Low: 3780, Close: 3786},
+				{Time: bar1330.Unix(), Open: 3786, High: 3812, Low: 3770, Close: 3800},
+			}, nil
+		case "M5":
+			return []market.Candle{
+				{Time: pub.Unix(), Open: 3785, High: 3790, Low: 3780, Close: 3786},
+				{Time: bar1330.Unix(), Open: 3786, High: 3812, Low: 3770, Close: 3800},
+			}, nil
+		case "M1":
+			// Untuk XAUUSD: 13:30 aman, 13:31 kena SL dulu (3770), 13:32 kena TP (3812).
+			return []market.Candle{
+				{Time: bar1330.Unix(), Open: 3786, High: 3790, Low: 3782, Close: 3784},
+				{Time: bar1330.Add(time.Minute).Unix(), Open: 3784, High: 3788, Low: 3770, Close: 3775},
+				{Time: bar1330.Add(2 * time.Minute).Unix(), Open: 3775, High: 3812, Low: 3775, Close: 3810},
+			}, nil
+		}
+		return nil, nil
+	}
+
+	svc := runner.NewService(newFakeStore(), nil, &fakePublisher{}, discardLogger(), runner.Options{
+		Clock:         func() time.Time { return now },
+		CandleFetcher: fetch,
+		Evaluations:   repository.NewSignalEvalRepository(db),
+	})
+	svc.MonitorSignalEvaluations(context.Background())
+
+	var gotM5, gotM15, gotM1Both model.Signal
+	if err := db.Where("signal_id = ?", sigM5.SignalID).First(&gotM5).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Where("signal_id = ?", sigM15.SignalID).First(&gotM15).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Where("signal_id = ?", sigM1Both.SignalID).First(&gotM1Both).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	if gotM5.SetupEvalStatus != model.EvalSL || gotM5.SetupEvalAt == nil || !gotM5.SetupEvalAt.Equal(bar1330.Add(time.Minute)) {
+		t.Fatalf("M5->M1 drill-down harus SL di 13:31, dapat status=%q at=%v note=%q",
+			gotM5.SetupEvalStatus, gotM5.SetupEvalAt, gotM5.SetupEvalNote)
+	}
+	if gotM15.SetupEvalStatus != model.EvalSL || gotM15.SetupEvalAt == nil || !gotM15.SetupEvalAt.Equal(bar1330.Add(time.Minute)) {
+		t.Fatalf("M15->M5->M1 ladder harus SL di 13:31, dapat status=%q at=%v note=%q",
+			gotM15.SetupEvalStatus, gotM15.SetupEvalAt, gotM15.SetupEvalNote)
+	}
+	if gotM1Both.SetupEvalStatus != model.EvalUnknown {
+		t.Fatalf("ambigu di level M1 tetap harus UNKNOWN, dapat %q", gotM1Both.SetupEvalStatus)
+	}
+}
