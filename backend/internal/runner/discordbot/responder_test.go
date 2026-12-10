@@ -11,6 +11,7 @@ import (
 
 	"ila/backend/internal/discord"
 	"ila/backend/internal/model"
+	"ila/backend/internal/repository"
 )
 
 type fakeDiscordAPI struct {
@@ -47,6 +48,7 @@ func (f *fakeDiscordAPI) AddReaction(ctx context.Context, channelID, messageID, 
 
 type fakeSignalLookup struct {
 	signals map[string]*model.Signal
+	recent  []repository.DiscordBroadcastView
 }
 
 func (f *fakeSignalLookup) FindSignalByBroadcastMessageID(ctx context.Context, messageID string) (*model.Signal, error) {
@@ -54,6 +56,10 @@ func (f *fakeSignalLookup) FindSignalByBroadcastMessageID(ctx context.Context, m
 		return nil, nil
 	}
 	return f.signals[messageID], nil
+}
+
+func (f *fakeSignalLookup) ListRecent(ctx context.Context, limit int) ([]repository.DiscordBroadcastView, error) {
+	return f.recent, nil
 }
 
 type fakeLLM struct {
@@ -169,6 +175,24 @@ func TestResponder_SignalReplyAndRollingContext(t *testing.T) {
 				CisdJSON:        `{"trigger_price":3120.1}`,
 			},
 		},
+		recent: []repository.DiscordBroadcastView{
+			{
+				Symbol:          "XAUUSD",
+				Direction:       "BUY",
+				StrategyVersion: "ILA 2.0",
+				Htf:             "H1",
+				Ltf:             "M5",
+				EntryPrice:      3120.50,
+				StopLoss:        3112.00,
+				TakeProfit:      3137.50,
+				RiskReward:      2.0,
+				DailySeq:        4,
+				SentDate:        "2026-04-15",
+				SentAt:          time.Date(2026, 4, 15, 9, 0, 0, 0, time.UTC),
+				EvalStatus:      "TP",
+				EvalRLower:      2.0,
+			},
+		},
 	}
 	llm := &fakeLLM{reply: "Setup XAUUSD ini valid bro @everyone <@&999999>."}
 	now := time.Date(2026, 4, 15, 10, 0, 0, 0, time.UTC)
@@ -194,8 +218,8 @@ func TestResponder_SignalReplyAndRollingContext(t *testing.T) {
 		t.Fatalf("expected 1 LLM call, got %d", len(llm.calls))
 	}
 	prompt1 := llm.calls[0][1].Text
-	if !strings.Contains(prompt1, "XAUUSD") || !strings.Contains(prompt1, "3115.2") || !strings.Contains(prompt1, "3120.1") {
-		t.Fatalf("konteks sinyal DB tidak terbawa ke prompt: %s", prompt1)
+	if !strings.Contains(prompt1, "XAUUSD") || !strings.Contains(prompt1, "3115.2") || !strings.Contains(prompt1, "3120.1") || !strings.Contains(prompt1, "Call #04") || !strings.Contains(prompt1, "TP (+2.00R)") {
+		t.Fatalf("konteks sinyal DB/#ila-signals tidak terbawa ke prompt: %s", prompt1)
 	}
 
 	// Output harus aman dari @everyone dan role ping.
@@ -260,6 +284,14 @@ func TestSanitizeReply_StripsTrailingMetaFooter(t *testing.T) {
 		{
 			in:   "Cek channel sinyal ya bro.\n\n---\nNggak ngecek channel/riwayat server sama sekali, itu di luar aksesku.",
 			want: "Cek channel sinyal ya bro.",
+		},
+		{
+			in:   "Bisa bahas ILA 2.0 dan bedah chart bro.\n\nSkip: ga ada yang dicek, ini cuma obrolan. Risiko: analisa ILA AI edukasi, bukan jaminan profit.",
+			want: "Bisa bahas ILA 2.0 dan bedah chart bro.",
+		},
+		{
+			in:   "Bisa bahas ILA 2.0 dan bedah chart bro.\n\nSkip: tidak ada.\nRisiko: bukan jaminan profit.",
+			want: "Bisa bahas ILA 2.0 dan bedah chart bro.",
 		},
 	}
 	for _, tc := range cases {
