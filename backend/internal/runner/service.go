@@ -1611,6 +1611,12 @@ func (s *Service) execute(ctx context.Context, user *model.User, account *model.
 				return s.reject(ctx, user.ID, signal.SignalID, RejectDuplicate)
 			}
 		} else {
+			// Bila percobaan sebelumnya gagal (mis. ditolak broker lokal karena slippage),
+			// kembalikan alasan gagal aslinya alih-alih menimpa dengan pesan duplikat.
+			if prev, findErr := s.store.FindExecution(ctx, key); findErr == nil && prev != nil &&
+				prev.Status == "FAILED" && strings.TrimSpace(prev.FailureReason) != "" {
+				return s.reject(ctx, user.ID, signal.SignalID, RejectReason(strings.TrimSpace(prev.FailureReason)))
+			}
 			// Sinyal ini pernah diproses untuk akun ini.
 			s.logger.Warn("eksekusi ganda dicegah",
 				"signal_id", signal.SignalID, "account_id", account.ID)
@@ -2191,7 +2197,14 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 			"user_id", userID, "signal_id", signal.SignalID,
 			"account_id", account.ID, "alasan", string(reason))
 	}
-	return RejectNone, s.execute(ctx, user, account, signal, false)
+	if err := s.execute(ctx, user, account, signal, false); err != nil {
+		return RejectNone, err
+	}
+	if usAfter, err := s.store.FindUserSignal(ctx, userID, signalID); err == nil && usAfter != nil &&
+		usAfter.Status == SignalRejected && strings.TrimSpace(usAfter.RejectReason) != "" {
+		return RejectReason(strings.TrimSpace(usAfter.RejectReason)), nil
+	}
+	return RejectNone, nil
 }
 
 // Skip menandai sinyal dilewati user. Kuota harian tidak terpakai.

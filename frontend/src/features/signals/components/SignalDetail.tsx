@@ -593,17 +593,32 @@ export function SignalDetail({ signal }: { signal: Signal }) {
           )
         })()}
 
-        {signal.reject_reason && (
-          <div className="space-y-2.5 border-l-2 border-foreground pl-3 py-1">
-            <div>
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Penahanan Sistem
-              </span>
-              <p className="text-[13px] text-foreground">{signal.reject_reason}</p>
+        {signal.reject_reason && (() => {
+          const isBrokerReject =
+            signal.status === 'REJECTED' &&
+            /slippage|ditolak|broker|margin|lot|invalid stops/i.test(signal.reject_reason)
+          return (
+            <div
+              className={cn(
+                'space-y-2.5 border-l-2 pl-3 py-1',
+                isBrokerReject ? 'border-rose-500' : 'border-foreground',
+              )}
+            >
+              <div>
+                <span
+                  className={cn(
+                    'text-[11px] font-semibold uppercase tracking-wide',
+                    isBrokerReject ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground',
+                  )}
+                >
+                  {isBrokerReject ? 'Eksekusi Ditolak Broker' : 'Penahanan Sistem'}
+                </span>
+                <p className="text-[13px] text-foreground">{signal.reject_reason}</p>
+              </div>
+              {signal.can_confirm && <TombolEksekusi signal={signal} />}
             </div>
-            {signal.can_confirm && <TombolEksekusi signal={signal} />}
-          </div>
-        )}
+          )
+        })()}
 
         {signal.next_action && (
           <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5 text-xs">

@@ -404,7 +404,13 @@ func (s *fakeStore) ListStaleExecutions(_ context.Context, _ time.Time) ([]model
 	return out, nil
 }
 
-func (s *fakeStore) FindExecution(_ context.Context, _ string) (*model.ExecutionRecord, error) {
+func (s *fakeStore) FindExecution(_ context.Context, key string) (*model.ExecutionRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rec, ok := s.executions[key]; ok && rec != nil {
+		cp := *rec
+		return &cp, nil
+	}
 	return nil, apperror.ErrNotFound
 }
 

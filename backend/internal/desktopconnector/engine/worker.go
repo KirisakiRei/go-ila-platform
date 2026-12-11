@@ -184,7 +184,9 @@ func newAccountWorker(
 			BrokerType: acc.BrokerType,
 			Enabled:    acc.Enabled,
 		},
-		lastClosedChk: time.Now().Add(-15 * time.Minute).Unix(),
+		// Mulai window riwayat 24 jam agar penutupan yang terjadi saat aplikasi
+		// sedang tutup/tidur tetap terambil beserta harga tutup & PnL aslinya.
+		lastClosedChk: time.Now().Add(-24 * time.Hour).Unix(),
 	}
 }
 

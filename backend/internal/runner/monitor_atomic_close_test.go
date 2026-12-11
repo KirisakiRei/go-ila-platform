@@ -76,3 +76,30 @@ func TestMonitorPositionsSkipsDailyQuotaWhenAlreadyClosedAtomically(t *testing.T
 		t.Fatalf("kuota harian ikut bertambah padahal posisi sudah ditutup proses lain: %+v", summary)
 	}
 }
+
+func TestApproveReturnsPreviousFailureReasonInsteadOfDuplicate(t *testing.T) {
+	store := newFakeStore()
+	pub := &fakePublisher{}
+	addUser(store, "u-fail", "ultimate", "manual", true)
+
+	svc := newService(store, pub)
+	svc.HandleSignal(context.Background(), readySignal("XAUUSD", time.Hour))
+
+	store.executions["exec:sig-XAUUSD:acct-u-fail"] = &model.ExecutionRecord{
+		UserID:          "u-fail",
+		SignalID:        "sig-XAUUSD",
+		BrokerAccountID: "acct-u-fail",
+		IdempotencyKey:  "exec:sig-XAUUSD:acct-u-fail",
+		Status:          "FAILED",
+		FailureReason:   "Slippage lokal 2.88 melewati batas 0.75",
+		CreatedAt:       time.Now().Add(-5 * time.Second),
+	}
+
+	reason, err := svc.Approve(context.Background(), "u-fail", "sig-XAUUSD", "acct-u-fail")
+	if err != nil {
+		t.Fatalf("Approve error tak terduga: %v", err)
+	}
+	if reason != "Slippage lokal 2.88 melewati batas 0.75" {
+		t.Fatalf("reason=%q, ingin alasan slippage asli (bukan RejectDuplicate)", reason)
+	}
+}

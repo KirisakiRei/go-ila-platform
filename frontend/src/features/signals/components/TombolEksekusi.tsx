@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Check, Clock, Loader2, X } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { useConfirmApproval, useDeclineApproval, useIssueApproval } from '@/lib/queries'
@@ -36,6 +37,7 @@ export function TombolEksekusi({
   signal: Signal
   onSelesai?: () => void
 }) {
+  const queryClient = useQueryClient()
   const issue = useIssueApproval()
   const konfirmasi = useConfirmApproval()
   const tolak = useDeclineApproval()
@@ -49,11 +51,32 @@ export function TombolEksekusi({
     return () => window.clearInterval(timer)
   }, [signal.expires_at])
 
-  const sisa = sisaWaktu(signal.expires_at, sekarang)
-  const sibuk = issue.isPending || konfirmasi.isPending || tolak.isPending
-  const pesan = konfirmasi.data?.message ?? konfirmasi.error?.message ?? tolak.data?.message ?? tolak.error?.message
+  // Eksekusi via konektor lokal (MT5/Desktop/Android) bersifat asinkron:
+  // refresh daftar sinyal & posisi beberapa detik setelah terkirim agar hasil akhir
+  // broker (terbuka atau ditolak karena slippage/margin) langsung tampil tanpa F5.
+  useEffect(() => {
+    if (!konfirmasi.isSuccess || konfirmasi.data?.status !== 'CONSUMED') return
+    const t1 = window.setTimeout(() => {
+      void queryClient.invalidateQueries({ queryKey: ['signals'] })
+      void queryClient.invalidateQueries({ queryKey: ['positions'] })
+    }, 2500)
+    const t2 = window.setTimeout(() => {
+      void queryClient.invalidateQueries({ queryKey: ['signals'] })
+      void queryClient.invalidateQueries({ queryKey: ['positions'] })
+    }, 6000)
+    return () => {
+      window.clearTimeout(t1)
+      window.clearTimeout(t2)
+    }
+  }, [konfirmasi.isSuccess, konfirmasi.data?.status, queryClient])
 
-  const bisaDieksekusi = signal.can_confirm && !sisa.habis
+  const sisa = sisaWaktu(signal.expires_at, sekarang)
+  const sudahDikirim = konfirmasi.isSuccess || tolak.isSuccess
+  const sibuk = issue.isPending || konfirmasi.isPending || tolak.isPending || sudahDikirim
+  const pesan = konfirmasi.data?.message ?? konfirmasi.error?.message ?? tolak.data?.message ?? tolak.error?.message
+  const ditolakBroker = konfirmasi.data?.status === 'REJECTED'
+
+  const bisaDieksekusi = signal.can_confirm && !sisa.habis && !sudahDikirim
 
   const eksekusi = async () => {
     // Token diterbitkan saat tombol ditekan, bukan saat halaman dibuka: token
@@ -121,7 +144,7 @@ export function TombolEksekusi({
         <p
           className={cn(
             'text-[11px]',
-            konfirmasi.isError || tolak.isError
+            konfirmasi.isError || tolak.isError || ditolakBroker
               ? 'text-rose-600 dark:text-rose-400'
               : 'text-emerald-600 dark:text-emerald-400',
           )}

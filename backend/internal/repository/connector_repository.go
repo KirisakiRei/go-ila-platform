@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -47,6 +48,7 @@ type ConnectorRepository interface {
 	RecordAccountDailyOutcome(ctx context.Context, userID, accountID, dayKey string, won bool) (*model.AccountDailySummary, error)
 	LockAccountDaily(ctx context.Context, userID, accountID, dayKey, reason string) error
 	UpdateUserSignalPosition(ctx context.Context, userID, signalID, positionID string) error
+	UpdateUserSignalRejected(ctx context.Context, userID, signalID, reason string) error
 	UpsertBrokerAccountState(ctx context.Context, state *model.BrokerAccountState) error
 }
 
@@ -454,8 +456,26 @@ func (r *connectorRepository) UpdateUserSignalPosition(ctx context.Context, user
 		Model(&model.UserSignal{}).
 		Where("user_id = ? AND signal_id = ?", userID, signalID).
 		Updates(map[string]any{
-			"status":      "CONSUMED",
-			"position_id": positionID,
+			"status":        "CONSUMED",
+			"position_id":   positionID,
+			"reject_reason": "",
+		}).Error
+}
+
+// UpdateUserSignalRejected menulis alasan penolakan asli dari konektor/broker lokal
+// ke user_signal hanya jika belum ada posisi terbuka yang berhasil tercatat untuk sinyal ini.
+func (r *connectorRepository) UpdateUserSignalRejected(ctx context.Context, userID, signalID, reason string) error {
+	if signalID == "" || strings.TrimSpace(reason) == "" {
+		return nil
+	}
+	now := time.Now().UTC()
+	return r.db.WithContext(ctx).
+		Model(&model.UserSignal{}).
+		Where("user_id = ? AND signal_id = ? AND (position_id IS NULL OR position_id = '')", userID, signalID).
+		Updates(map[string]any{
+			"status":        model.SignalStatusRejected,
+			"reject_reason": strings.TrimSpace(reason),
+			"decided_at":    &now,
 		}).Error
 }
 

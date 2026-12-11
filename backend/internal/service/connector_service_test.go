@@ -676,3 +676,146 @@ func TestConnectorService_HeartbeatIncludesOpenPositionsForRehydrate(t *testing.
 		t.Fatalf("rules rehydrate tidak lengkap: sl=%+v partial=%+v", got.SLRules, got.PartialRules)
 	}
 }
+
+func TestConnectorService_ReportCommandRejectedUpdatesUserSignalReason(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 11, 7, 25, 42, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label:          "MT5-Slip",
+		Mode:           "auto",
+		MaxDailyTrades: 2,
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	us := &model.UserSignal{
+		Base:     model.Base{ID: "us-rej-1"},
+		UserID:   user.ID,
+		SignalID: "sig-slip-1",
+		Status:   model.SignalStatusReadyToEntry,
+	}
+	if err := db.Create(us).Error; err != nil {
+		t.Fatalf("seed user_signal: %v", err)
+	}
+	cmd := &model.ConnectorCommand{
+		Base:            model.Base{ID: "cmd-rej-1"},
+		BrokerAccountID: acc.ID,
+		UserID:          user.ID,
+		SignalID:        "sig-slip-1",
+		IdempotencyKey:  "exec:sig-slip-1:" + acc.ID,
+		Action:          model.ConnectorActionOpen,
+		Status:          model.ConnectorCmdClaimed,
+		ExpiresAt:       cur.Add(time.Minute),
+	}
+	if _, err := repo.EnqueueCommand(ctx, cmd); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+
+	err = svc.ReportCommand(ctx, acc, cmd.ID, dto.ConnectorCommandReportRequest{
+		Status:       model.ConnectorCmdRejected,
+		ErrorCode:    "SLIPPAGE_EXCEEDED",
+		ErrorMessage: "Slippage lokal 2.88 melewati batas 0.75",
+	})
+	if err != nil {
+		t.Fatalf("ReportCommand gagal: %v", err)
+	}
+
+	var updated model.UserSignal
+	if err := db.Where("id = ?", us.ID).First(&updated).Error; err != nil {
+		t.Fatalf("read user_signal: %v", err)
+	}
+	if updated.Status != model.SignalStatusRejected {
+		t.Fatalf("status=%q, ingin REJECTED", updated.Status)
+	}
+	if updated.RejectReason != "Slippage lokal 2.88 melewati batas 0.75" {
+		t.Fatalf("reject_reason=%q, ingin alasan slippage asli", updated.RejectReason)
+	}
+}
+
+func TestConnectorService_SyncPositionsClosesMissingStalePosition(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 11, 7, 30, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label:          "MT5-SyncStale",
+		Mode:           "auto",
+		MaxDailyTrades: 2,
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	stalePos := &model.Position{
+		Base:            model.Base{ID: "pos-stale-1"},
+		UserID:          user.ID,
+		BrokerAccountID: acc.ID,
+		TicketNumber:    "W-STALE-1",
+		Symbol:          "XAUUSD",
+		Direction:       "BUY",
+		LotSize:         0.01,
+		InitialLotSize:  0.01,
+		OpenPrice:       3701.82,
+		StopLoss:        3701.82,
+		InitialStopLoss: 3690.00,
+		TakeProfit:      3854.98,
+		Status:          model.PositionStatusOpen,
+		OpenedAt:        cur.Add(-2 * time.Hour),
+	}
+	freshPos := &model.Position{
+		Base:            model.Base{ID: "pos-fresh-1"},
+		UserID:          user.ID,
+		BrokerAccountID: acc.ID,
+		TicketNumber:    "W-FRESH-1",
+		Symbol:          "XAUUSD",
+		Direction:       "BUY",
+		LotSize:         0.01,
+		InitialLotSize:  0.01,
+		OpenPrice:       3705.00,
+		StopLoss:        3700.00,
+		InitialStopLoss: 3700.00,
+		TakeProfit:      3715.00,
+		Status:          model.PositionStatusOpen,
+		OpenedAt:        cur.Add(-1 * time.Minute),
+	}
+	if err := repo.CreatePosition(ctx, stalePos); err != nil {
+		t.Fatalf("create stale: %v", err)
+	}
+	if err := repo.CreatePosition(ctx, freshPos); err != nil {
+		t.Fatalf("create fresh: %v", err)
+	}
+
+	synced, err := svc.SyncPositions(ctx, acc, dto.ConnectorPositionsSyncRequest{
+		OpenTickets: []string{},
+		Closed:      []dto.ConnectorClosedPositionItem{},
+	})
+	if err != nil {
+		t.Fatalf("SyncPositions gagal: %v", err)
+	}
+	if synced != 1 {
+		t.Fatalf("synced=%d, ingin 1 (hanya stale >= 5 menit)", synced)
+	}
+
+	var gotStale, gotFresh model.Position
+	_ = db.Where("id = ?", stalePos.ID).First(&gotStale).Error
+	_ = db.Where("id = ?", freshPos.ID).First(&gotFresh).Error
+	if gotStale.Status != model.PositionStatusClosedManual {
+		t.Fatalf("stale status=%q, ingin CLOSED_MANUAL", gotStale.Status)
+	}
+	if gotFresh.Status != model.PositionStatusOpen {
+		t.Fatalf("fresh status=%q, ingin tetap OPEN karena < 5 menit", gotFresh.Status)
+	}
+}

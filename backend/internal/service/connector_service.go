@@ -521,6 +521,7 @@ func (s *connectorService) ReportCommand(ctx context.Context, account *model.Bro
 			reason = "order ditolak oleh broker lokal"
 		}
 		_ = s.repo.FailExecution(ctx, cmd.IdempotencyKey, reason)
+		_ = s.repo.UpdateUserSignalRejected(ctx, cmd.UserID, cmd.SignalID, reason)
 		return nil
 	}
 
@@ -722,6 +723,7 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 	}
 
 	synced := 0
+	serverNow := s.clock()
 	for i := range openRows {
 		pos := &openRows[i]
 		if stillOpen[pos.TicketNumber] {
@@ -729,6 +731,15 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 		}
 		item, found := closedByTicket[pos.TicketNumber]
 		if !found {
+			// Jika posisi sudah tidak ada di daftar live broker dan berumur >= 5 menit
+			// namun juga tidak muncul di jendela riwayat closed terbaru, tutup rekonsiliasi
+			// sebagai CLOSED_MANUAL tanpa PnL agar tidak nyangkut OPEN selamanya maupun
+			// merusak kuota win/loss harian.
+			if !pos.OpenedAt.IsZero() && serverNow.Sub(pos.OpenedAt) >= 5*time.Minute {
+				if closedNow, err := s.finalizeConnectorClose(ctx, account, pos, model.PositionStatusClosedManual, 0, 0, serverNow); err == nil && closedNow {
+					synced++
+				}
+			}
 			continue
 		}
 		reason := item.Reason
