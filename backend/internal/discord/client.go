@@ -77,6 +77,7 @@ type RecapItem struct {
 	RiskReward      float64
 	EvalStatus      string
 	EvalRLower      float64
+	SentDate        string
 }
 
 const defaultDiscordAPIBase = "https://discord.com/api/v10"
@@ -289,6 +290,33 @@ func (c *Client) AddReaction(ctx context.Context, channelID, messageID, emoji st
 	return err
 }
 
+// ClearAllReactions menghapus seluruh reaction pada satu pesan Discord (termasuk
+// reaction milik member lain). Membutuhkan permission Manage Messages di channel target.
+func (c *Client) ClearAllReactions(ctx context.Context, channelID, messageID string) error {
+	if !c.HasBotToken() {
+		return nil
+	}
+	ch := strings.TrimSpace(channelID)
+	msg := strings.TrimSpace(messageID)
+	if ch == "" || msg == "" {
+		return nil
+	}
+	base := strings.TrimRight(c.apiBase, "/")
+	if base == "" {
+		base = defaultDiscordAPIBase
+	}
+	endpoint := fmt.Sprintf("%s/channels/%s/messages/%s/reactions",
+		base, url.PathEscape(ch), url.PathEscape(msg))
+	headers := map[string]string{
+		"Authorization": "Bot " + c.botToken,
+	}
+	_, err := c.doRequestWithRetry(ctx, http.MethodDelete, endpoint, "", nil, headers)
+	if err != nil && strings.Contains(err.Error(), "HTTP 404") {
+		return nil
+	}
+	return err
+}
+
 // RemoveReaction menghapus satu emoji reaction milik bot sendiri (@me).
 // Status 404 diabaikan karena berarti reaction memang tidak ada.
 func (c *Client) RemoveReaction(ctx context.Context, channelID, messageID, emoji string) error {
@@ -358,16 +386,26 @@ func (c *Client) AddOutcomeReactions(ctx context.Context, channelID, messageID, 
 	default:
 		return nil
 	}
-	// Best-effort: bersihkan reaction running lama sebelum memasang hasil akhir.
-	for i, em := range runningReactionEmojis {
-		if i > 0 && c.reactionDelay > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(c.reactionDelay):
+	// Bersihkan seluruh reaction lama (termasuk klik user pada 🔄 🇷 🇺 🇳) dalam satu panggilan;
+	// fallback ke hapus reaction milik bot sendiri (@me) bila permission Manage Messages dicabut.
+	if err := c.ClearAllReactions(ctx, channelID, messageID); err != nil {
+		for i, em := range runningReactionEmojis {
+			if i > 0 && c.reactionDelay > 0 {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(c.reactionDelay):
+				}
 			}
+			_ = c.RemoveReaction(ctx, channelID, messageID, em)
 		}
-		_ = c.RemoveReaction(ctx, channelID, messageID, em)
+	}
+	if c.reactionDelay > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(c.reactionDelay):
+		}
 	}
 	for i, em := range emojis {
 		if i > 0 && c.reactionDelay > 0 {
@@ -957,6 +995,10 @@ func BuildRecapEmbed(dateWIB string, items []RecapItem) Embed {
 	}
 	if noEntryCount > 0 {
 		fields = append(fields, EmbedField{Name: "No Entry", Value: fmt.Sprintf("`%d`", noEntryCount), Inline: true})
+	}
+	if closed := tpCount + slCount; closed > 0 {
+		wr := float64(tpCount) * 100 / float64(closed)
+		fields = append(fields, EmbedField{Name: "Win Rate", Value: fmt.Sprintf("`%.1f%%`", wr), Inline: true})
 	}
 	fields = append(fields, EmbedField{Name: "Net R", Value: "**`" + netStr + "`**", Inline: true})
 

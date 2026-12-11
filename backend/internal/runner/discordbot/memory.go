@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"ila/backend/internal/assistant"
+	"ila/backend/internal/discord"
 	"ila/backend/internal/timezone"
 )
 
@@ -36,10 +37,11 @@ type channelTurn struct {
 }
 
 type chartContext struct {
-	Author    string
-	MessageID string
-	Summary   string
-	At        time.Time
+	Author     string
+	MessageID  string
+	Summary    string
+	Attachment *discord.ChannelAttachment
+	At         time.Time
 }
 
 type channelMemory struct {
@@ -118,6 +120,10 @@ func (s *channelMemoryStore) Snapshot(channelID string) channelMemorySnapshot {
 	var chartCopy *chartContext
 	if m.LastChart != nil && now.Sub(m.LastChart.At) <= channelLastChartTTL {
 		cp := *m.LastChart
+		if m.LastChart.Attachment != nil {
+			att := *m.LastChart.Attachment
+			cp.Attachment = &att
+		}
 		chartCopy = &cp
 	}
 
@@ -144,6 +150,10 @@ func (s *channelMemoryStore) Commit(channelID string, turn channelTurn, chartCtx
 	m.UpdatedDateWIB = todayWIB
 	if chartCtx != nil {
 		cp := *chartCtx
+		if chartCtx.Attachment != nil {
+			att := *chartCtx.Attachment
+			cp.Attachment = &att
+		}
 		m.LastChart = &cp
 	}
 

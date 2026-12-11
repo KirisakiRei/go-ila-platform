@@ -18,6 +18,7 @@ type fakeStore struct {
 	settings    map[string]string
 	broadcasts  []model.DiscordBroadcast
 	recapRows   map[string][]repository.DiscordBroadcastView
+	recapLogs   map[string]model.DiscordRecapLog
 	pendingOut  []repository.DiscordBroadcastView
 	notifiedIDs map[string]string
 }
@@ -27,6 +28,7 @@ func newFakeStore(cfg discord.SignalConfig) *fakeStore {
 	return &fakeStore{
 		settings:    map[string]string{discord.SettingKeyConfig: string(raw)},
 		recapRows:   map[string][]repository.DiscordBroadcastView{},
+		recapLogs:   map[string]model.DiscordRecapLog{},
 		notifiedIDs: map[string]string{},
 	}
 }
@@ -105,6 +107,32 @@ func (f *fakeStore) ListForRecapDate(_ context.Context, dateWIB string) ([]repos
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.recapRows[dateWIB], nil
+}
+func (f *fakeStore) ListForRecapDateRange(_ context.Context, startDateWIB, endDateWIB string) ([]repository.DiscordBroadcastView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []repository.DiscordBroadcastView
+	for d, rows := range f.recapRows {
+		if d >= startDateWIB && d <= endDateWIB {
+			out = append(out, rows...)
+		}
+	}
+	return out, nil
+}
+func (f *fakeStore) HasRecapLog(_ context.Context, periodType, periodKey string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.recapLogs[periodType+"|"+periodKey]
+	return ok, nil
+}
+func (f *fakeStore) RecordRecapLog(_ context.Context, rec *model.DiscordRecapLog) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := rec.PeriodType + "|" + rec.PeriodKey
+	if _, exists := f.recapLogs[key]; !exists {
+		f.recapLogs[key] = *rec
+	}
+	return nil
 }
 
 func (f *fakeStore) ListPendingOutcomeAlerts(_ context.Context, since time.Time, _ int) ([]repository.DiscordBroadcastView, error) {
@@ -506,5 +534,50 @@ func TestNotifierChartAttachmentAndReactionOnlyOutcome(t *testing.T) {
 	}
 	if store.notifiedIDs["bc-chart"] != model.EvalTP {
 		t.Fatalf("status tertandai = %q, ingin TP", store.notifiedIDs["bc-chart"])
+	}
+}
+
+func TestNotifierPeriodicRecapsAndIdempotency(t *testing.T) {
+	cfg := discord.SignalConfig{
+		Enabled:       true,
+		WebhookURLEnc: "plain:https://discord.com/api/webhooks/1/tok",
+		RecapEnabled:  true,
+		RecapHourWIB:  6,
+	}
+	store := newFakeStore(cfg)
+	// Data sinyal pada 31 Des 2026 (masuk Daily, Monthly Des 2026, Quarterly Q4 2026, Yearly 2026).
+	store.recapRows["2026-12-31"] = []repository.DiscordBroadcastView{
+		{
+			ID: "bc-1", SignalID: "sig-1", Symbol: "XAUUSD", Direction: "BUY",
+			Htf: "H4", Ltf: "M15", RiskReward: 2, SentDate: "2026-12-31",
+			EvalStatus: model.EvalTP, EvalRLower: 2,
+		},
+		{
+			ID: "bc-2", SignalID: "sig-2", Symbol: "BTCUSDT", Direction: "SELL",
+			Htf: "H1", Ltf: "M5", RiskReward: 2, SentDate: "2026-12-31",
+			EvalStatus: model.EvalSL, EvalRLower: -1,
+		},
+	}
+	sender := &fakeSender{}
+	n := New(store, sender, nil, nil)
+	defer n.Close()
+
+	// 1 Januari 2027 jam 06:10 WIB -> jatuh tempo Daily + Monthly + Quarterly + Yearly (4 embed).
+	n.clock = func() time.Time { return time.Date(2027, 1, 1, 6, 10, 0, 0, discord.WIBLocation) }
+	n.MaybeSendDailyRecap(context.Background())
+	// Panggilan kedua harus idempoten (0 embed tambahan).
+	n.MaybeSendDailyRecap(context.Background())
+
+	if len(sender.embeds) != 4 {
+		t.Fatalf("diharapkan 4 embed rekap (daily+monthly+quarterly+yearly), dapat %d", len(sender.embeds))
+	}
+	for _, key := range []string{"daily|2026-12-31", "monthly|2026-12", "quarterly|2026-Q4", "yearly|2026"} {
+		rec, ok := store.recapLogs[key]
+		if !ok {
+			t.Fatalf("arsip discord_recap_log %s tidak tercatat", key)
+		}
+		if rec.TotalSignals != 2 || rec.TPCount != 1 || rec.SLCount != 1 || rec.NetR != 1 {
+			t.Fatalf("snapshot arsip %s salah: %+v", key, rec)
+		}
 	}
 }

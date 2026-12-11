@@ -129,25 +129,22 @@ func TestAddOutcomeReactionsOrderAndAuth(t *testing.T) {
 	pathOf := func(msg, emoji string) string {
 		return "/channels/111/messages/" + msg + "/reactions/" + url.PathEscape(emoji) + "/@me"
 	}
+	clearAllPath := func(msg string) string {
+		return "/channels/111/messages/" + msg + "/reactions"
+	}
 	want := []reqLog{
 		// Running: 🔄 🇷 🇺 🇳
 		{http.MethodPut, pathOf("222", "\U0001F504"), "Bot test-bot-tok"},
 		{http.MethodPut, pathOf("222", "\U0001F1F7"), "Bot test-bot-tok"},
 		{http.MethodPut, pathOf("222", "\U0001F1FA"), "Bot test-bot-tok"},
 		{http.MethodPut, pathOf("222", "\U0001F1F3"), "Bot test-bot-tok"},
-		// TP: hapus 🔄 🇷 🇺 🇳 lalu pasang 🎯 🇹 🇵
-		{http.MethodDelete, pathOf("222", "\U0001F504"), "Bot test-bot-tok"},
-		{http.MethodDelete, pathOf("222", "\U0001F1F7"), "Bot test-bot-tok"},
-		{http.MethodDelete, pathOf("222", "\U0001F1FA"), "Bot test-bot-tok"},
-		{http.MethodDelete, pathOf("222", "\U0001F1F3"), "Bot test-bot-tok"},
+		// TP: hapus semua reaction (termasuk user) lalu pasang 🎯 🇹 🇵
+		{http.MethodDelete, clearAllPath("222"), "Bot test-bot-tok"},
 		{http.MethodPut, pathOf("222", "\U0001F3AF"), "Bot test-bot-tok"},
 		{http.MethodPut, pathOf("222", "\U0001F1F9"), "Bot test-bot-tok"},
 		{http.MethodPut, pathOf("222", "\U0001F1F5"), "Bot test-bot-tok"},
-		// SL: hapus 🔄 🇷 🇺 🇳 lalu pasang 💀 🇸 🇱
-		{http.MethodDelete, pathOf("333", "\U0001F504"), "Bot test-bot-tok"},
-		{http.MethodDelete, pathOf("333", "\U0001F1F7"), "Bot test-bot-tok"},
-		{http.MethodDelete, pathOf("333", "\U0001F1FA"), "Bot test-bot-tok"},
-		{http.MethodDelete, pathOf("333", "\U0001F1F3"), "Bot test-bot-tok"},
+		// SL: hapus semua reaction (termasuk user) lalu pasang 💀 🇸 🇱
+		{http.MethodDelete, clearAllPath("333"), "Bot test-bot-tok"},
 		{http.MethodPut, pathOf("333", "\U0001F480"), "Bot test-bot-tok"},
 		{http.MethodPut, pathOf("333", "\U0001F1F8"), "Bot test-bot-tok"},
 		{http.MethodPut, pathOf("333", "\U0001F1F1"), "Bot test-bot-tok"},
@@ -159,6 +156,32 @@ func TestAddOutcomeReactionsOrderAndAuth(t *testing.T) {
 		if calls[i] != want[i] {
 			t.Errorf("call[%d] = %+v, ingin %+v", i, calls[i], want[i])
 		}
+	}
+}
+
+func TestAddOutcomeReactionsFallbackOn403(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.EscapedPath())
+		if r.Method == http.MethodDelete && strings.HasSuffix(r.URL.EscapedPath(), "/reactions") {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"Missing Permissions"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	client := NewClient(srv.Client()).WithBotToken("test-bot-tok")
+	client.apiBase = srv.URL
+	client.reactionDelay = 0
+
+	if err := client.AddOutcomeReactions(context.Background(), "111", "222", model.EvalTP); err != nil {
+		t.Fatalf("fallback saat 403 tidak boleh gagal: %v", err)
+	}
+	// 1 DELETE all (403) + 4 DELETE @me fallback + 3 PUT TP = 8 request.
+	if len(paths) != 8 {
+		t.Fatalf("jumlah request fallback = %d (%v), ingin 8", len(paths), paths)
 	}
 }
 

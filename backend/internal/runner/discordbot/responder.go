@@ -27,23 +27,25 @@ import (
 )
 
 const (
-	defaultCooldown      = 10 * time.Second
-	defaultConcurrency   = 5
-	defaultQueueSize     = 20
-	defaultDailyBudget   = 500
-	defaultLLMTimeout    = 75 * time.Second
-	maxDiscordToolRounds = 3
-	maxToolCallsPerRound = 3
-	maxImagesPerRequest  = 2
-	maxImageBytes        = 5 * 1024 * 1024 // 5 MB
-	maxUserTextRunes     = 1500
-	maxReplyTextRunes    = 800
-	maxDiscordReplyRunes = 1900
-	maxSignalJSONRunes   = 1200
-	maxHistoryBuckets    = 64
-	maxCooldownBuckets   = 1024
-	typingRefreshEvery   = 8 * time.Second
-	cooldownWaitReaction = "⏳"
+	defaultCooldown       = 10 * time.Second
+	defaultConcurrency    = 5
+	defaultQueueSize      = 20
+	defaultDailyBudget    = 500
+	defaultLLMTimeout     = 75 * time.Second
+	maxDiscordToolRounds  = 3
+	maxToolCallsPerRound  = 3
+	maxImagesPerRequest   = 2
+	maxImageBytes         = 5 * 1024 * 1024 // 5 MB
+	maxUserTextRunes      = 1500
+	maxReplyTextRunes     = 800
+	maxDiscordReplyRunes  = 1900
+	maxSignalJSONRunes    = 1200
+	maxHistoryBuckets     = 64
+	maxCooldownBuckets    = 1024
+	typingRefreshEvery    = 8 * time.Second
+	cooldownWaitReaction  = "⏱️" // Di-drop karena cooldown / request masih berjalan (user perlu kirim ulang).
+	queueWaitingReaction  = "⏳"  // Lolos masuk antrean, pasti dibalas otomatis (dihapus saat selesai).
+	queueFullDropReaction = "🚦"  // Di-drop karena antrean penuh (user perlu coba lagi sebentar lagi).
 )
 
 // DiscordAPI adalah subset operasi REST Discord yang dibutuhkan responder.
@@ -52,6 +54,11 @@ type DiscordAPI interface {
 	SendChannelReply(ctx context.Context, channelID, replyToMessageID, content string) error
 	FetchChannelMessage(ctx context.Context, channelID, messageID string) (*discord.ChannelMessage, error)
 	AddReaction(ctx context.Context, channelID, messageID, emoji string) error
+}
+
+// reactionRemover adalah ekstensi opsional DiscordAPI untuk menghapus reaction antrean (⏳) setelah selesai.
+type reactionRemover interface {
+	RemoveReaction(ctx context.Context, channelID, messageID, emoji string) error
 }
 
 // SignalLookup mengambil data sinyal dari database (baik by message_id maupun daftar terbaru #ila-signals).
@@ -277,7 +284,7 @@ func (r *Responder) HandleMessage(ctx context.Context, botUserID string, msg Inc
 			"author", msg.AuthorUsername,
 			"reason", "queue_full",
 		)
-		r.reactCooldown(ctx, msg.ChannelID, msg.ID)
+		r.reactMessage(ctx, msg.ChannelID, msg.ID, queueFullDropReaction)
 		return
 	}
 
@@ -319,26 +326,42 @@ func (r *Responder) HandleMessage(ctx context.Context, botUserID string, msg Inc
 		"has_reply", strings.TrimSpace(msg.ReferencedMessageID) != "",
 	)
 
-	// Tunggu slot worker paralel (maks 5 serentak), hormati pembatalan context.
+	// Tunggu slot worker paralel (maks 5 serentak). Jika semua worker sibuk, pasang ⏳
+	// agar user tahu pesannya antre & pasti dibalas, lalu hapus ⏳ setelah selesai.
+	queuedReactionAdded := false
 	select {
 	case r.workerSem <- struct{}{}:
-		defer func() { <-r.workerSem }()
-	case <-ctx.Done():
-		return
+	default:
+		r.reactMessage(ctx, msg.ChannelID, msg.ID, queueWaitingReaction)
+		queuedReactionAdded = true
+		select {
+		case r.workerSem <- struct{}{}:
+		case <-ctx.Done():
+			r.unreactMessage(msg.ChannelID, msg.ID, queueWaitingReaction)
+			return
+		}
 	}
-
+	defer func() {
+		<-r.workerSem
+		if queuedReactionAdded {
+			r.unreactMessage(msg.ChannelID, msg.ID, queueWaitingReaction)
+		}
+	}()
 	typingCtx, cancelTyping := context.WithCancel(ctx)
 	defer cancelTyping()
 	go r.keepTyping(typingCtx, msg.ChannelID)
-
 	// Kumpulkan konteks pesan yang di-reply (jika ada), termasuk sinyal DB.
 	replyContextText, refAttachments := r.resolveReplyContext(ctx, msg)
-
 	// Ambil snapshot shared channel memory secara aman sebelum memanggil LLM.
 	memSnap := r.memory.Snapshot(msg.ChannelID)
-
 	// Unduh & normalisasi ukuran gambar dari CDN resmi Discord (SSRF-safe + hemat RAM).
 	imageAtts := collectImageAttachments(msg.Attachments, refAttachments)
+	reattachedLastChart := false
+	if len(imageAtts) == 0 && memSnap.LastChart != nil && memSnap.LastChart.Attachment != nil &&
+		shouldReattachLastChart(msg.AuthorUsername, cleanedText, memSnap.LastChart) {
+		imageAtts = []discord.ChannelAttachment{*memSnap.LastChart.Attachment}
+		reattachedLastChart = true
+	}
 	var preparedImgs []preparedImage
 	imageFailedCount := 0
 	for _, att := range imageAtts {
@@ -463,16 +486,22 @@ func (r *Responder) HandleMessage(ctx context.Context, botUserID string, msg Inc
 		memUserText := cleanedText
 		chartNote := ""
 		var chartCtx *chartContext
-		if len(preparedImgs) > 0 {
+		if len(preparedImgs) > 0 && !reattachedLastChart {
 			chartNote = fmt.Sprintf("melampirkan %d gambar chart", len(preparedImgs))
 			if memUserText == "" {
 				memUserText = "[Mengirim gambar chart untuk dianalisa]"
 			}
+			var savedAtt *discord.ChannelAttachment
+			if len(imageAtts) > 0 {
+				attCopy := imageAtts[0]
+				savedAtt = &attCopy
+			}
 			chartCtx = &chartContext{
-				Author:    msg.AuthorUsername,
-				MessageID: msg.ID,
-				Summary:   trimRunes(finalReply, 350),
-				At:        r.now(),
+				Author:     msg.AuthorUsername,
+				MessageID:  msg.ID,
+				Summary:    trimRunes(finalReply, 350),
+				Attachment: savedAtt,
+				At:         r.now(),
 			}
 		}
 		if replyContextText != "" {
@@ -755,14 +784,60 @@ func (r *Responder) consumeDailyBudget() bool {
 }
 
 func (r *Responder) reactCooldown(ctx context.Context, channelID, messageID string) {
-	if r.discord == nil {
+	r.reactMessage(ctx, channelID, messageID, cooldownWaitReaction)
+}
+
+func (r *Responder) reactMessage(ctx context.Context, channelID, messageID, emoji string) {
+	if r.discord == nil || emoji == "" {
 		return
 	}
 	reactCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	if err := r.discord.AddReaction(reactCtx, channelID, messageID, cooldownWaitReaction); err != nil {
-		r.logger.Debug("gagal memberi reaksi cooldown discord", "channel_id", channelID, "message_id", messageID, "error", err.Error())
+	if err := r.discord.AddReaction(reactCtx, channelID, messageID, emoji); err != nil {
+		r.logger.Debug("gagal memberi reaksi discord", "channel_id", channelID, "message_id", messageID, "emoji", emoji, "error", err.Error())
 	}
+}
+
+func (r *Responder) unreactMessage(channelID, messageID, emoji string) {
+	if r.discord == nil || emoji == "" {
+		return
+	}
+	remover, ok := r.discord.(reactionRemover)
+	if !ok {
+		return
+	}
+	rmCtx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	if err := remover.RemoveReaction(rmCtx, channelID, messageID, emoji); err != nil {
+		r.logger.Debug("gagal menghapus reaksi antrean discord", "channel_id", channelID, "message_id", messageID, "emoji", emoji, "error", err.Error())
+	}
+}
+
+func shouldReattachLastChart(author, cleanedText string, lastChart *chartContext) bool {
+	if lastChart == nil || lastChart.Attachment == nil || strings.TrimSpace(lastChart.Attachment.URL) == "" {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(author), strings.TrimSpace(lastChart.Author)) {
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSpace(cleanedText))
+	if lower == "" {
+		return false
+	}
+	// Jangan re-attach jika user beralih membahas Call #XX atau pair lain secara eksplisit.
+	if strings.Contains(lower, "call #") || strings.Contains(lower, "call#") {
+		return false
+	}
+	for _, kw := range []string{
+		"gambar", "chart", "ss", "screenshot",
+		"ftm", "cisd", "ifvg", "fvg", "sweep", "swh", "swl", "bisi", "sibi",
+		"tipe", "kondisi", "body", "wick", "candle", "garis", "lingkar",
+	} {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Responder) keepTyping(ctx context.Context, channelID string) {
@@ -1088,8 +1163,8 @@ func composeUserPrompt(
 		b.WriteString("\n[/KONTEKS_REPLY_TIDAK_TERPERCAYA]\n\n")
 	}
 	if imageCount > 0 {
-		fmt.Fprintf(&b, "[FOKUS_UTAMA: ANALISA_GAMBAR_BARU — User melampirkan %d gambar chart. Cross-check ke data candle real & evaluator ILA 2.0 bila pair & TF terbaca jelas.]\n", imageCount)
-	} else if lastChart != nil && replyContext == "" {
+		fmt.Fprintf(&b, "[FOKUS_UTAMA: ANALISA_GAMBAR — Tersedia %d gambar chart. Analisa dulu rangkaian candle yang terlihat di gambar sesuai kaidah ILA 2.0. Jangan panggil evaluate_ila2_setup bila chart bersifat historis (>15 menit dari waktu sekarang); jangan mengarang label/angka yang kurang jelas.]\n", imageCount)
+	} else if lastChart != nil {
 		fmt.Fprintf(&b, "[CHART_TERAKHIR_CHANNEL oleh %s (%s): %s]\n",
 			nonEmptyString(lastChart.Author, "member"),
 			lastChart.At.In(wib).Format("15:04 WIB"),

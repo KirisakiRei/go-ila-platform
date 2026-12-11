@@ -59,6 +59,14 @@ type reactionSender interface {
 	AddOutcomeReactions(ctx context.Context, channelID, messageID, outcomeStatus string) error
 }
 
+// periodicRecapStore adalah ekstensi opsional Store untuk rekap rentang tanggal
+// (mingguan, bulanan, quarterly, tahunan) dan arsip discord_recap_log.
+type periodicRecapStore interface {
+	ListForRecapDateRange(ctx context.Context, startDateWIB, endDateWIB string) ([]repository.DiscordBroadcastView, error)
+	HasRecapLog(ctx context.Context, periodType, periodKey string) (bool, error)
+	RecordRecapLog(ctx context.Context, rec *model.DiscordRecapLog) error
+}
+
 // Notifier menyiarkan sinyal READY ke Discord secara asinkron dan mengirim
 // alert hasil TP/SL serta rekap harian sesuai jadwal WIB tanpa mengganggu order broker.
 type Notifier struct {
@@ -539,8 +547,9 @@ func (n *Notifier) MaybeSendOutcomeUpdates(ctx context.Context) {
 	}
 }
 
-// MaybeSendDailyRecap mengirim rekap harian satu kali per tanggal target ketika
-// jam WIB sudah melewati jadwal yang dikonfigurasi admin.
+// MaybeSendDailyRecap mengirim rekap harian serta rekap periodik (mingguan,
+// bulanan, quarterly, tahunan) satu kali per periode target ketika jam WIB
+// sudah melewati jadwal yang dikonfigurasi admin.
 func (n *Notifier) MaybeSendDailyRecap(ctx context.Context) {
 	if n == nil {
 		return
@@ -549,54 +558,147 @@ func (n *Notifier) MaybeSendDailyRecap(ctx context.Context) {
 	if !ok || !cfg.RecapEnabled {
 		return
 	}
-
 	now := n.clock()
 	if now.In(discord.WIBLocation).Hour() < cfg.RecapHourWIB {
 		return
 	}
+	pStore, hasPeriodic := n.store.(periodicRecapStore)
 
 	targetDate := discord.RecapTargetDate(now, cfg.RecapHourWIB)
 	lastDate, err := n.store.LoadSetting(ctx, discord.SettingKeyLastRecapDate)
 	if err != nil {
 		n.logger.Warn("gagal membaca tanggal rekap terakhir discord", "evt", "discord.rekap.cek.gagal", "error", err.Error())
-		return
-	}
-	if strings.TrimSpace(lastDate) == targetDate {
-		return
-	}
-
-	rows, err := n.store.ListForRecapDate(ctx, targetDate)
-	if err != nil {
-		n.logger.Warn("gagal mengambil data rekap discord", "evt", "discord.rekap.query.gagal", "error", err.Error())
-		return
-	}
-
-	if len(rows) > 0 {
-		items := make([]discord.RecapItem, 0, len(rows))
-		for _, r := range rows {
-			items = append(items, discord.RecapItem{
-				Symbol:          r.Symbol,
-				Direction:       r.Direction,
-				StrategyVersion: r.StrategyVersion,
-				Htf:             r.Htf,
-				Ltf:             r.Ltf,
-				RiskReward:      r.RiskReward,
-				EvalStatus:      r.EvalStatus,
-				EvalRLower:      r.EvalRLower,
-			})
+	} else if strings.TrimSpace(lastDate) != targetDate {
+		rows, qErr := n.store.ListForRecapDate(ctx, targetDate)
+		if qErr != nil {
+			n.logger.Warn("gagal mengambil data rekap discord", "evt", "discord.rekap.query.gagal", "error", qErr.Error())
+		} else {
+			items := toRecapItems(rows)
+			msgID := ""
+			sendOK := true
+			if len(items) > 0 {
+				embed := discord.BuildRecapEmbed(targetDate, items)
+				sentID, sendErr := n.sender.SendEmbed(ctx, webhookURL, embed)
+				if sendErr != nil {
+					sendOK = false
+					n.logger.Warn("gagal mengirim rekap harian discord",
+						"evt", "discord.rekap.kirim.gagal", "date_wib", targetDate, "error", sendErr.Error())
+				} else {
+					msgID = sentID
+					n.logger.Info("rekap harian terkirim ke discord",
+						"evt", "discord.rekap.ok", "date_wib", targetDate, "signals", len(items))
+				}
+			}
+			if sendOK {
+				if hasPeriodic {
+					win := discord.DailyRecapWindow(targetDate)
+					stats := discord.ComputeRecapStats(win, items)
+					if recErr := pStore.RecordRecapLog(ctx, buildRecapLogRecord(win, stats, msgID, now)); recErr != nil {
+						n.logger.Warn("gagal mencatat arsip rekap harian discord",
+							"evt", "discord.rekap.arsip.gagal", "period_key", win.PeriodKey, "error", recErr.Error())
+					}
+				}
+				if saveErr := n.store.SaveSetting(ctx, discord.SettingKeyLastRecapDate, targetDate, "rekap harian otomatis", "runner"); saveErr != nil {
+					n.logger.Warn("gagal menyimpan penanda tanggal rekap discord",
+						"evt", "discord.rekap.simpan.gagal", "date_wib", targetDate, "error", saveErr.Error())
+				}
+			}
 		}
-		embed := discord.BuildRecapEmbed(targetDate, items)
-		if _, err := n.sender.SendEmbed(ctx, webhookURL, embed); err != nil {
-			n.logger.Warn("gagal mengirim rekap harian discord",
-				"evt", "discord.rekap.kirim.gagal", "date_wib", targetDate, "error", err.Error())
-			return
-		}
-		n.logger.Info("rekap harian terkirim ke discord",
-			"evt", "discord.rekap.ok", "date_wib", targetDate, "signals", len(rows))
 	}
 
-	if err := n.store.SaveSetting(ctx, discord.SettingKeyLastRecapDate, targetDate, "rekap harian otomatis", "runner"); err != nil {
-		n.logger.Warn("gagal menyimpan penanda tanggal rekap discord",
-			"evt", "discord.rekap.simpan.gagal", "date_wib", targetDate, "error", err.Error())
+	if hasPeriodic {
+		n.maybeSendPeriodicRecaps(ctx, pStore, cfg, webhookURL, now)
+	}
+}
+
+func (n *Notifier) maybeSendPeriodicRecaps(
+	ctx context.Context,
+	pStore periodicRecapStore,
+	cfg discord.SignalConfig,
+	webhookURL string,
+	now time.Time,
+) {
+	windows := discord.DuePeriodicRecapWindows(now, cfg.RecapHourWIB)
+	for _, win := range windows {
+		sent, err := pStore.HasRecapLog(ctx, win.PeriodType, win.PeriodKey)
+		if err != nil {
+			n.logger.Warn("gagal memeriksa arsip rekap periodik discord",
+				"evt", "discord.rekap.periodik.cek.gagal",
+				"period_type", win.PeriodType, "period_key", win.PeriodKey, "error", err.Error())
+			continue
+		}
+		if sent {
+			continue
+		}
+		rows, err := pStore.ListForRecapDateRange(ctx, win.StartDate, win.EndDate)
+		if err != nil {
+			n.logger.Warn("gagal mengambil data rekap periodik discord",
+				"evt", "discord.rekap.periodik.query.gagal",
+				"period_type", win.PeriodType, "period_key", win.PeriodKey, "error", err.Error())
+			continue
+		}
+		items := toRecapItems(rows)
+		stats := discord.ComputeRecapStats(win, items)
+		msgID := ""
+		if len(items) > 0 {
+			embed := discord.BuildPeriodicRecapEmbed(win, stats)
+			sentID, sendErr := n.sender.SendEmbed(ctx, webhookURL, embed)
+			if sendErr != nil {
+				n.logger.Warn("gagal mengirim rekap periodik discord",
+					"evt", "discord.rekap.periodik.kirim.gagal",
+					"period_type", win.PeriodType, "period_key", win.PeriodKey, "error", sendErr.Error())
+				continue
+			}
+			msgID = sentID
+			n.logger.Info("rekap periodik terkirim ke discord",
+				"evt", "discord.rekap.periodik.ok",
+				"period_type", win.PeriodType, "period_key", win.PeriodKey,
+				"signals", stats.TotalSignals, "net_r", stats.NetR)
+		}
+		if recErr := pStore.RecordRecapLog(ctx, buildRecapLogRecord(win, stats, msgID, now)); recErr != nil {
+			n.logger.Warn("gagal menyimpan arsip rekap periodik discord",
+				"evt", "discord.rekap.periodik.arsip.gagal",
+				"period_type", win.PeriodType, "period_key", win.PeriodKey, "error", recErr.Error())
+		}
+	}
+}
+
+func toRecapItems(rows []repository.DiscordBroadcastView) []discord.RecapItem {
+	items := make([]discord.RecapItem, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, discord.RecapItem{
+			Symbol:          r.Symbol,
+			Direction:       r.Direction,
+			StrategyVersion: r.StrategyVersion,
+			Htf:             r.Htf,
+			Ltf:             r.Ltf,
+			RiskReward:      r.RiskReward,
+			EvalStatus:      r.EvalStatus,
+			EvalRLower:      r.EvalRLower,
+			SentDate:        r.SentDate,
+		})
+	}
+	return items
+}
+
+func buildRecapLogRecord(win discord.RecapPeriodWindow, stats discord.RecapStats, msgID string, now time.Time) *model.DiscordRecapLog {
+	return &model.DiscordRecapLog{
+		PeriodType:    win.PeriodType,
+		PeriodKey:     win.PeriodKey,
+		StartDate:     win.StartDate,
+		EndDate:       win.EndDate,
+		TotalSignals:  stats.TotalSignals,
+		TPCount:       stats.TPCount,
+		SLCount:       stats.SLCount,
+		RunningCount:  stats.RunningCount,
+		NoEntryCount:  stats.NoEntryCount,
+		WinRate:       stats.WinRate,
+		NetR:          stats.NetR,
+		MaxWinStreak:  stats.MaxWinStreak,
+		MaxLossStreak: stats.MaxLossStreak,
+		MaxDrawdownR:  stats.MaxDrawdownR,
+		BreakdownJSON: stats.BreakdownJSON(),
+		MessageID:     msgID,
+		SentAt:        now,
 	}
 }

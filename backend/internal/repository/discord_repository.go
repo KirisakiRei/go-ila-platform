@@ -364,3 +364,76 @@ func (r *DiscordRepository) FindSignalBySignalID(ctx context.Context, signalID s
 	}
 	return &sig, nil
 }
+
+// ListForRecapDateRange mengambil seluruh sinyal Discord pada rentang tanggal WIB inklusif
+// (startDateWIB..endDateWIB) beserta status evaluasi TP/SL/Running terkini.
+func (r *DiscordRepository) ListForRecapDateRange(ctx context.Context, startDateWIB, endDateWIB string) ([]DiscordBroadcastView, error) {
+	var rows []DiscordBroadcastView
+	err := r.db.WithContext(ctx).
+		Table("discord_broadcast AS db").
+		Select(`db.id, db.signal_id, db.symbol, db.feed_source, db.strategy_version,
+			db.htf, db.ltf, db.direction, db.entry_price, db.stop_loss, db.take_profit,
+			db.risk_reward, db.sent_date, db.sent_at,
+			COALESCE(s.setup_eval_status, '') AS eval_status,
+			COALESCE(s.setup_eval_r_lower, 0) AS eval_r_lower`).
+		Joins("LEFT JOIN signal AS s ON s.signal_id = db.signal_id").
+		Where("db.sent_date >= ? AND db.sent_date <= ?", startDateWIB, endDateWIB).
+		Order("db.sent_at ASC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca daftar rekap discord %s..%s: %w", startDateWIB, endDateWIB, err)
+	}
+	return rows, nil
+}
+
+// HasRecapLog memeriksa apakah arsip rekap untuk (periodType, periodKey) sudah tercatat.
+func (r *DiscordRepository) HasRecapLog(ctx context.Context, periodType, periodKey string) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&model.DiscordRecapLog{}).
+		Where("period_type = ? AND period_key = ?", strings.TrimSpace(periodType), strings.TrimSpace(periodKey)).
+		Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("memeriksa arsip rekap discord %s/%s: %w", periodType, periodKey, err)
+	}
+	return count > 0, nil
+}
+
+// RecordRecapLog menyimpan snapshot arsip rekap periodik secara idempoten.
+func (r *DiscordRepository) RecordRecapLog(ctx context.Context, rec *model.DiscordRecapLog) error {
+	if rec.ID == "" {
+		rec.ID = uuid.New().String()
+	}
+	if rec.SentAt.IsZero() {
+		rec.SentAt = r.now()
+	}
+	if strings.TrimSpace(rec.BreakdownJSON) == "" {
+		rec.BreakdownJSON = "{}"
+	}
+	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "period_type"}, {Name: "period_key"}},
+		DoNothing: true,
+	}).Create(rec).Error
+	if err != nil {
+		return fmt.Errorf("menyimpan arsip rekap discord %s/%s: %w", rec.PeriodType, rec.PeriodKey, err)
+	}
+	return nil
+}
+
+// ListRecapLogs mengambil arsip rekap terbaru dengan batas aman (default 12, maks 50).
+func (r *DiscordRepository) ListRecapLogs(ctx context.Context, periodType string, limit int) ([]model.DiscordRecapLog, error) {
+	if limit <= 0 {
+		limit = 12
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	q := r.db.WithContext(ctx).Model(&model.DiscordRecapLog{})
+	if pt := strings.TrimSpace(periodType); pt != "" {
+		q = q.Where("period_type = ?", pt)
+	}
+	var rows []model.DiscordRecapLog
+	if err := q.Order("end_date DESC, sent_at DESC").Limit(limit).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("membaca daftar arsip rekap discord: %w", err)
+	}
+	return rows, nil
+}

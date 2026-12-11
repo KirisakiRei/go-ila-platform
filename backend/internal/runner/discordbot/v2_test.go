@@ -25,10 +25,11 @@ import (
 )
 
 type recordingDiscordAPI struct {
-	mu          sync.Mutex
-	repliesByID map[string]string
-	typingCount int
-	reactions   []string
+	mu               sync.Mutex
+	repliesByID      map[string]string
+	typingCount      int
+	reactions        []string
+	removedReactions []string
 }
 
 func newRecordingDiscordAPI() *recordingDiscordAPI {
@@ -56,6 +57,12 @@ func (f *recordingDiscordAPI) FetchChannelMessage(ctx context.Context, channelID
 func (f *recordingDiscordAPI) AddReaction(ctx context.Context, channelID, messageID, emoji string) error {
 	f.mu.Lock()
 	f.reactions = append(f.reactions, messageID+":"+emoji)
+	f.mu.Unlock()
+	return nil
+}
+func (f *recordingDiscordAPI) RemoveReaction(ctx context.Context, channelID, messageID, emoji string) error {
+	f.mu.Lock()
+	f.removedReactions = append(f.removedReactions, messageID+":"+emoji)
 	f.mu.Unlock()
 	return nil
 }
@@ -496,10 +503,83 @@ func TestResponderV2_QueueFullReactsWait(t *testing.T) {
 
 	api.mu.Lock()
 	defer api.mu.Unlock()
-	if len(api.reactions) != 1 || api.reactions[0] != "q-3:"+cooldownWaitReaction {
-		t.Fatalf("diharapkan q-3 mendapat reaksi wait, dapat: %v", api.reactions)
+	hasQueueFull := false
+	hasQueuedWait := false
+	for _, rx := range api.reactions {
+		if rx == "q-3:"+queueFullDropReaction {
+			hasQueueFull = true
+		}
+		if strings.HasSuffix(rx, ":"+queueWaitingReaction) {
+			hasQueuedWait = true
+		}
+	}
+	if !hasQueueFull {
+		t.Fatalf("diharapkan q-3 mendapat reaksi penuh %s, dapat: %v", queueFullDropReaction, api.reactions)
+	}
+	if !hasQueuedWait || len(api.removedReactions) != 1 || !strings.HasSuffix(api.removedReactions[0], ":"+queueWaitingReaction) {
+		t.Fatalf("pesan antre harus dapat %s lalu dihapus setelah selesai, added=%v removed=%v", queueWaitingReaction, api.reactions, api.removedReactions)
 	}
 	if len(api.repliesByID) != 2 {
 		t.Fatalf("diharapkan 2 balasan selesai, dapat %d", len(api.repliesByID))
+	}
+}
+
+func TestFetchChartCandles_HistoricalLimitAndOutOfRange(t *testing.T) {
+	now := time.Date(2026, 12, 11, 14, 5, 0, 0, timezone.WIB)
+	var gotFetchLimit int
+	exec := newDiscordToolExecutor(nil, func(ctx context.Context, symbol, feed, tf string, limit int) ([]market.Candle, error) {
+		gotFetchLimit = limit
+		// Simulasikan feed hanya menyediakan 90 menit terakhir (12:35..14:04 WIB).
+		out := make([]market.Candle, 90)
+		start := now.Add(-90 * time.Minute).Unix()
+		for i := range out {
+			out[i] = market.Candle{
+				Time:  start + int64(i)*60,
+				Open:  3660,
+				High:  3662,
+				Low:   3659,
+				Close: 3661,
+			}
+		}
+		return out, nil
+	}, nil, timezone.WIB, func() time.Time { return now })
+
+	// 11:50 WIB (135 menit lalu) -> fetchLimit harus dinamis (>120) dan jika feed cuma punya 12:35..14:04 wajib out_of_range.
+	res := exec.Execute(context.Background(), "fetch_chart_candles", `{"symbol":"XAUUSD","timeframe":"M1","around_time_wib":"2026-12-11 11:50","limit":30}`)
+	if gotFetchLimit < 200 {
+		t.Fatalf("fetchLimit historis M1 135m lalu harus >= 200, dapat %d", gotFetchLimit)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(res.OutputJSON), &payload); err != nil {
+		t.Fatalf("gagal parse json: %v", err)
+	}
+	if payload["ok"] != false || payload["out_of_range"] != true {
+		t.Fatalf("harus mengembalikan ok=false & out_of_range=true saat jam di luar feed, dapat: %s", res.OutputJSON)
+	}
+
+	// 13:30 WIB berada di dalam rentang 12:35..14:04 -> harus ok=true dan memuat window_from_wib/window_to_wib.
+	resIn := exec.Execute(context.Background(), "fetch_chart_candles", `{"symbol":"XAUUSD","timeframe":"M1","around_time_wib":"2026-12-11 13:30","limit":20}`)
+	var inPayload map[string]any
+	if err := json.Unmarshal([]byte(resIn.OutputJSON), &inPayload); err != nil {
+		t.Fatalf("gagal parse json: %v", err)
+	}
+	if inPayload["ok"] != true || inPayload["window_from_wib"] == "" || inPayload["window_to_wib"] == "" {
+		t.Fatalf("jam dalam rentang harus sukses dengan metadata window, dapat: %s", resIn.OutputJSON)
+	}
+}
+
+func TestShouldReattachLastChart(t *testing.T) {
+	last := &chartContext{
+		Author:     "rynv",
+		Attachment: &discord.ChannelAttachment{URL: "https://cdn.discordapp.com/attachments/1/2/chart.png", ContentType: "image/png"},
+	}
+	if !shouldReattachLastChart("rynv", "tapi itu seperti ftm kuliat, tipe brp?", last) {
+		t.Fatalf("follow-up FTM/tipe oleh pengirim sama harus re-attach chart terakhir")
+	}
+	if shouldReattachLastChart("memberlain", "tapi itu seperti ftm kuliat", last) {
+		t.Fatalf("member berbeda tidak boleh ikut me-reattach chart orang lain")
+	}
+	if shouldReattachLastChart("rynv", "bedah Call #03 dong", last) {
+		t.Fatalf("pertanyaan Call #03 tidak boleh me-reattach chart lama")
 	}
 }

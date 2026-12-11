@@ -20,11 +20,12 @@ import (
 )
 
 const (
-	discordToolTimeout      = 8 * time.Second
-	discordCandleFetchLimit = 40
-	candleCacheTTL          = 45 * time.Second
-	signalsCacheTTL         = 20 * time.Second
-	pairsCacheTTL           = 5 * time.Minute
+	discordToolTimeout        = 8 * time.Second
+	discordCandleFetchLimit   = 40
+	discordHistoricalFetchCap = 600
+	candleCacheTTL            = 45 * time.Second
+	signalsCacheTTL           = 20 * time.Second
+	pairsCacheTTL             = 5 * time.Minute
 )
 
 // CandleFetcher mengambil riwayat candle pasar dari feed TradingView / bursa.
@@ -546,12 +547,11 @@ func (e *discordToolExecutor) toolFetchChartCandles(ctx context.Context, rawArgs
 			if parsed, perr := time.ParseInLocation(layout, s, e.wib); perr == nil {
 				aroundTime = parsed
 				hasAround = true
-				fetchLimit = 120
+				fetchLimit = estimateHistoricalFetchLimit(canonTF, aroundTime, e.now(), limit)
 				break
 			}
 		}
 	}
-
 	rawCandles, cacheHit, err := e.fetchCandlesCached(ctx, sym, feed, tvTF, fetchLimit)
 	if err != nil {
 		return nil, cacheHit, fmt.Errorf("gagal menarik candle %s %s (%s): %w", sym, canonTF, feed, err)
@@ -565,7 +565,27 @@ func (e *discordToolExecutor) toolFetchChartCandles(ctx context.Context, rawArgs
 			"timeframe": canonTF,
 		}, cacheHit, nil
 	}
-
+	if hasAround {
+		firstTime := time.Unix(rawCandles[0].Time, 0).UTC()
+		lastTime := time.Unix(rawCandles[len(rawCandles)-1].Time, 0).UTC()
+		tol := timeframeDuration(canonTF) * 2
+		if tol < 5*time.Minute {
+			tol = 5 * time.Minute
+		}
+		if aroundTime.UTC().Before(firstTime.Add(-tol)) || aroundTime.UTC().After(lastTime.Add(tol)) {
+			return map[string]any{
+				"ok":                 false,
+				"out_of_range":       true,
+				"symbol":             sym,
+				"feed":               feed,
+				"timeframe":          canonTF,
+				"requested_wib":      aroundTime.In(e.wib).Format("2006-01-02 15:04 WIB"),
+				"available_from_wib": firstTime.In(e.wib).Format("2006-01-02 15:04 WIB"),
+				"available_to_wib":   lastTime.In(e.wib).Format("2006-01-02 15:04 WIB"),
+				"error":              "waktu chart yang diminta di luar rentang candle yang tersedia dari feed; jangan gunakan candle live sebagai pengganti, analisa langsung dari gambar atau minta detail waktu/level ke user",
+			}, cacheHit, nil
+		}
+	}
 	window := selectCandleWindow(rawCandles, aroundTime, hasAround, limit)
 	periodHigh := window[0].High
 	periodLow := window[0].Low
@@ -595,20 +615,24 @@ func (e *discordToolExecutor) toolFetchChartCandles(ctx context.Context, rawArgs
 		})
 	}
 
+	first := window[0]
 	last := window[len(window)-1]
+	firstTime := time.Unix(first.Time, 0).UTC()
 	lastTime := time.Unix(last.Time, 0).UTC()
 	return map[string]any{
-		"ok":           true,
-		"symbol":       sym,
-		"feed":         feed,
-		"timeframe":    canonTF,
-		"cycle_if_htf": formatCycleLabel(canonTF, ""),
-		"count":        len(rows),
-		"period_high":  periodHigh,
-		"period_low":   periodLow,
-		"latest_close": last.Close,
-		"latest_wib":   lastTime.In(e.wib).Format("2006-01-02 15:04 WIB"),
-		"candles":      rows,
+		"ok":              true,
+		"symbol":          sym,
+		"feed":            feed,
+		"timeframe":       canonTF,
+		"cycle_if_htf":    formatCycleLabel(canonTF, ""),
+		"count":           len(rows),
+		"window_from_wib": firstTime.In(e.wib).Format("2006-01-02 15:04 WIB"),
+		"window_to_wib":   lastTime.In(e.wib).Format("2006-01-02 15:04 WIB"),
+		"period_high":     periodHigh,
+		"period_low":      periodLow,
+		"latest_close":    last.Close,
+		"latest_wib":      lastTime.In(e.wib).Format("2006-01-02 15:04 WIB"),
+		"candles":         rows,
 	}, cacheHit, nil
 }
 
@@ -860,6 +884,47 @@ func normalizeDiscordTimeframe(raw string) (canonical string, tvInput string, er
 	default:
 		return "", "", fmt.Errorf("timeframe '%s' tidak didukung; gunakan Q, MN, W, D, H4, H1, M15, M5, atau M1", raw)
 	}
+}
+
+func timeframeDuration(canonTF string) time.Duration {
+	switch strings.ToUpper(strings.TrimSpace(canonTF)) {
+	case ila.TFM1:
+		return time.Minute
+	case ila.TFM5:
+		return 5 * time.Minute
+	case ila.TFM15:
+		return 15 * time.Minute
+	case ila.TFH1:
+		return time.Hour
+	case ila.TFH4:
+		return 4 * time.Hour
+	case ila.TFDaily:
+		return 24 * time.Hour
+	case ila.TFWeekly:
+		return 7 * 24 * time.Hour
+	case ila.TFMonthly:
+		return 30 * 24 * time.Hour
+	case ila.TFQuarterly:
+		return 90 * 24 * time.Hour
+	default:
+		return 15 * time.Minute
+	}
+}
+
+func estimateHistoricalFetchLimit(canonTF string, around, now time.Time, reqLimit int) int {
+	barDur := timeframeDuration(canonTF)
+	age := now.UTC().Sub(around.UTC())
+	if age < 0 {
+		age = 0
+	}
+	barsBack := int(age/barDur) + reqLimit + 40
+	if barsBack < 120 {
+		barsBack = 120
+	}
+	if barsBack > discordHistoricalFetchCap {
+		barsBack = discordHistoricalFetchCap
+	}
+	return barsBack
 }
 
 func selectCandleWindow(candles []market.Candle, around time.Time, hasAround bool, limit int) []market.Candle {
