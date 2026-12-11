@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	webview2 "github.com/jchv/go-webview2"
 
@@ -137,6 +138,22 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		}
 	})
 	go bridge.Run(ctx)
+
+	// Jalankan terminal MT5 yang auto-launch-nya aktif sekali saat Desktop startup
+	// setelah jeda singkat agar local bridge dan jaringan siap.
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(4 * time.Second):
+		}
+		entries := vault.Snapshot().MT5AutoLaunch
+		if len(entries) == 0 {
+			return
+		}
+		bridge.writeAlive()
+		autoLaunchConfiguredMT5(entries, nil, nil)
+	}()
 
 	quitClean := func() {
 		quitOnce.Do(func() {
@@ -404,7 +421,65 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 				payload.ServerURL = vault.Snapshot().ServerURL
 			}
 			bridge.writeAlive()
-			return InstallMT5EA(ctx, payload, allowedHost), nil
+			res := InstallMT5EA(ctx, payload, allowedHost)
+			if res.OK && strings.TrimSpace(payload.AccountID) != "" {
+				enabled := true
+				if payload.AutoLaunch != nil {
+					enabled = *payload.AutoLaunch
+				} else {
+					for _, cur := range vault.Snapshot().MT5AutoLaunch {
+						if cur.AccountID == strings.TrimSpace(payload.AccountID) {
+							enabled = cur.Enabled
+							break
+						}
+					}
+				}
+				_ = vault.UpsertMT5AutoLaunch(store.MT5AutoLaunchEntry{
+					AccountID:  strings.TrimSpace(payload.AccountID),
+					InstallDir: strings.TrimSpace(payload.InstallDir),
+					DataDir:    strings.TrimSpace(payload.DataDir),
+					Portable:   payload.Portable,
+					Enabled:    enabled,
+				})
+			}
+			return res, nil
+
+		case "getMT5AutoLaunch":
+			return vault.Snapshot().MT5AutoLaunch, nil
+
+		case "setMT5AutoLaunch":
+			var req struct {
+				AccountID string `json:"account_id"`
+				Enabled   bool   `json:"enabled"`
+			}
+			if err := json.Unmarshal([]byte(arg), &req); err != nil || strings.TrimSpace(req.AccountID) == "" {
+				return map[string]any{"ok": false, "error": "Payload auto-launch MT5 tidak valid"}, nil
+			}
+			entry, found, err := vault.SetMT5AutoLaunchEnabled(req.AccountID, req.Enabled)
+			if err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			if !found {
+				if term := findMT5TerminalByAccountPreset(req.AccountID); term != nil {
+					entry = store.MT5AutoLaunchEntry{
+						AccountID:  strings.TrimSpace(req.AccountID),
+						InstallDir: term.InstallDir,
+						DataDir:    term.DataDir,
+						Portable:   term.Portable,
+						Enabled:    req.Enabled,
+					}
+					if err := vault.UpsertMT5AutoLaunch(entry); err != nil {
+						return map[string]any{"ok": false, "error": err.Error()}, nil
+					}
+					return map[string]any{"ok": true, "entry": entry}, nil
+				}
+				return map[string]any{
+					"ok":            false,
+					"needs_install": true,
+					"error":         "Folder MT5 untuk akun ini belum tersimpan. Klik Pasang ke MT5 sekali terlebih dahulu.",
+				}, nil
+			}
+			return map[string]any{"ok": true, "entry": entry}, nil
 
 		case "getNotificationPrefs":
 			return vault.NotificationPrefs(), nil
@@ -546,6 +621,8 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 				discoverMT5: function(){ return call('discoverMT5'); },
 				browseMT5Folder: function(){ return call('browseMT5Folder'); },
 				installMT5: function(obj){ return call('installMT5', toJSON(obj)); },
+				getMT5AutoLaunch: function(){ return call('getMT5AutoLaunch'); },
+				setMT5AutoLaunch: function(accountId, enabled){ return call('setMT5AutoLaunch', toJSON({ account_id: String(accountId || ''), enabled: Boolean(enabled) })); },
 				getNotificationPrefs: function(){ return call('getNotificationPrefs'); },
 				setNotificationPrefs: function(obj){ return call('setNotificationPrefs', toJSON(obj)); },
 				sendTestNotification: function(){ return call('sendTestNotification'); }

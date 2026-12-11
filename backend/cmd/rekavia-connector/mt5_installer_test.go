@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"ila/backend/internal/desktopconnector/store"
 )
 
 func TestUTF16LEDecodeAndCommonIniPreservesEncryptedWebRequest(t *testing.T) {
@@ -180,5 +182,34 @@ func TestDetectMT5ChartSymbolUsesActiveProfileAndOrderWnd(t *testing.T) {
 	// Jika profil aktif kosong, fallback ke Default lalu EURUSD.
 	if got := detectMT5ChartSymbol(tmp, "Kosong"); got != "EURUSD" {
 		t.Fatalf("want fallback EURUSD when no charts exist, got %q", got)
+	}
+}
+
+func TestAutoLaunchConfiguredMT5DeduplicatesAndSkipsRunning(t *testing.T) {
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+	dirC := t.TempDir()
+	exeA := filepath.Join(dirA, "terminal64.exe")
+	exeB := filepath.Join(dirB, "terminal64.exe")
+	exeC := filepath.Join(dirC, "terminal64.exe")
+	_ = os.WriteFile(exeA, []byte("exe"), 0o644)
+	_ = os.WriteFile(exeB, []byte("exe"), 0o644)
+	_ = os.WriteFile(exeC, []byte("exe"), 0o644)
+
+	running := map[string][]uint32{
+		strings.ToLower(filepath.Clean(exeB)): {4242},
+	}
+	var launched []string
+	n := autoLaunchConfiguredMT5([]store.MT5AutoLaunchEntry{
+		{AccountID: "acc-1", InstallDir: dirA, Enabled: true},
+		{AccountID: "acc-2", InstallDir: dirA, Enabled: true},  // duplikat path -> skip
+		{AccountID: "acc-3", InstallDir: dirB, Enabled: true},  // sudah running -> skip
+		{AccountID: "acc-4", InstallDir: dirC, Enabled: false}, // toggle OFF -> skip
+	}, running, func(exePath, _ string, _ bool) error {
+		launched = append(launched, exePath)
+		return nil
+	})
+	if n != 1 || len(launched) != 1 || launched[0] != exeA {
+		t.Fatalf("launched=%v (n=%d), want only [%s]", launched, n, exeA)
 	}
 }

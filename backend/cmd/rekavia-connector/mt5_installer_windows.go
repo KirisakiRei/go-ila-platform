@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode/utf16"
 	"unsafe"
+
+	"ila/backend/internal/desktopconnector/store"
 )
 
 var (
@@ -40,6 +42,7 @@ const (
 	th32csSnapProcess       = 0x00000002
 	processQueryLimitedInfo = 0x1000
 	wmCloseMT5              = 0x0010
+	swShowMinNoActive       = 7
 	invalidHandleValueMT5   = ^uintptr(0)
 )
 
@@ -87,6 +90,7 @@ type MT5InstallPayload struct {
 	MagicNumber    int64  `json:"magic_number"`
 	ServerURL      string `json:"server_url"`
 	RestartMT5     *bool  `json:"restart_mt5,omitempty"`
+	AutoLaunch     *bool  `json:"auto_launch,omitempty"`
 }
 
 type MT5InstallResult struct {
@@ -1042,4 +1046,102 @@ func anyProcessAlive(pids []uint32) bool {
 		r, _, _ = procProcess32NextW.Call(snap, uintptr(unsafe.Pointer(&pe)))
 	}
 	return false
+}
+
+// launchMT5Minimized membuka terminal64.exe secara minimized (SW_SHOWMINNOACTIVE)
+// agar langsung turun ke taskbar tanpa mengganggu jendela aktif pengguna.
+func launchMT5Minimized(exePath, installDir string, portable bool) error {
+	cmdLine := `"` + exePath + `"`
+	if portable {
+		cmdLine += " /portable"
+	}
+	appPtr, err := syscall.UTF16PtrFromString(exePath)
+	if err != nil {
+		return err
+	}
+	cmdPtr, err := syscall.UTF16PtrFromString(cmdLine)
+	if err != nil {
+		return err
+	}
+	dirPtr, err := syscall.UTF16PtrFromString(installDir)
+	if err != nil {
+		return err
+	}
+	var si syscall.StartupInfo
+	si.Cb = uint32(unsafe.Sizeof(si))
+	si.Flags = syscall.STARTF_USESHOWWINDOW
+	si.ShowWindow = swShowMinNoActive
+	var pi syscall.ProcessInformation
+	if err := syscall.CreateProcess(appPtr, cmdPtr, nil, nil, false, 0, nil, dirPtr, &si, &pi); err != nil {
+		return err
+	}
+	_ = syscall.CloseHandle(pi.Thread)
+	_ = syscall.CloseHandle(pi.Process)
+	return nil
+}
+
+// autoLaunchConfiguredMT5 menjalankan semua terminal MT5 yang toggle auto-launch-nya aktif
+// apabila proses terminal64.exe pada path tersebut belum berjalan.
+func autoLaunchConfiguredMT5(
+	entries []store.MT5AutoLaunchEntry,
+	runningByExe map[string][]uint32,
+	launcher func(exePath, installDir string, portable bool) error,
+) int {
+	if len(entries) == 0 {
+		return 0
+	}
+	if runningByExe == nil {
+		runningByExe, _ = findRunningMT5Processes()
+	}
+	if launcher == nil {
+		launcher = launchMT5Minimized
+	}
+	launched := make(map[string]struct{})
+	count := 0
+	for _, entry := range entries {
+		if !entry.Enabled {
+			continue
+		}
+		installDir := strings.TrimSpace(entry.InstallDir)
+		if installDir == "" {
+			continue
+		}
+		exePath := filepath.Join(installDir, "terminal64.exe")
+		info, err := os.Stat(exePath)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		exeNorm := strings.ToLower(filepath.Clean(exePath))
+		if _, done := launched[exeNorm]; done {
+			continue
+		}
+		if len(runningByExe[exeNorm]) > 0 {
+			launched[exeNorm] = struct{}{}
+			continue
+		}
+		if err := launcher(exePath, installDir, entry.Portable); err == nil {
+			launched[exeNorm] = struct{}{}
+			count++
+		}
+	}
+	return count
+}
+
+// findMT5TerminalByAccountPreset mencari terminal MT5 lokal yang memiliki preset
+// Rekavia_<shortID>.set agar akun MT5 lama tetap dapat menyalakan auto-launch tanpa pasang ulang.
+func findMT5TerminalByAccountPreset(accountID string) *MT5TerminalInfo {
+	shortID := sanitizeMT5ShortID(accountID)
+	presetFile := "Rekavia_" + shortID + ".set"
+	res := DiscoverMT5Terminals()
+	for i := range res.Terminals {
+		term := res.Terminals[i]
+		if strings.TrimSpace(term.DataDir) == "" {
+			continue
+		}
+		p := filepath.Join(term.DataDir, "MQL5", "Presets", presetFile)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return &term
+		}
+	}
+	return nil
 }

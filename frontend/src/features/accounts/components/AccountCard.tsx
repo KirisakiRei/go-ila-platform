@@ -74,6 +74,8 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
   const [localLinked, setLocalLinked] = useState(false)
   const [localBusy, setLocalBusy] = useState(false)
   const [localNotice, setLocalNotice] = useState<string | null>(null)
+  const [mt5AutoLaunch, setMt5AutoLaunch] = useState(false)
+  const [mt5AutoBusy, setMt5AutoBusy] = useState(false)
 
   const desktopBridge = getDesktopBridge()
   const androidBridge =
@@ -82,6 +84,60 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
   const isCrypto = isCryptoBrokerType(account.broker_type)
   const canOneClickLocal = !isCrypto && account.broker_type !== 'mt5' && isNativeApp
   const canOneClickMT5 = account.broker_type === 'mt5' && Boolean(desktopBridge)
+  const supportsMT5AutoLaunch = canOneClickMT5 && typeof desktopBridge?.setMT5AutoLaunch === 'function'
+
+  const refreshMT5AutoLaunch = async () => {
+    if (!desktopBridge?.getMT5AutoLaunch) return
+    try {
+      const list = await desktopBridge.getMT5AutoLaunch()
+      const entry = (list ?? []).find((item) => item.account_id === account.id)
+      setMt5AutoLaunch(Boolean(entry?.enabled))
+    } catch {
+      // Abaikan jika bridge belum mendukung
+    }
+  }
+
+  useEffect(() => {
+    if (!supportsMT5AutoLaunch) return
+    let cancelled = false
+    void desktopBridge
+      ?.getMT5AutoLaunch?.()
+      .then((list) => {
+        if (cancelled) return
+        const entry = (list ?? []).find((item) => item.account_id === account.id)
+        setMt5AutoLaunch(Boolean(entry?.enabled))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [supportsMT5AutoLaunch, desktopBridge, account.id])
+
+  const handleToggleMT5AutoLaunch = async () => {
+    if (!desktopBridge?.setMT5AutoLaunch || mt5AutoBusy) return
+    const next = !mt5AutoLaunch
+    setMt5AutoBusy(true)
+    setLocalNotice(null)
+    try {
+      const res = await desktopBridge.setMT5AutoLaunch(account.id, next)
+      if (!res.ok) {
+        if (res.needs_install) {
+          setLocalNotice(res.error || 'Pasang ke MT5 sekali terlebih dahulu agar folder MT5 tersimpan.')
+          setModalMt5Auto(true)
+        } else {
+          setLocalNotice(res.error || 'Gagal menyimpan pengaturan buka MT5 otomatis.')
+        }
+        return
+      }
+      setMt5AutoLaunch(Boolean(res.entry?.enabled ?? next))
+    } catch (err) {
+      setLocalNotice(
+        err instanceof Error ? err.message : 'Gagal menyimpan pengaturan buka MT5 otomatis.',
+      )
+    } finally {
+      setMt5AutoBusy(false)
+    }
+  }
   const health = account.connector_health
   const remoteClientType = health?.client_type || account.connector_type || ''
   const remoteDeviceLabel =
@@ -317,6 +373,39 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
         {expanded && (
           <div className="flex flex-col gap-2.5 border-t border-border/70 pt-2.5 sm:gap-3 sm:pt-3">
             {showCloudWarning && <PropFirmCloudWarning isPropFirm={Boolean(account.is_prop_firm)} />}
+
+            {supportsMT5AutoLaunch && (
+              <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5 text-[11.5px]">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={mt5AutoLaunch}
+                  disabled={mt5AutoBusy}
+                  onClick={() => void handleToggleMT5AutoLaunch()}
+                  className="flex w-full items-center justify-between gap-2.5 text-left transition-opacity disabled:opacity-60"
+                >
+                  <span className="font-medium text-foreground">
+                    Buka MT5 otomatis saat aplikasi menyala
+                  </span>
+                  <span
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ${
+                      mt5AutoLaunch ? 'bg-foreground' : 'bg-muted-foreground/30'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 rounded-full bg-background shadow-sm transition-transform duration-150 ${
+                        mt5AutoLaunch ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                      }`}
+                    />
+                  </span>
+                </button>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  {mt5AutoLaunch
+                    ? 'Terminal MT5 akun ini otomatis dijalankan di taskbar setiap kali ILA Desktop menyala.'
+                    : 'Aktifkan agar MT5 langsung terbuka di belakang layar saat PC hidup tanpa perlu dibuka manual.'}
+                </p>
+              </div>
+            )}
 
             {!isCrypto && account.broker_type !== 'mt5' && (() => {
               const usesConnector =
@@ -657,6 +746,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
             onClose={() => setModalMt5Auto(false)}
             accountId={account.id}
             accountLabel={account.label}
+            onInstalled={() => void refreshMT5AutoLaunch()}
           />
         )}
 

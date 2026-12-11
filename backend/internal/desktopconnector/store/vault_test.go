@@ -42,4 +42,25 @@ func TestVaultRoundTripAndEncryption(t *testing.T) {
 	if len(reopened.Snapshot().Accounts) != 0 {
 		t.Fatal("account seharusnya sudah terhapus")
 	}
+
+	if err := reopened.UpsertMT5AutoLaunch(MT5AutoLaunchEntry{
+		AccountID:  "mt5-acc-1",
+		InstallDir: `C:\Program Files\MetaTrader 5`,
+		DataDir:    `C:\Users\Test\AppData\Roaming\MetaQuotes\Terminal\ABC`,
+		Enabled:    true,
+	}); err != nil {
+		t.Fatalf("UpsertMT5AutoLaunch: %v", err)
+	}
+	reopened2, err := Open(path)
+	if err != nil {
+		t.Fatalf("Reopen2 vault: %v", err)
+	}
+	mt5List := reopened2.Snapshot().MT5AutoLaunch
+	if len(mt5List) != 1 || mt5List[0].AccountID != "mt5-acc-1" || !mt5List[0].Enabled {
+		t.Fatalf("unexpected MT5AutoLaunch after reopen: %+v", mt5List)
+	}
+	updated, found, err := reopened2.SetMT5AutoLaunchEnabled("mt5-acc-1", false)
+	if err != nil || !found || updated.Enabled {
+		t.Fatalf("SetMT5AutoLaunchEnabled failed: entry=%+v found=%v err=%v", updated, found, err)
+	}
 }

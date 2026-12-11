@@ -29,6 +29,7 @@ interface Mt5OneClickModalProps {
   initialToken?: string
   initialMagic?: number
   onConnected?: (health: ConnectorHealth) => void
+  onInstalled?: () => void
 }
 
 type Phase = 'select' | 'installing' | 'waiting' | 'connected' | 'timeout'
@@ -41,6 +42,7 @@ export function Mt5OneClickModal({
   initialToken,
   initialMagic,
   onConnected,
+  onInstalled,
 }: Mt5OneClickModalProps) {
   const queryClient = useQueryClient()
   const bridge = getDesktopBridge()
@@ -55,6 +57,7 @@ export function Mt5OneClickModal({
   const [error, setError] = useState<string | null>(null)
   const [installResult, setInstallResult] = useState<MT5InstallResult | null>(null)
   const [liveHealth, setLiveHealth] = useState<ConnectorHealth | null>(null)
+  const [autoLaunch, setAutoLaunch] = useState(true)
 
   const scan = useCallback(async () => {
     const b = getDesktopBridge()
@@ -84,8 +87,19 @@ export function Mt5OneClickModal({
     setLiveHealth(null)
     if (supportsMT5Install) {
       void scan()
+      if (bridge?.getMT5AutoLaunch) {
+        void bridge
+          .getMT5AutoLaunch()
+          .then((list) => {
+            const existing = (list ?? []).find((item) => item.account_id === accountId)
+            setAutoLaunch(existing ? Boolean(existing.enabled) : true)
+          })
+          .catch(() => {
+            setAutoLaunch(true)
+          })
+      }
     }
-  }, [open, scan, supportsMT5Install])
+  }, [open, supportsMT5Install, scan, bridge, accountId])
 
   // Poll status koneksi dari server setelah MT5 dibuka ulang.
   useEffect(() => {
@@ -171,6 +185,7 @@ export function Mt5OneClickModal({
         connector_token: token,
         magic_number: magic,
         restart_mt5: true,
+        auto_launch: autoLaunch,
       })
 
       if (!res.ok) {
@@ -179,6 +194,7 @@ export function Mt5OneClickModal({
         return
       }
 
+      onInstalled?.()
       setInstallResult(res)
       setPhase('waiting')
     } catch (err) {
@@ -366,6 +382,26 @@ export function Mt5OneClickModal({
                       )
                     })}
                   </div>
+                )}
+
+                {selected && (
+                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2 text-[11.5px] text-foreground">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-border accent-foreground"
+                      checked={autoLaunch}
+                      onChange={(e) => setAutoLaunch(e.target.checked)}
+                    />
+                    <span className="leading-snug">
+                      <span className="font-medium">
+                        Buka MT5 otomatis saat ILA Desktop menyala
+                      </span>
+                      <span className="mt-0.5 block text-[10.5px] text-muted-foreground">
+                        Menjalankan terminal MT5 di taskbar secara otomatis ketika PC dinyalakan agar
+                        EA langsung terhubung.
+                      </span>
+                    </span>
+                  </label>
                 )}
 
                 {selected && !selected.has_login && (

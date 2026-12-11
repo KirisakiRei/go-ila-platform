@@ -53,14 +53,25 @@ func DefaultNotificationPrefs() NotificationPrefs {
 	}
 }
 
+// MT5AutoLaunchEntry menyimpan jalur instalasi MT5 lokal per akun agar Desktop
+// dapat membuka terminal MT5 secara otomatis (minimized) saat aplikasi menyala.
+type MT5AutoLaunchEntry struct {
+	AccountID  string `json:"account_id"`
+	InstallDir string `json:"install_dir"`
+	DataDir    string `json:"data_dir"`
+	Portable   bool   `json:"portable,omitempty"`
+	Enabled    bool   `json:"enabled"`
+}
+
 // VaultData adalah isi utuh brankas lokal terenkripsi.
 type VaultData struct {
-	ServerURL            string             `json:"server_url"`
-	DeviceID             string             `json:"device_id"`
-	StartMinimized       bool               `json:"start_minimized,omitempty"`
-	ShortcutsInitialized bool               `json:"shortcuts_initialized,omitempty"`
-	Notifications        *NotificationPrefs `json:"notifications,omitempty"`
-	Accounts             []AccountConfig    `json:"accounts"`
+	ServerURL            string               `json:"server_url"`
+	DeviceID             string               `json:"device_id"`
+	StartMinimized       bool                 `json:"start_minimized,omitempty"`
+	ShortcutsInitialized bool                 `json:"shortcuts_initialized,omitempty"`
+	Notifications        *NotificationPrefs   `json:"notifications,omitempty"`
+	Accounts             []AccountConfig      `json:"accounts"`
+	MT5AutoLaunch        []MT5AutoLaunchEntry `json:"mt5_auto_launch,omitempty"`
 }
 
 // Vault mengelola penyimpanan terenkripsi di %LOCALAPPDATA%\RekaviaConnector
@@ -133,7 +144,46 @@ func (v *Vault) Snapshot() VaultData {
 	defer v.mu.Unlock()
 	out := v.data
 	out.Accounts = append([]AccountConfig(nil), v.data.Accounts...)
+	out.MT5AutoLaunch = append([]MT5AutoLaunchEntry(nil), v.data.MT5AutoLaunch...)
 	return out
+}
+
+func (v *Vault) UpsertMT5AutoLaunch(entry MT5AutoLaunchEntry) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	entry.AccountID = strings.TrimSpace(entry.AccountID)
+	entry.InstallDir = strings.TrimSpace(entry.InstallDir)
+	entry.DataDir = strings.TrimSpace(entry.DataDir)
+	if entry.AccountID == "" || entry.InstallDir == "" {
+		return errors.New("account_id dan install_dir MT5 wajib diisi")
+	}
+	if entry.DataDir == "" {
+		entry.DataDir = entry.InstallDir
+	}
+	for i := range v.data.MT5AutoLaunch {
+		if v.data.MT5AutoLaunch[i].AccountID == entry.AccountID {
+			v.data.MT5AutoLaunch[i] = entry
+			return v.saveLocked()
+		}
+	}
+	v.data.MT5AutoLaunch = append(v.data.MT5AutoLaunch, entry)
+	return v.saveLocked()
+}
+
+func (v *Vault) SetMT5AutoLaunchEnabled(accountID string, enabled bool) (MT5AutoLaunchEntry, bool, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	accountID = strings.TrimSpace(accountID)
+	for i := range v.data.MT5AutoLaunch {
+		if v.data.MT5AutoLaunch[i].AccountID == accountID {
+			v.data.MT5AutoLaunch[i].Enabled = enabled
+			if err := v.saveLocked(); err != nil {
+				return MT5AutoLaunchEntry{}, true, err
+			}
+			return v.data.MT5AutoLaunch[i], true, nil
+		}
+	}
+	return MT5AutoLaunchEntry{}, false, nil
 }
 
 func (v *Vault) SetServerURL(rawURL string) error {
