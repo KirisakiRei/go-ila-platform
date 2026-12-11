@@ -96,6 +96,9 @@ func TestUpsertPermanentMT5ChartCreatesAndUpdatesIdempotently(t *testing.T) {
 	if !strings.Contains(c3, "name=RekaviaConnector") || !strings.Contains(c3, "InpConnectorToken=rkv_tok_awal_1234") || !strings.Contains(c3, "expertmode=1") {
 		t.Fatalf("chart03.chr missing expected expert block:\n%s", c3)
 	}
+	if strings.Contains(c3, "\r\r\n") {
+		t.Fatalf("chart03.chr must not contain double CR (\\r\\r\\n)")
+	}
 	ordRaw, _ := os.ReadFile(filepath.Join(profileDir, "order.wnd"))
 	if !strings.Contains(decodeTextAuto(ordRaw), "chart03.chr") {
 		t.Fatalf("order.wnd missing chart03.chr: %s", decodeTextAuto(ordRaw))
@@ -112,6 +115,9 @@ func TestUpsertPermanentMT5ChartCreatesAndUpdatesIdempotently(t *testing.T) {
 	c3Updated := decodeTextAuto(c3UpdatedRaw)
 	if !strings.Contains(c3Updated, "InpConnectorToken=rkv_tok_baru_9999") || strings.Contains(c3Updated, "rkv_tok_awal_1234") {
 		t.Fatalf("chart03.chr was not updated with new token:\n%s", c3Updated)
+	}
+	if strings.Contains(c3Updated, "\r\r\n") {
+		t.Fatalf("updated chart03.chr must not contain double CR (\\r\\r\\n) that breaks MT5 <expert> parser")
 	}
 }
 

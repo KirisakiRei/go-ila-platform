@@ -261,17 +261,20 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		return MT5InstallResult{OK: false, Error: "URL server tidak tepercaya."}
 	}
 
-	// 1. Unduh RekaviaConnector.ex5 terbaru ke MQL5\Experts\
+	// 1. Unduh RekaviaConnector.ex5 ke berkas staging terlebih dahulu agar jika
+	// unduhan/token gagal, MT5 milik pengguna tidak ikut ditutup sia-sia.
 	expertsDir := filepath.Join(dataDir, "MQL5", "Experts")
 	if err := os.MkdirAll(expertsDir, 0o755); err != nil {
 		return MT5InstallResult{OK: false, Error: "Gagal membuat folder MQL5\\Experts: " + err.Error()}
 	}
 	eaDst := filepath.Join(expertsDir, "RekaviaConnector.ex5")
-	if err := downloadMT5CompiledEA(ctx, serverURL+"/api/v1/connectors/downloads/mt5-ea", token, eaDst); err != nil {
+	eaStage := eaDst + ".stage"
+	defer os.Remove(eaStage)
+	if err := downloadMT5CompiledEA(ctx, serverURL+"/api/v1/connectors/downloads/mt5-ea", token, eaStage); err != nil {
 		return MT5InstallResult{OK: false, Error: err.Error()}
 	}
 
-	// 2. Tulis preset .set ke MQL5\Presets\
+	// 2. Siapkan folder preset & config dan baca info login/profil aktif sebelum restart.
 	presetsDir := filepath.Join(dataDir, "MQL5", "Presets")
 	if err := os.MkdirAll(presetsDir, 0o755); err != nil {
 		return MT5InstallResult{OK: false, Error: "Gagal membuat folder MQL5\\Presets: " + err.Error()}
@@ -292,11 +295,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		serverURL,
 		req.MagicNumber,
 	)
-	if err := os.WriteFile(presetPath, encodeUTF16LEBOM(setContent), 0o600); err != nil {
-		return MT5InstallResult{OK: false, Error: "Gagal menulis file preset .set: " + err.Error()}
-	}
 
-	// 3. Siapkan folder config dan baca info login/profil aktif sebelum restart.
 	configDir := filepath.Join(dataDir, "config")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder config MT5: " + err.Error()}
@@ -316,11 +315,28 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		shouldRestart = *req.RestartMT5
 	}
 
+	commitEAAndPreset := func() error {
+		if err := os.Rename(eaStage, eaDst); err != nil {
+			rawEA, readErr := os.ReadFile(eaStage)
+			if readErr != nil {
+				return fmt.Errorf("gagal membaca berkas EA staging: %w", readErr)
+			}
+			if wErr := os.WriteFile(eaDst, rawEA, 0o644); wErr != nil {
+				return fmt.Errorf("gagal memasang berkas RekaviaConnector.ex5: %w", wErr)
+			}
+			_ = os.Remove(eaStage)
+		}
+		if err := os.WriteFile(presetPath, encodeUTF16LEBOM(setContent), 0o600); err != nil {
+			return fmt.Errorf("gagal menulis file preset .set: %w", err)
+		}
+		return nil
+	}
+
 	restarted := false
 	symbol := ""
 	if shouldRestart {
-		// 4. Tutup MT5 secara halus (WM_CLOSE) jika sedang berjalan agar tidak menimpa
-		// common.ini maupun profil chart saat keluar.
+		// 3. Tutup MT5 secara halus (WM_CLOSE) terlebih dahulu sebelum menimpa .ex5,
+		// common.ini, maupun profil chart agar MT5 tidak menimpa balik saat keluar.
 		exeNorm := strings.ToLower(filepath.Clean(exePath))
 		runningByExe, unreadableMT5 := findRunningMT5Processes()
 		if pids := runningByExe[exeNorm]; len(pids) > 0 {
@@ -337,6 +353,11 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 				OK:    false,
 				Error: "MetaTrader 5 masih berjalan (kemungkinan dibuka sebagai Administrator). Tutup MetaTrader 5 secara manual lalu klik Pasang lagi.",
 			}
+		}
+
+		// 4. Pasang berkas .ex5 dan preset .set saat MT5 sudah benar-benar berhenti.
+		if err := commitEAAndPreset(); err != nil {
+			return MT5InstallResult{OK: false, Error: err.Error()}
 		}
 
 		// 5. Pastikan Algo Trading aktif pada common.ini tanpa merusak baris lain (termasuk WebRequestUrl hex).
@@ -370,6 +391,9 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		}
 		restarted = true
 	} else {
+		if err := commitEAAndPreset(); err != nil {
+			return MT5InstallResult{OK: false, Error: err.Error()}
+		}
 		symbol = detectMT5ChartSymbol(dataDir, profileName)
 		if err := upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL, req.MagicNumber); err != nil {
 			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart MT5: " + err.Error()}
@@ -636,16 +660,21 @@ func buildPermanentMT5ChartContent(symbol, token, serverURL string, magicNumber 
 }
 
 func replaceOrAppendExpertBlock(chartContent, expertBlock string) string {
-	normalized := strings.ReplaceAll(chartContent, "\r\n", "\n")
-	startIdx := strings.Index(strings.ToLower(normalized), "<expert>")
-	endIdx := strings.Index(strings.ToLower(normalized), "</expert>")
-	if startIdx >= 0 && endIdx > startIdx {
-		replaced := normalized[:startIdx] + expertBlock + normalized[endIdx+len("</expert>"):]
+	// Normalisasi kedua input ke LF murni sebelum digabung agar konversi akhir
+	// ke CRLF tidak pernah menghasilkan \r\r\n yang membuat parser MT5 menolak blok <expert>.
+	normalized := strings.ReplaceAll(strings.ReplaceAll(chartContent, "\r\n", "\n"), "\r", "")
+	cleanExpert := strings.ReplaceAll(strings.ReplaceAll(expertBlock, "\r\n", "\n"), "\r", "")
+
+	lower := strings.ToLower(normalized)
+	startIdx := strings.Index(lower, "<expert>")
+	endIdx := strings.Index(lower, "</expert>")
+	if startIdx >= 0 && endIdx > startIdx && endIdx+len("</expert>") <= len(normalized) {
+		replaced := normalized[:startIdx] + cleanExpert + normalized[endIdx+len("</expert>"):]
 		return strings.ReplaceAll(replaced, "\n", "\r\n")
 	}
-	closeChart := strings.LastIndex(strings.ToLower(normalized), "</chart>")
-	if closeChart >= 0 {
-		inserted := normalized[:closeChart] + expertBlock + "\n" + normalized[closeChart:]
+	closeChart := strings.LastIndex(lower, "</chart>")
+	if closeChart >= 0 && closeChart <= len(normalized) {
+		inserted := normalized[:closeChart] + cleanExpert + "\n" + normalized[closeChart:]
 		return strings.ReplaceAll(inserted, "\n", "\r\n")
 	}
 	return strings.ReplaceAll(normalized, "\n", "\r\n")
