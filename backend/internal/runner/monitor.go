@@ -373,7 +373,22 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 		}
 	}
 
-	if err := s.store.ClosePosition(ctx, pos); err != nil {
+	type atomicPositionCloser interface {
+		ClosePositionIfOpen(ctx context.Context, pos *model.Position) (bool, error)
+	}
+	if atomicCloser, ok := s.store.(atomicPositionCloser); ok {
+		closedNow, err := atomicCloser.ClosePositionIfOpen(ctx, pos)
+		if err != nil {
+			s.logger.Error("gagal menutup posisi",
+				"position_id", pos.ID, "error", err.Error())
+			return
+		}
+		if !closedNow {
+			s.logger.Info("posisi sudah ditutup oleh proses lain; lewati pencatatan ganda",
+				"position_id", pos.ID, "ticket", pos.TicketNumber)
+			return
+		}
+	} else if err := s.store.ClosePosition(ctx, pos); err != nil {
 		s.logger.Error("gagal menutup posisi",
 			"position_id", pos.ID, "error", err.Error())
 		return

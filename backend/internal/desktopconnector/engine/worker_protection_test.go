@@ -48,3 +48,43 @@ func TestResolveConnectorProtection(t *testing.T) {
 		}
 	})
 }
+
+func TestRehydrateTrackedPositionsAfterRestart(t *testing.T) {
+	w := &accountWorker{
+		tracked: make(map[string]*trackedPosition),
+	}
+	items := []dto.ConnectorTrackedPosition{{
+		Ticket:          "T-100",
+		Symbol:          "XAUUSD",
+		Side:            "BUY",
+		OpenPrice:       2650,
+		InitialSL:       2640,
+		InitialLots:     1.0,
+		CurrentLots:     0.5,
+		SLStepDone:      1,
+		PartialStepDone: 1,
+		SLRules: []model.SLMoveRule{
+			{TriggerR: 1.0, MoveSLToR: 0},
+			{TriggerR: 2.0, MoveSLToR: 1.0},
+		},
+		PartialRules: []model.PartialCloseRule{
+			{TriggerR: 1.5, Percent: 50},
+		},
+	}}
+
+	w.rehydrateTrackedLocked(items)
+	tp := w.tracked["T-100"]
+	if tp == nil {
+		t.Fatal("posisi T-100 seharusnya dipulihkan ke w.tracked")
+	}
+	if tp.slStepDone != 1 || tp.partialStepDone != 1 || tp.initialSL != 2640 || tp.initialLots != 1.0 {
+		t.Fatalf("state rehydrate tidak sesuai: %+v", tp)
+	}
+
+	// Progress lokal lebih maju tidak boleh mundur saat heartbeat berikutnya datang.
+	tp.slStepDone = 2
+	w.rehydrateTrackedLocked(items)
+	if tp.slStepDone != 2 {
+		t.Fatalf("slStepDone lokal tidak boleh mundur, dapat %d", tp.slStepDone)
+	}
+}

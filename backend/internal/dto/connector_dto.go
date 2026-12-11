@@ -87,11 +87,29 @@ type ConnectorAccountConfig struct {
 	IsFrozen             bool                     `json:"is_frozen"`
 }
 
+// ConnectorTrackedPosition membawa snapshot posisi OPEN beserta aturan proteksinya
+// pada balasan Heartbeat agar konektor memulihkan pemantauan Auto Move SL dan
+// Partial Close setelah restart (rehydrate).
+type ConnectorTrackedPosition struct {
+	Ticket          string                   `json:"ticket"`
+	Symbol          string                   `json:"symbol"`
+	Side            string                   `json:"side"`
+	OpenPrice       float64                  `json:"open_price"`
+	InitialSL       float64                  `json:"initial_sl"`
+	InitialLots     float64                  `json:"initial_lots"`
+	CurrentLots     float64                  `json:"current_lots"`
+	SLStepDone      int                      `json:"sl_step_done"`
+	PartialStepDone int                      `json:"partial_step_done"`
+	SLRules         []model.SLMoveRule       `json:"sl_rules,omitempty"`
+	PartialRules    []model.PartialCloseRule `json:"partial_rules,omitempty"`
+}
+
 // ConnectorHeartbeatResponse adalah balasan heartbeat beserta konfigurasi akun terkini.
 type ConnectorHeartbeatResponse struct {
-	ServerTime time.Time              `json:"server_time"`
-	LeaseTTL   int                    `json:"lease_ttl_seconds"`
-	Config     ConnectorAccountConfig `json:"config"`
+	ServerTime    time.Time                  `json:"server_time"`
+	LeaseTTL      int                        `json:"lease_ttl_seconds"`
+	Config        ConnectorAccountConfig     `json:"config"`
+	OpenPositions []ConnectorTrackedPosition `json:"open_positions,omitempty"`
 }
 
 // ConnectorProtectionPayload adalah snapshot aturan BE/Partial yang disertakan pada perintah OPEN.

@@ -29,6 +29,7 @@ type desktopUpdater struct {
 	logs           *engine.RingLog
 	tokensProvider func() []string
 	onReady        func(version string)
+	discoverMT5    func() MT5DiscoverResult
 	client         *http.Client
 
 	mu           sync.Mutex
@@ -124,6 +125,11 @@ func (u *desktopUpdater) CheckAndDownload(ctx context.Context) desktopUpdateStat
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&parsed); err != nil {
 		return u.setError("Format manifest tidak sah")
 	}
+
+	// Sinkronkan MT5 EA di latar belakang setiap kali manifest dicek,
+	// independen dari status pembaruan aplikasi Desktop sendiri.
+	u.syncMT5EA(ctx, parsed.Data.MT5EA)
+
 	entry := parsed.Data.DesktopWin
 	if entry == nil || strings.TrimSpace(entry.Version) == "" {
 		return u.setUpToDate()
@@ -174,10 +180,7 @@ func (u *desktopUpdater) CheckAndDownload(ctx context.Context) desktopUpdateStat
 	partPath := targetPath + ".part"
 	_ = os.Remove(partPath)
 
-	var tokens []string
-	if u.tokensProvider != nil {
-		tokens = u.tokensProvider()
-	}
+	tokens := u.collectAuthTokens(nil)
 	if len(tokens) == 0 {
 		tokens = []string{""}
 	}
@@ -409,4 +412,261 @@ func fileMatchesSHA256(path, expectedHex string) bool {
 		return false
 	}
 	return strings.EqualFold(hex.EncodeToString(h.Sum(nil)), expectedHex)
+}
+
+// syncMT5EA memeriksa semua terminal MT5 yang sudah terpasang RekaviaConnector.ex5
+// dan memperbarui binary .ex5 secara otomatis bila SHA-256 berbeda dari manifest server.
+// MT5 akan melakukan hot-reload pada .ex5 secara otomatis tanpa user perlu menautkan ulang.
+func (u *desktopUpdater) syncMT5EA(ctx context.Context, entry *desktopManifestEntry) {
+	if entry == nil {
+		return
+	}
+	expectedHash := strings.ToLower(strings.TrimSpace(entry.SHA256))
+	if len(expectedHash) != 64 {
+		return
+	}
+	rawURL := strings.TrimSpace(entry.DownloadURL)
+	if rawURL == "" {
+		rawURL = "/api/v1/connectors/downloads/mt5-ea"
+	}
+	downloadURL, err := u.resolveDownloadURL(rawURL)
+	if err != nil {
+		if u.logs != nil {
+			u.logs.Add("WARN", "Updater", "URL unduhan MT5 EA tidak valid: "+err.Error())
+		}
+		return
+	}
+
+	discover := u.discoverMT5
+	if discover == nil {
+		discover = DiscoverMT5Terminals
+	}
+	res := discover()
+	if !res.OK || len(res.Terminals) == 0 {
+		return
+	}
+
+	var outdated []MT5TerminalInfo
+	for _, term := range res.Terminals {
+		if !term.EAInstalled || strings.TrimSpace(term.DataDir) == "" {
+			continue
+		}
+		eaPath := filepath.Join(term.DataDir, "MQL5", "Experts", "RekaviaConnector.ex5")
+		if _, statErr := os.Stat(eaPath); statErr != nil {
+			continue
+		}
+		if !fileMatchesSHA256(eaPath, expectedHash) {
+			outdated = append(outdated, term)
+		}
+	}
+	if len(outdated) == 0 {
+		return
+	}
+
+	tokens := u.collectAuthTokens(res.Terminals)
+	if len(tokens) == 0 {
+		tokens = []string{""}
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+
+	var dlResp *http.Response
+	for i, tok := range tokens {
+		dlReq, reqErr := http.NewRequestWithContext(reqCtx, http.MethodGet, downloadURL, nil)
+		if reqErr != nil {
+			return
+		}
+		if tok != "" {
+			dlReq.Header.Set("Authorization", "Bearer "+tok)
+		}
+		resp, doErr := u.client.Do(dlReq)
+		if doErr != nil {
+			if u.logs != nil {
+				u.logs.Add("WARN", "Updater", "Gagal mengunduh pembaruan MT5 EA: "+doErr.Error())
+			}
+			return
+		}
+		if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && i+1 < len(tokens) {
+			_ = resp.Body.Close()
+			continue
+		}
+		dlResp = resp
+		break
+	}
+	if dlResp == nil {
+		return
+	}
+	defer dlResp.Body.Close()
+	if dlResp.StatusCode != http.StatusOK {
+		if u.logs != nil {
+			u.logs.Add("WARN", "Updater", fmt.Sprintf("Unduhan pembaruan MT5 EA HTTP %d", dlResp.StatusCode))
+		}
+		return
+	}
+
+	data, err := io.ReadAll(io.LimitReader(dlResp.Body, 4*1024*1024))
+	if err != nil || len(data) < 4096 {
+		return
+	}
+	head := strings.TrimSpace(string(data[:minInt(len(data), 128)]))
+	if strings.HasPrefix(head, "//+") || strings.HasPrefix(strings.ToLower(head), "<!doctype") || strings.HasPrefix(strings.ToLower(head), "<html") {
+		return
+	}
+	actualSum := sha256.Sum256(data)
+	if !strings.EqualFold(hex.EncodeToString(actualSum[:]), expectedHash) {
+		if u.logs != nil {
+			u.logs.Add("WARN", "Updater", "Verifikasi SHA-256 MT5 EA tidak cocok; pembaruan dibatalkan")
+		}
+		return
+	}
+
+	updated := 0
+	for _, term := range outdated {
+		eaPath := filepath.Join(term.DataDir, "MQL5", "Experts", "RekaviaConnector.ex5")
+		if err := replaceFileAtomicallyOrOverwrite(eaPath, data); err != nil {
+			if u.logs != nil {
+				u.logs.Add("WARN", "Updater", fmt.Sprintf("Gagal memperbarui EA di %s: %v", term.Name, err))
+			}
+			continue
+		}
+		updated++
+	}
+	if updated > 0 && u.logs != nil {
+		ver := strings.TrimSpace(entry.Version)
+		if ver == "" {
+			ver = expectedHash[:8]
+		}
+		u.logs.Add("INFO", "Updater", fmt.Sprintf("EA MT5 otomatis diperbarui ke v%s pada %d terminal", ver, updated))
+	}
+}
+
+func replaceFileAtomicallyOrOverwrite(dstPath string, data []byte) error {
+	tmp := dstPath + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err == nil {
+		if err := os.Rename(tmp, dstPath); err == nil {
+			return nil
+		}
+		_ = os.Remove(tmp)
+	}
+	return os.WriteFile(dstPath, data, 0o644)
+}
+
+func (u *desktopUpdater) collectAuthTokens(terminals []MT5TerminalInfo) []string {
+	seen := make(map[string]struct{})
+	out := make([]string, 0, 4)
+	add := func(raw string) {
+		tok := strings.TrimSpace(raw)
+		if tok == "" {
+			return
+		}
+		if _, dup := seen[tok]; dup {
+			return
+		}
+		seen[tok] = struct{}{}
+		out = append(out, tok)
+	}
+
+	if u.tokensProvider != nil {
+		for _, tok := range u.tokensProvider() {
+			add(tok)
+		}
+	}
+
+	if len(terminals) == 0 {
+		discover := u.discoverMT5
+		if discover == nil {
+			discover = DiscoverMT5Terminals
+		}
+		res := discover()
+		if res.OK {
+			terminals = res.Terminals
+		}
+	}
+	for _, term := range terminals {
+		if strings.TrimSpace(term.DataDir) == "" {
+			continue
+		}
+		for _, tok := range extractMT5ConnectorTokens(term.DataDir) {
+			add(tok)
+		}
+	}
+	return out
+}
+
+// extractMT5ConnectorTokens membaca InpConnectorToken dari preset Rekavia_*.set
+// atau berkas chart aktif agar user MT5-only tetap bisa mengunduh pembaruan resmi.
+func extractMT5ConnectorTokens(dataDir string) []string {
+	var tokens []string
+	seen := make(map[string]struct{})
+	addFromText := func(txt string) {
+		for _, line := range strings.Split(strings.ReplaceAll(txt, "\r\n", "\n"), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if len(trimmed) < len("InpConnectorToken=")+8 {
+				continue
+			}
+			if !strings.HasPrefix(trimmed, "InpConnectorToken=") {
+				continue
+			}
+			tok := strings.TrimSpace(strings.TrimPrefix(trimmed, "InpConnectorToken="))
+			if idx := strings.IndexAny(tok, "|;"); idx >= 0 {
+				tok = strings.TrimSpace(tok[:idx])
+			}
+			if len(tok) < 8 {
+				continue
+			}
+			if _, dup := seen[tok]; !dup {
+				seen[tok] = struct{}{}
+				tokens = append(tokens, tok)
+			}
+		}
+	}
+
+	presetsDir := filepath.Join(dataDir, "MQL5", "Presets")
+	if entries, err := os.ReadDir(presetsDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			lower := strings.ToLower(e.Name())
+			if !strings.HasPrefix(lower, "rekavia_") || !strings.HasSuffix(lower, ".set") {
+				continue
+			}
+			if raw, rErr := os.ReadFile(filepath.Join(presetsDir, e.Name())); rErr == nil {
+				addFromText(decodeTextAuto(raw))
+			}
+		}
+	}
+
+	if len(tokens) > 0 {
+		return tokens
+	}
+
+	chartsRoot := filepath.Join(dataDir, "MQL5", "Profiles", "Charts")
+	if profiles, err := os.ReadDir(chartsRoot); err == nil {
+		for _, prof := range profiles {
+			if !prof.IsDir() {
+				continue
+			}
+			profDir := filepath.Join(chartsRoot, prof.Name())
+			files, fErr := os.ReadDir(profDir)
+			if fErr != nil {
+				continue
+			}
+			for _, f := range files {
+				if f.IsDir() || !strings.HasSuffix(strings.ToLower(f.Name()), ".chr") {
+					continue
+				}
+				raw, rErr := os.ReadFile(filepath.Join(profDir, f.Name()))
+				if rErr != nil {
+					continue
+				}
+				txt := decodeTextAuto(raw)
+				if strings.Contains(strings.ToLower(txt), "name=rekaviaconnector") {
+					addFromText(txt)
+				}
+			}
+		}
+	}
+	return tokens
 }

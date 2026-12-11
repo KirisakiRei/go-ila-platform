@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.22"
+#property version   "1.23"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -113,7 +113,9 @@ void TrackPosition(
    const double &slMove[],
    const int    partialCount,
    const double &pTrig[],
-   const int    &pPct[]
+   const int    &pPct[],
+   const int    slStepDone = 0,
+   const int    partialStepDone = 0
 )
 {
    for(int i = 0; i < MAX_TRACKED_POSITIONS; i++)
@@ -128,14 +130,14 @@ void TrackPosition(
          g_tracked[i].initialSL        = sl;
          g_tracked[i].initialLots      = lots;
          g_tracked[i].slRuleCount      = MathMin(slCount, MAX_PROT_RULES);
-         g_tracked[i].slStepDone       = 0;
+         g_tracked[i].slStepDone       = slStepDone;
          for(int s = 0; s < g_tracked[i].slRuleCount; s++)
          {
             g_tracked[i].slTriggerR[s] = slTrig[s];
             g_tracked[i].slMoveToR[s]  = slMove[s];
          }
          g_tracked[i].partialRuleCount = MathMin(partialCount, MAX_PROT_RULES);
-         g_tracked[i].partialStepDone  = 0;
+         g_tracked[i].partialStepDone  = partialStepDone;
          for(int p = 0; p < g_tracked[i].partialRuleCount; p++)
          {
             g_tracked[i].partialTriggerR[p] = pTrig[p];
@@ -143,6 +145,102 @@ void TrackPosition(
          }
          return;
       }
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Pulihkan aturan proteksi posisi OPEN dari balasan Heartbeat      |
+//+------------------------------------------------------------------+
+void RehydrateTrackedFromHeartbeat(const string resp)
+{
+   string posItems[];
+   int count = JsonSplitObjectArray(resp, "open_positions", posItems, MAX_TRACKED_POSITIONS);
+   for(int idx = 0; idx < count; idx++)
+   {
+      string ticketStr = JsonGetString(posItems[idx], "ticket");
+      if(ticketStr == "")
+         continue;
+      ulong ticket = (ulong)StringToInteger(ticketStr);
+      if(ticket == 0)
+         continue;
+
+      int slStep = (int)JsonGetLong(posItems[idx], "sl_step_done", 0);
+      int pStep  = (int)JsonGetLong(posItems[idx], "partial_step_done", 0);
+
+      // Bila sudah dilacak di memori lokal, cukup selaraskan kemajuan step dari server.
+      bool alreadyTracked = false;
+      for(int j = 0; j < MAX_TRACKED_POSITIONS; j++)
+      {
+         if(g_tracked[j].active && g_tracked[j].ticket == ticket)
+         {
+            if(slStep > g_tracked[j].slStepDone)
+               g_tracked[j].slStepDone = slStep;
+            if(pStep > g_tracked[j].partialStepDone)
+               g_tracked[j].partialStepDone = pStep;
+            alreadyTracked = true;
+            break;
+         }
+      }
+      if(alreadyTracked)
+         continue;
+
+      if(!PositionSelectByTicket(ticket))
+         continue;
+
+      double slTrig[MAX_PROT_RULES];
+      double slMove[MAX_PROT_RULES];
+      int slCount = 0;
+      string slItems[];
+      int parsedSL = JsonSplitObjectArray(posItems[idx], "sl_rules", slItems, MAX_PROT_RULES);
+      for(int si = 0; si < parsedSL; si++)
+      {
+         double tr = JsonGetDouble(slItems[si], "trigger_r", 0.0);
+         double mv = JsonGetDouble(slItems[si], "move_sl_to_r", 0.0);
+         if(tr > 0.0)
+         {
+            slTrig[slCount] = tr;
+            slMove[slCount] = mv;
+            slCount++;
+         }
+      }
+
+      double pTrig[MAX_PROT_RULES];
+      int pPct[MAX_PROT_RULES];
+      int partialCount = 0;
+      string pItems[];
+      int parsedP = JsonSplitObjectArray(posItems[idx], "partial_rules", pItems, MAX_PROT_RULES);
+      for(int pi = 0; pi < parsedP; pi++)
+      {
+         double tr = JsonGetDouble(pItems[pi], "trigger_r", 0.0);
+         int pct = (int)JsonGetLong(pItems[pi], "percent", 0);
+         if(tr > 0.0 && pct > 0 && pct < 100)
+         {
+            pTrig[partialCount] = tr;
+            pPct[partialCount]  = pct;
+            partialCount++;
+         }
+      }
+      if(slCount == 0 && partialCount == 0)
+         continue;
+
+      string brokerSym = PositionGetString(POSITION_SYMBOL);
+      string side = JsonGetString(posItems[idx], "side");
+      StringToUpper(side);
+      if(side == "")
+         side = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+
+      double openPrice = JsonGetDouble(posItems[idx], "open_price", 0.0);
+      if(openPrice <= 0.0)
+         openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+      double initSL = JsonGetDouble(posItems[idx], "initial_sl", 0.0);
+      if(initSL <= 0.0)
+         initSL = PositionGetDouble(POSITION_SL);
+      double initLots = JsonGetDouble(posItems[idx], "initial_lots", 0.0);
+      if(initLots <= 0.0)
+         initLots = PositionGetDouble(POSITION_VOLUME);
+
+      TrackPosition(ticket, brokerSym, side, openPrice, initSL, initLots, slCount, slTrig, slMove, partialCount, pTrig, pPct, slStep, pStep);
+      Print("[Rekavia] Memulihkan proteksi posisi #", ticket, " (", brokerSym, " SL=", slStep, "/", slCount, " Partial=", pStep, "/", partialCount, ")");
    }
 }
 
@@ -188,6 +286,7 @@ void SendHeartbeat(const bool includeSymbols)
       g_heartbeatBackoffSec = 0;
       if(login > 0)
          g_initialSynced = true;
+      RehydrateTrackedFromHeartbeat(resp);
    }
    else if(code == 409)
    {

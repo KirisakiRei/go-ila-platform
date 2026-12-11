@@ -593,6 +593,32 @@ func (r *runnerRepository) ClosePosition(ctx context.Context, pos *model.Positio
 	return nil
 }
 
+// ClosePositionIfOpen menutup posisi secara atomik hanya jika status di database
+// masih OPEN, mencegah pencatatan win/loss ganda saat cloud monitor dan konektor
+// lokal melaporkan penutupan bersamaan pada akun connector_fallback_cloud.
+func (r *runnerRepository) ClosePositionIfOpen(ctx context.Context, pos *model.Position) (bool, error) {
+	now := time.Now().UTC()
+	res := r.db.WithContext(ctx).
+		Model(&model.Position{}).
+		Where("id = ? AND status = ?", pos.ID, model.PositionStatusOpen).
+		Updates(map[string]any{
+			"status":                pos.Status,
+			"exit_price":            pos.ExitPrice,
+			"profit_loss":           pos.ProfitLoss,
+			"outcome_r":             pos.OutcomeR,
+			"closed_at":             pos.ClosedAt,
+			"partial_closed_at":     pos.PartialClosedAt,
+			"partial_closed_lot":    pos.PartialClosedLot,
+			"partial_close_price":   pos.PartialClosePrice,
+			"partial_closed_profit": pos.PartialClosedProfit,
+			"updated_at":            now,
+		})
+	if res.Error != nil {
+		return false, fmt.Errorf("menutup posisi: %w", res.Error)
+	}
+	return res.RowsAffected > 0, nil
+}
+
 // ClaimExecution mendaftarkan kunci idempotensi. Nilai balik false berarti
 // kunci sudah pernah dipakai, sehingga eksekusi harus dibatalkan.
 func (r *runnerRepository) ClaimExecution(ctx context.Context, record *model.ExecutionRecord) (bool, error) {

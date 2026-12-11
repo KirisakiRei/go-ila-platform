@@ -608,3 +608,71 @@ func TestConnectorService_CloseRecordsDailyOutcomeLocksMaxWinAndDeduplicates(t *
 		t.Fatalf("akun dengan max_win_stop=1 wajib terkunci setelah 1 win, dapat locked_at=%v reason=%q", summary.LockedAt, summary.LockReason)
 	}
 }
+
+func TestConnectorService_HeartbeatIncludesOpenPositionsForRehydrate(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 11, 4, 0, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label:          "MT5-Rehydrate",
+		Mode:           "auto",
+		MaxDailyTrades: 2,
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account gagal: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID gagal: %v", err)
+	}
+	acc.SetSLRules([]model.SLMoveRule{{TriggerR: 1.0, MoveSLToR: 0}, {TriggerR: 2.0, MoveSLToR: 1.0}})
+	acc.SetPartialRules([]model.PartialCloseRule{{TriggerR: 1.5, Percent: 50}})
+	if err := db.Save(acc).Error; err != nil {
+		t.Fatalf("save account rules: %v", err)
+	}
+
+	resolved := model.ResolveAccountTradeManagement(acc, nil)
+	pos := &model.Position{
+		UserID:                user.ID,
+		BrokerAccountID:       acc.ID,
+		SourceSignalID:        "sig-rehydrate",
+		Symbol:                "XAUUSD",
+		Direction:             "BUY",
+		TicketNumber:          "555001",
+		LotSize:               0.5,
+		InitialLotSize:        1.0,
+		OpenPrice:             2650.0,
+		StopLoss:              2650.0,
+		InitialStopLoss:       2640.0,
+		TakeProfit:            2680.0,
+		SLRuleStepDone:        1,
+		PartialRuleStepDone:   1,
+		TradeMgmtHash:         resolved.Hash,
+		TradeMgmtSnapshotJSON: resolved.CanonicalJSON,
+		Status:                model.PositionStatusOpen,
+		OpenedAt:              cur.Add(-15 * time.Minute),
+	}
+	if err := repo.CreatePosition(ctx, pos); err != nil {
+		t.Fatalf("CreatePosition gagal: %v", err)
+	}
+
+	hb, err := svc.Heartbeat(ctx, acc, "mt5-dev-1", "mt5_ea", "1.23", "MT5", dto.ConnectorHeartbeatRequest{
+		BrokerLogin:        "12345",
+		OpenPositionsCount: 1,
+	})
+	if err != nil {
+		t.Fatalf("Heartbeat gagal: %v", err)
+	}
+	if len(hb.OpenPositions) != 1 {
+		t.Fatalf("heartbeat seharusnya memuat 1 open_position untuk rehydrate, dapat %d", len(hb.OpenPositions))
+	}
+	got := hb.OpenPositions[0]
+	if got.Ticket != "555001" || got.InitialSL != 2640.0 || got.InitialLots != 1.0 || got.SLStepDone != 1 || got.PartialStepDone != 1 {
+		t.Fatalf("snapshot rehydrate tidak sesuai: %+v", got)
+	}
+	if len(got.SLRules) != 2 || len(got.PartialRules) != 1 {
+		t.Fatalf("rules rehydrate tidak lengkap: sl=%+v partial=%+v", got.SLRules, got.PartialRules)
+	}
+}

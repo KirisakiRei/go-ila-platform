@@ -361,6 +361,52 @@ func (s *connectorService) Heartbeat(
 		UpdatedAt:       now,
 	})
 
+	var openTracked []dto.ConnectorTrackedPosition
+	if openRows, listErr := s.repo.ListOpenPositionsByAccount(ctx, account.ID); listErr == nil && len(openRows) > 0 {
+		openTracked = make([]dto.ConnectorTrackedPosition, 0, len(openRows))
+		for i := range openRows {
+			pos := &openRows[i]
+			if strings.TrimSpace(pos.TicketNumber) == "" {
+				continue
+			}
+			slRules := account.EffectiveSLRules()
+			partialRules := account.EffectivePartialRules()
+			if snap, ok := model.ParseTradeManagementSnapshot(pos.TradeMgmtSnapshotJSON); ok {
+				slRules = snap.SLRules
+				partialRules = snap.PartialRules
+			}
+			initialSL := pos.InitialStopLoss
+			if initialSL <= 0 {
+				initialSL = pos.StopLoss
+			}
+			initialLots := pos.InitialLotSize
+			if initialLots <= 0 {
+				initialLots = pos.LotSize
+			}
+			slDone := pos.SLRuleStepDone
+			if slDone == 0 && pos.BreakevenMovedAt != nil {
+				slDone = 1
+			}
+			partialDone := pos.PartialRuleStepDone
+			if partialDone == 0 && pos.PartialClosedAt != nil {
+				partialDone = 1
+			}
+			openTracked = append(openTracked, dto.ConnectorTrackedPosition{
+				Ticket:          pos.TicketNumber,
+				Symbol:          pos.Symbol,
+				Side:            strings.ToUpper(strings.TrimSpace(pos.Direction)),
+				OpenPrice:       pos.OpenPrice,
+				InitialSL:       initialSL,
+				InitialLots:     initialLots,
+				CurrentLots:     pos.LotSize,
+				SLStepDone:      slDone,
+				PartialStepDone: partialDone,
+				SLRules:         slRules,
+				PartialRules:    partialRules,
+			})
+		}
+	}
+
 	return &dto.ConnectorHeartbeatResponse{
 		ServerTime: now,
 		LeaseTTL:   int(ConnectorLeaseTTL.Seconds()),
@@ -384,6 +430,7 @@ func (s *connectorService) Heartbeat(
 			IsActive:             account.IsActive,
 			IsFrozen:             account.IsFrozen,
 		},
+		OpenPositions: openTracked,
 	}, nil
 }
 

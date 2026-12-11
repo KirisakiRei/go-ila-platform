@@ -417,7 +417,7 @@ func (w *accountWorker) sendHeartbeat(ctx context.Context) {
 	}
 	cancel()
 
-	_, lat, err := w.api.Heartbeat(ctx, dto.ConnectorHeartbeatRequest{
+	hbResp, lat, err := w.api.Heartbeat(ctx, dto.ConnectorHeartbeatRequest{
 		DeviceName:         w.api.devName,
 		BrokerLogin:        w.acc.CTraderAccountID,
 		BrokerServer:       w.acc.BrokerType,
@@ -436,11 +436,54 @@ func (w *accountWorker) sendHeartbeat(ctx context.Context) {
 		w.status.OpenCount = openCount
 		w.status.LastHeartbeat = time.Now().UTC()
 		w.status.LastError = ""
+		if hbResp != nil && len(hbResp.OpenPositions) > 0 {
+			w.rehydrateTrackedLocked(hbResp.OpenPositions)
+		}
 		if w.status.ServerConnected && w.status.BrokerConnected {
 			w.notifyConnChangeLocked(ctx, true, "")
 		}
 	}
 	w.mu.Unlock()
+}
+
+// rehydrateTrackedLocked memulihkan pemantauan Auto Move SL & Partial Close untuk
+// posisi OPEN yang masih hidup setelah aplikasi konektor restart.
+func (w *accountWorker) rehydrateTrackedLocked(items []dto.ConnectorTrackedPosition) {
+	for _, item := range items {
+		ticket := strings.TrimSpace(item.Ticket)
+		if ticket == "" {
+			continue
+		}
+		if existing, ok := w.tracked[ticket]; ok {
+			if item.SLStepDone > existing.slStepDone {
+				existing.slStepDone = item.SLStepDone
+			}
+			if item.PartialStepDone > existing.partialStepDone {
+				existing.partialStepDone = item.PartialStepDone
+			}
+			continue
+		}
+		if len(item.SLRules) == 0 && len(item.PartialRules) == 0 {
+			continue
+		}
+		curLots := item.CurrentLots
+		if curLots <= 0 {
+			curLots = item.InitialLots
+		}
+		w.tracked[ticket] = &trackedPosition{
+			ticket:          ticket,
+			symbol:          item.Symbol,
+			side:            strings.ToUpper(strings.TrimSpace(item.Side)),
+			openPrice:       item.OpenPrice,
+			initialSL:       item.InitialSL,
+			lots:            curLots,
+			initialLots:     item.InitialLots,
+			slRules:         append([]model.SLMoveRule(nil), item.SLRules...),
+			slStepDone:      item.SLStepDone,
+			partialRules:    append([]model.PartialCloseRule(nil), item.PartialRules...),
+			partialStepDone: item.PartialStepDone,
+		}
+	}
 }
 
 func (w *accountWorker) wsLoop(ctx context.Context) {
