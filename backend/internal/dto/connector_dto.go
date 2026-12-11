@@ -34,6 +34,7 @@ type CreateMT5AccountRequest struct {
 	RiskPercent    float64 `json:"risk_percent"`
 	LotSize        float64 `json:"lot_size"`
 	MaxDailyTrades int     `json:"max_daily_trades"`
+	MaxWinStop     *int    `json:"max_win_stop"`
 	IsPropFirm     *bool   `json:"is_prop_firm"`
 }
 

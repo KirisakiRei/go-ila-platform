@@ -39,10 +39,13 @@ type ConnectorRepository interface {
 	ListOpenPositionsByAccount(ctx context.Context, accountID string) ([]model.Position, error)
 	CreatePosition(ctx context.Context, pos *model.Position) error
 	UpdatePosition(ctx context.Context, pos *model.Position) error
+	ClosePositionIfOpen(ctx context.Context, pos *model.Position) (bool, error)
 
 	CompleteExecution(ctx context.Context, key, positionID string) error
 	FailExecution(ctx context.Context, key, reason string) error
 	IncrementAccountDailyTrade(ctx context.Context, userID, accountID, dayKey string) error
+	RecordAccountDailyOutcome(ctx context.Context, userID, accountID, dayKey string, won bool) (*model.AccountDailySummary, error)
+	LockAccountDaily(ctx context.Context, userID, accountID, dayKey, reason string) error
 	UpdateUserSignalPosition(ctx context.Context, userID, signalID, positionID string) error
 	UpsertBrokerAccountState(ctx context.Context, state *model.BrokerAccountState) error
 }
@@ -320,6 +323,28 @@ func (r *connectorRepository) UpdatePosition(ctx context.Context, pos *model.Pos
 	return r.db.WithContext(ctx).Save(pos).Error
 }
 
+// ClosePositionIfOpen menutup posisi secara atomik hanya bila statusnya masih OPEN.
+// Mengembalikan true hanya untuk pemanggil pertama agar event real-time dan sync
+// berkala tidak pernah mencatat win_count/loss_count dua kali untuk satu posisi.
+func (r *connectorRepository) ClosePositionIfOpen(ctx context.Context, pos *model.Position) (bool, error) {
+	now := time.Now().UTC()
+	res := r.db.WithContext(ctx).
+		Model(&model.Position{}).
+		Where("id = ? AND status = ?", pos.ID, model.PositionStatusOpen).
+		Updates(map[string]any{
+			"status":      pos.Status,
+			"exit_price":  pos.ExitPrice,
+			"profit_loss": pos.ProfitLoss,
+			"outcome_r":   pos.OutcomeR,
+			"closed_at":   pos.ClosedAt,
+			"updated_at":  now,
+		})
+	if res.Error != nil {
+		return false, fmt.Errorf("menutup posisi konektor: %w", res.Error)
+	}
+	return res.RowsAffected > 0, nil
+}
+
 func (r *connectorRepository) CompleteExecution(ctx context.Context, key, positionID string) error {
 	now := time.Now().UTC()
 	return r.db.WithContext(ctx).
@@ -345,26 +370,80 @@ func (r *connectorRepository) FailExecution(ctx context.Context, key, reason str
 }
 
 func (r *connectorRepository) IncrementAccountDailyTrade(ctx context.Context, userID, accountID, dayKey string) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row model.AccountDailySummary
-		err := tx.Where("broker_account_id = ? AND day = ?", accountID, dayKey).First(&row).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return tx.Create(&model.AccountDailySummary{
-				UserID:          userID,
-				BrokerAccountID: accountID,
-				Day:             dayKey,
-				TotalTrades:     1,
-				UpdatedAt:       time.Now().UTC(),
-			}).Error
-		}
-		if err != nil {
-			return err
-		}
-		return tx.Model(&row).Updates(map[string]any{
-			"total_trades": gorm.Expr("total_trades + 1"),
-			"updated_at":   time.Now().UTC(),
+	now := time.Now().UTC()
+	return r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "broker_account_id"}, {Name: "day"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"total_trades": gorm.Expr("account_daily_summary.total_trades + 1"),
+				"updated_at":   now,
+			}),
+		}).
+		Create(&model.AccountDailySummary{
+			BrokerAccountID: accountID,
+			UserID:          userID,
+			Day:             dayKey,
+			TotalTrades:     1,
+			UpdatedAt:       now,
 		}).Error
-	})
+}
+
+func (r *connectorRepository) RecordAccountDailyOutcome(ctx context.Context, userID, accountID, dayKey string, won bool) (*model.AccountDailySummary, error) {
+	now := time.Now().UTC()
+	column := "loss_count"
+	winInit, lossInit := 0, 1
+	if won {
+		column = "win_count"
+		winInit, lossInit = 1, 0
+	}
+
+	if err := r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "broker_account_id"}, {Name: "day"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				column:       gorm.Expr(fmt.Sprintf("account_daily_summary.%s + 1", column)),
+				"updated_at": now,
+			}),
+		}).
+		Create(&model.AccountDailySummary{
+			BrokerAccountID: accountID,
+			UserID:          userID,
+			Day:             dayKey,
+			WinCount:        winInit,
+			LossCount:       lossInit,
+			UpdatedAt:       now,
+		}).Error; err != nil {
+		return nil, fmt.Errorf("mencatat hasil harian akun konektor: %w", err)
+	}
+
+	var summary model.AccountDailySummary
+	if err := r.db.WithContext(ctx).
+		Where("broker_account_id = ? AND day = ?", accountID, dayKey).
+		First(&summary).Error; err != nil {
+		return nil, fmt.Errorf("membaca ringkasan harian akun konektor: %w", err)
+	}
+	return &summary, nil
+}
+
+func (r *connectorRepository) LockAccountDaily(ctx context.Context, userID, accountID, dayKey, reason string) error {
+	now := time.Now().UTC()
+	return r.db.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "broker_account_id"}, {Name: "day"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"locked_at":   now,
+				"lock_reason": reason,
+				"updated_at":  now,
+			}),
+		}).
+		Create(&model.AccountDailySummary{
+			BrokerAccountID: accountID,
+			UserID:          userID,
+			Day:             dayKey,
+			LockedAt:        &now,
+			LockReason:      reason,
+			UpdatedAt:       now,
+		}).Error
 }
 
 func (r *connectorRepository) UpdateUserSignalPosition(ctx context.Context, userID, signalID, positionID string) error {

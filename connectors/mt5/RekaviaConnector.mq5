@@ -216,6 +216,23 @@ void SendHeartbeat(const bool includeSymbols)
 }
 
 //+------------------------------------------------------------------+
+//| Konversi timestamp server broker (DEAL_TIME) ke Unix UTC         |
+//+------------------------------------------------------------------+
+long BrokerTimeToUTC(const long brokerTime)
+{
+   if(brokerTime <= 0)
+      return (long)TimeGMT();
+   long serverNow = (long)TimeCurrent();
+   long gmtNow = (long)TimeGMT();
+   if(serverNow <= 0 || gmtNow <= 0)
+      return gmtNow;
+   long offsetSec = serverNow - gmtNow;
+   // Bulatkan offset ke kelipatan 15 menit (zona waktu broker standar).
+   offsetSec = (long)MathRound((double)offsetSec / 900.0) * 900;
+   return brokerTime - offsetSec;
+}
+
+//+------------------------------------------------------------------+
 //| Rekonsiliasi posisi terbuka & riwayat tutup 24 jam terakhir      |
 //+------------------------------------------------------------------+
 void SendPositionsSync()
@@ -257,7 +274,7 @@ void SendPositionsSync()
          double pnl = HistoryDealGetDouble(dealTicket, DEAL_PROFIT)
                     + HistoryDealGetDouble(dealTicket, DEAL_SWAP)
                     + HistoryDealGetDouble(dealTicket, DEAL_COMMISSION);
-         long closedAt = HistoryDealGetInteger(dealTicket, DEAL_TIME);
+         long closedAt = BrokerTimeToUTC(HistoryDealGetInteger(dealTicket, DEAL_TIME));
 
          if(added > 0)
             closedArr += ",";
@@ -615,12 +632,8 @@ void EvaluateLocalProtection()
             if(g_trade.PositionClosePartial(g_tracked[i].ticket, closeLots))
             {
                g_tracked[i].partialStepDone = pi + 1;
-               double remLots = NormalizeDouble(curLots - closeLots, 4);
-               string ev = StringFormat(
-                  "{\"event_key\":\"%I64u:PARTIAL%d:%I64d\",\"event_type\":\"PARTIAL_CLOSE\",\"ticket\":\"%I64u\",\"symbol\":\"%s\",\"partial_lot\":%.4f,\"remaining_lots\":%.4f,\"partial_price\":%.5f,\"occurred_at\":%I64d}",
-                  g_tracked[i].ticket, pi + 1, (long)TimeGMT(), g_tracked[i].ticket, sym, closeLots, remLots, curPrice, (long)TimeGMT()
-               );
-               SendPositionEvent(ev);
+               // Event PARTIAL_CLOSE beserta DEAL_PROFIT aktual dikirim oleh OnTradeTransaction
+               // agar server tidak mencatat dua event parsial untuk satu eksekusi.
             }
             else
             {
@@ -732,7 +745,7 @@ void OnTradeTransaction(
    double pnl = HistoryDealGetDouble(trans.deal, DEAL_PROFIT)
               + HistoryDealGetDouble(trans.deal, DEAL_SWAP)
               + HistoryDealGetDouble(trans.deal, DEAL_COMMISSION);
-   long dealTime = HistoryDealGetInteger(trans.deal, DEAL_TIME);
+   long dealTime = BrokerTimeToUTC(HistoryDealGetInteger(trans.deal, DEAL_TIME));
    string sym = HistoryDealGetString(trans.deal, DEAL_SYMBOL);
 
    // Cek apakah posisi masih terbuka sebagian (partial close) atau tutup penuh.

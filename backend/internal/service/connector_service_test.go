@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -25,7 +26,8 @@ import (
 
 func setupConnectorTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{
+	dsn := fmt.Sprintf("file:%s_%d?mode=memory&cache=shared", t.Name(), time.Now().UnixNano())
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
 		Logger: logger.Discard,
 	})
 	if err != nil {
@@ -463,5 +465,146 @@ func TestConnectorService_BootstrapAccount(t *testing.T) {
 		DeviceName: "Android-2",
 	}); err != nil {
 		t.Fatalf("heartbeat setelah bootstrap ulang gagal: %v", err)
+	}
+}
+
+func TestConnectorService_CloseRecordsDailyOutcomeLocksMaxWinAndDeduplicates(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 11, 2, 8, 55, 0, time.UTC) // 09:08 WIB
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	maxWin := 1
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label:          "Eightcap-2.5K",
+		Mode:           "auto",
+		MaxDailyTrades: 2,
+		MaxWinStop:     &maxWin,
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account gagal: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID gagal: %v", err)
+	}
+	if acc.EffectiveMaxWinStop() != 1 {
+		t.Fatalf("max_win_stop seharusnya 1, dapat %d", acc.EffectiveMaxWinStop())
+	}
+
+	// Buat posisi OPEN dengan initial SL & lot agar bisa uji partial + TP + timezone broker (+2 jam).
+	pos := &model.Position{
+		UserID:          user.ID,
+		BrokerAccountID: acc.ID,
+		SourceSignalID:  "sig-1",
+		Symbol:          "XAUUSD",
+		Direction:       "BUY",
+		TicketNumber:    "97031162",
+		LotSize:         1.0,
+		InitialLotSize:  1.0,
+		OpenPrice:       100.0,
+		StopLoss:        90.0,
+		InitialStopLoss: 90.0,
+		TakeProfit:      120.0,
+		Status:          model.PositionStatusOpen,
+		OpenedAt:        cur.Add(-time.Hour),
+	}
+	if err := repo.CreatePosition(ctx, pos); err != nil {
+		t.Fatalf("CreatePosition gagal: %v", err)
+	}
+	_ = repo.IncrementAccountDailyTrade(ctx, user.ID, acc.ID, "2026-12-11")
+
+	// 1. Simulasi double PARTIAL_CLOSE dari EA MT5 v1.22 (EvaluateLocalProtection lalu OnTradeTransaction).
+	if _, err := svc.IngestEvent(ctx, acc, dto.ConnectorEventRequest{
+		EventKey:      "97031162:PARTIAL1:1001",
+		EventType:     model.ConnectorEventPartialClose,
+		Ticket:        "97031162",
+		Symbol:        "XAUUSD",
+		PartialLot:    0.5,
+		RemainingLots: 0.5,
+		PartialPrice:  120.0,
+		OccurredAt:    cur.Add(-10 * time.Minute).Unix(),
+	}); err != nil {
+		t.Fatalf("IngestEvent partial #1 gagal: %v", err)
+	}
+	partialProfit := 100.0
+	if _, err := svc.IngestEvent(ctx, acc, dto.ConnectorEventRequest{
+		EventKey:      "97031162:PARTIAL_DEAL:555",
+		EventType:     model.ConnectorEventPartialClose,
+		Ticket:        "97031162",
+		Symbol:        "XAUUSD",
+		PartialLot:    0.5,
+		RemainingLots: 0.5,
+		PartialPrice:  120.0,
+		PartialProfit: &partialProfit,
+		OccurredAt:    cur.Add(-10 * time.Minute).Unix(),
+	}); err != nil {
+		t.Fatalf("IngestEvent partial #2 gagal: %v", err)
+	}
+
+	var afterPartial model.Position
+	if err := db.Where("id = ?", pos.ID).First(&afterPartial).Error; err != nil {
+		t.Fatalf("baca posisi setelah partial: %v", err)
+	}
+	if afterPartial.PartialClosedLot != 0.5 || afterPartial.PartialRuleStepDone != 1 {
+		t.Fatalf("partial close seharusnya tidak double-count: lot=%.2f step=%d", afterPartial.PartialClosedLot, afterPartial.PartialRuleStepDone)
+	}
+	if afterPartial.PartialClosedProfit == nil || *afterPartial.PartialClosedProfit != 100.0 {
+		t.Fatalf("profit partial seharusnya 100.0, dapat %v", afterPartial.PartialClosedProfit)
+	}
+
+	// 2. Tutup sisa 0.5 lot di harga BE (100.0) dengan DEAL_TIME maju +2 jam (broker UTC+2).
+	// Total profit = +100 (win), weighted OutcomeR = (0.5*(120-100) + 0.5*(100-100))/1.0/10 = +1.0R.
+	brokerFutureTime := cur.Add(2 * time.Hour).Unix()
+	if _, err := svc.IngestEvent(ctx, acc, dto.ConnectorEventRequest{
+		EventKey:   "97031162:CLOSED_SL:999",
+		EventType:  model.ConnectorEventClosedSL,
+		Ticket:     "97031162",
+		Symbol:     "XAUUSD",
+		ExitPrice:  100.0,
+		ProfitLoss: 0.01,
+		OccurredAt: brokerFutureTime,
+	}); err != nil {
+		t.Fatalf("IngestEvent close gagal: %v", err)
+	}
+
+	// 3. SyncPositions datang menyusul untuk ticket yang sama -> tidak boleh menambah win_count lagi.
+	synced, err := svc.SyncPositions(ctx, acc, dto.ConnectorPositionsSyncRequest{
+		OpenTickets: []string{},
+		Closed: []dto.ConnectorClosedPositionItem{{
+			Ticket:     "97031162",
+			Reason:     model.PositionStatusClosedSL,
+			ExitPrice:  100.0,
+			ProfitLoss: 0.01,
+			ClosedAt:   brokerFutureTime,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("SyncPositions susulan gagal: %v", err)
+	}
+	if synced != 0 {
+		t.Fatalf("SyncPositions untuk posisi yang sudah ditutup seharusnya 0, dapat %d", synced)
+	}
+
+	var closedPos model.Position
+	if err := db.Where("id = ?", pos.ID).First(&closedPos).Error; err != nil {
+		t.Fatalf("baca posisi tertutup: %v", err)
+	}
+	if closedPos.ClosedAt == nil || closedPos.ClosedAt.After(cur.Add(time.Minute)) {
+		t.Fatalf("closed_at broker +2 jam seharusnya disanitasi ke waktu server, dapat %v", closedPos.ClosedAt)
+	}
+	if closedPos.OutcomeR != 1.0 {
+		t.Fatalf("OutcomeR berbobot partial seharusnya 1.0, dapat %.2f", closedPos.OutcomeR)
+	}
+
+	var summary model.AccountDailySummary
+	if err := db.Where("broker_account_id = ? AND day = ?", acc.ID, "2026-12-11").First(&summary).Error; err != nil {
+		t.Fatalf("baca account_daily_summary gagal: %v", err)
+	}
+	if summary.WinCount != 1 || summary.LossCount != 0 {
+		t.Fatalf("ringkasan harian seharusnya win=1 loss=0, dapat win=%d loss=%d", summary.WinCount, summary.LossCount)
+	}
+	if summary.LockedAt == nil || summary.LockReason == "" {
+		t.Fatalf("akun dengan max_win_stop=1 wajib terkunci setelah 1 win, dapat locked_at=%v reason=%q", summary.LockedAt, summary.LockReason)
 	}
 }

@@ -2180,7 +2180,8 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 		}
 		// evaluate() berhenti di pagar harian/posisi sebelum gerbang slippage;
 		// periksa slippage ulang agar eksekusi manual tidak masuk di harga basi.
-		if s.opts.SlippageGuard && !s.mustDryRun(ctx, &userSession{User: user}, account) {
+		// Akun konektor lokal (MT5 / Desktop / APK) memeriksa slippage langsung di perangkat.
+		if s.opts.SlippageGuard && s.resolveExecutionRoute(ctx, account) == routeCloud && !s.mustDryRun(ctx, &userSession{User: user}, account) {
 			if slip := s.checkSlippage(ctx, account, signal); slip != RejectNone {
 				return slip, nil
 			}

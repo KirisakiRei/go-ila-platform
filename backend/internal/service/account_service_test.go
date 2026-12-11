@@ -970,3 +970,57 @@ func TestAccountServiceDeleteRemovesFromList(t *testing.T) {
 		t.Fatalf("akun seharusnya hilang dari daftar setelah Delete, dapat %d akun", len(list))
 	}
 }
+
+func TestAccountServiceValidatesMaxWinStopAndTargetRRConsistency(t *testing.T) {
+	ctx := context.Background()
+	user := &model.User{Email: "guard@example.com", Role: "user", Tier: model.TierUltimate}
+	user.ID = "user-guard"
+	rr4 := 4.0
+	win2 := 2
+	acc := &model.BrokerAccount{
+		UserID:         user.ID,
+		BrokerType:     model.BrokerTypeMT5,
+		Label:          "MT5-Guard",
+		Mode:           "auto",
+		RiskMode:       model.RiskModePercent,
+		RiskPercent:    0.5,
+		MaxDailyTrades: 3,
+		MaxWinStop:     &win2,
+		TargetRR:       &rr4,
+		IsActive:       true,
+	}
+	acc.ID = "acc-guard"
+	acc.SetSLRules([]model.SLMoveRule{{TriggerR: 2.0, MoveSLToR: 1.0}, {TriggerR: 3.0, MoveSLToR: 2.0}})
+	acc.SetPartialRules([]model.PartialCloseRule{{TriggerR: 2.5, Percent: 50}})
+
+	users := newFakeUserRepo()
+	users.users[user.Email] = user
+	svc := NewAccountService(AccountServiceDeps{
+		Users:       users,
+		Accounts:    &fakeAccountRepo{accounts: map[string]*model.BrokerAccount{acc.ID: acc}},
+		Credentials: &fakeCredRepo{creds: map[string]*model.Credential{}},
+		Audit:       &fakeAuditRepo{},
+	})
+
+	// 1. Menurunkan TargetRR ke 2.0R tanpa mengubah SLRules (3.0R) & PartialRules (2.5R) wajib ditolak.
+	rr2 := 2.0
+	if _, err := svc.Update(ctx, user.ID, acc.ID, dto.UpdateAccountRequest{TargetRR: &rr2}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Fatalf("menurunkan TargetRR di bawah trigger SL/Partial lama seharusnya ErrBadRequest, dapat %v", err)
+	}
+
+	// 2. MaxWinStop lebih besar dari MaxDailyTrades wajib ditolak.
+	win4 := 4
+	if _, err := svc.Update(ctx, user.ID, acc.ID, dto.UpdateAccountRequest{MaxWinStop: &win4}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Fatalf("MaxWinStop > MaxDailyTrades seharusnya ErrBadRequest, dapat %v", err)
+	}
+
+	// 3. Menurunkan MaxDailyTrades ke 1 tanpa mengirim MaxWinStop otomatis menjepit MaxWinStop ke 1.
+	daily1 := 1
+	updated, err := svc.Update(ctx, user.ID, acc.ID, dto.UpdateAccountRequest{MaxDailyTrades: &daily1})
+	if err != nil {
+		t.Fatalf("Update MaxDailyTrades=1 gagal: %v", err)
+	}
+	if updated.MaxWinStop != 1 {
+		t.Fatalf("MaxWinStop seharusnya otomatis dijepit ke 1, dapat %d", updated.MaxWinStop)
+	}
+}

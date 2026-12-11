@@ -480,7 +480,13 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 			apperror.ErrForbidden, tier, tierMaxDaily)
 	}
 
-	maxWinStop, err := resolveMaxWinStop(req.MaxWinStop, user, tierMaxDaily)
+	effectiveWinCap := maxDailyTrades
+	if tierMaxDaily <= 0 {
+		effectiveWinCap = 0
+	} else if tierMaxDaily < effectiveWinCap {
+		effectiveWinCap = tierMaxDaily
+	}
+	maxWinStop, err := resolveMaxWinStop(req.MaxWinStop, user, effectiveWinCap)
 	if err != nil {
 		return nil, err
 	}
@@ -687,12 +693,21 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 		}
 	}
 
+	effectiveWinCap := account.MaxDailyTrades
+	if tierMaxDaily <= 0 {
+		effectiveWinCap = 0
+	} else if tierMaxDaily < effectiveWinCap {
+		effectiveWinCap = tierMaxDaily
+	}
 	if req.MaxWinStop != nil {
-		v, winErr := validateMaxWinStop(*req.MaxWinStop, tierMaxDaily)
+		v, winErr := validateMaxWinStop(*req.MaxWinStop, effectiveWinCap)
 		if winErr != nil {
 			return nil, winErr
 		}
 		account.MaxWinStop = &v
+	} else if effectiveWinCap > 0 && account.EffectiveMaxWinStop() > effectiveWinCap {
+		clamped := effectiveWinCap
+		account.MaxWinStop = &clamped
 	}
 
 	if req.TargetRR != nil {
@@ -742,6 +757,16 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 				account.SetSLRules(nil)
 			}
 		}
+		// Bila TargetRR diubah tanpa mengirim ulang SLRules, pastikan aturan SL lama
+		// tetap berada di bawah target TP yang baru.
+		if req.TargetRR != nil {
+			maxTrigger := maxAllowedTriggerR(account.TargetRR)
+			for _, r := range account.EffectiveSLRules() {
+				if r.TriggerR > maxTrigger+1e-9 {
+					return nil, fmt.Errorf("%w: trigger SL (%.2fR) harus minimal %.2fR di bawah target TP", apperror.ErrBadRequest, r.TriggerR, model.MinSLMoveGapR)
+				}
+			}
+		}
 	}
 
 	if req.PartialRules != nil {
@@ -785,6 +810,16 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 				}})
 			} else {
 				account.SetPartialRules(nil)
+			}
+		}
+		// Bila TargetRR diubah tanpa mengirim ulang PartialRules, pastikan aturan
+		// partial lama tetap berada di bawah target TP yang baru.
+		if req.TargetRR != nil {
+			maxTrigger := maxAllowedTriggerR(account.TargetRR)
+			for _, r := range account.EffectivePartialRules() {
+				if r.TriggerR > maxTrigger+1e-9 {
+					return nil, fmt.Errorf("%w: trigger partial close (%.2fR) harus minimal %.2fR di bawah target TP", apperror.ErrBadRequest, r.TriggerR, model.MinSLMoveGapR)
+				}
 			}
 		}
 	}
@@ -898,6 +933,9 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 				continue
 			}
 			copied := val
+			if allAccounts[i].MaxDailyTrades > 0 && copied > allAccounts[i].MaxDailyTrades {
+				copied = allAccounts[i].MaxDailyTrades
+			}
 			allAccounts[i].MaxWinStop = &copied
 			if err := s.accounts.Update(ctx, &allAccounts[i]); err != nil {
 				return nil, err

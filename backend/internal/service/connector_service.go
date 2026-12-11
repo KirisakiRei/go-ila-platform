@@ -615,15 +615,25 @@ func (s *connectorService) IngestEvent(ctx context.Context, account *model.Broke
 		return true, s.repo.UpdatePosition(ctx, pos)
 
 	case model.ConnectorEventPartialClose:
-		pos.PartialClosedAt = &occurredAt
-		pos.PartialRuleStepDone++
-		if req.PartialLot > 0 {
-			pos.PartialClosedLot += req.PartialLot
-		}
-		if req.RemainingLots > 0 {
-			pos.LotSize = req.RemainingLots
-		} else if req.PartialLot > 0 && pos.LotSize > req.PartialLot {
-			pos.LotSize = math.Round((pos.LotSize-req.PartialLot)*10000) / 10000
+		// EA MT5 v1.22 mengirim PARTIAL_CLOSE dua kali untuk satu eksekusi parsial:
+		// pertama dari EvaluateLocalProtection (tanpa profit) dan kedua dari OnTradeTransaction
+		// (dengan DEAL_PROFIT). Jika lot sisa sudah cocok dengan state posisi saat ini, gabungkan
+		// sebagai konfirmasi profit tanpa menggandakan PartialClosedLot & PartialRuleStepDone.
+		isDuplicateDealConfirm := pos.PartialClosedAt != nil &&
+			req.RemainingLots > 0 &&
+			math.Abs(pos.LotSize-req.RemainingLots) < 1e-4
+
+		if !isDuplicateDealConfirm {
+			pos.PartialClosedAt = &occurredAt
+			pos.PartialRuleStepDone++
+			if req.PartialLot > 0 {
+				pos.PartialClosedLot = math.Round((pos.PartialClosedLot+req.PartialLot)*10000) / 10000
+			}
+			if req.RemainingLots > 0 {
+				pos.LotSize = req.RemainingLots
+			} else if req.PartialLot > 0 && pos.LotSize > req.PartialLot {
+				pos.LotSize = math.Round((pos.LotSize-req.PartialLot)*10000) / 10000
+			}
 		}
 		if req.PartialPrice > 0 {
 			pos.PartialClosePrice = req.PartialPrice
@@ -639,8 +649,8 @@ func (s *connectorService) IngestEvent(ctx context.Context, account *model.Broke
 		return true, s.repo.UpdatePosition(ctx, pos)
 
 	case model.ConnectorEventClosedTP, model.ConnectorEventClosedSL, model.ConnectorEventClosedManual:
-		applyConnectorClose(pos, req.EventType, req.ExitPrice, req.ProfitLoss, occurredAt)
-		return true, s.repo.UpdatePosition(ctx, pos)
+		_, closeErr := s.finalizeConnectorClose(ctx, account, pos, req.EventType, req.ExitPrice, req.ProfitLoss, occurredAt)
+		return true, closeErr
 	}
 
 	return true, nil
@@ -678,16 +688,76 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 		if reason == "" {
 			reason = inferCloseStatus(pos, item.ExitPrice)
 		}
-		closedAt := s.clock()
+		var closedAt time.Time
 		if item.ClosedAt > 0 {
 			closedAt = time.Unix(item.ClosedAt, 0).UTC()
 		}
-		applyConnectorClose(pos, reason, item.ExitPrice, item.ProfitLoss, closedAt)
-		if err := s.repo.UpdatePosition(ctx, pos); err == nil {
+		if closedNow, err := s.finalizeConnectorClose(ctx, account, pos, reason, item.ExitPrice, item.ProfitLoss, closedAt); err == nil && closedNow {
 			synced++
 		}
 	}
 	return synced, nil
+}
+
+// finalizeConnectorClose menutup posisi konektor secara atomik lalu memperbarui
+// kuota harian (win_count/loss_count) serta mengunci sisa hari WIB bila mencapai max_win_stop.
+func (s *connectorService) finalizeConnectorClose(
+	ctx context.Context,
+	account *model.BrokerAccount,
+	pos *model.Position,
+	status string,
+	exitPrice float64,
+	profitLoss float64,
+	reportedClosedAt time.Time,
+) (bool, error) {
+	serverNow := s.clock()
+	closedAt := sanitizeConnectorCloseTime(reportedClosedAt, pos.OpenedAt, serverNow)
+	applyConnectorClose(pos, status, exitPrice, profitLoss, closedAt)
+
+	closedNow, err := s.repo.ClosePositionIfOpen(ctx, pos)
+	if err != nil {
+		return false, err
+	}
+	if !closedNow {
+		return false, nil
+	}
+
+	pnlKnown := pos.ExitPrice != 0 || pos.ProfitLoss != 0
+	if !pnlKnown {
+		return true, nil
+	}
+
+	won := pos.ProfitLoss > 0 || (pos.ProfitLoss == 0 && pos.Status == model.PositionStatusClosedTP && pos.OutcomeR > 0)
+	dayKey := timezone.DayKey(serverNow)
+	summary, err := s.repo.RecordAccountDailyOutcome(ctx, account.UserID, account.ID, dayKey, won)
+	if err != nil {
+		return true, nil
+	}
+
+	winLimit := account.EffectiveMaxWinStop()
+	if account.MaxDailyTrades > 0 && winLimit > account.MaxDailyTrades {
+		winLimit = account.MaxDailyTrades
+	}
+	if won && winLimit > 0 && summary != nil && summary.WinCount >= winLimit {
+		reason := fmt.Sprintf("Target harian tercapai (%d win). Trading dihentikan hari ini.", winLimit)
+		_ = s.repo.LockAccountDaily(ctx, account.UserID, account.ID, dayKey, reason)
+	}
+	return true, nil
+}
+
+// sanitizeConnectorCloseTime menetralisir timestamp jam server broker (mis. MT5 UTC+2/+3)
+// agar closed_at tidak melampaui waktu server maupun mendahului waktu buka posisi.
+func sanitizeConnectorCloseTime(reported, openedAt, serverNow time.Time) time.Time {
+	if reported.IsZero() {
+		return serverNow
+	}
+	if reported.After(serverNow.Add(2 * time.Minute)) {
+		return serverNow
+	}
+	if !openedAt.IsZero() && reported.Before(openedAt.Add(-time.Minute)) {
+		return serverNow
+	}
+	return reported
 }
 
 func (s *connectorService) UpdateFCMToken(ctx context.Context, account *model.BrokerAccount, fcmToken string) error {
@@ -780,7 +850,16 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 		return nil, fmt.Errorf("%w: tier %s maksimal %d trade per hari per akun",
 			apperror.ErrForbidden, tier, tierMaxDaily)
 	}
-	maxWinStop, _ := resolveMaxWinStop(nil, user, tierMaxDaily)
+	effectiveWinCap := maxDaily
+	if tierMaxDaily <= 0 {
+		effectiveWinCap = 0
+	} else if tierMaxDaily < effectiveWinCap {
+		effectiveWinCap = tierMaxDaily
+	}
+	maxWinStop, winErr := resolveMaxWinStop(req.MaxWinStop, user, effectiveWinCap)
+	if winErr != nil {
+		return nil, winErr
+	}
 
 	rawToken, err := generateConnectorToken()
 	if err != nil {
@@ -1164,7 +1243,23 @@ func applyConnectorClose(pos *model.Position, status string, exitPrice, profitLo
 		if strings.EqualFold(pos.Direction, "SELL") {
 			dir = -1.0
 		}
-		pos.OutcomeR = math.Round(((pos.ExitPrice-pos.OpenPrice)*dir/riskDist)*100) / 100
+		// Bila pernah terjadi partial close, gabungkan jarak harga partial dan sisa lot
+		// secara tertimbang terhadap lot awal agar OutcomeR mencerminkan hasil total.
+		initLot := pos.InitialLotSize
+		if initLot <= 0 {
+			initLot = pos.PartialClosedLot + pos.LotSize
+		}
+		if pos.PartialClosedLot > 0 && pos.PartialClosePrice > 0 && initLot > 0 {
+			remLot := initLot - pos.PartialClosedLot
+			if remLot < 0 {
+				remLot = 0
+			}
+			weightedMove := (pos.PartialClosedLot*(pos.PartialClosePrice-pos.OpenPrice)*dir +
+				remLot*(pos.ExitPrice-pos.OpenPrice)*dir) / initLot
+			pos.OutcomeR = math.Round((weightedMove/riskDist)*100) / 100
+		} else {
+			pos.OutcomeR = math.Round(((pos.ExitPrice-pos.OpenPrice)*dir/riskDist)*100) / 100
+		}
 	}
 }
 
