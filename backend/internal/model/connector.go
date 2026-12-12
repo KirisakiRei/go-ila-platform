@@ -44,6 +44,7 @@ type ConnectorSession struct {
 	LatencyMS          int       `gorm:"not null;default:0" json:"latency_ms"`
 	Balance            float64   `gorm:"not null;default:0" json:"balance"`
 	Equity             float64   `gorm:"not null;default:0" json:"equity"`
+	Currency           string    `gorm:"type:varchar(12);not null;default:''" json:"currency,omitempty"`
 	OpenPositionsCount int       `gorm:"not null;default:0" json:"open_positions_count"`
 	SymbolsJSON        string    `gorm:"type:text;not null;default:'[]'" json:"symbols_json"`
 	FCMToken           string    `gorm:"type:text;not null;default:''" json:"-"`

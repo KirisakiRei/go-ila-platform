@@ -16,6 +16,7 @@ import (
 	"ila/backend/internal/broker/binance"
 	"ila/backend/internal/broker/bybit"
 	"ila/backend/internal/broker/okx"
+	"ila/backend/internal/broker/symmatch"
 	"ila/backend/internal/ctraderapi"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
@@ -339,11 +340,19 @@ func (s *accountService) List(ctx context.Context, userID string) ([]dto.Account
 			if resp.FreeMargin == 0 && health.Equity > 0 {
 				resp.FreeMargin = health.Equity
 			}
+			if cur := symmatch.NormalizeCurrency(health.Currency); cur != "" {
+				resp.Currency = cur
+			}
 			if health.LastHeartbeatAt != nil && (resp.LastSyncedAt == nil || health.LastHeartbeatAt.After(*resp.LastSyncedAt)) {
 				resp.LastSyncedAt = health.LastHeartbeatAt
 			}
-		} else if accounts[i].BrokerType == model.BrokerTypeMT5 || accounts[i].ExecutionVia == model.ExecutionViaConnector {
-			resp.Connected = false
+		} else {
+			if cur := symmatch.NormalizeCurrency(health.Currency); cur != "" && (resp.Currency == "" || resp.Currency == "USD") {
+				resp.Currency = cur
+			}
+			if accounts[i].BrokerType == model.BrokerTypeMT5 || accounts[i].ExecutionVia == model.ExecutionViaConnector {
+				resp.Connected = false
+			}
 		}
 		out = append(out, resp)
 	}
@@ -1344,6 +1353,14 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		targetRRPtr = &v
 	}
 
+	currency := symmatch.NormalizeCurrency(state.Currency)
+	if currency == "" {
+		if model.IsCryptoBrokerType(account.BrokerType) {
+			currency = "USDT"
+		} else {
+			currency = "USD"
+		}
+	}
 	resp := dto.AccountResponse{
 		ID:                   account.ID,
 		BrokerType:           account.BrokerType,
@@ -1373,6 +1390,7 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		Balance:              state.Balance,
 		Equity:               state.Equity,
 		FreeMargin:           state.FreeMargin,
+		Currency:             currency,
 		LastSyncedAt:         state.LastSyncedAt,
 		ExecutionVia:         account.ExecutionVia,
 		IsPropFirm:           account.IsPropFirm,

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"ila/backend/internal/broker"
+	"ila/backend/internal/broker/symmatch"
 	"ila/backend/internal/connector"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
@@ -215,6 +216,7 @@ func BuildConnectorHealth(account *model.BrokerAccount, sess *model.ConnectorSes
 	out.LatencyMS = sess.LatencyMS
 	out.Balance = sess.Balance
 	out.Equity = sess.Equity
+	out.Currency = sess.Currency
 	out.OpenPositionsCount = sess.OpenPositionsCount
 	out.LastHeartbeatAt = &lastHB
 	out.HasFCM = strings.TrimSpace(sess.FCMToken) != ""
@@ -320,6 +322,7 @@ func (s *connectorService) Heartbeat(
 		}
 	}
 
+	currency := symmatch.NormalizeCurrency(req.Currency)
 	session := &model.ConnectorSession{
 		BrokerAccountID:    account.ID,
 		UserID:             account.UserID,
@@ -333,6 +336,7 @@ func (s *connectorService) Heartbeat(
 		LatencyMS:          req.LatencyMS,
 		Balance:            req.Balance,
 		Equity:             req.Equity,
+		Currency:           currency,
 		OpenPositionsCount: req.OpenPositionsCount,
 		SymbolsJSON:        symbolsJSON,
 	}
@@ -357,6 +361,7 @@ func (s *connectorService) Heartbeat(
 		Balance:         req.Balance,
 		Equity:          req.Equity,
 		FreeMargin:      req.Equity,
+		Currency:        currency,
 		LastSyncedAt:    &now,
 		UpdatedAt:       now,
 	})
@@ -585,6 +590,18 @@ func (s *connectorService) ReportCommand(ctx context.Context, account *model.Bro
 		tmSnapshot = resolved.CanonicalJSON
 	}
 
+	posCurrency := ""
+	if sess, sessErr := s.repo.FindSessionByAccount(ctx, account.ID); sessErr == nil && sess != nil {
+		posCurrency = symmatch.NormalizeCurrency(sess.Currency)
+	}
+	if posCurrency == "" {
+		if model.IsCryptoBrokerType(account.BrokerType) {
+			posCurrency = "USDT"
+		} else {
+			posCurrency = "USD"
+		}
+	}
+
 	pos := &model.Position{
 		UserID:                account.UserID,
 		BrokerAccountID:       account.ID,
@@ -604,6 +621,7 @@ func (s *connectorService) ReportCommand(ctx context.Context, account *model.Bro
 		EffectiveTargetRR:     effectiveRR,
 		TradeMgmtHash:         tmHash,
 		TradeMgmtSnapshotJSON: tmSnapshot,
+		Currency:              posCurrency,
 		RiskPercent:           riskPct,
 		Status:                model.PositionStatusOpen,
 		IsDryRun:              account.IsDryRun,

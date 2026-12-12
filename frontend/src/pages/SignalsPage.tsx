@@ -934,7 +934,8 @@ export default function SignalsPage() {
                                     : 'text-rose-600 dark:text-rose-400',
                                 )}
                               >
-                                {formatMoney(pos.profit_loss)} ({formatR(pos.outcome_r)})
+                                {formatMoney(pos.profit_loss, pos.currency)} (
+                                {formatR(pos.outcome_r)})
                               </p>
                             )}
                           </div>

@@ -161,7 +161,7 @@ type BrokerAccountState struct {
 	Balance         float64    `json:"balance"`
 	Equity          float64    `json:"equity"`
 	FreeMargin      float64    `json:"free_margin"`
-	Currency        string     `gorm:"type:varchar(8)" json:"currency"`
+	Currency        string     `gorm:"type:varchar(12)" json:"currency"`
 	LastError       string     `gorm:"type:varchar(255)" json:"last_error"`
 	LastSyncedAt    *time.Time `json:"last_synced_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`

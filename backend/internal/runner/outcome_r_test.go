@@ -136,3 +136,34 @@ func TestOutcomeRIndeksMemakaiNilaiKontrakBroker(t *testing.T) {
 		t.Fatalf("outcome R = %v, ingin sekitar -1 (bukan -23,71)", pos.OutcomeR)
 	}
 }
+
+func TestOutcomeRNonUSDCurrencyUsesPriceRatio(t *testing.T) {
+	// Akun USC: profit +200 USC pada XAUUSD (+2R gerak harga) harus tercatat +2.00R, bukan meledak 100x.
+	posCent := &model.Position{
+		Symbol:    "XAUUSD",
+		Direction: "BUY",
+		LotSize:   0.01,
+		OpenPrice: 2650.0,
+		StopLoss:  2640.0,
+		Currency:  "USC",
+	}
+	svc := newService(newFakeStore(), &fakePublisher{})
+	svc.ApplyClose(context.Background(), posCent, model.PositionStatusClosedTP, 2670.0, 200.0)
+	if posCent.OutcomeR != 2.0 {
+		t.Fatalf("USC outcome R = %v, ingin 2.0", posCent.OutcomeR)
+	}
+
+	// Akun IDR: rugi -160000 IDR pada XAUUSD (-1R gerak harga) harus tercatat -1.00R.
+	posIDR := &model.Position{
+		Symbol:    "XAUUSD",
+		Direction: "SELL",
+		LotSize:   0.01,
+		OpenPrice: 2650.0,
+		StopLoss:  2660.0,
+		Currency:  "IDR",
+	}
+	svc.ApplyClose(context.Background(), posIDR, model.PositionStatusClosedSL, 2660.0, -160000.0)
+	if posIDR.OutcomeR != -1.0 {
+		t.Fatalf("IDR outcome R = %v, ingin -1.0", posIDR.OutcomeR)
+	}
+}

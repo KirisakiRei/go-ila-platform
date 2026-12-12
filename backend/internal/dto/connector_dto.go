@@ -21,6 +21,7 @@ type ConnectorHealthResponse struct {
 	LatencyMS          int        `json:"latency_ms"`
 	Balance            float64    `json:"balance"`
 	Equity             float64    `json:"equity"`
+	Currency           string     `json:"currency,omitempty"`
 	OpenPositionsCount int        `json:"open_positions_count"`
 	LastHeartbeatAt    *time.Time `json:"last_heartbeat_at,omitempty"`
 	HasFCM             bool       `json:"has_fcm"`
@@ -61,6 +62,7 @@ type ConnectorHeartbeatRequest struct {
 	LatencyMS          int      `json:"latency_ms" binding:"omitempty,min=0,max=60000"`
 	Balance            float64  `json:"balance"`
 	Equity             float64  `json:"equity"`
+	Currency           string   `json:"currency" binding:"omitempty,max=16"`
 	OpenPositionsCount int      `json:"open_positions_count" binding:"omitempty,min=0"`
 	Symbols            []string `json:"symbols,omitempty"`
 }

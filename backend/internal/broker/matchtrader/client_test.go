@@ -490,3 +490,46 @@ func TestModifyPositionSLTPDanPartialClose(t *testing.T) {
 		t.Errorf("closeCallCount=%d, want 2", closeCallCount)
 	}
 }
+
+func TestDynamicSymbolAndCentAccountCurrency(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/account-summary", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"currency":"USC","balance":10000,"equity":10000,"freeFunds":10000}`))
+	})
+	mux.HandleFunc("/v1/symbols", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"symbols":[
+			{"symbol":"XAUUSDc","baseCurrency":"XAU","quoteCurrency":"USD","contractSize":100,"pricePrecision":2,"volumeMin":0.01,"volumeMax":50,"volumeStep":0.01},
+			{"symbol":"NAS100.cash","multiplier":1,"pricePrecision":2,"volumeMin":0.1,"volumeMax":50,"volumeStep":0.1}
+		]}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := connectTest(t, srv, "good")
+	defer c.Close()
+
+	acc, err := c.Account(context.Background())
+	if err != nil {
+		t.Fatalf("Account: %v", err)
+	}
+	if acc.Currency != "USC" {
+		t.Fatalf("Currency = %q, ingin USC", acc.Currency)
+	}
+
+	xau, err := c.Symbol(context.Background(), "XAUUSD")
+	if err != nil {
+		t.Fatalf("Symbol XAUUSD: %v", err)
+	}
+	// Kontrak ValuePerLot tetap dalam ekuivalen USD (runner mengonversi equity USC -> USD saat hitung lot).
+	if xau.ValuePerLot != 100 {
+		t.Fatalf("XAUUSDc ValuePerLot = %v, ingin 100", xau.ValuePerLot)
+	}
+
+	nas, err := c.Symbol(context.Background(), "USTEC")
+	if err != nil {
+		t.Fatalf("Symbol USTEC -> NAS100.cash: %v", err)
+	}
+	if nas.ValuePerLot != 1 {
+		t.Fatalf("NAS100.cash ValuePerLot = %v, ingin 1", nas.ValuePerLot)
+	}
+}

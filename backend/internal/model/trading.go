@@ -151,6 +151,7 @@ type Position struct {
 	TradeMgmtSnapshotJSON string     `gorm:"column:trade_mgmt_snapshot_json;type:text;not null;default:''" json:"-"`
 	ExitPrice             float64    `json:"exit_price"`
 	ProfitLoss            float64    `json:"profit_loss"`
+	Currency              string     `gorm:"type:varchar(12);not null;default:''" json:"currency,omitempty"`
 	OutcomeR              float64    `json:"outcome_r"`
 	RiskPercent           float64    `json:"risk_percent"`
 	Status                string     `gorm:"type:varchar(24);index;not null" json:"status"`

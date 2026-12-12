@@ -311,9 +311,9 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
 
       <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:gap-3 sm:px-4">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:max-w-xl sm:grid-cols-4 sm:gap-x-6 sm:gap-y-3">
-          <Field label="Balance" value={formatMoney(account.balance)} />
-          <Field label="Equity" value={formatMoney(account.equity)} />
-          <Field label="Free Margin" value={formatMoney(account.free_margin)} />
+          <Field label="Balance" value={formatMoney(account.balance, account.currency)} />
+          <Field label="Equity" value={formatMoney(account.equity, account.currency)} />
+          <Field label="Free Margin" value={formatMoney(account.free_margin, account.currency)} />
           <Field
             label="Risk / Trade"
             value={

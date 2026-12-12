@@ -7,7 +7,7 @@ import { usePositions, useSystemStatus } from '@/lib/queries'
 import { tierDailyTradeWarnAt } from '@/lib/tier'
 import { publicContentApi } from '@/lib/system-api'
 import { useQuery } from '@tanstack/react-query'
-import { formatMoney, formatR } from '@/lib/format'
+import { formatMoney, formatR, resolveDisplayCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
   POSISI_LIMIT_DASHBOARD,
@@ -84,11 +84,15 @@ export function DashboardKpiStrip({
   const primaryR = adaClosedHariIni ? rHariIni : curve30d.totalR
   const primaryPnL = adaClosedHariIni ? plHariIni : curve30d.totalPnL
   const hasPrimaryValue = adaClosedHariIni || curve30d.count > 0
+  const primaryDisplay = resolveDisplayCurrency(
+    adaClosedHariIni ? closedHariIni : curve30d.points,
+    account?.currency,
+  )
   const primaryTone = !hasPrimaryValue
     ? 'text-muted-foreground'
-    : primaryR > 0 || primaryPnL > 0
+    : primaryR > 0 || (!primaryDisplay.mixed && primaryPnL > 0)
       ? 'text-emerald-600 dark:text-emerald-400'
-      : primaryR < 0 || primaryPnL < 0
+      : primaryR < 0 || (!primaryDisplay.mixed && primaryPnL < 0)
         ? 'text-rose-600 dark:text-rose-400'
         : 'text-foreground'
 
@@ -113,8 +117,17 @@ export function DashboardKpiStrip({
                 {hasPrimaryValue ? formatR(primaryR) : '0,00R'}
               </p>
               <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-muted-foreground sm:text-xs">
-                <span className={cn('truncate font-mono font-semibold tabular-nums', primaryTone)}>
-                  {hasPrimaryValue ? formatMoney(primaryPnL) : 'Belum ada tutup'}
+                <span
+                  className={cn(
+                    'truncate font-mono font-semibold tabular-nums',
+                    primaryDisplay.mixed ? 'text-muted-foreground' : primaryTone,
+                  )}
+                >
+                  {!hasPrimaryValue
+                    ? 'Belum ada tutup'
+                    : primaryDisplay.mixed
+                      ? 'Multi mata uang'
+                      : formatMoney(primaryPnL, primaryDisplay.currency)}
                 </span>
                 {adaClosedHariIni && curve30d.count > 0 && (
                   <span className="hidden sm:inline">· 30H {formatR(curve30d.totalR)}</span>

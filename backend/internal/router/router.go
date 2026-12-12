@@ -285,6 +285,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	tradingService := service.NewTradingService(userRepo, signalRepo, positionRepo, runnerRepo).
 		WithJournal(journalRepo, signalReader{repo: signalRepo}).
 		WithTimeframeFilter(accountPairTimeframeRepo, accountRepo).
+		WithAccountStates(stateRepo).
 		Build()
 	systemService := service.NewSystemService(service.SystemServiceDeps{
 		Accounts:  accountRepo,

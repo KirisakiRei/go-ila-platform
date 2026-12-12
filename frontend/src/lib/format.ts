@@ -25,13 +25,67 @@ export function formatPrice(value: number, digits: number): string {
   }).format(value)
 }
 
-export function formatMoney(value: number): string {
+export function normalizeCurrencyCode(currency?: string | null): string {
+  const code = (currency ?? '').trim().toUpperCase()
+  if (!code) return 'USD'
+  if (code === 'USX' || code === 'CENT' || code === 'CENTS' || code === 'USD_CENT' || code === 'USDCENT') {
+    return 'USC'
+  }
+  if (code === 'EUX' || code === 'EURC' || code === 'EUR_CENT' || code === 'EURCENT') {
+    return 'EUC'
+  }
+  return code
+}
+
+export function resolveDisplayCurrency(
+  items: ReadonlyArray<{ currency?: string | null }>,
+  fallback?: string | null,
+): { currency: string; mixed: boolean } {
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (item.currency && item.currency.trim() !== '') {
+      seen.add(normalizeCurrencyCode(item.currency))
+    } else if (fallback) {
+      seen.add(normalizeCurrencyCode(fallback))
+    } else {
+      seen.add('USD')
+    }
+  }
+  if (seen.size > 1) {
+    return { currency: '', mixed: true }
+  }
+  if (seen.size === 1) {
+    return { currency: Array.from(seen)[0]!, mixed: false }
+  }
+  return { currency: normalizeCurrencyCode(fallback), mixed: false }
+}
+
+export function formatMoney(value: number, currency?: string | null): string {
   if (!Number.isFinite(value)) return '—'
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 2,
-  }).format(value)
+  const code = normalizeCurrencyCode(currency)
+  const sign = value < 0 ? '-' : ''
+  const abs = Math.abs(value)
+
+  // Mata uang non-ISO (USC, EUC, USDT, USDC) tidak didukung Intl.NumberFormat style:'currency'.
+  if (code === 'USC' || code === 'EUC' || code === 'USDT' || code === 'USDC') {
+    return `${sign}${formatNumber(abs, 2)} ${code}`
+  }
+  if (code === 'IDR') {
+    return new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0,
+    }).format(value)
+  }
+  try {
+    return new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: code,
+      maximumFractionDigits: code === 'JPY' ? 0 : 2,
+    }).format(value)
+  } catch {
+    return `${sign}${formatNumber(abs, 2)} ${code}`
+  }
 }
 
 export function formatR(value: number): string {

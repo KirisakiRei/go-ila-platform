@@ -14,6 +14,7 @@ export type EquityPoint = {
   closedAt: string
   deltaR: number
   deltaPnL: number
+  currency?: string
   cumR: number
   cumPnL: number
   status: Position['status']
@@ -236,6 +237,7 @@ export function buildEquityCurve(
       closedAt: p.closed_at!,
       deltaR: r,
       deltaPnL: pnl,
+      currency: p.currency,
       cumR: Number(cumR.toFixed(2)),
       cumPnL: Number(cumPnL.toFixed(2)),
       status: p.status,

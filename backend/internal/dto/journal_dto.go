@@ -20,6 +20,8 @@ type JournalStatsResponse struct {
 	TotalR          float64 `json:"total_r"`
 	AverageR        float64 `json:"average_r"`
 	TotalProfit     float64 `json:"total_profit"`
+	Currency        string  `json:"currency,omitempty"`
+	MixedCurrencies bool    `json:"mixed_currencies,omitempty"`
 	DryRunPositions int     `json:"dry_run_positions"`
 }
 

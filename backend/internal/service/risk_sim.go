@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 
+	"ila/backend/internal/broker/symmatch"
 	"ila/backend/internal/dto"
 	"ila/backend/pkg/apperror"
 )
@@ -74,6 +75,7 @@ type RiskSimResponse struct {
 	MaxLot       float64 `json:"max_lot"`
 	LotStep      float64 `json:"lot_step"`
 	Equity       float64 `json:"equity"`
+	Currency     string  `json:"currency"`
 	StopDistance float64 `json:"stop_distance"`
 	Mode         string  `json:"mode"`
 
@@ -140,30 +142,46 @@ func (s *riskSimulator) SimulateRisk(ctx context.Context, userID string, req dto
 	}
 
 	equity := req.Equity
+	acctEquity, acctCurrency := s.akunSnapshot(ctx, userID, req.AccountID)
 	if equity <= 0 {
-		equity = s.equityDariAkun(ctx, userID, req.AccountID)
+		equity = acctEquity
 	}
 	if equity <= 0 {
 		return nil, fmt.Errorf("%w: ekuitas wajib diisi untuk simulasi", apperror.ErrBadRequest)
 	}
-
-	stopDistance := math.Abs(req.EntryPrice - req.StopLoss)
+	currency := symmatch.NormalizeCurrency(acctCurrency)
+	if currency == "" {
+		currency = "USD"
+	}
 
 	mode := strings.TrimSpace(req.Mode)
 	if mode == "" {
 		mode = "percent"
 	}
+	stopDistance := math.Abs(req.EntryPrice - req.StopLoss)
+
+	// Nilai per lot dari katalog/broker berbasis ekuivalen USD; untuk akun Cent (USC),
+	// 1 USD = 100 USC sehingga skalakan 100x agar rasio terhadap ekuitas USC tetap presisi.
+	simValuePerLot := spec.ValuePerLot
+	var extraWarnings []string
+	if currency == "USC" {
+		simValuePerLot = spec.ValuePerLot * 100.0
+	} else if currency != "USD" && currency != "USDT" && currency != "USDC" {
+		extraWarnings = append(extraWarnings, fmt.Sprintf("Akun memakai mata uang %s. Simulasi ini memakai referensi kontrak USD, sedangkan eksekusi aktual di broker otomatis mengikuti nilai tick dan mata uang %s akun Anda.", currency, currency))
+	}
 
 	resp := &RiskSimResponse{
 		SumberNilai:  spec.Sumber,
-		ValuePerLot:  spec.ValuePerLot,
+		ValuePerLot:  simValuePerLot,
 		ContractSize: spec.ContractSize,
 		MinLot:       spec.MinLot,
 		MaxLot:       spec.MaxLot,
 		LotStep:      spec.LotStep,
 		Equity:       equity,
+		Currency:     currency,
 		StopDistance: stopDistance,
 		Mode:         mode,
+		Peringatan:   extraWarnings,
 	}
 
 	// Hasil sesuai pilihan pengguna.
@@ -173,14 +191,14 @@ func (s *riskSimulator) SimulateRisk(ctx context.Context, userID string, req dto
 		if lot <= 0 {
 			lot = spec.MinLot
 		}
-		resp.Hasil = hasilDariLot(lot, stopDistance, spec.ValuePerLot, equity, spec)
+		resp.Hasil = hasilDariLot(lot, stopDistance, simValuePerLot, equity, spec)
 	default:
-		resp.Hasil = hasilDariPersen(req.RiskPercent, stopDistance, spec.ValuePerLot, equity, spec)
+		resp.Hasil = hasilDariPersen(req.RiskPercent, stopDistance, simValuePerLot, equity, spec)
 	}
 
-	// Tabel 1%–5%: supaya pengguna melihat konsekuensi tiap tingkat.
+	// Tabel perbandingan 1% sampai 5%.
 	for persen := 1.0; persen <= 5.0001; persen += 1.0 {
-		row := hasilDariPersen(persen, stopDistance, spec.ValuePerLot, equity, spec)
+		row := hasilDariPersen(persen, stopDistance, simValuePerLot, equity, spec)
 		resp.Tabel = append(resp.Tabel, BarisTabelSimulasi{
 			RiskPercent: persen,
 			Lots:        row.Lots,
@@ -191,7 +209,7 @@ func (s *riskSimulator) SimulateRisk(ctx context.Context, userID string, req dto
 
 	// Padanan lot: berapa risiko bila memakai ukuran lot tertentu.
 	for _, lot := range lotsSimulasi(spec) {
-		row := hasilDariLot(lot, stopDistance, spec.ValuePerLot, equity, spec)
+		row := hasilDariLot(lot, stopDistance, simValuePerLot, equity, spec)
 		resp.TabelLot = append(resp.TabelLot, BarisTabelLot{
 			Lots:        lot,
 			RiskAmount:  row.RiskAmount,
@@ -278,21 +296,29 @@ func (s *riskSimulator) resolveSpec(ctx context.Context, userID string, req dto.
 	return spec, nil
 }
 
-// equityDariAkun memakai ekuitas terakhir yang dilaporkan Runner.
-func (s *riskSimulator) equityDariAkun(ctx context.Context, userID, accountID string) float64 {
+// akunSnapshot membaca ekuitas dan mata uang terakhir yang dilaporkan Runner.
+func (s *riskSimulator) akunSnapshot(ctx context.Context, userID, accountID string) (float64, string) {
 	if accountID == "" || s.accounts == nil {
-		return 0
+		return 0, "USD"
 	}
 	accounts, err := s.accounts.List(ctx, userID)
 	if err != nil {
-		return 0
+		return 0, "USD"
 	}
 	for _, account := range accounts {
-		if account.ID == accountID && account.Equity > 0 {
-			return account.Equity
+		if account.ID == accountID {
+			cur := symmatch.NormalizeCurrency(account.Currency)
+			if cur == "" {
+				cur = "USD"
+			}
+			eq := account.Equity
+			if eq <= 0 {
+				eq = account.Balance
+			}
+			return eq, cur
 		}
 	}
-	return 0
+	return 0, "USD"
 }
 
 // hasilDariPersen menghitung lot dari persentase risiko.

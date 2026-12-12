@@ -51,13 +51,21 @@ export function JournalSummary({ stats }: { stats: JournalStats }) {
           value={
             belumSelesai ? (
               '—'
+            ) : stats.mixed_currencies ? (
+              <span className="text-muted-foreground">Multi mata uang</span>
             ) : (
               <span className={pnlToneClass(stats.total_profit)}>
-                {formatMoney(stats.total_profit)}
+                {formatMoney(stats.total_profit, stats.currency)}
               </span>
             )
           }
-          hint={belumSelesai ? undefined : 'Dari posisi yang sudah ditutup'}
+          hint={
+            belumSelesai
+              ? undefined
+              : stats.mixed_currencies
+                ? 'Filter 1 akun untuk melihat total nominal'
+                : 'Dari posisi yang sudah ditutup'
+          }
         />
         <Stat
           label="Posisi Berjalan"

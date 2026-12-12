@@ -176,7 +176,7 @@ export function RiskSimulatorPanel({
                 Nominal
               </p>
               <p className="truncate text-sm font-bold tabular-nums text-foreground">
-                {formatMoney(hasil.hasil.risk_amount)}
+                {formatMoney(hasil.hasil.risk_amount, hasil.currency)}
               </p>
             </div>
             <div className="min-w-0 rounded-lg border border-border bg-card px-2.5 py-2">
@@ -225,7 +225,7 @@ export function RiskSimulatorPanel({
                     </td>
                     <td className="px-2.5 py-1.5 text-right tabular-nums">{baris.lots}</td>
                     <td className="px-2.5 py-1.5 text-right tabular-nums">
-                      {formatMoney(baris.risk_amount)}
+                      {formatMoney(baris.risk_amount, hasil.currency)}
                     </td>
                     <td className="px-2.5 py-1.5">
                       {baris.warning ? (
@@ -254,7 +254,7 @@ export function RiskSimulatorPanel({
                   <tr key={baris.lots}>
                     <td className="px-2.5 py-1.5 font-semibold tabular-nums">{baris.lots}</td>
                     <td className="px-2.5 py-1.5 text-right tabular-nums">
-                      {formatMoney(baris.risk_amount)}
+                      {formatMoney(baris.risk_amount, hasil.currency)}
                     </td>
                     <td
                       className={cn(

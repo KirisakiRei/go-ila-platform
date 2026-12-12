@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"ila/backend/internal/broker"
+	"ila/backend/internal/broker/symmatch"
 	"ila/backend/internal/ctraderapi"
 )
 
@@ -27,6 +28,8 @@ var (
 type symbolMeta struct {
 	id         int64
 	name       string
+	baseCur    string
+	quoteCur   string
 	digits     int
 	pipPos     int
 	lotMult    int64
@@ -48,12 +51,16 @@ type Client struct {
 	creds            broker.Credentials
 	ctidAccID        int64
 	live             bool
+	accountCurrency  string
 	onTokenRefreshed func(ctx context.Context, accessToken, refreshToken string)
 
-	// Peta simbol dinamis per akun (diisi dari ProtoOASymbolsListReq saat Connect).
-	symbolMap map[string]int64
-	idToSym   map[int64]string
-	symMeta   map[int64]symbolMeta
+	// Peta aset & simbol dinamis per akun (diisi dari ProtoOAAssetListReq & ProtoOASymbolsListReq).
+	assets     map[int64]string
+	symbolMap  map[string]int64
+	idToSym    map[int64]string
+	symCur     map[int64][2]string
+	candidates []symmatch.Candidate
+	symMeta    map[int64]symbolMeta
 
 	// Cache kutipan spot real-time dari ProtoOASpotEvent.
 	spots           map[int64]broker.Quote
@@ -73,8 +80,10 @@ func New(accountID string, defaultClientID, defaultClientSecret string) *Client 
 		accountID:           accountID,
 		defaultClientID:     defaultClientID,
 		defaultClientSecret: defaultClientSecret,
+		assets:              make(map[int64]string),
 		symbolMap:           make(map[string]int64),
 		idToSym:             make(map[int64]string),
+		symCur:              make(map[int64][2]string),
 		symMeta:             make(map[int64]symbolMeta),
 		spots:               make(map[int64]broker.Quote),
 		subscribedSpots:     make(map[int64]bool),
@@ -215,8 +224,36 @@ func (c *Client) Connect(ctx context.Context, creds broker.Credentials) error {
 	}
 	sock.register(ctidAccID, c)
 
-	// Muat daftar simbol asli broker ini agar ID simbol selalu tepat lintas broker.
+	// Muat daftar aset & simbol asli broker ini agar mata uang akun dan ID simbol selalu tepat lintas broker.
+	_ = c.loadAssets(ctx, sock.oa, ctidAccID)
 	_ = c.loadSymbols(ctx, sock.oa, ctidAccID)
+	return nil
+}
+
+func (c *Client) loadAssets(ctx context.Context, oa *ctrader.Client, ctidAccID int64) error {
+	res, err := ctrader.Command[*openapi.ProtoOAAssetListReq, *openapi.ProtoOAAssetListRes](
+		ctx,
+		oa,
+		&openapi.ProtoOAAssetListReq{
+			CtidTraderAccountId: &ctidAccID,
+		},
+	)
+	if err != nil {
+		return err
+	}
+	assets := make(map[int64]string, len(res.GetAsset()))
+	for _, a := range res.GetAsset() {
+		name := symmatch.NormalizeCurrency(a.GetName())
+		if name == "" {
+			name = symmatch.NormalizeCurrency(a.GetDisplayName())
+		}
+		if name != "" {
+			assets[a.GetAssetId()] = name
+		}
+	}
+	c.mu.Lock()
+	c.assets = assets
+	c.mu.Unlock()
 	return nil
 }
 
@@ -244,8 +281,14 @@ func (c *Client) loadSymbols(ctx context.Context, oa *ctrader.Client, ctidAccID 
 		return err
 	}
 
+	c.mu.Lock()
+	assets := c.assets
+	c.mu.Unlock()
+
 	symMap := make(map[string]int64, len(res.GetSymbol())*2)
 	idMap := make(map[int64]string, len(res.GetSymbol()))
+	symCur := make(map[int64][2]string, len(res.GetSymbol()))
+	candidates := make([]symmatch.Candidate, 0, len(res.GetSymbol()))
 
 	// Dua tahap: nama persis lebih diprioritaskan daripada alias/stripped suffix.
 	for _, s := range res.GetSymbol() {
@@ -257,8 +300,17 @@ func (c *Client) loadSymbols(ctx context.Context, oa *ctrader.Client, ctidAccID 
 		if raw == "" {
 			continue
 		}
+		baseCur := assets[s.GetBaseAssetId()]
+		quoteCur := assets[s.GetQuoteAssetId()]
 		idMap[id] = raw
 		symMap[raw] = id
+		symCur[id] = [2]string{baseCur, quoteCur}
+		candidates = append(candidates, symmatch.Candidate{
+			Raw:           raw,
+			BaseCurrency:  baseCur,
+			QuoteCurrency: quoteCur,
+			Tradeable:     true,
+		})
 	}
 	for _, s := range res.GetSymbol() {
 		if !s.GetEnabled() {
@@ -276,36 +328,16 @@ func (c *Client) loadSymbols(ctx context.Context, oa *ctrader.Client, ctidAccID 
 	c.mu.Lock()
 	c.symbolMap = symMap
 	c.idToSym = idMap
+	c.symCur = symCur
+	c.candidates = candidates
 	c.mu.Unlock()
 	return nil
 }
 
 // normalizeBrokerSymbol menyamakan variasi penamaan simbol antar broker cTrader
-// (mis. "XAUUSD.r", "GOLD", "US100.cash", "NAS100") ke simbol standar ILA.
+// (mis. "XAUUSD.r", "GOLD", "US100.cash", "NAS100", "XAUUSDc") ke simbol standar ILA.
 func normalizeBrokerSymbol(raw string) string {
-	s := strings.ToUpper(strings.TrimSpace(raw))
-	if s == "" {
-		return ""
-	}
-	for _, sep := range []string{".", "+", "#", "-", "_"} {
-		if idx := strings.Index(s, sep); idx > 0 {
-			s = s[:idx]
-		}
-	}
-	switch s {
-	case "GOLD", "XAUUSD":
-		return "XAUUSD"
-	case "SILVER", "XAGUSD":
-		return "XAGUSD"
-	case "USTEC", "NAS100", "US100", "NDX100", "USTECH100":
-		return "USTEC"
-	case "US30", "DJ30", "WS30", "DJI30":
-		return "US30"
-	case "US500", "SPX500", "SP500":
-		return "US500"
-	default:
-		return s
-	}
+	return symmatch.Canonical(raw)
 }
 
 func (c *Client) resolveSymbolID(symbol string) (int64, bool) {
@@ -314,6 +346,13 @@ func (c *Client) resolveSymbolID(symbol string) (int64, bool) {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if len(c.candidates) > 0 {
+		if best, ok := symmatch.Resolve(symbol, c.candidates); ok {
+			if id, exists := c.symbolMap[strings.ToUpper(best.Raw)]; exists {
+				return id, true
+			}
+		}
+	}
 	if id, ok := c.symbolMap[raw]; ok {
 		return id, true
 	}
@@ -360,9 +399,14 @@ func (c *Client) ensureSymbolMeta(ctx context.Context, symbol string) (symbolMet
 		if s.GetSymbolId() != symID {
 			continue
 		}
+		c.mu.Lock()
+		curPair := c.symCur[symID]
+		c.mu.Unlock()
 		m := symbolMeta{
 			id:         symID,
 			name:       rawName,
+			baseCur:    curPair[0],
+			quoteCur:   curPair[1],
 			digits:     int(s.GetDigits()),
 			pipPos:     int(s.GetPipPosition()),
 			lotMult:    s.GetLotSize(),
@@ -470,6 +514,14 @@ func (c *Client) Account(ctx context.Context) (broker.AccountSnapshot, error) {
 	div := math.Pow10(int(moneyDigits))
 	balance := float64(trader.GetBalance()) / div
 
+	c.mu.Lock()
+	currency := c.assets[trader.GetDepositAssetId()]
+	if currency == "" {
+		currency = "USD"
+	}
+	c.accountCurrency = currency
+	c.mu.Unlock()
+
 	positions, _ := c.ListPositions(ctx)
 	equity := balance
 	for _, p := range positions {
@@ -478,7 +530,7 @@ func (c *Client) Account(ctx context.Context) (broker.AccountSnapshot, error) {
 
 	return broker.AccountSnapshot{
 		AccountID:  strconv.FormatInt(trader.GetTraderLogin(), 10),
-		Currency:   "USD",
+		Currency:   currency,
 		Balance:    math.Round(balance*100) / 100,
 		Equity:     math.Round(equity*100) / 100,
 		FreeMargin: math.Round(equity*100) / 100,
@@ -503,11 +555,25 @@ func (c *Client) Symbol(ctx context.Context, symbol string) (broker.SymbolSpec, 
 				lotStep = 0.01
 			}
 			pipSize := math.Pow10(-meta.pipPos)
+			valPerLot := contractSize
+			// Kontrak internal runner mengharapkan ValuePerLot dalam ekuivalen USD
+			// (ekuitas akun non-USD dikonversi ke USD di runner.calculateLot).
+			if meta.quoteCur != "" && meta.quoteCur != "USD" && meta.quoteCur != "USDT" && meta.quoteCur != "USDC" {
+				rateLookup := func(pair string) float64 {
+					if r, rErr := c.CurrentPrice(ctx, pair); rErr == nil && r > 0 {
+						return r
+					}
+					return 0
+				}
+				if factor, ok := symmatch.QuoteToAccountRate(meta.quoteCur, "USD", rateLookup); ok && factor > 0 {
+					valPerLot = contractSize * factor
+				}
+			}
 			return broker.SymbolSpec{
 				Symbol:       normalizeBrokerSymbol(symbol),
 				Digits:       meta.digits,
 				PipSize:      pipSize,
-				ValuePerLot:  contractSize,
+				ValuePerLot:  valPerLot,
 				MinLot:       minLot,
 				MaxLot:       maxLot,
 				LotStep:      lotStep,

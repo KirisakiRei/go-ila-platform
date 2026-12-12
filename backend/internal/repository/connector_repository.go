@@ -155,6 +155,9 @@ func (r *connectorRepository) UpsertSession(ctx context.Context, session *model.
 		existing.LatencyMS = session.LatencyMS
 		existing.Balance = session.Balance
 		existing.Equity = session.Equity
+		if wasDeleted || session.Currency != "" {
+			existing.Currency = session.Currency
+		}
 		existing.OpenPositionsCount = session.OpenPositionsCount
 		if wasDeleted || (session.SymbolsJSON != "" && session.SymbolsJSON != "[]") {
 			existing.SymbolsJSON = session.SymbolsJSON
@@ -494,6 +497,9 @@ func (r *connectorRepository) UpsertBrokerAccountState(ctx context.Context, stat
 			existing.Balance = state.Balance
 			existing.Equity = state.Equity
 			existing.FreeMargin = state.FreeMargin
+		}
+		if state.Currency != "" {
+			existing.Currency = state.Currency
 		}
 		existing.LastSyncedAt = state.LastSyncedAt
 		existing.LastError = state.LastError

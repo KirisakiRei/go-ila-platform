@@ -289,7 +289,9 @@ export default function AccountDetailPage() {
               onCloseDeepLinkPair={clearDeepLinkPair}
             />
           )}
-          {mobileSub === 'riwayat' && <TabOrderHistory accountId={account.id} compactMobile />}
+          {mobileSub === 'riwayat' && (
+            <TabOrderHistory accountId={account.id} accountCurrency={account.currency} compactMobile />
+          )}
           {deleteModal}
         </div>
       )
@@ -365,7 +367,7 @@ export default function AccountDetailPage() {
                 Balance
               </dt>
               <dd className="mt-0.5 truncate font-mono text-[13px] font-bold tabular-nums text-foreground">
-                {formatMoney(account.balance)}
+                {formatMoney(account.balance, account.currency)}
               </dd>
             </div>
             <div className="min-w-0">
@@ -373,7 +375,7 @@ export default function AccountDetailPage() {
                 Equity
               </dt>
               <dd className="mt-0.5 truncate font-mono text-[13px] font-bold tabular-nums text-foreground">
-                {formatMoney(account.equity)}
+                {formatMoney(account.equity, account.currency)}
               </dd>
             </div>
             <div className="min-w-0">
@@ -381,7 +383,7 @@ export default function AccountDetailPage() {
                 Free Margin
               </dt>
               <dd className="mt-0.5 truncate font-mono text-[13px] font-bold tabular-nums text-foreground">
-                {formatMoney(account.free_margin)}
+                {formatMoney(account.free_margin, account.currency)}
               </dd>
             </div>
             <div className="min-w-0">
@@ -538,7 +540,7 @@ export default function AccountDetailPage() {
                 Balance
               </p>
               <p className="mt-1 truncate text-base font-bold tabular-nums text-foreground">
-                {formatMoney(account.balance)}
+                {formatMoney(account.balance, account.currency)}
               </p>
             </div>
 
@@ -547,7 +549,7 @@ export default function AccountDetailPage() {
                 Equity
               </p>
               <p className="mt-1 truncate text-base font-bold tabular-nums text-foreground">
-                {formatMoney(account.equity)}
+                {formatMoney(account.equity, account.currency)}
               </p>
             </div>
 
@@ -556,7 +558,7 @@ export default function AccountDetailPage() {
                 Free Margin
               </p>
               <p className="mt-1 truncate text-base font-bold tabular-nums text-foreground">
-                {formatMoney(account.free_margin)}
+                {formatMoney(account.free_margin, account.currency)}
               </p>
             </div>
 
@@ -648,7 +650,9 @@ export default function AccountDetailPage() {
           onCloseDeepLinkPair={clearDeepLinkPair}
         />
       )}
-      {activeTab === 'history' && <TabOrderHistory accountId={account.id} />}
+      {activeTab === 'history' && (
+        <TabOrderHistory accountId={account.id} accountCurrency={account.currency} />
+      )}
 
       {deleteModal}
     </div>
@@ -1753,9 +1757,11 @@ function TabPairFilter({
 /** TAB 3: RIWAYAT ORDER AKUN */
 function TabOrderHistory({
   accountId,
+  accountCurrency,
   compactMobile = false,
 }: {
   accountId: string
+  accountCurrency?: string
   compactMobile?: boolean
 }) {
   const { data: positions, isLoading } = usePositions(100)
@@ -1791,7 +1797,7 @@ function TabOrderHistory({
               const isProfit = pos.pnl_known && pos.profit_loss > 0
               const isLoss = pos.pnl_known && pos.profit_loss < 0
               const pnlLabel = pos.pnl_known
-                ? `${pos.profit_loss >= 0 ? '+' : ''}${formatMoney(pos.profit_loss)}`
+                ? `${pos.profit_loss >= 0 ? '+' : ''}${formatMoney(pos.profit_loss, pos.currency || accountCurrency)}`
                 : '—'
 
               return (
@@ -1902,7 +1908,7 @@ function TabOrderHistory({
                         }`}
                       >
                         {pos.pnl_known
-                          ? `${pos.profit_loss >= 0 ? '+' : ''}${formatMoney(pos.profit_loss)}`
+                          ? `${pos.profit_loss >= 0 ? '+' : ''}${formatMoney(pos.profit_loss, pos.currency || accountCurrency)}`
                           : '—'}
                       </TableCell>
                       <TableCell>

@@ -78,8 +78,9 @@ type tradingService struct {
 	signalDetail SignalDetailReader
 	// timeframes dan accounts opsional dipakai menyaring sinyal & radar sesuai
 	// filter Bias & Tipe HTF per cycle milik akun aktif pengguna.
-	timeframes repository.AccountPairTimeframeRepository
-	accounts   switchAccountReader
+	timeframes    repository.AccountPairTimeframeRepository
+	accounts      switchAccountReader
+	accountStates repository.BrokerAccountStateRepository
 }
 
 // NewTradingService membuat service tampilan trading.
@@ -122,6 +123,13 @@ func (b *TradingServiceBuilder) WithTimeframeFilter(
 ) *TradingServiceBuilder {
 	b.timeframes = timeframes
 	b.accounts = accounts
+	return b
+}
+
+// WithAccountStates memasang pembaca telemetri mata uang akun broker agar
+// posisi lama dan ringkasan jurnal mewarisi mata uang akunnya secara akurat.
+func (b *TradingServiceBuilder) WithAccountStates(states repository.BrokerAccountStateRepository) *TradingServiceBuilder {
+	b.accountStates = states
 	return b
 }
 
@@ -227,6 +235,7 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 
 	cycleFilters := s.loadActiveCycleFilters(ctx, userID)
 
+	var accountCurrencies map[string]string
 	out := make([]dto.SignalResponse, 0, len(rows))
 	for i := range rows {
 		signal := &rows[i]
@@ -325,6 +334,14 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 		if !isRadarSignalRow(signal) {
 			applySignalEvaluation(&view, signal, us)
 			applySignalPosition(&view, matchedPos)
+			if matchedPos != nil && view.PositionCurrency == "" {
+				if accountCurrencies == nil {
+					accountCurrencies = s.accountCurrencyMap(ctx, userID)
+				}
+				if c := accountCurrencies[matchedPos.BrokerAccountID]; c != "" {
+					view.PositionCurrency = c
+				}
+			}
 		}
 
 		out = append(out, view)
@@ -421,7 +438,25 @@ func (s *tradingService) Positions(ctx context.Context, userID string, limit int
 	if err != nil {
 		return nil, err
 	}
-	return jurnalPositionsResponse(rows, sources), nil
+	currencies := s.accountCurrencyMap(ctx, userID)
+	return jurnalPositionsResponse(rows, sources, currencies), nil
+}
+
+func (s *tradingService) accountCurrencyMap(ctx context.Context, userID string) map[string]string {
+	out := make(map[string]string)
+	if s.accountStates == nil {
+		return out
+	}
+	states, err := s.accountStates.ListByUser(ctx, userID)
+	if err != nil {
+		return out
+	}
+	for _, st := range states {
+		if c := strings.ToUpper(strings.TrimSpace(st.Currency)); c != "" {
+			out[st.BrokerAccountID] = c
+		}
+	}
+	return out
 }
 
 func (s *tradingService) positionSources(ctx context.Context, rows []model.Position) (map[string]model.Signal, error) {

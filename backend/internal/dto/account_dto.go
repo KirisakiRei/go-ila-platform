@@ -48,17 +48,17 @@ type UpdateAccountRequest struct {
 	MaxWinStop     *int     `json:"max_win_stop"`
 	// ApplyMaxWinStopGlobal bila true menerapkan MaxWinStop ke seluruh akun broker
 	// milik user serta menyimpannya sebagai bawaan untuk akun broker baru.
-	ApplyMaxWinStopGlobal bool     `json:"apply_max_win_stop_global"`
-	BreakevenEnabled     *bool                     `json:"breakeven_enabled"`
-	BreakevenTriggerR    *float64                  `json:"breakeven_trigger_r"`
-	PartialCloseEnabled  *bool                     `json:"partial_close_enabled"`
-	PartialClosePercent  *int                      `json:"partial_close_percent"`
-	PartialCloseTriggerR *float64                  `json:"partial_close_trigger_r"`
-	TargetRR             *float64                  `json:"target_rr"`
-	SLRules              *[]model.SLMoveRule       `json:"sl_rules"`
-	PartialRules         *[]model.PartialCloseRule `json:"partial_rules"`
-	IsActive             *bool                     `json:"is_active"`
-	IsDryRun              *bool    `json:"is_dry_run"`
+	ApplyMaxWinStopGlobal bool                      `json:"apply_max_win_stop_global"`
+	BreakevenEnabled      *bool                     `json:"breakeven_enabled"`
+	BreakevenTriggerR     *float64                  `json:"breakeven_trigger_r"`
+	PartialCloseEnabled   *bool                     `json:"partial_close_enabled"`
+	PartialClosePercent   *int                      `json:"partial_close_percent"`
+	PartialCloseTriggerR  *float64                  `json:"partial_close_trigger_r"`
+	TargetRR              *float64                  `json:"target_rr"`
+	SLRules               *[]model.SLMoveRule       `json:"sl_rules"`
+	PartialRules          *[]model.PartialCloseRule `json:"partial_rules"`
+	IsActive              *bool                     `json:"is_active"`
+	IsDryRun              *bool                     `json:"is_dry_run"`
 	// Token bersifat opsional: diisi hanya saat kredensial broker berganti
 	// (mis. token MatchTrader kedaluwarsa). Kosong berarti token lama dipakai.
 	Token           *string `json:"token" binding:"omitempty,max=4000"`
@@ -75,16 +75,16 @@ type UpdateAccountRequest struct {
 // AccountResponse adalah tampilan akun broker untuk dashboard.
 // Tidak pernah memuat token atau password.
 type AccountResponse struct {
-	ID                   string     `json:"id"`
-	BrokerType           string     `json:"broker_type"`
-	Label                string     `json:"label"`
-	ExternalAccountID    string     `json:"external_account_id"`
-	Mode                 string     `json:"mode"`
-	RiskMode             string     `json:"risk_mode"`
-	RiskPercent          float64    `json:"risk_percent"`
-	LotSize              float64    `json:"lot_size"`
-	MaxDailyTrades       int        `json:"max_daily_trades"`
-	MaxWinStop           int        `json:"max_win_stop"`
+	ID                   string                   `json:"id"`
+	BrokerType           string                   `json:"broker_type"`
+	Label                string                   `json:"label"`
+	ExternalAccountID    string                   `json:"external_account_id"`
+	Mode                 string                   `json:"mode"`
+	RiskMode             string                   `json:"risk_mode"`
+	RiskPercent          float64                  `json:"risk_percent"`
+	LotSize              float64                  `json:"lot_size"`
+	MaxDailyTrades       int                      `json:"max_daily_trades"`
+	MaxWinStop           int                      `json:"max_win_stop"`
 	BreakevenEnabled     bool                     `json:"breakeven_enabled"`
 	BreakevenTriggerR    float64                  `json:"breakeven_trigger_r"`
 	PartialCloseEnabled  bool                     `json:"partial_close_enabled"`
@@ -94,17 +94,18 @@ type AccountResponse struct {
 	SLRules              []model.SLMoveRule       `json:"sl_rules"`
 	PartialRules         []model.PartialCloseRule `json:"partial_rules"`
 	IsActive             bool                     `json:"is_active"`
-	IsFrozen             bool       `json:"is_frozen"`
-	IsDryRun             bool       `json:"is_dry_run"`
-	HasCredential        bool       `json:"has_credential"`
-	LastVerifiedAt       *time.Time `json:"last_verified_at"`
-	LastError            string     `json:"last_error"`
+	IsFrozen             bool                     `json:"is_frozen"`
+	IsDryRun             bool                     `json:"is_dry_run"`
+	HasCredential        bool                     `json:"has_credential"`
+	LastVerifiedAt       *time.Time               `json:"last_verified_at"`
+	LastError            string                   `json:"last_error"`
 
 	// Telemetry terakhir dari Runner.
 	Connected       bool                     `json:"connected"`
 	Balance         float64                  `json:"balance"`
 	Equity          float64                  `json:"equity"`
 	FreeMargin      float64                  `json:"free_margin"`
+	Currency        string                   `json:"currency"`
 	LastSyncedAt    *time.Time               `json:"last_synced_at"`
 	ExecutionVia    string                   `json:"execution_via"`
 	IsPropFirm      bool                     `json:"is_prop_firm"`

@@ -855,7 +855,7 @@ export function SignalsMobileView({
                                     : 'text-foreground',
                               )}
                             >
-                              {formatMoney(pos.profit_loss)}
+                              {formatMoney(pos.profit_loss, pos.currency)}
                             </p>
                           )}
                         </div>

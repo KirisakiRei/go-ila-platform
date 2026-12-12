@@ -4,7 +4,7 @@ import { ArrowRight, LineChart, Maximize2 } from 'lucide-react'
 import { Button, Card, CardContent, Skeleton } from '@/components/ui'
 import { SmoothEquityCurve } from '@/features/charts/SmoothEquityCurve'
 import { usePositions } from '@/lib/queries'
-import { formatDateTime, formatMoney, formatR } from '@/lib/format'
+import { formatDateTime, formatMoney, formatR, resolveDisplayCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { POSISI_LIMIT_DASHBOARD } from '@/features/signals/lib/kondisi-pasar'
 import {
@@ -24,7 +24,13 @@ const METRICS: Array<{ id: CurveMetric; label: string }> = [
   { id: 'pnl', label: 'P/L' },
 ]
 
-export function PerformanceCurveCard({ accountId }: { accountId?: string } = {}) {
+export function PerformanceCurveCard({
+  accountId,
+  accountCurrency,
+}: {
+  accountId?: string
+  accountCurrency?: string
+} = {}) {
   const [period, setPeriod] = useState<CurvePeriod>('30d')
   const [metric, setMetric] = useState<CurveMetric>('r')
   const [fullscreen, setFullscreen] = useState(false)
@@ -38,6 +44,12 @@ export function PerformanceCurveCard({ accountId }: { accountId?: string } = {})
     [allPositions, accountId],
   )
   const summary = useMemo(() => buildEquityCurve(positions, period), [positions, period])
+  const { currency: curveCurrency, mixed: isMixedCurrency } = useMemo(
+    () => resolveDisplayCurrency(summary.points, accountCurrency),
+    [summary.points, accountCurrency],
+  )
+  // Jangan gabungkan kurva nominal lintas mata uang (mis. IDR + USC + USD).
+  const activeMetric: CurveMetric = isMixedCurrency ? 'r' : metric
 
   const curvePoints = useMemo(() => {
     // Mulai dari titik baseline 0 agar kurva 1 trade tetap punya lintasan bermakna.
@@ -45,12 +57,12 @@ export function PerformanceCurveCard({ accountId }: { accountId?: string } = {})
       { key: 'baseline-0', value: 0 },
       ...summary.points.map((pt) => ({
         key: pt.positionId,
-        value: metric === 'r' ? pt.cumR : pt.cumPnL,
+        value: activeMetric === 'r' ? pt.cumR : pt.cumPnL,
       })),
     ]
-  }, [summary.points, metric])
+  }, [summary.points, activeMetric])
 
-  const headlineVal = metric === 'r' ? summary.totalR : summary.totalPnL
+  const headlineVal = activeMetric === 'r' ? summary.totalR : summary.totalPnL
   const isPositive = headlineVal > 0
   const isNegative = headlineVal < 0
 
@@ -58,21 +70,27 @@ export function PerformanceCurveCard({ accountId }: { accountId?: string } = {})
     <div className="flex items-center gap-1.5">
       {/* Metric Toggle */}
       <div className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5">
-        {METRICS.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            onClick={() => setMetric(m.id)}
-            className={cn(
-              'press rounded-md px-2 py-1 text-[11px] font-semibold',
-              metric === m.id
-                ? 'bg-card text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {m.label}
-          </button>
-        ))}
+        {METRICS.map((m) => {
+          const disabled = m.id === 'pnl' && isMixedCurrency
+          return (
+            <button
+              key={m.id}
+              type="button"
+              disabled={disabled}
+              title={disabled ? 'Pilih 1 akun agar nominal P/L tidak bercampur antar mata uang' : undefined}
+              onClick={() => setMetric(m.id)}
+              className={cn(
+                'press rounded-md px-2 py-1 text-[11px] font-semibold',
+                activeMetric === m.id
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
+                disabled && 'cursor-not-allowed opacity-45 hover:text-muted-foreground',
+              )}
+            >
+              {m.label}
+            </button>
+          )
+        })}
       </div>
 
       {/* Period Toggle */}
@@ -122,16 +140,20 @@ export function PerformanceCurveCard({ accountId }: { accountId?: string } = {})
                 )}
               >
                 {summary.count === 0
-                  ? metric === 'r'
+                  ? activeMetric === 'r'
                     ? '0,00R'
-                    : formatMoney(0)
-                  : metric === 'r'
+                    : formatMoney(0, curveCurrency)
+                  : activeMetric === 'r'
                     ? formatR(summary.totalR)
-                    : formatMoney(summary.totalPnL)}
+                    : formatMoney(summary.totalPnL, curveCurrency)}
               </span>
               {summary.count > 0 && (
                 <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {metric === 'r' ? formatMoney(summary.totalPnL) : formatR(summary.totalR)}
+                  {activeMetric === 'r'
+                    ? isMixedCurrency
+                      ? 'Multi mata uang'
+                      : formatMoney(summary.totalPnL, curveCurrency)
+                    : formatR(summary.totalR)}
                   {summary.maxDrawdownR > 0 ? ` · Max DD -${summary.maxDrawdownR.toFixed(2)}R` : ''}
                 </span>
               )}
@@ -186,9 +208,9 @@ export function PerformanceCurveCard({ accountId }: { accountId?: string } = {})
             points={curvePoints}
             baseline={0}
             skipFirstDot
-            animationKey={`${period}-${metric}-${summary.count}`}
+            animationKey={`${period}-${activeMetric}-${summary.count}`}
             ariaLabel={`Kurva performa kumulatif ${summary.count} trade`}
-            formatAxis={(v) => (metric === 'r' ? `${v.toFixed(1)}R` : String(Math.round(v)))}
+            formatAxis={(v) => (activeMetric === 'r' ? `${v.toFixed(1)}R` : String(Math.round(v)))}
             baselineLabel="0"
             fullscreenOpen={fullscreen}
             onFullscreenChange={setFullscreen}
@@ -210,7 +232,9 @@ export function PerformanceCurveCard({ accountId }: { accountId?: string } = {})
                         : 'text-foreground',
                   )}
                 >
-                  {metric === 'r' ? formatR(summary.totalR) : formatMoney(summary.totalPnL)}
+                  {activeMetric === 'r'
+                    ? formatR(summary.totalR)
+                    : formatMoney(summary.totalPnL, curveCurrency)}
                 </span>
               </span>
             }
@@ -238,7 +262,8 @@ export function PerformanceCurveCard({ accountId }: { accountId?: string } = {})
                             : 'text-foreground',
                       )}
                     >
-                      {formatR(activePoint.deltaR)} ({formatMoney(activePoint.deltaPnL)})
+                      {formatR(activePoint.deltaR)} (
+                      {formatMoney(activePoint.deltaPnL, activePoint.currency || curveCurrency)})
                     </span>
                     <span className="text-[11px] text-muted-foreground">
                       {formatDateTime(activePoint.closedAt)}

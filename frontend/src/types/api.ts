@@ -115,6 +115,7 @@ export type ConnectorHealth = {
   latency_ms: number
   balance: number
   equity: number
+  currency?: string
   open_positions_count: number
   last_heartbeat_at?: string | null
   has_fcm: boolean
@@ -201,6 +202,7 @@ export type RiskSimResult = {
   max_lot: number
   lot_step: number
   equity: number
+  currency?: string
   stop_distance: number
   mode: RiskMode
   hasil: {
@@ -254,6 +256,7 @@ export type BrokerAccount = {
   balance: number
   equity: number
   free_margin: number
+  currency?: string
   last_synced_at: string | null
   execution_via?: ExecutionVia
   is_prop_firm?: boolean
@@ -694,6 +697,7 @@ export type Signal = {
   position_status?: PositionStatus
   outcome_r?: number
   profit_loss?: number
+  position_currency?: string
   pnl_known?: boolean
   closed_at?: string | null
 }
@@ -735,6 +739,7 @@ export type Position = {
   take_profit: number
   exit_price: number
   profit_loss: number
+  currency?: string
   outcome_r: number
   risk_percent: number
   status: PositionStatus
@@ -775,6 +780,8 @@ export type JournalStats = {
   total_r: number
   average_r: number
   total_profit: number
+  currency?: string
+  mixed_currencies?: boolean
   dry_run_positions: number
 }
 

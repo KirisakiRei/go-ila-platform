@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"ila/backend/internal/broker"
+	"ila/backend/internal/broker/symmatch"
 	"ila/backend/internal/market"
 	"ila/backend/internal/model"
 )
@@ -366,10 +367,38 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 		initialLot = pos.LotSize
 	}
 	if jarak := absDistance(pos.OpenPrice, initialSL); jarak > 0 && pnlKnown {
-		nilaiPerLot := s.valuePerLotRunner(pos.Symbol)
-		risikoUang := initialLot * jarak * nilaiPerLot
-		if risikoUang > 0 {
-			pos.OutcomeR = roundTo(pos.ProfitLoss/risikoUang, 2)
+		cur := strings.ToUpper(strings.TrimSpace(pos.Currency))
+		isNonUSD := cur != "" && cur != "USD" && cur != "USDT" && cur != "USDC"
+		if isNonUSD && pos.ExitPrice > 0 {
+			// Untuk akun non-USD (USC, IDR, EUR, dll.), ProfitLoss memakai mata uang akun
+			// sementara valuePerLotRunner berbasis USD. Hitung OutcomeR dari rasio jarak harga
+			// (tertimbang partial close) agar R tetap 100% akurat dan independen dari mata uang.
+			dir := 1.0
+			if strings.EqualFold(pos.Direction, "SELL") {
+				dir = -1.0
+			}
+			if pos.PartialClosedLot > 0 && pos.PartialClosePrice > 0 && initialLot > 0 {
+				remLot := initialLot - pos.PartialClosedLot
+				if remLot < 0 {
+					remLot = 0
+				}
+				weightedMove := (pos.PartialClosedLot*(pos.PartialClosePrice-pos.OpenPrice)*dir +
+					remLot*(pos.ExitPrice-pos.OpenPrice)*dir) / initialLot
+				pos.OutcomeR = roundTo(weightedMove/jarak, 2)
+			} else {
+				pos.OutcomeR = roundTo((pos.ExitPrice-pos.OpenPrice)*dir/jarak, 2)
+			}
+		} else {
+			nilaiPerLot := s.valuePerLotRunner(pos.Symbol)
+			risikoUang := initialLot * jarak * nilaiPerLot
+			if isNonUSD {
+				if rate, ok := symmatch.QuoteToAccountRate("USD", cur, nil); ok && rate > 0 {
+					risikoUang *= rate
+				}
+			}
+			if risikoUang > 0 {
+				pos.OutcomeR = roundTo(pos.ProfitLoss/risikoUang, 2)
+			}
 		}
 	}
 

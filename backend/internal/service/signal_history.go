@@ -103,6 +103,9 @@ func applySignalPosition(view *dto.SignalResponse, pos *model.Position) {
 	view.PositionStatus = pos.Status
 	view.OutcomeR = pos.OutcomeR
 	view.ProfitLoss = pos.ProfitLoss
+	if pos.Currency != "" {
+		view.PositionCurrency = pos.Currency
+	}
 	view.PnLKnown = pnlKnown(pos)
 	view.ClosedAt = pos.ClosedAt
 	if view.Status != model.SignalStatusReadyToEntry && view.Status != model.SignalStatusOpportunity {
@@ -251,6 +254,7 @@ func mergeSetupCohort(root, newer *dto.SignalResponse, now time.Time) {
 		root.PositionStatus = newer.PositionStatus
 		root.OutcomeR = newer.OutcomeR
 		root.ProfitLoss = newer.ProfitLoss
+		root.PositionCurrency = newer.PositionCurrency
 		root.PnLKnown = newer.PnLKnown
 		root.ClosedAt = newer.ClosedAt
 	}

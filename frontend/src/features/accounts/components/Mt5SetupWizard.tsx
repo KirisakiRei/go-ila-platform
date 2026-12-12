@@ -467,7 +467,7 @@ export function Mt5SetupWizard({
                 <div>
                   <dt className="text-muted-foreground">Saldo</dt>
                   <dd className="font-mono font-semibold text-foreground">
-                    {formatMoney(healthQuery.data.balance)}
+                    {formatMoney(healthQuery.data.balance, healthQuery.data.currency)}
                   </dd>
                 </div>
                 <div>

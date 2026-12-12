@@ -263,8 +263,8 @@ function PositionTimeframeChart({
     if (hasPartial) {
       const partialLabel = hasPartialProfit
         ? hasSplitR
-          ? `${formatMoney(partialPnl)} (${formatR(partialR)})`
-          : formatMoney(partialPnl)
+          ? `${formatMoney(partialPnl, position.currency)} (${formatR(partialR)})`
+          : formatMoney(partialPnl, position.currency)
         : position.partial_closed_lot && position.partial_closed_lot > 0
           ? `Partial ${formatNumber(position.partial_closed_lot, 2)} @ ${formatPrice(partialPrice, digits)}`
           : `Partial @ ${formatPrice(partialPrice, digits)}`
@@ -302,8 +302,8 @@ function PositionTimeframeChart({
       const menang = exitPnl >= 0
       const exitLabel =
         hasPartialProfit && !hasSplitR && position.outcome_r !== 0
-          ? formatMoney(exitPnl)
-          : `${formatMoney(exitPnl)} (${formatR(exitR)})`
+          ? formatMoney(exitPnl, position.currency)
+          : `${formatMoney(exitPnl, position.currency)} (${formatR(exitR)})`
 
       marks.push({
         time: exitTime,
@@ -402,7 +402,7 @@ function PositionTimeframeChart({
               className="ml-auto tabular font-semibold"
               style={{ color: position.profit_loss >= 0 ? theme.profit : theme.loss }}
             >
-              {formatMoney(position.profit_loss)} ({formatR(position.outcome_r)})
+              {formatMoney(position.profit_loss, position.currency)} ({formatR(position.outcome_r)})
             </span>
           )}
           {entryDiLuarJendela && (

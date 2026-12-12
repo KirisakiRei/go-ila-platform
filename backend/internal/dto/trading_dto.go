@@ -89,20 +89,21 @@ type SignalResponse struct {
 	// Hasil akhir / progres setup untuk Histori Setup Sinyal.
 	// Bila setup dieksekusi oleh akun user, status posisi nyata disertakan;
 	// bila tidak dieksekusi, status evaluasi harga pasar (TP/SL/RUNNING) dipakai.
-	EvalStatus     string     `json:"eval_status,omitempty"`
-	EvalEntryAt    *time.Time `json:"eval_entry_at,omitempty"`
-	EvalAt         *time.Time `json:"eval_at,omitempty"`
-	EvalPrice      float64    `json:"eval_price,omitempty"`
-	EvalRLower     float64    `json:"eval_r_lower,omitempty"`
-	EvalNote       string     `json:"eval_note,omitempty"`
-	EvalEvidence   string     `json:"eval_evidence,omitempty"`
-	IsExecuted     bool       `json:"is_executed"`
-	PositionID     string     `json:"position_id,omitempty"`
-	PositionStatus string     `json:"position_status,omitempty"`
-	OutcomeR       float64    `json:"outcome_r,omitempty"`
-	ProfitLoss     float64    `json:"profit_loss,omitempty"`
-	PnLKnown       bool       `json:"pnl_known,omitempty"`
-	ClosedAt       *time.Time `json:"closed_at,omitempty"`
+	EvalStatus       string     `json:"eval_status,omitempty"`
+	EvalEntryAt      *time.Time `json:"eval_entry_at,omitempty"`
+	EvalAt           *time.Time `json:"eval_at,omitempty"`
+	EvalPrice        float64    `json:"eval_price,omitempty"`
+	EvalRLower       float64    `json:"eval_r_lower,omitempty"`
+	EvalNote         string     `json:"eval_note,omitempty"`
+	EvalEvidence     string     `json:"eval_evidence,omitempty"`
+	IsExecuted       bool       `json:"is_executed"`
+	PositionID       string     `json:"position_id,omitempty"`
+	PositionStatus   string     `json:"position_status,omitempty"`
+	OutcomeR         float64    `json:"outcome_r,omitempty"`
+	ProfitLoss       float64    `json:"profit_loss,omitempty"`
+	PositionCurrency string     `json:"position_currency,omitempty"`
+	PnLKnown         bool       `json:"pnl_known,omitempty"`
+	ClosedAt         *time.Time `json:"closed_at,omitempty"`
 }
 
 // PositionResponse adalah posisi hidup atau tertutup milik user.
@@ -123,6 +124,7 @@ type PositionResponse struct {
 	TakeProfit          float64    `json:"take_profit"`
 	ExitPrice           float64    `json:"exit_price"`
 	ProfitLoss          float64    `json:"profit_loss"`
+	Currency            string     `json:"currency,omitempty"`
 	OutcomeR            float64    `json:"outcome_r"`
 	RiskPercent         float64    `json:"risk_percent"`
 	Status              string     `json:"status"`

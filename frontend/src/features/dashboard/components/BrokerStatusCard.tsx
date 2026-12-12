@@ -160,9 +160,9 @@ export function BrokerStatusCard({
                   <div className="shrink-0 text-right">
                     <p className="font-mono text-xs font-bold tabular-nums text-foreground">
                       {acc.equity > 0
-                        ? formatMoney(acc.equity)
+                        ? formatMoney(acc.equity, acc.currency)
                         : acc.balance > 0
-                          ? formatMoney(acc.balance)
+                          ? formatMoney(acc.balance, acc.currency)
                           : '—'}
                     </p>
                     <p className="text-[10px] text-muted-foreground">

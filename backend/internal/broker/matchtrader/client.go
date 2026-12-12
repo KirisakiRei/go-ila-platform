@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"ila/backend/internal/broker"
+	"ila/backend/internal/broker/symmatch"
 )
 
 // BaseURLDefault adalah domain default Trader API Match-Trader.
@@ -29,10 +30,11 @@ const closedLookbackSeconds = 7 * 24 * 3600
 type Client struct {
 	accountID string
 
-	mu      sync.Mutex
-	conn    *transport
-	symbols map[string]symbolInfo
-	cred    broker.Credentials
+	mu              sync.Mutex
+	conn            *transport
+	symbols         map[string]symbolInfo
+	accountCurrency string
+	cred            broker.Credentials
 }
 
 var _ broker.PositionManager = (*Client)(nil)
@@ -66,6 +68,7 @@ func (c *Client) Connect(ctx context.Context, creds broker.Credentials) error {
 	c.conn = newTransport(base, token)
 	c.cred = broker.Credentials{Platform: creds.Platform, AccountID: creds.AccountID}
 	c.symbols = make(map[string]symbolInfo)
+	c.accountCurrency = ""
 	c.mu.Unlock()
 
 	// Verifikasi sesi sekali agar token salah langsung ketahuan.
@@ -91,6 +94,7 @@ func (c *Client) Close() error {
 	c.conn = nil
 	c.cred = broker.Credentials{}
 	c.symbols = make(map[string]symbolInfo)
+	c.accountCurrency = ""
 	c.mu.Unlock()
 	return nil
 }
@@ -116,10 +120,13 @@ func (c *Client) Account(ctx context.Context) (broker.AccountSnapshot, error) {
 		return broker.AccountSnapshot{}, err
 	}
 
-	currency := strings.ToUpper(strings.TrimSpace(sum.Currency))
+	currency := symmatch.NormalizeCurrency(sum.Currency)
 	if currency == "" {
 		currency = "USD"
 	}
+	c.mu.Lock()
+	c.accountCurrency = currency
+	c.mu.Unlock()
 
 	return broker.AccountSnapshot{
 		AccountID:  c.accountID,
@@ -132,23 +139,35 @@ func (c *Client) Account(ctx context.Context) (broker.AccountSnapshot, error) {
 
 // Symbol mengembalikan spesifikasi simbol dari broker, bukan tebakan.
 //
-// Untuk simbol forex dengan mata uang kutipan non-USD (mis. USDJPY, USDCAD),
-// nilai contractSize dikonversi ke ekuivalen USD memakai harga pasar terkini
-// sehingga perhitungan lot berbasis ekuitas USD tetap akurat. Simbol ber-USD
-// (EURUSD, XAUUSD, US100) dikembalikan apa adanya tanpa panggilan tambahan.
+// Kontrak internal runner mengharapkan ValuePerLot dalam ekuivalen USD (karena
+// runner mengonversi ekuitas akun non-USD ke USD saat menghitung lot). Untuk
+// simbol dengan mata uang kutipan non-USD (mis. USDJPY, EURGBP, GER40),
+// ValuePerLot dikonversi dari quoteCur ke USD memakai harga pasar terkini.
 func (c *Client) Symbol(ctx context.Context, symbol string) (broker.SymbolSpec, error) {
 	info, err := c.symbolInfo(ctx, symbol)
 	if err != nil {
 		return broker.SymbolSpec{}, err
 	}
 	spec := toSpec(info)
-	if info.Multiplier <= 0 && info.ContractSize > 0 {
-		baseCur, quoteCur := resolveCurrencies(info)
-		if quoteCur != "" && quoteCur != "USD" {
-			spec.ValuePerLot = c.convertQuoteValueToUSD(ctx, symbol, info.ContractSize, baseCur, quoteCur)
-		}
+	baseCur, quoteCur := resolveCurrencies(info)
+	if quoteCur == "" && info.Multiplier > 0 {
+		quoteCur = inferIndexQuoteCurrency(info.Symbol)
+	}
+	if spec.ValuePerLot > 0 && quoteCur != "" && quoteCur != "USD" && quoteCur != "USDT" && quoteCur != "USDC" {
+		spec.ValuePerLot = c.convertQuoteValueToUSD(ctx, info.Symbol, spec.ValuePerLot, baseCur, quoteCur)
 	}
 	return spec, nil
+}
+
+func inferIndexQuoteCurrency(raw string) string {
+	switch symmatch.Canonical(raw) {
+	case "GER40":
+		return "EUR"
+	case "USTEC", "US30", "US500", "XAUUSD", "XAGUSD", "USOIL", "UKOIL":
+		return "USD"
+	default:
+		return ""
+	}
 }
 
 // Quote mengembalikan bid/ask terakhir beserta waktunya.
@@ -162,7 +181,7 @@ func (c *Client) Quote(ctx context.Context, symbol string) (broker.Quote, error)
 		return broker.Quote{}, err
 	}
 
-	brokerSymbol := mapSymbol(symbol)
+	brokerSymbol := c.resolveCachedSymbolName(symbol)
 	path := "/v1/quotes?symbol=" + url.QueryEscape(brokerSymbol)
 
 	var out quotesResponse
@@ -414,12 +433,58 @@ func (c *Client) findOpenPrice(ctx context.Context, ticket string) (float64, boo
 	return 0, false
 }
 
-// symbolInfo mengambil kontrak simbol, dengan cache per sesi.
-func (c *Client) symbolInfo(ctx context.Context, symbol string) (symbolInfo, error) {
-	want := mapSymbol(symbol)
-
+func (c *Client) resolveCachedSymbolName(symbol string) string {
 	c.mu.Lock()
-	cached, ok := c.symbols[want]
+	loaded := len(c.symbols) > 0
+	var matched symbolInfo
+	var ok bool
+	if loaded {
+		matched, ok = resolveFromMap(symbol, c.symbols)
+	}
+	c.mu.Unlock()
+	if ok && strings.TrimSpace(matched.Symbol) != "" {
+		return matched.Symbol
+	}
+	return mapSymbol(symbol)
+}
+
+func resolveFromMap(symbol string, syms map[string]symbolInfo) (symbolInfo, bool) {
+	raw := strings.ToUpper(strings.TrimSpace(symbol))
+	if info, ok := syms[raw]; ok {
+		return info, true
+	}
+	if mapped := mapSymbol(symbol); mapped != raw {
+		if info, ok := syms[mapped]; ok {
+			return info, true
+		}
+	}
+	cands := make([]symmatch.Candidate, 0, len(syms))
+	for _, s := range syms {
+		cands = append(cands, symmatch.Candidate{
+			Raw:           s.Symbol,
+			Alias:         s.Alias,
+			BaseCurrency:  s.BaseCurrency,
+			QuoteCurrency: s.QuoteCurrency,
+			Tradeable:     true,
+		})
+	}
+	best, ok := symmatch.Resolve(symbol, cands)
+	if !ok {
+		return symbolInfo{}, false
+	}
+	info, exists := syms[strings.ToUpper(best.Raw)]
+	return info, exists
+}
+
+// symbolInfo mengambil kontrak simbol secara dinamis, dengan cache per sesi.
+func (c *Client) symbolInfo(ctx context.Context, symbol string) (symbolInfo, error) {
+	c.mu.Lock()
+	hasCache := len(c.symbols) > 0
+	var cached symbolInfo
+	var ok bool
+	if hasCache {
+		cached, ok = resolveFromMap(symbol, c.symbols)
+	}
 	c.mu.Unlock()
 	if ok {
 		return cached, nil
@@ -444,9 +509,9 @@ func (c *Client) symbolInfo(ctx context.Context, symbol string) (symbolInfo, err
 	c.symbols = found
 	c.mu.Unlock()
 
-	info, ok := found[want]
+	info, ok := resolveFromMap(symbol, found)
 	if !ok {
-		return symbolInfo{}, fmt.Errorf("%w: simbol %s tidak tersedia", broker.ErrUnsupported, want)
+		return symbolInfo{}, fmt.Errorf("%w: simbol %s tidak tersedia", broker.ErrUnsupported, strings.ToUpper(strings.TrimSpace(symbol)))
 	}
 	return info, nil
 }
@@ -506,33 +571,40 @@ func isLettersOnly(s string) bool {
 	return len(s) > 0
 }
 
-func (c *Client) convertQuoteValueToUSD(ctx context.Context, symbol string, contractSize float64, baseCur, quoteCur string) float64 {
+func (c *Client) convertQuoteValueToUSD(ctx context.Context, symbol string, rawValue float64, baseCur, quoteCur string) float64 {
+	rateLookup := func(pair string) float64 {
+		if symmatch.StripCore(symbol) == pair {
+			if r, err := c.CurrentPrice(ctx, symbol); err == nil && r > 0 {
+				return r
+			}
+		}
+		if r, err := c.CurrentPrice(ctx, pair); err == nil && r > 0 {
+			return r
+		}
+		return 0
+	}
+	if factor, ok := symmatch.QuoteToAccountRate(quoteCur, "USD", rateLookup); ok && factor > 0 {
+		return rawValue * factor
+	}
 	if baseCur == "USD" {
 		if rate, err := c.CurrentPrice(ctx, symbol); err == nil && rate > 0 {
-			return contractSize / rate
-		}
-	} else {
-		if rate, err := c.CurrentPrice(ctx, "USD"+quoteCur); err == nil && rate > 0 {
-			return contractSize / rate
-		}
-		if rate, err := c.CurrentPrice(ctx, quoteCur+"USD"); err == nil && rate > 0 {
-			return contractSize * rate
+			return rawValue / rate
 		}
 	}
 	if quoteCur == "JPY" {
-		return contractSize / 100
+		return rawValue / 100
 	}
-	return contractSize
+	return rawValue
 }
 
-// mapSymbol menyelaraskan nama simbol engine dengan nama di broker.
+// mapSymbol menyelaraskan nama simbol engine dengan fallback standar Match-Trader.
 func mapSymbol(sym string) string {
 	s := strings.ToUpper(strings.TrimSpace(sym))
 	s = strings.ReplaceAll(s, "/", "")
-	switch s {
-	case "USTEC", "NAS100", "NDX", "US100":
+	switch symmatch.Canonical(s) {
+	case "USTEC":
 		return "US100"
-	case "GOLD":
+	case "XAUUSD":
 		return "XAUUSD"
 	default:
 		return s

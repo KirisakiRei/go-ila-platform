@@ -482,7 +482,7 @@ export function Mt5OneClickModal({
                   <div>
                     <dt className="text-muted-foreground">Saldo</dt>
                     <dd className="font-mono font-semibold text-foreground">
-                      {formatMoney(liveHealth.balance)}
+                      {formatMoney(liveHealth.balance, liveHealth.currency)}
                     </dd>
                   </div>
                   <div>

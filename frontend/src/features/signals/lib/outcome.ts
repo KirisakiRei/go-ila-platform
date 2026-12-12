@@ -64,7 +64,7 @@ export function describeSignalOutcome(signal: Signal): SignalOutcomeDescriptor {
     const hasR = signal.pnl_known && typeof signal.outcome_r === 'number' && Number.isFinite(signal.outcome_r)
     const pnlText =
       signal.pnl_known && typeof signal.profit_loss === 'number' && Number.isFinite(signal.profit_loss)
-        ? formatMoney(signal.profit_loss)
+        ? formatMoney(signal.profit_loss, signal.position_currency)
         : undefined
 
     if (posStatus === 'OPEN') {

@@ -551,7 +551,9 @@ export default function PositionsPage() {
                       <TableCell className="whitespace-nowrap text-right font-semibold">
                         {position.pnl_known ? (
                           <span className={pnlToneClass(position.profit_loss)}>
-                            <span className="tabular">{formatMoney(position.profit_loss)}</span>
+                            <span className="tabular">
+                              {formatMoney(position.profit_loss, position.currency)}
+                            </span>
                             <span className="ml-1 tabular">({formatR(position.outcome_r)})</span>
                           </span>
                         ) : (
@@ -657,7 +659,8 @@ export default function PositionsPage() {
                             pnlToneClass(position.profit_loss),
                           )}
                         >
-                          {formatMoney(position.profit_loss)} ({formatR(position.outcome_r)})
+                          {formatMoney(position.profit_loss, position.currency)} (
+                          {formatR(position.outcome_r)})
                         </p>
                       ) : (
                         <p className="text-muted-foreground">—</p>

@@ -4,7 +4,7 @@ import { Card, CardContent, Skeleton, StatusDot } from '@/components/ui'
 import { usePositions, useSystemStatus } from '@/lib/queries'
 import { publicContentApi } from '@/lib/system-api'
 import { useQuery } from '@tanstack/react-query'
-import { formatMoney } from '@/lib/format'
+import { formatMoney, formatR, resolveDisplayCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { kondisiPasar, jamTutupMenyusul, tanggalWIB, POSISI_LIMIT_DASHBOARD } from '@/features/signals/lib/kondisi-pasar'
 
@@ -56,6 +56,9 @@ export function KondisiHariIni({ className }: { className?: string }) {
     (p) => p.closed_at && tanggalWIB(p.closed_at) === daily.day,
   )
   const plHariIni = closedHariIni.reduce((total, p) => total + (p.profit_loss ?? 0), 0)
+  const rHariIni = closedHariIni.reduce((total, p) => total + (p.outcome_r ?? 0), 0)
+  const hariIniCurrency = resolveDisplayCurrency(closedHariIni)
+  const hariIniValue = hariIniCurrency.mixed ? rHariIni : plHariIni
   const totalSelesai = daily.win_count + daily.loss_count
   const winRate = totalSelesai > 0 ? Math.round((daily.win_count / totalSelesai) * 100) : null
 
@@ -130,14 +133,23 @@ export function KondisiHariIni({ className }: { className?: string }) {
                 'font-mono text-[13px] font-semibold tabular-nums',
                 closedHariIni.length === 0
                   ? 'text-muted-foreground'
-                  : plHariIni > 0
+                  : hariIniValue > 0
                     ? 'text-emerald-600 dark:text-emerald-400'
-                    : plHariIni < 0
+                    : hariIniValue < 0
                       ? 'text-rose-600 dark:text-rose-400'
                       : 'text-foreground',
               )}
+              title={
+                hariIniCurrency.mixed
+                  ? 'Multi mata uang hari ini — ditampilkan dalam R'
+                  : undefined
+              }
             >
-              {closedHariIni.length === 0 ? '—' : formatMoney(plHariIni)}
+              {closedHariIni.length === 0
+                ? '—'
+                : hariIniCurrency.mixed
+                  ? formatR(rHariIni)
+                  : formatMoney(plHariIni, hariIniCurrency.currency)}
             </p>
           </div>
           <div>

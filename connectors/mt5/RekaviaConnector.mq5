@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.23"
+#property version   "1.24"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -263,13 +263,14 @@ void SendHeartbeat(const bool includeSymbols)
 {
    long login = AccountInfoInteger(ACCOUNT_LOGIN);
    string server = AccountInfoString(ACCOUNT_SERVER);
+   string currency = AccountInfoString(ACCOUNT_CURRENCY);
    double balance = AccountInfoDouble(ACCOUNT_BALANCE);
    double equity = AccountInfoDouble(ACCOUNT_EQUITY);
    int openCount = PositionsTotal();
 
    string body = StringFormat(
-      "{\"device_name\":\"MT5-%I64d\",\"broker_login\":\"%I64d\",\"broker_server\":\"%s\",\"latency_ms\":%d,\"balance\":%.2f,\"equity\":%.2f,\"open_positions_count\":%d",
-      login, login, JsonEscape(server), g_lastLatencyMS, balance, equity, openCount
+      "{\"device_name\":\"MT5-%I64d\",\"broker_login\":\"%I64d\",\"broker_server\":\"%s\",\"currency\":\"%s\",\"latency_ms\":%d,\"balance\":%.2f,\"equity\":%.2f,\"open_positions_count\":%d",
+      login, login, JsonEscape(server), JsonEscape(currency), g_lastLatencyMS, balance, equity, openCount
    );
    if(includeSymbols)
       body += ",\"symbols\":" + BuildMarketWatchSymbolsJSON();

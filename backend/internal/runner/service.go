@@ -25,6 +25,7 @@ import (
 	enginev1 "ila/backend/gen/engine/v1"
 	"ila/backend/internal/authstate"
 	"ila/backend/internal/broker"
+	"ila/backend/internal/broker/symmatch"
 	"ila/backend/internal/market"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
@@ -1735,6 +1736,18 @@ func (s *Service) executeBrokerOrder(
 	position.InitialLotSize = calc.Lots
 	position.RiskPercent = calc.RiskPercent
 	position.OpenPrice = signal.EntryPrice
+	if !dryRun {
+		if snap, snapErr := s.accountSnapshot(ctx, account); snapErr == nil {
+			position.Currency = symmatch.NormalizeCurrency(snap.Currency)
+		}
+	}
+	if position.Currency == "" {
+		if model.IsCryptoBrokerType(account.BrokerType) {
+			position.Currency = "USDT"
+		} else {
+			position.Currency = "USD"
+		}
+	}
 
 	if dryRun {
 		position.TicketNumber = dryRunTicket(key)
@@ -1908,7 +1921,7 @@ func (s *Service) calculateLot(ctx context.Context, user *model.User, account *m
 		if err != nil {
 			return LotCalculation{}, err
 		}
-		if cur := strings.ToUpper(strings.TrimSpace(snapshot.Currency)); cur != "" && cur != "USD" && cur != "USDT" && cur != "USDC" {
+		if cur := symmatch.NormalizeCurrency(snapshot.Currency); cur != "" && cur != "USD" && cur != "USDT" && cur != "USDC" {
 			equity = convertAccountEquityToUSD(ctx, client, equity, cur)
 			freeMargin = convertAccountEquityToUSD(ctx, client, freeMargin, cur)
 		}
@@ -1978,17 +1991,18 @@ func (s *Service) calculateLot(ctx context.Context, user *model.User, account *m
 }
 
 func convertAccountEquityToUSD(ctx context.Context, client broker.Client, equity float64, currency string) float64 {
-	if equity <= 0 || currency == "" || currency == "USD" || currency == "USDT" || currency == "USDC" {
+	cur := symmatch.NormalizeCurrency(currency)
+	if equity <= 0 || cur == "" || cur == "USD" || cur == "USDT" || cur == "USDC" {
 		return equity
 	}
-	if currency == "USC" {
-		return equity / 100
+	lookup := func(pair string) float64 {
+		if rate, err := client.CurrentPrice(ctx, pair); err == nil && rate > 0 {
+			return rate
+		}
+		return 0
 	}
-	if rate, err := client.CurrentPrice(ctx, currency+"USD"); err == nil && rate > 0 {
-		return equity * rate
-	}
-	if rate, err := client.CurrentPrice(ctx, "USD"+currency); err == nil && rate > 0 {
-		return equity / rate
+	if factor, ok := symmatch.QuoteToAccountRate(cur, "USD", lookup); ok && factor > 0 {
+		return equity * factor
 	}
 	return equity
 }

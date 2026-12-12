@@ -488,7 +488,54 @@ func detectMT5ChartSymbol(dataDir, profileName string) string {
 			return sym
 		}
 	}
+	// Fallback dinamis: pindai simbol broker yang benar-benar ada di folder bases/<server>/history atau ticks
+	// agar akun Cent/suffix khusus (mis. EURUSDc, XAUUSDc) tidak nyangkut di chart "EURUSD" kosong.
+	if sym := detectSymbolFromMT5Bases(dataDir); sym != "" {
+		return sym
+	}
 	return "EURUSD"
+}
+
+func detectSymbolFromMT5Bases(dataDir string) string {
+	basesDir := filepath.Join(dataDir, "bases")
+	servers, err := os.ReadDir(basesDir)
+	if err != nil {
+		return ""
+	}
+	var allSyms []string
+	for _, srv := range servers {
+		if !srv.IsDir() {
+			continue
+		}
+		for _, sub := range []string{"history", "ticks"} {
+			entries, readErr := os.ReadDir(filepath.Join(basesDir, srv.Name(), sub))
+			if readErr != nil {
+				continue
+			}
+			for _, e := range entries {
+				if !e.IsDir() {
+					continue
+				}
+				name := strings.TrimSpace(e.Name())
+				if len(name) >= 3 && len(name) <= 24 {
+					allSyms = append(allSyms, name)
+				}
+			}
+		}
+	}
+	if len(allSyms) == 0 {
+		return ""
+	}
+	sort.Strings(allSyms)
+	// Prioritaskan simbol mayor/populer (termasuk bersuffix broker seperti EURUSDc, XAUUSDc, EURUSDm).
+	for _, pref := range []string{"EURUSD", "XAUUSD", "GBPUSD", "USDJPY", "BTCUSD"} {
+		for _, s := range allSyms {
+			if strings.HasPrefix(strings.ToUpper(s), pref) {
+				return s
+			}
+		}
+	}
+	return allSyms[0]
 }
 
 func detectSymbolInProfileDir(chartsDir string) string {
@@ -726,6 +773,13 @@ func upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL stri
 		if strings.Contains(strings.ToLower(txt), "name=rekaviaconnector") {
 			existingRekaviaFile = name
 			updated := replaceOrAppendExpertBlock(txt, expertBlock)
+			// Jika chart host lama masih "EURUSD" polos sementara broker memakai simbol lain
+			// (mis. EURUSDc / XAUUSDc pada akun Cent), perbarui agar EA langsung aktif.
+			if strings.TrimSpace(symbol) != "" && !strings.EqualFold(symbol, "EURUSD") &&
+				(strings.Contains(strings.ToLower(updated), "symbol=eurusd\n") ||
+					strings.Contains(strings.ToLower(updated), "symbol=eurusd\r\n")) {
+				updated = replaceChartSymbolLine(updated, symbol)
+			}
 			if err := os.WriteFile(filepath.Join(profileDir, name), encodeUTF16LEBOM(updated), 0o600); err != nil {
 				return err
 			}
@@ -775,6 +829,18 @@ func upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL stri
 		}
 	}
 	return nil
+}
+
+func replaceChartSymbolLine(content, newSymbol string) string {
+	normalized := strings.ReplaceAll(content, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "symbol=") {
+			lines[i] = "symbol=" + strings.TrimSpace(newSymbol)
+			break
+		}
+	}
+	return strings.Join(lines, "\r\n")
 }
 
 func parseCommonIni(content string) (login, server string, expertsEnabled bool) {

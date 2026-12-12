@@ -188,7 +188,7 @@ function RecentPositionsCard({ accountId }: { accountId?: string }) {
                       {position.pnl_known ? (
                         <span className="flex flex-col items-end leading-tight sm:flex-row sm:items-center sm:gap-1.5">
                           <span className={cn('text-xs font-semibold', pnlTone)}>
-                            {formatMoney(position.profit_loss)}
+                            {formatMoney(position.profit_loss, position.currency)}
                           </span>
                           <span className={cn('text-[10.5px] font-semibold sm:text-[11.5px]', pnlTone)}>
                             ({formatR(position.outcome_r)})
@@ -286,7 +286,10 @@ function DashboardAccountSelector({
         </span>
         {(selectedAccount.equity > 0 || selectedAccount.balance > 0) && (
           <span className="font-mono font-semibold text-foreground">
-            {formatMoney(selectedAccount.equity > 0 ? selectedAccount.equity : selectedAccount.balance)}
+            {formatMoney(
+              selectedAccount.equity > 0 ? selectedAccount.equity : selectedAccount.balance,
+              selectedAccount.currency,
+            )}
           </span>
         )}
         <span className="hidden text-border sm:inline">·</span>
@@ -416,7 +419,10 @@ export default function DashboardPage() {
         {/* Baris 2: Kurva Performa (7) + Radar Terpanas (5) */}
         <div className="grid gap-3.5 sm:gap-4 lg:grid-cols-12 lg:gap-5">
           <div className="min-w-0 lg:col-span-7">
-            <PerformanceCurveCard accountId={selectedAccountId} />
+            <PerformanceCurveCard
+              accountId={selectedAccountId}
+              accountCurrency={selectedAccount?.currency}
+            />
           </div>
           <div data-tour="dashboard-radar" className="min-w-0 lg:col-span-5">
             <RadarPriorityCard />

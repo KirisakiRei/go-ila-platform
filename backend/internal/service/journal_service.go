@@ -107,9 +107,14 @@ func (s *tradingService) Journal(ctx context.Context, userID string, query Journ
 	if err != nil {
 		return nil, err
 	}
+	currencies := s.accountCurrencyMap(ctx, userID)
+	positionsResp := jurnalPositionsResponse(rows, sources, currencies)
+	statsResp := jurnalStatsResponse(stats)
+	statsResp.Currency, statsResp.MixedCurrencies = resolveJournalCurrency(filter.BrokerAccountID, positionsResp, currencies)
+
 	return &dto.JournalResponse{
-		Stats:       jurnalStatsResponse(stats),
-		Positions:   jurnalPositionsResponse(rows, sources),
+		Stats:       statsResp,
+		Positions:   positionsResp,
 		Skipped:     s.jurnalSkippedResponse(ctx, skipped),
 		SkippedMeta: jurnalMetaResponse(halamanSkipped, limitSkipped, totalSkipped),
 		Filters: dto.JournalFiltersResponse{
@@ -184,11 +189,18 @@ func jurnalStatsResponse(stats repository.JournalStats) dto.JournalStatsResponse
 }
 
 // jurnalPositionsResponse memetakan posisi ke bentuk tampilan.
-func jurnalPositionsResponse(rows []model.Position, sources map[string]model.Signal) []dto.PositionResponse {
+func jurnalPositionsResponse(rows []model.Position, sources map[string]model.Signal, accountCurrencies map[string]string) []dto.PositionResponse {
 	out := make([]dto.PositionResponse, 0, len(rows))
 	for i := range rows {
 		pos := &rows[i]
 		source := sources[pos.SourceSignalID]
+		cur := pos.Currency
+		if cur == "" && accountCurrencies != nil {
+			cur = accountCurrencies[pos.BrokerAccountID]
+		}
+		if cur == "" {
+			cur = "USD"
+		}
 		out = append(out, dto.PositionResponse{
 			SourceSignalID:      pos.SourceSignalID,
 			Htf:                 source.Htf,
@@ -206,6 +218,7 @@ func jurnalPositionsResponse(rows []model.Position, sources map[string]model.Sig
 			TakeProfit:          pos.TakeProfit,
 			ExitPrice:           pos.ExitPrice,
 			ProfitLoss:          pos.ProfitLoss,
+			Currency:            cur,
 			OutcomeR:            pos.OutcomeR,
 			RiskPercent:         pos.RiskPercent,
 			Status:              pos.Status,
@@ -223,6 +236,51 @@ func jurnalPositionsResponse(rows []model.Position, sources map[string]model.Sig
 		})
 	}
 	return out
+}
+
+func resolveJournalCurrency(accountID string, positions []dto.PositionResponse, accountCurrencies map[string]string) (string, bool) {
+	if accountID != "" {
+		if c := accountCurrencies[accountID]; c != "" {
+			return c, false
+		}
+		for _, p := range positions {
+			if p.Currency != "" {
+				return p.Currency, false
+			}
+		}
+		return "USD", false
+	}
+	seen := make(map[string]bool)
+	var single string
+	for _, p := range positions {
+		c := p.Currency
+		if c == "" {
+			c = "USD"
+		}
+		if !seen[c] {
+			seen[c] = true
+			single = c
+		}
+	}
+	if len(seen) > 1 {
+		return "", true
+	}
+	if len(seen) == 1 {
+		return single, false
+	}
+	for _, c := range accountCurrencies {
+		if c != "" && !seen[c] {
+			seen[c] = true
+			single = c
+		}
+	}
+	if len(seen) > 1 {
+		return "", true
+	}
+	if len(seen) == 1 {
+		return single, false
+	}
+	return "USD", false
 }
 
 // jurnalSkippedResponse melengkapi peluang terlewat dengan rincian sinyal.
