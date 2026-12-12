@@ -269,19 +269,22 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 	// unduhan/token gagal, MT5 milik pengguna tidak ikut ditutup sia-sia.
 	expertsDir := filepath.Join(dataDir, "MQL5", "Experts")
 	if err := os.MkdirAll(expertsDir, 0o755); err != nil {
-		return MT5InstallResult{OK: false, Error: "Gagal membuat folder MQL5\\Experts: " + err.Error()}
+		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder MQL5\\Experts. Pastikan izin folder MetaTrader 5 tidak dibatasi lalu coba lagi."}
 	}
 	eaDst := filepath.Join(expertsDir, "RekaviaConnector.ex5")
 	eaStage := eaDst + ".stage"
 	defer os.Remove(eaStage)
 	if err := downloadMT5CompiledEA(ctx, serverURL+"/api/v1/connectors/downloads/mt5-ea", token, eaStage); err != nil {
-		return MT5InstallResult{OK: false, Error: err.Error()}
+		if strings.Contains(err.Error(), "HTTP 401") {
+			return MT5InstallResult{OK: false, Error: "Token konektor tidak valid atau kedaluwarsa. Muat ulang halaman akun lalu coba lagi."}
+		}
+		return MT5InstallResult{OK: false, Error: "Gagal mengunduh berkas EA dari server ILA Platform. Periksa koneksi internet lalu coba lagi."}
 	}
 
 	// 2. Siapkan folder preset & config dan baca info login/profil aktif sebelum restart.
 	presetsDir := filepath.Join(dataDir, "MQL5", "Presets")
 	if err := os.MkdirAll(presetsDir, 0o755); err != nil {
-		return MT5InstallResult{OK: false, Error: "Gagal membuat folder MQL5\\Presets: " + err.Error()}
+		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder MQL5\\Presets. Pastikan izin folder MetaTrader 5 tidak dibatasi lalu coba lagi."}
 	}
 	shortID := sanitizeMT5ShortID(req.AccountID)
 	presetName := "Rekavia_" + shortID + ".set"
@@ -302,7 +305,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 
 	configDir := filepath.Join(dataDir, "config")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder config MT5: " + err.Error()}
+		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder konfigurasi MT5. Pastikan izin folder tidak dibatasi lalu coba lagi."}
 	}
 	login, server, profileName := "", "", "Default"
 	commonIniPath := filepath.Join(configDir, "common.ini")
@@ -323,15 +326,15 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		if err := os.Rename(eaStage, eaDst); err != nil {
 			rawEA, readErr := os.ReadFile(eaStage)
 			if readErr != nil {
-				return fmt.Errorf("gagal membaca berkas EA staging: %w", readErr)
+				return errors.New("Gagal menyiapkan berkas EA sementara. Silakan coba pasang ulang.")
 			}
 			if wErr := os.WriteFile(eaDst, rawEA, 0o644); wErr != nil {
-				return fmt.Errorf("gagal memasang berkas RekaviaConnector.ex5: %w", wErr)
+				return errors.New("Gagal memasang berkas RekaviaConnector.ex5. Tutup MetaTrader 5 atau periksa antivirus lalu coba lagi.")
 			}
 			_ = os.Remove(eaStage)
 		}
 		if err := os.WriteFile(presetPath, encodeUTF16LEBOM(setContent), 0o600); err != nil {
-			return fmt.Errorf("gagal menulis file preset .set: %w", err)
+			return errors.New("Gagal menulis berkas konfigurasi preset MT5. Periksa izin folder lalu coba lagi.")
 		}
 		return nil
 	}
@@ -380,7 +383,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		// 7. Sematkan EA secara PERMANEN ke profil chart aktif (MQL5\Profiles\Charts\<ProfileLast>\)
 		// agar tetap menempel walau MT5 ditutup dan dibuka biasa dari shortcut Windows.
 		if err := upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL, req.MagicNumber); err != nil {
-			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart MT5: " + err.Error()}
+			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart MT5. Pastikan MetaTrader 5 sudah tertutup lalu coba lagi."}
 		}
 
 		// 8. Jalankan ulang MT5 secara normal (tanpa /config: sementara) agar langsung memuat profil permanen.
@@ -391,7 +394,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		cmd := exec.Command(exePath, args...)
 		cmd.Dir = installDir
 		if err := cmd.Start(); err != nil {
-			return MT5InstallResult{OK: false, Error: "EA sudah dipasang, tapi gagal membuka MetaTrader 5: " + err.Error()}
+			return MT5InstallResult{OK: false, Error: "EA sudah terpasang, tetapi MetaTrader 5 gagal dibuka otomatis. Silakan buka MetaTrader 5 secara manual."}
 		}
 		restarted = true
 	} else {
@@ -400,7 +403,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		}
 		symbol = detectMT5ChartSymbol(dataDir, profileName)
 		if err := upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL, req.MagicNumber); err != nil {
-			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart MT5: " + err.Error()}
+			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart MT5. Pastikan MetaTrader 5 sudah tertutup lalu coba lagi."}
 		}
 	}
 

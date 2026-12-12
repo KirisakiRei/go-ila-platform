@@ -62,8 +62,21 @@ func notifyQuitExistingInstance() {
 func showErrorDialog(title, body string) {
 	t, _ := syscall.UTF16PtrFromString(title)
 	b, _ := syscall.UTF16PtrFromString(body)
-	const mbOKIconError = 0x00000010
-	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(b)), uintptr(unsafe.Pointer(t)), mbOKIconError)
+	const mbOKIconErrorForeground = 0x00000010 | 0x00010000
+	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(b)), uintptr(unsafe.Pointer(t)), mbOKIconErrorForeground)
+}
+
+func showConfirmDialog(title, body string) bool {
+	t, _ := syscall.UTF16PtrFromString(title)
+	b, _ := syscall.UTF16PtrFromString(body)
+	const (
+		mbYesNo              = 0x00000004
+		mbIconQuestion       = 0x00000020
+		mbSetForeground      = 0x00010000
+		idYes           uint = 6
+	)
+	r, _, _ := procMessageBoxW.Call(0, uintptr(unsafe.Pointer(b)), uintptr(unsafe.Pointer(t)), mbYesNo|mbIconQuestion|mbSetForeground)
+	return uint(r) == idYes
 }
 
 func currentExePath() (string, error) {

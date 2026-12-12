@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -40,9 +41,29 @@ type desktopStatusPayload struct {
 	Logs      []engine.LogEntry     `json:"logs"`
 }
 
-func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir string, vault *store.Vault, mgr *engine.Manager, startMinimizedFlag bool) {
+func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir string, vault *store.Vault, mgr *engine.Manager, logs *engine.RingLog, startMinimizedFlag bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+
+	// Pastikan Microsoft Edge WebView2 Runtime 64-bit tersedia SEBELUM membuat
+	// jendela WebView2 agar tidak pernah muncul jendela putih kosong di RDP/Server.
+	if !ensureWebView2Runtime(ctx, logs) {
+		cancel()
+		return
+	}
+
+	webviewDataDir := filepath.Join(dataDir, "webview2")
+	if err := os.MkdirAll(webviewDataDir, 0o755); err != nil {
+		if logs != nil {
+			logs.Add("error", "system", "Gagal menyiapkan folder data WebView2: "+err.Error())
+		}
+		showErrorDialog(
+			"ILA Platform",
+			"Gagal menyiapkan folder tampilan lokal aplikasi. Pastikan perangkat memiliki ruang penyimpanan cukup dan izin akses folder pengguna tidak dibatasi.",
+		)
+		cancel()
+		return
+	}
 
 	snap := vault.Snapshot()
 	// Pada jalankan pertama kali, buat shortcut Desktop & Start Menu di background
@@ -58,7 +79,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		AutoFocus: true,
-		DataPath:  filepath.Join(dataDir, "webview2"),
+		DataPath:  webviewDataDir,
 		WindowOptions: webview2.WindowOptions{
 			Title:  "ILA Platform",
 			Width:  1240,
@@ -68,10 +89,10 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		},
 	})
 	if w == nil {
-		showErrorDialog(
-			"ILA Platform",
-			"Microsoft Edge WebView2 Runtime tidak ditemukan. Silakan pasang WebView2 Runtime dari Microsoft lalu buka kembali aplikasi ini.",
-		)
+		if logs != nil {
+			logs.Add("error", "system", "webview2.NewWithOptions mengembalikan nil pada "+webviewDataDir)
+		}
+		offerManualWebView2Download("Tampilan ILA Platform gagal dimuat meskipun WebView2 telah diperiksa. Coba pasang ulang WebView2 Runtime versi 64-bit atau jalankan ulang aplikasi.")
 		cancel()
 		return
 	}
@@ -255,10 +276,12 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 			if st.Status == "ready" {
 				go func() {
 					if err := updater.ApplyAndRestart(quitClean); err != nil {
-						errMsg := err.Error()
+						if logs != nil {
+							logs.Add("error", "Updater", "Gagal memasang pembaruan: "+err.Error())
+						}
 						dispatchUI(func() {
 							if tray != nil {
-								tray.showBalloon("Gagal Memasang Update", errMsg)
+								tray.showBalloon("Gagal Memasang Update", "Pembaruan belum dapat dipasang sekarang. Coba mulai ulang aplikasi lalu ulangi.")
 							}
 						})
 					}
@@ -285,6 +308,13 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		<-ctx.Done()
 		quitClean()
 	}()
+
+	rpcFail := func(contextLabel, userMsg string, err error) map[string]any {
+		if err != nil && logs != nil {
+			logs.Add("error", "system", contextLabel+": "+err.Error())
+		}
+		return map[string]any{"ok": false, "error": userMsg}
+	}
 
 	// Semua RPC dijalankan asinkron pada goroutine terpisah agar UI thread Win32
 	// tidak pernah terblokir (mencegah status Windows "Not Responding").
@@ -319,11 +349,11 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		case "upsertAccount":
 			var cfg store.AccountConfig
 			if err := json.Unmarshal([]byte(arg), &cfg); err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("upsertAccount unmarshal", "Data akun konektor tidak valid.", err), nil
 			}
 			saved, err := vault.UpsertAccount(cfg)
 			if err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("upsertAccount save", "Gagal menyimpan data akun konektor. Coba lagi.", err), nil
 			}
 			mgr.Reload()
 			return map[string]any{
@@ -338,7 +368,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 
 		case "deleteAccount":
 			if err := vault.DeleteAccount(strings.TrimSpace(arg)); err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("deleteAccount", "Gagal menghapus akun konektor. Coba lagi.", err), nil
 			}
 			mgr.Reload()
 			return map[string]any{"ok": true}, nil
@@ -362,27 +392,27 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 
 		case "restartToUpdate":
 			if err := updater.ApplyAndRestart(quitClean); err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("restartToUpdate", "Pembaruan belum dapat dipasang sekarang. Coba mulai ulang aplikasi lalu ulangi.", err), nil
 			}
 			return map[string]any{"ok": true}, nil
 
 		case "setAutoStartup":
 			enabled := arg == "true"
 			if err := setAutoStartup(enabled); err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("setAutoStartup", "Gagal mengubah pengaturan jalankan otomatis saat Windows mulai.", err), nil
 			}
 			return map[string]any{"ok": true, "auto_startup": isAutoStartupEnabled()}, nil
 
 		case "setStartMinimized":
 			enabled := arg == "true"
 			if err := vault.SetStartMinimized(enabled); err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("setStartMinimized", "Gagal menyimpan pengaturan mulai di background.", err), nil
 			}
 			return map[string]any{"ok": true, "start_minimized": enabled}, nil
 
 		case "createShortcuts":
 			if err := createShortcuts(); err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("createShortcuts", "Gagal membuat pintasan Desktop atau Start Menu. Periksa izin folder pengguna lalu coba lagi.", err), nil
 			}
 			return map[string]any{"ok": true}, nil
 
@@ -401,7 +431,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		case "browseMT5Folder":
 			dir, cancelled, err := BrowseMT5Folder()
 			if err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("browseMT5Folder", "Gagal membuka jendela pemilih folder Windows. Silakan coba lagi.", err), nil
 			}
 			if cancelled {
 				return map[string]any{"ok": false, "cancelled": true}, nil
@@ -415,7 +445,10 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		case "installMT5":
 			var payload MT5InstallPayload
 			if err := json.Unmarshal([]byte(arg), &payload); err != nil {
-				return MT5InstallResult{OK: false, Error: "Payload konfigurasi MT5 tidak valid: " + err.Error()}, nil
+				if logs != nil {
+					logs.Add("error", "system", "installMT5 unmarshal: "+err.Error())
+				}
+				return MT5InstallResult{OK: false, Error: "Data konfigurasi pemasangan MT5 tidak valid."}, nil
 			}
 			if strings.TrimSpace(payload.ServerURL) == "" {
 				payload.ServerURL = vault.Snapshot().ServerURL
@@ -457,7 +490,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 			}
 			entry, found, err := vault.SetMT5AutoLaunchEnabled(req.AccountID, req.Enabled)
 			if err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("setMT5AutoLaunch", "Gagal menyimpan pengaturan auto-launch MT5.", err), nil
 			}
 			if !found {
 				if term := findMT5TerminalByAccountPreset(req.AccountID); term != nil {
@@ -469,7 +502,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 						Enabled:    req.Enabled,
 					}
 					if err := vault.UpsertMT5AutoLaunch(entry); err != nil {
-						return map[string]any{"ok": false, "error": err.Error()}, nil
+						return rpcFail("upsertMT5AutoLaunch", "Gagal menyimpan folder MT5 untuk auto-launch.", err), nil
 					}
 					return map[string]any{"ok": true, "entry": entry}, nil
 				}
@@ -487,10 +520,10 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		case "setNotificationPrefs":
 			prefs := vault.NotificationPrefs()
 			if err := json.Unmarshal([]byte(arg), &prefs); err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("setNotificationPrefs unmarshal", "Pengaturan notifikasi tidak valid.", err), nil
 			}
 			if err := vault.SetNotificationPrefs(prefs); err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}, nil
+				return rpcFail("setNotificationPrefs save", "Gagal menyimpan pengaturan notifikasi.", err), nil
 			}
 			return map[string]any{"ok": true, "prefs": prefs}, nil
 
@@ -521,7 +554,10 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 			}
 			idJSON, _ := json.Marshal(id)
 			if err != nil {
-				errJSON, _ := json.Marshal(err.Error())
+				if logs != nil {
+					logs.Add("error", "system", "rpc "+method+": "+err.Error())
+				}
+				errJSON, _ := json.Marshal("Permintaan ke aplikasi desktop belum dapat diproses.")
 				script := fmt.Sprintf("window.__ilaRpcResolve && window.__ilaRpcResolve(%s, null, %s);", string(idJSON), string(errJSON))
 				dispatchUI(func() {
 					if !appClosing.Load() {
@@ -532,7 +568,10 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 			}
 			resJSON, mErr := json.Marshal(res)
 			if mErr != nil {
-				errJSON, _ := json.Marshal(mErr.Error())
+				if logs != nil {
+					logs.Add("error", "system", "rpc marshal "+method+": "+mErr.Error())
+				}
+				errJSON, _ := json.Marshal("Terjadi kendala saat memproses respons aplikasi desktop.")
 				script := fmt.Sprintf("window.__ilaRpcResolve && window.__ilaRpcResolve(%s, null, %s);", string(idJSON), string(errJSON))
 				dispatchUI(func() {
 					if !appClosing.Load() {

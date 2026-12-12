@@ -91,11 +91,17 @@ func ensureInstalledAndRelaunch(args []string) bool {
 
 	// 2. Pastikan folder instalasi tersedia lalu salin & timpa secara atomik.
 	if err := os.MkdirAll(filepath.Dir(targetExe), 0o755); err != nil {
-		showErrorDialog("ILA Platform", "Gagal menyiapkan folder instalasi:\n"+err.Error())
+		showErrorDialog(
+			"ILA Platform",
+			"Gagal menyiapkan folder instalasi aplikasi. Pastikan ruang penyimpanan cukup dan folder pengguna tidak dibatasi.",
+		)
 		return false
 	}
 	if err := copyAndReplaceExe(curExe, targetExe); err != nil {
-		showErrorDialog("ILA Platform", "Gagal memasang atau memperbarui ILA Platform:\n"+err.Error())
+		showErrorDialog(
+			"ILA Platform",
+			"Gagal memasang atau memperbarui ILA Platform. Tutup aplikasi ILA Platform yang masih berjalan atau periksa antivirus, lalu coba lagi.",
+		)
 		return false
 	}
 
@@ -110,7 +116,10 @@ func ensureInstalledAndRelaunch(args []string) bool {
 	cmd := exec.Command(targetExe, filterInstallerArgs(args)...)
 	cmd.Dir = filepath.Dir(targetExe)
 	if err := cmd.Start(); err != nil {
-		showErrorDialog("ILA Platform", "Aplikasi berhasil dipasang, tetapi gagal dibuka otomatis:\n"+err.Error())
+		showErrorDialog(
+			"ILA Platform",
+			"Aplikasi berhasil dipasang, tetapi gagal dibuka otomatis. Silakan buka ILA Platform dari ikon Desktop atau Start Menu.",
+		)
 		return false
 	}
 	return true
@@ -268,20 +277,11 @@ func removeUninstallEntry() {
 	_ = registry.DeleteKey(registry.CURRENT_USER, uninstallRegPath)
 }
 
-func showConfirmDialog(title, body string) bool {
-	t, _ := syscall.UTF16PtrFromString(title)
-	b, _ := syscall.UTF16PtrFromString(body)
-	const mbYesNoIconQuestion = 0x00000004 | 0x00000020
-	const idYes = 6
-	r, _, _ := procMessageBoxW.Call(0, uintptr(unsafe.Pointer(b)), uintptr(unsafe.Pointer(t)), mbYesNoIconQuestion)
-	return r == idYes
-}
-
 func showInfoDialog(title, body string) {
 	t, _ := syscall.UTF16PtrFromString(title)
 	b, _ := syscall.UTF16PtrFromString(body)
-	const mbOKIconInfo = 0x00000040
-	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(b)), uintptr(unsafe.Pointer(t)), mbOKIconInfo)
+	const mbOKIconInfoForeground = 0x00000040 | 0x00010000
+	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(b)), uintptr(unsafe.Pointer(t)), mbOKIconInfoForeground)
 }
 
 // runUninstall menghapus aplikasi ILA Platform secara bersih dari Windows (shortcut, startup, Installed Apps, dan folder aplikasi).

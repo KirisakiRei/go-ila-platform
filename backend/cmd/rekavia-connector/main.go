@@ -7,13 +7,39 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"syscall"
+	"time"
 
 	"ila/backend/internal/desktopconnector/engine"
 	"ila/backend/internal/desktopconnector/store"
 )
 
+func appendStartupLog(dataDir, level, message string) {
+	if dataDir == "" {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(dataDir, "app.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = fmt.Fprintf(f, "%s [%s] [startup] %s\n", time.Now().Format(time.RFC3339), level, message)
+}
+
 func main() {
+	var dataDir string
+	defer func() {
+		if r := recover(); r != nil {
+			appendStartupLog(dataDir, "FATAL", fmt.Sprintf("panic: %v\n%s", r, string(debug.Stack())))
+			showErrorDialog(
+				"ILA Platform",
+				"ILA Platform mengalami kendala tak terduga dan perlu ditutup. Silakan buka kembali aplikasi ini.",
+			)
+			os.Exit(1)
+		}
+	}()
+
 	minimized := flag.Bool("minimized", false, "mulai langsung tersembunyi di System Tray")
 	serverFlag := flag.String("server", "", "timpa alamat server Rekavia (default https://rekavia.com)")
 	uninstallFlag := flag.Bool("uninstall", false, "hapus ILA Platform Desktop dari perangkat ini")
@@ -23,7 +49,9 @@ func main() {
 
 	if *uninstallFlag {
 		if err := runUninstall(*quietFlag); err != nil {
-			fmt.Fprintf(os.Stderr, "gagal uninstall: %v\n", err)
+			if !*quietFlag {
+				showErrorDialog("ILA Platform", "Penghapusan aplikasi belum berhasil diselesaikan. Tutup seluruh jendela ILA Platform terlebih dahulu lalu coba lagi.")
+			}
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -41,15 +69,22 @@ func main() {
 	}
 	defer releaseLock()
 
-	dataDir, err := store.DefaultDir()
+	dataDir, err = store.DefaultDir()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "gagal menyiapkan folder data lokal: %v\n", err)
+		showErrorDialog(
+			"ILA Platform",
+			"Gagal menyiapkan folder data aplikasi di perangkat ini. Pastikan izin akses folder pengguna tidak diblokir lalu buka kembali aplikasi.",
+		)
 		os.Exit(1)
 	}
 
 	vault, err := store.Open(filepath.Join(dataDir, "vault.enc"))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "gagal membuka brankas kredensial: %v\n", err)
+		appendStartupLog(dataDir, "ERROR", "gagal membuka vault.enc: "+err.Error())
+		showErrorDialog(
+			"ILA Platform",
+			"Gagal membuka penyimpanan kredensial lokal. Pastikan tidak ada proses lain yang mengunci file data aplikasi atau coba mulai ulang perangkat.",
+		)
 		os.Exit(1)
 	}
 	if *serverFlag != "" {
@@ -71,6 +106,6 @@ func main() {
 		cancel()
 	}()
 
-	runDesktopApp(ctx, cancel, dataDir, vault, mgr, *minimized)
+	runDesktopApp(ctx, cancel, dataDir, vault, mgr, logs, *minimized)
 	mgr.Stop()
 }
