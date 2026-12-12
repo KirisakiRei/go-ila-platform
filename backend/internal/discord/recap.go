@@ -72,22 +72,34 @@ func DailyRecapWindow(dateWIB string) RecapPeriodWindow {
 }
 
 // DuePeriodicRecapWindows menentukan periode rekap mingguan, bulanan, quarterly,
-// dan tahunan yang jatuh tempo pada tanggal WIB saat ini (setelah jam recapHourWIB).
-// - Mingguan: tiap Senin (merekap Senin–Minggu pekan sebelumnya)
-// - Bulanan: tiap tanggal 1 (merekap bulan sebelumnya)
-// - Quarterly: tiap 1 Jan / 1 Apr / 1 Jul / 1 Okt (merekap kuartal sebelumnya)
-// - Tahunan: tiap 1 Jan (merekap tahun sebelumnya)
+// dan tahunan yang jatuh tempo pada waktu WIB saat ini:
+//   - Mingguan (forex): tiap Sabtu jam >= recapHourWIB merekap Senin–Sabtu (termasuk
+//     sesi Jumat NY yang tutup Sabtu ~05:00 WIB), dengan catch-up hari Minggu jika
+//     rekapan Sabtu sempat terlewat (dijaga idempoten oleh discord_recap_log).
+//   - Bulanan: tiap tanggal 1 jam >= recapHourWIB (merekap bulan sebelumnya).
+//   - Quarterly: tiap 1 Jan / 1 Apr / 1 Jul / 1 Okt jam >= recapHourWIB.
+//   - Tahunan: tiap 1 Jan jam >= recapHourWIB (merekap tahun sebelumnya).
 func DuePeriodicRecapWindows(now time.Time, recapHourWIB int) []RecapPeriodWindow {
 	wib := now.In(WIBLocation)
-	if wib.Hour() < recapHourWIB {
-		return nil
-	}
 	today := time.Date(wib.Year(), wib.Month(), wib.Day(), 0, 0, 0, 0, WIBLocation)
+	afterRecapHour := wib.Hour() >= recapHourWIB
 	var out []RecapPeriodWindow
 
-	if today.Weekday() == time.Monday {
-		start := today.AddDate(0, 0, -7)
-		end := today.AddDate(0, 0, -1)
+	if today.Weekday() == time.Saturday && afterRecapHour {
+		start := today.AddDate(0, 0, -5) // Senin
+		end := today                     // Sabtu (termasuk sesi Jumat NY 00:00–05:00 WIB)
+		isoYear, isoWeek := start.ISOWeek()
+		out = append(out, RecapPeriodWindow{
+			PeriodType: model.RecapPeriodWeekly,
+			PeriodKey:  fmt.Sprintf("%04d-W%02d", isoYear, isoWeek),
+			Label:      fmt.Sprintf("W%02d (%s)", isoWeek, formatIndoDateRange(start, end)),
+			StartDate:  start.Format("2006-01-02"),
+			EndDate:    end.Format("2006-01-02"),
+		})
+	} else if today.Weekday() == time.Sunday {
+		// Catch-up jika rekap Sabtu belum sempat terkirim (idempoten via discord_recap_log).
+		start := today.AddDate(0, 0, -6) // Senin
+		end := today.AddDate(0, 0, -1)   // Sabtu
 		isoYear, isoWeek := start.ISOWeek()
 		out = append(out, RecapPeriodWindow{
 			PeriodType: model.RecapPeriodWeekly,
@@ -98,7 +110,7 @@ func DuePeriodicRecapWindows(now time.Time, recapHourWIB int) []RecapPeriodWindo
 		})
 	}
 
-	if today.Day() == 1 {
+	if today.Day() == 1 && afterRecapHour {
 		// Bulanan: bulan kalender sebelumnya.
 		prevMonthEnd := today.AddDate(0, 0, -1)
 		prevMonthStart := time.Date(prevMonthEnd.Year(), prevMonthEnd.Month(), 1, 0, 0, 0, 0, WIBLocation)

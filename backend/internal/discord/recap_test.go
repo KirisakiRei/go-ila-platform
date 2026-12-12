@@ -9,17 +9,30 @@ import (
 )
 
 func TestDuePeriodicRecapWindows(t *testing.T) {
-	// Senin 14 Des 2026 jam 06:05 WIB -> hanya Weekly W50 (07–13 Des 2026).
-	mon := time.Date(2026, 12, 14, 6, 5, 0, 0, WIBLocation)
-	got := DuePeriodicRecapWindows(mon, 6)
+	// Sabtu 12 Des 2026 jam 06:05 WIB -> Weekly W50 (Senin 07–Sabtu 12 Des 2026).
+	sat := time.Date(2026, 12, 12, 6, 5, 0, 0, WIBLocation)
+	got := DuePeriodicRecapWindows(sat, 6)
 	if len(got) != 1 || got[0].PeriodType != model.RecapPeriodWeekly || got[0].PeriodKey != "2026-W50" ||
-		got[0].StartDate != "2026-12-07" || got[0].EndDate != "2026-12-13" {
-		t.Fatalf("jadwal Senin tidak sesuai: %+v", got)
+		got[0].StartDate != "2026-12-07" || got[0].EndDate != "2026-12-12" {
+		t.Fatalf("jadwal Sabtu tidak sesuai: %+v", got)
 	}
 
-	// Sebelum jam rekap -> tidak ada yang jatuh tempo.
-	if early := DuePeriodicRecapWindows(time.Date(2026, 12, 14, 5, 59, 0, 0, WIBLocation), 6); len(early) != 0 {
-		t.Fatalf("sebelum recapHourWIB harus kosong, dapat %+v", early)
+	// Sabtu sebelum jam rekap (05:59 WIB) -> belum jatuh tempo.
+	if early := DuePeriodicRecapWindows(time.Date(2026, 12, 12, 5, 59, 0, 0, WIBLocation), 6); len(early) != 0 {
+		t.Fatalf("Sabtu sebelum recapHourWIB harus kosong, dapat %+v", early)
+	}
+
+	// Minggu 13 Des 2026 jam 01:45 WIB -> catch-up Weekly W50 dengan key identik.
+	sun := time.Date(2026, 12, 13, 1, 45, 0, 0, WIBLocation)
+	gotSun := DuePeriodicRecapWindows(sun, 6)
+	if len(gotSun) != 1 || gotSun[0].PeriodType != model.RecapPeriodWeekly || gotSun[0].PeriodKey != "2026-W50" ||
+		gotSun[0].StartDate != "2026-12-07" || gotSun[0].EndDate != "2026-12-12" {
+		t.Fatalf("catch-up Minggu tidak sesuai: %+v", gotSun)
+	}
+
+	// Senin 14 Des 2026 jam 06:05 WIB -> tidak kirim weekly lagi.
+	if mon := DuePeriodicRecapWindows(time.Date(2026, 12, 14, 6, 5, 0, 0, WIBLocation), 6); len(mon) != 0 {
+		t.Fatalf("Senin tidak boleh memicu rekap mingguan, dapat %+v", mon)
 	}
 
 	// 1 April 2026 (Rabu) -> Monthly (Maret 2026) + Quarterly (Q1 2026).

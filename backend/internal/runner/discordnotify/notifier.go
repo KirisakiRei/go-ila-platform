@@ -559,48 +559,47 @@ func (n *Notifier) MaybeSendDailyRecap(ctx context.Context) {
 		return
 	}
 	now := n.clock()
-	if now.In(discord.WIBLocation).Hour() < cfg.RecapHourWIB {
-		return
-	}
 	pStore, hasPeriodic := n.store.(periodicRecapStore)
 
-	targetDate := discord.RecapTargetDate(now, cfg.RecapHourWIB)
-	lastDate, err := n.store.LoadSetting(ctx, discord.SettingKeyLastRecapDate)
-	if err != nil {
-		n.logger.Warn("gagal membaca tanggal rekap terakhir discord", "evt", "discord.rekap.cek.gagal", "error", err.Error())
-	} else if strings.TrimSpace(lastDate) != targetDate {
-		rows, qErr := n.store.ListForRecapDate(ctx, targetDate)
-		if qErr != nil {
-			n.logger.Warn("gagal mengambil data rekap discord", "evt", "discord.rekap.query.gagal", "error", qErr.Error())
-		} else {
-			items := toRecapItems(rows)
-			msgID := ""
-			sendOK := true
-			if len(items) > 0 {
-				embed := discord.BuildRecapEmbed(targetDate, items)
-				sentID, sendErr := n.sender.SendEmbed(ctx, webhookURL, embed)
-				if sendErr != nil {
-					sendOK = false
-					n.logger.Warn("gagal mengirim rekap harian discord",
-						"evt", "discord.rekap.kirim.gagal", "date_wib", targetDate, "error", sendErr.Error())
-				} else {
-					msgID = sentID
-					n.logger.Info("rekap harian terkirim ke discord",
-						"evt", "discord.rekap.ok", "date_wib", targetDate, "signals", len(items))
-				}
-			}
-			if sendOK {
-				if hasPeriodic {
-					win := discord.DailyRecapWindow(targetDate)
-					stats := discord.ComputeRecapStats(win, items)
-					if recErr := pStore.RecordRecapLog(ctx, buildRecapLogRecord(win, stats, msgID, now)); recErr != nil {
-						n.logger.Warn("gagal mencatat arsip rekap harian discord",
-							"evt", "discord.rekap.arsip.gagal", "period_key", win.PeriodKey, "error", recErr.Error())
+	if now.In(discord.WIBLocation).Hour() >= cfg.RecapHourWIB {
+		targetDate := discord.RecapTargetDate(now, cfg.RecapHourWIB)
+		lastDate, err := n.store.LoadSetting(ctx, discord.SettingKeyLastRecapDate)
+		if err != nil {
+			n.logger.Warn("gagal membaca tanggal rekap terakhir discord", "evt", "discord.rekap.cek.gagal", "error", err.Error())
+		} else if strings.TrimSpace(lastDate) != targetDate {
+			rows, qErr := n.store.ListForRecapDate(ctx, targetDate)
+			if qErr != nil {
+				n.logger.Warn("gagal mengambil data rekap discord", "evt", "discord.rekap.query.gagal", "error", qErr.Error())
+			} else {
+				items := toRecapItems(rows)
+				msgID := ""
+				sendOK := true
+				if len(items) > 0 {
+					embed := discord.BuildRecapEmbed(targetDate, items)
+					sentID, sendErr := n.sender.SendEmbed(ctx, webhookURL, embed)
+					if sendErr != nil {
+						sendOK = false
+						n.logger.Warn("gagal mengirim rekap harian discord",
+							"evt", "discord.rekap.kirim.gagal", "date_wib", targetDate, "error", sendErr.Error())
+					} else {
+						msgID = sentID
+						n.logger.Info("rekap harian terkirim ke discord",
+							"evt", "discord.rekap.ok", "date_wib", targetDate, "signals", len(items))
 					}
 				}
-				if saveErr := n.store.SaveSetting(ctx, discord.SettingKeyLastRecapDate, targetDate, "rekap harian otomatis", "runner"); saveErr != nil {
-					n.logger.Warn("gagal menyimpan penanda tanggal rekap discord",
-						"evt", "discord.rekap.simpan.gagal", "date_wib", targetDate, "error", saveErr.Error())
+				if sendOK {
+					if hasPeriodic {
+						win := discord.DailyRecapWindow(targetDate)
+						stats := discord.ComputeRecapStats(win, items)
+						if recErr := pStore.RecordRecapLog(ctx, buildRecapLogRecord(win, stats, msgID, now)); recErr != nil {
+							n.logger.Warn("gagal mencatat arsip rekap harian discord",
+								"evt", "discord.rekap.arsip.gagal", "period_key", win.PeriodKey, "error", recErr.Error())
+						}
+					}
+					if saveErr := n.store.SaveSetting(ctx, discord.SettingKeyLastRecapDate, targetDate, "rekap harian otomatis", "runner"); saveErr != nil {
+						n.logger.Warn("gagal menyimpan penanda tanggal rekap discord",
+							"evt", "discord.rekap.simpan.gagal", "date_wib", targetDate, "error", saveErr.Error())
+					}
 				}
 			}
 		}
