@@ -34,6 +34,7 @@ import {
   isRadarProgressSignal,
 } from '@/features/signals/lib/outcome'
 import { mapSignalsToSlots, signalMatchesSlot } from '@/features/signals/lib/signal-slots'
+import type { ActiveCycleFilterBadge } from '@/features/signals/lib/cycle-filter'
 import { CallEntryAlertBanner } from '@/features/signals/components/CallEntryAlertBanner'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
 import { TimeframeRadarMatrix } from '@/features/signals/components/TimeframeRadarMatrix'
@@ -62,11 +63,13 @@ type SignalsMobileViewProps = {
    * Pasangan timeframe yang sedang dipantau. `null` berarti belum diketahui.
    */
   timeframeAktif?: Set<string> | null
+  cycleFilters?: Map<string, ActiveCycleFilterBadge> | null
   selectedSlotKey?: string | null
   onSelectSlot?: (key: string) => void
   snapshotSignal?: Signal | null
   onSelectSnapshot?: (signal: Signal | null) => void
   onOpenSettings?: () => void
+  onOpenCycleSettings?: (slot: { htf: string; ltf: string }) => void
   onOpenWatchlist?: () => void
   onOpenGuide?: () => void
 }
@@ -85,11 +88,13 @@ export function SignalsMobileView({
   filteredSignals,
   filteredPositions,
   timeframeAktif,
+  cycleFilters,
   selectedSlotKey = null,
   onSelectSlot,
   snapshotSignal = null,
   onSelectSnapshot,
   onOpenSettings,
+  onOpenCycleSettings,
   onOpenWatchlist,
   onOpenGuide,
 }: SignalsMobileViewProps) {
@@ -694,6 +699,7 @@ export function SignalsMobileView({
             signals={filteredSignals}
             strategy={activeStrategyFilter}
             timeframeAktif={timeframeAktif}
+            cycleFilters={cycleFilters}
             activeSlotKey={selectedSlotKey ?? ''}
             onSelectSlot={(key) => {
               onSelectSlot?.(key)
@@ -763,8 +769,10 @@ export function SignalsMobileView({
                   strategy={activeStrategyFilter}
                   symbol={activePair}
                   timeframeAktif={timeframeAktif}
+                  cycleFilters={cycleFilters}
                   activeSlotKey={selectedSlotKey}
                   hideSlotTabs
+                  onOpenCycleSettings={onOpenCycleSettings}
                   onSelectSlot={(key) => {
                     onSelectSlot?.(key)
                     onSelectSnapshot?.(null)

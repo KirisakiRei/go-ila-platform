@@ -110,6 +110,9 @@ func TestTabelBaruPunyaKolomWajib(t *testing.T) {
 		// Pengaturan leverage & margin mode untuk akun crypto futures.
 		{&model.BrokerAccount{}, "DefaultLeverage"},
 		{&model.BrokerAccount{}, "MarginMode"},
+		// Filter bias arah dan tipe HTF per time cycle.
+		{&model.AccountPairTimeframe{}, "BiasFilter"},
+		{&model.AccountPairTimeframe{}, "HTFTypeFilter"},
 	}
 
 	for _, item := range expectations {

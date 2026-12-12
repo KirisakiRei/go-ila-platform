@@ -21,6 +21,8 @@ type TimeframeSwitchItem struct {
 	Ltf                        string                   `json:"ltf"`
 	Watch                      bool                     `json:"watch"`
 	Auto                       bool                     `json:"auto"`
+	BiasFilter                 string                   `json:"bias_filter,omitempty"`
+	HTFTypeFilter              string                   `json:"htf_type_filter,omitempty"`
 	HasTradeManagementOverride bool                     `json:"has_trade_management_override"`
 	TradeManagementSummary     string                   `json:"trade_management_summary,omitempty"`
 	TargetRR                   *float64                 `json:"target_rr,omitempty"`

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { buildIla2Timeline } from '@/features/signals/lib/ila2-progress'
+import { buildCycleFilterMap } from '@/features/signals/lib/cycle-filter'
 import { mapSignalsToSlots, pilihSlotAwal } from '@/features/signals/lib/signal-slots'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
 import { PengaturanPairModal } from '@/features/signals/components/PengaturanPairModal'
@@ -418,6 +419,166 @@ describe('PengaturanPairModal', () => {
     expect(execToggle).toBeDisabled()
     expect(execToggle).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByText(/belum dicentang di Pengaturan Pair akun ini/i)).toBeInTheDocument()
+  })
+
+  it('membuka sub-panel Advanced di Drawer dan menyimpan filter Bullish + IRL', async () => {
+    vi.spyOn(strategySwitchApi, 'matrix').mockResolvedValue({
+      symbol: 'XAUUSD',
+      accounts: [
+        {
+          account_id: 'acc-1',
+          label: 'MT5 Utama',
+          broker_type: 'mt5',
+          is_active: true,
+          is_dry_run: false,
+          strategies: { 'ila-2.0': true, 'ila-3.0': false },
+          allowed: { 'ila-2.0': true, 'ila-3.0': false },
+        },
+      ],
+    })
+    vi.spyOn(timeframeSwitchApi, 'matrix').mockResolvedValue({
+      symbol: 'XAUUSD',
+      tersedia: { 'ila-2.0': [{ htf: 'H4', ltf: 'M15', label: 'H4 · M15' }] },
+      auto_allowed: true,
+      groups: [
+        {
+          strategy: 'ila-2.0',
+          accounts: [
+            {
+              account_id: 'acc-1',
+              label: 'MT5 Utama',
+              pair_allowed: true,
+              pairs: [
+                {
+                  htf: 'H4',
+                  ltf: 'M15',
+                  watch: true,
+                  auto: true,
+                  bias_filter: 'both',
+                  htf_type_filter: 'both',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+    const setSpy = vi.spyOn(timeframeSwitchApi, 'set').mockResolvedValue({
+      symbol: 'XAUUSD',
+      tersedia: { 'ila-2.0': [{ htf: 'H4', ltf: 'M15', label: 'H4 · M15' }] },
+      auto_allowed: true,
+      groups: [
+        {
+          strategy: 'ila-2.0',
+          accounts: [
+            {
+              account_id: 'acc-1',
+              label: 'MT5 Utama',
+              pair_allowed: true,
+              pairs: [
+                {
+                  htf: 'H4',
+                  ltf: 'M15',
+                  watch: true,
+                  auto: true,
+                  bias_filter: 'bullish',
+                  htf_type_filter: 'irl',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <PengaturanPairModal
+          open
+          onClose={() => {}}
+          symbol="XAUUSD"
+          initialStrategy="ila-2.0"
+          adaIla3={false}
+        />
+      </QueryClientProvider>,
+    )
+
+    const advBtn = await screen.findByRole('button', { name: /Pengaturan lanjutan.*MT5 Utama/i })
+    fireEvent.click(advBtn)
+
+    fireEvent.click(screen.getByRole('radio', { name: /^Bullish/i }))
+    fireEvent.click(screen.getByRole('radio', { name: /^IRL/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Pengaturan/i }))
+
+    await waitFor(() => {
+      expect(setSpy).toHaveBeenCalledWith(
+        'acc-1',
+        'XAUUSD',
+        'ila-2.0',
+        expect.arrayContaining([
+          expect.objectContaining({
+            htf: 'H4',
+            ltf: 'M15',
+            bias_filter: 'bullish',
+            htf_type_filter: 'irl',
+          }),
+        ]),
+      )
+    })
+  })
+
+  it('menampilkan indikator Bullish & IRL Only beserta tombol gear di TimeframeRadarMatrix', () => {
+    const onOpenCycle = vi.fn()
+    const filters = buildCycleFilterMap(
+      {
+        symbol: 'XAUUSD',
+        tersedia: { 'ila-2.0': [{ htf: 'H4', ltf: 'M15', label: 'H4 · M15' }] },
+        auto_allowed: true,
+        groups: [
+          {
+            strategy: 'ila-2.0',
+            accounts: [
+              {
+                account_id: 'acc-1',
+                label: 'MT5 Utama',
+                pair_allowed: true,
+                pairs: [
+                  {
+                    htf: 'H4',
+                    ltf: 'M15',
+                    watch: true,
+                    auto: true,
+                    bias_filter: 'bullish',
+                    htf_type_filter: 'irl',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      'ila-2.0',
+    )
+
+    render(
+      <TimeframeRadarMatrix
+        signals={[]}
+        strategy="ila-2.0"
+        symbol="XAUUSD"
+        timeframeAktif={new Set(['H4|M15'])}
+        cycleFilters={filters}
+        activeSlotKey="H4|M15"
+        hideSlotTabs
+        onOpenCycleSettings={onOpenCycle}
+      />,
+    )
+
+    expect(screen.getByText('Bullish Only')).toBeInTheDocument()
+    expect(screen.getByText('IRL Only')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Atur filter cycle ini/i }))
+    expect(onOpenCycle).toHaveBeenCalledWith({ htf: 'H4', ltf: 'M15' })
   })
 })
 

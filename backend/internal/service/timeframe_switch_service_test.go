@@ -44,6 +44,8 @@ func (f *fakeTimeframeRepo) Replace(_ context.Context, accountID, userID, symbol
 				ada.Strategy == strategy && ada.Htf == row.Htf && ada.Ltf == row.Ltf {
 				f.rows[i].IsWatch = row.Watch
 				f.rows[i].IsAuto = row.Auto
+				f.rows[i].BiasFilter = row.BiasFilter
+				f.rows[i].HTFTypeFilter = row.HTFTypeFilter
 				ketemu = true
 				break
 			}
@@ -53,6 +55,7 @@ func (f *fakeTimeframeRepo) Replace(_ context.Context, accountID, userID, symbol
 				BrokerAccountID: accountID, UserID: userID, Symbol: symbol,
 				Strategy: strategy, Htf: row.Htf, Ltf: row.Ltf,
 				IsWatch: row.Watch, IsAuto: row.Auto,
+				BiasFilter: row.BiasFilter, HTFTypeFilter: row.HTFTypeFilter,
 			})
 		}
 	}
@@ -524,5 +527,79 @@ func TestTimeframeSwitch_AkunBaruTanpaBarisStrategiTetapBisaPantauDanAutoIla2(t 
 		Pairs:    []dto.TimeframeSwitchItem{{Htf: "H4", Ltf: "M15", Watch: true, Auto: false}},
 	}); err == nil {
 		t.Fatal("Set harus ditolak ketika ila-2.0 dimatikan secara eksplisit")
+	}
+}
+
+func TestTimeframeSwitch_SimpanDanPertahankanFilterBiasDanHTF(t *testing.T) {
+	accounts := &fakeStrategyLister{
+		accounts: []model.BrokerAccount{
+			{Base: model.Base{ID: "acc-1"}, UserID: "u-1", Label: "Akun A", BrokerType: model.BrokerTypeMT5, IsActive: true},
+		},
+	}
+	repo := &fakeTimeframeRepo{}
+	tierFeature := &fakeTierFeature{values: map[string]map[string]string{
+		model.TierUltimate: {model.FeatureAutoExecute: "true"},
+	}}
+	svc := NewTimeframeSwitchService(
+		accounts,
+		&fakeStrategyRepo{},
+		repo,
+		&fakeTimeframeSignals{},
+		accounts,
+		func(context.Context, string) (string, error) { return model.TierUltimate, nil },
+		tierFeature,
+	)
+
+	// Nilai filter tidak valid harus ditolak.
+	if _, err := svc.Set(context.Background(), "u-1", "acc-1", "XAUUSD", dto.UpdateTimeframeSwitchRequest{
+		Strategy: "ila-2.0",
+		Pairs:    []dto.TimeframeSwitchItem{{Htf: "H4", Ltf: "M15", Watch: true, BiasFilter: "sideways"}},
+	}); err == nil {
+		t.Fatal("bias_filter tidak valid seharusnya ditolak")
+	}
+	if _, err := svc.Set(context.Background(), "u-1", "acc-1", "XAUUSD", dto.UpdateTimeframeSwitchRequest{
+		Strategy: "ila-2.0",
+		Pairs:    []dto.TimeframeSwitchItem{{Htf: "H4", Ltf: "M15", Watch: true, HTFTypeFilter: "choch"}},
+	}); err == nil {
+		t.Fatal("htf_type_filter tidak valid seharusnya ditolak")
+	}
+
+	// Simpan bullish + irl.
+	matrix, err := svc.Set(context.Background(), "u-1", "acc-1", "XAUUSD", dto.UpdateTimeframeSwitchRequest{
+		Strategy: "ila-2.0",
+		Pairs: []dto.TimeframeSwitchItem{{
+			Htf: "H4", Ltf: "M15", Watch: true, Auto: true,
+			BiasFilter: "bullish", HTFTypeFilter: "irl",
+		}},
+	})
+	if err != nil {
+		t.Fatalf("Set bullish+irl: %v", err)
+	}
+	var gotPair *dto.TimeframeSwitchItem
+	for _, p := range matrix.Groups[0].Akun[0].Pairs {
+		if p.Htf == "H4" && p.Ltf == "M15" {
+			cp := p
+			gotPair = &cp
+			break
+		}
+	}
+	if gotPair == nil || gotPair.BiasFilter != "bullish" || gotPair.HTFTypeFilter != "irl" {
+		t.Fatalf("filter tidak tersimpan di matrix: %+v", gotPair)
+	}
+
+	// Toggle auto saja tanpa mengirim field filter harus mempertahankan filter lama.
+	matrix2, err := svc.Set(context.Background(), "u-1", "acc-1", "XAUUSD", dto.UpdateTimeframeSwitchRequest{
+		Strategy: "ila-2.0",
+		Pairs:    []dto.TimeframeSwitchItem{{Htf: "H4", Ltf: "M15", Watch: true, Auto: false}},
+	})
+	if err != nil {
+		t.Fatalf("Set toggle auto: %v", err)
+	}
+	for _, p := range matrix2.Groups[0].Akun[0].Pairs {
+		if p.Htf == "H4" && p.Ltf == "M15" {
+			if p.BiasFilter != "bullish" || p.HTFTypeFilter != "irl" {
+				t.Fatalf("filter seharusnya tetap dipertahankan saat toggle auto, dapat: %+v", p)
+			}
+		}
 	}
 }

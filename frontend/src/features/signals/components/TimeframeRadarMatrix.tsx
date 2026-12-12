@@ -1,8 +1,14 @@
 import { useState } from 'react'
-import { Clock, Radio } from 'lucide-react'
+import { Clock, Radio, Settings, SlidersHorizontal, TrendingDown, TrendingUp } from 'lucide-react'
 import { Button, Card, CardContent } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { Signal } from '@/types/api'
+import {
+  BIAS_FILTER_META,
+  HTF_TYPE_FILTER_META,
+  getCycleFilterForSlot,
+  type ActiveCycleFilterBadge,
+} from '../lib/cycle-filter'
 import {
   mapSignalsToSlots,
   pilihSlotAwal,
@@ -17,8 +23,10 @@ export function TimeframeRadarMatrix({
   strategy,
   symbol,
   timeframeAktif,
+  cycleFilters,
   activeSlotKey,
   onSelectSlot,
+  onOpenCycleSettings,
   hideSlotTabs = false,
 }: {
   signals: Signal[]
@@ -29,9 +37,13 @@ export function TimeframeRadarMatrix({
    * `null` berarti belum diketahui, sehingga slot tidak ditandai mati.
    */
   timeframeAktif?: Set<string> | null
+  /** Peta filter Bias & Tipe HTF aktif per cycle. */
+  cycleFilters?: Map<string, ActiveCycleFilterBadge> | null
   /** Kunci slot aktif bila disinkronkan dengan komponen luar (mis. Chart Setup). */
   activeSlotKey?: string | null
   onSelectSlot?: (key: string) => void
+  /** Membuka Drawer pengaturan langsung ke cycle yang sedang dilihat. */
+  onOpenCycleSettings?: (slot: { htf: string; ltf: string }) => void
   /** Sembunyikan deretan pil slot internal bila pemilih sudah ditampilkan di luar. */
   hideSlotTabs?: boolean
 }) {
@@ -56,6 +68,18 @@ export function TimeframeRadarMatrix({
     slots.find((s) => s.key === targetKey) ??
     slots.find((s) => s.key === initialKey) ??
     slots[0]
+  const currentDipantau = currentSlot ? timeframeSlotDipantau(aktif, currentSlot) : true
+  const currentFilter =
+    !matiSemua && currentSlot && currentDipantau
+      ? getCycleFilterForSlot(cycleFilters, currentSlot)
+      : undefined
+  const openCurrentSettings = () => {
+    if (currentSlot && onOpenCycleSettings) {
+      onOpenCycleSettings({ htf: currentSlot.htf, ltf: currentSlot.ltf })
+      return
+    }
+    gulirKePengaturan()
+  }
 
   return (
     <div className="space-y-4">
@@ -148,6 +172,10 @@ export function TimeframeRadarMatrix({
         </div>
       )}
 
+      {currentFilter && (
+        <ActiveCycleFilterBar filter={currentFilter} onOpenSettings={openCurrentSettings} />
+      )}
+
       {matiSemua ? (
         <SemuaTimeframeMatiState symbol={symbol} strategy={strategy} />
       ) : /*
@@ -156,12 +184,17 @@ export function TimeframeRadarMatrix({
        * dan menampilkannya lebih dulu membuat radar terbaca sedang memindai
        * padahal engine sudah berhenti mengevaluasinya.
        */
-      currentSlot && !timeframeSlotDipantau(aktif, currentSlot) ? (
+      currentSlot && !currentDipantau ? (
         <SlotMatiState slot={currentSlot} symbol={symbol} />
       ) : currentSlot?.latestSignal ? (
         <SignalDetail signal={currentSlot.latestSignal} />
       ) : (
-        <SlotEmptyState slot={currentSlot} symbol={symbol} />
+        <SlotEmptyState
+          slot={currentSlot}
+          symbol={symbol}
+          activeFilter={currentFilter}
+          onOpenSettings={openCurrentSettings}
+        />
       )}
     </div>
   )
@@ -228,19 +261,108 @@ function SlotMatiState({ slot }: { slot?: TimeframeSlot; symbol: string }) {
   )
 }
 
-function SlotEmptyState({ slot, symbol }: { slot?: TimeframeSlot; symbol: string }) {
+function ActiveCycleFilterBar({
+  filter,
+  onOpenSettings,
+}: {
+  filter: ActiveCycleFilterBadge
+  onOpenSettings: () => void
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-secondary/30 px-3.5 py-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
+          <SlidersHorizontal className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+          Filter Aktif:
+        </span>
+
+        {filter.mixed ? (
+          <span className="inline-flex items-center rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-semibold text-foreground">
+            {filter.summaryText}
+          </span>
+        ) : (
+          <>
+            {filter.bias !== 'both' && (
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold leading-none',
+                  BIAS_FILTER_META[filter.bias].chipClass,
+                )}
+              >
+                {filter.bias === 'bullish' ? (
+                  <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                )}
+                {BIAS_FILTER_META[filter.bias].onlyLabel}
+              </span>
+            )}
+            {filter.htfType !== 'both' && (
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold leading-none',
+                  HTF_TYPE_FILTER_META[filter.htfType].chipClass,
+                )}
+              >
+                {HTF_TYPE_FILTER_META[filter.htfType].onlyLabel}
+              </span>
+            )}
+          </>
+        )}
+
+        <span className="hidden text-[11px] text-muted-foreground sm:inline">
+          · Setup di luar filter tidak ditampilkan
+        </span>
+      </div>
+
+      <button
+        type="button"
+        onClick={onOpenSettings}
+        aria-label="Atur filter cycle ini"
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:border-foreground/40 hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+      >
+        <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Atur</span>
+      </button>
+    </div>
+  )
+}
+
+function SlotEmptyState({
+  slot,
+  symbol,
+  activeFilter,
+  onOpenSettings,
+}: {
+  slot?: TimeframeSlot
+  symbol: string
+  activeFilter?: ActiveCycleFilterBadge
+  onOpenSettings?: () => void
+}) {
   return (
     <Card className="border-dashed border-border bg-card/60">
-      <CardContent className="py-12 text-center flex flex-col items-center justify-center gap-2">
-        <Clock className="h-8 w-8 text-muted-foreground/60 animate-pulse" />
+      <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+        <Clock className="h-8 w-8 animate-pulse text-muted-foreground/60" />
         <h4 className="text-sm font-semibold text-foreground">
           Radar Memantau {symbol} ·{' '}
           {slot?.cycle ? `${slot.cycle} (${slot.label})` : slot?.label || 'Timeframe'}
         </h4>
-        <p className="max-w-md text-xs text-muted-foreground leading-relaxed">
-          Belum ada setup struktur yang terbentuk pada cycle ini. Engine terus
-          memindai C2 closure pada key level HTF &amp; konfirmasi CISD secara otomatis.
+        <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
+          {activeFilter
+            ? `Belum ada setup yang cocok dengan filter aktif (${activeFilter.summaryText}). Setup di luar filter disembunyikan otomatis.`
+            : 'Belum ada setup struktur yang terbentuk pada cycle ini. Engine terus memindai C2 closure pada key level HTF & konfirmasi CISD secara otomatis.'}
         </p>
+        {activeFilter && onOpenSettings && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-1 gap-1.5 text-xs"
+            onClick={onOpenSettings}
+          >
+            <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+            Atur Filter Cycle
+          </Button>
+        )}
       </CardContent>
     </Card>
   )

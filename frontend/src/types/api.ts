@@ -355,6 +355,9 @@ export type TimeframePair = {
 }
 
 /** Saklar satu akun untuk satu pasangan timeframe. */
+export type CycleBiasFilter = 'both' | 'bullish' | 'bearish'
+export type CycleHTFTypeFilter = 'both' | 'erl' | 'irl'
+
 export type TimeframeSwitchItem = {
   htf: string
   ltf: string
@@ -362,6 +365,10 @@ export type TimeframeSwitchItem = {
   watch: boolean
   /** Diizinkan dieksekusi otomatis. Selalu false bila tidak dipantau. */
   auto: boolean
+  /** Filter arah pantauan & eksekusi per cycle: both, bullish, atau bearish. */
+  bias_filter?: CycleBiasFilter
+  /** Filter tipe key level HTF per cycle: both, erl, atau irl. */
+  htf_type_filter?: CycleHTFTypeFilter
   /** Menandai apakah cycle ini memakai override Trade Management khusus. */
   has_trade_management_override?: boolean
   /** Ringkasan singkat aturan khusus (mis. "Runner 4R · BE 1R · Partial 50%"). */

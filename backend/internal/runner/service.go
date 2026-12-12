@@ -853,7 +853,7 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 		if !s.akunMengizinkanMetode(ctx, scopeID, signal.Symbol, signal.StrategyVersion) {
 			return false
 		}
-		return s.putuskanTimeframe(ctx, scopeID, signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf) != TimeframeAbaikan
+		return s.putuskanTimeframe(ctx, scopeID, signal) != TimeframeAbaikan
 	}
 	// Begitu user memiliki minimal satu akun broker, logic pantau tanpa broker
 	// tidak lagi berjalan: evaluasi murni berdasarkan akun broker aktif milik user.
@@ -864,7 +864,7 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 		if !s.akunMengizinkanMetode(ctx, acc.ID, signal.Symbol, signal.StrategyVersion) {
 			continue
 		}
-		tindakan := s.putuskanTimeframe(ctx, acc.ID, signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf)
+		tindakan := s.putuskanTimeframe(ctx, acc.ID, signal)
 		if tindakan != TimeframeAbaikan {
 			return true
 		}
@@ -1061,8 +1061,7 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 	//
 	// "Peluang" sengaja BUKAN penolakan: user tetap menerima alert dan bisa
 	// memutuskan sendiri lewat tombol eksekusi.
-	tindakanTimeframe := s.putuskanTimeframe(ctx, account.ID, signal.Symbol,
-		signal.StrategyVersion, signal.Htf, signal.Ltf)
+	tindakanTimeframe := s.putuskanTimeframe(ctx, account.ID, signal)
 	if tindakanTimeframe == TimeframeAbaikan {
 		return nil
 	}

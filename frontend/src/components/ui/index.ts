@@ -28,6 +28,7 @@ export {
   TableRow,
 } from './table'
 export { StatusDot, type StatusState } from './status-dot'
+export { Drawer } from './drawer'
 export { Modal } from './modal'
 export { Pagination, halamanSekitar } from './pagination'
 export {

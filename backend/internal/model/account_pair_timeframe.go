@@ -2,6 +2,45 @@ package model
 
 import "strings"
 
+// Filter arah (bias) dan tipe key level HTF per time cycle.
+const (
+	BiasFilterBoth    = "both"
+	BiasFilterBullish = "bullish"
+	BiasFilterBearish = "bearish"
+
+	HTFTypeFilterBoth = "both"
+	HTFTypeFilterERL  = "erl"
+	HTFTypeFilterIRL  = "irl"
+)
+
+// NormalizeBiasFilter menormalkan nilai filter bias. Nilai kosong dianggap "both".
+func NormalizeBiasFilter(v string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", BiasFilterBoth:
+		return BiasFilterBoth, true
+	case BiasFilterBullish:
+		return BiasFilterBullish, true
+	case BiasFilterBearish:
+		return BiasFilterBearish, true
+	default:
+		return "", false
+	}
+}
+
+// NormalizeHTFTypeFilter menormalkan nilai filter tipe key level HTF. Nilai kosong dianggap "both".
+func NormalizeHTFTypeFilter(v string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", HTFTypeFilterBoth:
+		return HTFTypeFilterBoth, true
+	case HTFTypeFilterERL:
+		return HTFTypeFilterERL, true
+	case HTFTypeFilterIRL:
+		return HTFTypeFilterIRL, true
+	default:
+		return "", false
+	}
+}
+
 // UserWatchScopePrefix menandai baris pantauan khusus pengguna yang belum
 // memiliki akun broker. Begitu pengguna menghubungkan minimal satu akun broker,
 // runner dan UI sepenuhnya beralih ke pengaturan per akun broker.
@@ -56,6 +95,10 @@ type AccountPairTimeframe struct {
 	IsWatch bool `gorm:"not null;default:false" json:"is_watch"`
 	// IsAuto menandai pasangan ini boleh dieksekusi otomatis.
 	IsAuto bool `gorm:"not null;default:false" json:"is_auto"`
+	// BiasFilter menyaring arah setup yang dipantau/dieksekusi: "both", "bullish", atau "bearish".
+	BiasFilter string `gorm:"column:bias_filter;type:varchar(16);not null;default:'both'" json:"bias_filter"`
+	// HTFTypeFilter menyaring tipe key level HTF: "both", "erl", atau "irl".
+	HTFTypeFilter string `gorm:"column:htf_type_filter;type:varchar(16);not null;default:'both'" json:"htf_type_filter"`
 
 	// Override Trade Management opsional khusus pair & time cycle ini.
 	// Nilai nil berarti mewarisi setelan Default Akun (BrokerAccount).

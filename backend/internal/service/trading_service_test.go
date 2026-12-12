@@ -350,3 +350,98 @@ func TestPositionsMapping(t *testing.T) {
 		t.Fatalf("posisi tidak sesuai: %+v", list)
 	}
 }
+
+func TestSignalsMenyembunyikanSetupDiLuarFilterCycleDanPertahankanPosisi(t *testing.T) {
+	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+
+	users := newFakeUserRepo()
+	users.users["u1@contoh.id"] = newTestUser("plus")
+
+	accounts := &fakeStrategyLister{
+		accounts: []model.BrokerAccount{
+			{Base: model.Base{ID: "acc-1"}, UserID: userIDTest, Label: "MT5 Utama", IsActive: true},
+		},
+	}
+	tfRepo := &fakeTimeframeRepo{
+		rows: []model.AccountPairTimeframe{
+			{
+				BrokerAccountID: "acc-1",
+				UserID:          userIDTest,
+				Symbol:          "XAUUSD",
+				Strategy:        "ila-2.0",
+				Htf:             "H4",
+				Ltf:             "M15",
+				IsWatch:         true,
+				IsAuto:          true,
+				BiasFilter:      model.BiasFilterBullish,
+				HTFTypeFilter:   model.HTFTypeFilterIRL,
+			},
+		},
+	}
+
+	radarBearishERL := newSignal("status-XAUUSD-H4-M15", now.Add(-10*time.Minute), now.Add(time.Hour))
+	radarBearishERL.Htf, radarBearishERL.Ltf = "4H", "15M"
+	radarBearishERL.Status = model.SignalStatusWaitLTFCISD
+	radarBearishERL.Direction = "SELL"
+	radarBearishERL.HtfSweepJSON = `{"detected":true,"direction":"BEARISH","details":"Swing High 4H: C2 valid"}`
+
+	sigMatch := newSignal("sig-match-buy-irl", now.Add(-5*time.Minute), now.Add(30*time.Minute))
+	sigMatch.Htf, sigMatch.Ltf = "H4", "M15"
+	sigMatch.Direction = "BUY"
+	sigMatch.HtfSweepJSON = `{"detected":true,"direction":"BULLISH","fvg":{"type":"BISI","top":3805,"bottom":3800},"details":"BISI H4"}`
+
+	sigBlocked := newSignal("sig-blocked-buy-erl", now.Add(-6*time.Minute), now.Add(30*time.Minute))
+	sigBlocked.Htf, sigBlocked.Ltf = "H4", "M15"
+	sigBlocked.Direction = "BUY"
+	sigBlocked.EntryPrice = 3812
+	sigBlocked.HtfSweepJSON = `{"detected":true,"direction":"BULLISH","details":"Swing Low H4"}`
+
+	// Sinyal lama SELL ERL yang sudah punya posisi tereksekusi tetap harus muncul di riwayat.
+	sigExecuted := newSignal("sig-old-executed", now.Add(-20*time.Minute), now.Add(-5*time.Minute))
+	sigExecuted.Htf, sigExecuted.Ltf = "H4", "M15"
+	sigExecuted.Direction = "SELL"
+	sigExecuted.EntryPrice = 3790
+	sigExecuted.HtfSweepJSON = `{"detected":true,"direction":"BEARISH","details":"Swing High H4"}`
+
+	positions := &fakePositionLister{
+		positions: []model.Position{{
+			Base:           model.Base{ID: "pos-old"},
+			SourceSignalID: "sig-old-executed",
+			Symbol:         "XAUUSD",
+			Direction:      "SELL",
+			Status:         model.PositionStatusClosedTP,
+			OpenedAt:       now.Add(-20 * time.Minute),
+		}},
+	}
+
+	svc := NewTradingService(
+		users,
+		&fakeSignalLister{
+			signals: []model.Signal{sigMatch, sigBlocked, sigExecuted},
+			radar:   []model.Signal{radarBearishERL},
+		},
+		positions,
+		&fakeUserSignalReader{status: map[string]*model.UserSignal{}},
+	).WithTimeframeFilter(tfRepo, accounts).Build()
+
+	list, err := svc.Signals(context.Background(), userIDTest, 50)
+	if err != nil {
+		t.Fatalf("signals: %v", err)
+	}
+	gotIDs := make(map[string]bool, len(list))
+	for _, item := range list {
+		gotIDs[item.SignalID] = true
+	}
+	if gotIDs["status-XAUUSD-H4-M15"] {
+		t.Error("radar Bearish ERL seharusnya disembunyikan oleh filter Bullish+IRL")
+	}
+	if gotIDs["sig-blocked-buy-erl"] {
+		t.Error("sinyal BUY ERL seharusnya disembunyikan oleh filter Bullish+IRL")
+	}
+	if !gotIDs["sig-match-buy-irl"] {
+		t.Error("sinyal BUY IRL seharusnya tampil")
+	}
+	if !gotIDs["sig-old-executed"] {
+		t.Error("sinyal yang sudah menjadi posisi tereksekusi harus tetap tampil")
+	}
+}

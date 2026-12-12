@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo, useCallback } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -27,7 +27,6 @@ import {
   TradeStatusGroup,
 } from '@/components/ui'
 import {
-  useAccounts,
   usePositions,
   useSignals,
   useStrategies,
@@ -56,10 +55,10 @@ import {
   type TimeframeSlot,
 } from '@/features/signals/lib/signal-slots'
 import { slotPalingDekat, stageOf, type SlotStage } from '@/features/signals/lib/slot-stage'
+import { buildCycleFilterMap } from '@/features/signals/lib/cycle-filter'
 import { CallEntryAlertBanner } from '@/features/signals/components/CallEntryAlertBanner'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
 import { PengaturanPairModal } from '@/features/signals/components/PengaturanPairModal'
-import { SignalAccountPickerModal } from '@/features/signals/components/SignalAccountPickerModal'
 import {
   MethodGuideModal,
   WatchlistManagerModal,
@@ -103,11 +102,9 @@ function useIsDesktopViewport(): boolean {
 
 export default function SignalsPage() {
   const isDesktop = useIsDesktopViewport()
-  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const pairParam = params.get('pair')
   const feedParam = params.get('feed')?.trim().toUpperCase() || null
-  const { data: accounts } = useAccounts()
   const { data: signals, isLoading: loadingSignals, isFetching, refetch } = useSignals(100)
   const { data: positions, isLoading: loadingPositions } = usePositions(100)
   const { data: subscriptions, isLoading: loadingSubs } = useSubscriptions()
@@ -124,8 +121,8 @@ export default function SignalsPage() {
   const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(null)
   const [snapshotSignal, setSnapshotSignal] = useState<Signal | null>(null)
   const [historyOpen, setHistoryOpen] = useState(true)
-  const [accountPickerOpen, setAccountPickerOpen] = useState(false)
-  const [watchModalOpen, setWatchModalOpen] = useState(false)
+  const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false)
+  const [drawerInitialCycle, setDrawerInitialCycle] = useState<{ htf: string; ltf: string } | null>(null)
   const [watchlistOpenState, setWatchlistOpenState] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
   const watchlistOpen = watchlistOpenState || params.get('watchlist') === '1'
@@ -222,6 +219,10 @@ export default function SignalsPage() {
     () => setTimeframeDipantau(timeframeMatrix, activeStrategyFilter),
     [timeframeMatrix, activeStrategyFilter],
   )
+  const cycleFilters = useMemo(
+    () => buildCycleFilterMap(timeframeMatrix, activeStrategyFilter),
+    [timeframeMatrix, activeStrategyFilter],
+  )
 
   const slotsMetode = useMemo(
     () => mapSignalsToSlots(filteredSignals, activeStrategyFilter),
@@ -305,34 +306,22 @@ export default function SignalsPage() {
     }
   }
 
-  const goToAccountPairSettings = useCallback(
-    (accountId: string, symbol: string) => {
-      const qs = new URLSearchParams({
-        tab: 'pairs',
-        pair: symbol.toUpperCase(),
-        strategy: activeStrategyFilter,
-      })
-      navigate(`/akun/${accountId}?${qs.toString()}`)
-    },
-    [activeStrategyFilter, navigate],
-  )
-
   const handleOpenSettings = useCallback(() => {
     if (!activePair) return
-    const list = accounts ?? []
-    if (list.length === 0) {
-      setWatchModalOpen(true)
-      return
-    }
-    const onlyAccount = list.length === 1 ? list[0] : undefined
-    if (onlyAccount) {
-      goToAccountPairSettings(onlyAccount.id, activePair)
-      return
-    }
-    setAccountPickerOpen(true)
-  }, [accounts, activePair, goToAccountPairSettings])
+    setDrawerInitialCycle(null)
+    setSettingsDrawerOpen(true)
+  }, [activePair])
 
-  // Buka alur pengaturan akun saat tombol "Aktifkan pemantauan" di radar diklik.
+  const handleOpenCycleSettings = useCallback(
+    (slot: { htf: string; ltf: string }) => {
+      if (!activePair) return
+      setDrawerInitialCycle(slot)
+      setSettingsDrawerOpen(true)
+    },
+    [activePair],
+  )
+
+  // Buka Drawer pengaturan saat tombol "Aktifkan pemantauan" / "Atur Filter" di radar diklik.
   useEffect(() => {
     if (!activePair) return
     const onOpenSettings = () => handleOpenSettings()
@@ -343,23 +332,17 @@ export default function SignalsPage() {
   const sharedModals = (
     <>
       {activePair && (
-        <>
-          <PengaturanPairModal
-            open={watchModalOpen}
-            onClose={() => setWatchModalOpen(false)}
-            symbol={activePair}
-            initialStrategy={activeStrategyFilter}
-            adaIla3={adaIla3}
-          />
-          <SignalAccountPickerModal
-            open={accountPickerOpen}
-            onClose={() => setAccountPickerOpen(false)}
-            symbol={activePair}
-            accounts={accounts ?? []}
-            onSelectAccount={(accountId) => goToAccountPairSettings(accountId, activePair)}
-            onGoToAccounts={() => navigate('/akun')}
-          />
-        </>
+        <PengaturanPairModal
+          open={settingsDrawerOpen}
+          onClose={() => {
+            setSettingsDrawerOpen(false)
+            setDrawerInitialCycle(null)
+          }}
+          symbol={activePair}
+          initialStrategy={activeStrategyFilter}
+          adaIla3={adaIla3}
+          initialCycle={drawerInitialCycle}
+        />
       )}
       <WatchlistManagerModal open={watchlistOpen} onClose={closeWatchlist} />
       <MethodGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
@@ -389,6 +372,7 @@ export default function SignalsPage() {
           filteredSignals={filteredSignals}
           filteredPositions={filteredPositions}
           timeframeAktif={timeframeAktif}
+          cycleFilters={cycleFilters}
           selectedSlotKey={effectiveSlotKey}
           onSelectSlot={(key) => {
             setSelectedSlotKey(key)
@@ -397,6 +381,7 @@ export default function SignalsPage() {
           snapshotSignal={snapshotSignal}
           onSelectSnapshot={setSnapshotSignal}
           onOpenSettings={handleOpenSettings}
+          onOpenCycleSettings={handleOpenCycleSettings}
           onOpenWatchlist={() => setWatchlistOpenState(true)}
           onOpenGuide={() => setGuideOpen(true)}
         />
@@ -524,6 +509,7 @@ export default function SignalsPage() {
             signals={filteredSignals}
             strategy={activeStrategyFilter}
             timeframeAktif={timeframeAktif}
+            cycleFilters={cycleFilters}
             activeSlotKey={effectiveSlotKey}
             onSelectSlot={(key) => {
               setSelectedSlotKey(key)
@@ -572,8 +558,10 @@ export default function SignalsPage() {
                   strategy={activeStrategyFilter}
                   symbol={activePair}
                   timeframeAktif={timeframeAktif}
+                  cycleFilters={cycleFilters}
                   activeSlotKey={effectiveSlotKey}
                   hideSlotTabs
+                  onOpenCycleSettings={handleOpenCycleSettings}
                   onSelectSlot={(key) => {
                     setSelectedSlotKey(key)
                     setSnapshotSignal(null)

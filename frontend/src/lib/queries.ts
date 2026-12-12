@@ -282,6 +282,7 @@ export function useSetTimeframeSwitch(symbol: string) {
     }) => timeframeSwitchApi.set(vars.accountID, symbol, vars.strategy, vars.pairs),
     onSuccess: (data) => {
       qc.setQueryData(queryKeys.timeframeSwitch(symbol), data)
+      void qc.invalidateQueries({ queryKey: ['signals'] })
     },
   })
 }

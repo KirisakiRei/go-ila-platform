@@ -7,6 +7,7 @@ import (
 
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
+	"ila/backend/internal/repository"
 	"ila/backend/internal/runner"
 )
 
@@ -75,6 +76,10 @@ type tradingService struct {
 	// lama (dan pengujian yang sudah ada) tetap sah tanpa perubahan.
 	journal      JournalRepositoryReader
 	signalDetail SignalDetailReader
+	// timeframes dan accounts opsional dipakai menyaring sinyal & radar sesuai
+	// filter Bias & Tipe HTF per cycle milik akun aktif pengguna.
+	timeframes repository.AccountPairTimeframeRepository
+	accounts   switchAccountReader
 }
 
 // NewTradingService membuat service tampilan trading.
@@ -106,6 +111,17 @@ type TradingServiceBuilder struct {
 func (b *TradingServiceBuilder) WithJournal(journal JournalRepositoryReader, detail SignalDetailReader) *TradingServiceBuilder {
 	b.journal = journal
 	b.signalDetail = detail
+	return b
+}
+
+// WithTimeframeFilter memasang pembaca filter cycle per akun agar radar &
+// daftar sinyal hanya menampilkan setup yang sesuai filter Bias & Tipe HTF.
+func (b *TradingServiceBuilder) WithTimeframeFilter(
+	timeframes repository.AccountPairTimeframeRepository,
+	accounts switchAccountReader,
+) *TradingServiceBuilder {
+	b.timeframes = timeframes
+	b.accounts = accounts
 	return b
 }
 
@@ -209,6 +225,8 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 		}
 	}
 
+	cycleFilters := s.loadActiveCycleFilters(ctx, userID)
+
 	out := make([]dto.SignalResponse, 0, len(rows))
 	for i := range rows {
 		signal := &rows[i]
@@ -227,6 +245,36 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 				continue
 			}
 			delayed = true
+		}
+
+		var us *model.UserSignal
+		if batchSignals != nil {
+			if item, found := batchSignals[signal.SignalID]; found {
+				us = &item
+			}
+		} else if s.userSignal != nil {
+			if single, usErr := s.userSignal.FindUserSignal(ctx, userID, signal.SignalID); usErr == nil {
+				us = single
+			}
+		}
+
+		var matchedPos *model.Position
+		if posBySignalID != nil {
+			if p, ok := posBySignalID[signal.SignalID]; ok {
+				matchedPos = &p
+			}
+		}
+		if matchedPos == nil && us != nil && us.PositionID != "" && posByID != nil {
+			if p, ok := posByID[us.PositionID]; ok {
+				matchedPos = &p
+			}
+		}
+
+		// Filter Bias & Tipe HTF per cycle: setup yang tidak cocok disembunyikan
+		// total dari radar & daftar sinyal. Sinyal yang sudah menjadi posisi
+		// tereksekusi tetap dipertahankan agar riwayat trade tidak hilang.
+		if matchedPos == nil && !matchesActiveCycleFilters(cycleFilters, signal) {
+			continue
 		}
 
 		view := dto.SignalResponse{
@@ -254,16 +302,6 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 		view.HtfSweep = parseHtfSweep(signal.HtfSweepJSON)
 		view.Cisd = parseCISD(signal.CisdJSON)
 
-		var us *model.UserSignal
-		if batchSignals != nil {
-			if item, found := batchSignals[signal.SignalID]; found {
-				us = &item
-			}
-		} else if s.userSignal != nil {
-			if single, usErr := s.userSignal.FindUserSignal(ctx, userID, signal.SignalID); usErr == nil {
-				us = single
-			}
-		}
 		if us != nil {
 			view.RejectReason = us.RejectReason
 			// Konfirmasi hanya bermakna bila user belum memutuskan apa pun.
@@ -284,18 +322,6 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 			}
 		}
 
-		var matchedPos *model.Position
-		if posBySignalID != nil {
-			if p, ok := posBySignalID[signal.SignalID]; ok {
-				matchedPos = &p
-			}
-		}
-		if matchedPos == nil && us != nil && us.PositionID != "" && posByID != nil {
-			if p, ok := posByID[us.PositionID]; ok {
-				matchedPos = &p
-			}
-		}
-
 		if !isRadarSignalRow(signal) {
 			applySignalEvaluation(&view, signal, us)
 			applySignalPosition(&view, matchedPos)
@@ -304,6 +330,80 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 		out = append(out, view)
 	}
 	return dedupeSignalViews(out, now, limit), nil
+}
+
+type activeCycleFilter struct {
+	biasFilter    string
+	htfTypeFilter string
+}
+
+func cycleFilterKey(symbol, strategy, htf, ltf string) string {
+	return strings.ToUpper(strings.TrimSpace(symbol)) + "|" +
+		strings.TrimSpace(strategy) + "|" +
+		repository.CanonTimeframe(htf) + "|" +
+		repository.CanonTimeframe(ltf)
+}
+
+func (s *tradingService) loadActiveCycleFilters(ctx context.Context, userID string) map[string][]activeCycleFilter {
+	if s.timeframes == nil {
+		return nil
+	}
+	rows, err := s.timeframes.ListByUser(ctx, userID)
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+
+	allowedScopes := make(map[string]bool)
+	if s.accounts != nil {
+		accounts, accErr := s.accounts.ListByUser(ctx, userID)
+		if accErr != nil {
+			return nil
+		}
+		if len(accounts) == 0 {
+			allowedScopes[model.UserWatchScopeID(userID)] = true
+		} else {
+			for _, acc := range accounts {
+				if acc.IsActive && !acc.IsFrozen {
+					allowedScopes[acc.ID] = true
+				}
+			}
+		}
+	}
+
+	out := make(map[string][]activeCycleFilter)
+	for _, row := range rows {
+		if !row.IsWatch {
+			continue
+		}
+		if len(allowedScopes) > 0 && !allowedScopes[row.BrokerAccountID] {
+			continue
+		}
+		if s.accounts != nil && len(allowedScopes) == 0 {
+			continue
+		}
+		key := cycleFilterKey(row.Symbol, row.Strategy, row.Htf, row.Ltf)
+		out[key] = append(out[key], activeCycleFilter{
+			biasFilter:    row.BiasFilter,
+			htfTypeFilter: row.HTFTypeFilter,
+		})
+	}
+	return out
+}
+
+func matchesActiveCycleFilters(filters map[string][]activeCycleFilter, signal *model.Signal) bool {
+	if len(filters) == 0 || signal == nil || signal.Htf == "" || signal.Ltf == "" {
+		return true
+	}
+	list := filters[cycleFilterKey(signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf)]
+	if len(list) == 0 {
+		return true
+	}
+	for _, f := range list {
+		if model.MatchesCycleFilter(f.biasFilter, f.htfTypeFilter, signal.Direction, signal.HtfSweepJSON) {
+			return true
+		}
+	}
+	return false
 }
 
 // Positions mengembalikan posisi user, terbaru lebih dulu.

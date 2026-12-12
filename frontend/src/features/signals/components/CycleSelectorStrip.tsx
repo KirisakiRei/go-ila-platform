@@ -1,6 +1,12 @@
 import { TrendingDown, TrendingUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Signal } from '@/types/api'
+import {
+  BIAS_FILTER_META,
+  HTF_TYPE_FILTER_META,
+  getCycleFilterForSlot,
+  type ActiveCycleFilterBadge,
+} from '../lib/cycle-filter'
 import { buildIla2Timeline } from '../lib/ila2-progress'
 import { mapSignalsToSlots, timeframeSlotDipantau, type TimeframeSlot } from '../lib/signal-slots'
 import { SIGNAL_LABEL } from '../lib/status'
@@ -63,12 +69,14 @@ export function CycleSelectorStrip({
   signals,
   strategy,
   timeframeAktif,
+  cycleFilters,
   activeSlotKey,
   onSelectSlot,
 }: {
   signals: Signal[]
   strategy: 'ila-2.0' | 'ila-3.0'
   timeframeAktif?: Set<string> | null
+  cycleFilters?: Map<string, ActiveCycleFilterBadge> | null
   activeSlotKey: string
   onSelectSlot: (key: string) => void
 }) {
@@ -92,6 +100,7 @@ export function CycleSelectorStrip({
         const sig = dipantau ? slot.latestSignal : undefined
         const isBuy = sig?.direction === 'BUY'
         const isSell = sig?.direction === 'SELL'
+        const activeFilter = dipantau ? getCycleFilterForSlot(cycleFilters, slot) : undefined
 
         return (
           <button
@@ -155,13 +164,49 @@ export function CycleSelectorStrip({
               )}
             </div>
 
-            {/* Baris 3: Ringkasan Overview */}
-            <p
-              className="truncate border-t border-border/50 pt-1.5 text-[11px] text-muted-foreground"
-              title={overview.note}
-            >
-              {overview.note}
-            </p>
+            {/* Baris 3: Ringkasan Overview + Indikator Filter Aktif (bila ada) */}
+            <div className="space-y-1.5 border-t border-border/50 pt-1.5">
+              {activeFilter && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {activeFilter.mixed ? (
+                    <span className="inline-flex items-center rounded border border-border bg-secondary/70 px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-foreground">
+                      Filter Khusus
+                    </span>
+                  ) : (
+                    <>
+                      {activeFilter.bias !== 'both' && (
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[9.5px] font-semibold leading-none',
+                            BIAS_FILTER_META[activeFilter.bias].chipClass,
+                          )}
+                        >
+                          {activeFilter.bias === 'bullish' ? (
+                            <TrendingUp className="h-2.5 w-2.5" aria-hidden="true" />
+                          ) : (
+                            <TrendingDown className="h-2.5 w-2.5" aria-hidden="true" />
+                          )}
+                          {BIAS_FILTER_META[activeFilter.bias].shortLabel}
+                        </span>
+                      )}
+                      {activeFilter.htfType !== 'both' && (
+                        <span
+                          className={cn(
+                            'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-none',
+                            HTF_TYPE_FILTER_META[activeFilter.htfType].chipClass,
+                          )}
+                        >
+                          {HTF_TYPE_FILTER_META[activeFilter.htfType].shortLabel}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+              <p className="truncate text-[11px] text-muted-foreground" title={overview.note}>
+                {overview.note}
+              </p>
+            </div>
           </button>
         )
       })}

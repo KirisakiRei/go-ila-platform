@@ -12,11 +12,13 @@ import (
 
 // TimeframeSwitch adalah satu saklar yang dikirim user untuk sebuah pasangan.
 type TimeframeSwitch struct {
-	Strategy string
-	Htf      string
-	Ltf      string
-	Watch    bool
-	Auto     bool
+	Strategy      string
+	Htf           string
+	Ltf           string
+	Watch         bool
+	Auto          bool
+	BiasFilter    string
+	HTFTypeFilter string
 }
 
 // AccountPairTimeframeRepository menyimpan pengaturan pantau dan auto-eksekusi
@@ -82,6 +84,14 @@ func (r *accountPairTimeframeRepository) ListByAccount(ctx context.Context, acco
 func (r *accountPairTimeframeRepository) Replace(ctx context.Context, accountID, userID, symbol, strategy string, rows []TimeframeSwitch) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, row := range rows {
+			biasFilter, ok := model.NormalizeBiasFilter(row.BiasFilter)
+			if !ok {
+				biasFilter = model.BiasFilterBoth
+			}
+			htfTypeFilter, ok := model.NormalizeHTFTypeFilter(row.HTFTypeFilter)
+			if !ok {
+				htfTypeFilter = model.HTFTypeFilterBoth
+			}
 			record := &model.AccountPairTimeframe{
 				BrokerAccountID: accountID,
 				UserID:          userID,
@@ -91,13 +101,15 @@ func (r *accountPairTimeframeRepository) Replace(ctx context.Context, accountID,
 				Ltf:             row.Ltf,
 				IsWatch:         row.Watch,
 				IsAuto:          row.Auto,
+				BiasFilter:      biasFilter,
+				HTFTypeFilter:   htfTypeFilter,
 			}
 			err := tx.Clauses(clause.OnConflict{
 				Columns: []clause.Column{
 					{Name: "broker_account_id"}, {Name: "symbol"}, {Name: "strategy"},
 					{Name: "htf"}, {Name: "ltf"},
 				},
-				DoUpdates: clause.AssignmentColumns([]string{"is_watch", "is_auto", "updated_at"}),
+				DoUpdates: clause.AssignmentColumns([]string{"is_watch", "is_auto", "bias_filter", "htf_type_filter", "updated_at"}),
 			}).Create(record).Error
 			if err != nil {
 				return fmt.Errorf("menyimpan saklar timeframe %s/%s: %w", row.Htf, row.Ltf, err)
@@ -122,6 +134,8 @@ func (r *accountPairTimeframeRepository) UpsertTradeManagement(
 		Ltf:              ltf,
 		IsWatch:          false,
 		IsAuto:           false,
+		BiasFilter:       model.BiasFilterBoth,
+		HTFTypeFilter:    model.HTFTypeFilterBoth,
 		TargetRR:         targetRR,
 		SLRulesJSON:      slRulesJSON,
 		PartialRulesJSON: partialRulesJSON,

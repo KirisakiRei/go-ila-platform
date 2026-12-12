@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 
+	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/internal/settings"
 )
@@ -47,19 +48,22 @@ func (s *Service) timeframeSwitchActive(ctx context.Context) bool {
 //
 // Kegagalan membaca saklar tidak boleh mematikan trading, jadi dianggap
 // "ikuti" (perilaku lama).
-func (s *Service) putuskanTimeframe(ctx context.Context, accountID, symbol, strategy, htf, ltf string) TimeframeAction {
+func (s *Service) putuskanTimeframe(ctx context.Context, accountID string, signal *model.Signal) TimeframeAction {
 	if !s.timeframeSwitchActive(ctx) {
 		return TimeframeIkuti
 	}
+	if signal == nil {
+		return TimeframeIkuti
+	}
 	// Tanpa data timeframe dari engine, tidak ada dasar menyaring.
-	if htf == "" || ltf == "" {
+	if signal.Htf == "" || signal.Ltf == "" {
 		return TimeframeIkuti
 	}
 
-	switches, err := s.store.TimeframeSwitches(ctx, symbol)
+	switches, err := s.store.TimeframeSwitches(ctx, signal.Symbol)
 	if err != nil {
 		s.logger.Warn("gagal membaca saklar timeframe; sinyal diproses seperti biasa",
-			"account_id", accountID, "symbol", symbol, "error", err.Error())
+			"account_id", accountID, "symbol", signal.Symbol, "error", err.Error())
 		return TimeframeIkuti
 	}
 
@@ -70,7 +74,7 @@ func (s *Service) putuskanTimeframe(ctx context.Context, accountID, symbol, stra
 		// memicu pantauan maupun eksekusi tanpa persetujuan user.
 		return TimeframeAbaikan
 	}
-	pasangan, ada := perMetode[strategy]
+	pasangan, ada := perMetode[signal.StrategyVersion]
 	if !ada {
 		// Akun sudah mengatur saklar timeframe untuk pair ini (misal pada metode lain),
 		// tetapi metode ini belum punya saklar yang dinyalakan di UI.
@@ -80,8 +84,8 @@ func (s *Service) putuskanTimeframe(ctx context.Context, accountID, symbol, stra
 		return TimeframeAbaikan
 	}
 
-	canonHtf := repository.CanonTimeframe(htf)
-	canonLtf := repository.CanonTimeframe(ltf)
+	canonHtf := repository.CanonTimeframe(signal.Htf)
+	canonLtf := repository.CanonTimeframe(signal.Ltf)
 	var matchedState *repository.TimeframeState
 	for k, st := range pasangan {
 		if repository.CanonTimeframe(k.Htf) == canonHtf && repository.CanonTimeframe(k.Ltf) == canonLtf {
@@ -96,6 +100,9 @@ func (s *Service) putuskanTimeframe(ctx context.Context, accountID, symbol, stra
 		return TimeframeAbaikan
 	}
 	if !matchedState.Watch {
+		return TimeframeAbaikan
+	}
+	if !model.MatchesCycleFilter(matchedState.BiasFilter, matchedState.HTFTypeFilter, signal.Direction, signal.HtfSweepJSON) {
 		return TimeframeAbaikan
 	}
 	if !matchedState.Auto {

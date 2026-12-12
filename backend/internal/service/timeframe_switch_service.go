@@ -186,10 +186,21 @@ func (s *timeframeSwitchService) Matrix(ctx context.Context, userID, symbol stri
 			}
 			for _, pair := range daftar {
 				key := account.ID + "|" + strategy + "|" + pair.Htf + "|" + pair.Ltf
-				saklar := dto.TimeframeSwitchItem{Htf: pair.Htf, Ltf: pair.Ltf}
+				saklar := dto.TimeframeSwitchItem{
+					Htf:           pair.Htf,
+					Ltf:           pair.Ltf,
+					BiasFilter:    model.BiasFilterBoth,
+					HTFTypeFilter: model.HTFTypeFilterBoth,
+				}
 				if row, ok := indeks[key]; ok {
 					saklar.Watch = row.IsWatch
 					saklar.Auto = row.IsAuto
+					if bf, valid := model.NormalizeBiasFilter(row.BiasFilter); valid {
+						saklar.BiasFilter = bf
+					}
+					if hf, valid := model.NormalizeHTFTypeFilter(row.HTFTypeFilter); valid {
+						saklar.HTFTypeFilter = hf
+					}
 					if !autoAllowed || !pairAllowed {
 						// Tier tanpa auto_execute atau pair yang tidak dicentang di filter
 						// pair akun tidak boleh melihat auto menyala; setelan pantau tetap utuh.
@@ -267,6 +278,17 @@ func (s *timeframeSwitchService) Set(ctx context.Context, userID, accountID, sym
 		}
 	}
 
+	existingRows, err := s.timeframes.ListByAccount(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	existingByPair := make(map[string]model.AccountPairTimeframe, len(existingRows))
+	for _, r := range existingRows {
+		if strings.EqualFold(r.Symbol, symbol) && r.Strategy == strategy {
+			existingByPair[normPair(r.Htf, r.Ltf)] = r
+		}
+	}
+
 	rows := make([]repository.TimeframeSwitch, 0, len(req.Pairs))
 	for _, pair := range req.Pairs {
 		htf := strings.ToUpper(strings.TrimSpace(pair.Htf))
@@ -291,12 +313,35 @@ func (s *timeframeSwitchService) Set(ctx context.Context, userID, accountID, sym
 				apperror.ErrBadRequest, htf, ltf)
 		}
 
+		prev := existingByPair[normPair(htf, ltf)]
+		biasFilter := strings.TrimSpace(pair.BiasFilter)
+		if biasFilter == "" {
+			biasFilter = prev.BiasFilter
+		}
+		normBias, okBias := model.NormalizeBiasFilter(biasFilter)
+		if !okBias {
+			return nil, fmt.Errorf("%w: filter bias %q tidak dikenal (pilih both, bullish, atau bearish)",
+				apperror.ErrBadRequest, pair.BiasFilter)
+		}
+
+		htfTypeFilter := strings.TrimSpace(pair.HTFTypeFilter)
+		if htfTypeFilter == "" {
+			htfTypeFilter = prev.HTFTypeFilter
+		}
+		normHTFType, okHTFType := model.NormalizeHTFTypeFilter(htfTypeFilter)
+		if !okHTFType {
+			return nil, fmt.Errorf("%w: filter tipe HTF %q tidak dikenal (pilih both, erl, atau irl)",
+				apperror.ErrBadRequest, pair.HTFTypeFilter)
+		}
+
 		rows = append(rows, repository.TimeframeSwitch{
-			Strategy: strategy,
-			Htf:      htf,
-			Ltf:      ltf,
-			Watch:    pair.Watch,
-			Auto:     auto,
+			Strategy:      strategy,
+			Htf:           htf,
+			Ltf:           ltf,
+			Watch:         pair.Watch,
+			Auto:          auto,
+			BiasFilter:    normBias,
+			HTFTypeFilter: normHTFType,
 		})
 	}
 
