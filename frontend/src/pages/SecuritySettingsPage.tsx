@@ -690,6 +690,7 @@ export function SessionsCard() {
   const queryClient = useQueryClient()
   const [notice, setNotice] = useState<string | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<Session | null>(null)
+  const [confirmRevokeOthers, setConfirmRevokeOthers] = useState(false)
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false)
 
   const sessions = useQuery({ queryKey: ['me', 'sessions'], queryFn: sessionApi.list })
@@ -704,6 +705,16 @@ export function SessionsCard() {
     onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal mencabut sesi perangkat.'),
   })
 
+  const revokeOthers = useMutation({
+    mutationFn: () => sessionApi.revokeOthers(),
+    onSuccess: () => {
+      setNotice('Semua sesi perangkat lain berhasil dicabut.')
+      setConfirmRevokeOthers(false)
+      void queryClient.invalidateQueries({ queryKey: ['me', 'sessions'] })
+    },
+    onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal mencabut sesi perangkat lainnya.'),
+  })
+
   const logoutAll = useMutation({
     mutationFn: () => securityApi.logoutAll(),
     onSuccess: () => {
@@ -713,6 +724,7 @@ export function SessionsCard() {
   })
 
   const rows: Session[] = sessions.data ?? []
+  const otherSessionsCount = rows.filter((row) => !row.current).length
 
   return (
     <>
@@ -775,7 +787,18 @@ export function SessionsCard() {
           </div>
 
           {!sessions.isLoading && rows.length > 0 && (
-            <div className="pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {otherSessionsCount > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5 text-xs hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+                  onClick={() => setConfirmRevokeOthers(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Cabut {otherSessionsCount} sesi lainnya
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
@@ -816,6 +839,36 @@ export function SessionsCard() {
               onClick={() => revokeTarget && revoke.mutate(revokeTarget.id)}
             >
               Ya, Cabut Sesi
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal Konfirmasi Cabut Semua Sesi Lainnya */}
+      <Modal
+        open={confirmRevokeOthers}
+        onClose={() => setConfirmRevokeOthers(false)}
+        title="Cabut Semua Sesi Lainnya?"
+        description="Seluruh perangkat lain akan dikeluarkan kecuali perangkat ini."
+        size="sm"
+      >
+        <div className="space-y-4 pt-1">
+          <p className="text-xs text-muted-foreground">
+            Sebanyak <strong>{otherSessionsCount} sesi lainnya</strong> akan langsung diakhiri.
+            Sesi Anda pada perangkat saat ini tetap aktif.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => setConfirmRevokeOthers(false)}>
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={revokeOthers.isPending}
+              isLoading={revokeOthers.isPending}
+              onClick={() => revokeOthers.mutate()}
+            >
+              Ya, Cabut Lainnya
             </Button>
           </div>
         </div>

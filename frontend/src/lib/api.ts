@@ -320,6 +320,9 @@ export const sessionApi = {
   revoke: (id: string) => request<{ revoked: boolean }>(`/me/sessions/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   }),
+  revokeOthers: () => request<{ revoked: boolean }>('/me/sessions', {
+    method: 'DELETE',
+  }),
 }
 
 /** Keamanan akun: ganti password dan cabut semua sesi. */

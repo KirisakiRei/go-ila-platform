@@ -17,9 +17,16 @@ import (
 	"ila/backend/pkg/httpx"
 )
 
+// sessionIDRevoker mencabut satu baris sesi saat user keluar.
+type sessionIDRevoker interface {
+	Revoke(ctx context.Context, id, userID string) error
+}
+
 // AuthHandler adalah pintu HTTP untuk pendaftaran, masuk, dan profil akun.
 type AuthHandler struct {
 	authService service.AuthService
+	issuer      service.TokenIssuer
+	revoker     sessionIDRevoker
 	limiter     LoginLimiter
 	// registerLimiter opsional; nil berarti hanya batas per IP middleware.
 	registerLimiter RegisterLimiter
@@ -79,6 +86,29 @@ func (h *AuthHandler) SetAccessGate(gate AccessGate) {
 // SetInviteRegistrar memasang jalur pendaftaran lewat undangan.
 func (h *AuthHandler) SetInviteRegistrar(reg InviteRegistrar) {
 	h.invites = reg
+}
+
+// WithSessionRevoker menyambungkan verifikasi token dan pencabutan sesi ke DB
+// agar Logout langsung menandai sesi dicabut dan login ulang menimpa sesi lama.
+func (h *AuthHandler) WithSessionRevoker(issuer service.TokenIssuer, revoker sessionIDRevoker) *AuthHandler {
+	h.issuer = issuer
+	h.revoker = revoker
+	return h
+}
+
+func (h *AuthHandler) currentCookieSession(c *gin.Context) (sessionID, userID string) {
+	if h.issuer == nil {
+		return "", ""
+	}
+	raw := session.CookieValue(c, h.cookies.SessionName)
+	if raw == "" {
+		return "", ""
+	}
+	claims, err := h.issuer.Verify(raw)
+	if err != nil {
+		return "", ""
+	}
+	return claims.SessionID, claims.UserID
 }
 
 // gateTertutup melaporkan apakah pendaftaran mandiri sedang ditutup.
@@ -170,8 +200,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		LoginWithDevice(ctx context.Context, req dto.LoginRequest, device service.LoginContext) (*dto.LoginResponse, error)
 	}
 	if withDevice, ok := h.authService.(deviceLoginService); ok {
+		deviceID, _ := h.cookies.EnsureDeviceID(c)
+		prevSessionID, _ := h.currentCookieSession(c)
 		result, err = withDevice.LoginWithDevice(c.Request.Context(), req, service.LoginContext{
-			UserAgent: c.Request.UserAgent(),
+			UserAgent:         c.Request.UserAgent(),
+			DeviceID:          deviceID,
+			PreviousSessionID: prevSessionID,
 		})
 	} else {
 		result, err = h.authService.Login(c.Request.Context(), req)
@@ -218,8 +252,12 @@ func (h *AuthHandler) VerifyTwoFactor(c *gin.Context) {
 		return
 	}
 
+	deviceID, _ := h.cookies.EnsureDeviceID(c)
+	prevSessionID, _ := h.currentCookieSession(c)
 	result, err := h.authService.VerifyTwoFactor(c.Request.Context(), req, service.LoginContext{
-		UserAgent: c.Request.UserAgent(),
+		UserAgent:         c.Request.UserAgent(),
+		DeviceID:          deviceID,
+		PreviousSessionID: prevSessionID,
 	})
 	if err != nil {
 		c.Error(err)
@@ -240,8 +278,15 @@ func (h *AuthHandler) VerifyTwoFactor(c *gin.Context) {
 	httpx.OK(c, "Berhasil masuk", result)
 }
 
-// Logout menangani POST /api/v1/auth/logout dengan menghapus kedua cookie.
+// Logout menangani POST /api/v1/auth/logout dengan mencabut sesi di DB lalu
+// menghapus kedua cookie sesi & CSRF (cookie device_id tetap dipertahankan).
 func (h *AuthHandler) Logout(c *gin.Context) {
+	if h.revoker != nil {
+		if sid, uid := h.currentCookieSession(c); sid != "" && uid != "" {
+			// Best-effort: kegagalan cabut DB tidak boleh menahan pembersihan cookie.
+			_ = h.revoker.Revoke(c.Request.Context(), sid, uid)
+		}
+	}
 	h.cookies.Clear(c)
 	httpx.OK(c, "Berhasil keluar", gin.H{"logged_out": true})
 }

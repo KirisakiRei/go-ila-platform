@@ -15,10 +15,17 @@ import (
 // CookieHeader adalah header yang membawa token CSRF dari klien.
 const CookieHeader = "X-CSRF-Token"
 
+// DefaultDeviceCookieName adalah nama cookie HttpOnly persisten untuk
+// mengenali browser/perangkat yang sama saat login ulang.
+const DefaultDeviceCookieName = "ila_device"
+
+const deviceCookieTTL = 365 * 24 * time.Hour
+
 // Config menampung nama cookie dan atribut keamanannya.
 type Config struct {
 	SessionName string
 	CSRFName    string
+	DeviceName  string
 	Secure      bool
 	Domain      string
 	// SameSite menentukan apakah cookie ikut pada permintaan lintas situs.
@@ -30,6 +37,7 @@ func NewConfig(sessionName, csrfName string, secure bool, domain string) Config 
 	return Config{
 		SessionName: sessionName,
 		CSRFName:    csrfName,
+		DeviceName:  DefaultDeviceCookieName,
 		Secure:      secure,
 		Domain:      domain,
 		SameSite:    http.SameSiteStrictMode,
@@ -105,6 +113,53 @@ func (c Config) Clear(ctx *gin.Context) {
 			SameSite: c.SameSite,
 		})
 	}
+}
+
+// EnsureDeviceID membaca penanda perangkat persisten dari cookie, atau
+// menerbitkan yang baru bila belum ada. Cookie ini sengaja tidak dihapus saat
+// Clear() agar login ulang pada browser/aplikasi yang sama menimpa sesi lama.
+func (c Config) EnsureDeviceID(ctx *gin.Context) (string, error) {
+	name := c.DeviceName
+	if name == "" {
+		name = DefaultDeviceCookieName
+	}
+
+	value := CookieValue(ctx, name)
+	if !isValidDeviceID(value) {
+		generated, err := NewToken()
+		if err != nil {
+			return "", err
+		}
+		value = generated
+	}
+
+	expiresAt := time.Now().UTC().Add(deviceCookieTTL)
+	http.SetCookie(ctx.Writer, &http.Cookie{
+		Name:     name,
+		Value:    value,
+		Path:     "/",
+		Domain:   c.Domain,
+		Expires:  expiresAt,
+		MaxAge:   int(deviceCookieTTL.Seconds()),
+		HttpOnly: true,
+		Secure:   c.Secure,
+		SameSite: c.SameSite,
+	})
+	return value, nil
+}
+
+func isValidDeviceID(v string) bool {
+	if len(v) < 16 || len(v) > 64 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		ch := v[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // CookieValue membaca nilai cookie; kosong berarti tidak ada.

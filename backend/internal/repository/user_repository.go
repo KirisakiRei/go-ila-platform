@@ -146,19 +146,37 @@ func (r *userRepository) FindSessionUser(ctx context.Context, id string) (*auths
 	}, nil
 }
 
+// sessionTouchInterval membatasi pembaruan last_seen_at agar tidak menulis ke
+// database pada setiap permintaan HTTP.
+const sessionTouchInterval = 5 * time.Minute
+
 // IsSessionActive memeriksa apakah baris sesi perangkat masih hidup dan belum
-// dicabut lewat halaman Perangkat.
+// dicabut lewat halaman Perangkat, sekaligus memperbarui last_seen_at bila
+// sudah melewati jeda throttle.
 func (r *userRepository) IsSessionActive(ctx context.Context, sessionID, userID string) (bool, error) {
-	var count int64
+	now := time.Now().UTC()
+	var row struct {
+		LastSeenAt time.Time
+	}
 	err := r.db.WithContext(ctx).
 		Model(&model.Session{}).
-		Where("id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", sessionID, userID, time.Now().UTC()).
-		Limit(1).
-		Count(&count).Error
+		Select("last_seen_at").
+		Where("id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?", sessionID, userID, now).
+		Take(&row).Error
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
 		return false, fmt.Errorf("memeriksa status sesi perangkat: %w", err)
 	}
-	return count > 0, nil
+	if now.Sub(row.LastSeenAt) >= sessionTouchInterval {
+		// Pembaruan jejak aktif bersifat best-effort agar tidak menolak sesi sah.
+		_ = r.db.WithContext(ctx).
+			Model(&model.Session{}).
+			Where("id = ? AND revoked_at IS NULL", sessionID).
+			UpdateColumn("last_seen_at", now).Error
+	}
+	return true, nil
 }
 
 // RevokeSessions menaikkan session_version sehingga seluruh token lama ditolak.

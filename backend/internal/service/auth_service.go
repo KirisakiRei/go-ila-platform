@@ -108,8 +108,18 @@ func WithSignupSubscriber(s AuthService, subscriber UserSignupSubscriber) AuthSe
 
 // LoginContext membawa informasi perangkat untuk pencatatan sesi.
 type LoginContext struct {
-	UserAgent string
-	IPHash    string
+	UserAgent         string
+	IPHash            string
+	DeviceID          string
+	PreviousSessionID string
+}
+
+type deviceSessionRecorder interface {
+	RecordDevice(ctx context.Context, in SessionRecordInput) (string, error)
+}
+
+type sessionBulkRevoker interface {
+	RevokeAll(ctx context.Context, userID, scope string) error
 }
 
 func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*dto.UserResponse, error) {
@@ -285,7 +295,23 @@ func (s *authService) issueSession(ctx context.Context, user *model.User, device
 
 	sessionID := ""
 	if s.sessions != nil {
-		id, err := s.sessions.Record(ctx, user.ID, "", utils.ScopeUser, device.UserAgent, device.IPHash, expiresAt)
+		var (
+			id  string
+			err error
+		)
+		if dr, ok := s.sessions.(deviceSessionRecorder); ok {
+			id, err = dr.RecordDevice(ctx, SessionRecordInput{
+				UserID:            user.ID,
+				Scope:             utils.ScopeUser,
+				DeviceID:          device.DeviceID,
+				PreviousSessionID: device.PreviousSessionID,
+				UserAgent:         device.UserAgent,
+				IPHash:            device.IPHash,
+				ExpiresAt:         expiresAt,
+			})
+		} else {
+			id, err = s.sessions.Record(ctx, user.ID, "", utils.ScopeUser, device.UserAgent, device.IPHash, expiresAt)
+		}
 		if err != nil {
 			s.recordAudit(ctx, user.ID, "auth.session_record_failed", "user", user.ID)
 		} else {
@@ -445,6 +471,11 @@ func (s *authService) ChangePassword(ctx context.Context, userID string, req dto
 	if err := s.userRepo.UpdatePassword(ctx, userID, hash); err != nil {
 		return err
 	}
+	if bulk, ok := s.sessions.(sessionBulkRevoker); ok {
+		// Best-effort: session_version sudah naik sehingga token lama pasti ditolak;
+		// penandaan revoked_at menjaga daftar perangkat tetap bersih.
+		_ = bulk.RevokeAll(ctx, userID, "")
+	}
 
 	s.recordAudit(ctx, userID, "auth.password_change", "user", userID)
 	return nil
@@ -454,6 +485,9 @@ func (s *authService) ChangePassword(ctx context.Context, userID string, req dto
 func (s *authService) LogoutAll(ctx context.Context, userID string) error {
 	if err := s.userRepo.RevokeSessions(ctx, userID); err != nil {
 		return err
+	}
+	if bulk, ok := s.sessions.(sessionBulkRevoker); ok {
+		_ = bulk.RevokeAll(ctx, userID, "")
 	}
 	s.recordAudit(ctx, userID, "auth.logout_all", "user", userID)
 	return nil

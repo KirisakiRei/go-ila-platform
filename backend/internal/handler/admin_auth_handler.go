@@ -91,8 +91,12 @@ func (h *AdminAuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	deviceID, _ := h.cookies.EnsureDeviceID(c)
+	prevSessionID, _ := h.currentCookieSession(c)
 	result, err := h.auth.Login(c.Request.Context(), req, service.LoginContext{
-		UserAgent: c.Request.UserAgent(),
+		UserAgent:         c.Request.UserAgent(),
+		DeviceID:          deviceID,
+		PreviousSessionID: prevSessionID,
 	})
 	if err != nil {
 		if h.limiter != nil {
@@ -130,8 +134,12 @@ func (h *AdminAuthHandler) VerifyTwoFactor(c *gin.Context) {
 		return
 	}
 
+	deviceID, _ := h.cookies.EnsureDeviceID(c)
+	prevSessionID, _ := h.currentCookieSession(c)
 	result, err := h.auth.VerifyTwoFactor(c.Request.Context(), req, service.LoginContext{
-		UserAgent: c.Request.UserAgent(),
+		UserAgent:         c.Request.UserAgent(),
+		DeviceID:          deviceID,
+		PreviousSessionID: prevSessionID,
 	})
 	if err != nil {
 		c.Error(err)
@@ -193,8 +201,28 @@ func (h *AdminAuthHandler) Heartbeat(c *gin.Context) {
 
 // Logout menangani POST /api/v1/admin/auth/logout.
 func (h *AdminAuthHandler) Logout(c *gin.Context) {
+	if rev, ok := h.extender.(sessionIDRevoker); ok {
+		if sid, uid := h.currentCookieSession(c); sid != "" && uid != "" {
+			_ = rev.Revoke(c.Request.Context(), sid, uid)
+		}
+	}
 	h.cookies.Clear(c)
 	httpx.OK(c, "Berhasil keluar", gin.H{"logged_out": true})
+}
+
+func (h *AdminAuthHandler) currentCookieSession(c *gin.Context) (sessionID, userID string) {
+	if h.issuer == nil {
+		return "", ""
+	}
+	raw := session.CookieValue(c, h.cookies.SessionName)
+	if raw == "" {
+		return "", ""
+	}
+	claims, err := h.issuer.Verify(raw)
+	if err != nil {
+		return "", ""
+	}
+	return claims.SessionID, claims.UserID
 }
 
 // Profile menangani GET /api/v1/admin/auth/me.

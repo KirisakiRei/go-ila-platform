@@ -15,6 +15,8 @@ type SessionService interface {
 	List(ctx context.Context, userID, scope, currentID string) ([]dto.SessionResponse, error)
 	// Revoke mencabut satu sesi milik user.
 	Revoke(ctx context.Context, userID, sessionID string) error
+	// RevokeOthers mencabut seluruh sesi aktif lain milik user selain currentID.
+	RevokeOthers(ctx context.Context, userID, scope, currentID string) error
 }
 
 type sessionService struct {
@@ -28,6 +30,7 @@ type sessionService struct {
 type SessionRepository interface {
 	ListByUser(ctx context.Context, userID, scope string) ([]model.Session, error)
 	Revoke(ctx context.Context, id, userID string) error
+	RevokeOthers(ctx context.Context, userID, scope, keepSessionID string) error
 	RevokeAll(ctx context.Context, userID, scope string) error
 	Touch(ctx context.Context, id string, at time.Time) error
 }
@@ -86,6 +89,17 @@ func (s *sessionService) Revoke(ctx context.Context, userID, sessionID string) e
 	return nil
 }
 
+// RevokeOthers mencabut seluruh sesi aktif lain milik user pada scope tersebut
+// tanpa mengeluarkan perangkat saat ini.
+func (s *sessionService) RevokeOthers(ctx context.Context, userID, scope, currentID string) error {
+	if err := s.sessions.RevokeOthers(ctx, userID, scope, currentID); err != nil {
+		return err
+	}
+
+	s.recordAudit(ctx, userID, "auth.session.revoked_others", currentID)
+	return nil
+}
+
 func (s *sessionService) recordAudit(ctx context.Context, userID, event, target string) {
 	if s.audit == nil {
 		return
@@ -117,6 +131,8 @@ func detectDevice(userAgent string) string {
 
 	browser := "Peramban lain"
 	switch {
+	case strings.Contains(ua, "android") && strings.Contains(ua, "; wv)"):
+		browser = "Aplikasi"
 	case strings.Contains(ua, "edg/"):
 		browser = "Edge"
 	case strings.Contains(ua, "chrome/") && !strings.Contains(ua, "chromium"):

@@ -13,7 +13,10 @@ type Session struct {
 	UserID string `gorm:"type:varchar(36);index;not null" json:"user_id"`
 	Scope  string `gorm:"type:varchar(10);not null;default:user" json:"scope"`
 	// TokenID adalah penanda unik token; bukan token itu sendiri.
-	TokenID   string `gorm:"type:varchar(64);uniqueIndex;not null" json:"-"`
+	TokenID string `gorm:"type:varchar(64);uniqueIndex;not null" json:"-"`
+	// DeviceID adalah penanda persisten browser/perangkat (cookie HttpOnly) agar
+	// login ulang dari perangkat yang sama menggantikan sesi lama tanpa menumpuk.
+	DeviceID  string `gorm:"type:varchar(64);index" json:"-"`
 	IPHash    string `gorm:"type:varchar(64)" json:"-"`
 	UserAgent string `gorm:"type:varchar(255)" json:"user_agent"`
 	// DeviceLabel adalah sebutan ramah, mis. "Chrome di Windows".

@@ -120,6 +120,43 @@ func TestClearMenghapusKeduaCookie(t *testing.T) {
 	}
 }
 
+func TestEnsureDeviceIDMembuatDanMempertahankanCookie(t *testing.T) {
+	cfg := NewConfig("ila_session", "ila_csrf", true, "")
+	ctx1, rec1 := newTestContext(t, http.MethodPost, nil, nil)
+
+	first, err := cfg.EnsureDeviceID(ctx1)
+	if err != nil {
+		t.Fatalf("EnsureDeviceID pertama galat: %v", err)
+	}
+	if len(first) < 16 {
+		t.Fatalf("device id terlalu pendek: %q", first)
+	}
+	cookie := findCookie(t, rec1.Result().Cookies(), DefaultDeviceCookieName)
+	if !cookie.HttpOnly || !cookie.Secure || cookie.Value != first {
+		t.Fatalf("atribut cookie device tidak sesuai: %+v", cookie)
+	}
+
+	// Permintaan ulang yang membawa cookie device yang sah harus memakai ID yang sama.
+	ctx2, _ := newTestContext(t, http.MethodPost, nil, []*http.Cookie{{Name: DefaultDeviceCookieName, Value: first}})
+	second, err := cfg.EnsureDeviceID(ctx2)
+	if err != nil {
+		t.Fatalf("EnsureDeviceID kedua galat: %v", err)
+	}
+	if second != first {
+		t.Fatalf("device id berubah: dapat %q, ingin %q", second, first)
+	}
+
+	// Nilai tidak valid harus diganti ID baru.
+	ctx3, _ := newTestContext(t, http.MethodPost, nil, []*http.Cookie{{Name: DefaultDeviceCookieName, Value: "bad value!"}})
+	third, err := cfg.EnsureDeviceID(ctx3)
+	if err != nil {
+		t.Fatalf("EnsureDeviceID ketiga galat: %v", err)
+	}
+	if third == "bad value!" || len(third) < 16 {
+		t.Fatalf("device id tidak sah harus diganti: %q", third)
+	}
+}
+
 func findCookie(t *testing.T, cookies []*http.Cookie, name string) *http.Cookie {
 	t.Helper()
 	for _, cookie := range cookies {

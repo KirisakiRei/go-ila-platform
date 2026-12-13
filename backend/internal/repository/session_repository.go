@@ -23,6 +23,8 @@ type SessionRepository interface {
 	Touch(ctx context.Context, id string, at time.Time) error
 	Extend(ctx context.Context, id, userID string, expiresAt time.Time) error
 	Revoke(ctx context.Context, id, userID string) error
+	RevokeByDevice(ctx context.Context, userID, scope, deviceID string) error
+	RevokeOthers(ctx context.Context, userID, scope, keepSessionID string) error
 	RevokeAll(ctx context.Context, userID, scope string) error
 }
 
@@ -106,6 +108,39 @@ func (r *sessionRepository) Revoke(ctx context.Context, id, userID string) error
 	}
 	if result.RowsAffected == 0 {
 		return apperror.ErrNotFound
+	}
+	return nil
+}
+
+// RevokeByDevice mencabut seluruh sesi aktif sebelumnya milik user pada
+// perangkat yang sama (device_id & scope) agar login ulang tidak menumpuk.
+func (r *sessionRepository) RevokeByDevice(ctx context.Context, userID, scope, deviceID string) error {
+	if deviceID == "" {
+		return nil
+	}
+	query := r.db.WithContext(ctx).Model(&model.Session{}).
+		Where("user_id = ? AND device_id = ? AND revoked_at IS NULL", userID, deviceID)
+	if scope != "" {
+		query = query.Where("scope = ?", scope)
+	}
+	if err := query.UpdateColumn("revoked_at", time.Now().UTC()).Error; err != nil {
+		return fmt.Errorf("mencabut sesi perangkat lama: %w", err)
+	}
+	return nil
+}
+
+// RevokeOthers mencabut seluruh sesi aktif milik user selain keepSessionID.
+func (r *sessionRepository) RevokeOthers(ctx context.Context, userID, scope, keepSessionID string) error {
+	query := r.db.WithContext(ctx).Model(&model.Session{}).
+		Where("user_id = ? AND revoked_at IS NULL", userID)
+	if scope != "" {
+		query = query.Where("scope = ?", scope)
+	}
+	if keepSessionID != "" {
+		query = query.Where("id <> ?", keepSessionID)
+	}
+	if err := query.UpdateColumn("revoked_at", time.Now().UTC()).Error; err != nil {
+		return fmt.Errorf("mencabut sesi perangkat lainnya: %w", err)
 	}
 	return nil
 }

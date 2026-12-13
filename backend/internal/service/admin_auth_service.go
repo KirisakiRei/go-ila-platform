@@ -173,7 +173,23 @@ func (s *adminAuthService) issueSession(ctx context.Context, user *model.User, d
 
 	sessionID := ""
 	if s.sessions != nil {
-		id, err := s.sessions.Record(ctx, user.ID, "", utils.ScopeAdmin, device.UserAgent, device.IPHash, expiresAt)
+		var (
+			id  string
+			err error
+		)
+		if dr, ok := s.sessions.(deviceSessionRecorder); ok {
+			id, err = dr.RecordDevice(ctx, SessionRecordInput{
+				UserID:            user.ID,
+				Scope:             utils.ScopeAdmin,
+				DeviceID:          device.DeviceID,
+				PreviousSessionID: device.PreviousSessionID,
+				UserAgent:         device.UserAgent,
+				IPHash:            device.IPHash,
+				ExpiresAt:         expiresAt,
+			})
+		} else {
+			id, err = s.sessions.Record(ctx, user.ID, "", utils.ScopeAdmin, device.UserAgent, device.IPHash, expiresAt)
+		}
 		if err != nil {
 			s.recordAudit(ctx, user.ID, "admin.session_record_failed")
 		} else {

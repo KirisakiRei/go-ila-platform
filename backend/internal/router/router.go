@@ -386,7 +386,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		middleware.NewRegisterLimiter(),
 		cookies,
 		cfg.JWTExpiry,
-	)
+	).WithSessionRevoker(newTokenIssuer(cfg), sessionRepo)
 	// Pendaftaran mandiri ditutup selama mode undangan; handler memeriksa
 	// gerbang yang sama dengan billing dan uji coba.
 	authHandler.SetAccessGate(accessGate)
@@ -760,6 +760,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 
 		// Perangkat yang sedang masuk & pencabutan per sesi.
 		me.GET("/me/sessions", sessionHandler.List)
+		me.DELETE("/me/sessions", sessionHandler.RevokeOthers)
 		me.DELETE("/me/sessions/:id", sessionHandler.Revoke)
 		// Konfirmasi entry: token dari deep-link Telegram, wajib sesi login.
 		me.GET("/approve/:token", approveHandler.Preview)

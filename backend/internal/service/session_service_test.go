@@ -38,6 +38,15 @@ func (f *fakeSessionRepo) Revoke(_ context.Context, id, userID string) error {
 	return apperror.ErrNotFound
 }
 
+func (f *fakeSessionRepo) RevokeOthers(_ context.Context, userID, scope, keepSessionID string) error {
+	for i := range f.sessions {
+		if f.sessions[i].UserID == userID && f.sessions[i].Scope == scope && f.sessions[i].ID != keepSessionID {
+			f.revoked = append(f.revoked, f.sessions[i].ID)
+		}
+	}
+	return nil
+}
+
 func (f *fakeSessionRepo) RevokeAll(_ context.Context, _, _ string) error { return nil }
 func (f *fakeSessionRepo) Touch(_ context.Context, _ string, _ time.Time) error {
 	return nil

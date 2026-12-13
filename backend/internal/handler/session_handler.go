@@ -5,6 +5,7 @@ import (
 
 	"ila/backend/internal/middleware"
 	"ila/backend/internal/service"
+	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/httpx"
 )
 
@@ -42,4 +43,19 @@ func (h *SessionHandler) Revoke(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Sesi dicabut", gin.H{"revoked": true})
+}
+
+// RevokeOthers menangani DELETE /api/v1/me/sessions untuk mencabut seluruh sesi
+// aktif lain milik user tanpa mengeluarkan perangkat yang sedang dipakai.
+func (h *SessionHandler) RevokeOthers(c *gin.Context) {
+	currentID := h.currentSessionID(c)
+	if currentID == "" {
+		c.Error(apperror.ErrUnauthorized)
+		return
+	}
+	if err := h.sessions.RevokeOthers(c.Request.Context(), middleware.CurrentUserID(c), "user", currentID); err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Semua sesi perangkat lain dicabut", gin.H{"revoked": true})
 }
