@@ -116,6 +116,7 @@ export function PengaturanPairModal({
   symbol,
   initialStrategy,
   adaIla3,
+  ila3UnderDev = false,
   accountId,
   accountLabel,
   initialCycle,
@@ -125,6 +126,7 @@ export function PengaturanPairModal({
   symbol: string
   initialStrategy: Metode
   adaIla3: boolean
+  ila3UnderDev?: boolean
   accountId?: string
   accountLabel?: string
   /** Opsional: langsung buka sub-panel Advanced untuk cycle ini (mis. dari tombol gear di radar). */
@@ -134,7 +136,8 @@ export function PengaturanPairModal({
   const [manualEditing, setManualEditing] = useState<EditingCycleTarget | null>(null)
   const [dismissedCycleKey, setDismissedCycleKey] = useState<string | null>(null)
   const initialCycleKey = initialCycle ? `${normTF(initialCycle.htf)}|${normTF(initialCycle.ltf)}` : null
-  const tab: Metode = !adaIla3 ? 'ila-2.0' : (selectedTab ?? initialStrategy)
+  const ila3Selectable = adaIla3 && !ila3UnderDev
+  const tab: Metode = !ila3Selectable ? 'ila-2.0' : (selectedTab ?? initialStrategy)
 
   const handleClose = () => {
     setSelectedTab(null)
@@ -158,7 +161,7 @@ export function PengaturanPairModal({
   const ubahTf = useSetTimeframeSwitch(symbol)
   const mutasiError = ubahTf.error ?? ubahMetode.error
 
-  const tabs: Metode[] = adaIla3 ? ['ila-2.0', 'ila-3.0'] : ['ila-2.0']
+  const tabs: Metode[] = ila3Selectable || ila3UnderDev ? ['ila-2.0', 'ila-3.0'] : ['ila-2.0']
   const allAccounts = useMemo(() => stratMatrix?.accounts ?? [], [stratMatrix])
   const accounts = useMemo(
     () => (accountId ? allAccounts.filter((a) => a.account_id === accountId) : allAccounts),
@@ -281,21 +284,33 @@ export function PengaturanPairModal({
           >
             {tabs.map((m) => {
               const aktif = tab === m
+              const isLockedIla3 = m === 'ila-3.0' && ila3UnderDev
               return (
                 <button
                   key={m}
                   type="button"
                   role="tab"
                   aria-selected={aktif}
-                  onClick={() => setSelectedTab(m)}
+                  disabled={isLockedIla3}
+                  title={isLockedIla3 ? 'ILA 3.0 sedang dalam tahap pengembangan' : undefined}
+                  onClick={() => {
+                    if (!isLockedIla3) setSelectedTab(m)
+                  }}
                   className={cn(
-                    'rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    aktif
-                      ? 'bg-foreground text-background shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground',
+                    'inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    isLockedIla3
+                      ? 'cursor-not-allowed text-muted-foreground/60'
+                      : aktif
+                        ? 'bg-foreground text-background shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  {METODE_LABEL[m]}
+                  <span>{METODE_LABEL[m]}</span>
+                  {isLockedIla3 && (
+                    <Badge variant="outline" className="px-1 py-0 text-[10px] font-medium">
+                      Dev
+                    </Badge>
+                  )}
                 </button>
               )
             })}

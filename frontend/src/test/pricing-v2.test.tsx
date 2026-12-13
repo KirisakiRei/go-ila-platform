@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { PricingCardGrid, computeDiscountPercent } from '@/components/pricing/PricingCardGrid'
+import { Ila3UnderDevState } from '@/features/signals/components/Ila3UnderDevState'
 import type { PublicPlan } from '@/types/admin'
 
 const SAMPLE_PLANS: PublicPlan[] = [
@@ -131,5 +132,18 @@ describe('PricingCardGrid (Plan 35)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Plus 5 akun' }))
     fireEvent.click(screen.getByRole('button', { name: /Upgrade ke Plus \(5 Akun\)/i }))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: 'plus_5' }), 'upgrade')
+  })
+
+  it('renders clean ILA 3.0 Under Development panel without raw flags or cycle UI', () => {
+    const onBack = vi.fn()
+    render(<Ila3UnderDevState id="panel-ila3" labelledBy="tab-ila3" onBackToIla2={onBack} />)
+
+    expect(screen.getByRole('tabpanel')).toBeInTheDocument()
+    expect(screen.getByText('ILA 3.0 — Dalam Pengembangan')).toBeInTheDocument()
+    expect(screen.queryByText(/ILA3_UNDER_DEVELOPMENT/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Mode Pratinjau Admin/i)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Kembali ke ILA 2\.0/i }))
+    expect(onBack).toHaveBeenCalledTimes(1)
   })
 })

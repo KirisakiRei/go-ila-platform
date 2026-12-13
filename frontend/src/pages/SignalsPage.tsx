@@ -12,7 +12,6 @@ import {
   Settings,
   TrendingDown,
   TrendingUp,
-  Wrench,
 } from 'lucide-react'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import {
@@ -60,6 +59,7 @@ import { slotPalingDekat, stageOf, type SlotStage } from '@/features/signals/lib
 import { buildCycleFilterMap } from '@/features/signals/lib/cycle-filter'
 import { CallEntryAlertBanner } from '@/features/signals/components/CallEntryAlertBanner'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
+import { Ila3UnderDevState } from '@/features/signals/components/Ila3UnderDevState'
 import { PengaturanPairModal } from '@/features/signals/components/PengaturanPairModal'
 import {
   MethodGuideModal,
@@ -104,7 +104,6 @@ function useIsDesktopViewport(): boolean {
 
 export default function SignalsPage() {
   const { user } = useAuthContext()
-  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin'
   const isFreeTier = (user?.tier ?? 'free') === 'free'
   const isDesktop = useIsDesktopViewport()
   const [params, setParams] = useSearchParams()
@@ -120,8 +119,8 @@ export default function SignalsPage() {
   )
   const ila3UnderDev = ila3Strategy?.status === 'under_development'
   const adaIla3 = useMemo(
-    () => Boolean(ila3Strategy?.allowed && (!ila3UnderDev || isAdmin)),
-    [ila3Strategy, ila3UnderDev, isAdmin],
+    () => Boolean(ila3Strategy?.allowed && ila3Strategy?.available && !ila3UnderDev),
+    [ila3Strategy, ila3UnderDev],
   )
   const showIla3Tab = Boolean(ila3UnderDev || adaIla3)
   const [activeStrategyFilter, setActiveStrategyFilter] = useState<'ila-2.0' | 'ila-3.0'>('ila-2.0')
@@ -179,7 +178,7 @@ export default function SignalsPage() {
     () => (showIla3Tab ? (['ila-2.0', 'ila-3.0'] as const) : (['ila-2.0'] as const)).slice(),
     [showIla3Tab],
   )
-  const showIla3UnderDevPanel = activeStrategyFilter === 'ila-3.0' && ila3UnderDev && !isAdmin
+  const showIla3UnderDevPanel = activeStrategyFilter === 'ila-3.0' && ila3UnderDev
 
   // Hanya ambil pair dari subscription aktif di watchlist agar sinkron dengan watchlist
   const allPairs = useMemo(() => {
@@ -283,14 +282,16 @@ export default function SignalsPage() {
   // Daftar riwayat hanya berisi setup sungguhan sesuai tab Time Cycle yang aktif,
   // bukan baris pantauan radar (`status-*` / `WAIT_*` berharga 0).
   const signalsRiwayat = useMemo(() => {
+    if (showIla3UnderDevPanel) return []
     return filteredSignals
       .filter((s) => !isRadarProgressSignal(s) && (!activeSlot || signalMatchesSlot(s, activeSlot)))
       .sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime())
-  }, [filteredSignals, activeSlot])
+  }, [filteredSignals, activeSlot, showIla3UnderDevPanel])
 
   const filteredPositions = useMemo(() => {
+    if (showIla3UnderDevPanel) return []
     return pairPositions.filter((p) => p.strategy_version === activeStrategyFilter)
-  }, [pairPositions, activeStrategyFilter])
+  }, [pairPositions, activeStrategyFilter, showIla3UnderDevPanel])
 
   // Pagination untuk riwayat setup sinyal agar tidak melar panjang ke bawah
   const [historyPage, setHistoryPage] = useState(1)
@@ -379,6 +380,7 @@ export default function SignalsPage() {
           symbol={activePair}
           initialStrategy={activeStrategyFilter}
           adaIla3={adaIla3}
+          ila3UnderDev={ila3UnderDev}
           initialCycle={drawerInitialCycle}
         />
       )}
@@ -401,7 +403,6 @@ export default function SignalsPage() {
           refetch={refetch}
           adaIla3={adaIla3}
           ila3UnderDev={ila3UnderDev}
-          isAdmin={isAdmin}
           activeStrategyFilter={activeStrategyFilter}
           onSelectStrategy={(strat) => {
             setActiveStrategyFilter(strat)
@@ -510,22 +511,40 @@ export default function SignalsPage() {
               aria-label={`Metode analisis untuk ${activePair}`}
               className="flex items-center gap-1"
             >
-              {strategiTersedia.map((strat) => {
+              {strategiTersedia.map((strat, index) => {
                 const isSelected = activeStrategyFilter === strat
+                const selectStrategy = (nextStrat: 'ila-2.0' | 'ila-3.0') => {
+                  setActiveStrategyFilter(nextStrat)
+                  setSelectedSlotKey(null)
+                  setSnapshotSignal(null)
+                  setHistoryPage(1)
+                }
                 return (
                   <button
                     key={strat}
+                    id={`strategy-tab-${strat}`}
                     type="button"
                     role="tab"
+                    tabIndex={isSelected ? 0 : -1}
                     aria-selected={isSelected}
-                    onClick={() => {
-                      setActiveStrategyFilter(strat)
-                      setSelectedSlotKey(null)
-                      setSnapshotSignal(null)
-                      setHistoryPage(1)
+                    aria-controls={`strategy-panel-${strat}`}
+                    onClick={() => selectStrategy(strat)}
+                    onKeyDown={(e) => {
+                      if (strategiTersedia.length < 2) return
+                      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                        e.preventDefault()
+                        const nextIdx =
+                          (index + (e.key === 'ArrowRight' ? 1 : -1) + strategiTersedia.length) %
+                          strategiTersedia.length
+                        const nextStrat = strategiTersedia[nextIdx]
+                        if (nextStrat) {
+                          selectStrategy(nextStrat)
+                          document.getElementById(`strategy-tab-${nextStrat}`)?.focus()
+                        }
+                      }
                     }}
                     className={cn(
-                      'relative -mb-px border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors',
+                      'relative -mb-px border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       isSelected
                         ? 'border-foreground text-foreground'
                         : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -534,7 +553,7 @@ export default function SignalsPage() {
                     <span className="inline-flex items-center gap-1.5">
                       <span>{strat === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}</span>
                       {strat === 'ila-3.0' && ila3UnderDev && (
-                        <Badge variant="outline" className="px-1.5 py-0 text-[9.5px] font-medium">
+                        <Badge variant="outline" className="px-1.5 py-0 text-[11px] font-medium">
                           Dev
                         </Badge>
                       )}
@@ -543,61 +562,39 @@ export default function SignalsPage() {
                 )
               })}
             </div>
-            <div className="flex flex-wrap items-center gap-2 pb-2 text-xs text-muted-foreground">
-              <span>
-                {activeStrategyFilter === 'ila-2.0' ? 'New ILA 2.0 · Time Cycle' : 'ILA 3.0'} ·{' '}
-                {signalsRiwayat.length} setup · {filteredPositions.length} posisi
-              </span>
-              {isFreeTier && activeStrategyFilter === 'ila-2.0' && (
-                <Badge variant="outline" className="text-[10.5px] font-normal">
-                  Free · maks. 2 sinyal entry / cycle / hari
-                </Badge>
-              )}
-            </div>
+            {!showIla3UnderDevPanel && (
+              <div className="flex flex-wrap items-center gap-2 pb-2 text-xs text-muted-foreground">
+                <span>
+                  {activeStrategyFilter === 'ila-2.0' ? 'New ILA 2.0 · Time Cycle' : 'ILA 3.0'} ·{' '}
+                  {signalsRiwayat.length} setup · {filteredPositions.length} posisi
+                </span>
+                {isFreeTier && activeStrategyFilter === 'ila-2.0' && (
+                  <Badge variant="outline" className="text-[11px] font-normal">
+                    Free · maks. 2 sinyal entry / cycle / hari
+                  </Badge>
+                )}
+              </div>
+            )}
           </div>
 
-          {activeStrategyFilter === 'ila-3.0' && ila3UnderDev && isAdmin && (
-            <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-foreground">
-              <Wrench className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
-              <span>
-                <strong>Mode Pratinjau Admin:</strong> Flag <code>ILA3_UNDER_DEVELOPMENT</code> sedang aktif. Pengguna biasa melihat halaman Under Development dan tidak menerima sinyal ILA 3.0.
-              </span>
-            </div>
-          )}
-
           {showIla3UnderDevPanel ? (
-            <Card className="border-border bg-card">
-              <CardContent className="flex flex-col items-center px-6 py-14 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-secondary/70 text-foreground">
-                  <Wrench className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <Badge variant="outline" className="mt-4 text-[11px]">
-                  Under Development
-                </Badge>
-                <h3 className="mt-3 text-base font-semibold tracking-tight text-foreground">
-                  ILA 3.0 sedang dalam tahap pengembangan
-                </h3>
-                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
-                  Strategi multi-timeframe ILA 3.0 sedang disempurnakan dan diuji secara internal sebelum dibuka untuk
-                  pelanggan paket Plus. Anda tetap dapat memantau seluruh radar dan sinyal pada ILA 2.0.
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-5"
-                  onClick={() => {
-                    setActiveStrategyFilter('ila-2.0')
-                    setSelectedSlotKey(null)
-                    setSnapshotSignal(null)
-                    setHistoryPage(1)
-                  }}
-                >
-                  Kembali ke ILA 2.0
-                </Button>
-              </CardContent>
-            </Card>
+            <Ila3UnderDevState
+              id="strategy-panel-ila-3.0"
+              labelledBy="strategy-tab-ila-3.0"
+              onBackToIla2={() => {
+                setActiveStrategyFilter('ila-2.0')
+                setSelectedSlotKey(null)
+                setSnapshotSignal(null)
+                setHistoryPage(1)
+              }}
+            />
           ) : (
-          <>
+          <div
+            id={`strategy-panel-${activeStrategyFilter}`}
+            role="tabpanel"
+            aria-labelledby={`strategy-tab-${activeStrategyFilter}`}
+            className="space-y-6"
+          >
           {/* Call Entry Alert Banner (Pinned di Paling Atas saat Ada Sinyal Siap Eksekusi) */}
           <CallEntryAlertBanner signals={filteredSignals} />
 
@@ -706,10 +703,11 @@ export default function SignalsPage() {
                   <Card>
                     <CardContent className="py-6 text-center text-xs text-muted-foreground">
                       Belum ada riwayat setup {activeSlotName ? `${activeSlotName} ` : ''}pada pair{' '}
-                      {activePair} untuk metode {activeStrategyFilter}.
+                      {activePair} untuk metode {activeStrategyFilter === 'ila-3.0' ? 'ILA 3.0' : 'ILA 2.0'}.
                       <span className="mt-1 block text-[11px] text-muted-foreground/80">
                         Sinyal hanya dikirim untuk pasangan timeframe yang dipantau.
-                        Nyalakan minimal satu switch metode {activeStrategyFilter} pada
+                        Nyalakan minimal satu switch metode{' '}
+                        {activeStrategyFilter === 'ila-3.0' ? 'ILA 3.0' : 'ILA 2.0'} pada
                         pair ini di pengaturan switch timeframe.
                       </span>
                     </CardContent>
@@ -763,7 +761,7 @@ export default function SignalsPage() {
                                 ltf={signal.ltf}
                               />
                               {signal.feed_source && (
-                                <span className="inline-flex items-center gap-1 rounded border border-border/80 bg-secondary/40 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase text-muted-foreground">
+                                <span className="inline-flex items-center gap-1 rounded border border-border/80 bg-secondary/40 px-1.5 py-0.5 font-mono text-[11px] font-semibold uppercase text-muted-foreground">
                                   {getFeedLogo(signal.feed_source) && (
                                     <img
                                       src={getFeedLogo(signal.feed_source) ?? undefined}
@@ -777,7 +775,7 @@ export default function SignalsPage() {
                                 </span>
                               )}
                               {outcome.executedBadge && (
-                                <Badge variant="outline" className="px-1.5 py-0 text-[9.5px]">
+                                <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
                                   Dieksekusi
                                 </Badge>
                               )}
@@ -1048,7 +1046,7 @@ export default function SignalsPage() {
               </div>
             )}
           </Section>
-          </>
+          </div>
           )}
         </div>
       ) : (

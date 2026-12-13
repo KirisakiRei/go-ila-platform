@@ -212,7 +212,7 @@ function SemuaTimeframeMatiState({
       <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
         <Radio className="h-8 w-8 text-muted-foreground/60" />
         <h4 className="text-sm font-semibold text-foreground">
-          Timeframe {strategy} belum dipantau untuk {symbol}
+          Timeframe {strategy === 'ila-3.0' ? 'ILA 3.0' : 'ILA 2.0'} belum dipantau untuk {symbol}
         </h4>
         <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
           Seluruh pasangan timeframe metode ini sedang dimatikan, sehingga tidak ada

@@ -37,6 +37,7 @@ import { mapSignalsToSlots, signalMatchesSlot } from '@/features/signals/lib/sig
 import type { ActiveCycleFilterBadge } from '@/features/signals/lib/cycle-filter'
 import { CallEntryAlertBanner } from '@/features/signals/components/CallEntryAlertBanner'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
+import { Ila3UnderDevState } from '@/features/signals/components/Ila3UnderDevState'
 import { TimeframeRadarMatrix } from '@/features/signals/components/TimeframeRadarMatrix'
 import { TimeframeBadge } from '@/features/signals/components/TimeframeBadge'
 import { TradingRadarChart } from '@/features/charts/TradingRadarChart'
@@ -56,7 +57,6 @@ type SignalsMobileViewProps = {
   refetch: () => Promise<unknown>
   adaIla3: boolean
   ila3UnderDev?: boolean
-  isAdmin?: boolean
   activeStrategyFilter: 'ila-2.0' | 'ila-3.0'
   onSelectStrategy: (strat: 'ila-2.0' | 'ila-3.0') => void
   filteredSignals: Signal[]
@@ -87,7 +87,6 @@ export function SignalsMobileView({
   refetch,
   adaIla3,
   ila3UnderDev = false,
-  isAdmin = false,
   activeStrategyFilter,
   onSelectStrategy,
   filteredSignals,
@@ -601,7 +600,7 @@ export function SignalsMobileView({
             size="sm"
             onClick={() => void refetch()}
             disabled={isFetching}
-            className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+            className="h-11 w-11 p-0 text-muted-foreground hover:text-foreground"
             aria-label="Muat Ulang Sinyal"
           >
             <RotateCw className={cn('h-4 w-4', isFetching && 'animate-spin text-foreground')} />
@@ -611,7 +610,7 @@ export function SignalsMobileView({
               variant="outline"
               size="sm"
               onClick={onOpenSettings}
-              className="h-8 w-8 p-0"
+              className="h-11 w-11 p-0"
               aria-label={`Pengaturan ${activePair}`}
             >
               <Settings className="h-4 w-4" />
@@ -661,14 +660,14 @@ export function SignalsMobileView({
                   onSelectPair(pair)
                 }}
                 className={cn(
-                  'flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors duration-150 active:scale-[0.97]',
+                  'flex min-h-9 items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold transition-colors duration-150 active:scale-[0.97]',
                   isPairActive
                     ? 'bg-foreground text-background shadow-xs'
                     : 'border border-border bg-card text-muted-foreground hover:text-foreground',
                 )}
               >
                 {pairSignalCount > 0 && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
                 )}
                 <span>{pair}</span>
                 {pairSignalCount > 0 && (
@@ -696,55 +695,64 @@ export function SignalsMobileView({
           aria-label="Metode analisis"
           className="grid grid-cols-2 border-b border-border"
         >
-          {(['ila-2.0', 'ila-3.0'] as const).map((strat) => {
+          {(['ila-2.0', 'ila-3.0'] as const).map((strat, index) => {
             const isSelected = activeStrategyFilter === strat
+            const selectStrategy = (nextStrat: 'ila-2.0' | 'ila-3.0') => {
+              onSelectStrategy(nextStrat)
+              signalPaginasi.setPage(1)
+            }
             return (
               <button
                 key={strat}
+                id={`mobile-strategy-tab-${strat}`}
                 type="button"
                 role="tab"
+                tabIndex={isSelected ? 0 : -1}
                 aria-selected={isSelected}
-                onClick={() => {
-                  onSelectStrategy(strat)
-                  signalPaginasi.setPage(1)
+                aria-controls={`mobile-strategy-panel-${strat}`}
+                onClick={() => selectStrategy(strat)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                    e.preventDefault()
+                    const nextStrat = index === 0 ? 'ila-3.0' : 'ila-2.0'
+                    selectStrategy(nextStrat)
+                    document.getElementById(`mobile-strategy-tab-${nextStrat}`)?.focus()
+                  }
                 }}
                 className={cn(
-                  'relative -mb-px border-b-2 py-2.5 text-center text-xs font-bold transition-colors',
+                  'relative -mb-px min-h-11 border-b-2 py-2.5 text-center text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   isSelected
                     ? 'border-foreground text-foreground'
                     : 'border-transparent text-muted-foreground hover:text-foreground',
                 )}
               >
-                {strat === 'ila-2.0' ? 'ILA 2.0' : ila3UnderDev ? 'ILA 3.0 (Dev)' : 'ILA 3.0'}
+                <span className="inline-flex items-center justify-center gap-1.5">
+                  <span>{strat === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}</span>
+                  {strat === 'ila-3.0' && ila3UnderDev && (
+                    <Badge variant="outline" className="px-1.5 py-0 text-[11px] font-medium">
+                      Dev
+                    </Badge>
+                  )}
+                </span>
               </button>
             )
           })}
         </div>
       )}
 
-      {activeStrategyFilter === 'ila-3.0' && ila3UnderDev && !isAdmin ? (
-        <div className="rounded-2xl border border-border bg-card px-5 py-10 text-center">
-          <Badge variant="outline" className="text-[10.5px]">
-            Under Development
-          </Badge>
-          <h3 className="mt-3 text-sm font-semibold text-foreground">
-            ILA 3.0 sedang dalam tahap pengembangan
-          </h3>
-          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-            Strategi ILA 3.0 sedang disempurnakan sebelum dibuka untuk pelanggan Plus. Pantau peluang aktif melalui
-            tab ILA 2.0.
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            className="mt-4 text-xs"
-            onClick={() => onSelectStrategy('ila-2.0')}
-          >
-            Kembali ke ILA 2.0
-          </Button>
-        </div>
+      {activeStrategyFilter === 'ila-3.0' && ila3UnderDev ? (
+        <Ila3UnderDevState
+          id="mobile-strategy-panel-ila-3.0"
+          labelledBy="mobile-strategy-tab-ila-3.0"
+          onBackToIla2={() => onSelectStrategy('ila-2.0')}
+        />
       ) : (
-      <>
+      <div
+        id={`mobile-strategy-panel-${activeStrategyFilter}`}
+        role="tabpanel"
+        aria-labelledby={`mobile-strategy-tab-${activeStrategyFilter}`}
+        className="space-y-3.5"
+      >
       {/* 4. Call Entry Alert Banner (Pinned jika ada sinyal siap eksekusi) */}
       <CallEntryAlertBanner signals={baseSignals} />
 
@@ -960,7 +968,7 @@ export function SignalsMobileView({
           {signalListBlock}
         </div>
       )}
-      </>
+      </div>
       )}
     </div>
   )

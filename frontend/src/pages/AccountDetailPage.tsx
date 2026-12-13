@@ -121,8 +121,15 @@ export default function AccountDetailPage() {
   const { data: accounts, isLoading: accountsLoading } = useAccounts()
   const { data: strategies } = useStrategies()
   const account = accounts?.find((a) => a.id === id)
+  const ila3UnderDev = useMemo(
+    () => (strategies ?? []).some((s) => s.version === 'ila-3.0' && s.status === 'under_development'),
+    [strategies],
+  )
   const adaIla3 = useMemo(
-    () => (strategies ?? []).some((s) => s.version === 'ila-3.0' && s.allowed),
+    () =>
+      (strategies ?? []).some(
+        (s) => s.version === 'ila-3.0' && s.allowed && s.available && s.status !== 'under_development',
+      ),
     [strategies],
   )
   const activeTab = parseDesktopTab(searchParams.get('tab'), searchParams.get('sub'))
@@ -285,6 +292,7 @@ export default function AccountDetailPage() {
               accountId={account.id}
               accountLabel={account.label}
               adaIla3={adaIla3}
+              ila3UnderDev={ila3UnderDev}
               initialConfigPair={deepLinkPair}
               initialConfigStrategy={deepLinkStrategy}
               onCloseDeepLinkPair={clearDeepLinkPair}
@@ -646,6 +654,7 @@ export default function AccountDetailPage() {
           accountId={account.id}
           accountLabel={account.label}
           adaIla3={adaIla3}
+          ila3UnderDev={ila3UnderDev}
           initialConfigPair={deepLinkPair}
           initialConfigStrategy={deepLinkStrategy}
           onCloseDeepLinkPair={clearDeepLinkPair}
@@ -1523,6 +1532,7 @@ function TabPairFilter({
   accountId,
   accountLabel,
   adaIla3,
+  ila3UnderDev = false,
   initialConfigPair,
   initialConfigStrategy = 'ila-2.0',
   onCloseDeepLinkPair,
@@ -1530,6 +1540,7 @@ function TabPairFilter({
   accountId: string
   accountLabel: string
   adaIla3: boolean
+  ila3UnderDev?: boolean
   initialConfigPair?: string | null
   initialConfigStrategy?: 'ila-2.0' | 'ila-3.0'
   onCloseDeepLinkPair?: () => void
@@ -1775,6 +1786,7 @@ function TabPairFilter({
           symbol={activeConfigPair}
           initialStrategy={initialConfigStrategy}
           adaIla3={adaIla3}
+          ila3UnderDev={ila3UnderDev}
           accountId={accountId}
           accountLabel={accountLabel}
         />

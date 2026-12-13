@@ -44,7 +44,7 @@ export function AdminSystemControlHub() {
       description="Atur mode operasional platform dan override flag sistem secara aman dengan konfirmasi."
       tabs={[
         { id: 'mode', label: 'Mode Pemeliharaan', permission: 'system.maintenance', render: () => <AdminMaintenancePage /> },
-        { id: 'flags', label: 'System Flags', permission: 'system.settings', render: () => <AdminSettingsPage /> },
+        { id: 'flags', label: 'System Flags & ILA 3.0', permission: 'system.settings', render: () => <AdminSettingsPage /> },
         { id: 'discord', label: 'Discord Signal', permission: 'system.settings', render: () => <AdminDiscordPage /> },
       ]}
     />

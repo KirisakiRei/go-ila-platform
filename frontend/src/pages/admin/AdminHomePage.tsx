@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
@@ -80,9 +81,9 @@ const SHORTCUTS: ShortcutItem[] = [
     permissions: ['billing.view', 'billing.plan'],
   },
   {
-    to: '/admin/pemeliharaan',
-    label: 'Kontrol Sistem',
-    desc: 'Mode & system flags',
+    to: '/admin/pemeliharaan?tab=flags',
+    label: 'Kontrol Sistem & ILA 3.0',
+    desc: 'Mode, toggle ILA 3.0, & flags',
     icon: Settings2,
     permissions: ['system.maintenance', 'system.settings'],
   },
@@ -118,6 +119,7 @@ const SHORTCUTS: ShortcutItem[] = [
 export default function AdminHomePage() {
   const { can } = usePermissions()
   const canViewSystem = can('system.view')
+  const canManageSettings = can('system.settings')
 
   const revenue = useQuery({
     queryKey: ['admin', 'report', 'revenue'],
@@ -137,6 +139,16 @@ export default function AdminHomePage() {
     enabled: canViewSystem,
     refetchInterval: 30_000,
   })
+  const flags = useQuery({
+    queryKey: ['admin', 'system', 'settings'],
+    queryFn: adminSystemApi.settings,
+    enabled: canManageSettings,
+  })
+  const ila3UnderDev = useMemo(() => {
+    const row = (flags.data ?? []).find((item) => item.key === 'ILA3_UNDER_DEVELOPMENT')
+    if (!row) return null
+    return row.value === 'true'
+  }, [flags.data])
 
   const failed = [
     revenue.isError && ('revenue' as const),
@@ -216,7 +228,13 @@ export default function AdminHomePage() {
                 ))}
               </div>
             ) : sys ? (
-              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+              <div
+                className={
+                  canManageSettings
+                    ? 'grid grid-cols-2 gap-2.5 lg:grid-cols-5'
+                    : 'grid grid-cols-2 gap-2.5 lg:grid-cols-4'
+                }
+              >
                 <Link
                   to="/admin/pemeliharaan"
                   className="flex flex-col gap-1 rounded-lg border border-border/80 bg-secondary/20 px-3 py-2.5 transition-colors hover:border-foreground/30"
@@ -287,6 +305,27 @@ export default function AdminHomePage() {
                     </span>
                   </span>
                 </Link>
+                {canManageSettings && (
+                  <Link
+                    to="/admin/pemeliharaan?tab=flags"
+                    className="flex flex-col gap-1 rounded-lg border border-border/80 bg-secondary/20 px-3 py-2.5 transition-colors hover:border-foreground/30"
+                  >
+                    <span className="text-[11px] text-muted-foreground">Strategi ILA 3.0</span>
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <StatusDot
+                        state={ila3UnderDev === false ? 'online' : 'offline'}
+                        label={ila3UnderDev === false ? 'ILA 3.0 aktif' : 'ILA 3.0 under development'}
+                      />
+                      <span className="truncate">
+                        {ila3UnderDev === null
+                          ? 'Memuat…'
+                          : ila3UnderDev
+                            ? 'Under Dev (Atur)'
+                            : 'Aktif (Atur)'}
+                      </span>
+                    </span>
+                  </Link>
+                )}
               </div>
             ) : null}
           </CardContent>

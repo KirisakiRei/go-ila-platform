@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Wrench } from 'lucide-react'
 import {
   Alert,
   Badge,
@@ -14,9 +15,12 @@ import {
   Label,
   PageHeader,
   Skeleton,
+  Switch,
 } from '@/components/ui'
 import { adminSystemApi } from '@/lib/system-api'
 import type { SettingRow } from '@/types/system'
+
+const ILA3_FLAG_KEY = 'ILA3_UNDER_DEVELOPMENT'
 
 /**
  * AdminSettingsPage mengatur flag operasional.
@@ -37,6 +41,9 @@ export default function AdminSettingsPage() {
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['admin', 'system'] })
+    void queryClient.invalidateQueries({ queryKey: ['strategies'] })
+    void queryClient.invalidateQueries({ queryKey: ['billing', 'plans'] })
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'plans'] })
   }
 
   const save = useMutation({
@@ -62,21 +69,33 @@ export default function AdminSettingsPage() {
   })
 
   const rows: SettingRow[] = data ?? []
-
+  const ila3Row = rows.find((row) => row.key === ILA3_FLAG_KEY) ?? null
+  const otherRows = rows.filter((row) => row.key !== ILA3_FLAG_KEY)
   return (
     <>
       <PageHeader
         title="Pengaturan Sistem"
         description="Perubahan berlaku untuk seluruh pengguna platform. Nilai dari database menimpa konfigurasi bawaan."
       />
-
       {notice && <Alert>{notice}</Alert>}
-
+      {ila3Row && (
+        <Ila3UnderDevToggleCard
+          row={ila3Row}
+          busy={save.isPending || reset.isPending}
+          onConfirm={(nextVal, reason) =>
+            save.mutate({
+              key: ILA3_FLAG_KEY,
+              value: nextVal ? 'true' : 'false',
+              reason,
+              confirm: ILA3_FLAG_KEY,
+            })
+          }
+        />
+      )}
       <Alert variant="warning">
         Mengubah flag saat pasar berjalan memengaruhi sinyal berikutnya. Posisi yang sudah terbuka tidak
         tersentuh: batas harian dan berhenti-setelah-menang hanya menahan entry baru.
       </Alert>
-
       {isLoading && (
         <div className="space-y-2">
           <Skeleton className="h-12 w-full" />
@@ -84,13 +103,11 @@ export default function AdminSettingsPage() {
           <Skeleton className="h-12 w-full" />
         </div>
       )}
-
       {!isLoading && rows.length === 0 && (
         <EmptyState title="Belum ada flag" description="Katalog flag kosong pada build ini." />
       )}
-
       <div className="space-y-3">
-        {rows.map((row) => (
+        {otherRows.map((row) => (
           <Card key={row.key}>
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -130,6 +147,115 @@ export default function AdminSettingsPage() {
         ))}
       </div>
     </>
+  )
+}
+
+function Ila3UnderDevToggleCard({
+  row,
+  busy,
+  onConfirm,
+}: {
+  row: SettingRow
+  busy: boolean
+  onConfirm: (nextUnderDev: boolean, reason: string) => void
+}) {
+  const isUnderDev = row.value === 'true'
+  const [pendingNext, setPendingNext] = useState<boolean | null>(null)
+  const [reason, setReason] = useState('')
+
+  const handleToggle = (checked: boolean) => {
+    if (checked === isUnderDev) {
+      setPendingNext(null)
+      return
+    }
+    setPendingNext(checked)
+    setReason(
+      checked
+        ? 'Mengaktifkan mode Under Development ILA 3.0 dari panel admin'
+        : 'Membuka akses strategi ILA 3.0 untuk pelanggan Plus dari panel admin',
+    )
+  }
+
+  const displayedChecked = pendingNext ?? isUnderDev
+  const canSubmit = pendingNext !== null && reason.trim().length >= 10 && !busy
+
+  return (
+    <Card className="border-foreground/20">
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary/70 text-foreground">
+              <Wrench className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="text-sm">Strategi ILA 3.0 — Mode Under Development</CardTitle>
+                <Badge variant={isUnderDev ? 'solid' : 'outline'}>
+                  {isUnderDev ? 'Under Development' : 'Aktif'}
+                </Badge>
+              </div>
+              <CardDescription className="mt-1 text-xs leading-relaxed">
+                Saat aktif, tab ILA 3.0 di Radar &amp; Sinyal menampilkan halaman Dalam Pengembangan
+                untuk seluruh pengguna &amp; admin, saklar ILA 3.0 dikunci, dan eksekusi Runner
+                ditahan. Matikan untuk membuka ILA 3.0 ke paket Plus &amp; Pioneer.
+              </CardDescription>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-medium text-muted-foreground">
+              {displayedChecked ? 'Mode Dev Aktif' : 'Rilis Publik'}
+            </span>
+            <Switch
+              aria-label="Aktifkan mode Under Development ILA 3.0"
+              checked={displayedChecked}
+              disabled={busy}
+              onCheckedChange={handleToggle}
+            />
+          </div>
+        </div>
+      </CardHeader>
+      {pendingNext !== null && (
+        <CardContent className="border-t border-border pt-4">
+          <div className="space-y-3">
+            <p className="text-xs text-foreground">
+              {pendingNext
+                ? 'Konfirmasi: ILA 3.0 akan dikunci ke mode Under Development paling lama dalam 10 detik tanpa restart server.'
+                : 'Konfirmasi: ILA 3.0 akan langsung dibuka di Radar & Sinyal, saklar metode, serta Runner untuk pelanggan Plus/Pioneer.'}
+            </p>
+            <div>
+              <Label htmlFor="ila3-toggle-reason">Alasan perubahan (tercatat di audit log)</Label>
+              <Input
+                id="ila3-toggle-reason"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                className="mt-1 text-xs"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={!canSubmit}
+                onClick={() => {
+                  const target = pendingNext
+                  setPendingNext(null)
+                  onConfirm(target, reason.trim())
+                }}
+              >
+                {pendingNext ? 'Aktifkan Under Development' : 'Buka ILA 3.0 Sekarang'}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setPendingNext(null)}
+              >
+                Batal
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      )}
+    </Card>
   )
 }
 

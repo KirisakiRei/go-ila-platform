@@ -149,7 +149,7 @@ func TestPricingV2_SlotLimitExceededBlocksSecondAccountOnBasic(t *testing.T) {
 	}
 }
 
-func TestPricingV2_ILA3UnderDevelopmentPausesUserAllowsAdmin(t *testing.T) {
+func TestPricingV2_ILA3UnderDevelopmentPausesAllRoles(t *testing.T) {
 	now := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
 	store := newFakeStore()
 	store.users["u-plus"] = &model.User{Base: model.Base{ID: "u-plus"}, Tier: model.TierPlus, Role: "user", Status: model.UserStatusActive}
@@ -192,7 +192,7 @@ func TestPricingV2_ILA3UnderDevelopmentPausesUserAllowsAdmin(t *testing.T) {
 	if rUser, err := svc.Approve(context.Background(), "u-plus", sig.SignalId, "acc-plus"); err != nil || rUser != runner.RejectEntitlement {
 		t.Fatalf("user biasa harus ditolak RejectEntitlement saat ILA 3.0 under development, dapat reason=%q err=%v", rUser, err)
 	}
-	if rAdmin, err := svc.Approve(context.Background(), "u-admin", sig.SignalId, "acc-admin"); err != nil || rAdmin != runner.RejectNone {
-		t.Fatalf("admin harus tetap bisa Approve ILA 3.0 saat under development, dapat reason=%q err=%v", rAdmin, err)
+	if rAdmin, err := svc.Approve(context.Background(), "u-admin", sig.SignalId, "acc-admin"); err != nil || rAdmin != runner.RejectEntitlement {
+		t.Fatalf("admin juga harus ditolak RejectEntitlement saat ILA 3.0 under development, dapat reason=%q err=%v", rAdmin, err)
 	}
 }

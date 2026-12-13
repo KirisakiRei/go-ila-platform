@@ -1021,7 +1021,7 @@ func (s *Service) fanOutWatchOnlyUsers(
 		if !s.userWantsSignal(ctx, user.ID, signal) {
 			continue
 		}
-		if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) && user.Role != "admin" && user.Role != "superadmin" {
+		if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) {
 			continue
 		}
 		tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
@@ -1066,7 +1066,7 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 	now := s.opts.Clock()
 	tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
 
-	if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) && user.Role != "admin" && user.Role != "superadmin" {
+	if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) {
 		return nil
 	}
 	if !s.accountWithinTierSlotLimit(ctx, user.ID, account.ID, tier) {
@@ -2322,7 +2322,7 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 	if tierMaxTrades == 0 {
 		return RejectEntitlement, nil
 	}
-	if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) && user.Role != "admin" && user.Role != "superadmin" {
+	if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) {
 		return RejectEntitlement, nil
 	}
 	if !s.accountWithinTierSlotLimit(ctx, userID, account.ID, tier) {

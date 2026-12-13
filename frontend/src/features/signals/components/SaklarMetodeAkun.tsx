@@ -1,5 +1,5 @@
 import { Badge, Card, CardContent, Skeleton, Switch } from '@/components/ui'
-import { useSetStrategySwitch, useStrategySwitchMatrix } from '@/lib/queries'
+import { useSetStrategySwitch, useStrategies, useStrategySwitchMatrix } from '@/lib/queries'
 import { useIsMobile } from '@/lib/use-mobile-viewport'
 import type { StrategySwitchAccount } from '@/types/api'
 
@@ -23,8 +23,12 @@ const LABEL: Record<Metode, string> = {
  */
 export function SaklarMetodeAkun({ symbol }: { symbol: string }) {
   const { data, isLoading, isError } = useStrategySwitchMatrix(symbol)
+  const { data: strategies } = useStrategies()
   const ubah = useSetStrategySwitch(symbol)
   const isMobile = useIsMobile()
+  const ila3UnderDev = (strategies ?? []).some(
+    (s) => s.version === 'ila-3.0' && s.status === 'under_development',
+  )
 
   if (isLoading) {
     return <Skeleton className="h-40 w-full rounded-xl" />
@@ -51,7 +55,7 @@ export function SaklarMetodeAkun({ symbol }: { symbol: string }) {
     )
   }
 
-  const metodeTampil = daftarMetode(accounts)
+  const metodeTampil = daftarMetode(accounts, ila3UnderDev)
 
   if (isMobile) {
     return (
@@ -84,25 +88,37 @@ export function SaklarMetodeAkun({ symbol }: { symbol: string }) {
                 </span>
               </div>
               <div className="divide-y divide-border/70">
-                {metodeTampil.map((metode) => (
-                  <div
-                    key={metode}
-                    className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
-                  >
-                    <span className="font-medium text-foreground">Metode {LABEL[metode]}</span>
-                    <Switch
-                      aria-label={`Metode ${LABEL[metode]} untuk ${account.label || 'Akun Broker'}`}
-                      checked={account.strategies[metode] ?? false}
-                      loading={sibuk}
-                      onCheckedChange={(nilai) =>
-                        ubah.mutate({
-                          accountID: account.account_id,
-                          strategies: { ...account.strategies, [metode]: nilai },
-                        })
-                      }
-                    />
-                  </div>
-                ))}
+                {metodeTampil.map((metode) => {
+                  const locked = metode === 'ila-3.0' && ila3UnderDev
+                  return (
+                    <div
+                      key={metode}
+                      className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                    >
+                      <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                        <span>Metode {LABEL[metode]}</span>
+                        {locked && (
+                          <Badge variant="outline" className="text-[11px] font-normal">
+                            Under Development
+                          </Badge>
+                        )}
+                      </span>
+                      <Switch
+                        aria-label={`Metode ${LABEL[metode]} untuk ${account.label || 'Akun Broker'}`}
+                        checked={locked ? false : (account.strategies[metode] ?? false)}
+                        disabled={locked}
+                        loading={sibuk}
+                        onCheckedChange={(nilai) => {
+                          if (locked) return
+                          ubah.mutate({
+                            accountID: account.account_id,
+                            strategies: { ...account.strategies, [metode]: nilai },
+                          })
+                        }}
+                      />
+                    </div>
+                  )
+                })}
               </div>
             </div>
           )
@@ -119,7 +135,14 @@ export function SaklarMetodeAkun({ symbol }: { symbol: string }) {
             <th className="px-3.5 py-2.5 font-medium">Akun</th>
             {metodeTampil.map((metode) => (
               <th key={metode} className="px-3.5 py-2.5 text-center font-medium">
-                {LABEL[metode]}
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{LABEL[metode]}</span>
+                  {metode === 'ila-3.0' && ila3UnderDev && (
+                    <Badge variant="outline" className="px-1.5 py-0 text-[11px] font-normal">
+                      Under Development
+                    </Badge>
+                  )}
+                </span>
               </th>
             ))}
           </tr>
@@ -143,24 +166,29 @@ export function SaklarMetodeAkun({ symbol }: { symbol: string }) {
                 </div>
                 <p className="text-[10.5px] uppercase text-muted-foreground">{account.broker_type}</p>
               </td>
-              {metodeTampil.map((metode) => (
-                <td key={metode} className="px-3.5 py-2.5 text-center">
-                  <Switch
-                    aria-label={`Metode ${LABEL[metode]} untuk ${account.label || 'Akun Broker'}`}
-                    checked={account.strategies[metode] ?? false}
-                    loading={
-                      ubah.isPending &&
-                      ubah.variables?.accountID === account.account_id
-                    }
-                    onCheckedChange={(nilai) =>
-                      ubah.mutate({
-                        accountID: account.account_id,
-                        strategies: { ...account.strategies, [metode]: nilai },
-                      })
-                    }
-                  />
-                </td>
-              ))}
+              {metodeTampil.map((metode) => {
+                const locked = metode === 'ila-3.0' && ila3UnderDev
+                return (
+                  <td key={metode} className="px-3.5 py-2.5 text-center">
+                    <Switch
+                      aria-label={`Metode ${LABEL[metode]} untuk ${account.label || 'Akun Broker'}`}
+                      checked={locked ? false : (account.strategies[metode] ?? false)}
+                      disabled={locked}
+                      loading={
+                        ubah.isPending &&
+                        ubah.variables?.accountID === account.account_id
+                      }
+                      onCheckedChange={(nilai) => {
+                        if (locked) return
+                        ubah.mutate({
+                          accountID: account.account_id,
+                          strategies: { ...account.strategies, [metode]: nilai },
+                        })
+                      }}
+                    />
+                  </td>
+                )
+              })}
             </tr>
           ))}
         </tbody>
@@ -173,7 +201,9 @@ export function SaklarMetodeAkun({ symbol }: { symbol: string }) {
  * daftarMetode menyaring metode yang boleh tampil. Bila server tidak mengirim
  * peta hak akses, hanya ILA 2.0 yang ditampilkan agar aman.
  */
-function daftarMetode(accounts: StrategySwitchAccount[]): Metode[] {
+function daftarMetode(accounts: StrategySwitchAccount[], ila3UnderDev: boolean): Metode[] {
   const allowed = accounts[0]?.allowed ?? {}
-  return METODE.filter((metode) => metode !== 'ila-3.0' || allowed[metode] === true)
+  return METODE.filter(
+    (metode) => metode !== 'ila-3.0' || allowed[metode] === true || ila3UnderDev,
+  )
 }
