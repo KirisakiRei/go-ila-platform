@@ -3,13 +3,23 @@ import type { Signal } from '@/types/api'
 
 export type Ila2StepState = 'done' | 'active' | 'pending' | 'invalid'
 
+export type Ila2Substep = {
+  id: string
+  label: string
+  detail: string
+  state: Ila2StepState
+}
+
 export type Ila2Timeline = {
   completedSteps: number
+  /** Kalimat ringkas & actionable untuk kotak "Langkah Berikutnya" (null bila fallback ke next_action engine). */
+  nextStepSummary: string | null
   htf: {
     state: Ila2StepState
     title: string
     headline: string
     details: string[]
+    substeps: Ila2Substep[]
   }
   ltf: {
     state: Ila2StepState
@@ -17,6 +27,7 @@ export type Ila2Timeline = {
     erlStatus: string
     cisdStatus: string
     cisdLevel?: number
+    substeps: Ila2Substep[]
   }
   entry: {
     state: Ila2StepState
@@ -104,8 +115,8 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
       : 'Key level: ERL (Swing Low)'
   }
 
-  let htfState: Ila2StepState = 'active'
-  let htfHeadline = 'Menunggu C2 closure dalam cycle'
+  let htfState: Ila2StepState
+  let htfHeadline: string
   const htfExtra: string[] = []
 
   if (isInvalid) {
@@ -136,23 +147,103 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
     if (keyLevelInfo) htfExtra.push(keyLevelInfo)
   }
 
+  const htfSubsteps: Ila2Substep[] = []
+  if (isInvalid) {
+    htfSubsteps.push(
+      {
+        id: 'htf-key-level',
+        label: 'Key Level HTF',
+        detail: keyLevelInfo ? keyLevelInfo.replace(/^Key level:\s*/i, '') : `Key level ${htfLabel} tersentuh`,
+        state: 'done',
+      },
+      {
+        id: 'htf-c2-close',
+        label: 'C2 Closure & C3',
+        detail: htfTime ? `C2 close ${htfTime} · C3 selesai tanpa setup` : 'C3 selesai tanpa konfirmasi',
+        state: 'invalid',
+      },
+    )
+  } else if (isC2Valid) {
+    htfSubsteps.push(
+      {
+        id: 'htf-key-level',
+        label: 'Key Level HTF',
+        detail: keyLevelInfo ? keyLevelInfo.replace(/^Key level:\s*/i, '') : `Key level ${htfLabel} terkonfirmasi`,
+        state: 'done',
+      },
+      {
+        id: 'htf-c2-close',
+        label: 'C2 Closure',
+        detail: htfTime
+          ? `Close valid ${htfTime}${isWaitLtf ? ` · C3 ${htfLabel} berjalan` : ''}`
+          : `C2 valid${isWaitLtf ? ` · C3 ${htfLabel} berjalan` : ''}`,
+        state: 'done',
+      },
+    )
+  } else if (isC2Running) {
+    htfSubsteps.push(
+      {
+        id: 'htf-key-level',
+        label: 'Key Level HTF',
+        detail: keyLevelInfo
+          ? `${keyLevelInfo.replace(/^Key level:\s*/i, '')} tersentuh`
+          : `Harga sedang menyentuh key level ${htfLabel}`,
+        state: 'done',
+      },
+      {
+        id: 'htf-c2-close',
+        label: 'C2 Closure',
+        detail: `Menunggu candle C2 ${htfLabel} close valid`,
+        state: 'active',
+      },
+    )
+  } else {
+    htfSubsteps.push(
+      {
+        id: 'htf-key-level',
+        label: 'Key Level HTF',
+        detail: keyLevelInfo
+          ? `Pantau ${keyLevelInfo.replace(/^Key level:\s*/i, '')}`
+          : `Menunggu harga menyentuh ERL/IRL ${htfLabel} di dalam cycle`,
+        state: 'active',
+      },
+      {
+        id: 'htf-c2-close',
+        label: 'C2 Closure',
+        detail: `Menunggu candle C2 ${htfLabel} close valid`,
+        state: 'pending',
+      },
+    )
+  }
+
   // --- 2. LTF (ERL LTF & CISD Kondisi 1 / 2 / 3) ---
   const cisdLabel = cisdName(signal.direction, cisdDetails)
   const keyLevelLtf = extractMatch(cisdDetails, /key level\s+((?:swing high|swing low)\s+[\d.,]+)/i)
   const breakTime =
     formatJamRingkas(signal.cisd?.break_time) ??
     extractMatch(cisdDetails, /pada\s+([^;]+?)(?:;|$)/i)
+  const unsweptMatch = cisdDetails.match(
+    /(?:dasar|puncak)\s+sapuan\s+(-?[\d.,]+)\s+belum menyentuh\s+(swing high|swing low)\s+(-?[\d.,]+)/i,
+  )
+  const waitBodyBreak = /menunggu close body menembus level CISD/i.test(cisdDetails)
+  const isBullishDir = cisdLabel === '+CISD' || signal.direction === 'BUY'
 
   let ltfState: Ila2StepState = 'pending'
   let erlStatus = 'Menunggu C2 HTF valid'
   let cisdStatus = 'Menunggu fase LTF aktif'
+  let erlSubState: Ila2StepState = 'pending'
+  let cisdSubState: Ila2StepState = 'pending'
 
   if (isInvalid) {
     ltfState = 'invalid'
+    erlSubState = 'invalid'
+    cisdSubState = 'invalid'
     erlStatus = 'Setup dibatalkan — C3 HTF sudah close'
     cisdStatus = 'Tidak ada konfirmasi CISD dalam masa C3'
   } else if (isEntryConfirmed) {
     ltfState = 'done'
+    erlSubState = 'done'
+    cisdSubState = 'done'
     if (/KONDISI_1/i.test(cisdDetails)) {
       erlStatus = keyLevelLtf
         ? `Swept ERL LTF valid terkena wick (${keyLevelLtf})`
@@ -174,20 +265,70 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
     }
   } else if (isWaitLtf) {
     ltfState = 'active'
-    if (/valid tapi belum terkena wick/i.test(cisdDetails)) {
+    const hasUnswept = Boolean(unsweptMatch)
+    const hasKeyUnmet =
+      hasUnswept ||
+      /valid tapi belum terkena wick/i.test(cisdDetails) ||
+      /belum iFVG/i.test(cisdDetails) ||
+      /menunggu SW[LH]\s*FTM|tanpa iFVG.*menunggu/i.test(cisdDetails) ||
+      /belum ada swing/i.test(cisdDetails)
+
+    if (hasUnswept && unsweptMatch) {
+      // Bersihkan angka negatif sisa log mirror lama (jika sinyal lama belum di-refresh engine baru).
+      const rawSweep = unsweptMatch[1]?.replace(/^-/, '') ?? ''
+      const rawKey = unsweptMatch[3]?.replace(/^-/, '') ?? ''
+      const sweepNum = Number.parseFloat(rawSweep)
+      const keyNum = Number.parseFloat(rawKey)
+      const fmtVal = (n: number, fallback: string) =>
+        Number.isFinite(n) ? (n >= 50 ? n.toFixed(2) : n.toFixed(5)) : fallback
+      const targetSwingLabel = isBullishDir ? 'Swing Low' : 'Swing High'
+      erlSubState = 'active'
+      erlStatus = `Belum menyentuh ${targetSwingLabel} ${fmtVal(keyNum, rawKey)} (sapuan ${fmtVal(sweepNum, rawSweep)})`
+      cisdSubState = waitBodyBreak ? 'active' : 'done'
+      cisdStatus = waitBodyBreak
+        ? `Menunggu close body ${cisdLabel} menembus level CISD`
+        : `Body sudah menembus level CISD — menunggu sapuan ${targetSwingLabel}`
+    } else if (/valid tapi belum terkena wick/i.test(cisdDetails)) {
+      erlSubState = 'active'
       erlStatus = 'ERL LTF valid — menunggu wick menyentuh level'
+      cisdSubState = waitBodyBreak ? 'active' : 'done'
       cisdStatus = `Menunggu ${cisdLabel} Kondisi 1 (ERL valid + wick)`
     } else if (/belum iFVG/i.test(cisdDetails)) {
+      erlSubState = 'active'
       erlStatus = 'FTM terbentuk — menunggu iFVG terkonfirmasi'
+      cisdSubState = waitBodyBreak ? 'active' : 'done'
       cisdStatus = `Menunggu ${cisdLabel} Kondisi 2 (FTM + iFVG)`
+    } else if (/SW[LH]\s*FTM terpenuhi/i.test(cisdDetails)) {
+      erlSubState = 'done'
+      erlStatus = isBullishDir
+        ? 'SWH FTM terpenuhi (Kondisi 3)'
+        : 'SWL FTM terpenuhi (Kondisi 3)'
+      cisdSubState = 'active'
+      cisdStatus = `Menunggu close body ${cisdLabel} menembus level CISD`
     } else if (/menunggu SW[LH]\s*FTM|tanpa iFVG/i.test(cisdDetails)) {
+      erlSubState = 'active'
       erlStatus = 'FTM terbentuk (tanpa iFVG) — menunggu SWL/SWH FTM'
+      cisdSubState = waitBodyBreak ? 'active' : 'done'
       cisdStatus = `Menunggu ${cisdLabel} Kondisi 3 (FTM + SWL/SWH FTM)`
     } else if (/belum ada swing/i.test(cisdDetails)) {
-      erlStatus = 'Sedang menunggu terbentuknya ERL LTF (Swing High/Low)'
+      erlSubState = 'active'
+      erlStatus = isBullishDir
+        ? 'Menunggu terbentuknya Swing Low LTF'
+        : 'Menunggu terbentuknya Swing High LTF'
+      cisdSubState = waitBodyBreak ? 'active' : 'pending'
       cisdStatus = `Menunggu ${cisdLabel} body close`
+    } else if (waitBodyBreak && !hasKeyUnmet) {
+      erlSubState = 'done'
+      erlStatus = 'Syarat ERL LTF terpenuhi'
+      cisdSubState = 'active'
+      cisdStatus =
+        signal.cisd && signal.cisd.cisd_level > 0
+          ? `Menunggu close body ${cisdLabel} menembus level CISD`
+          : `Menunggu ${cisdLabel} terkonfirmasi`
     } else {
+      erlSubState = 'active'
       erlStatus = 'Sedang memantau sweep ERL LTF / FTM'
+      cisdSubState = 'active'
       cisdStatus =
         signal.cisd && signal.cisd.cisd_level > 0
           ? `Menunggu ${cisdLabel} body close menembus level CISD`
@@ -195,9 +336,24 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
     }
   }
 
+  const ltfSubsteps: Ila2Substep[] = [
+    {
+      id: 'ltf-erl',
+      label: 'ERL LTF / FTM',
+      detail: erlStatus,
+      state: erlSubState,
+    },
+    {
+      id: 'ltf-cisd',
+      label: `Break Body ${cisdLabel}`,
+      detail: cisdStatus,
+      state: cisdSubState,
+    },
+  ]
+
   // --- 3. Entry ---
-  let entryState: Ila2StepState = 'pending'
-  let entryHeadline = 'Belum ada'
+  let entryState: Ila2StepState
+  let entryHeadline: string
   let entryNote: string | undefined
 
   if (isInvalid) {
@@ -215,6 +371,27 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
       : `Menunggu C2 ${htfLabel} valid dan konfirmasi CISD di ${ltfLabel}.`
   }
 
+  // Ringkasan "Langkah Berikutnya" yang singkat & fokus pada sub-step aktif.
+  // Status REJECTED/custom tetap menampilkan next_action asli dari server/engine.
+  let nextStepSummary: string | null = null
+  if (status === 'WAIT_HTF_SWEEP') {
+    nextStepSummary = `Pantau sentuhan key level ERL/IRL di ${htfLabel} dalam time cycle.`
+  } else if (status === 'WAIT_HTF_CANDLE_CLOSE') {
+    nextStepSummary = `Tunggu candle C2 ${htfLabel} close valid di area key level.`
+  } else if (status === 'WAIT_LTF_CISD') {
+    const activeParts: string[] = []
+    if (erlSubState === 'active') activeParts.push(erlStatus)
+    if (cisdSubState === 'active') activeParts.push(cisdStatus)
+    nextStepSummary =
+      activeParts.length > 0
+        ? `Di ${ltfLabel}: ${activeParts.join(' · ')}.`
+        : `Tunggu konfirmasi ${cisdLabel} di ${ltfLabel}.`
+  } else if (status === 'READY_TO_ENTRY' || status === 'OPPORTUNITY') {
+    nextStepSummary = `Setup ${cisdLabel} terkonfirmasi di ${ltfLabel} — siap eksekusi.`
+  } else if (isInvalid) {
+    nextStepSummary = `C3 ${htfLabel} selesai tanpa konfirmasi CISD ${ltfLabel}. Tunggu cycle berikutnya.`
+  }
+
   const completedSteps =
     (htfState === 'done' ? 1 : 0) +
     (ltfState === 'done' ? 1 : 0) +
@@ -222,11 +399,13 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
 
   return {
     completedSteps,
+    nextStepSummary,
     htf: {
       state: htfState,
       title: `HTF (${htfLabel})`,
       headline: htfHeadline,
       details: htfExtra,
+      substeps: htfSubsteps,
     },
     ltf: {
       state: ltfState,
@@ -234,6 +413,7 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
       erlStatus,
       cisdStatus,
       cisdLevel: signal.cisd && signal.cisd.cisd_level > 0 ? signal.cisd.cisd_level : undefined,
+      substeps: ltfSubsteps,
     },
     entry: {
       state: entryState,
