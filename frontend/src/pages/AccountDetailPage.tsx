@@ -1144,8 +1144,8 @@ function TabRiskSettings({
                       <InfoTooltip
                         content={
                           unlimitedTier
-                            ? `Reset otomatis pukul 00:00 WIB. Paket ${tierLabel(tier)} tidak membatasi jumlah trade harian—pilih Tanpa Batas atau atur batas pribadi 1–${tierDailyCap} trade/hari.`
-                            : `Reset otomatis pukul 00:00 WIB. Batas paket ${tierLabel(tier)}: maks. ${tierDailyCap} trade/hari per akun.`
+                            ? `Reset otomatis pukul 18:00 NY (Daily Cycle baru). Paket ${tierLabel(tier)} tidak membatasi jumlah trade harian—pilih Tanpa Batas atau atur batas pribadi 1–${tierDailyCap} trade/hari.`
+                            : `Reset otomatis pukul 18:00 NY (Daily Cycle baru). Batas paket ${tierLabel(tier)}: maks. ${tierDailyCap} trade/hari per akun.`
                         }
                       />
                     </div>

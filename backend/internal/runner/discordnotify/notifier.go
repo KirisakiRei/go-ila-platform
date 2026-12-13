@@ -200,7 +200,7 @@ func (n *Notifier) processSignal(sig *model.Signal) {
 	}
 
 	now := n.clock()
-	dateWIB := discord.WIBDateKey(now)
+	dateWIB := discord.TradingDateKey(now)
 	sentToday, err := n.store.CountSentOnDate(ctx, dateWIB)
 	if err != nil {
 		n.logger.Warn("gagal memeriksa kuota harian discord", "evt", "discord.kuota.gagal", "error", err.Error())

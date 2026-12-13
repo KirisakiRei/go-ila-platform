@@ -188,20 +188,20 @@ func SetDailyTimezone(name string) {
 	WIB = timezone.WIB
 }
 
-// DayKey mengubah waktu menjadi kunci hari WIB berformat YYYY-MM-DD.
+// DayKey mengubah waktu menjadi kunci hari trading YYYY-MM-DD (reset 18:00 NY,
+// auto-DST, selaras dengan Daily Cycle ILA).
 func DayKey(t time.Time) string {
-	return t.In(WIB).Format("2006-01-02")
+	return timezone.TradingDayKey(t)
 }
 
-// DayStart mengembalikan 00:00 WIB pada hari yang memuat t.
+// DayStart mengembalikan 18:00 NY awal hari trading yang memuat t.
 func DayStart(t time.Time) time.Time {
-	local := t.In(WIB)
-	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, WIB)
+	return timezone.TradingDayStart(t)
 }
 
-// DayEnd mengembalikan 00:00 WIB pada hari berikutnya.
+// DayEnd mengembalikan 18:00 NY awal hari trading berikutnya.
 func DayEnd(t time.Time) time.Time {
-	return DayStart(t).AddDate(0, 0, 1)
+	return timezone.TradingDayEnd(t)
 }
 
 // slippageTolerance mengembalikan batas penyimpangan harga dasar per simbol.

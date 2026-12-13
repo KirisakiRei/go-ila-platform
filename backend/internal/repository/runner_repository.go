@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"ila/backend/internal/model"
+	"ila/backend/internal/timezone"
 	"ila/backend/pkg/apperror"
 )
 
@@ -463,12 +464,10 @@ func (r *runnerRepository) FindUserSignalByPosition(ctx context.Context, positio
 // sinyal READY_TO_ENTRY (status opportunity) pada pasangan cycle HTF/LTF di
 // tanggal WIB tertentu (untuk menegakkan kuota harian tier Free pasca restart).
 func (r *runnerRepository) CountUserOpportunityByCycleOnDate(ctx context.Context, userID, dayWIB, htf, ltf string) (int64, error) {
-	wib := time.FixedZone("WIB", 7*3600)
-	dayStart, err := time.ParseInLocation("2006-01-02", dayWIB, wib)
+	dayStart, dayEnd, err := timezone.TradingDayBounds(dayWIB)
 	if err != nil {
-		return 0, fmt.Errorf("tanggal WIB tidak valid: %w", err)
+		return 0, fmt.Errorf("tanggal hari trading tidak valid: %w", err)
 	}
-	dayEnd := dayStart.Add(24 * time.Hour)
 
 	var count int64
 	qErr := r.db.WithContext(ctx).

@@ -80,33 +80,33 @@ func TestDailyPolicyClampForcesStopAfterWin(t *testing.T) {
 	}
 }
 
-func TestDayKeyUsesWIB(t *testing.T) {
-	// 18:00 UTC tanggal 5 = 01:00 WIB tanggal 6.
-	utc := time.Date(2026, 11, 5, 18, 0, 0, 0, time.UTC)
-	if got := DayKey(utc); got != "2026-11-06" {
-		t.Fatalf("DayKey = %q, ingin 2026-11-06", got)
+func TestDayKeyUses18NY(t *testing.T) {
+	// 5 Nov 2026 berada di EST (UTC-5): 18:00 NY = 23:00 UTC = 06:00 WIB (6 Nov).
+	after := time.Date(2026, 11, 5, 23, 0, 0, 0, time.UTC)
+	if got := DayKey(after); got != "2026-11-06" {
+		t.Fatalf("DayKey(23:00 UTC / 18:00 EST) = %q, ingin 2026-11-06", got)
 	}
 
-	// 16:59 UTC tanggal 5 masih tanggal 5 di WIB.
-	before := time.Date(2026, 11, 5, 16, 59, 0, 0, time.UTC)
+	// 22:59 UTC (17:59 EST / 05:59 WIB) masih hari trading 5 Nov.
+	before := time.Date(2026, 11, 5, 22, 59, 0, 0, time.UTC)
 	if got := DayKey(before); got != "2026-11-05" {
-		t.Fatalf("DayKey = %q, ingin 2026-11-05", got)
+		t.Fatalf("DayKey(22:59 UTC / 17:59 EST) = %q, ingin 2026-11-05", got)
 	}
 }
 
-func TestDayStartIsMidnightWIB(t *testing.T) {
-	target := time.Date(2026, 11, 5, 20, 30, 0, 0, time.UTC)
+func TestDayStartIs18NY(t *testing.T) {
+	// 23:30 UTC 5 Nov = 18:30 EST 5 Nov -> awal hari trading 2026-11-06 adalah 18:00 EST (23:00 UTC).
+	target := time.Date(2026, 11, 5, 23, 30, 0, 0, time.UTC)
 	start := DayStart(target)
 
-	if start.Hour() != 0 || start.Minute() != 0 {
-		t.Fatalf("DayStart = %v, ingin tengah malam WIB", start)
+	if start.Hour() != 18 || start.Minute() != 0 {
+		t.Fatalf("DayStart = %v, ingin 18:00 NY", start)
 	}
-	// 00:00 WIB = 17:00 UTC hari sebelumnya.
-	if start.UTC().Hour() != 17 {
-		t.Fatalf("DayStart UTC hour = %d, ingin 17", start.UTC().Hour())
+	if start.UTC().Hour() != 23 {
+		t.Fatalf("DayStart UTC hour = %d, ingin 23 (18:00 EST)", start.UTC().Hour())
 	}
 	if end := DayEnd(target); !end.Equal(start.AddDate(0, 0, 1)) {
-		t.Fatalf("DayEnd tidak sama dengan awal hari berikutnya")
+		t.Fatalf("DayEnd tidak sama dengan 18:00 NY hari berikutnya")
 	}
 }
 
@@ -439,24 +439,27 @@ func TestIdempotencyKey(t *testing.T) {
 
 func TestSetDailyTimezone(t *testing.T) {
 	original := WIB
-	t.Cleanup(func() { WIB = original })
-
-	// 18:00 UTC = 01:00 WIB tanggal 6, tetapi 18:00 UTC sendiri di UTC.
-	utc := time.Date(2026, 11, 5, 18, 0, 0, 0, time.UTC)
+	t.Cleanup(func() { SetDailyTimezone(original.String()); WIB = original })
 
 	SetDailyTimezone("UTC")
-	if got := DayKey(utc); got != "2026-11-05" {
-		t.Fatalf("DayKey(UTC) = %q, ingin 2026-11-05", got)
+	if WIB.String() != "UTC" {
+		t.Fatalf("WIB = %q, ingin UTC", WIB.String())
 	}
 
 	SetDailyTimezone("Asia/Jakarta")
-	if got := DayKey(utc); got != "2026-11-06" {
-		t.Fatalf("DayKey(Asia/Jakarta) = %q, ingin 2026-11-06", got)
+	if WIB.String() != "Asia/Jakarta" {
+		t.Fatalf("WIB = %q, ingin Asia/Jakarta", WIB.String())
 	}
 
 	// Nama tidak dikenal tidak boleh mengubah zona yang sedang berlaku.
 	SetDailyTimezone("Zona/TidakAda")
+	if WIB.String() != "Asia/Jakarta" {
+		t.Fatalf("WIB setelah nama tak dikenal = %q, ingin tetap Asia/Jakarta", WIB.String())
+	}
+
+	// DayKey trading selalu mengacu ke 18:00 NY, tidak berubah oleh SetDailyTimezone.
+	utc := time.Date(2026, 11, 5, 23, 0, 0, 0, time.UTC)
 	if got := DayKey(utc); got != "2026-11-06" {
-		t.Fatalf("DayKey setelah nama tak dikenal = %q, ingin tetap 2026-11-06", got)
+		t.Fatalf("DayKey(23:00 UTC) = %q, ingin 2026-11-06", got)
 	}
 }

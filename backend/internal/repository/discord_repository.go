@@ -170,7 +170,7 @@ func (r *DiscordRepository) RecordBroadcast(ctx context.Context, rec *model.Disc
 		rec.SentAt = r.now()
 	}
 	if rec.SentDate == "" {
-		rec.SentDate = discord.WIBDateKey(rec.SentAt)
+		rec.SentDate = discord.TradingDateKey(rec.SentAt)
 	}
 	err := r.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "signal_id"}},

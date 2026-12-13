@@ -121,13 +121,13 @@ func TestMaxWinStopPerAkunDanResetWIB(t *testing.T) {
 		t.Fatalf("MaxTrades=0 harus ditolak, dapat %q", got)
 	}
 
-	// Reset tepat melewati 00:00 WIB (16:59 UTC vs 17:00 UTC).
-	sebelumReset := time.Date(2026, 12, 8, 16, 59, 59, 0, time.UTC) // 23:59:59 WIB
-	sesudahReset := time.Date(2026, 12, 8, 17, 0, 0, 0, time.UTC)   // 00:00:00 WIB hari berikutnya
+	// Reset tepat melewati 18:00 NY (Desember = EST UTC-5 -> 22:59:59 UTC vs 23:00:00 UTC / 06:00 WIB).
+	sebelumReset := time.Date(2026, 12, 8, 22, 59, 59, 0, time.UTC) // 17:59:59 EST / 05:59:59 WIB
+	sesudahReset := time.Date(2026, 12, 8, 23, 0, 0, 0, time.UTC)   // 18:00:00 EST / 06:00:00 WIB
 	if DayKey(sebelumReset) == DayKey(sesudahReset) {
-		t.Fatalf("DayKey harus berganti tepat 00:00 WIB: %s == %s", DayKey(sebelumReset), DayKey(sesudahReset))
+		t.Fatalf("DayKey harus berganti tepat 18:00 NY: %s == %s", DayKey(sebelumReset), DayKey(sesudahReset))
 	}
 	if DayKey(sebelumReset) != "2026-12-08" || DayKey(sesudahReset) != "2026-12-09" {
-		t.Fatalf("DayKey WIB salah: sebelum=%s sesudah=%s", DayKey(sebelumReset), DayKey(sesudahReset))
+		t.Fatalf("DayKey 18:00 NY salah: sebelum=%s sesudah=%s", DayKey(sebelumReset), DayKey(sesudahReset))
 	}
 }

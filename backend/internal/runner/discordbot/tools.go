@@ -315,7 +315,7 @@ func (e *discordToolExecutor) toolGetChannelSignals(ctx context.Context, rawArgs
 	}
 
 	now := e.now()
-	todayWIB := now.In(e.wib).Format("2006-01-02")
+	todayWIB := timezone.TradingDayKey(now)
 	var (
 		items    []map[string]any
 		tpCount  int

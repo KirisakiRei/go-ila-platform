@@ -931,7 +931,7 @@ func (r *Responder) loadRecentSignalsContext(ctx context.Context) string {
 		r.logger.Warn("gagal membaca daftar sinyal terbaru #ila-signals", "error", err.Error())
 		return ""
 	}
-	todayWIB := r.now().In(r.wib).Format("2006-01-02")
+	todayWIB := discord.TradingDateKey(r.now())
 	return formatRecentSignalsContext(todayWIB, rows, r.wib)
 }
 

@@ -54,6 +54,48 @@ func DayEnd(t time.Time) time.Time {
 	return DayStart(t).AddDate(0, 0, 1)
 }
 
+// TradingDayHourNY adalah jam pergantian hari trading ILA (18:00 America/New_York,
+// auto-DST: 06:00 WIB saat EST dan 05:00 WIB saat EDT).
+const TradingDayHourNY = 18
+
+// TradingDayKey mengubah waktu menjadi kunci hari trading YYYY-MM-DD berdasarkan
+// batas Daily Cycle 18:00 America/New_York.
+// Jendela [D-1 18:00 NY, D 18:00 NY) memetakan ke kunci "D".
+func TradingDayKey(t time.Time) string {
+	ny := t.In(NY)
+	if ny.Hour() >= TradingDayHourNY {
+		return time.Date(ny.Year(), ny.Month(), ny.Day()+1, 0, 0, 0, 0, NY).Format("2006-01-02")
+	}
+	return ny.Format("2006-01-02")
+}
+
+// TradingDayStart mengembalikan 18:00 NY awal hari trading yang memuat t.
+func TradingDayStart(t time.Time) time.Time {
+	ny := t.In(NY)
+	if ny.Hour() >= TradingDayHourNY {
+		return time.Date(ny.Year(), ny.Month(), ny.Day(), TradingDayHourNY, 0, 0, 0, NY)
+	}
+	return time.Date(ny.Year(), ny.Month(), ny.Day()-1, TradingDayHourNY, 0, 0, 0, NY)
+}
+
+// TradingDayEnd mengembalikan 18:00 NY awal hari trading berikutnya.
+func TradingDayEnd(t time.Time) time.Time {
+	start := TradingDayStart(t)
+	return time.Date(start.Year(), start.Month(), start.Day()+1, TradingDayHourNY, 0, 0, 0, NY)
+}
+
+// TradingDayBounds mengembalikan batas waktu [start, end) dalam zona NY untuk
+// kunci hari trading YYYY-MM-DD (yaitu [D-1 18:00 NY, D 18:00 NY)).
+func TradingDayBounds(dayKey string) (time.Time, time.Time, error) {
+	d, err := time.Parse("2006-01-02", strings.TrimSpace(dayKey))
+	if err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+	start := time.Date(d.Year(), d.Month(), d.Day()-1, TradingDayHourNY, 0, 0, 0, NY)
+	end := time.Date(d.Year(), d.Month(), d.Day(), TradingDayHourNY, 0, 0, 0, NY)
+	return start, end, nil
+}
+
 // MarketExpectedOpen memperkirakan apakah pasar forex buka pada waktu t.
 //
 // Aturan: tutup penuh Sabtu dan Minggu; Jumat tutup sejak 17:00 NY dan

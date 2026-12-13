@@ -84,7 +84,6 @@ export function tanggalWIB(iso: string | null | undefined): string {
   if (!iso) return ''
   const waktu = new Date(iso)
   if (Number.isNaN(waktu.getTime())) return ''
-
   // en-CA menghasilkan format YYYY-MM-DD, sama dengan bentuk `daily.day`.
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
@@ -92,4 +91,34 @@ export function tanggalWIB(iso: string | null | undefined): string {
     month: '2-digit',
     day: '2-digit',
   }).format(waktu)
+}
+
+const nyPartsFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/New_York',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  hourCycle: 'h23',
+})
+
+/**
+ * tanggalHariTrading mengubah waktu ISO menjadi kunci hari trading `YYYY-MM-DD`
+ * dengan batas Daily Cycle 18:00 America/New_York (auto-DST: 06:00 WIB saat EST,
+ * 05:00 WIB saat EDT) — identik dengan `timezone.TradingDayKey` di backend.
+ */
+export function tanggalHariTrading(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const waktu = new Date(iso)
+  if (Number.isNaN(waktu.getTime())) return ''
+  const parts = nyPartsFormatter.formatToParts(waktu)
+  const year = Number(parts.find((p) => p.type === 'year')?.value)
+  const month = Number(parts.find((p) => p.type === 'month')?.value)
+  const day = Number(parts.find((p) => p.type === 'day')?.value)
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value)
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day) || !Number.isFinite(hour)) {
+    return ''
+  }
+  const shifted = new Date(Date.UTC(year, month - 1, hour >= 18 ? day + 1 : day))
+  return shifted.toISOString().slice(0, 10)
 }

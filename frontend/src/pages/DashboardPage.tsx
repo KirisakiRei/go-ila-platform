@@ -405,7 +405,7 @@ export default function DashboardPage() {
                 Peringatan Risiko Harian: {selectedUsedTrades}/{selectedMaxTrades} trade pada akun ini
               </p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Anda sudah mencapai trade ke-{selectedUsedTrades} hari ini. Evaluasi risiko sebelum melanjutkan eksekusi berikutnya — kuota reset pukul 00:00 WIB.
+                Anda sudah mencapai trade ke-{selectedUsedTrades} hari ini. Evaluasi risiko sebelum melanjutkan eksekusi berikutnya — kuota reset pukul 18:00 NY.
               </p>
             </div>
           </div>

@@ -6,7 +6,7 @@ import { publicContentApi } from '@/lib/system-api'
 import { useQuery } from '@tanstack/react-query'
 import { formatMoney, formatR, resolveDisplayCurrency } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { kondisiPasar, jamTutupMenyusul, tanggalWIB, POSISI_LIMIT_DASHBOARD } from '@/features/signals/lib/kondisi-pasar'
+import { kondisiPasar, jamTutupMenyusul, tanggalHariTrading, POSISI_LIMIT_DASHBOARD } from '@/features/signals/lib/kondisi-pasar'
 
 /**
  * KondisiHariIni merangkum keadaan yang menentukan boleh-tidaknya trading hari ini.
@@ -53,7 +53,7 @@ export function KondisiHariIni({ className }: { className?: string }) {
   // Posisi yang ditutup 17:43 UTC tanggal 12 sebenarnya masuk hari akuntansi
   // 13 Nov WIB; membandingkan potongan UTC membuatnya hilang dari hitungan.
   const closedHariIni = (posisi ?? []).filter(
-    (p) => p.closed_at && tanggalWIB(p.closed_at) === daily.day,
+    (p) => p.closed_at && tanggalHariTrading(p.closed_at) === daily.day,
   )
   const plHariIni = closedHariIni.reduce((total, p) => total + (p.profit_loss ?? 0), 0)
   const rHariIni = closedHariIni.reduce((total, p) => total + (p.outcome_r ?? 0), 0)

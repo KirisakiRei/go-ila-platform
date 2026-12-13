@@ -83,10 +83,10 @@ func TestSystemStatusMerangkumSemua(t *testing.T) {
 	}
 }
 
-// Hari dihitung dalam WIB, bukan UTC (plans/05 par 3.1).
-func TestSystemStatusHariWIB(t *testing.T) {
-	// 18:30 UTC = 01:30 WIB keesokan harinya.
-	utc := time.Date(2026, 11, 6, 18, 30, 0, 0, time.UTC)
+// Hari trading mengikuti Daily Cycle 18:00 NY (auto-DST).
+func TestSystemStatusHariTrading18NY(t *testing.T) {
+	// 6 Nov 2026 berada di EST (UTC-5): 23:30 UTC = 18:30 EST (06:30 WIB 7 Nov) -> hari trading 7 Nov.
+	after := time.Date(2026, 11, 6, 23, 30, 0, 0, time.UTC)
 
 	svc := NewSystemService(SystemServiceDeps{
 		Accounts:  &fakeAccountRepo{accounts: map[string]*model.BrokerAccount{}},
@@ -94,7 +94,7 @@ func TestSystemStatusHariWIB(t *testing.T) {
 		Engines:   &fakeEngineReader{},
 		Daily:     &fakeDailyReader{},
 		Positions: &fakePositionLister{},
-		Clock:     func() time.Time { return utc },
+		Clock:     func() time.Time { return after },
 	})
 
 	status, err := svc.Status(context.Background(), userIDTest)
@@ -102,7 +102,25 @@ func TestSystemStatusHariWIB(t *testing.T) {
 		t.Fatalf("status: %v", err)
 	}
 	if status.Daily.Day != "2026-11-07" {
-		t.Fatalf("hari = %q, ingin 2026-11-07 (WIB)", status.Daily.Day)
+		t.Fatalf("hari setelah 18:00 NY = %q, ingin 2026-11-07", status.Daily.Day)
+	}
+
+	// 18:30 UTC = 13:30 EST (01:30 WIB 7 Nov) masih hari trading 6 Nov.
+	before := time.Date(2026, 11, 6, 18, 30, 0, 0, time.UTC)
+	svcBefore := NewSystemService(SystemServiceDeps{
+		Accounts:  &fakeAccountRepo{accounts: map[string]*model.BrokerAccount{}},
+		States:    &fakeStateLister{},
+		Engines:   &fakeEngineReader{},
+		Daily:     &fakeDailyReader{},
+		Positions: &fakePositionLister{},
+		Clock:     func() time.Time { return before },
+	})
+	statusBefore, err := svcBefore.Status(context.Background(), userIDTest)
+	if err != nil {
+		t.Fatalf("status before: %v", err)
+	}
+	if statusBefore.Daily.Day != "2026-11-06" {
+		t.Fatalf("hari sebelum 18:00 NY = %q, ingin 2026-11-06", statusBefore.Daily.Day)
 	}
 }
 

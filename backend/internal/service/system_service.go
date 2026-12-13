@@ -7,6 +7,7 @@ import (
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
 	"ila/backend/internal/runner"
+	"ila/backend/internal/timezone"
 )
 
 // Sesi pasar mengikuti NY/UTC; hanya hari akuntansi yang memakai zona lokal.
@@ -100,7 +101,7 @@ func (s *systemService) Status(ctx context.Context, userID string) (*dto.SystemS
 	status := &dto.SystemStatus{
 		ServerTime:     now,
 		ServerTimePair: dto.NewTimePair(now),
-		DailyTimezone:  runner.WIB.String(),
+		DailyTimezone:  timezone.NY.String(),
 		Market:         dto.MarketStatus{State: "UNKNOWN", Label: "Tidak diketahui"},
 		Engines:        make([]dto.EngineStatus, 0, len(engines)),
 	}

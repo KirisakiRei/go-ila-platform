@@ -985,17 +985,16 @@ func execGetWatchlistAndQuotas(ctx context.Context, deps ToolDeps, userID string
 
 	var daily *model.DailySummary
 	if deps.Quota != nil {
-		if d, err := deps.Quota.FindDailySummary(ctx, userID, timezone.DayKey(now)); err == nil {
+		if d, err := deps.Quota.FindDailySummary(ctx, userID, timezone.TradingDayKey(now)); err == nil {
 			daily = d
 		}
 	}
-
 	maxTrades := deps.MaxDailyTrades
 	if maxTrades <= 0 {
 		maxTrades = 2
 	}
 	dailyMap := map[string]any{
-		"day_wib":      timezone.DayKey(now),
+		"day_wib":      timezone.TradingDayKey(now),
 		"total_trades": 0,
 		"max_trades":   maxTrades,
 		"locked":       false,

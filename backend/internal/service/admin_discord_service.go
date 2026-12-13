@@ -115,7 +115,7 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 		}
 	}
 
-	todayWIB := discord.WIBDateKey(s.clock())
+	todayWIB := discord.TradingDateKey(s.clock())
 	sentToday, err := s.store.CountSentOnDate(ctx, todayWIB)
 	if err != nil {
 		return nil, err
@@ -444,7 +444,7 @@ func (s *adminDiscordService) SendTestRecap(ctx context.Context, _ AdminActor) e
 	if err != nil {
 		return err
 	}
-	todayWIB := discord.WIBDateKey(s.clock())
+	todayWIB := discord.TradingDateKey(s.clock())
 	rows, err := s.store.ListForRecapDate(ctx, todayWIB)
 	if err != nil {
 		return err

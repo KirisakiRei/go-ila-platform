@@ -1522,7 +1522,7 @@ func (s *Service) allowFreeCycleSignal(ctx context.Context, userID string, signa
 	if limit <= 0 {
 		return true
 	}
-	dayWIB := now.In(WIB).Format("2006-01-02")
+	dayWIB := DayKey(now)
 	htf := strings.ToUpper(strings.TrimSpace(signal.Htf))
 	ltf := strings.ToUpper(strings.TrimSpace(signal.Ltf))
 	key := userID + "|" + htf + "/" + ltf

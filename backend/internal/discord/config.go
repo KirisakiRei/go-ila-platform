@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"ila/backend/internal/model"
+	"ila/backend/internal/timezone"
 )
 
 const (
@@ -312,6 +313,12 @@ func (c SignalConfig) MatchesSignal(sig *model.Signal) bool {
 // WIBDateKey mengembalikan tanggal WIB format YYYY-MM-DD.
 func WIBDateKey(t time.Time) string {
 	return t.In(WIBLocation).Format("2006-01-02")
+}
+
+// TradingDateKey mengembalikan kunci hari trading (YYYY-MM-DD) dengan batas
+// reset 18:00 America/New_York (auto-DST), selaras dengan Daily Cycle ILA.
+func TradingDateKey(t time.Time) string {
+	return timezone.TradingDayKey(t)
 }
 
 // RecapTargetDate menentukan tanggal yang direkap sesuai jam kirim WIB:

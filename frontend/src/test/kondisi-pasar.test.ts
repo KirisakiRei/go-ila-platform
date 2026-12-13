@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { kondisiPasar, jamTutupMenyusul, tanggalWIB } from '@/features/signals/lib/kondisi-pasar'
+import { kondisiPasar, jamTutupMenyusul, tanggalWIB, tanggalHariTrading } from '@/features/signals/lib/kondisi-pasar'
 import type { MarketWindow } from '@/types/system'
 
 const jadwal = (open: boolean, next_label = 'Pasar tutup'): MarketWindow => ({
@@ -59,6 +59,26 @@ describe('tanggalWIB', () => {
   it('masukan kosong atau rusak menghasilkan string kosong', () => {
     expect(tanggalWIB(null)).toBe('')
     expect(tanggalWIB('bukan tanggal')).toBe('')
+  })
+})
+
+describe('tanggalHariTrading', () => {
+  it('berganti hari tepat pukul 18:00 NY pada EST (06:00 WIB)', () => {
+    // 8 Des 22:59 UTC = 17:59 EST (05:59 WIB 9 Des) -> masih hari trading 8 Des.
+    expect(tanggalHariTrading('2026-12-08T22:59:59Z')).toBe('2026-12-08')
+    // 8 Des 23:00 UTC = 18:00 EST (06:00 WIB 9 Des) -> mulai hari trading 9 Des.
+    expect(tanggalHariTrading('2026-12-08T23:00:00Z')).toBe('2026-12-09')
+  })
+
+  it('mengikuti DST (EDT: 18:00 NY = 22:00 UTC / 05:00 WIB) dan pergantian tahun', () => {
+    expect(tanggalHariTrading('2026-07-08T21:59:59Z')).toBe('2026-07-08')
+    expect(tanggalHariTrading('2026-07-08T22:00:00Z')).toBe('2026-07-09')
+    expect(tanggalHariTrading('2026-12-31T23:00:00Z')).toBe('2027-01-01')
+  })
+
+  it('masukan kosong atau rusak menghasilkan string kosong', () => {
+    expect(tanggalHariTrading(null)).toBe('')
+    expect(tanggalHariTrading('tidak-valid')).toBe('')
   })
 })
 

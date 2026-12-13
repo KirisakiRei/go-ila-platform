@@ -128,6 +128,23 @@ func TestRecapTargetDate(t *testing.T) {
 	}
 }
 
+func TestTradingDateKeyResetsAt18NY(t *testing.T) {
+	// EST (Desember): 17:59 EST (05:59 WIB) vs 18:00 EST (06:00 WIB).
+	if got := TradingDateKey(time.Date(2026, 12, 8, 22, 59, 0, 0, time.UTC)); got != "2026-12-08" {
+		t.Fatalf("sebelum 18:00 EST = %q, ingin 2026-12-08", got)
+	}
+	if got := TradingDateKey(time.Date(2026, 12, 8, 23, 0, 0, 0, time.UTC)); got != "2026-12-09" {
+		t.Fatalf("tepat 18:00 EST = %q, ingin 2026-12-09", got)
+	}
+	// EDT (Juli): 17:59 EDT (04:59 WIB) vs 18:00 EDT (05:00 WIB).
+	if got := TradingDateKey(time.Date(2026, 7, 8, 21, 59, 0, 0, time.UTC)); got != "2026-07-08" {
+		t.Fatalf("sebelum 18:00 EDT = %q, ingin 2026-07-08", got)
+	}
+	if got := TradingDateKey(time.Date(2026, 7, 8, 22, 0, 0, 0, time.UTC)); got != "2026-07-09" {
+		t.Fatalf("tepat 18:00 EDT = %q, ingin 2026-07-09", got)
+	}
+}
+
 func TestClientRetry429(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

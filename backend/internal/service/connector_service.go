@@ -631,7 +631,7 @@ func (s *connectorService) ReportCommand(ctx context.Context, account *model.Bro
 		return err
 	}
 
-	dayKey := timezone.DayKey(openedAt)
+	dayKey := timezone.TradingDayKey(openedAt)
 	_ = s.repo.IncrementAccountDailyTrade(ctx, account.UserID, account.ID, dayKey)
 	_ = s.repo.UpdateUserSignalPosition(ctx, account.UserID, cmd.SignalID, pos.ID)
 	_ = s.repo.CompleteExecution(ctx, cmd.IdempotencyKey, pos.ID)
@@ -804,7 +804,7 @@ func (s *connectorService) finalizeConnectorClose(
 	}
 
 	won := pos.ProfitLoss > 0 || (pos.ProfitLoss == 0 && pos.Status == model.PositionStatusClosedTP && pos.OutcomeR > 0)
-	dayKey := timezone.DayKey(serverNow)
+	dayKey := timezone.TradingDayKey(serverNow)
 	summary, err := s.repo.RecordAccountDailyOutcome(ctx, account.UserID, account.ID, dayKey, won)
 	if err != nil {
 		return true, nil

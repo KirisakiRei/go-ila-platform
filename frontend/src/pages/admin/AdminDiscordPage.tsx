@@ -348,7 +348,7 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
             {/* Kuota Harian */}
             <div className="space-y-2.5 pb-5">
               <Label htmlFor="discord-daily-limit" className="text-xs font-medium">
-                Batas Sinyal per Hari (Reset 00:00 WIB)
+                Batas Sinyal per Hari (Reset 18:00 NY)
               </Label>
               <div className="flex flex-wrap items-center gap-2">
                 {DAILY_LIMIT_PRESETS.map((p) => {

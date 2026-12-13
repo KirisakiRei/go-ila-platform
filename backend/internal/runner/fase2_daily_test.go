@@ -115,12 +115,12 @@ func TestFase2_ManualQuotaBasicDanBlokirFree(t *testing.T) {
 		t.Fatalf("trade ke-2 Basic pada hari WIB sama harus ditolak kuota, dapat %q", r2)
 	}
 
-	// Geser jam ke 00:05 WIB hari berikutnya (17:05 UTC).
-	cur = time.Date(2026, 12, 8, 17, 5, 0, 0, time.UTC)
+	// Geser jam melewati 18:00 NY / 06:00 WIB (Desember EST -> 23:05 UTC).
+	cur = time.Date(2026, 12, 8, 23, 5, 0, 0, time.UTC)
 	sig3 := weekdaySignal("sig-basic-3", "XAUUSD", cur, 20)
 	svcBasic.HandleSignal(context.Background(), sig3)
 	if r3, err := svcBasic.Approve(context.Background(), "u-basic", sig3.SignalId, "acct-u-basic"); err != nil || r3 != runner.RejectNone {
-		t.Fatalf("setelah 00:00 WIB kuota Basic harus reset, dapat reason=%q err=%v", r3, err)
+		t.Fatalf("setelah 18:00 NY kuota Basic harus reset, dapat reason=%q err=%v", r3, err)
 	}
 }
 

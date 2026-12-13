@@ -111,9 +111,8 @@ func (s *channelMemoryStore) Snapshot(channelID string) channelMemorySnapshot {
 	defer s.mu.Unlock()
 
 	now := s.now()
-	todayWIB := now.In(s.wib).Format("2006-01-02")
+	todayWIB := timezone.TradingDayKey(now)
 	m := s.getOrResetLocked(channelID, now, todayWIB)
-
 	turnsCopy := make([]channelTurn, len(m.Turns))
 	copy(turnsCopy, m.Turns)
 
@@ -142,9 +141,8 @@ func (s *channelMemoryStore) Commit(channelID string, turn channelTurn, chartCtx
 	defer s.mu.Unlock()
 
 	now := s.now()
-	todayWIB := now.In(s.wib).Format("2006-01-02")
+	todayWIB := timezone.TradingDayKey(now)
 	m := s.getOrResetLocked(channelID, now, todayWIB)
-
 	m.Turns = append(m.Turns, turn)
 	m.UpdatedAt = now
 	m.UpdatedDateWIB = todayWIB

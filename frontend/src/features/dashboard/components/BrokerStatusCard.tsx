@@ -141,7 +141,7 @@ export function BrokerStatusCard({
                           'font-mono tabular-nums',
                           warnAt > 0 && usedDaily >= warnAt && 'font-semibold text-amber-600 dark:text-amber-400',
                         )}
-                        title="Limit trade harian (reset 00:00 WIB)"
+                        title="Limit trade harian (reset 18:00 NY)"
                       >
                         {usedDaily}/{maxDaily} hari ini
                       </span>

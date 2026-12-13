@@ -13,7 +13,7 @@ import {
   POSISI_LIMIT_DASHBOARD,
   jamTutupMenyusul,
   kondisiPasar,
-  tanggalWIB,
+  tanggalHariTrading,
 } from '@/features/signals/lib/kondisi-pasar'
 import { EASE_OUT, buildEquityCurve } from '../lib/dashboard-metrics'
 import type { BrokerAccount } from '@/types/api'
@@ -53,7 +53,7 @@ export function DashboardKpiStrip({
   const curve30d = buildEquityCurve(positions, '30d')
 
   const closedHariIni = daily
-    ? positions.filter((p) => p.closed_at && tanggalWIB(p.closed_at) === daily.day)
+    ? positions.filter((p) => p.closed_at && tanggalHariTrading(p.closed_at) === daily.day)
     : []
   const plHariIni = closedHariIni.reduce((sum, p) => sum + (p.profit_loss ?? 0), 0)
   const rHariIni = closedHariIni.reduce((sum, p) => sum + (p.outcome_r ?? 0), 0)
@@ -230,7 +230,7 @@ export function DashboardKpiStrip({
             <div className="mt-1.5 sm:mt-2">
               <div className="flex items-baseline justify-between gap-1.5">
                 <span className="text-[11px] text-muted-foreground sm:text-xs">
-                  Limit <span className="hidden sm:inline">(00:00 WIB)</span>
+                  Limit <span className="hidden sm:inline">(18:00 NY)</span>
                 </span>
                 <span
                   className={cn(
