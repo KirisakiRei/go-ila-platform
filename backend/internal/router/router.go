@@ -282,10 +282,12 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Jurnal eksekusi memakai pembaca sendiri: kebutuhannya (rentang, agregat,
 	// peluang terlewat) tidak dimiliki daftar posisi biasa.
 	journalRepo := repository.NewJournalRepository(db)
+	signalSnapshotRepo := repository.NewSignalSnapshotRepository(db)
 	tradingService := service.NewTradingService(userRepo, signalRepo, positionRepo, runnerRepo).
 		WithJournal(journalRepo, signalReader{repo: signalRepo}).
 		WithTimeframeFilter(accountPairTimeframeRepo, accountRepo).
 		WithAccountStates(stateRepo).
+		WithSignalSnapshots(signalSnapshotRepo).
 		Build()
 	systemService := service.NewSystemService(service.SystemServiceDeps{
 		Accounts:  accountRepo,
@@ -836,6 +838,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 
 		// Riwayat untuk dashboard.
 		me.GET("/signals", tradingHandler.Signals)
+		me.GET("/signals/:id/candle-snapshot", tradingHandler.SignalCandleSnapshot)
 		me.GET("/positions", tradingHandler.Positions)
 		me.GET("/positions/export", tradingHandler.ExportPositions)
 		me.GET("/journal", tradingHandler.Journal)

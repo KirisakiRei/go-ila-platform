@@ -10,10 +10,10 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Drawer,
   EmptyState,
   Input,
   Label,
-  Modal,
   PageHeader,
   Skeleton,
 } from '@/components/ui'
@@ -335,9 +335,9 @@ function LegalEditor({ slug }: { slug: LegalSlug }) {
         </CardContent>
       </Card>
 
-      {/* Modal Penyuntingan Draf Versi Baru */}
+      {/* Drawer Penyuntingan Draf Versi Baru */}
       {draft && (
-        <Modal
+        <Drawer
           open={modalOpen}
           onClose={() => setModalOpen(false)}
           title={`Sunting Draf Dokumen: ${draft.title || fallback.title} (Versi ${draft.version})`}
@@ -353,7 +353,7 @@ function LegalEditor({ slug }: { slug: LegalSlug }) {
             isPublishing={publish.isPending}
             onClose={() => setModalOpen(false)}
           />
-        </Modal>
+        </Drawer>
       )}
     </div>
   )

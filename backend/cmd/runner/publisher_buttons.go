@@ -22,10 +22,9 @@ func statusTerminal(status string) bool {
 	return false
 }
 
-// lepasTombol menghapus tombol pada semua pesan setup milik satu sinyal.
-//
-// Kegagalan edit bukan kegagalan trading: pesan yang terlalu tua untuk diedit
-// hanya dicatat, lalu jejaknya dibuang agar tidak dicoba terus-menerus.
+// lepasTombol mengubah tombol aksi pada pesan kartu sinyal menjadi tombol status
+// nonaktif (mis. ⌛ Kedaluwarsa / ✅ Tereksekusi) melalui EditMessageReplyMarkup
+// agar gambar chart dan level Entry/SL/TP tetap utuh di chat Telegram.
 func (p *runnerPublisher) lepasTombol(ctx context.Context, userID, signalID, status, reason string) {
 	if p.jejak == nil || p.tg == nil {
 		return
@@ -35,27 +34,33 @@ func (p *runnerPublisher) lepasTombol(ctx context.Context, userID, signalID, sta
 		p.logger.Warn("gagal membaca jejak pesan bertombol", "signal_id", signalID, "error", err.Error())
 		return
 	}
-	symbol, htf, ltf := "", "", ""
-	if len(rows) > 0 {
-		signal, err := p.store.FindSignal(ctx, signalID)
-		if err != nil {
-			p.logger.Warn("konteks setup pesan tidak ditemukan", "signal_id", signalID, "error", err.Error())
-		} else if signal != nil {
-			symbol, htf, ltf = signal.Symbol, signal.Htf, signal.Ltf
-		}
-	}
+	tombol := tombolStatusTerminal(status)
 	for _, row := range rows {
 		if row.UserID != userID {
 			continue
 		}
-		pesan := telegram.FormatSudahTidakBerlaku(symbol, htf, ltf, alasanTidakBerlaku(status, reason))
-		if err := p.tg.EditMessageText(ctx, row.ChatID, row.MessageID, pesan.Text, nil); err != nil {
-			p.logger.Info("pesan bertombol tidak bisa diperbarui",
+		if err := p.tg.EditMessageReplyMarkup(ctx, row.ChatID, row.MessageID, tombol); err != nil {
+			p.logger.Info("tombol pesan sinyal tidak bisa diperbarui",
 				"signal_id", signalID, "message_id", row.MessageID, "error", err.Error())
 		}
 		if err := p.jejak.TandaiDibersihkan(ctx, row.ID, time.Now().UTC()); err != nil {
 			p.logger.Warn("gagal menandai pesan dibersihkan", "signal_id", signalID, "error", err.Error())
 		}
+	}
+}
+
+func tombolStatusTerminal(status string) [][]telegram.InlineButton {
+	switch status {
+	case model.SignalStatusExpired:
+		return telegram.TombolStatusSinyal("⌛ Kedaluwarsa", telegram.CallbackNoopExpired)
+	case model.SignalStatusConsumed:
+		return telegram.TombolStatusSinyal("✅ Tereksekusi", telegram.CallbackNoop)
+	case model.SignalStatusSkipped:
+		return telegram.TombolStatusSinyal("⏭️ Dilewati", telegram.CallbackNoop)
+	case model.SignalStatusRejected:
+		return telegram.TombolStatusSinyal("❌ Tidak Dieksekusi", telegram.CallbackNoop)
+	default:
+		return telegram.TombolStatusSinyal("❌ Setup Berakhir", telegram.CallbackNoop)
 	}
 }
 

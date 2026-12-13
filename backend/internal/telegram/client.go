@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -102,8 +103,9 @@ func (c *Client) SendMessage(ctx context.Context, chatID string, msg Message) er
 
 // SendMessageReturningID mengirim pesan dan mengembalikan message_id.
 //
-// Dipakai Runner untuk menyimpan jejak pesan bertombol, agar tombolnya bisa
-// dibersihkan sendiri saat setup tidak berlaku lagi.
+// Bila msg.Photo tersedia, pesan dikirim sebagai foto (sendPhoto) dengan
+// msg.Text sebagai caption. Jika pengiriman foto ditolak Telegram, otomatis
+// jatuh ke pesan teks biasa agar notifikasi entry tidak pernah hilang.
 func (c *Client) SendMessageReturningID(ctx context.Context, chatID string, msg Message) (int64, error) {
 	if !c.cfg.Enabled() || chatID == "" {
 		return 0, nil
@@ -112,7 +114,77 @@ func (c *Client) SendMessageReturningID(ctx context.Context, chatID string, msg 
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
+	if len(msg.Photo) > 0 {
+		id, err := c.sendPhoto(ctx, chatID, msg)
+		if err == nil {
+			return id, nil
+		}
+		if c.logger != nil {
+			c.logger.Warn("kirim foto telegram gagal, fallback ke teks", "error", sanitizeTransportError(err, c.cfg.BotToken))
+		}
+	}
 	return c.post(ctx, "sendMessage", c.pesanPayload(chatID, msg))
+}
+
+func (c *Client) sendPhoto(ctx context.Context, chatID string, msg Message) (int64, error) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+
+	_ = mw.WriteField("chat_id", chatID)
+	if caption := trimTelegramCaption(msg.Text); caption != "" {
+		_ = mw.WriteField("caption", caption)
+		_ = mw.WriteField("parse_mode", "HTML")
+	}
+	if len(msg.Buttons) > 0 {
+		if raw, err := json.Marshal(InlineKeyboardMarkup{InlineKeyboard: msg.Buttons}); err == nil {
+			_ = mw.WriteField("reply_markup", string(raw))
+		}
+	}
+
+	filename := strings.TrimSpace(msg.PhotoName)
+	if filename == "" {
+		filename = "chart.png"
+	}
+	part, err := mw.CreateFormFile("photo", filename)
+	if err != nil {
+		return 0, fmt.Errorf("menyiapkan lampiran foto: %w", err)
+	}
+	if _, err := part.Write(msg.Photo); err != nil {
+		return 0, fmt.Errorf("menulis lampiran foto: %w", err)
+	}
+	if err := mw.Close(); err != nil {
+		return 0, fmt.Errorf("menutup payload foto: %w", err)
+	}
+
+	endpoint := fmt.Sprintf("https://api.telegram.org/bot%s/sendPhoto", c.cfg.BotToken)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
+	if err != nil {
+		return 0, fmt.Errorf("membuat permintaan foto telegram: %w", err)
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("mengirim foto telegram: %w", sanitizeTransportError(err, c.cfg.BotToken))
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+	var hasil apiResponse
+	_ = json.NewDecoder(resp.Body).Decode(&hasil)
+	if resp.StatusCode != http.StatusOK || !hasil.OK {
+		return 0, fmt.Errorf("telegram menolak foto: %s", hasil.Description)
+	}
+	return hasil.Result.MessageID, nil
+}
+
+// trimTelegramCaption menjaga batas 1024 karakter caption Telegram.
+func trimTelegramCaption(text string) string {
+	runes := []rune(strings.TrimSpace(text))
+	if len(runes) <= 1024 {
+		return string(runes)
+	}
+	return string(runes[:1020]) + "…"
 }
 
 // ChatActionTyping menandai bot sedang menyiapkan balasan, sehingga klien
@@ -165,6 +237,23 @@ func (c *Client) EditMessageText(ctx context.Context, chatID string, messageID i
 		"message_id":   messageID,
 		"text":         text,
 		"parse_mode":   "HTML",
+		"reply_markup": InlineKeyboardMarkup{InlineKeyboard: buttons},
+	})
+	return err
+}
+
+// EditMessageReplyMarkup mengganti hanya tombol inline pada pesan yang sudah
+// terkirim (bekerja untuk pesan teks maupun pesan foto tanpa mengubah caption).
+func (c *Client) EditMessageReplyMarkup(ctx context.Context, chatID string, messageID int64, buttons [][]InlineButton) error {
+	if !c.cfg.Enabled() || chatID == "" || messageID == 0 {
+		return nil
+	}
+	if buttons == nil {
+		buttons = [][]InlineButton{}
+	}
+	_, err := c.post(ctx, "editMessageReplyMarkup", map[string]any{
+		"chat_id":      chatID,
+		"message_id":   messageID,
 		"reply_markup": InlineKeyboardMarkup{InlineKeyboard: buttons},
 	})
 	return err

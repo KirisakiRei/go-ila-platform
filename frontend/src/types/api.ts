@@ -722,6 +722,20 @@ export type MarketCandlesResponse = {
   candles: MarketCandle[]
 }
 
+export type SignalCandleSnapshotResponse = {
+  available: boolean
+  signal_id?: string
+  symbol?: string
+  feed_source?: string
+  htf?: string
+  ltf?: string
+  outcome_status?: string
+  entry_at?: string
+  closed_at?: string
+  htf_candles?: MarketCandle[]
+  ltf_candles?: MarketCandle[]
+}
+
 export type Position = {
   id: string
   source_signal_id?: string

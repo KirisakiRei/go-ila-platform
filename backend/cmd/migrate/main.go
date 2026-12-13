@@ -49,6 +49,7 @@ func main() {
 		&model.Credential{},
 		&model.Subscription{},
 		&model.Signal{},
+		&model.SignalCandleSnapshot{},
 		&model.Position{},
 		&model.AuditLog{},
 		&model.ApprovalToken{},

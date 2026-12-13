@@ -9,6 +9,7 @@ import (
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/internal/runner"
+	"ila/backend/internal/snapshot"
 )
 
 // FreeTierDelay adalah jeda tampil sinyal untuk tier Free.
@@ -56,6 +57,11 @@ type batchUserSignalReader interface {
 	FindUserSignals(ctx context.Context, userID string, signalIDs []string) (map[string]model.UserSignal, error)
 }
 
+// SignalSnapshotReader membaca arsip potongan candle historis per setup sinyal.
+type SignalSnapshotReader interface {
+	FindBySignalOrCanonical(ctx context.Context, signalID, canonicalID string) (*model.SignalCandleSnapshot, error)
+}
+
 // TradingService menyajikan sinyal dan posisi untuk dashboard.
 type TradingService interface {
 	Signals(ctx context.Context, userID string, limit int) ([]dto.SignalResponse, error)
@@ -64,6 +70,8 @@ type TradingService interface {
 	ExportPositions(ctx context.Context, userID string, from, to time.Time) (*PositionExport, error)
 	// Journal menyusun jurnal eksekusi: posisi, ringkasan, dan peluang terlewat.
 	Journal(ctx context.Context, userID string, query JournalQuery) (*dto.JournalResponse, error)
+	// SignalCandleSnapshot membaca arsip candle HTF+LTF terkompresi untuk 1 setup sinyal.
+	SignalCandleSnapshot(ctx context.Context, signalID string) (*dto.SignalCandleSnapshotResponse, error)
 }
 
 type tradingService struct {
@@ -81,6 +89,7 @@ type tradingService struct {
 	timeframes    repository.AccountPairTimeframeRepository
 	accounts      switchAccountReader
 	accountStates repository.BrokerAccountStateRepository
+	snapshots     SignalSnapshotReader
 }
 
 // NewTradingService membuat service tampilan trading.
@@ -128,9 +137,53 @@ func (b *TradingServiceBuilder) WithTimeframeFilter(
 
 // WithAccountStates memasang pembaca telemetri mata uang akun broker agar
 // posisi lama dan ringkasan jurnal mewarisi mata uang akunnya secara akurat.
+// WithAccountStates memasang pembaca state akun broker untuk melengkapi mata uang posisi lama.
 func (b *TradingServiceBuilder) WithAccountStates(states repository.BrokerAccountStateRepository) *TradingServiceBuilder {
 	b.accountStates = states
 	return b
+}
+
+// WithSignalSnapshots memasang pembaca arsip potongan candle historis per setup sinyal.
+func (b *TradingServiceBuilder) WithSignalSnapshots(snapshots SignalSnapshotReader) *TradingServiceBuilder {
+	b.snapshots = snapshots
+	return b
+}
+
+func (s *tradingService) SignalCandleSnapshot(ctx context.Context, signalID string) (*dto.SignalCandleSnapshotResponse, error) {
+	signalID = strings.TrimSpace(signalID)
+	if signalID == "" || s.snapshots == nil {
+		return &dto.SignalCandleSnapshotResponse{Available: false}, nil
+	}
+	var canonicalID string
+	if s.signalDetail != nil {
+		if sig, err := s.signalDetail.FindSignal(ctx, signalID); err == nil && sig != nil {
+			canonicalID = strings.TrimSpace(sig.SetupCanonicalID)
+		}
+	}
+	rec, err := s.snapshots.FindBySignalOrCanonical(ctx, signalID, canonicalID)
+	if err != nil {
+		return nil, err
+	}
+	if rec == nil || len(rec.PayloadGzip) == 0 {
+		return &dto.SignalCandleSnapshotResponse{Available: false}, nil
+	}
+	htf, ltf, err := snapshot.DecodeGzip(rec.PayloadGzip)
+	if err != nil {
+		return nil, err
+	}
+	return &dto.SignalCandleSnapshotResponse{
+		Available:     true,
+		SignalID:      rec.SignalID,
+		Symbol:        rec.Symbol,
+		FeedSource:    rec.FeedSource,
+		HTF:           rec.HTF,
+		LTF:           rec.LTF,
+		OutcomeStatus: rec.OutcomeStatus,
+		EntryAt:       rec.EntryAt,
+		ClosedAt:      rec.ClosedAt,
+		HTFCandles:    htf,
+		LTFCandles:    ltf,
+	}, nil
 }
 
 // Build menyerahkan layanan sebagai antarmuka yang dipakai handler.

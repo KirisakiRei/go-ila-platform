@@ -11,6 +11,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Drawer,
   EmptyState,
   Input,
   Label,
@@ -348,14 +349,15 @@ function CreateRoleModal({
   const valid = code.trim().length >= 2 && name.trim().length >= 2 && selected.length > 0
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       size="2xl"
       title="Buat role baru"
       description="Pilih permission yang dipegang role ini. Anda hanya bisa memberikan izin yang Anda miliki sendiri."
+      bodyClassName="space-y-4"
       footer={
-        <>
+        <div className="flex justify-end gap-2">
           <Button variant="outline" size="sm" onClick={onClose}>
             Batal
           </Button>
@@ -374,7 +376,7 @@ function CreateRoleModal({
           >
             Simpan role
           </Button>
-        </>
+        </div>
       }
     >
       <div className="grid gap-3 sm:grid-cols-2">
@@ -419,7 +421,7 @@ function CreateRoleModal({
         isGrantable={(key) => ownedSet.has(key)}
         onChange={setSelected}
       />
-    </Modal>
+    </Drawer>
   )
 }
 
@@ -445,14 +447,14 @@ function EditRoleModal({
     selected.every((key) => role.permissions.includes(key))
 
   return (
-    <Modal
+    <Drawer
       open
       onClose={onClose}
       size="2xl"
       title={`Izin untuk ${role.name}`}
       description="PATCH mengirim seluruh daftar izin; yang tidak dicentang akan dicabut."
       footer={
-        <>
+        <div className="flex justify-end gap-2">
           <Button variant="outline" size="sm" onClick={onClose}>
             Batal
           </Button>
@@ -464,7 +466,7 @@ function EditRoleModal({
           >
             Simpan izin
           </Button>
-        </>
+        </div>
       }
     >
       <PermissionMatrix
@@ -473,7 +475,7 @@ function EditRoleModal({
         isGrantable={(key) => ownedSet.has(key) || role.permissions.includes(key)}
         onChange={setSelected}
       />
-    </Modal>
+    </Drawer>
   )
 }
 
@@ -505,7 +507,7 @@ function PermissionMatrix({
   }
 
   return (
-    <div className="flex max-h-[55vh] flex-col gap-4 overflow-y-auto pr-1">
+    <div className="flex flex-col gap-4">
       {catalog.map((group) => {
         const keys = group.permissions.map((item) => item.key)
         const chosen = keys.filter((key) => selectedSet.has(key)).length

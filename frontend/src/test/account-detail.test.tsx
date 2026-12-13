@@ -96,7 +96,7 @@ describe('AccountDetailPage — Simulasi Risiko modal & Filter Pair Watchlist', 
     fireEvent.click(simButton)
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.getByLabelText('Pair')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Tutup dialog' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup panel' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     // Pindah ke tab Filter Pair Eksekusi: hanya pair aktif di watchlist (XAUUSD, EURUSD) yang tampil.

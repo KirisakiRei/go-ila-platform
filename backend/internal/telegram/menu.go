@@ -25,6 +25,7 @@ const (
 	CallbackHalaman           = "r:"
 	CallbackBantuan           = "help"
 	CallbackNoop              = "noop"
+	CallbackNoopExpired       = "noop:expired"
 	CallbackRiwayatMenu       = "history"
 	CallbackSimulasi          = "sim:"
 	CallbackPanduan           = "guide"

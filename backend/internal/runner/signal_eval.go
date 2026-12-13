@@ -12,6 +12,7 @@ import (
 	"ila/backend/internal/market"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
+	"ila/backend/internal/snapshot"
 )
 
 type globalSignalEvaluator interface {
@@ -157,6 +158,8 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 				}
 			}
 			if hasGlobalEval {
+				htfCache := make(map[string][]market.Candle)
+				htfFailed := make(map[string]bool)
 				for _, gjob := range globalGroups[key] {
 					in := evalprice.InputDariSinyal(&gjob.Signal)
 					in.ResumeEntryAt = gjob.Signal.SetupEntryAt
@@ -169,6 +172,10 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 					ev := &model.UserSignalEval{Status: out.Status, EntryAt: out.EntryAt, At: out.At, Price: out.Price, RLower: out.RLower, Note: out.Note, CheckedAt: out.CheckedAt, Evidence: out.Evidence}
 					if err := globalEval.SaveSignal(ctx, gjob, ev); err != nil {
 						s.logger.Warn("save global signal evaluation", "signal_id", gjob.Signal.SignalID, "error", err)
+						continue
+					}
+					if isTerminalSnapshotStatus(ev.Status) {
+						s.recordSignalCandleSnapshot(ctx, &gjob.Signal, ev, closed, htfCache, htfFailed)
 					}
 				}
 			}
@@ -248,6 +255,117 @@ func evalWithDrillDown(
 		currOut = subOut
 	}
 	return out, true
+}
+
+func isTerminalSnapshotStatus(status string) bool {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case model.EvalTP, model.EvalSL, model.EvalNoEntry, "EXPIRED":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Service) recordSignalCandleSnapshot(
+	ctx context.Context,
+	sig *model.Signal,
+	ev *model.UserSignalEval,
+	ltfCandles []market.Candle,
+	htfCache map[string][]market.Candle,
+	htfFailed map[string]bool,
+) {
+	if s.opts.Snapshots == nil || sig == nil || ev == nil {
+		return
+	}
+	canonical := strings.TrimSpace(sig.SetupCanonicalID)
+	if canonical == "" {
+		canonical = strings.TrimSpace(sig.SignalID)
+	}
+	if canonical == "" {
+		return
+	}
+	if exists, err := s.opts.Snapshots.ExistsByCanonical(ctx, canonical); err == nil && exists {
+		return
+	}
+
+	startTime := sig.PublishedAt
+	if ev.EntryAt != nil && !ev.EntryAt.IsZero() {
+		startTime = *ev.EntryAt
+	}
+	endTime := sig.ExpiresAt
+	if ev.At != nil && !ev.At.IsZero() {
+		endTime = *ev.At
+	} else if endTime.IsZero() {
+		endTime = startTime
+	}
+
+	ltfSec := evalCandleSeconds(sig.Ltf)
+	if ltfSec <= 0 {
+		ltfSec = 900
+	}
+	slicedLTF := snapshot.SliceWindow(ltfCandles, startTime.Unix(), endTime.Unix(), ltfSec, 50, 12, 220)
+
+	var slicedHTF []market.Candle
+	htfKey := strings.ToUpper(strings.TrimSpace(sig.Htf))
+	if htfKey != "" && s.opts.CandleFetcher != nil {
+		rawHTF, ok := htfCache[htfKey]
+		if !ok && !htfFailed[htfKey] {
+			fCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+			fetched, err := s.opts.CandleFetcher(fCtx, sig.Symbol, sig.FeedSource, sig.Htf, 140)
+			stop()
+			if err != nil || len(fetched) == 0 {
+				htfFailed[htfKey] = true
+				s.logger.Warn("snapshot htf candle fetch unavailable", "symbol", sig.Symbol, "htf", sig.Htf, "error", err)
+			} else {
+				htfCache[htfKey] = fetched
+				rawHTF = fetched
+				ok = true
+			}
+		}
+		if ok {
+			htfSec := evalCandleSeconds(sig.Htf)
+			if htfSec <= 0 {
+				htfSec = 14400
+			}
+			slicedHTF = snapshot.SliceWindow(rawHTF, startTime.Unix(), endTime.Unix(), htfSec, 35, 8, 100)
+		}
+	}
+
+	if len(slicedHTF) == 0 && len(slicedLTF) == 0 {
+		return
+	}
+	blob, err := snapshot.EncodeGzip(slicedHTF, slicedLTF)
+	if err != nil {
+		s.logger.Warn("encode signal candle snapshot", "signal_id", sig.SignalID, "error", err)
+		return
+	}
+	entryPtr := ev.EntryAt
+	if entryPtr == nil && !sig.PublishedAt.IsZero() {
+		t := sig.PublishedAt
+		entryPtr = &t
+	}
+	closedPtr := ev.At
+	if closedPtr == nil && !endTime.IsZero() {
+		t := endTime
+		closedPtr = &t
+	}
+	rec := &model.SignalCandleSnapshot{
+		SetupCanonicalID: canonical,
+		SignalID:         sig.SignalID,
+		Symbol:           sig.Symbol,
+		FeedSource:       sig.FeedSource,
+		HTF:              sig.Htf,
+		LTF:              sig.Ltf,
+		OutcomeStatus:    ev.Status,
+		EntryAt:          entryPtr,
+		ClosedAt:         closedPtr,
+		HTFCount:         len(slicedHTF),
+		LTFCount:         len(slicedLTF),
+		PayloadGzip:      blob,
+	}
+	if err := s.opts.Snapshots.Upsert(ctx, rec); err != nil {
+		s.logger.Warn("save signal candle snapshot", "signal_id", sig.SignalID, "error", err)
+	}
 }
 
 func evalCandleSeconds(tf string) int64 {

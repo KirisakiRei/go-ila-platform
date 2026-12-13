@@ -1,9 +1,10 @@
 import { useId, useMemo, useState } from 'react'
 import { Button, Skeleton } from '@/components/ui'
-import { useMarketCandles } from '@/lib/queries'
+import { useMarketCandles, useSignalCandleSnapshot } from '@/lib/queries'
 import { formatMoney, formatNumber, formatPrice, formatR } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import type { Position } from '@/types/api'
+import { ChartTimezoneSwitcher } from './ChartTimezoneSwitcher'
 import {
   PriceChart,
   type ChartMarkerSpec,
@@ -168,11 +169,36 @@ function PositionTimeframeChart({
     [timeframe, entryTime, nowSec],
   )
 
-  const query = useMarketCandles(position.symbol, chartTimeframe, POSITION_LIMIT, enabled, {
-    staticSnapshot: isClosed,
-  })
+  const snapshotArchive = useSignalCandleSnapshot(
+    position.source_signal_id,
+    enabled && isClosed && Boolean(position.source_signal_id),
+  )
+  const archivedCandles = useMemo(() => {
+    const data = snapshotArchive.data
+    if (!isClosed || !data?.available) return null
+    const tfNorm = normalizeTimeframe(chartTimeframe) ?? chartTimeframe.toUpperCase()
+    const htfNorm = normalizeTimeframe(data.htf ?? '') ?? (data.htf ?? '').toUpperCase()
+    const ltfNorm = normalizeTimeframe(data.ltf ?? '') ?? (data.ltf ?? '').toUpperCase()
+    if (tfNorm === htfNorm && (data.htf_candles?.length ?? 0) > 0) return data.htf_candles!
+    if (tfNorm === ltfNorm && (data.ltf_candles?.length ?? 0) > 0) return data.ltf_candles!
+    return null
+  }, [snapshotArchive.data, isClosed, chartTimeframe])
+  const usingArchive = Boolean(archivedCandles && archivedCandles.length > 0)
+  const needMarketFetch = !isClosed || !position.source_signal_id || (!snapshotArchive.isLoading && !usingArchive)
 
-  const candles = query.data?.candles ?? []
+  const query = useMarketCandles(
+    position.symbol,
+    chartTimeframe,
+    POSITION_LIMIT,
+    enabled && needMarketFetch,
+    {
+      staticSnapshot: isClosed,
+    },
+  )
+  const candles = useMemo(
+    () => (usingArchive ? archivedCandles! : (query.data?.candles ?? [])),
+    [usingArchive, archivedCandles, query.data?.candles],
+  )
   const windowStart = candles.length > 0 ? (candles[0]?.time ?? 0) : 0
   const windowEnd = candles.at(-1)?.time ?? 0
   const lastBarEnd = candleEnd(windowEnd, chartTimeframe)
@@ -357,12 +383,24 @@ function PositionTimeframeChart({
     digits,
   ])
 
-  if (query.isLoading) {
+  if (
+    (isClosed && snapshotArchive.isLoading && !usingArchive) ||
+    (needMarketFetch && query.isLoading && candles.length === 0)
+  ) {
     return <Skeleton className="w-full rounded-xl" style={{ height }} />
   }
 
   return (
-    <PriceChart
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {usingArchive && (
+          <span className="rounded-md border border-border bg-secondary/40 px-2 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+            Arsip Setup
+          </span>
+        )}
+        <ChartTimezoneSwitcher />
+      </div>
+      <PriceChart
       candles={candles}
       timeframe={chartTimeframe}
       priceLines={priceLines}
@@ -413,6 +451,7 @@ function PositionTimeframeChart({
           )}
         </div>
       }
-    />
+      />
+    </div>
   )
 }

@@ -26,13 +26,25 @@ func NewTradingHandler(trading service.TradingService) *TradingHandler {
 // Signals menangani GET /api/v1/signals.
 func (h *TradingHandler) Signals(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
-
 	result, err := h.trading.Signals(c.Request.Context(), middleware.CurrentUserID(c), limit)
 	if err != nil {
 		c.Error(err)
 		return
 	}
 	httpx.OK(c, "Daftar sinyal", result)
+}
+
+// SignalCandleSnapshot menangani GET /api/v1/signals/:id/candle-snapshot.
+func (h *TradingHandler) SignalCandleSnapshot(c *gin.Context) {
+	res, err := h.trading.SignalCandleSnapshot(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	if res != nil && res.Available {
+		c.Header("Cache-Control", "private, max-age=86400")
+	}
+	httpx.OK(c, "Arsip candle sinyal", res)
 }
 
 // Positions menangani GET /api/v1/positions.

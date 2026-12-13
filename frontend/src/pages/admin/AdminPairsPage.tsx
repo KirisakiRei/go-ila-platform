@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
@@ -8,6 +8,7 @@ import {
   Card,
   CardDescription,
   CardHeader,
+  Drawer,
   EmptyState,
   Input,
   Label,
@@ -660,21 +661,30 @@ function FormShell({
   children,
   error,
 }: FormShellProps) {
+  const formId = useId()
   return (
-    <Modal open onClose={onClose} title={title} description={description} size="xl">
-      <form onSubmit={onSubmit} className="space-y-4" noValidate>
-        {error && <Alert variant="destructive">{error}</Alert>}
-        {children}
-        <div className="flex items-center justify-between border-t border-border pt-4">
+    <Drawer
+      open
+      onClose={onClose}
+      title={title}
+      description={description}
+      size="xl"
+      footer={
+        <div className="flex items-center justify-between gap-2">
           <Button variant="ghost" size="sm" type="button" onClick={onClose}>
             Batal
           </Button>
-          <Button size="sm" type="submit" isLoading={pending}>
+          <Button size="sm" type="submit" form={formId} isLoading={pending}>
             {submitLabel}
           </Button>
         </div>
+      }
+    >
+      <form id={formId} onSubmit={onSubmit} className="space-y-4" noValidate>
+        {error && <Alert variant="destructive">{error}</Alert>}
+        {children}
       </form>
-    </Modal>
+    </Drawer>
   )
 }
 

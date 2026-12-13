@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
+	"ila/backend/internal/discord"
 	"ila/backend/internal/dto"
+	"ila/backend/internal/market"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/internal/runner"
@@ -24,6 +27,11 @@ import (
 //
 // Dipisah dari inti Runner agar aturan trading bisa diuji tanpa kanal
 // pesan, dan agar kegagalan kanal tidak pernah mengubah keputusan trading.
+type cachedSignalChart struct {
+	data []byte
+	at   time.Time
+}
+
 type runnerPublisher struct {
 	store    repository.RunnerRepository
 	notifier *notify.Notifier
@@ -34,9 +42,84 @@ type runnerPublisher struct {
 	// notifikasi memakai nilai bawaan yang bisa berbeda dari pengaturan admin.
 	flags runner.Flags
 	// jejak menyimpan pesan bot yang masih bertombol, agar tombol lama bisa
-	// dilepas saat setup tidak berlaku lagi.
-	jejak repository.TelegramMessageRepository
-	tg    *telegram.Client
+	// diubah statusnya (mis. Kedaluwarsa) saat setup berakhir.
+	jejak   repository.TelegramMessageRepository
+	tg      *telegram.Client
+	candles func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error)
+
+	chartMu    sync.Mutex
+	chartCache map[string]cachedSignalChart
+}
+
+// signalChartPNG merender gambar chart HTF+LTF sekali per sinyal lalu men-cache
+// singkat agar fan-out ke banyak user tetap hemat CPU & RAM.
+func (p *runnerPublisher) signalChartPNG(ctx context.Context, sig *model.Signal) []byte {
+	if p == nil || p.candles == nil || sig == nil || strings.TrimSpace(sig.SignalID) == "" {
+		return nil
+	}
+	now := time.Now()
+	p.chartMu.Lock()
+	if entry, ok := p.chartCache[sig.SignalID]; ok && now.Sub(entry.at) < 2*time.Minute {
+		p.chartMu.Unlock()
+		return entry.data
+	}
+	p.chartMu.Unlock()
+
+	fetchCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	var (
+		htfCandles []market.Candle
+		ltfCandles []market.Candle
+		wg         sync.WaitGroup
+	)
+	if htf := strings.TrimSpace(sig.Htf); htf != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			htfCandles, _ = p.candles(fetchCtx, sig.Symbol, sig.FeedSource, htf, 60)
+		}()
+	}
+	if ltf := strings.TrimSpace(sig.Ltf); ltf != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ltfCandles, _ = p.candles(fetchCtx, sig.Symbol, sig.FeedSource, ltf, 80)
+		}()
+	}
+	wg.Wait()
+
+	var pngBytes []byte
+	if len(htfCandles) >= 2 || len(ltfCandles) >= 2 {
+		if rendered, err := discord.RenderSignalChartPNG(discord.ChartSnapshotInput{
+			Signal:     sig,
+			HTFCandles: htfCandles,
+			LTFCandles: ltfCandles,
+		}); err == nil {
+			pngBytes = rendered
+		} else if p.logger != nil {
+			p.logger.Warn("gagal render gambar chart telegram, fallback ke teks",
+				"signal_id", sig.SignalID, "error", err.Error())
+		}
+	}
+
+	p.chartMu.Lock()
+	if p.chartCache == nil {
+		p.chartCache = make(map[string]cachedSignalChart)
+	}
+	if len(p.chartCache) >= 32 {
+		for k, v := range p.chartCache {
+			if now.Sub(v.at) >= 2*time.Minute {
+				delete(p.chartCache, k)
+			}
+		}
+		if len(p.chartCache) >= 32 {
+			clear(p.chartCache)
+		}
+	}
+	p.chartCache[sig.SignalID] = cachedSignalChart{data: pngBytes, at: now}
+	p.chartMu.Unlock()
+	return pngBytes
 }
 
 // PublishSignal mengirim notifikasi untuk satu perubahan status sinyal user.
@@ -56,90 +139,29 @@ func (p *runnerPublisher) PublishSignal(ctx context.Context, userID, signalID, s
 		return
 	}
 
-	// Notifikasi hanya untuk status yang punya arti bagi user.
-	//
-	// WAIT_HTF_SWEEP ikut dikirim: itu tahap 1, titik masuk siklus. Tanpa
-	// kabar tahap 1, user hanya melihat lompatan ke tahap 2 atau 3 tanpa tahu
-	// setup baru dimulai (kasus USTEC 17 Nov 2026). Status idle lain
-	// (WAIT_ILA3_HTF_KEY_LEVEL) tetap diam karena tidak ada reaksi harga.
+	// Notifikasi Telegram difokuskan ke kartu Entry & status eksekusi saja
+	// (mirip alert Discord) agar chat user tidak penuh tahap radar menengah.
+	// Status CANCELLED/EXPIRED/SUPERSEDED tidak mengirim pesan baru karena
+	// lepasTombol di atas sudah mengubah tombol kartu entry menjadi Kedaluwarsa.
 	switch status {
-	case model.SignalStatusWaitHTFSweep:
-	case model.SignalStatusReadyToEntry, model.SignalStatusRejected,
+	case model.SignalStatusReadyToEntry,
 		model.SignalStatusOpportunity,
-		model.SignalStatusWaitHTFCandleClose, "WAIT_ILA3_MTF_REVERSAL",
-		model.SignalStatusWaitLTFCISD, "WAIT_ILA3_LTF_CISD_1", "WAIT_ILA3_MTF_FVG_RETR", "WAIT_ILA3_LTF_CISD_2",
-		model.SignalStatusConsumed,
-		model.SignalStatusCancelled, model.SignalStatusExpired,
-		model.SignalStatusSuperseded:
+		model.SignalStatusRejected,
+		model.SignalStatusConsumed:
 	default:
 		return
 	}
 
-	// Penanda kejadian membuat tahap yang sama bisa dikirim lagi setelah setup
-	// mundur ke tahap itu: kunci `WAIT_HTF_SWEEP` pertama dan `WAIT_HTF_SWEEP`
-	// setelah gagal di tahap 3 adalah dua kejadian berbeda. Tanpa penanda ini,
-	// kabar bahwa setup kembali menunggu struktur tidak pernah sampai.
-	// Kunci notifikasi memakai SLOT, bukan signal_id.
-	//
-	// Engine memakai dua identitas untuk satu setup: baris status menunggu
-	// (`status-USTEC-H4-M15`) untuk tahap 1-3, dan sinyal baru (`sig-...-3`)
-	// untuk tahap 4-6. Dengan signal_id sebagai kunci, tahap 5 tidak sadar
-	// bahwa tahap 3 sudah dikirim untuk slot yang sama, dan mundurnya setup ke
-	// tahap 1 tidak pernah bisa dikenali (kasus USTEC 17 Nov 2026).
+	// Penanda kejadian memakai SLOT agar histori satu setup tetap konsisten.
 	messageKey := fmt.Sprintf("slot:%s:%s:%s:%s:%s:%d",
 		signal.Symbol, signal.Htf, signal.Ltf, signal.Direction, userID,
 		p.kejadianSlot(ctx, userID, signal))
 
-	if p.notifier != nil {
+	if p.notifier != nil && !(status == model.SignalStatusRejected && !runner.RejectTerkirimKeTelegram(runner.RejectReason(reason))) {
 		p.notifier.EnqueueSignal(userID, messageKey, signalID, func(chatID string) telegram.Message {
 			_ = chatID
 
 			switch status {
-			case model.SignalStatusWaitHTFSweep:
-				// Tahap 1: arah belum dikonfirmasi, jangan pakai kalimat "area kena".
-				return telegram.FormatRadarHTFMessage(p.radarHTFParams(ctx, signal))
-			case model.SignalStatusWaitHTFCandleClose, "WAIT_ILA3_MTF_REVERSAL":
-				return telegram.FormatRadarSweepMessage(p.radarHTFParams(ctx, signal))
-
-			case model.SignalStatusWaitLTFCISD, "WAIT_ILA3_LTF_CISD_1", "WAIT_ILA3_MTF_FVG_RETR", "WAIT_ILA3_LTF_CISD_2":
-				dashboardLink := telegram.AppURL(p.baseURL, "/sinyal?pair="+signal.Symbol)
-				var cisd dto.SignalCISD
-				if signal.CisdJSON != "" {
-					_ = json.Unmarshal([]byte(signal.CisdJSON), &cisd)
-				}
-
-				// Target dan batas sudah diketahui sejak struktur besar terbentuk,
-				// walau konfirmasi di timeframe kecil belum muncul. Mengosongkannya
-				// membuat user kehilangan gambaran setup di tahap paling penting.
-				var htfSweep dto.SignalHtfSweep
-				if signal.HtfSweepJSON != "" {
-					_ = json.Unmarshal([]byte(signal.HtfSweepJSON), &htfSweep)
-				}
-				batas := signal.StopLoss
-				if batas == 0 {
-					batas = htfSweep.StopLoss
-				}
-				target := signal.TakeProfit
-				if target == 0 {
-					target = htfSweep.TargetDOL
-				}
-
-				return telegram.FormatRadarLTFMessage(telegram.RadarLTFParams{
-					Symbol:          signal.Symbol,
-					Direction:       signal.Direction,
-					StrategyVersion: signal.StrategyVersion,
-					Htf:             signal.Htf,
-					Ltf:             signal.Ltf,
-					EntryPrice:      signal.EntryPrice,
-					StopLoss:        batas,
-					TakeProfit:      target,
-					RiskReward:      signal.RiskReward,
-					CISDLevel:       cisd.CISDLevel,
-					Details:         signal.Summary,
-					Siklus:          siklusCandle(signal.Htf, signal.PublishedAt),
-					DashboardLink:   dashboardLink,
-				})
-
 			case model.SignalStatusReadyToEntry:
 				token, link := p.approveLink(ctx, userID, signalID)
 				return telegram.FormatSetupDetailedMessage(telegram.SetupMessageParams{
@@ -153,9 +175,31 @@ func (p *runnerPublisher) PublishSignal(ctx context.Context, userID, signalID, s
 					TakeProfit:      signal.TakeProfit,
 					RiskReward:      signal.RiskReward,
 					RiskPercent:     defaultRiskPercent,
-					RiskAmount:      0,
 					ApprovalLink:    link,
 					ApproveToken:    token,
+					ExpiresAt:       signal.ExpiresAt,
+					Photo:           p.signalChartPNG(ctx, signal),
+					PhotoName:       "chart.png",
+				})
+
+			case model.SignalStatusOpportunity:
+				token, link := p.approveLink(ctx, userID, signalID)
+				return telegram.FormatSetupDetailedMessage(telegram.SetupMessageParams{
+					Symbol:          signal.Symbol,
+					Direction:       signal.Direction,
+					StrategyVersion: signal.StrategyVersion,
+					Htf:             signal.Htf,
+					Ltf:             signal.Ltf,
+					EntryPrice:      signal.EntryPrice,
+					StopLoss:        signal.StopLoss,
+					TakeProfit:      signal.TakeProfit,
+					RiskReward:      signal.RiskReward,
+					ApprovalLink:    link,
+					ApproveToken:    token,
+					HeldNote:        "Auto-entry ditahan pengaturan akun. Klik Eksekusi bila tetap ingin masuk manual.",
+					ExpiresAt:       signal.ExpiresAt,
+					Photo:           p.signalChartPNG(ctx, signal),
+					PhotoName:       "chart.png",
 				})
 
 			case model.SignalStatusConsumed:
@@ -197,9 +241,49 @@ func (p *runnerPublisher) PublishSignal(ctx context.Context, userID, signalID, s
 			case model.SignalStatusRejected:
 				alasan := runner.RejectReason(reason)
 				// Penahanan karena tier atau metode hanya tampil di dashboard.
-				// Mengirimnya berulang kali mengganggu user yang memang belum berhak.
 				if !runner.RejectTerkirimKeTelegram(alasan) {
 					return telegram.Message{}
+				}
+				// Pagar otomatis (posisi terbuka / batas harian akun / 2-strike):
+				// tetap kirim kartu Entry + chart dengan tombol Eksekusi langsung
+				// agar user bebas memutuskan sendiri.
+				if runner.OverrideKuotaManual(alasan) {
+					token, link := p.approveLink(ctx, userID, signalID)
+					return telegram.FormatSetupDetailedMessage(telegram.SetupMessageParams{
+						Symbol:          signal.Symbol,
+						Direction:       signal.Direction,
+						StrategyVersion: signal.StrategyVersion,
+						Htf:             signal.Htf,
+						Ltf:             signal.Ltf,
+						EntryPrice:      signal.EntryPrice,
+						StopLoss:        signal.StopLoss,
+						TakeProfit:      signal.TakeProfit,
+						RiskReward:      signal.RiskReward,
+						ApprovalLink:    link,
+						ApproveToken:    token,
+						HeldNote:        p.catatanPenahananManual(ctx, userID, alasan),
+						ExpiresAt:       signal.ExpiresAt,
+						Photo:           p.signalChartPNG(ctx, signal),
+						PhotoName:       "chart.png",
+					})
+				}
+				if alasan == runner.RejectDailyWin {
+					return telegram.FormatSetupDetailedMessage(telegram.SetupMessageParams{
+						Symbol:          signal.Symbol,
+						Direction:       signal.Direction,
+						StrategyVersion: signal.StrategyVersion,
+						Htf:             signal.Htf,
+						Ltf:             signal.Ltf,
+						EntryPrice:      signal.EntryPrice,
+						StopLoss:        signal.StopLoss,
+						TakeProfit:      signal.TakeProfit,
+						RiskReward:      signal.RiskReward,
+						HeldNote:        "Auto-entry dihentikan: target profit harian sudah tercapai.",
+						LockedLabel:     "🔒 Target Harian Tercapai",
+						ExpiresAt:       signal.ExpiresAt,
+						Photo:           p.signalChartPNG(ctx, signal),
+						PhotoName:       "chart.png",
+					})
 				}
 				return telegram.FormatHeldMessage(telegram.HeldParams{
 					Symbol:          signal.Symbol,
@@ -218,36 +302,8 @@ func (p *runnerPublisher) PublishSignal(ctx context.Context, userID, signalID, s
 					BatasTunggu:     batasTunggu(signal.ExpiresAt),
 					Link:            p.tautanTindakan(ctx, userID, signalID, signal.Symbol),
 				})
-
-			case model.SignalStatusOpportunity:
-				// Peluang bukan penolakan: pesannya menawarkan langkah berikutnya.
-				_, dashboardLink := p.approveLink(ctx, userID, signalID)
-				if dashboardLink == "" {
-					dashboardLink = telegram.AppURL(p.baseURL, "/sinyal?pair="+signal.Symbol)
-				}
-				return telegram.FormatOpportunityMessage(
-					signal.Symbol, signal.Direction, signal.StrategyVersion,
-					signal.Htf, signal.Ltf,
-					signal.EntryPrice, signal.StopLoss, signal.TakeProfit,
-					signal.RiskReward, dashboardLink,
-				)
-
-			default:
-				text := reason
-				if text == "" {
-					text = "Setup tidak lagi berlaku."
-				}
-				return telegram.FormatCancelledMessage(telegram.HeldParams{
-					Symbol:          signal.Symbol,
-					Direction:       signal.Direction,
-					StrategyVersion: signal.StrategyVersion,
-					Htf:             signal.Htf,
-					Ltf:             signal.Ltf,
-					Keterangan:      text,
-					Alasan:          telegram.PenahananBatal,
-					Link:            telegram.AppURL(p.baseURL, "/sinyal?pair="+signal.Symbol),
-				})
 			}
+			return telegram.Message{}
 		})
 	}
 
@@ -290,6 +346,24 @@ func shouldSendEntryWebPush(status, reason string) bool {
 		return true
 	}
 	return status == model.SignalStatusRejected && isQuotaOrOpenPositionReject(reason)
+}
+
+func (p *runnerPublisher) catatanPenahananManual(ctx context.Context, userID string, alasan runner.RejectReason) string {
+	switch alasan {
+	case runner.RejectOpenPosition:
+		return "Auto-entry ditahan: masih ada posisi terbuka di akun. Klik Eksekusi bila tetap ingin masuk manual."
+	case runner.RejectDailyQuota:
+		terpakai := p.kuotaAngka(ctx, userID, alasan, false)
+		maks := p.kuotaAngka(ctx, userID, alasan, true)
+		if maks > 0 {
+			return fmt.Sprintf("Auto-entry ditahan: batas trade harian akun tercapai (%d/%d). Klik Eksekusi bila tetap ingin masuk manual.", terpakai, maks)
+		}
+		return "Auto-entry ditahan: batas trade harian akun tercapai. Klik Eksekusi bila tetap ingin masuk manual."
+	case runner.RejectTwoStrike:
+		return "Auto-entry ditahan: batas 2x SL beruntun aktif. Klik Eksekusi bila tetap ingin masuk manual."
+	default:
+		return "Auto-entry ditahan. Klik Eksekusi bila tetap ingin masuk manual."
+	}
 }
 
 // radarHTFParams menyusun parameter radar tahap 1 dan 2 dari baris sinyal.

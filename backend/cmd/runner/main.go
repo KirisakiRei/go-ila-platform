@@ -184,6 +184,9 @@ func main() {
 		flags:    flags,
 		jejak:    repository.NewTelegramMessageRepository(db),
 		tg:       tgClient,
+		candles: func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
+			return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
+		},
 	}
 
 	// --- Broker ---------------------------------------------------------------
@@ -260,6 +263,7 @@ func main() {
 			return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
 		},
 		Evaluations: repository.NewSignalEvalRepository(db),
+		Snapshots:   repository.NewSignalSnapshotRepository(db),
 		// Tanpa ini gerbang strategi memakai env saja dan seluruh permintaan
 		// ILA 3.0 tersaring habis walau engine-nya sudah berjalan.
 		Settings:       strategySettings,

@@ -24,7 +24,7 @@ import { formatDualDateTime, formatNumber, formatPrice } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import { cn } from '@/lib/utils'
 import type { Signal } from '@/types/api'
-import { buildIla2Timeline, type Ila2StepState } from '../lib/ila2-progress'
+import { buildIla2Timeline, type Ila2StepState, type Ila2Substep } from '../lib/ila2-progress'
 import { SIGNAL_LABEL, SIGNAL_TONE, getCycleBadge, getIla3Mtf, getIla3Progress } from '../lib/status'
 import { TimeframeBadge } from './TimeframeBadge'
 import { TombolEksekusi } from './TombolEksekusi'
@@ -138,6 +138,54 @@ function Field({ label, value }: { label: string; value: string }) {
       <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</dt>
       <dd className="tabular font-mono text-[13px] font-medium">{value}</dd>
     </div>
+  )
+}
+
+function SubstepList({ items }: { items: Ila2Substep[] }) {
+  return (
+    <ul className="mt-2 space-y-1.5">
+      {items.map((sub) => (
+        <li
+          key={sub.id}
+          className={cn(
+            'flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-xs',
+            sub.state === 'done'
+              ? 'border-emerald-500/25 bg-emerald-500/[0.05]'
+              : sub.state === 'active'
+                ? 'border-amber-500/35 bg-amber-500/[0.06]'
+                : sub.state === 'invalid'
+                  ? 'border-rose-500/25 bg-rose-500/[0.05]'
+                  : 'border-border/60 bg-background/60',
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
+              sub.state === 'done'
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                : sub.state === 'active'
+                  ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                  : sub.state === 'invalid'
+                    ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                    : 'bg-secondary text-muted-foreground',
+            )}
+          >
+            {sub.state === 'done'
+              ? '✓'
+              : sub.state === 'active'
+                ? '●'
+                : sub.state === 'invalid'
+                  ? '×'
+                  : '○'}
+          </span>
+          <div className="min-w-0 flex-1 leading-snug">
+            <span className="font-semibold text-foreground">{sub.label}: </span>
+            <span className="break-words text-muted-foreground">{sub.detail}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -394,15 +442,8 @@ export function SignalDetail({ signal }: { signal: Signal }) {
                 <p className="mt-1 text-[13px] font-medium text-foreground">
                   {ila2.htf.headline}
                 </p>
-                {ila2.htf.details.length > 0 && (
-                  <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-                    {ila2.htf.details.map((item) => (
-                      <li key={item}>• {item}</li>
-                    ))}
-                  </ul>
-                )}
+                <SubstepList items={ila2.htf.substeps} />
               </li>
-
               {/* Step 2: LTF */}
               <li className="relative pl-7 pb-5">
                 <span
@@ -431,25 +472,16 @@ export function SignalDetail({ signal }: { signal: Signal }) {
                           ? 'Invalid'
                           : 'Menunggu HTF'}
                   </Badge>
-                </div>
-                <ul className="mt-1.5 space-y-1 text-xs">
-                  <li className="text-foreground/90">
-                    <span className="font-semibold text-muted-foreground">ERL LTF: </span>
-                    {ila2.ltf.erlStatus}
-                  </li>
-                  <li className="text-foreground/90">
-                    <span className="font-semibold text-muted-foreground">CISD: </span>
-                    {ila2.ltf.cisdStatus}
-                  </li>
                   {ila2.ltf.cisdLevel !== undefined && (
-                    <li className="font-mono text-[11.5px] text-muted-foreground">
-                      Level CISD:{' '}
-                      <span className="font-semibold text-foreground tabular-nums">
+                    <span className="ml-auto rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                      CISD{' '}
+                      <strong className="font-semibold text-foreground">
                         {formatPrice(ila2.ltf.cisdLevel, digits)}
-                      </span>
-                    </li>
+                      </strong>
+                    </span>
                   )}
-                </ul>
+                </div>
+                <SubstepList items={ila2.ltf.substeps} />
               </li>
 
               {/* Step 3: Entry */}
@@ -620,10 +652,28 @@ export function SignalDetail({ signal }: { signal: Signal }) {
           )
         })()}
 
-        {signal.next_action && (
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5 text-xs">
-            <span className="font-semibold text-muted-foreground">Langkah Berikutnya:</span>
-            <span className="font-medium text-foreground">{signal.next_action}</span>
+        {(ila2?.nextStepSummary || signal.next_action) && (
+          <div className="space-y-1.5 rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5 text-xs">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-2">
+              <span className="shrink-0 font-semibold text-muted-foreground">
+                Langkah Berikutnya:
+              </span>
+              <span className="min-w-0 break-words font-medium text-foreground">
+                {ila2?.nextStepSummary ?? signal.next_action}
+              </span>
+            </div>
+            {ila2?.nextStepSummary &&
+              signal.next_action &&
+              signal.next_action.trim() !== ila2.nextStepSummary.trim() && (
+                <details className="pt-0.5 text-[11px] text-muted-foreground">
+                  <summary className="cursor-pointer select-none font-medium text-muted-foreground/90 hover:text-foreground">
+                    Catatan detail engine
+                  </summary>
+                  <p className="mt-1 break-words rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5 font-mono text-[10.5px] leading-relaxed text-muted-foreground">
+                    {signal.next_action}
+                  </p>
+                </details>
+              )}
           </div>
         )}
 

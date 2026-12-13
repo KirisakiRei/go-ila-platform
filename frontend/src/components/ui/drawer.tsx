@@ -17,7 +17,7 @@ type DrawerProps = {
   headerExtra?: ReactNode
   children: ReactNode
   footer?: ReactNode
-  size?: 'md' | 'lg' | 'xl'
+  size?: 'md' | 'lg' | 'xl' | '2xl'
   className?: string
   bodyClassName?: string
 }
@@ -26,6 +26,7 @@ const SIZE_CLASSES = {
   md: 'md:max-w-[460px]',
   lg: 'md:max-w-[540px]',
   xl: 'md:max-w-[620px]',
+  '2xl': 'md:max-w-[780px]',
 }
 
 /**

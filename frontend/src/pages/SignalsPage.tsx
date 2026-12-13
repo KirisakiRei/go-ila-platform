@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useCallback } from 'react'
+import { useEffect, useRef, useState, useMemo, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -120,6 +120,36 @@ export default function SignalsPage() {
   const [activeStrategyFilter, setActiveStrategyFilter] = useState<'ila-2.0' | 'ila-3.0'>('ila-2.0')
   const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(null)
   const [snapshotSignal, setSnapshotSignal] = useState<Signal | null>(null)
+  const [chartPulse, setChartPulse] = useState(false)
+  const chartSectionRef = useRef<HTMLDivElement | null>(null)
+  const chartPulseTimerRef = useRef<number | null>(null)
+
+  const handleToggleSnapshot = useCallback((sig: Signal) => {
+    setSnapshotSignal((prev) => {
+      const next = prev?.signal_id === sig.signal_id ? null : sig
+      if (next) {
+        const reduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        window.requestAnimationFrame(() => {
+          chartSectionRef.current?.scrollIntoView({
+            behavior: reduced ? 'auto' : 'smooth',
+            block: 'start',
+          })
+        })
+        setChartPulse(true)
+        if (chartPulseTimerRef.current) window.clearTimeout(chartPulseTimerRef.current)
+        chartPulseTimerRef.current = window.setTimeout(() => setChartPulse(false), 1200)
+      }
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (chartPulseTimerRef.current) window.clearTimeout(chartPulseTimerRef.current)
+    }
+  }, [])
   const [historyOpen, setHistoryOpen] = useState(true)
   const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false)
   const [drawerInitialCycle, setDrawerInitialCycle] = useState<{ htf: string; ltf: string } | null>(null)
@@ -380,6 +410,7 @@ export default function SignalsPage() {
           }}
           snapshotSignal={snapshotSignal}
           onSelectSnapshot={setSnapshotSignal}
+          activeFeed={activeFeed}
           onOpenSettings={handleOpenSettings}
           onOpenCycleSettings={handleOpenCycleSettings}
           onOpenWatchlist={() => setWatchlistOpenState(true)}
@@ -628,11 +659,7 @@ export default function SignalsPage() {
                         <button
                           key={signal.signal_id}
                           type="button"
-                          onClick={() =>
-                            setSnapshotSignal((prev) =>
-                              prev?.signal_id === signal.signal_id ? null : signal,
-                            )
-                          }
+                          onClick={() => handleToggleSnapshot(signal)}
                           aria-pressed={isSelected}
                           className={cn(
                             'w-full rounded-xl border bg-card p-3.5 text-left transition-[border-color,box-shadow,transform] duration-150 [transition-timing-function:var(--ease-out)] active:scale-[0.985]',
@@ -797,6 +824,13 @@ export default function SignalsPage() {
 
           {/* Chart Setup Full-Width (sejajar penuh seperti tabel Riwayat Eksekusi Order) */}
           {isDesktop && (
+            <div
+              ref={chartSectionRef}
+              className={cn(
+                'scroll-mt-20 rounded-2xl transition-shadow duration-300',
+                chartPulse && 'ring-2 ring-foreground/40 ring-offset-2 ring-offset-background',
+              )}
+            >
             <Section
               title="Chart Setup"
               description={`Lilin ${activePair}${activeFeed ? ` (${formatFeedLabel(activeFeed)})` : ''} dari feed yang sama dengan evaluasi engine.`}
@@ -854,6 +888,7 @@ export default function SignalsPage() {
                 onClearSnapshot={() => setSnapshotSignal(null)}
               />
             </Section>
+            </div>
           )}
 
           {/* Riwayat Posisi / Eksekusi Order */}

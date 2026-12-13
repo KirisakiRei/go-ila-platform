@@ -25,6 +25,7 @@ import type {
   JournalResponse,
   JournalEvalStatus,
   MarketCandlesResponse,
+  SignalCandleSnapshotResponse,
   PairCatalogResponse,
   Position,
   RiskSimRequest,
@@ -187,6 +188,8 @@ export const strategyApi = {
 
 export const tradingApi = {
   signals: (limit = 50) => request<Signal[]>('/signals', { query: { limit } }),
+  signalCandleSnapshot: (signalId: string) =>
+    request<SignalCandleSnapshotResponse>(`/signals/${encodeURIComponent(signalId)}/candle-snapshot`),
   positions: (limit = 100) => request<Position[]>('/positions', { query: { limit } }),
   /**
    * Jurnal eksekusi: posisi, ringkasan, dan peluang yang terlewat.

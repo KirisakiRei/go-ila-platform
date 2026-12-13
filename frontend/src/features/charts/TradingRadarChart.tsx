@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { History, Maximize2, X } from 'lucide-react'
 import { Badge, Button, Skeleton } from '@/components/ui'
-import { useMarketCandles } from '@/lib/queries'
+import { useMarketCandles, useSignalCandleSnapshot } from '@/lib/queries'
 import { useLiveCandleStream } from '@/lib/use-live-candle-stream'
 import { formatDateTime, formatPrice } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
@@ -10,6 +10,7 @@ import type { Signal } from '@/types/api'
 import { SIGNAL_LABEL, getIla3Mtf, isFinal } from '@/features/signals/lib/status'
 import { mapSignalsToSlots } from '@/features/signals/lib/signal-slots'
 import { OUTCOME_BADGE_CLASS, describeSignalOutcome } from '@/features/signals/lib/outcome'
+import { ChartTimezoneSwitcher } from './ChartTimezoneSwitcher'
 import { PriceChart, type ChartMarkerSpec, type PriceLineSpec } from './PriceChart'
 import { arahBearish } from './lib/direction'
 import { useChartTheme } from './lib/theme'
@@ -206,6 +207,22 @@ export function TradingRadarChart({
 
   const chartEnabled = enabled && Boolean(symbol) && tabs.length > 0
   const requestedFeed = feedSource?.trim().toUpperCase() || signal?.feed_source?.trim().toUpperCase() || undefined
+  const snapshotArchive = useSignalCandleSnapshot(
+    snapshotSignal?.signal_id,
+    chartEnabled && isSnapshotMode,
+  )
+  const archivedCandles = useMemo(() => {
+    if (!isSnapshotMode || !snapshotArchive.data?.available) return null
+    if (tabIndex === 0 && (snapshotArchive.data.htf_candles?.length ?? 0) > 0) {
+      return snapshotArchive.data.htf_candles!
+    }
+    if (tabIndex === tabs.length - 1 && (snapshotArchive.data.ltf_candles?.length ?? 0) > 0) {
+      return snapshotArchive.data.ltf_candles!
+    }
+    return null
+  }, [isSnapshotMode, snapshotArchive.data, tabIndex, tabs.length])
+  const usingArchive = Boolean(archivedCandles && archivedCandles.length > 0)
+  const needLiveFetch = !isSnapshotMode || (!snapshotArchive.isLoading && !usingArchive)
 
   const { isLive } = useLiveCandleStream({
     symbol,
@@ -214,22 +231,22 @@ export function TradingRadarChart({
     limit: candleLimit,
     enabled: chartEnabled && !isSnapshotMode,
   })
-
   const query = useMarketCandles(
     symbol,
     activeTab?.timeframe ?? 'H4',
     candleLimit,
-    chartEnabled,
+    chartEnabled && needLiveFetch,
     {
       staticSnapshot: isSnapshotMode,
       liveStreaming: isLive,
       feed: requestedFeed,
     },
   )
-
   const theme = useChartTheme()
-  const candles = query.data?.candles ?? []
-  const feed = query.data?.feed ?? ''
+  const candles = usingArchive ? archivedCandles! : (query.data?.candles ?? [])
+  const feed = (usingArchive ? snapshotArchive.data?.feed_source : query.data?.feed) ?? ''
+  const isChartLoading = (isSnapshotMode && snapshotArchive.isLoading && !usingArchive) || (needLiveFetch && query.isLoading && candles.length === 0)
+  const isChartFetching = (isSnapshotMode && snapshotArchive.isFetching && !usingArchive) || (needLiveFetch && query.isFetching && candles.length === 0)
 
   const digits = priceDigits(symbol, candles[0]?.close ?? signal?.entry_price)
 
@@ -405,6 +422,8 @@ export function TradingRadarChart({
     return { priceLines: lines, markers: marks, zones: areas }
   }, [signal, activeTab, tabIndex, tabs.length, theme, digits, isSnapshotMode])
 
+  const [fullscreen, setFullscreen] = useState(false)
+
   if (!symbol) {
     return (
       <div className={cn('rounded-xl border border-border bg-card p-6 text-center text-xs text-muted-foreground', className)}>
@@ -413,7 +432,6 @@ export function TradingRadarChart({
     )
   }
 
-  const [fullscreen, setFullscreen] = useState(false)
   const snapshotOutcome = snapshotSignal ? describeSignalOutcome(snapshotSignal) : null
 
   const tabButtons =
@@ -450,7 +468,7 @@ export function TradingRadarChart({
       )}
       {isSnapshotMode && (
         <Badge variant="outline" className="text-[10px]">
-          Statis
+          {usingArchive ? 'Arsip Setup' : 'Statis'}
         </Badge>
       )}
       {feed && (
@@ -519,6 +537,7 @@ export function TradingRadarChart({
 
         <div className="flex flex-wrap items-center gap-1.5">
           {statusBadges}
+          <ChartTimezoneSwitcher />
           {candles.length > 0 && (
             <button
               type="button"
@@ -534,11 +553,11 @@ export function TradingRadarChart({
         </div>
       </div>
 
-      {query.isLoading && candles.length === 0 ? (
+      {isChartLoading ? (
         <Skeleton className="h-[340px] w-full rounded-xl" />
       ) : (
         <PriceChart
-          seriesKey={`${symbol}:${activeTab?.timeframe ?? ''}:${feed}:${snapshotSignal?.signal_id ?? 'live'}`}
+          seriesKey={`${symbol}:${activeTab?.timeframe ?? ''}:${feed}:${snapshotSignal?.signal_id ?? 'live'}:${usingArchive ? 'arc' : 'mkt'}`}
           candles={candles}
           timeframe={activeTab?.timeframe}
           priceLines={priceLines}
@@ -547,7 +566,7 @@ export function TradingRadarChart({
           focusTime={snapshotFocusTime}
           height={340}
           digits={digits}
-          loading={query.isFetching && candles.length === 0}
+          loading={isChartFetching}
           fullscreen={fullscreen}
           onFullscreenChange={setFullscreen}
           hideFullscreenButton
@@ -567,6 +586,7 @@ export function TradingRadarChart({
           fullscreenToolbar={
             <div className="flex flex-wrap items-center gap-1.5">
               {tabButtons}
+              <ChartTimezoneSwitcher />
               <span className="hidden sm:inline-flex items-center gap-1.5">{statusBadges}</span>
             </div>
           }

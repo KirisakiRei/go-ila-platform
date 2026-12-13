@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useEffect, useRef, useState, useMemo } from 'react'
 import {
   ArrowLeft,
   BarChart3,
@@ -68,6 +68,7 @@ type SignalsMobileViewProps = {
   onSelectSlot?: (key: string) => void
   snapshotSignal?: Signal | null
   onSelectSnapshot?: (signal: Signal | null) => void
+  activeFeed?: string | null
   onOpenSettings?: () => void
   onOpenCycleSettings?: (slot: { htf: string; ltf: string }) => void
   onOpenWatchlist?: () => void
@@ -93,6 +94,7 @@ export function SignalsMobileView({
   onSelectSlot,
   snapshotSignal = null,
   onSelectSnapshot,
+  activeFeed = null,
   onOpenSettings,
   onOpenCycleSettings,
   onOpenWatchlist,
@@ -103,6 +105,32 @@ export function SignalsMobileView({
   // Chart dilipat secara bawaan agar daftar sinyal tetap jadi fokus utama di
   // layar kecil; trader membukanya saat butuh melihat struktur.
   const [chartOpen, setChartOpen] = useState(false)
+  const [chartPulse, setChartPulse] = useState(false)
+  const mobileChartRef = useRef<HTMLDivElement | null>(null)
+  const pulseTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current)
+    }
+  }, [])
+
+  const scrollToMobileChart = () => {
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        mobileChartRef.current?.scrollIntoView({
+          behavior: reduced ? 'auto' : 'smooth',
+          block: 'start',
+        })
+      })
+    })
+    setChartPulse(true)
+    if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current)
+    pulseTimerRef.current = window.setTimeout(() => setChartPulse(false), 1200)
+  }
   const [posisiHalaman, setPosisiHalaman] = useState(1)
   const POSISI_PER_HALAMAN = 4
   const totalHalamanPosisi = Math.ceil(filteredPositions.length / POSISI_PER_HALAMAN) || 1
@@ -480,6 +508,7 @@ export function SignalsMobileView({
                         onSelectSnapshot(signal)
                         setPairSection('radar')
                         setChartOpen(true)
+                        scrollToMobileChart()
                       }}
                       className="inline-flex items-center gap-1 font-semibold text-foreground hover:underline"
                     >
@@ -720,7 +749,13 @@ export function SignalsMobileView({
           {pairSection === 'radar' && (
             <div className="space-y-3.5">
               {/* Collapsible Chart Setup */}
-              <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
+              <div
+                ref={mobileChartRef}
+                className={cn(
+                  'scroll-mt-16 overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-shadow duration-300',
+                  chartPulse && 'ring-2 ring-foreground/40',
+                )}
+              >
                 <button
                   type="button"
                   onClick={() => setChartOpen((open) => !open)}
@@ -752,6 +787,7 @@ export function SignalsMobileView({
                   <div className="border-t border-border p-3">
                     <TradingRadarChart
                       symbol={activePair}
+                      feedSource={activeFeed ?? undefined}
                       signals={filteredSignals}
                       strategy={activeStrategyFilter}
                       selectedSlotKey={selectedSlotKey}

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { useIsMutating } from '@tanstack/react-query'
-import { Alert, Button, Modal } from '@/components/ui'
+import { Alert, Button, Drawer } from '@/components/ui'
 import { AccountsPanel, CapitalPanel } from './AccountManager'
 import { journalApi } from './api'
 import { CSVImport } from './CSVImport'
@@ -46,16 +46,15 @@ export function JournalSettingsModal({
   const busy = mutating || exporting
 
   return (
-    <Modal
+    <Drawer
       open={open}
       onClose={() => {
         if (!busy) onClose()
       }}
       title="Pengaturan jurnal"
       description="Atur daftar jurnal, modal, AI, dan CSV."
-      size="2xl"
-    >
-      <div className="space-y-5">
+      size="xl"
+      headerExtra={
         <div className="overflow-x-auto pb-0.5 scrollbar-none">
           <SegmentedControl
             ariaLabel="Tab pengaturan jurnal"
@@ -69,7 +68,9 @@ export function JournalSettingsModal({
             fullWidth
           />
         </div>
-
+      }
+    >
+      <div className="space-y-5">
         {tab === 'accounts' && (
           <AccountsPanel
             accounts={accounts}
@@ -128,6 +129,6 @@ export function JournalSettingsModal({
           </div>
         )}
       </div>
-    </Modal>
+    </Drawer>
   )
 }

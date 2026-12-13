@@ -24,6 +24,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Drawer,
   EmptyState,
   Input,
   Label,
@@ -1288,12 +1289,12 @@ function TabRiskSettings({
         </form>
       </CardContent>
 
-      {/* Modal Simulasi Risiko */}
+      {/* Drawer Simulasi Risiko */}
       {!hideSimulator && (
-        <Modal
+        <Drawer
           open={simulasiOpen}
           onClose={() => setSimulasiOpen(false)}
-          size="xl"
+          size="lg"
           title="Simulasi Risiko"
           description="Pratinjau ukuran lot dan nominal risiko berdasarkan jarak Stop Loss."
         >
@@ -1305,7 +1306,7 @@ function TabRiskSettings({
             lotSize={Number(lotSize)}
             frameless
           />
-        </Modal>
+        </Drawer>
       )}
 
       {/* Konfirmasi risiko agresif: disimpan hanya setelah user menyetujui. */}

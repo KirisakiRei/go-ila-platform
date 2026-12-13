@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import { ExternalLink, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Input, Modal, TradeStatusBadge } from '@/components/ui'
+import { Alert, Button, Drawer, Input, Modal, TradeStatusBadge } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { journalApi } from './api'
 import { journalKey } from './hooks'
@@ -748,6 +748,7 @@ export function TradeEntryModal({
   const client = useQueryClient()
   const pairListId = useId()
   const uploadInputId = useId()
+  const formId = useId()
   const editing = Boolean(trade)
 
   const [draft, setDraft] = useState<EntryDraft>(() =>
@@ -852,13 +853,28 @@ export function TradeEntryModal({
   const hasDirError = Boolean(calc.directionError)
 
   return (
-    <Modal
+    <Drawer
       open={open}
       onClose={handleClose}
       title={editing ? 'Edit data trade' : 'Tambah data trade'}
       description={fixedDay ? `Tanggal ${fixedDay} · WIB` : 'Form ringkas pencatatan trade · WIB'}
       size="2xl"
-      className="md:max-w-4xl"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={handleClose}>
+            Batal
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            size="sm"
+            isLoading={saving}
+            className={PRESS_FEEDBACK}
+          >
+            {saving ? 'Memproses…' : 'Simpan data'}
+          </Button>
+        </div>
+      }
     >
       <datalist id={pairListId}>
         {pairSuggestions.map((pair) => (
@@ -866,7 +882,7 @@ export function TradeEntryModal({
         ))}
       </datalist>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form id={formId} onSubmit={handleSubmit} className="space-y-4">
         {error && (
           <Alert variant="destructive" className="text-xs">
             {error}
@@ -1194,16 +1210,7 @@ export function TradeEntryModal({
         </div>
           </div>
         </div>
-
-        <div className="flex justify-end gap-2 border-t border-border/70 pt-3.5">
-          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={handleClose}>
-            Batal
-          </Button>
-          <Button type="submit" size="sm" isLoading={saving} className={PRESS_FEEDBACK}>
-            {saving ? 'Memproses…' : 'Simpan data'}
-          </Button>
-        </div>
       </form>
-    </Modal>
+    </Drawer>
   )
 }

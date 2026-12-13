@@ -150,6 +150,11 @@ type Options struct {
 		Claim(context.Context, time.Time, int) ([]repository.SignalEvalCandidate, error)
 		Save(context.Context, repository.SignalEvalCandidate, *model.UserSignalEval) error
 	}
+	// Snapshots menyimpan potongan candle HTF+LTF terkompresi saat setup selesai.
+	Snapshots interface {
+		ExistsByCanonical(ctx context.Context, canonicalID string) (bool, error)
+		Upsert(ctx context.Context, snap *model.SignalCandleSnapshot) error
+	}
 	// ConnectorRepo dipakai menaruh perintah untuk MT5 EA / Desktop / Android APK.
 	ConnectorRepo ConnectorRepoType
 	// BackendBaseURL & InternalSecret dipakai membangunkan hub WebSocket/Long-Poll

@@ -462,6 +462,17 @@ export function usePositions(limit = 100) {
  * Segarkan berkala dipakai sebagai pengganti streaming: cache server sudah
  * menahan beban feed, sehingga interval pendek tetap ringan.
  */
+export function useSignalCandleSnapshot(signalId?: string | null, enabled = true) {
+  const id = (signalId ?? '').trim()
+  return useQuery({
+    queryKey: ['signals', 'candle-snapshot', id],
+    queryFn: () => tradingApi.signalCandleSnapshot(id),
+    enabled: enabled && Boolean(id),
+    staleTime: 24 * 60 * 60_000,
+    retry: false,
+  })
+}
+
 export function useMarketCandles(
   symbol: string | null,
   timeframe: string,

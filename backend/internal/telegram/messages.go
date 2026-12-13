@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"ila-strategy/ila"
+	"ila/backend/internal/timezone"
 )
 
 // Istilah internal yang dilarang muncul di teks untuk user (plans/12 §7.1).
@@ -49,6 +50,19 @@ type Message struct {
 	Key string
 	// Buttons memuat tombol tautan inline keyboard di bawah pesan.
 	Buttons [][]InlineButton
+	// Photo opsional: bila diisi, pesan dikirim sebagai sendPhoto dengan Text sebagai caption.
+	Photo     []byte
+	PhotoName string
+}
+
+// TombolStatusSinyal membentuk satu tombol status nonaktif untuk memperbarui
+// kartu sinyal (mis. kedaluwarsa, tereksekusi, atau dilewati) tanpa menghapus
+// gambar chart dan level harga.
+func TombolStatusSinyal(label, callbackData string) [][]InlineButton {
+	if strings.TrimSpace(callbackData) == "" {
+		callbackData = CallbackNoop
+	}
+	return [][]InlineButton{{{Text: label, CallbackData: callbackData}}}
 }
 
 // ---------------------------------------------------------------------------
@@ -234,11 +248,22 @@ type SetupMessageParams struct {
 	RiskAmount      float64
 	LotSize         float64
 	ApprovalLink    string
-	// ApproveToken mengubah tombol menjadi aksi langsung di Telegram.
+	// ApproveToken mengubah tombol menjadi aksi langsung di Telegram tanpa redirect browser.
 	ApproveToken string
+	// HeldNote opsional: catatan singkat bila auto-entry ditahan (mis. posisi terbuka / limit akun).
+	HeldNote string
+	// LockedLabel opsional: label tombol nonaktif saat eksekusi tidak diizinkan (mis. kuota paket penuh).
+	LockedLabel string
+	// ExpiresAt opsional: batas waktu berlaku sinyal (ditampilkan dalam WIB & NY).
+	ExpiresAt time.Time
+	// Photo opsional: gambar chart HTF+LTF untuk dikirim bersama kartu entry.
+	Photo     []byte
+	PhotoName string
 }
 
-// FormatSetupDetailedMessage menyusun pesan Tahap 4: setup lengkap dan siap masuk.
+// FormatSetupDetailedMessage menyusun pesan Entry ringkas ala Discord:
+// judul pair + arah, konteks Setup & Cycle, kotak Entry/SL/TP/RR, opsional
+// catatan penahanan/batas waktu, dan tombol aksi langsung di Telegram.
 func FormatSetupDetailedMessage(p SetupMessageParams) Message {
 	var b strings.Builder
 
@@ -246,36 +271,63 @@ func FormatSetupDetailedMessage(p SetupMessageParams) Message {
 	if strategi == "" {
 		strategi = "ILA"
 	}
-	b.WriteString(judulPesan("🟢", p.Symbol, p.Htf, p.Ltf, "Tahap "+tahapSiap+" · Siap masuk"))
+	dir := strings.ToUpper(strings.TrimSpace(p.Direction))
+	emoji := "🟢"
+	if dir == "SELL" {
+		emoji = "🔴"
+	}
+	if dir != "" {
+		fmt.Fprintf(&b, "%s <b>%s · %s</b>\n", emoji, escapeHTML(dir), escapeHTML(p.Symbol))
+	} else {
+		fmt.Fprintf(&b, "%s <b>%s</b>\n", emoji, escapeHTML(p.Symbol))
+	}
+	b.WriteString(setupCycle(p.Htf, p.Ltf))
 	b.WriteString("\n")
 
 	b.WriteString(makeBox([][2]string{
-		{"Arah", arahTampil(p.Direction)},
 		{"Metode", metodeTampil(strategi)},
 		{"Entry", formatPrice(p.EntryPrice)},
-		{"Stop", formatPrice(p.StopLoss)},
-		{"Target", formatPrice(p.TakeProfit)},
+		{"SL", formatPrice(p.StopLoss)},
+		{"TP", formatPrice(p.TakeProfit)},
 		{"RR", "1:" + formatFrom(p.RiskReward)},
 		{"Risiko", risikoTampil(p.RiskPercent, p.RiskAmount, p.LotSize)},
 	}))
 
-	b.WriteString("\nSetup memiliki batas waktu entry. Tinjau level dan risiko sebelum mengonfirmasi.\n")
+	if !p.ExpiresAt.IsZero() {
+		wib := p.ExpiresAt.In(timezone.WIB).Format("15.04")
+		ny := p.ExpiresAt.In(timezone.NY).Format("15:04")
+		fmt.Fprintf(&b, "\n⏱ Berlaku s/d %s WIB (%s NY)\n", wib, ny)
+	}
+	if note := strings.TrimSpace(p.HeldNote); note != "" {
+		fmt.Fprintf(&b, "\n⚠️ %s\n", escapeHTML(note))
+	}
 
-	// Tombol aksi memakai callback agar keputusan selesai di Telegram, tanpa
-	// membuka browser saat harga bergerak. Bila token gagal dibuat, tombol
-	// kembali menjadi tautan dashboard supaya user masih punya jalan.
+	msg := Message{
+		Text:      b.String(),
+		Photo:     p.Photo,
+		PhotoName: p.PhotoName,
+	}
+
+	// Tombol aksi memakai callback agar keputusan langsung dieksekusi di Telegram
+	// tanpa membuka browser.
 	if p.ApproveToken != "" {
-		return Message{Text: b.String(), Buttons: [][]InlineButton{{
+		msg.Buttons = [][]InlineButton{{
 			{Text: "⚡ Eksekusi", CallbackData: CallbackEksekusi + p.ApproveToken, Style: "success"},
 			{Text: "Lewati", CallbackData: CallbackLewati + p.ApproveToken},
-		}}}
+		}}
+		return msg
+	}
+	if locked := strings.TrimSpace(p.LockedLabel); locked != "" {
+		msg.Buttons = TombolStatusSinyal(locked, CallbackNoop)
+		return msg
 	}
 
 	label := "🔍 Detail Setup"
 	if p.ApprovalLink != "" {
 		label = "⚡ Eksekusi Manual"
 	}
-	return Message{Text: b.String(), Buttons: tombolRadar(label, p.ApprovalLink)}
+	msg.Buttons = tombolRadar(label, p.ApprovalLink)
+	return msg
 }
 
 // FormatSetupMessage menyusun pesan "setup valid" untuk mode manual (kompatibilitas mundur).

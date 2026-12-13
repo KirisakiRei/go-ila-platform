@@ -24,6 +24,11 @@ import { useChartTheme } from './lib/theme'
 import { ZonePrimitive, type ZoneSpec } from './lib/zonePrimitive'
 import { priceStep } from '@/lib/pricePrecision'
 import { candleEnd, snapKeBar } from './lib/candleTime'
+import {
+  formatChartCrosshairTime,
+  formatChartTickMark,
+  useChartTimezone,
+} from './lib/chartTimezone'
 
 export type PriceLineSpec = {
   price: number
@@ -167,6 +172,7 @@ function PriceChartCanvas({
   fillHeight = false,
 }: PriceChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const [chartTz] = useChartTimezone()
   const chartRef = useRef<IChartApi | null>(null)
   const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null)
   const priceLinesRef = useRef<IPriceLine[]>([])
@@ -221,7 +227,24 @@ function PriceChartCanvas({
         horzLines: { color: theme.grid },
       },
       rightPriceScale: { borderColor: theme.border },
-      timeScale: { borderColor: theme.border, timeVisible: true, secondsVisible: false },
+      localization: {
+        timeFormatter: (time: unknown) =>
+          formatChartCrosshairTime(
+            time as number | string | { year: number; month: number; day: number },
+            chartTz,
+          ),
+      },
+      timeScale: {
+        borderColor: theme.border,
+        timeVisible: true,
+        secondsVisible: false,
+        tickMarkFormatter: (time: unknown, tickMarkType: number) =>
+          formatChartTickMark(
+            time as number | string | { year: number; month: number; day: number },
+            tickMarkType,
+            chartTz,
+          ),
+      },
       crosshair: {
         vertLine: { color: theme.crosshair, width: 1, style: LineStyle.Dashed },
         horzLine: { color: theme.crosshair, width: 1, style: LineStyle.Dashed },
@@ -290,6 +313,29 @@ function PriceChartCanvas({
       wickDownColor: theme.downWick,
     })
   }, [theme])
+
+  // Perubahan zona waktu diterapkan tanpa membuat ulang chart maupun menggeser timestamp candle.
+  useEffect(() => {
+    const chart = chartRef.current
+    if (!chart) return
+    chart.applyOptions({
+      localization: {
+        timeFormatter: (time: unknown) =>
+          formatChartCrosshairTime(
+            time as number | string | { year: number; month: number; day: number },
+            chartTz,
+          ),
+      },
+      timeScale: {
+        tickMarkFormatter: (time: unknown, tickMarkType: number) =>
+          formatChartTickMark(
+            time as number | string | { year: number; month: number; day: number },
+            tickMarkType,
+            chartTz,
+          ),
+      },
+    })
+  }, [chartTz])
 
   // Presisi harga mengikuti pair. Chart tidak dibuat ulang saat simbol
   // berganti; cukup format series-nya diperbarui. Garis harga ikut dibuat

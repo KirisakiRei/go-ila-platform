@@ -1,6 +1,10 @@
 package dto
 
-import "time"
+import (
+	"time"
+
+	"ila/backend/internal/market"
+)
 
 // SignalCandle adalah satu lilin yang menyertai rincian sweep/CISD.
 //
@@ -152,4 +156,20 @@ type DailySummaryResponse struct {
 	MaxTrades   int    `json:"max_trades"`
 	Locked      bool   `json:"locked"`
 	LockReason  string `json:"lock_reason,omitempty"`
+}
+
+// SignalCandleSnapshotResponse menyajikan arsip potongan candle HTF dan LTF
+// untuk satu setup sinyal historis. Available=false bila setup lama belum terekam.
+type SignalCandleSnapshotResponse struct {
+	Available     bool            `json:"available"`
+	SignalID      string          `json:"signal_id,omitempty"`
+	Symbol        string          `json:"symbol,omitempty"`
+	FeedSource    string          `json:"feed_source,omitempty"`
+	HTF           string          `json:"htf,omitempty"`
+	LTF           string          `json:"ltf,omitempty"`
+	OutcomeStatus string          `json:"outcome_status,omitempty"`
+	EntryAt       *time.Time      `json:"entry_at,omitempty"`
+	ClosedAt      *time.Time      `json:"closed_at,omitempty"`
+	HTFCandles    []market.Candle `json:"htf_candles,omitempty"`
+	LTFCandles    []market.Candle `json:"ltf_candles,omitempty"`
 }

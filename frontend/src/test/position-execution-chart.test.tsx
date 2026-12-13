@@ -3,7 +3,13 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import type { Position } from '@/types/api'
 
 const marketCandles = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/queries', () => ({ useMarketCandles: marketCandles }))
+const signalCandleSnapshot = vi.hoisted(() =>
+  vi.fn(() => ({ data: undefined, isLoading: false, isFetching: false })),
+)
+vi.mock('@/lib/queries', () => ({
+  useMarketCandles: marketCandles,
+  useSignalCandleSnapshot: signalCandleSnapshot,
+}))
 vi.mock('@/features/charts/PriceChart', () => ({
   PriceChart: (props: {
     priceLines: { price: number; color: string; style?: string; title: string }[]

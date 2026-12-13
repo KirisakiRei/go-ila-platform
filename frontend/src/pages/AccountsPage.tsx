@@ -3,8 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import {
   Alert,
   Button,
+  Drawer,
   EmptyState,
-  Modal,
   PageHeader,
   Section,
   Skeleton,
@@ -147,8 +147,8 @@ export default function AccountsPage() {
         </div>
       )}
 
-      {/* Modal Tambah Akun Broker */}
-      <Modal
+      {/* Drawer Tambah Akun Broker */}
+      <Drawer
         open={menambah}
         onClose={() => {
           setMenambah(false)
@@ -170,7 +170,7 @@ export default function AccountsPage() {
             }}
           />
         </div>
-      </Modal>
+      </Drawer>
 
       {!bisaTambah && limit > 0 && (
         <p className="flex items-center gap-2 text-[12px] text-muted-foreground">

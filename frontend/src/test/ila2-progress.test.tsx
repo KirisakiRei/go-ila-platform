@@ -176,6 +176,43 @@ describe('buildIla2Timeline', () => {
     expect(inv.entry.state).toBe('invalid')
     expect(inv.entry.confirmed).toBe(false)
   })
+
+  it('menghasilkan sub-step HTF/LTF dan membersihkan log mirror +CISD', () => {
+    const res = buildIla2Timeline(
+      makeIla2Signal({
+        status: 'WAIT_LTF_CISD',
+        direction: 'BUY',
+        htf_sweep: {
+          detected: true,
+          sweep_in_progress: false,
+          direction: 'BUY',
+          stop_loss: 0,
+          target_dol: 0,
+          sweep_time: '2026-12-11T15:00:00Z',
+          details: 'BISI H4: C2 closure aktif pada BISI di candle 11 Dec 10:00 NY (acuan 3683.50)',
+        },
+        cisd: {
+          detected: false,
+          direction: 'BUY',
+          cisd_level: 3721.53,
+          extreme_sl: 3717.31,
+          entry_price: 0,
+          details:
+            '+CISD belum terkonfirmasi: level CISD 3721.53 (open candle bearish pertama 11 Dec 15:00 NY), SL 3717.31. menunggu close body menembus level CISD; puncak sapuan -3717.31000 belum menyentuh swing high -3716.01000',
+        },
+      }),
+    )
+    expect(res.htf.substeps).toHaveLength(2)
+    expect(res.htf.substeps[0]?.state).toBe('done')
+    expect(res.htf.substeps[1]?.state).toBe('done')
+    expect(res.ltf.substeps).toHaveLength(2)
+    expect(res.ltf.substeps[0]?.state).toBe('active')
+    expect(res.ltf.substeps[0]?.detail).toContain('Swing Low 3716.01')
+    expect(res.ltf.substeps[0]?.detail).toContain('3717.31')
+    expect(res.ltf.substeps[0]?.detail).not.toContain('-3717')
+    expect(res.nextStepSummary).toContain('Swing Low 3716.01')
+    expect(res.nextStepSummary).toContain('+CISD')
+  })
 })
 
 describe('SignalDetail & TimeframeRadarMatrix — New ILA 2.0 Time Cycle', () => {

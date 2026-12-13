@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Check, ChevronDown, ChevronUp, Eye, RefreshCw, Sparkles, Trophy } from 'lucide-react'
-import { Button, Modal, Pagination, Skeleton } from '@/components/ui'
+import { Button, Drawer, Pagination, Skeleton } from '@/components/ui'
 import { TradeManagementTimeline } from '@/features/accounts/components/TradeManagementTimeline'
 import {
   buildPresetChips,
@@ -132,12 +132,13 @@ function TradeManagementPresetsModalInner({
   }
 
   return (
-    <Modal
+    <Drawer
       open={open}
       onClose={onClose}
-      size="2xl"
+      size="xl"
       title="Setelan Populer Komunitas"
       description="Bandingkan konfigurasi Target RR, Auto Move SL, dan Partial Close dari trade real komunitas (anonim). Klik Terapkan untuk langsung melihat pratinjaunya di form Anda."
+      bodyClassName="space-y-4"
     >
       {/* 1. Banner Ringkasan Setelan Aktif Pengguna */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/30 px-3.5 py-2.5">
@@ -538,6 +539,6 @@ function TradeManagementPresetsModalInner({
           disabled={isFetching}
         />
       )}
-    </Modal>
+    </Drawer>
   )
 }

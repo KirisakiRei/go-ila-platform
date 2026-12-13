@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -10,6 +11,12 @@ import (
 	"ila/backend/internal/service"
 	"ila/backend/internal/telegram"
 )
+
+// telegramMarkupEditor adalah kemampuan opsional untuk mengganti tombol inline
+// tanpa menimpa teks atau foto pesan (dipakai kartu sinyal bergambar).
+type telegramMarkupEditor interface {
+	EditMessageReplyMarkup(ctx context.Context, chatID string, messageID int64, buttons [][]telegram.InlineButton) error
+}
 
 // callbackUpdate adalah bagian callback_query pada payload Telegram.
 type callbackUpdate struct {
@@ -21,8 +28,10 @@ type callbackUpdate struct {
 		ID int64 `json:"id"`
 	} `json:"from"`
 	Message struct {
-		MessageID int64  `json:"message_id"`
-		Text      string `json:"text"`
+		MessageID int64             `json:"message_id"`
+		Text      string            `json:"text"`
+		Caption   string            `json:"caption"`
+		Photo     []json.RawMessage `json:"photo"`
 		Chat      struct {
 			ID int64 `json:"id"`
 		} `json:"chat"`
@@ -55,6 +64,12 @@ func (h *TelegramHandler) handleCallback(ctx context.Context, cb *callbackUpdate
 	chatID := strconv.FormatInt(cb.Message.Chat.ID, 10)
 
 	// Acknowledge before database or broker work so the Telegram spinner ends promptly.
+	if cb.Data == telegram.CallbackNoopExpired {
+		if err := h.edit.AnswerCallback(ctx, cb.ID, "Setup sudah kedaluwarsa."); err != nil {
+			h.logInfo(ctx, "menjawab tombol Telegram gagal", err)
+		}
+		return
+	}
 	if err := h.edit.AnswerCallback(ctx, cb.ID, ""); err != nil {
 		h.logInfo(ctx, "menjawab tombol Telegram gagal", err)
 	}
@@ -77,19 +92,25 @@ func (h *TelegramHandler) handleCallback(ctx context.Context, cb *callbackUpdate
 		return false
 	}
 
+	isPhoto := len(cb.Message.Photo) > 0 || (cb.Message.Text == "" && cb.Message.Caption != "")
+	originalText := cb.Message.Text
+	if originalText == "" {
+		originalText = cb.Message.Caption
+	}
+
 	switch aksi := strings.TrimSpace(cb.Data); {
 	case strings.HasPrefix(aksi, telegram.CallbackEksekusi):
 		if h.approve == nil {
 			h.kirimTeks(ctx, chatID, "Konfirmasi entry belum tersedia. Silakan buka dashboard.")
 			return
 		}
-		h.confirmEntry(ctx, user, chatID, messageID, strings.TrimPrefix(aksi, telegram.CallbackEksekusi), cb.Message.Text)
+		h.confirmEntry(ctx, user, chatID, messageID, strings.TrimPrefix(aksi, telegram.CallbackEksekusi), originalText, isPhoto)
 	case strings.HasPrefix(aksi, telegram.CallbackLewati):
 		if h.approve == nil {
 			h.kirimTeks(ctx, chatID, "Keputusan entry belum dapat diproses. Silakan buka dashboard.")
 			return
 		}
-		h.declineEntry(ctx, user, chatID, messageID, strings.TrimPrefix(aksi, telegram.CallbackLewati), cb.Message.Text)
+		h.declineEntry(ctx, user, chatID, messageID, strings.TrimPrefix(aksi, telegram.CallbackLewati), originalText, isPhoto)
 	case strings.HasPrefix(aksi, telegram.CallbackRiwayat):
 		if !butuhMenu() {
 			return
@@ -169,24 +190,55 @@ func (h *TelegramHandler) handleCallback(ctx context.Context, cb *callbackUpdate
 	}
 }
 
-// confirmEntry mengeksekusi setup lewat jalur yang sama dengan halaman
-// konfirmasi web. Seluruh syarat trading tetap diperiksa ulang di Runner.
-func (h *TelegramHandler) confirmEntry(ctx context.Context, user *model.User, chatID string, messageID int64, token, original string) {
+// confirmEntry mengeksekusi setup langsung di Telegram lewat jalur yang sama
+// dengan halaman konfirmasi web. Seluruh syarat trading tetap diperiksa ulang di Runner.
+func (h *TelegramHandler) confirmEntry(ctx context.Context, user *model.User, chatID string, messageID int64, token, original string, isPhoto bool) {
 	edit := func(msg telegram.Message) {
 		h.ketikPesan(ctx, chatID, messageID, telegram.RetainSetupContext(msg, original), nil)
 	}
+	updatePhotoButton := func(label, cbData string) bool {
+		if !isPhoto {
+			return false
+		}
+		me, ok := h.edit.(telegramMarkupEditor)
+		if !ok {
+			return false
+		}
+		if err := me.EditMessageReplyMarkup(ctx, chatID, messageID, telegram.TombolStatusSinyal(label, cbData)); err != nil &&
+			!strings.Contains(err.Error(), "message is not modified") {
+			h.logInfo(ctx, "memperbarui tombol kartu sinyal gagal", err)
+		}
+		return true
+	}
+
 	if token == "" {
+		if updatePhotoButton("⌛ Kedaluwarsa", telegram.CallbackNoopExpired) {
+			return
+		}
 		edit(telegram.FormatKedaluwarsaTautan(""))
 		return
 	}
 	hasil, err := h.approve.Confirm(ctx, user.ID, token)
 	if err != nil {
 		h.logInfo(ctx, "eksekusi dari telegram gagal", err)
+		if updatePhotoButton("⌛ Kedaluwarsa", telegram.CallbackNoopExpired) {
+			return
+		}
 		edit(telegram.FormatKedaluwarsaTautan(""))
 		return
 	}
 	if hasil.Status == model.SignalStatusRejected {
+		if updatePhotoButton("❌ Eksekusi ditolak", telegram.CallbackNoop) {
+			pesanGagal := telegram.RetainSetupContext(telegram.FormatEksekusiGagal("", "", "", hasil.Message), original)
+			if _, sendErr := h.edit.SendMessageReturningID(ctx, chatID, pesanGagal); sendErr != nil {
+				h.logInfo(ctx, "mengirim alasan penolakan eksekusi gagal", sendErr)
+			}
+			return
+		}
 		edit(telegram.FormatEksekusiGagal("", "", "", hasil.Message))
+		return
+	}
+	if updatePhotoButton("⚡ Eksekusi dikirim", telegram.CallbackNoop) {
 		return
 	}
 	edit(telegram.Message{
@@ -194,18 +246,42 @@ func (h *TelegramHandler) confirmEntry(ctx context.Context, user *model.User, ch
 	})
 }
 
-// declineEntry menandai setup dilewati dan melepas tombolnya.
-func (h *TelegramHandler) declineEntry(ctx context.Context, user *model.User, chatID string, messageID int64, token, original string) {
+// declineEntry menandai setup dilewati dan memperbarui tombolnya.
+func (h *TelegramHandler) declineEntry(ctx context.Context, user *model.User, chatID string, messageID int64, token, original string, isPhoto bool) {
 	edit := func(msg telegram.Message) {
 		h.ketikPesan(ctx, chatID, messageID, telegram.RetainSetupContext(msg, original), nil)
 	}
+	updatePhotoButton := func(label, cbData string) bool {
+		if !isPhoto {
+			return false
+		}
+		me, ok := h.edit.(telegramMarkupEditor)
+		if !ok {
+			return false
+		}
+		if err := me.EditMessageReplyMarkup(ctx, chatID, messageID, telegram.TombolStatusSinyal(label, cbData)); err != nil &&
+			!strings.Contains(err.Error(), "message is not modified") {
+			h.logInfo(ctx, "memperbarui tombol kartu sinyal gagal", err)
+		}
+		return true
+	}
+
 	if token == "" {
+		if updatePhotoButton("⌛ Kedaluwarsa", telegram.CallbackNoopExpired) {
+			return
+		}
 		edit(telegram.FormatKedaluwarsaTautan(""))
 		return
 	}
 	if _, err := h.approve.Decline(ctx, user.ID, token); err != nil {
 		h.logInfo(ctx, "melewati setup dari telegram gagal", err)
+		if updatePhotoButton("⌛ Kedaluwarsa", telegram.CallbackNoopExpired) {
+			return
+		}
 		edit(telegram.FormatKedaluwarsaTautan(""))
+		return
+	}
+	if updatePhotoButton("⏭️ Dilewati", telegram.CallbackNoop) {
 		return
 	}
 	edit(telegram.FormatDilewatiMessage("", "", ""))
