@@ -16,6 +16,8 @@ deploy/certs/
 .gitignore
 plans/
 docs/
+backups/
+*.bak-*
 .tmp-*
 
 # Compiled local binaries & logs
@@ -28,9 +30,8 @@ bin/
 *.log
 coverage.out
 coverage.html
-connectors/android/out/
-connectors/android/.gradle/
-connectors/android/app/build/
+connectors/android/
+connectors/desktop/
 
 # Local databases
 *.db
@@ -44,6 +45,7 @@ frontend/.vite
 frontend/.vitest
 frontend/coverage
 frontend/.claude
+frontend/.impeccable
 frontend/.devserver.log
 
 # IDE & OS

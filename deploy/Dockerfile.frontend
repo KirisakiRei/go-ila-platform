@@ -16,9 +16,8 @@ ENV NODE_OPTIONS="--max-old-space-size=384"
 RUN npx vite build
 
 # Runtime stage: aset statis disajikan Nginx ringan.
+# BusyBox wget sudah tersedia di nginx:1.27-alpine untuk healthcheck container.
 FROM nginx:1.27-alpine
-
-RUN apk add --no-cache wget
 
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /src/dist /usr/share/nginx/html

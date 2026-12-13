@@ -14,7 +14,9 @@ services:
   # migrasi berjalan sekali sebelum backend dan runner mulai, sehingga
   # keduanya tidak pernah menyentuh database yang tabelnya belum ada.
   migrate:
-    build: *backend-build
+    build:
+      <<: *backend-build
+      target: migrate
     entrypoint: ["/app/migrate"]
     env_file: ../.env
     # Pesan galat hanya ke stderr. Tanpa ini log berwarna `log/slog`
@@ -33,7 +35,9 @@ services:
   # menunggu layanan ini; jalankan manual dengan `make seed-admin` setelah
   # migrate selesai, lalu hapus variabel SEED_ADMIN_PASSWORD dari .env.
   seed-superadmin:
-    build: *backend-build
+    build:
+      <<: *backend-build
+      target: seed-superadmin
     entrypoint: ["/app/seed-superadmin"]
     profiles: ["seed"]
     env_file: ../.env
@@ -45,7 +49,9 @@ services:
         condition: service_healthy
 
   backend-api:
-    build: *backend-build
+    build:
+      <<: *backend-build
+      target: backend-api
     restart: unless-stopped
     env_file: ../.env
     environment:
@@ -95,7 +101,9 @@ services:
       start_period: 10s
 
   runner:
-    build: *backend-build
+    build:
+      <<: *backend-build
+      target: runner
     entrypoint: ["/app/runner"]
     restart: unless-stopped
     env_file: ../.env

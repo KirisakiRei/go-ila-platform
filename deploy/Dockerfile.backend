@@ -1,53 +1,75 @@
 # syntax=docker/dockerfile:1
 
-# Build stage
-FROM golang:1.24-alpine AS builder
+# --- Shared Go builder base -------------------------------------------------
+FROM golang:1.24-alpine AS builder-base
 
 WORKDIR /src/backend
 
-RUN apk add --no-cache git ca-certificates
+ENV CGO_ENABLED=0 \
+    GOOS=linux \
+    GOFLAGS=-p=1 \
+    GOTOOLCHAIN=local
 
-# ila-strategy adalah module terpisah di dalam repo yang sama. Ia disalin lebih
-# dulu dan diletakkan persis di ../ila-strategy, sesuai baris `replace` di
-# backend/go.mod. Tanpa ini build gagal karena Go mencari folder yang tidak ada.
-COPY ila-strategy/ /src/ila-strategy/
-
+# Salin go.mod lokal & backend lebih dulu agar unduhan modul tidak terulang
+# saat hanya kode sumber yang berubah.
+COPY ila-strategy/go.mod /src/ila-strategy/go.mod
 COPY backend/go.mod backend/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod \
     go mod download
 
+COPY ila-strategy/ /src/ila-strategy/
 COPY backend/ ./
 
-# Dua binary dari satu modul: backend-api (HTTP), runner (eksekusi), migrate.
-#
-# -p=1 membatasi one compile task at a time. Di VPS 2 vCPU / RAM 909 MB,
-# kompilasi paralel menghabiskan RAM sampai swap dan justru jauh lebih lambat.
-# Cache mount dipakai agar unduhan modul tidak diulang tiap build.
+# --- Per-service build stages (compile 1 binary per target) -----------------
+# -p=1 membatasi one compile task at a time agar aman di VPS 2 vCPU / RAM 909 MB.
+FROM builder-base AS build-api
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux GOFLAGS=-p=1 \
-    go build -trimpath -ldflags="-s -w" -o /out/backend-api ./cmd/backend-api \
- && CGO_ENABLED=0 GOOS=linux GOFLAGS=-p=1 \
-    go build -trimpath -ldflags="-s -w" -o /out/runner ./cmd/runner \
- && CGO_ENABLED=0 GOOS=linux GOFLAGS=-p=1 \
-    go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate  && CGO_ENABLED=0 GOOS=linux GOFLAGS=-p=1     go build -trimpath -ldflags="-s -w" -o /out/seed-superadmin ./cmd/seed-superadmin
+    go build -trimpath -ldflags="-s -w" -o /out/backend-api ./cmd/backend-api
 
-# Runtime stage
-FROM alpine:3.20
+FROM builder-base AS build-runner
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -ldflags="-s -w" -o /out/runner ./cmd/runner
 
-RUN apk add --no-cache ca-certificates tzdata wget \
+FROM builder-base AS build-migrate
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate
+
+FROM builder-base AS build-seed
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go build -trimpath -ldflags="-s -w" -o /out/seed-superadmin ./cmd/seed-superadmin
+
+# --- Shared runtime base ----------------------------------------------------
+# UID/GID 1001 tetap agar kepemilikan folder log di host konsisten.
+# BusyBox wget sudah tersedia di alpine:3.20 untuk healthcheck container.
+FROM alpine:3.20 AS runtime-base
+
+RUN apk add --no-cache ca-certificates tzdata \
  && addgroup -S -g 1001 app && adduser -S -G app -u 1001 app
 
-# UID/GID tetap agar folder log di host bisa diberi izin yang tepat.
-# Dengan UID acak, chown di host tidak bisa diprediksi.
-
 WORKDIR /app
-
-COPY --from=builder /out/backend-api /out/runner /out/migrate /out/seed-superadmin /app/
-COPY connectors/mt5/ /app/connectors/mt5/
-
 USER app
 
-EXPOSE 8080
+# --- Per-service runtime targets --------------------------------------------
+FROM runtime-base AS migrate
+COPY --from=build-migrate /out/migrate /app/migrate
+ENTRYPOINT ["/app/migrate"]
 
+FROM runtime-base AS seed-superadmin
+COPY --from=build-seed /out/seed-superadmin /app/seed-superadmin
+ENTRYPOINT ["/app/seed-superadmin"]
+
+FROM runtime-base AS runner
+COPY --from=build-runner /out/runner /app/runner
+EXPOSE 8081 9090
+ENTRYPOINT ["/app/runner"]
+
+# backend-api ditaruh terakhir sebagai target default bila build dipanggil tanpa --target.
+FROM runtime-base AS backend-api
+COPY --from=build-api /out/backend-api /app/backend-api
+COPY connectors/mt5/ /app/connectors/mt5/
+EXPOSE 8080
 ENTRYPOINT ["/app/backend-api"]
