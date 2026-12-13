@@ -177,41 +177,13 @@ func (s *BacktestService) hakUntuk(ctx context.Context, userID string) (backtest
 		}, nil
 	}
 
+	// Sejak Pricing v2, fitur Backtest dipindahkan khusus Admin/Superadmin.
 	tier := effectiveTier(user, s.now())
-	allowed := model.DefaultTierBacktestEnabled(tier)
-	if s.features != nil {
-		fallback := "false"
-		if allowed {
-			fallback = "true"
-		}
-		raw := strings.ToLower(strings.TrimSpace(s.features.Feature(ctx, tier, model.FeatureBacktestEnabled, fallback)))
-		allowed = raw == "true" || raw == "1"
-	}
-
-	kuota := model.DefaultTierBacktestDailyQuota(tier)
-	if s.features != nil {
-		raw := strings.TrimSpace(s.features.Feature(ctx, tier, model.FeatureBacktestDailyQuota, strconv.Itoa(kuota)))
-		if parsed, parseErr := strconv.Atoi(raw); parseErr == nil && parsed >= 0 {
-			kuota = parsed
-		}
-	}
-	if !allowed {
-		kuota = 0
-	}
-
-	batasBulan := BatasBulanFree
-	switch tier {
-	case model.TierPlus, model.TierUltimate, model.TierPioneer:
-		batasBulan = BatasBulanPlus
-	case model.TierBasic:
-		batasBulan = BatasBulanBasic
-	}
-
 	return backtestHak{
 		Tier:        tier,
-		Allowed:     allowed,
-		KuotaHarian: kuota,
-		BatasBulan:  batasBulan,
+		Allowed:     false,
+		KuotaHarian: 0,
+		BatasBulan:  BatasBulanFree,
 		MaksAktif:   MaksJobAktifPerUser,
 	}, nil
 }

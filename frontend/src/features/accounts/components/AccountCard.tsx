@@ -304,6 +304,14 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
         <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
           <ConnectorHealthBadge account={account} />
           <Badge variant="outline">{account.mode === 'auto' ? 'Auto' : 'Manual'}</Badge>
+          {account.slot_exceeded && (
+            <Badge
+              variant="outline"
+              className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+            >
+              Slot Terlampaui
+            </Badge>
+          )}
           {account.is_prop_firm && <Badge variant="muted">Prop Firm</Badge>}
           {!account.is_active && <Badge variant="muted">Nonaktif</Badge>}
         </div>
@@ -659,7 +667,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                 </Button>
                 <Button size="sm" asChild>
                   <Link to="/langganan" onClick={() => setModalKonektor(false)}>
-                    Upgrade ke Ultimate
+                    Upgrade ke Basic
                   </Link>
                 </Button>
               </div>
@@ -693,8 +701,8 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
           <div className="space-y-3 py-2 text-xs">
             {!connectorAllowed ? (
               <p className="leading-relaxed text-muted-foreground">
-                Local Connector (Windows Desktop, Android APK, dan MT5 Expert Advisor) tersedia khusus pada paket{' '}
-                <strong className="font-semibold text-foreground">Ultimate</strong>. Upgrade paket Anda untuk menjalankan order langsung dari perangkat lokal.
+                Local Connector (Windows Desktop, Android APK, dan MT5 Expert Advisor) tersedia mulai paket{' '}
+                <strong className="font-semibold text-foreground">Basic</strong>. Upgrade paket Anda untuk menjalankan order langsung dari perangkat lokal.
               </p>
             ) : connectorTokenRes ? (
               <div className="space-y-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3">

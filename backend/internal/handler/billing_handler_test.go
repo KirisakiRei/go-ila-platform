@@ -40,6 +40,12 @@ func (s *stubBillingService) PaymentMethods(context.Context, int64) ([]payment.P
 func (s *stubBillingService) Subscription(context.Context, string) (*dto.SubscriptionItem, error) {
 	return nil, nil
 }
+func (s *stubBillingService) ScheduleDowngrade(context.Context, string, string) (*dto.SubscriptionItem, error) {
+	return nil, nil
+}
+func (s *stubBillingService) CancelScheduledDowngrade(context.Context, string) (*dto.SubscriptionItem, error) {
+	return nil, nil
+}
 func (s *stubBillingService) RunGraceSweep(context.Context) (int, error) { return 0, nil }
 func (s *stubBillingService) RedeemCredit(context.Context, string, string) (*dto.CreditSummary, error) {
 	return nil, nil

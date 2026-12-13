@@ -10,64 +10,119 @@ const (
 	UserStatusDeleted   = "deleted"
 )
 
-// Tier langganan: Free bawaan, Basic/Plus/Ultimate paket publik, dan Pioneer
-// paket privat khusus undangan (inner circle).
+// Tier langganan: Free bawaan, Basic dan varian Plus (2/3/5/10 akun) paket
+// publik, Ultimate dipertahankan sebagai legacy non-publik, dan Pioneer paket
+// privat khusus undangan (inner circle).
 const (
 	TierFree     = "free"
 	TierBasic    = "basic"
 	TierPlus     = "plus"
+	TierPlus3    = "plus_3"
+	TierPlus5    = "plus_5"
+	TierPlus10   = "plus_10"
 	TierUltimate = "ultimate"
 	TierPioneer  = "pioneer"
 )
 
 // AllTiers adalah urutan baku seluruh tier yang dikenali platform.
-var AllTiers = []string{TierFree, TierBasic, TierPlus, TierUltimate, TierPioneer}
+var AllTiers = []string{TierFree, TierBasic, TierPlus, TierPlus3, TierPlus5, TierPlus10, TierUltimate, TierPioneer}
 
-// KnownTier memeriksa apakah nilai tier termasuk salah satu dari 5 tier resmi.
+// KnownTier memeriksa apakah nilai tier termasuk salah satu tier resmi.
 func KnownTier(tier string) bool {
 	switch tier {
-	case TierFree, TierBasic, TierPlus, TierUltimate, TierPioneer:
+	case TierFree, TierBasic, TierPlus, TierPlus3, TierPlus5, TierPlus10, TierUltimate, TierPioneer:
 		return true
 	default:
 		return false
 	}
 }
 
+// IsPlusTier menandai seluruh varian bundling paket Plus (2/3/5/10 akun).
+func IsPlusTier(tier string) bool {
+	switch tier {
+	case TierPlus, TierPlus3, TierPlus5, TierPlus10:
+		return true
+	default:
+		return false
+	}
+}
+
+// TierRank mengembalikan peringkat hierarki tier untuk menentukan arah
+// upgrade vs downgrade pada billing.
+func TierRank(tier string) int {
+	switch tier {
+	case TierFree:
+		return 0
+	case TierBasic:
+		return 1
+	case TierPlus:
+		return 2
+	case TierPlus3:
+		return 3
+	case TierPlus5, TierUltimate:
+		return 4
+	case TierPlus10:
+		return 5
+	case TierPioneer:
+		return 99
+	default:
+		return 0
+	}
+}
+
+// TierFamily mengelompokkan varian Plus ke keluarga "plus".
+func TierFamily(tier string) string {
+	if IsPlusTier(tier) || tier == TierUltimate {
+		return TierPlus
+	}
+	return tier
+}
+
+// TierDisplayName mengembalikan label tampilan paket yang ramah pengguna.
+func TierDisplayName(tier string) string {
+	switch tier {
+	case TierFree:
+		return "Free"
+	case TierBasic:
+		return "Basic"
+	case TierPlus:
+		return "Plus (2 Akun)"
+	case TierPlus3:
+		return "Plus (3 Akun)"
+	case TierPlus5:
+		return "Plus (5 Akun)"
+	case TierPlus10:
+		return "Plus (10 Akun)"
+	case TierUltimate:
+		return "Ultimate (Legacy)"
+	case TierPioneer:
+		return "Pioneer"
+	default:
+		return tier
+	}
+}
+
 // TierAllowsAutoExecute menandai tier yang mendukung eksekusi otomatis.
 func TierAllowsAutoExecute(tier string) bool {
-	return tier == TierPlus || tier == TierUltimate || tier == TierPioneer
+	return tier == TierBasic || IsPlusTier(tier) || tier == TierUltimate || tier == TierPioneer
 }
 
 // TierAllowsILA3 menandai tier yang dapat memilih strategi ILA 3.0.
 func TierAllowsILA3(tier string) bool {
-	return tier == TierBasic || tier == TierPlus || tier == TierUltimate || tier == TierPioneer
+	return IsPlusTier(tier) || tier == TierUltimate || tier == TierPioneer
 }
 
-// DefaultTierMaxSymbols mengembalikan cadangan batas pair ILA 2.0 per tier.
-func DefaultTierMaxSymbols(tier string) int {
+// DefaultTierAccountLimit mengembalikan cadangan batas slot akun broker per tier.
+func DefaultTierAccountLimit(tier string) int {
 	switch tier {
-	case TierPioneer:
-		return 20
-	case TierUltimate:
-		return 15
+	case TierPioneer, TierPlus10:
+		return 10
+	case TierPlus5, TierUltimate:
+		return 5
+	case TierPlus3:
+		return 3
 	case TierPlus:
-		return 12
-	case TierBasic:
-		return 6
-	default:
-		return 1
-	}
-}
-
-// DefaultTierMaxSymbolsILA3 mengembalikan cadangan batas pair ILA 3.0 per tier.
-func DefaultTierMaxSymbolsILA3(tier string) int {
-	switch tier {
-	case TierPioneer:
-		return 20
-	case TierUltimate:
-		return 15
-	case TierPlus:
-		return 12
+		return 2
 	case TierBasic:
 		return 1
 	default:
@@ -75,8 +130,36 @@ func DefaultTierMaxSymbolsILA3(tier string) int {
 	}
 }
 
-// DefaultTierMaxCycles mengembalikan cadangan batas cycle aktif per pair (0 = bebas).
-func DefaultTierMaxCycles(tier string) int {
+// DefaultTierMaxSymbols mengembalikan cadangan batas pair ILA 2.0 per tier.
+// Nilai -1 berarti semua pair katalog terbuka tanpa batas.
+func DefaultTierMaxSymbols(tier string) int {
+	switch {
+	case tier == TierPioneer || IsPlusTier(tier) || tier == TierUltimate:
+		return -1
+	case tier == TierBasic:
+		return 15
+	default:
+		return 1
+	}
+}
+
+// DefaultTierMaxSymbolsILA3 mengembalikan cadangan batas pair ILA 3.0 per tier.
+// Nilai -1 berarti semua pair katalog terbuka tanpa batas; 0 berarti tertutup.
+func DefaultTierMaxSymbolsILA3(tier string) int {
+	if IsPlusTier(tier) || tier == TierUltimate || tier == TierPioneer {
+		return -1
+	}
+	return 0
+}
+
+// DefaultTierMaxCycles mengembalikan cadangan batas cycle aktif per pair (0 = bebas semua cycle).
+func DefaultTierMaxCycles(_ string) int {
+	return 0
+}
+
+// DefaultTierMaxDailySignalsPerCycle mengembalikan batas sinyal READY_TO_ENTRY
+// per cycle per hari WIB (0 = tanpa batas).
+func DefaultTierMaxDailySignalsPerCycle(tier string) int {
 	if tier == TierFree {
 		return 2
 	}
@@ -84,66 +167,50 @@ func DefaultTierMaxCycles(tier string) int {
 }
 
 // DefaultTierMaxDailyTrades mengembalikan cadangan kuota trade harian per akun per tier.
+// Nilai 0 berarti eksekusi diblokir (Free); nilai -1 berarti bebas mengikuti preferensi trader.
 func DefaultTierMaxDailyTrades(tier string) int {
-	switch tier {
-	case TierPioneer, TierUltimate:
-		return 5
-	case TierPlus:
-		return 3
-	case TierBasic:
-		return 1
-	default:
-		return 0
+	if tier == TierBasic || IsPlusTier(tier) || tier == TierUltimate || tier == TierPioneer {
+		return -1
 	}
+	return 0
 }
 
-// DefaultTierDailyTradeWarnAt mengembalikan ambang peringatan risiko trade harian (0 = nonaktif).
-func DefaultTierDailyTradeWarnAt(tier string) int {
-	if tier == TierUltimate {
-		return 3
-	}
+// DefaultTierDailyTradeWarnAt mengembalikan ambang peringatan soft trade harian (0 = nonaktif).
+func DefaultTierDailyTradeWarnAt(_ string) int {
 	return 0
 }
 
 // DefaultTierLocalConnector menandai tier yang berhak memakai konektor lokal
 // (MT5 EA, Desktop Windows, dan Android APK).
 func DefaultTierLocalConnector(tier string) bool {
-	return tier == TierUltimate || tier == TierPioneer
+	return tier == TierBasic || IsPlusTier(tier) || tier == TierUltimate || tier == TierPioneer
 }
 
-// DefaultTierBacktestEnabled menandai tier yang berhak menjalankan backtest.
-func DefaultTierBacktestEnabled(tier string) bool {
-	return tier == TierPlus || tier == TierUltimate || tier == TierPioneer
+// DefaultTierBacktestEnabled menandai tier publik yang berhak menjalankan backtest.
+// Sejak Pricing v2, backtest dipindahkan khusus admin/superadmin (bypass lewat role).
+func DefaultTierBacktestEnabled(_ string) bool {
+	return false
 }
 
 // DefaultTierBacktestDailyQuota mengembalikan jatah run backtest harian (WIB) per tier.
-func DefaultTierBacktestDailyQuota(tier string) int {
-	switch tier {
-	case TierPioneer:
-		return 30
-	case TierUltimate:
-		return 20
-	case TierPlus:
-		return 10
-	default:
-		return 0
-	}
+func DefaultTierBacktestDailyQuota(_ string) int {
+	return 0
 }
 
 // DefaultTierReasonAI menandai tier yang berhak mengakses ILA AI.
 func DefaultTierReasonAI(tier string) bool {
-	return tier == TierBasic || tier == TierPlus || tier == TierUltimate || tier == TierPioneer
+	return tier == TierBasic || IsPlusTier(tier) || tier == TierUltimate || tier == TierPioneer
 }
 
 // DefaultTierAIDailyQuota mengembalikan jatah pesan chat ILA AI harian (WIB) per tier.
 func DefaultTierAIDailyQuota(tier string) int {
-	switch tier {
-	case TierPioneer, TierUltimate:
+	switch {
+	case tier == TierPioneer:
 		return 100
-	case TierPlus:
-		return 50
-	case TierBasic:
-		return 20
+	case IsPlusTier(tier) || tier == TierUltimate:
+		return 80
+	case tier == TierBasic:
+		return 25
 	default:
 		return 0
 	}

@@ -138,9 +138,9 @@ export function Mt5SetupWizard({
             <Lock className="h-4 w-4" aria-hidden="true" />
           </div>
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="font-semibold text-foreground">MetaTrader 5 EA tersedia di paket Ultimate</p>
+            <p className="font-semibold text-foreground">MetaTrader 5 EA tersedia mulai paket Basic</p>
             <p className="leading-relaxed text-muted-foreground">
-              Hubungkan MetaTrader 5 PC/VPS serta aplikasi Local Connector Windows & Android langsung dari IP perangkat Anda dengan paket Ultimate.
+              Hubungkan MetaTrader 5 PC/VPS serta aplikasi Local Connector Windows & Android langsung dari IP perangkat Anda mulai paket Basic.
             </p>
           </div>
         </div>
@@ -150,7 +150,7 @@ export function Mt5SetupWizard({
             onClick={() => onDone?.()}
             className="inline-flex h-8 items-center justify-center rounded-md bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90"
           >
-            Lihat Paket Ultimate
+            Lihat Paket Basic
           </Link>
         </div>
       </div>

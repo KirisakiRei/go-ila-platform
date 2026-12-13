@@ -32,6 +32,7 @@ import {
   type PaymentMethodOption,
 } from '@/pages/components/checkout-payment'
 import { PaymentChannelBadge } from '@/pages/components/QrisCanvas'
+import type { BillingSubscription, PriceQuote } from '@/types/admin'
 import type { TimePair } from '@/types/api'
 
 type CheckoutResult = {
@@ -90,9 +91,35 @@ export default function CheckoutPage() {
   const [couponDiscount, setCouponDiscount] = useState<number>(0)
   const [useCredit, setUseCredit] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [scheduleNotice, setScheduleNotice] = useState<string | null>(null)
   const [createdInvoice, setCreatedInvoice] = useState<CheckoutInvoiceState | null>(null)
 
   const plans = useQuery({ queryKey: ['public', 'plans'], queryFn: publicPlanApi.list })
+
+  const quoteQuery = useQuery({
+    queryKey: ['billing', 'quote', planCodeParam, appliedCoupon ?? '', useCredit],
+    queryFn: () => {
+      const qs = new URLSearchParams({ plan_code: planCodeParam })
+      if (appliedCoupon) qs.set('coupon_code', appliedCoupon)
+      if (useCredit) qs.set('use_credit', 'true')
+      return request<PriceQuote>(`/billing/quote?${qs.toString()}`)
+    },
+    enabled: Boolean(planCodeParam) && !invoiceParam && !createdInvoice,
+    retry: false,
+  })
+  const quote = quoteQuery.data ?? null
+
+  const scheduleDowngrade = useMutation({
+    mutationFn: () =>
+      request<BillingSubscription>('/billing/downgrade/schedule', {
+        method: 'POST',
+        body: { plan_code: planCodeParam },
+      }),
+    onSuccess: () => {
+      setScheduleNotice('Perubahan paket dijadwalkan untuk aktif otomatis di akhir periode berjalan.')
+      void queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] })
+    },
+  })
 
   const activeInvoiceNumber = createdInvoice?.number ?? invoiceParam
 
@@ -145,9 +172,15 @@ export default function CheckoutPage() {
   }, [plans.data, effectivePlanCode])
 
   const benefits = activePlan ? formatPlanBenefits(activePlan) : []
-  const basePrice = activePlan?.price_usd_cents ?? 300
-  const finalPrice = Math.max(0, basePrice - couponDiscount)
-  const fxRate = activePlan?.fx_rate ?? 0
+  const basePrice = quote?.subtotal_usd_cents ?? activePlan?.price_usd_cents ?? 300
+  const prorationDiscount = quote?.proration_usd_cents ?? 0
+  const effectiveCouponDiscount = quote ? quote.discount_usd_cents : couponDiscount
+  const creditDiscount = quote?.credit_used_usd_cents ?? 0
+  const finalPrice = quote ? quote.total_usd_cents : Math.max(0, basePrice - effectiveCouponDiscount)
+  const fxRate = quote?.fx_rate || activePlan?.fx_rate || 0
+  const downgradeNoCoupon = Boolean(quote?.downgrade_no_coupon)
+  const requiresScheduleDowngrade = Boolean(quote?.requires_schedule_downgrade)
+  const isUpgradeProration = quote?.billing_action === 'upgrade' && prorationDiscount > 0
 
   // Ambil daftar metode & biaya layanan dinamis dari gateway (Fiat + Crypto).
   const methodsQuery = useQuery({
@@ -190,7 +223,9 @@ export default function CheckoutPage() {
         method: 'POST',
         body: {
           plan_code: planCodeParam,
-          coupon_code: appliedCoupon ?? (coupon.trim() ? coupon.trim().toUpperCase() : undefined),
+          coupon_code: downgradeNoCoupon
+            ? undefined
+            : (appliedCoupon ?? (coupon.trim() ? coupon.trim().toUpperCase() : undefined)),
           use_credit: useCredit,
           payment_method: selectedMethod,
         },
@@ -311,13 +346,28 @@ export default function CheckoutPage() {
         onCopy={handleCopy}
         basePrice={basePrice}
         finalPrice={finalPrice}
+        prorationDiscount={isUpgradeProration ? prorationDiscount : 0}
+        creditDiscount={creditDiscount}
+        minFloorApplied={Boolean(quote?.min_floor_applied)}
+        downgradeNoCoupon={downgradeNoCoupon}
+        requiresScheduleDowngrade={requiresScheduleDowngrade}
+        isSchedulingDowngrade={scheduleDowngrade.isPending}
+        scheduleNotice={scheduleNotice}
+        onScheduleDowngrade={() => scheduleDowngrade.mutate()}
         fxRate={fxRate}
         estimatedTotal={estimatedTotal}
         estimatedTotalIDR={estimatedTotalIDR}
         coupon={coupon}
         onCouponChange={setCoupon}
         appliedCoupon={appliedCoupon}
-        couponDiscount={couponDiscount}
+        couponDiscount={effectiveCouponDiscount}
+        couponError={
+          appliedCoupon && quoteQuery.isError
+            ? quoteQuery.error instanceof Error
+              ? quoteQuery.error.message
+              : 'Kode voucher tidak dapat diterapkan.'
+            : null
+        }
         onApplyCoupon={handleApplyCoupon}
         onRemoveCoupon={() => {
           setAppliedCoupon(null)
@@ -550,44 +600,59 @@ export default function CheckoutPage() {
                       <Tag className="h-3.5 w-3.5 text-muted-foreground" />
                       <span>Voucher &amp; Saldo Kredit</span>
                     </div>
-                    <div className="flex gap-2">
-                      <Label htmlFor="coupon-input" className="sr-only">
-                        Kode Voucher
-                      </Label>
-                      <Input
-                        id="coupon-input"
-                        value={coupon}
-                        onChange={(e) => setCoupon(e.target.value.toUpperCase())}
-                        placeholder="Kode promo (opsional)"
-                        className="h-8 bg-background font-mono text-xs"
-                      />
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={handleApplyCoupon}
-                        disabled={!coupon.trim()}
-                        className="h-8 shrink-0 text-xs font-semibold"
-                      >
-                        Terapkan
-                      </Button>
-                    </div>
-                    {appliedCoupon && (
-                      <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-800 dark:text-emerald-300">
-                        <span>
-                          Voucher <strong>{appliedCoupon}</strong> diterapkan
-                        </span>
-                        <button
-                          type="button"
-                          className="text-[11px] text-muted-foreground underline hover:text-foreground"
-                          onClick={() => {
-                            setAppliedCoupon(null)
-                            setCouponDiscount(0)
-                            setCoupon('')
-                          }}
-                        >
-                          Hapus
-                        </button>
-                      </div>
+                    {downgradeNoCoupon ? (
+                      <p className="rounded-lg border border-border bg-background/80 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
+                        Pembayaran downgrade paket berlaku harga penuh tanpa kupon atau voucher.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex gap-2">
+                          <Label htmlFor="coupon-input" className="sr-only">
+                            Kode Voucher
+                          </Label>
+                          <Input
+                            id="coupon-input"
+                            value={coupon}
+                            onChange={(e) => setCoupon(e.target.value.toUpperCase())}
+                            placeholder="Kode promo (opsional)"
+                            className="h-8 bg-background font-mono text-xs"
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={handleApplyCoupon}
+                            disabled={!coupon.trim()}
+                            className="h-8 shrink-0 text-xs font-semibold"
+                          >
+                            Terapkan
+                          </Button>
+                        </div>
+                        {appliedCoupon && quoteQuery.isError && (
+                          <p className="text-[11px] text-destructive">
+                            {quoteQuery.error instanceof Error
+                              ? quoteQuery.error.message
+                              : 'Kode voucher tidak dapat diterapkan.'}
+                          </p>
+                        )}
+                        {appliedCoupon && !quoteQuery.isError && (
+                          <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-800 dark:text-emerald-300">
+                            <span>
+                              Voucher <strong>{appliedCoupon}</strong> diterapkan
+                            </span>
+                            <button
+                              type="button"
+                              className="text-[11px] text-muted-foreground underline hover:text-foreground"
+                              onClick={() => {
+                                setAppliedCoupon(null)
+                                setCouponDiscount(0)
+                                setCoupon('')
+                              }}
+                            >
+                              Hapus
+                            </button>
+                          </div>
+                        )}
+                      </>
                     )}
                     <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-foreground">
                       <input
@@ -606,17 +671,33 @@ export default function CheckoutPage() {
                       <span>Harga Paket ({activePlan?.name ?? effectivePlanCode})</span>
                       <span className="font-medium tabular-nums text-foreground">{formatUSD(basePrice)}</span>
                     </div>
-                    {couponDiscount > 0 && (
+                    {isUpgradeProration && (
                       <div className="flex justify-between font-medium text-emerald-600 dark:text-emerald-400">
-                        <span>Potongan Voucher</span>
-                        <span className="tabular-nums">- {formatUSD(couponDiscount)}</span>
+                        <span>Potongan Prorata Sisa Paket Lama</span>
+                        <span className="tabular-nums">- {formatUSD(prorationDiscount)}</span>
                       </div>
                     )}
-                    {useCredit && (
+                    {effectiveCouponDiscount > 0 && (
+                      <div className="flex justify-between font-medium text-emerald-600 dark:text-emerald-400">
+                        <span>Potongan Voucher</span>
+                        <span className="tabular-nums">- {formatUSD(effectiveCouponDiscount)}</span>
+                      </div>
+                    )}
+                    {creditDiscount > 0 ? (
+                      <div className="flex justify-between font-medium text-emerald-600 dark:text-emerald-400">
+                        <span>Saldo Kredit Digunakan</span>
+                        <span className="tabular-nums">- {formatUSD(creditDiscount)}</span>
+                      </div>
+                    ) : useCredit ? (
                       <div className="flex justify-between text-muted-foreground">
                         <span>Saldo Kredit</span>
                         <span>Dihitung otomatis saat terbit</span>
                       </div>
+                    ) : null}
+                    {quote?.min_floor_applied && (
+                      <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                        Minimal tagihan gateway $1.00 diterapkan untuk transaksi berbayar.
+                      </p>
                     )}
                     <div className="flex justify-between text-muted-foreground">
                       <span>Metode Dipilih</span>
@@ -667,14 +748,39 @@ export default function CheckoutPage() {
                   </div>
 
                   <div className="space-y-2 pt-1">
-                    <Button
-                      className="w-full gap-1.5 text-xs font-semibold"
-                      size="sm"
-                      disabled={checkout.isPending}
-                      onClick={() => checkout.mutate()}
-                    >
-                      {checkout.isPending ? 'Memproses Tagihan...' : 'Konfirmasi & Buat Tagihan'}
-                    </Button>
+                    {isUpgradeProration && (
+                      <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11.5px] text-emerald-800 dark:text-emerald-300">
+                        Upgrade aktif langsung hari ini untuk 30 hari penuh.
+                      </p>
+                    )}
+                    {scheduleNotice && <Alert>{scheduleNotice}</Alert>}
+                    {requiresScheduleDowngrade ? (
+                      <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+                        <p className="leading-relaxed text-foreground">
+                          Paket Anda saat ini masih aktif. Perubahan ke paket lebih rendah dijadwalkan untuk mulai
+                          pada akhir periode berjalan tanpa potongan voucher.
+                        </p>
+                        <Button
+                          className="w-full text-xs font-semibold"
+                          size="sm"
+                          disabled={scheduleDowngrade.isPending}
+                          onClick={() => scheduleDowngrade.mutate()}
+                        >
+                          {scheduleDowngrade.isPending
+                            ? 'Menjadwalkan…'
+                            : 'Jadwalkan Ganti Paket di Akhir Periode'}
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        className="w-full gap-1.5 text-xs font-semibold"
+                        size="sm"
+                        disabled={checkout.isPending}
+                        onClick={() => checkout.mutate()}
+                      >
+                        {checkout.isPending ? 'Memproses Tagihan...' : 'Konfirmasi & Buat Tagihan'}
+                      </Button>
+                    )}
                     <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
                       Dengan melanjutkan, Anda menyetujui Ketentuan Layanan dan Kebijakan Pengembalian Dana ILA
                       Platform.

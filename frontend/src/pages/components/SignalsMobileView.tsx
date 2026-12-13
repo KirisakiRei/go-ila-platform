@@ -55,6 +55,8 @@ type SignalsMobileViewProps = {
   isFetching: boolean
   refetch: () => Promise<unknown>
   adaIla3: boolean
+  ila3UnderDev?: boolean
+  isAdmin?: boolean
   activeStrategyFilter: 'ila-2.0' | 'ila-3.0'
   onSelectStrategy: (strat: 'ila-2.0' | 'ila-3.0') => void
   filteredSignals: Signal[]
@@ -84,6 +86,8 @@ export function SignalsMobileView({
   isFetching,
   refetch,
   adaIla3,
+  ila3UnderDev = false,
+  isAdmin = false,
   activeStrategyFilter,
   onSelectStrategy,
   filteredSignals,
@@ -686,7 +690,7 @@ export function SignalsMobileView({
       )}
 
       {/* 3. Tab Utama Pemisah Metode: ILA 2.0 vs ILA 3.0 */}
-      {adaIla3 && (
+      {(adaIla3 || ila3UnderDev) && (
         <div
           role="tablist"
           aria-label="Metode analisis"
@@ -711,13 +715,36 @@ export function SignalsMobileView({
                     : 'border-transparent text-muted-foreground hover:text-foreground',
                 )}
               >
-                {strat === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
+                {strat === 'ila-2.0' ? 'ILA 2.0' : ila3UnderDev ? 'ILA 3.0 (Dev)' : 'ILA 3.0'}
               </button>
             )
           })}
         </div>
       )}
 
+      {activeStrategyFilter === 'ila-3.0' && ila3UnderDev && !isAdmin ? (
+        <div className="rounded-2xl border border-border bg-card px-5 py-10 text-center">
+          <Badge variant="outline" className="text-[10.5px]">
+            Under Development
+          </Badge>
+          <h3 className="mt-3 text-sm font-semibold text-foreground">
+            ILA 3.0 sedang dalam tahap pengembangan
+          </h3>
+          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+            Strategi ILA 3.0 sedang disempurnakan sebelum dibuka untuk pelanggan Plus. Pantau peluang aktif melalui
+            tab ILA 2.0.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-4 text-xs"
+            onClick={() => onSelectStrategy('ila-2.0')}
+          >
+            Kembali ke ILA 2.0
+          </Button>
+        </div>
+      ) : (
+      <>
       {/* 4. Call Entry Alert Banner (Pinned jika ada sinyal siap eksekusi) */}
       <CallEntryAlertBanner signals={baseSignals} />
 
@@ -932,6 +959,8 @@ export function SignalsMobileView({
         <div data-tour={allPairs.length === 0 ? 'signals-grid' : undefined} className="space-y-3">
           {signalListBlock}
         </div>
+      )}
+      </>
       )}
     </div>
   )

@@ -6,7 +6,6 @@ import {
   BookOpen,
   Bug,
   CreditCard,
-  FlaskConical,
   HelpCircle,
   Info,
   LayoutDashboard,
@@ -96,7 +95,6 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Analisis',
     items: [
       { to: '/jurnal', label: 'Jurnal', short: 'Jurnal', icon: BookOpen },
-      { to: '/backtest', label: 'Backtest', short: 'Backtest', icon: FlaskConical },
       { to: '/asisten', label: 'ILA AI', short: 'ILA AI', icon: MessageSquareText },
     ],
   },

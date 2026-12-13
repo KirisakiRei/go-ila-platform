@@ -115,6 +115,9 @@ type AccountResponse struct {
 	// Pengaturan khusus akun Crypto Perpetual Futures.
 	DefaultLeverage int    `json:"default_leverage,omitempty"`
 	MarginMode      string `json:"margin_mode,omitempty"`
+	// SlotExceeded menandai akun berada di luar batas slot paket aktif saat ini
+	// (misal pasca downgrade/expired) sehingga eksekusinya dijeda tanpa menghapus akun.
+	SlotExceeded bool `json:"slot_exceeded,omitempty"`
 }
 
 // CryptoExchangeOption menjelaskan ketersediaan satu bursa Crypto Futures di UI.

@@ -73,6 +73,23 @@ type ToolDeps struct {
 	Clock          func() time.Time
 }
 
+// ToolDefinitionsForRole mengembalikan daftar skema tool yang diizinkan sesuai
+// peran pengguna. Tool backtest disembunyikan untuk user non-admin.
+func ToolDefinitionsForRole(isAdmin bool) []ToolDefinition {
+	all := ToolDefinitions()
+	if isAdmin {
+		return all
+	}
+	out := make([]ToolDefinition, 0, len(all))
+	for _, t := range all {
+		if t.Function.Name == "run_backtest" || t.Function.Name == "get_backtest_summary" {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 // ToolDefinitions mengembalikan skema 7 tool resmi yang dikenali 9router.
 func ToolDefinitions() []ToolDefinition {
 	return []ToolDefinition{
@@ -403,24 +420,12 @@ func requireBacktestTier(ctx context.Context, deps ToolDeps, userID string) *Too
 	if deps.Users == nil {
 		return nil
 	}
-	tier, isAdmin := effectiveTierForTool(ctx, deps, userID)
+	_, isAdmin := effectiveTierForTool(ctx, deps, userID)
 	if isAdmin {
 		return nil
 	}
-	allowed := model.DefaultTierBacktestEnabled(tier)
-	if deps.Features != nil {
-		fallback := "false"
-		if allowed {
-			fallback = "true"
-		}
-		raw := strings.ToLower(strings.TrimSpace(deps.Features.Feature(ctx, tier, model.FeatureBacktestEnabled, fallback)))
-		allowed = raw == "true" || raw == "1"
-	}
-	if !allowed {
-		res := toolErr("FORBIDDEN", "Fitur backtest hanya tersedia mulai paket Plus ke atas. Silakan upgrade paket Anda terlebih dahulu.", "Backtest khusus Plus+")
-		return &res
-	}
-	return nil
+	res := toolErr("FORBIDDEN", "Fitur backtest hanya tersedia untuk admin.", "Backtest khusus admin")
+	return &res
 }
 
 func resolveSymbolHint(ctx context.Context, deps ToolDeps, raw string) string {
@@ -961,20 +966,10 @@ func execGetWatchlistAndQuotas(ctx context.Context, deps ToolDeps, userID string
 		}
 	}
 
-	symbolLimit := 1
-	switch tier {
-	case "basic":
-		symbolLimit = 6
-	case "plus", "trial":
-		symbolLimit = 12
-	case "ultimate":
-		symbolLimit = 15
-	case "pioneer":
-		symbolLimit = 20
-	}
+	symbolLimit := model.DefaultTierMaxSymbols(tier)
 	if deps.Features != nil {
 		raw := deps.Features.Feature(ctx, tier, model.FeatureMaxSymbols, strconv.Itoa(symbolLimit))
-		if v, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && v > 0 {
+		if v, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && (v > 0 || v == -1) {
 			symbolLimit = v
 		}
 	}

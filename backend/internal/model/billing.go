@@ -6,15 +6,33 @@ import "time"
 // dan disalin ke invoice saat terbit sehingga perubahan harga tidak mengubah
 // invoice lama (plans/08 §3.3, plans/33).
 type Plan struct {
-	Code          string    `gorm:"primaryKey;type:varchar(20)" json:"code"`
-	Name          string    `gorm:"type:varchar(80);not null" json:"name"`
-	PriceUSDCents int64     `gorm:"not null;default:0;column:price_usd_cents" json:"price_usd_cents"`
-	Interval      string    `gorm:"type:varchar(20);not null;default:monthly" json:"interval"`
-	IsActive      bool      `gorm:"not null;default:true" json:"is_active"`
-	IsPublic      bool      `gorm:"not null;default:true" json:"is_public"`
-	SortOrder     int       `gorm:"not null;default:0" json:"sort_order"`
-	Description   string    `gorm:"type:varchar(255);not null;default:''" json:"description"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	Code              string    `gorm:"primaryKey;type:varchar(20)" json:"code"`
+	Name              string    `gorm:"type:varchar(80);not null" json:"name"`
+	PriceUSDCents     int64     `gorm:"not null;default:0;column:price_usd_cents" json:"price_usd_cents"`
+	CompareAtUSDCents int64     `gorm:"not null;default:0;column:compare_at_usd_cents" json:"compare_at_usd_cents"`
+	Interval          string    `gorm:"type:varchar(20);not null;default:monthly" json:"interval"`
+	IsActive          bool      `gorm:"not null;default:true" json:"is_active"`
+	IsPublic          bool      `gorm:"not null;default:true" json:"is_public"`
+	SortOrder         int       `gorm:"not null;default:0" json:"sort_order"`
+	Description       string    `gorm:"type:varchar(255);not null;default:''" json:"description"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+// ComputeDiscountPercent menghitung persentase diskon tampilan (dibulatkan ke
+// bilangan bulat terdekat) dari harga coret terhadap harga jual aktif.
+func ComputeDiscountPercent(compareAtUSDCents, priceUSDCents int64) int {
+	if compareAtUSDCents <= 0 || priceUSDCents < 0 || compareAtUSDCents <= priceUSDCents {
+		return 0
+	}
+	diff := compareAtUSDCents - priceUSDCents
+	pct := (diff*100 + compareAtUSDCents/2) / compareAtUSDCents
+	if pct < 0 {
+		return 0
+	}
+	if pct > 99 {
+		return 99
+	}
+	return int(pct)
 }
 
 // TableName menetapkan nama tabel.
@@ -50,14 +68,15 @@ const (
 	// kendali platform.
 	FeatureMaxTotalRisk = "max_total_risk"
 	// Kunci fitur restrukturisasi 5 tier (plans/30).
-	FeatureMaxCycles          = "max_cycles"
-	FeatureMaxSymbolsILA3     = "max_symbols_ila3"
-	FeatureMaxDailyTrades     = "max_daily_trades"
-	FeatureDailyTradeWarnAt   = "daily_trade_warn_at"
-	FeatureLocalConnector     = "local_connector"
-	FeatureBacktestEnabled    = "backtest_enabled"
-	FeatureBacktestDailyQuota = "backtest_daily_quota"
-	FeatureAIDailyQuota       = "ai_daily_quota"
+	FeatureMaxCycles               = "max_cycles"
+	FeatureMaxSymbolsILA3          = "max_symbols_ila3"
+	FeatureMaxDailyTrades          = "max_daily_trades"
+	FeatureDailyTradeWarnAt        = "daily_trade_warn_at"
+	FeatureLocalConnector          = "local_connector"
+	FeatureBacktestEnabled         = "backtest_enabled"
+	FeatureBacktestDailyQuota      = "backtest_daily_quota"
+	FeatureAIDailyQuota            = "ai_daily_quota"
+	FeatureMaxDailySignalsPerCycle = "max_daily_signals_per_cycle"
 )
 
 // PriceOverride adalah harga kampanye (USD cents) untuk satu paket.

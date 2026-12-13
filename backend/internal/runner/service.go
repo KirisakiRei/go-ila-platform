@@ -225,6 +225,12 @@ type Service struct {
 	signalLocks   map[string]*sync.Mutex
 	recentCancels map[string]earlySignalCancel
 
+	// freeQuotaMu menjaga kuota sinyal READY_TO_ENTRY harian per cycle (WIB)
+	// bagi user dengan max_daily_signals_per_cycle > 0 (tier Free).
+	freeQuotaMu     sync.Mutex
+	freeQuotaDayWIB string
+	freeQuotaCounts map[string]int
+
 	// protectionCooldown menahan retry aksi Break Even / Partial Close yang
 	// baru gagal dari broker agar tidak membanjiri API di setiap tick monitor.
 	protectionCooldown   map[string]time.Time
@@ -1015,6 +1021,21 @@ func (s *Service) fanOutWatchOnlyUsers(
 		if !s.userWantsSignal(ctx, user.ID, signal) {
 			continue
 		}
+		if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) && user.Role != "admin" && user.Role != "superadmin" {
+			continue
+		}
+		tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+		if maxPerCycle := s.tierMaxDailySignalsPerCycle(ctx, tier); maxPerCycle > 0 {
+			if !s.allowFreeCycleSignal(ctx, user.ID, signal, now, maxPerCycle) {
+				s.logger.Info("kuota sinyal harian per cycle tier free tercapai",
+					"evt", "signal.free.cycle_quota_reached",
+					"user_id", user.ID,
+					"signal_id", signal.SignalID,
+					"cycle", strings.ToUpper(signal.Htf)+"/"+strings.ToUpper(signal.Ltf),
+					"limit", maxPerCycle)
+				continue
+			}
+		}
 		note := pesanPeluang(signal)
 		s.recordUserSignal(ctx, user.ID, signal.SignalID, model.SignalStatusOpportunity, note, nil)
 		s.pub.PublishSignal(ctx, user.ID, signal.SignalID, model.SignalStatusOpportunity, note)
@@ -1044,6 +1065,13 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 
 	now := s.opts.Clock()
 	tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+
+	if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) && user.Role != "admin" && user.Role != "superadmin" {
+		return nil
+	}
+	if !s.accountWithinTierSlotLimit(ctx, user.ID, account.ID, tier) {
+		return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectSlotLimitExceeded)
+	}
 
 	// [1] Sinyal sah?
 	if reason := s.validateSignal(ctx, signal, now); reason != RejectNone {
@@ -1452,10 +1480,111 @@ func (s *Service) tierMaxDailyTrades(ctx context.Context, tier string) int {
 	}
 	raw := s.opts.TierFeatures.Feature(ctx, tier, model.FeatureMaxDailyTrades, strconv.Itoa(fallback))
 	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || v < -1 {
+		return fallback
+	}
+	return v
+}
+
+func (s *Service) tierAccountLimit(ctx context.Context, tier string) int {
+	fallback := model.DefaultTierAccountLimit(tier)
+	if s.opts.TierFeatures == nil {
+		return fallback
+	}
+	raw := s.opts.TierFeatures.Feature(ctx, tier, model.FeatureAccountLimit, strconv.Itoa(fallback))
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || v < 0 {
 		return fallback
 	}
 	return v
+}
+
+func (s *Service) tierMaxDailySignalsPerCycle(ctx context.Context, tier string) int {
+	fallback := model.DefaultTierMaxDailySignalsPerCycle(tier)
+	if s.opts.TierFeatures == nil {
+		return fallback
+	}
+	raw := s.opts.TierFeatures.Feature(ctx, tier, model.FeatureMaxDailySignalsPerCycle, strconv.Itoa(fallback))
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || v < 0 {
+		return fallback
+	}
+	return v
+}
+
+// freeCycleSignalCounter adalah kontrak opsional pada Store untuk membaca
+// hitungan sinyal READY_TO_ENTRY harian per cycle dari DB (warm-up pasca restart).
+type freeCycleSignalCounter interface {
+	CountUserOpportunityByCycleOnDate(ctx context.Context, userID, dayWIB, htf, ltf string) (int64, error)
+}
+
+func (s *Service) allowFreeCycleSignal(ctx context.Context, userID string, signal *model.Signal, now time.Time, limit int) bool {
+	if limit <= 0 {
+		return true
+	}
+	dayWIB := now.In(WIB).Format("2006-01-02")
+	htf := strings.ToUpper(strings.TrimSpace(signal.Htf))
+	ltf := strings.ToUpper(strings.TrimSpace(signal.Ltf))
+	key := userID + "|" + htf + "/" + ltf
+
+	s.freeQuotaMu.Lock()
+	defer s.freeQuotaMu.Unlock()
+
+	if s.freeQuotaDayWIB != dayWIB || s.freeQuotaCounts == nil {
+		s.freeQuotaDayWIB = dayWIB
+		s.freeQuotaCounts = make(map[string]int)
+	}
+	count, exists := s.freeQuotaCounts[key]
+	if !exists {
+		if counter, ok := s.store.(freeCycleSignalCounter); ok {
+			if dbCount, err := counter.CountUserOpportunityByCycleOnDate(ctx, userID, dayWIB, htf, ltf); err == nil {
+				count = int(dbCount)
+			}
+		}
+		s.freeQuotaCounts[key] = count
+	}
+	if count >= limit {
+		return false
+	}
+	s.freeQuotaCounts[key] = count + 1
+	return true
+}
+
+// accountWithinTierSlotLimit memastikan akun termasuk dalam N akun aktif pertama
+// sesuai kapasitas paket aktif user (urut created_at ASC, id ASC).
+func (s *Service) accountWithinTierSlotLimit(ctx context.Context, userID, accountID, tier string) bool {
+	if tier == "" {
+		return true
+	}
+	limit := s.tierAccountLimit(ctx, tier)
+	if limit <= 0 {
+		return false
+	}
+	accounts, err := s.store.ListBrokerAccountsByUser(ctx, userID)
+	if err != nil || len(accounts) <= limit {
+		return true
+	}
+	active := make([]model.BrokerAccount, 0, len(accounts))
+	for _, a := range accounts {
+		if a.IsActive {
+			active = append(active, a)
+		}
+	}
+	if len(active) <= limit {
+		return true
+	}
+	sort.Slice(active, func(i, j int) bool {
+		if active[i].CreatedAt.Equal(active[j].CreatedAt) {
+			return active[i].ID < active[j].ID
+		}
+		return active[i].CreatedAt.Before(active[j].CreatedAt)
+	})
+	for i := 0; i < limit && i < len(active); i++ {
+		if active[i].ID == accountID {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) tierDailyTradeWarnAt(ctx context.Context, tier string) int {
@@ -1480,8 +1609,38 @@ func (s *Service) tierDailyTradeWarnAt(ctx context.Context, tier string) int {
 func (s *Service) accountPolicy(ctx context.Context, account *model.BrokerAccount, tier string) DailyPolicy {
 	p := s.policy(ctx)
 	tierMax := s.tierMaxDailyTrades(ctx, tier)
-	if tier != "" && tierMax <= 0 {
+	if tier != "" && tierMax == 0 {
 		return DailyPolicy{MaxTrades: 0, StopAfterWin: false, MaxWinStop: 0, MaxLosses: 0}
+	}
+
+	// tierMax < 0 berarti platform membebaskan batas trade harian dan menghormati
+	// preferensi masing-masing akun (-1 = tanpa batas, >=1 = batas pribadi trader).
+	if tierMax < 0 {
+		if account != nil && account.MaxDailyTrades == model.UnlimitedMaxDailyTrades {
+			p.MaxTrades = model.UnlimitedMaxDailyTrades
+			p.MaxLosses = 0
+		} else if account != nil && account.MaxDailyTrades >= model.MinMaxDailyTrades {
+			maxT := account.MaxDailyTrades
+			if maxT > model.MaxMaxDailyTrades {
+				maxT = model.MaxMaxDailyTrades
+			}
+			p.MaxTrades = maxT
+			if maxT > p.MaxLosses {
+				p.MaxLosses = maxT
+			}
+		} else {
+			p.MaxTrades = model.UnlimitedMaxDailyTrades
+			p.MaxLosses = 0
+		}
+		if account != nil {
+			winStop := account.EffectiveMaxWinStop()
+			if p.MaxTrades > 0 && winStop > p.MaxTrades {
+				winStop = p.MaxTrades
+			}
+			p.MaxWinStop = winStop
+			p.StopAfterWin = winStop > 0
+		}
+		return p
 	}
 
 	maxT := p.MaxTrades
@@ -2160,8 +2319,14 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 
 	tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
 	tierMaxTrades := s.tierMaxDailyTrades(ctx, tier)
-	if tierMaxTrades <= 0 {
+	if tierMaxTrades == 0 {
 		return RejectEntitlement, nil
+	}
+	if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) && user.Role != "admin" && user.Role != "superadmin" {
+		return RejectEntitlement, nil
+	}
+	if !s.accountWithinTierSlotLimit(ctx, userID, account.ID, tier) {
+		return RejectSlotLimitExceeded, nil
 	}
 
 	// Kunci akun juga berlaku di jalur manual: dua klik konfirmasi yang tiba

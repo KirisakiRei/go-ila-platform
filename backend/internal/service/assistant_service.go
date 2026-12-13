@@ -106,6 +106,7 @@ func (s *assistantService) lockUser(userID string) func() {
 
 type assistantAccess struct {
 	Allowed    bool
+	IsAdmin    bool
 	Tier       string
 	DailyLimit int
 }
@@ -122,7 +123,7 @@ func (s *assistantService) accessFor(ctx context.Context, userID string) (assist
 		return assistantAccess{}, apperror.ErrNotFound
 	}
 	if user.Role == "admin" || user.Role == "superadmin" {
-		return assistantAccess{Allowed: true, Tier: model.TierPioneer, DailyLimit: 0}, nil
+		return assistantAccess{Allowed: true, IsAdmin: true, Tier: model.TierPioneer, DailyLimit: 0}, nil
 	}
 	tier := effectiveTier(user, s.deps.Clock())
 	allowed := model.DefaultTierReasonAI(tier)
@@ -400,7 +401,7 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 		{Role: "user", Content: userText, CreatedAt: now},
 	}
 	var usedTools []assistant.UsedToolMeta
-	toolsSchema := assistant.ToolDefinitions()
+	toolsSchema := assistant.ToolDefinitionsForRole(access.IsAdmin)
 	temp := 0.2
 
 	var finalAssistantContent string

@@ -449,11 +449,15 @@ func TestModeAutoHanyaPlus(t *testing.T) {
 	user := newTestUser("basic")
 	svc, _, _ := newTestAccountService(t, user, &fakeStrategies{ila3: "off"})
 
-	_, err := svc.Create(context.Background(), userIDTest, dto.CreateAccountRequest{
+	// Sejak Pricing v2, tier Basic mengizinkan mode eksekusi otomatis.
+	acc, err := svc.Create(context.Background(), userIDTest, dto.CreateAccountRequest{
 		BrokerType: "matchtrader", Token: sampleToken, Mode: "auto",
 	})
-	if err == nil {
-		t.Fatal("mode auto pada tier Basic seharusnya ditolak")
+	if err != nil {
+		t.Fatalf("mode auto pada tier Basic seharusnya diizinkan: %v", err)
+	}
+	if acc.Mode != "auto" {
+		t.Fatalf("mode = %q, ingin auto", acc.Mode)
 	}
 }
 
@@ -510,8 +514,16 @@ func TestSubscribeILA3PerluPlus(t *testing.T) {
 	svcBasic, _, _ := newTestAccountService(t, basicUser, &fakeStrategies{ila3: "general"})
 	if _, err := svcBasic.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{
 		Symbol: "XAUUSD", Strategy: "ila-3.0",
+	}); err == nil {
+		t.Fatal("ILA 3.0 pada tier Basic seharusnya ditolak (khusus Plus+)")
+	}
+
+	plusUser := newTestUser("plus")
+	svcPlus, _, _ := newTestAccountService(t, plusUser, &fakeStrategies{ila3: "general"})
+	if _, err := svcPlus.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{
+		Symbol: "XAUUSD", Strategy: "ila-3.0",
 	}); err != nil {
-		t.Fatalf("ILA 3.0 pada tier Basic (1 pair) seharusnya diizinkan: %v", err)
+		t.Fatalf("ILA 3.0 pada tier Plus seharusnya diizinkan: %v", err)
 	}
 }
 
@@ -549,22 +561,28 @@ func TestSubscribeILA2Idempoten(t *testing.T) {
 }
 
 func TestBatasSubscription(t *testing.T) {
-	user := newTestUser("plus")
-	svc, _, _ := newTestAccountService(t, user, &fakeStrategies{ila3: "off"})
+	// Plus memiliki batas simbol unlimited (-1); seluruh simbol lolos.
+	userPlus := newTestUser("plus")
+	svcPlus, _, _ := newTestAccountService(t, userPlus, &fakeStrategies{ila3: "off"})
 
 	symbols := []string{
 		"XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD",
 		"USDCHF", "NZDUSD", "USTEC", "US30", "SPX500", "EURJPY", "GBPJPY",
 	}
-	limit := model.DefaultTierMaxSymbols(model.TierPlus)
 	for i, sym := range symbols {
-		_, err := svc.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{Symbol: sym})
-		if i < limit && err != nil {
-			t.Fatalf("simbol ke-%d gagal: %v", i+1, err)
+		if _, err := svcPlus.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{Symbol: sym}); err != nil {
+			t.Fatalf("simbol Plus ke-%d (%s) seharusnya lolos (unlimited): %v", i+1, sym, err)
 		}
-		if i >= limit && err == nil {
-			t.Fatalf("simbol ke-%d seharusnya ditolak (batas %d)", i+1, limit)
-		}
+	}
+
+	// Free dibatasi 1 simbol: simbol ke-2 harus ditolak.
+	userFree := newTestUser("free")
+	svcFree, _, _ := newTestAccountService(t, userFree, &fakeStrategies{ila3: "off"})
+	if _, err := svcFree.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{Symbol: "XAUUSD"}); err != nil {
+		t.Fatalf("simbol Free ke-1 gagal: %v", err)
+	}
+	if _, err := svcFree.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{Symbol: "EURUSD"}); err == nil {
+		t.Fatal("simbol Free ke-2 seharusnya ditolak")
 	}
 }
 

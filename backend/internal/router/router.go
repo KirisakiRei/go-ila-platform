@@ -55,6 +55,7 @@ func Billing(cfg *config.Config, db *gorm.DB, logger *slog.Logger) service.Billi
 	}
 	pricing := service.NewPricingService(repository.NewPricingRepository(db))
 	service.SetPricingFX(pricing, fxService)
+	service.SetPricingSubscriptionReader(pricing, billingRepo)
 	adminAudit := service.NewAuditRecorder(repository.NewAuditRepository(db))
 	svc := service.NewBillingService(userRepo, billingRepo, pricing, billingRepo, registry.Fiat, adminAudit, repository.NewCreditCodeRepository(db))
 	service.SetBillingRegistry(svc, registry)
@@ -214,6 +215,16 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		strategiSettings.Reload(context.Background(), repository.NewTierFeatureReader(db))
 	}
 
+	// Flag operasional: nilai database menimpa env, dengan cache 10 detik agar
+	// rem darurat berlaku cepat tanpa membebani database (plans/11 I2).
+	settingsRepo := repository.NewSettingsRepository(db)
+	settingsService := settings.NewService(settingsRepo, func(key string) string {
+		return envFlag(cfg, key)
+	})
+	ila3UnderDevFn := func(ctx context.Context) bool {
+		return settingsService.Bool(ctx, settings.KeyILA3UnderDevelopment, true)
+	}
+
 	connectorRepo := repository.NewConnectorRepository(db)
 	connectorHub := connector.NewHub()
 	accountService := service.NewAccountService(service.AccountServiceDeps{
@@ -228,7 +239,8 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		Revoker:       runnerAPI,
 		Legal:         legalService,
 		// Batas akun & simbol dibaca dari katalog paket, bukan dari kode.
-		Features: repository.NewTierFeatureReader(db),
+		Features:     repository.NewTierFeatureReader(db),
+		ILA3UnderDev: ila3UnderDevFn,
 		// Kunci sidik jari sederajat rahasia server: dipakai mengenali token
 		// yang dipakai dua akun sekaligus.
 		FingerprintSecret: cfg.InternalSecret,
@@ -324,15 +336,9 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	fxService := fx.NewClient()
 	pricingService := service.NewPricingService(pricingRepo)
 	service.SetPricingFX(pricingService, fxService)
+	service.SetPricingILA3UnderDev(pricingService, ila3UnderDevFn)
 	adminReportService := service.NewAdminReportService(repository.NewReportRepository(db), adminAudit)
 	adminSignalService := service.NewAdminSignalService(repository.NewAdminSignalRepository(db), adminAudit)
-
-	// Flag operasional: nilai database menimpa env, dengan cache 10 detik agar
-	// rem darurat berlaku cepat tanpa membebani database (plans/11 I2).
-	settingsRepo := repository.NewSettingsRepository(db)
-	settingsService := settings.NewService(settingsRepo, func(key string) string {
-		return envFlag(cfg, key)
-	})
 
 	// Gerbang mode undangan. Satu gerbang dipakai pendaftaran, uji coba, dan
 	// pembayaran supaya ketiganya tidak pernah berbeda pendapat.
@@ -579,6 +585,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	}
 	logger.Info("gateway pembayaran", "fiat_provider", registry.Fiat.Name(), "crypto_provider", cryptoProviderName)
 	billingRepo := repository.NewBillingStore(db)
+	service.SetPricingSubscriptionReader(pricingService, billingRepo)
 	billingService := service.NewBillingService(userRepo, billingRepo, pricingService, billingRepo, registry.Fiat, adminAudit, billingRepo)
 	service.SetBillingRegistry(billingService, registry)
 	service.SetBillingFX(billingService, fxService)
@@ -809,10 +816,11 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		// Rekomendasi setelan Trade Management komunitas.
 		tradeManagementPresetHandler.Register(me)
 
-		// Backtest ILA 2.0 atas data historis. Batas per menit menahan banjir run
-		// pada container 224 MB meski kuota harian sedang dibuka selama invite-only.
+		// Backtest ILA 2.0 atas data historis: sejak Pricing v2 dipindahkan khusus Admin/Superadmin.
 		backtestCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
-		backtestHandler.Register(me, backtestCreateLimiter)
+		backtestGroup := me.Group("")
+		backtestGroup.Use(middleware.RequireRole("admin", "superadmin"))
+		backtestHandler.Register(backtestGroup, backtestCreateLimiter)
 
 		manualJournalHandler.Register(me)
 		manualJournalReviewHandler.Register(me)
@@ -832,6 +840,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		// Lapor bug: kirim laporan dan lihat riwayat sendiri.
 		bugHandler.RegisterUser(me)
 		billingHandler.RegisterUser(me)
+		me.GET("/billing/quote", pricingHandler.Quote)
 
 		// Status pasar, engine, broker, dan kuota harian.
 		me.GET("/system/status", systemHandler.Status)

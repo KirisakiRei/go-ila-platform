@@ -46,6 +46,9 @@ func EnvFromConfig(cfg *config.Config) func(key string) string {
 		// Gate akses: hanya admin yang boleh membuka pendaftaran mandiri.
 		case KeyInviteOnly:
 			return strconv.FormatBool(cfg.InviteOnly)
+		// Bawaan NYALA agar tab ILA 3.0 tampil Under Development sampai admin siap merilis.
+		case KeyILA3UnderDevelopment:
+			return "true"
 		}
 		return ""
 	}

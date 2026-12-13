@@ -5,7 +5,6 @@ import {
   BookOpen,
   Bug,
   CreditCard,
-  FlaskConical,
   HelpCircle,
   Info,
   LogOut,
@@ -127,12 +126,6 @@ export function MobileMoreDrawer({
               label="Jurnal"
               description="Catatan trade, kalender P&L, & evaluasi"
               onClick={() => go('/jurnal')}
-            />
-            <MobileMenuRow
-              icon={FlaskConical}
-              label="Backtest"
-              description="Simulasi historis aturan trading ILA"
-              onClick={() => go('/backtest')}
             />
             <MobileMenuRow
               icon={MessageSquareText}

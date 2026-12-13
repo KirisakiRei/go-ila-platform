@@ -51,7 +51,7 @@ export default function AssistantPage() {
   const allowed = session?.allowed ?? (auth?.user ? canUseAI(auth.user.tier) : true)
   const lockedReason =
     session?.locked_reason ||
-    `ILA AI tersedia mulai paket Basic (20 chat/hari, reset 00:00 WIB). Paket Anda saat ini: ${tierLabel(tier)}.`
+    `ILA AI tersedia mulai paket Basic (25 pertanyaan/hari, reset 00:00 WIB). Paket Anda saat ini: ${tierLabel(tier)}.`
   const dailyQuotaLimit = session?.daily_quota_limit ?? 0
   const dailyQuotaRemaining = session?.daily_quota_remaining ?? 0
   const hasDailyQuota = allowed && dailyQuotaLimit > 0

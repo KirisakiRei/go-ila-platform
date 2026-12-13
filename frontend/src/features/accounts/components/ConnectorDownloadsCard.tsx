@@ -60,7 +60,7 @@ export function ConnectorDownloadsCard({ tier }: { tier: Tier }) {
             <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-foreground">Aplikasi Local Connector</h2>
             <span className="rounded-md border border-border bg-secondary/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-              Khusus Ultimate
+              Mulai paket Basic
             </span>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -71,7 +71,7 @@ export function ConnectorDownloadsCard({ tier }: { tier: Tier }) {
           to="/langganan"
           className="inline-flex h-8 shrink-0 items-center justify-center rounded-md bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90"
         >
-          Upgrade ke Ultimate
+          Upgrade ke Basic
         </Link>
       </div>
     )

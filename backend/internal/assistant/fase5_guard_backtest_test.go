@@ -238,6 +238,7 @@ func TestFase5_ToolBacktestGateTierDanCacheHit(t *testing.T) {
 	users := &fakeToolUserFinder{users: map[string]*model.User{
 		"u-basic": {Base: model.Base{ID: "u-basic"}, Tier: model.TierBasic, Role: "user"},
 		"u-plus":  {Base: model.Base{ID: "u-plus"}, Tier: model.TierPlus, Role: "user"},
+		"u-admin": {Base: model.Base{ID: "u-admin"}, Tier: model.TierFree, Role: "admin"},
 	}}
 	bt := &fakeBacktestTool{
 		cacheHit: true,
@@ -267,8 +268,15 @@ func TestFase5_ToolBacktestGateTierDanCacheHit(t *testing.T) {
 		t.Fatalf("Basic tidak boleh membuat run backtest, created=%d", bt.created)
 	}
 
-	// 2. User Plus memanggil run_backtest pada XAUUSD -> lolos & langsung return cache hit.
-	resPlusRun := ExecuteTool(ctx, deps, "u-plus", "run_backtest",
+	// 2. User Plus (non-admin) juga ditolak FORBIDDEN sejak Backtest khusus admin.
+	resPlusDenied := ExecuteTool(ctx, deps, "u-plus", "run_backtest",
+		`{"symbol":"XAUUSD","htf":"D1","ltf":"H1","from_date":"2026-12-01","to_date":"2026-12-05"}`)
+	if resPlusDenied.OK || decodeToolErrCode(t, resPlusDenied) != "FORBIDDEN" {
+		t.Fatalf("Plus non-admin run_backtest harus FORBIDDEN, dapat %+v", resPlusDenied)
+	}
+
+	// 3. Admin memanggil run_backtest pada XAUUSD -> lolos & langsung return cache hit.
+	resPlusRun := ExecuteTool(ctx, deps, "u-admin", "run_backtest",
 		`{"symbol":"XAUUSD","htf":"D1","ltf":"H1","from_date":"2026-12-01","to_date":"2026-12-05"}`)
 	if !resPlusRun.OK || bt.created != 1 {
 		t.Fatalf("Plus run_backtest seharusnya sukses: %+v", resPlusRun)
@@ -280,7 +288,7 @@ func TestFase5_ToolBacktestGateTierDanCacheHit(t *testing.T) {
 	}
 
 	// 3. User Plus memanggil get_backtest_summary tanpa symbol -> hanya XAUUSD, EURUSD tersaring.
-	resPlusSum := ExecuteTool(ctx, deps, "u-plus", "get_backtest_summary", `{}`)
+	resPlusSum := ExecuteTool(ctx, deps, "u-admin", "get_backtest_summary", `{}`)
 	if !resPlusSum.OK {
 		t.Fatalf("Plus get_backtest_summary gagal: %+v", resPlusSum)
 	}

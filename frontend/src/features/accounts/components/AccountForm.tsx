@@ -1024,7 +1024,7 @@ function ProviderCard({
       type="button"
       disabled={disabled}
       onClick={disabled ? undefined : onClick}
-      aria-label={locked ? `${name} (paket Ultimate)` : name}
+      aria-label={locked ? `${name} (mulai paket Basic)` : name}
       className={`group relative flex h-[84px] w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-border/80 bg-card px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-24 sm:flex-row sm:gap-0 sm:px-4 ${
         disabled
           ? 'cursor-not-allowed opacity-45'

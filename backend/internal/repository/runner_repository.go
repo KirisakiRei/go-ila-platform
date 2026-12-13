@@ -459,6 +459,30 @@ func (r *runnerRepository) FindUserSignalByPosition(ctx context.Context, positio
 	return &us, nil
 }
 
+// CountUserOpportunityByCycleOnDate menghitung berapa kali user sudah menerima
+// sinyal READY_TO_ENTRY (status opportunity) pada pasangan cycle HTF/LTF di
+// tanggal WIB tertentu (untuk menegakkan kuota harian tier Free pasca restart).
+func (r *runnerRepository) CountUserOpportunityByCycleOnDate(ctx context.Context, userID, dayWIB, htf, ltf string) (int64, error) {
+	wib := time.FixedZone("WIB", 7*3600)
+	dayStart, err := time.ParseInLocation("2006-01-02", dayWIB, wib)
+	if err != nil {
+		return 0, fmt.Errorf("tanggal WIB tidak valid: %w", err)
+	}
+	dayEnd := dayStart.Add(24 * time.Hour)
+
+	var count int64
+	qErr := r.db.WithContext(ctx).
+		Table("user_signal AS us").
+		Joins("JOIN signal AS s ON s.signal_id = us.signal_id").
+		Where("us.user_id = ? AND us.status = ? AND us.created_at >= ? AND us.created_at < ? AND UPPER(s.htf) = UPPER(?) AND UPPER(s.ltf) = UPPER(?)",
+			userID, model.SignalStatusOpportunity, dayStart.UTC(), dayEnd.UTC(), htf, ltf).
+		Count(&count).Error
+	if qErr != nil {
+		return 0, fmt.Errorf("menghitung kuota sinyal harian per cycle: %w", qErr)
+	}
+	return count, nil
+}
+
 func (r *runnerRepository) RecordSignalEvent(ctx context.Context, event *model.SignalEvent) error {
 	if event.CreatedAt.IsZero() {
 		event.CreatedAt = time.Now().UTC()

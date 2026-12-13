@@ -1,7 +1,7 @@
 /** Bentuk balasan seragam dari backend (pkg/httpx). */
 
-export type Tier = 'free' | 'basic' | 'plus' | 'ultimate' | 'pioneer'
-export type Role = 'user' | 'admin' | 'support'
+export type Tier = 'free' | 'basic' | 'plus' | 'plus_3' | 'plus_5' | 'plus_10' | 'ultimate' | 'pioneer'
+export type Role = 'user' | 'admin' | 'superadmin' | 'support'
 
 export type ApiResponse<T> = {
   success: boolean
@@ -249,6 +249,7 @@ export type BrokerAccount = {
   is_active: boolean
   is_frozen: boolean
   is_dry_run: boolean
+  slot_exceeded?: boolean
   has_credential: boolean
   last_verified_at: string | null
   last_error: string
@@ -556,7 +557,7 @@ export type CreateSubscriptionPayload = {
   broker_account_id?: string
 }
 
-export type StrategyStatus = 'active' | 'beta' | 'coming_soon'
+export type StrategyStatus = 'active' | 'beta' | 'coming_soon' | 'under_development'
 
 export type Strategy = {
   version: StrategyVersion

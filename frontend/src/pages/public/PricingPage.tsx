@@ -1,13 +1,15 @@
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check, Minus } from 'lucide-react'
+import { PricingCardGrid } from '@/components/pricing/PricingCardGrid'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatIDR, formatUSD } from '@/features/admin/lib/format'
+import { formatUSD } from '@/features/admin/lib/format'
 import { publicPlanApi } from '@/lib/admin-api'
+import { isPlusTier, tierMaxAccounts } from '@/lib/tier'
 import type { PublicPlan } from '@/types/admin'
+import type { Tier } from '@/types/api'
 import type { PageSection } from '@/types/system'
 import { PageEmpty } from './components/PageRenderer'
 import { PublicHero } from './components/PublicSections'
-import { formatPlanBenefits, getPlanAudience } from './lib/plan-benefits'
 import { pageTitle } from './lib/page-title'
 import { usePageContent } from './lib/use-page-content'
 
@@ -19,48 +21,56 @@ type ComparisonRow = {
 
 const COMPARISON: ComparisonRow[] = [
   {
-    label: 'Akun broker',
+    label: 'Akun broker aktif',
     value: (plan) => {
-      const limit = plan.features?.account_limit
-      return limit ? (limit === '1' ? '1 akun' : `${limit} akun`) : '—'
+      const limit = Number(plan.features?.account_limit ?? tierMaxAccounts(plan.code))
+      if (limit <= 0) return 'Tanpa akun broker'
+      return limit === 1 ? '1 akun' : `${limit} akun`
     },
   },
   {
-    label: 'Instrumen dipantau',
+    label: 'Pair ILA 2.0',
     value: (plan) => {
-      const symbols = plan.features?.max_symbols
-      if (!symbols) return '—'
-      return symbols === '1' ? '1 pair' : `${symbols} pair`
+      const symbols = Number(plan.features?.max_symbols ?? 0)
+      if (symbols < 0) return 'Semua pair (tanpa batas)'
+      if (symbols === 1) return '1 pair'
+      return symbols > 0 ? `Hingga ${symbols} pair` : '—'
     },
   },
   {
-    label: 'Jeda sinyal',
+    label: 'Kuota sinyal entry',
     value: (plan) => {
-      const delay = plan.features?.signal_delay_minutes
-      if (delay === undefined) return '—'
-      return delay === '0' ? 'Tanpa jeda' : `${delay} menit`
+      const cap = Number(plan.features?.max_daily_signals_per_cycle ?? -1)
+      if (cap > 0) return `${cap} sinyal / cycle / hari`
+      return 'Penuh di semua cycle'
     },
   },
   {
-    label: 'Eksekusi',
+    label: 'Eksekusi & batas transaksi',
     value: (plan) => {
-      if (plan.code === 'free') return 'Demo'
-      return plan.features?.auto_execute === 'true' ? 'Auto & Manual' : 'Manual'
+      if (plan.code === 'free') return 'Mode pantau saja'
+      const maxDaily = Number(plan.features?.max_daily_trades ?? -1)
+      const mode = plan.features?.auto_execute === 'true' ? 'Otomatis & Manual' : 'Manual'
+      return maxDaily < 0 ? `${mode} · tanpa batas harian` : `${mode} · maks. ${maxDaily}/hari`
     },
   },
   {
-    label: 'Strategi',
-    value: (plan) =>
-      plan.code === 'plus'
-        ? plan.ila3_coming_soon
-          ? 'ILA 2.0 + 3.0 bertahap'
-          : 'ILA 2.0 + 3.0'
-        : 'ILA 2.0',
+    label: 'Koneksi lokal (MT5 EA, Desktop, Android)',
+    value: (plan) => (plan.features?.local_connector === 'true' ? 'Termasuk' : 'Tidak termasuk'),
   },
   {
-    label: 'Ringkasan konteks setup',
-    value: (plan) =>
-      plan.features?.reason_ai === 'true' || plan.code === 'plus' ? 'Termasuk' : 'Tidak termasuk',
+    label: 'Strategi ILA 3.0',
+    value: (plan) => {
+      if (!isPlusTier(plan.code) && plan.code !== 'pioneer') return 'Tidak termasuk'
+      return plan.ila3_coming_soon ? 'Akses awal saat rilis' : 'Semua pair (tanpa batas)'
+    },
+  },
+  {
+    label: 'Asisten ILA AI',
+    value: (plan) => {
+      const q = Number(plan.features?.ai_daily_quota ?? 0)
+      return q > 0 ? `${q} pertanyaan / hari` : 'Tidak termasuk'
+    },
   },
 ]
 
@@ -79,7 +89,20 @@ export default function PricingPage() {
   })
   const page = usePageContent('harga')
 
-  const plans = (plansQuery.data ?? []).filter((p) => p.code !== 'pioneer')
+  const [selectedPlusCode, setSelectedPlusCode] = useState<Tier>('plus')
+
+  const plans = (plansQuery.data ?? []).filter((p) => p.code !== 'pioneer' && p.code !== 'ultimate')
+  const comparisonPlans = useMemo(() => {
+    const byCode = new Map(plans.map((p) => [p.code, p]))
+    const list: PublicPlan[] = []
+    const free = byCode.get('free')
+    const basic = byCode.get('basic')
+    const plus = byCode.get(selectedPlusCode) ?? byCode.get('plus')
+    if (free) list.push(free)
+    if (basic) list.push(basic)
+    if (plus) list.push(plus)
+    return list
+  }, [plans, selectedPlusCode])
   const sections = page.data?.sections ?? []
   const faqSection = sections.find((section) => section.kind === 'faq')
   const noteSection = sections.find((section) => section.kind === 'callout')
@@ -189,114 +212,17 @@ export default function PricingPage() {
             Katalog paket belum tersedia saat ini. Silakan periksa kembali sebentar lagi.
           </p>
         ) : (
-          <div className={plans.length >= 4 ? 'grid gap-4 md:grid-cols-2 lg:grid-cols-4' : 'grid gap-4 lg:grid-cols-3'}>
-            {plans.map((plan) => {
-              const highlight = plan.code === 'plus'
-              const benefits = formatPlanBenefits(plan)
-
-              return (
-                <article
-                  key={plan.code}
-                  className={
-                    highlight
-                      ? 'relative flex flex-col rounded-2xl border border-[#09090b] bg-[#09090b] p-6 text-white sm:p-7'
-                      : 'relative flex flex-col rounded-2xl border border-zinc-200 bg-white p-6 sm:p-7'
-                  }
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h2 className="text-[17px] font-semibold tracking-tight">{plan.name}</h2>
-                      <p
-                        className={
-                          highlight
-                            ? 'mt-1.5 text-[12.5px] leading-relaxed text-zinc-400'
-                            : 'mt-1.5 text-[12.5px] leading-relaxed text-[#52525b]'
-                        }
-                      >
-                        {getPlanAudience(plan)}
-                      </p>
-                    </div>
-                    {highlight && (
-                      <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#09090b]">
-                        Paling lengkap
-                      </span>
-                    )}
-                  </div>
-
-                  <div
-                    className={
-                      highlight
-                        ? 'mt-6 border-b border-white/15 pb-6'
-                        : 'mt-6 border-b border-zinc-200 pb-6'
-                    }
-                  >
-                    <p className="tabular text-[30px] font-semibold leading-none tracking-tight">
-                      {plan.price_usd_cents === 0 ? 'Gratis' : formatUSD(plan.price_usd_cents)}
-                    </p>
-                    <p
-                      className={
-                        highlight
-                          ? 'mt-1.5 text-[11px] uppercase tracking-[0.1em] text-zinc-400'
-                          : 'mt-1.5 text-[11px] uppercase tracking-[0.1em] text-[#71717a]'
-                      }
-                    >
-                      {plan.price_usd_cents === 0
-                        ? 'Selamanya'
-                        : plan.estimated_idr
-                          ? `≈ ${formatIDR(plan.estimated_idr)} / bulan`
-                          : 'Per bulan'}
-                    </p>
-                  </div>
-
-                  <ul className="mt-6 flex-1 space-y-2.5">
-                    {benefits.map((benefit) => (
-                      <li key={benefit.label} className="flex items-start gap-2 text-[13px]">
-                        <Check
-                          className={
-                            highlight
-                              ? 'mt-0.5 h-3.5 w-3.5 shrink-0 text-white'
-                              : 'mt-0.5 h-3.5 w-3.5 shrink-0 text-[#3f3f46]'
-                          }
-                          aria-hidden="true"
-                        />
-                        <span className={highlight ? 'text-zinc-200' : 'text-[#3f3f46]'}>
-                          {benefit.label}
-                        </span>
-                      </li>
-                    ))}
-                    {plan.ila3_coming_soon && (
-                      <li
-                        className={
-                          highlight
-                            ? 'flex items-start gap-2 text-[12px] text-zinc-500'
-                            : 'flex items-start gap-2 text-[12px] text-[#a1a1aa]'
-                        }
-                      >
-                        <Minus className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>ILA 3.0 dibuka bertahap</span>
-                      </li>
-                    )}
-                  </ul>
-
-                  <a
-                    href="/app/register"
-                    className={
-                      highlight
-                        ? 'mt-7 inline-flex items-center justify-center rounded-lg bg-white px-4 py-2.5 text-[13px] font-semibold text-[#09090b] transition-colors hover:bg-zinc-200'
-                        : 'mt-7 inline-flex items-center justify-center rounded-lg border border-zinc-300 px-4 py-2.5 text-[13px] font-medium text-[#09090b] transition-colors hover:bg-zinc-100'
-                    }
-                  >
-                    {plan.price_usd_cents === 0 ? 'Mulai gratis' : `Pilih ${plan.name}`}
-                  </a>
-                </article>
-              )
-            })}
-          </div>
+          <PricingCardGrid
+            plans={plans}
+            mode="public"
+            initialPlusCode={selectedPlusCode}
+            onPlusVariantChange={setSelectedPlusCode}
+          />
         )}
       </div>
 
-      {/* Tabel perbandingan: nilainya dihitung dari katalog aktif. */}
-      {plans.length > 0 && (
+      {/* Tabel perbandingan: nilainya dihitung dari katalog aktif (3 kolom: Free, Basic, Plus terpilih). */}
+      {comparisonPlans.length > 0 && (
         <section className="border-t border-zinc-200/80 bg-white">
           <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -319,7 +245,7 @@ export default function PricingPage() {
                     >
                       Kapabilitas
                     </th>
-                    {plans.map((plan) => (
+                    {comparisonPlans.map((plan) => (
                       <th
                         key={plan.code}
                         scope="col"
@@ -327,7 +253,7 @@ export default function PricingPage() {
                       >
                         {plan.name}
                         <span className="tabular mt-0.5 block text-[11px] font-normal text-[#71717a]">
-                          {plan.price_usd_cents === 0 ? 'Gratis' : formatUSD(plan.price_usd_cents)}
+                          {plan.price_usd_cents === 0 ? 'Gratis' : `${formatUSD(plan.price_usd_cents)} / bulan`}
                         </span>
                       </th>
                     ))}
@@ -342,7 +268,7 @@ export default function PricingPage() {
                       >
                         {row.label}
                       </th>
-                      {plans.map((plan) => (
+                      {comparisonPlans.map((plan) => (
                         <td
                           key={plan.code}
                           className="border-b border-zinc-100 px-5 py-3.5 text-[13px] text-[#52525b]"

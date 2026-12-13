@@ -141,6 +141,15 @@ function RedirectIfAdmin({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
+/** RequireAdminRole menjaga rute khusus admin/superadmin di dalam app pelanggan (mis. Backtest). */
+function RequireAdminRole({ children }: { children: ReactNode }) {
+  const { user } = useAuthContext()
+  if (user?.role !== 'admin' && user?.role !== 'superadmin') {
+    return <Navigate to="/dashboard" replace />
+  }
+  return <>{children}</>
+}
+
 /** Halaman dalam kerangka aplikasi; user dijamin tersedia oleh RequireAuth. */
 function ShellPage({ children }: { children: ReactNode }) {
   const { user } = useAuthContext()
@@ -320,9 +329,11 @@ export function AppRoutes() {
           path="/backtest"
           element={
             <RequireAuth>
-              <ShellPage>
-                <BacktestPage />
-              </ShellPage>
+              <RequireAdminRole>
+                <ShellPage>
+                  <BacktestPage />
+                </ShellPage>
+              </RequireAdminRole>
             </RequireAuth>
           }
         />
@@ -333,9 +344,11 @@ export function AppRoutes() {
           path="/backtest/riwayat"
           element={
             <RequireAuth>
-              <ShellPage>
-                <BacktestHistoryPage />
-              </ShellPage>
+              <RequireAdminRole>
+                <ShellPage>
+                  <BacktestHistoryPage />
+                </ShellPage>
+              </RequireAdminRole>
             </RequireAuth>
           }
         />
@@ -343,9 +356,11 @@ export function AppRoutes() {
           path="/backtest/:id"
           element={
             <RequireAuth>
-              <ShellPage>
-                <BacktestDetailPage />
-              </ShellPage>
+              <RequireAdminRole>
+                <ShellPage>
+                  <BacktestDetailPage />
+                </ShellPage>
+              </RequireAdminRole>
             </RequireAuth>
           }
         />
@@ -353,9 +368,11 @@ export function AppRoutes() {
           path="/backtest/:id/:seq"
           element={
             <RequireAuth>
-              <ShellPage>
-                <BacktestEntryPage />
-              </ShellPage>
+              <RequireAdminRole>
+                <ShellPage>
+                  <BacktestEntryPage />
+                </ShellPage>
+              </RequireAdminRole>
             </RequireAuth>
           }
         />

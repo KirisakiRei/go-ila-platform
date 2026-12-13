@@ -15,7 +15,7 @@ import {
   Tag,
   Wallet,
 } from 'lucide-react'
-import { Button, Skeleton } from '@/components/ui'
+import { Alert, Button, Skeleton } from '@/components/ui'
 import { formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { cn } from '@/lib/utils'
 import type { PlanBenefit } from '@/pages/public/lib/plan-benefits'
@@ -49,6 +49,14 @@ type CheckoutMobileViewProps = {
   onCopy: (text: string) => void
   basePrice: number
   finalPrice: number
+  prorationDiscount?: number
+  creditDiscount?: number
+  minFloorApplied?: boolean
+  downgradeNoCoupon?: boolean
+  requiresScheduleDowngrade?: boolean
+  isSchedulingDowngrade?: boolean
+  scheduleNotice?: string | null
+  onScheduleDowngrade?: () => void
   fxRate?: number
   estimatedTotal: number
   estimatedTotalIDR?: number
@@ -56,6 +64,7 @@ type CheckoutMobileViewProps = {
   onCouponChange: (value: string) => void
   appliedCoupon: string | null
   couponDiscount: number
+  couponError?: string | null
   onApplyCoupon: () => void
   onRemoveCoupon: () => void
   useCredit: boolean
@@ -90,6 +99,14 @@ export function CheckoutMobileView({
   onCopy,
   basePrice,
   finalPrice,
+  prorationDiscount = 0,
+  creditDiscount = 0,
+  minFloorApplied = false,
+  downgradeNoCoupon = false,
+  requiresScheduleDowngrade = false,
+  isSchedulingDowngrade = false,
+  scheduleNotice = null,
+  onScheduleDowngrade,
   fxRate,
   estimatedTotal,
   estimatedTotalIDR,
@@ -97,6 +114,7 @@ export function CheckoutMobileView({
   onCouponChange,
   appliedCoupon,
   couponDiscount,
+  couponError = null,
   onApplyCoupon,
   onRemoveCoupon,
   useCredit,
@@ -318,31 +336,42 @@ export function CheckoutMobileView({
               <h2 className="text-[13px] font-bold tracking-tight text-foreground">Voucher &amp; Kredit</h2>
             </div>
             <div className="space-y-3 p-3.5">
-              <div className="flex gap-2">
-                <input
-                  value={coupon}
-                  onChange={(event) => onCouponChange(event.target.value.toUpperCase())}
-                  placeholder="Kode promo"
-                  aria-label="Kode voucher"
-                  className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 font-mono text-[11.5px] uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={onApplyCoupon}
-                  disabled={!coupon.trim() || isVoucherApplied}
-                  className="shrink-0 text-[11px] font-semibold"
-                >
-                  Terapkan
-                </Button>
-              </div>
-              {isVoucherApplied && (
-                <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
-                  <span className="truncate">Voucher {appliedCoupon} diterapkan</span>
-                  <button type="button" onClick={onRemoveCoupon} className="ml-2 shrink-0 underline">
-                    Hapus
-                  </button>
-                </div>
+              {downgradeNoCoupon ? (
+                <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                  Pembayaran downgrade paket berlaku harga penuh tanpa kupon atau voucher.
+                </p>
+              ) : (
+                <>
+                  <div className="flex gap-2">
+                    <input
+                      value={coupon}
+                      onChange={(event) => onCouponChange(event.target.value.toUpperCase())}
+                      placeholder="Kode promo"
+                      aria-label="Kode voucher"
+                      className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 font-mono text-[11.5px] uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={onApplyCoupon}
+                      disabled={!coupon.trim() || isVoucherApplied}
+                      className="shrink-0 text-[11px] font-semibold"
+                    >
+                      Terapkan
+                    </Button>
+                  </div>
+                  {couponError && (
+                    <p className="text-[11px] text-destructive">{couponError}</p>
+                  )}
+                  {isVoucherApplied && !couponError && (
+                    <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
+                      <span className="truncate">Voucher {appliedCoupon} diterapkan</span>
+                      <button type="button" onClick={onRemoveCoupon} className="ml-2 shrink-0 underline">
+                        Hapus
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
               <label className="flex items-start gap-2 text-[11.5px] text-foreground">
                 <input
@@ -364,17 +393,33 @@ export function CheckoutMobileView({
                 <span className="text-muted-foreground">Harga paket</span>
                 <span className="font-medium tabular-nums text-foreground">{formatUSD(basePrice)}</span>
               </div>
+              {prorationDiscount > 0 && (
+                <div className="flex justify-between gap-2 text-emerald-700 dark:text-emerald-400">
+                  <span>Potongan prorata sisa paket lama</span>
+                  <span className="font-semibold tabular-nums">− {formatUSD(prorationDiscount)}</span>
+                </div>
+              )}
               {couponDiscount > 0 && (
                 <div className="flex justify-between gap-2 text-emerald-700 dark:text-emerald-400">
                   <span>Diskon voucher</span>
                   <span className="font-semibold tabular-nums">− {formatUSD(couponDiscount)}</span>
                 </div>
               )}
-              {useCredit && (
+              {creditDiscount > 0 ? (
+                <div className="flex justify-between gap-2 text-emerald-700 dark:text-emerald-400">
+                  <span>Saldo kredit digunakan</span>
+                  <span className="font-semibold tabular-nums">− {formatUSD(creditDiscount)}</span>
+                </div>
+              ) : useCredit ? (
                 <div className="flex justify-between gap-2">
                   <span className="text-muted-foreground">Saldo kredit</span>
                   <span className="text-muted-foreground">Diterapkan saat checkout</span>
                 </div>
+              ) : null}
+              {minFloorApplied && (
+                <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5 text-[10.5px] text-muted-foreground">
+                  Minimal tagihan gateway $1.00 diterapkan untuk transaksi berbayar.
+                </p>
               )}
               <div className="flex justify-between gap-2">
                 <span className="text-muted-foreground">Biaya layanan ({currentMethod.name})</span>
@@ -413,22 +458,46 @@ export function CheckoutMobileView({
             </p>
           </div>
 
+          {prorationDiscount > 0 && (
+            <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-800 dark:text-emerald-300">
+              Upgrade aktif langsung hari ini untuk 30 hari penuh.
+            </p>
+          )}
+          {scheduleNotice && <Alert>{scheduleNotice}</Alert>}
+
           {/* Bilah aksi tetap */}
           <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-20 -mx-4 mt-1 border-t border-border bg-card/95 px-4 py-3 backdrop-blur-xl">
-            <div className="flex items-center gap-3">
-              <div className="min-w-0">
-                <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Total Bayar</p>
-                <p className="text-base font-bold tabular-nums text-foreground">{summaryTotalLabel}</p>
+            {requiresScheduleDowngrade ? (
+              <div className="space-y-2">
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  Paket aktif berjalan hingga akhir periode. Ganti ke paket lebih rendah dijadwalkan di akhir periode
+                  dengan harga penuh tanpa voucher.
+                </p>
+                <Button
+                  className="h-10 w-full text-xs font-semibold"
+                  size="sm"
+                  disabled={isSchedulingDowngrade || !onScheduleDowngrade}
+                  onClick={onScheduleDowngrade}
+                >
+                  {isSchedulingDowngrade ? 'Menjadwalkan…' : 'Jadwalkan Ganti Paket'}
+                </Button>
               </div>
-              <Button
-                className="ml-auto h-10 flex-1 gap-1.5 text-xs font-semibold"
-                size="sm"
-                disabled={isSubmitting}
-                onClick={onSubmit}
-              >
-                {isSubmitting ? 'Memproses…' : 'Bayar Sekarang'}
-              </Button>
-            </div>
+            ) : (
+              <div className="flex items-center gap-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Total Bayar</p>
+                  <p className="text-base font-bold tabular-nums text-foreground">{summaryTotalLabel}</p>
+                </div>
+                <Button
+                  className="ml-auto h-10 flex-1 gap-1.5 text-xs font-semibold"
+                  size="sm"
+                  disabled={isSubmitting}
+                  onClick={onSubmit}
+                >
+                  {isSubmitting ? 'Memproses…' : 'Bayar Sekarang'}
+                </Button>
+              </div>
+            )}
             <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
               Dengan melanjutkan, Anda menyetujui Ketentuan Layanan ILA Platform.
             </p>

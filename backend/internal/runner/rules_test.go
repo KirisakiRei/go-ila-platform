@@ -335,9 +335,9 @@ func TestEffectiveTier(t *testing.T) {
 	if got := EffectiveTier("free", &future, nil, now); got != "basic" {
 		t.Fatalf("trial aktif = %q, ingin basic", got)
 	}
-	// Trial memberi Basic, bukan Plus: mode auto tetap tidak boleh dipakai.
-	if ModeAllowed(EffectiveTier("plus", &future, nil, now), "auto") {
-		t.Fatal("trial tidak boleh mendapat mode eksekusi otomatis")
+	// Sejak Pricing v2, Basic mengizinkan mode eksekusi otomatis.
+	if !ModeAllowed(EffectiveTier("plus", &future, nil, now), "auto") {
+		t.Fatal("trial (basic) seharusnya mengizinkan mode eksekusi otomatis")
 	}
 	if got := EffectiveTier("basic", &past, nil, now); got != "basic" {
 		t.Fatalf("trial habis = %q, ingin basic", got)
@@ -351,10 +351,13 @@ func TestEffectiveTier(t *testing.T) {
 }
 
 func TestModeAndStrategyEntitlement(t *testing.T) {
-	if ModeAllowed("basic", "auto") {
-		t.Fatal("basic tidak boleh auto")
+	if !ModeAllowed("basic", "auto") {
+		t.Fatal("basic harus boleh auto sejak Pricing v2")
 	}
-	for _, tier := range []string{"plus", "ultimate", "pioneer"} {
+	if StrategyAllowed("basic", "ila-3.0") {
+		t.Fatal("basic tidak boleh ila-3.0 sejak Pricing v2")
+	}
+	for _, tier := range []string{"plus", "plus_3", "plus_5", "plus_10", "ultimate", "pioneer"} {
 		if !ModeAllowed(tier, "auto") {
 			t.Fatalf("%s harus boleh auto", tier)
 		}

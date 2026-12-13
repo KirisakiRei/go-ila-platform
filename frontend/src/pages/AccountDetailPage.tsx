@@ -660,14 +660,15 @@ export default function AccountDetailPage() {
   )
 }
 
-const DAILY_TRADE_PRESETS = [1, 2, 3, 5] as const
+const DAILY_TRADE_PRESETS = [1, 2, 3, 5, 10] as const
 const CRYPTO_LEVERAGE_PRESETS = [1, 3, 5, 10, 20] as const
 
-function normalizeMaxDailyTrades(v: number | undefined): number {
-  if (typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 10) {
+function normalizeMaxDailyTrades(v: number | undefined, unlimitedAllowed: boolean): number {
+  if (v === -1 && unlimitedAllowed) return -1
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 1 && v <= 50) {
     return Math.round(v)
   }
-  return 2
+  return unlimitedAllowed ? -1 : 2
 }
 
 
@@ -737,8 +738,11 @@ function TabRiskSettings({
   const update = useUpdateAccount()
   const isCrypto = isCryptoBrokerType(account.broker_type)
   const autoAllowed = canAutoExecute(tier)
-  const tierDailyCap = Math.max(1, tierMaxDailyTrades(tier))
+  const rawTierDaily = tierMaxDailyTrades(tier)
+  const unlimitedTier = rawTierDaily < 0
+  const tierDailyCap = unlimitedTier ? 50 : Math.max(1, rawTierDaily)
   const dailyPresets = DAILY_TRADE_PRESETS.filter((p) => p <= tierDailyCap)
+  const initialMaxDaily = normalizeMaxDailyTrades(account.max_daily_trades, unlimitedTier)
 
   const [label, setLabel] = useState(account.label)
   const [mode, setMode] = useState<'manual' | 'auto'>(autoAllowed ? account.mode : 'manual')
@@ -750,25 +754,25 @@ function TabRiskSettings({
   const [defaultLeverageInput, setDefaultLeverageInput] = useState(() => String(initialLeverage))
   const [marginMode, setMarginMode] = useState<MarginMode>(initialMarginMode)
   const [maxDailyTradesInput, setMaxDailyTradesInput] = useState(() =>
-    String(Math.min(tierDailyCap, normalizeMaxDailyTrades(account.max_daily_trades))),
+    initialMaxDaily === -1 ? '-1' : String(Math.min(tierDailyCap, initialMaxDaily)),
   )
   const initialMaxWinStop = Math.min(tierDailyCap, Math.max(0, Math.round(account.max_win_stop ?? 0)))
   const [maxWinStop, setMaxWinStop] = useState<number>(initialMaxWinStop)
   const [applyWinStopGlobal, setApplyWinStopGlobal] = useState(false)
   const [isActive, setIsActive] = useState(account.is_active)
-
   const reduceMotion = useReducedMotion()
-
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [konfirmasiRisiko, setKonfirmasiRisiko] = useState(false)
   const [simulasiOpen, setSimulasiOpen] = useState(false)
 
+  const isUnlimitedSelected = unlimitedTier && maxDailyTradesInput.trim() === '-1'
   const parsedMaxDailyTrades = Number(maxDailyTradesInput)
   const maxDailyTradesValid =
-    maxDailyTradesInput.trim() !== '' &&
-    Number.isInteger(parsedMaxDailyTrades) &&
-    parsedMaxDailyTrades >= 1 &&
-    parsedMaxDailyTrades <= tierDailyCap
+    isUnlimitedSelected ||
+    (maxDailyTradesInput.trim() !== '' &&
+      Number.isInteger(parsedMaxDailyTrades) &&
+      parsedMaxDailyTrades >= 1 &&
+      parsedMaxDailyTrades <= tierDailyCap)
 
   const parsedLeverage = Number(defaultLeverageInput)
   const leverageValid =
@@ -793,7 +797,7 @@ function TabRiskSettings({
     Number(riskPercent) !== account.risk_percent ||
     (!isCrypto && Number(lotSize) !== (account.lot_size ?? 0.01)) ||
     (isCrypto && (parsedLeverage !== initialLeverage || marginMode !== initialMarginMode)) ||
-    parsedMaxDailyTrades !== Math.min(tierDailyCap, normalizeMaxDailyTrades(account.max_daily_trades)) ||
+    parsedMaxDailyTrades !== (initialMaxDaily === -1 ? -1 : Math.min(tierDailyCap, initialMaxDaily)) ||
     maxWinStop !== initialMaxWinStop ||
     applyWinStopGlobal ||
     isActive !== account.is_active
@@ -803,8 +807,13 @@ function TabRiskSettings({
     try {
       const effectiveMaxDaily = maxDailyTradesValid
         ? parsedMaxDailyTrades
-        : Math.min(tierDailyCap, normalizeMaxDailyTrades(account.max_daily_trades))
-      const effectiveWinStop = Math.min(effectiveMaxDaily, Math.max(0, maxWinStop))
+        : initialMaxDaily === -1
+          ? -1
+          : Math.min(tierDailyCap, initialMaxDaily)
+      const effectiveWinStop =
+        effectiveMaxDaily < 0
+          ? Math.max(0, Math.min(tierDailyCap, maxWinStop))
+          : Math.min(effectiveMaxDaily, Math.max(0, maxWinStop))
       await update.mutateAsync({
         id: account.id,
         payload: {
@@ -1123,14 +1132,33 @@ function TabRiskSettings({
                       <Label htmlFor="max-daily-trades" className="text-xs font-medium">
                         Limit Trade Harian
                       </Label>
-                      <InfoTooltip content={`Reset otomatis pukul 00:00 WIB. Batas paket ${tierLabel(tier)}: maks. ${tierDailyCap} trade/hari per akun.`} />
+                      <InfoTooltip
+                        content={
+                          unlimitedTier
+                            ? `Reset otomatis pukul 00:00 WIB. Paket ${tierLabel(tier)} tidak membatasi jumlah trade harian—pilih Tanpa Batas atau atur batas pribadi 1–${tierDailyCap} trade/hari.`
+                            : `Reset otomatis pukul 00:00 WIB. Batas paket ${tierLabel(tier)}: maks. ${tierDailyCap} trade/hari per akun.`
+                        }
+                      />
                     </div>
                   </div>
-                  <div className="mt-2 flex items-center gap-2 sm:mt-0">
-                    {dailyPresets.length > 1 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 sm:mt-0">
+                    {(unlimitedTier || dailyPresets.length > 1) && (
                       <div className="inline-flex rounded-lg border border-border/80 bg-muted/50 p-0.5">
+                        {unlimitedTier && (
+                          <button
+                            type="button"
+                            onClick={() => setMaxDailyTradesInput('-1')}
+                            className={`min-h-[30px] rounded-md px-2.5 text-xs font-semibold transition-colors duration-150 ${
+                              isUnlimitedSelected
+                                ? 'bg-background text-foreground shadow-xs'
+                                : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            Tanpa Batas
+                          </button>
+                        )}
                         {dailyPresets.map((preset) => {
-                          const active = parsedMaxDailyTrades === preset
+                          const active = !isUnlimitedSelected && parsedMaxDailyTrades === preset
                           return (
                             <button
                               key={preset}
@@ -1151,21 +1179,23 @@ function TabRiskSettings({
                         })}
                       </div>
                     )}
-                    <div className="relative w-28">
-                      <Input
-                        id="max-daily-trades"
-                        type="number"
-                        step="1"
-                        min="1"
-                        max={tierDailyCap}
-                        value={maxDailyTradesInput}
-                        onChange={(e) => setMaxDailyTradesInput(e.target.value)}
-                        className="h-9 pr-14 tabular-nums"
-                      />
-                      <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[11px] font-medium text-muted-foreground">
-                        / hari
-                      </span>
-                    </div>
+                    {!isUnlimitedSelected && (
+                      <div className="relative w-28">
+                        <Input
+                          id="max-daily-trades"
+                          type="number"
+                          step="1"
+                          min="1"
+                          max={tierDailyCap}
+                          value={maxDailyTradesInput}
+                          onChange={(e) => setMaxDailyTradesInput(e.target.value)}
+                          className="h-9 pr-14 tabular-nums"
+                        />
+                        <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-[11px] font-medium text-muted-foreground">
+                          / hari
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
                 {dailyTradesTidakSah && (

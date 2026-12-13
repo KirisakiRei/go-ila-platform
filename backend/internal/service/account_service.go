@@ -118,6 +118,8 @@ type accountService struct {
 	egressIP string
 	// cryptoAuditor memverifikasi izin API Key exchange sebelum kredensial disimpan.
 	cryptoAuditor CryptoKeyAuditor
+	// ila3UnderDev mengembalikan true saat admin menyalakan mode Under Development ILA 3.0.
+	ila3UnderDev func(ctx context.Context) bool
 }
 
 // CryptoKeyAuditor memverifikasi keamanan izin API Key bursa Crypto Perpetual Futures
@@ -197,6 +199,8 @@ type AccountServiceDeps struct {
 	RunnerEgressIP string
 	// CryptoAuditor opsional (override untuk pengujian); bila nil memakai auditor bawaan bursa.
 	CryptoAuditor CryptoKeyAuditor
+	// ILA3UnderDev opsional untuk membaca flag global ILA3_UNDER_DEVELOPMENT.
+	ILA3UnderDev func(ctx context.Context) bool
 }
 
 // StrategyCatalog melaporkan ketersediaan strategi bagi user.
@@ -233,6 +237,7 @@ func NewAccountService(deps AccountServiceDeps) AccountService {
 		connectorSessions: deps.ConnectorSessions,
 		egressIP:          strings.TrimSpace(deps.RunnerEgressIP),
 		cryptoAuditor:     deps.CryptoAuditor,
+		ila3UnderDev:      deps.ILA3UnderDev,
 	}
 }
 
@@ -323,9 +328,12 @@ func (s *accountService) List(ctx context.Context, userID string) ([]dto.Account
 		}
 	}
 
+	slotExceededIDs := s.exceededAccountIDs(ctx, userID, accounts)
+
 	out := make([]dto.AccountResponse, 0, len(accounts))
 	for i := range accounts {
 		resp := s.toResponse(ctx, &accounts[i], states[accounts[i].ID])
+		resp.SlotExceeded = slotExceededIDs[accounts[i].ID]
 		health := BuildConnectorHealth(&accounts[i], sessions[accounts[i].ID], s.clock())
 		resp.ConnectorHealth = &health
 		if health.Status == "online" {
@@ -474,15 +482,21 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 	tierMaxDaily := s.tierMaxDailyTrades(ctx, tier)
 	maxDailyTrades := req.MaxDailyTrades
 	if maxDailyTrades == 0 {
-		if tierMaxDaily > 0 {
+		if tierMaxDaily < 0 {
+			maxDailyTrades = model.UnlimitedMaxDailyTrades
+		} else if tierMaxDaily > 0 {
 			maxDailyTrades = min(model.DefaultMaxDailyTrades, tierMaxDaily)
 		} else {
 			maxDailyTrades = model.DefaultMaxDailyTrades
 		}
 	}
-	if maxDailyTrades < model.MinMaxDailyTrades || maxDailyTrades > model.MaxMaxDailyTrades {
-		return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d",
+	if maxDailyTrades != model.UnlimitedMaxDailyTrades && (maxDailyTrades < model.MinMaxDailyTrades || maxDailyTrades > model.MaxMaxDailyTrades) {
+		return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d atau -1 (tanpa batas)",
 			apperror.ErrBadRequest, model.MinMaxDailyTrades, model.MaxMaxDailyTrades)
+	}
+	if maxDailyTrades == model.UnlimitedMaxDailyTrades && tierMaxDaily >= 0 {
+		return nil, fmt.Errorf("%w: tier %s maksimal %d trade per hari per akun",
+			apperror.ErrForbidden, tier, tierMaxDaily)
 	}
 	if tierMaxDaily > 0 && maxDailyTrades > tierMaxDaily {
 		return nil, fmt.Errorf("%w: tier %s maksimal %d trade per hari per akun",
@@ -490,9 +504,11 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 	}
 
 	effectiveWinCap := maxDailyTrades
-	if tierMaxDaily <= 0 {
+	if tierMaxDaily == 0 {
 		effectiveWinCap = 0
-	} else if tierMaxDaily < effectiveWinCap {
+	} else if maxDailyTrades == model.UnlimitedMaxDailyTrades {
+		effectiveWinCap = model.MaxMaxDailyTrades
+	} else if tierMaxDaily > 0 && tierMaxDaily < effectiveWinCap {
 		effectiveWinCap = tierMaxDaily
 	}
 	maxWinStop, err := resolveMaxWinStop(req.MaxWinStop, user, effectiveWinCap)
@@ -685,17 +701,23 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 	tierMaxDaily := s.tierMaxDailyTrades(ctx, tier)
 	if req.MaxDailyTrades != nil {
 		v := *req.MaxDailyTrades
-		if v < model.MinMaxDailyTrades || v > model.MaxMaxDailyTrades {
-			return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d",
+		if v != model.UnlimitedMaxDailyTrades && (v < model.MinMaxDailyTrades || v > model.MaxMaxDailyTrades) {
+			return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d atau -1 (tanpa batas)",
 				apperror.ErrBadRequest, model.MinMaxDailyTrades, model.MaxMaxDailyTrades)
+		}
+		if v == model.UnlimitedMaxDailyTrades && tierMaxDaily >= 0 {
+			return nil, fmt.Errorf("%w: tier %s maksimal %d trade per hari per akun",
+				apperror.ErrForbidden, tier, tierMaxDaily)
 		}
 		if tierMaxDaily > 0 && v > tierMaxDaily {
 			return nil, fmt.Errorf("%w: tier %s maksimal %d trade per hari per akun",
 				apperror.ErrForbidden, tier, tierMaxDaily)
 		}
 		account.MaxDailyTrades = v
-	} else if account.MaxDailyTrades <= 0 {
-		if tierMaxDaily > 0 {
+	} else if account.MaxDailyTrades == 0 {
+		if tierMaxDaily < 0 {
+			account.MaxDailyTrades = model.UnlimitedMaxDailyTrades
+		} else if tierMaxDaily > 0 {
 			account.MaxDailyTrades = min(model.DefaultMaxDailyTrades, tierMaxDaily)
 		} else {
 			account.MaxDailyTrades = model.DefaultMaxDailyTrades
@@ -703,9 +725,11 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 	}
 
 	effectiveWinCap := account.MaxDailyTrades
-	if tierMaxDaily <= 0 {
+	if tierMaxDaily == 0 {
 		effectiveWinCap = 0
-	} else if tierMaxDaily < effectiveWinCap {
+	} else if account.MaxDailyTrades == model.UnlimitedMaxDailyTrades {
+		effectiveWinCap = model.MaxMaxDailyTrades
+	} else if tierMaxDaily > 0 && tierMaxDaily < effectiveWinCap {
 		effectiveWinCap = tierMaxDaily
 	}
 	if req.MaxWinStop != nil {
@@ -1077,10 +1101,14 @@ func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.C
 		return nil, fmt.Errorf("%w: strategi tidak dikenal", apperror.ErrBadRequest)
 	}
 	if req.Strategy == "ila-3.0" {
-		if !model.TierAllowsILA3(tier) {
-			return nil, fmt.Errorf("%w: ILA 3.0 tersedia mulai tier Basic", apperror.ErrForbidden)
+		isAdmin := user.Role == "admin" || user.Role == "superadmin"
+		if !isAdmin && !model.TierAllowsILA3(tier) {
+			return nil, fmt.Errorf("%w: ILA 3.0 tersedia mulai paket Plus", apperror.ErrForbidden)
 		}
-		if !s.strategies.StrategySelectable("ila-3.0") {
+		if !isAdmin && s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
+			return nil, fmt.Errorf("%w: ILA 3.0 sedang dalam tahap pengembangan", apperror.ErrForbidden)
+		}
+		if !isAdmin && !s.strategies.StrategySelectable("ila-3.0") {
 			return nil, fmt.Errorf("%w: ILA 3.0 belum tersedia", apperror.ErrForbidden)
 		}
 	}
@@ -1113,9 +1141,9 @@ func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.C
 		return ptr(toSubscriptionResponse(*foundSame)), nil
 	}
 
-	// Batas simbol mengikuti tier dan bisa diubah admin tanpa deploy.
+	// Batas simbol mengikuti tier dan bisa diubah admin tanpa deploy (-1 = unlimited).
 	limit := s.tierSymbolLimit(ctx, tier)
-	if activeCount >= limit {
+	if limit >= 0 && activeCount >= limit {
 		return nil, fmt.Errorf("%w: tier %s maksimal %d simbol dipantau", apperror.ErrForbidden, tier, limit)
 	}
 
@@ -1214,14 +1242,25 @@ func (s *accountService) Strategies(ctx context.Context, userID string) ([]dto.S
 
 	out := make([]dto.StrategyResponse, 0, len(definitions))
 	for _, def := range definitions {
+		isAdmin := user.Role == "admin" || user.Role == "superadmin"
 		allowed := strategyAllowedForTier(tier, def.version)
 		available := s.strategies.StrategySelectable(def.version)
+		status := s.strategies.StrategyStatus(def.version)
+		if def.version == "ila-3.0" && s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
+			status = "under_development"
+			if isAdmin {
+				allowed = true
+				available = true
+			} else {
+				available = false
+			}
+		}
 
 		out = append(out, dto.StrategyResponse{
 			Version:     def.version,
 			Name:        def.name,
 			Description: def.desc,
-			Status:      s.strategies.StrategyStatus(def.version),
+			Status:      status,
 			Available:   available,
 			Allowed:     allowed,
 			Selected:    selected[def.version],
@@ -1335,7 +1374,7 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 	}
 
 	maxDailyTrades := account.MaxDailyTrades
-	if maxDailyTrades <= 0 {
+	if maxDailyTrades == 0 {
 		maxDailyTrades = model.DefaultMaxDailyTrades
 	}
 
@@ -1676,7 +1715,7 @@ func (s *accountService) tierSymbolLimit(ctx context.Context, tier string) int {
 	}
 	raw := s.features.Feature(ctx, tier, model.FeatureMaxSymbols, strconv.Itoa(fallback))
 	value, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || value <= 0 {
+	if err != nil || value < -1 || value == 0 {
 		return fallback
 	}
 	return value
@@ -1689,10 +1728,46 @@ func (s *accountService) tierMaxDailyTrades(ctx context.Context, tier string) in
 	}
 	raw := s.features.Feature(ctx, tier, model.FeatureMaxDailyTrades, strconv.Itoa(fallback))
 	value, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || value < 0 {
+	if err != nil || value < -1 {
 		return fallback
 	}
 	return value
+}
+
+// exceededAccountIDs menandai akun aktif yang melampaui kapasitas slot tier
+// saat ini (urut created_at ASC, id ASC) agar dashboard menampilkan info jeda.
+func (s *accountService) exceededAccountIDs(ctx context.Context, userID string, accounts []model.BrokerAccount) map[string]bool {
+	exceeded := make(map[string]bool)
+	if s.users == nil || len(accounts) == 0 {
+		return exceeded
+	}
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil || user == nil {
+		return exceeded
+	}
+	tier := effectiveTier(user, s.clock())
+	limit := s.tierAccountLimit(ctx, tier)
+	active := make([]model.BrokerAccount, 0, len(accounts))
+	for _, a := range accounts {
+		if a.IsActive {
+			active = append(active, a)
+		}
+	}
+	if len(active) <= limit {
+		return exceeded
+	}
+	sort.Slice(active, func(i, j int) bool {
+		if active[i].CreatedAt.Equal(active[j].CreatedAt) {
+			return active[i].ID < active[j].ID
+		}
+		return active[i].CreatedAt.Before(active[j].CreatedAt)
+	})
+	for i := limit; i < len(active); i++ {
+		if i >= 0 {
+			exceeded[active[i].ID] = true
+		}
+	}
+	return exceeded
 }
 
 func validateMaxWinStop(v, tierMaxDaily int) (int, error) {
@@ -1734,18 +1809,7 @@ func resolveMaxWinStop(req *int, user *model.User, tierMaxDaily int) (int, error
 
 // defaultAccountLimit adalah cadangan bila katalog paket tidak terbaca.
 func defaultAccountLimit(tier string) int {
-	switch tier {
-	case model.TierPioneer:
-		return 10
-	case model.TierUltimate:
-		return 5
-	case model.TierPlus:
-		return 2
-	case model.TierBasic:
-		return 1
-	default:
-		return 0
-	}
+	return model.DefaultTierAccountLimit(tier)
 }
 
 // effectiveTier menghitung tier yang berlaku: trial berjalan setara Basic.
@@ -1964,10 +2028,16 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 
 		tierMaxDaily := s.tierMaxDailyTrades(ctx, tier)
 		defaultDaily := model.DefaultMaxDailyTrades
-		if tierMaxDaily > 0 {
+		if tierMaxDaily < 0 {
+			defaultDaily = model.UnlimitedMaxDailyTrades
+		} else if tierMaxDaily > 0 {
 			defaultDaily = min(defaultDaily, tierMaxDaily)
 		}
-		defaultWinStop, _ := resolveMaxWinStop(nil, user, tierMaxDaily)
+		winCap := tierMaxDaily
+		if tierMaxDaily < 0 {
+			winCap = model.MaxMaxDailyTrades
+		}
+		defaultWinStop, _ := resolveMaxWinStop(nil, user, winCap)
 		newAcc := &model.BrokerAccount{
 			UserID:               userID,
 			BrokerType:           "ctrader",
@@ -2170,7 +2240,7 @@ func (s *accountService) UpdateAccountPairs(ctx context.Context, userID, account
 		canonical = append(canonical, symbol)
 	}
 
-	if len(canonical) > limit {
+	if limit >= 0 && len(canonical) > limit {
 		return nil, fmt.Errorf("%w: tier %s maksimal %d simbol per akun", apperror.ErrForbidden, tier, limit)
 	}
 

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Check, Crown, Sparkles, Tag } from 'lucide-react'
+import { ArrowLeft, CalendarClock, Crown, Sparkles, Tag, X } from 'lucide-react'
+import { PricingCardGrid } from '@/components/pricing/PricingCardGrid'
 import { request } from '@/lib/http'
 import { publicPlanApi } from '@/lib/admin-api'
 import { tierLabel, TIER_SUMMARY } from '@/lib/tier'
@@ -27,9 +28,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui'
-import { formatPlanBenefits, getPlanAudience } from '@/pages/public/lib/plan-benefits'
 import { BillingMobileView } from '@/pages/components/BillingMobileView'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
+import type { BillingSubscription, PublicPlan } from '@/types/admin'
 import type { TimePair } from '@/types/api'
 
 type Invoice = {
@@ -60,21 +61,18 @@ export default function BillingPage() {
   const [modalRedeem, setModalRedeem] = useState(false)
   const [creditCode, setCreditCode] = useState('')
   const [redeemNotice, setRedeemNotice] = useState<string | null>(null)
+  const [downgradeTarget, setDowngradeTarget] = useState<PublicPlan | null>(null)
+  const [billingNotice, setBillingNotice] = useState<string | null>(null)
 
   const plans = useQuery({ queryKey: ['public', 'plans'], queryFn: publicPlanApi.list })
   const invoices = useQuery({
     queryKey: ['billing', 'invoices'],
     queryFn: () => request<Invoice[]>('/billing/invoices'),
   })
-  // Invoice sudah dimuat seluruhnya oleh endpoint; dipecah per halaman di sisi
-  // klien agar daftar panjang tidak memaksa menggulir jauh.
   const paginasiInvoice = usePaginasiLokal(invoices.data)
   const subscription = useQuery({
     queryKey: ['billing', 'subscription'],
-    queryFn: () =>
-      request<{ plan_code: string; period_end: TimePair; status: string } | null>(
-        '/billing/subscription',
-      ),
+    queryFn: () => request<BillingSubscription | null>('/billing/subscription'),
   })
 
   const redeem = useMutation({
@@ -92,15 +90,58 @@ export default function BillingPage() {
       setRedeemNotice(err instanceof Error ? err.message : 'Kode kredit tidak valid atau sudah kedaluwarsa.'),
   })
 
+  const scheduleDowngrade = useMutation({
+    mutationFn: (planCode: string) =>
+      request<BillingSubscription>('/billing/downgrade/schedule', {
+        method: 'POST',
+        body: { plan_code: planCode },
+      }),
+    onSuccess: (data) => {
+      setDowngradeTarget(null)
+      setBillingNotice(
+        `Perubahan ke paket ${tierLabel(data.scheduled_plan_code)} dijadwalkan aktif di akhir periode berjalan.`,
+      )
+      void queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] })
+    },
+    onError: (err) => {
+      setBillingNotice(err instanceof Error ? err.message : 'Gagal menjadwalkan perubahan paket.')
+      setDowngradeTarget(null)
+    },
+  })
+
+  const cancelDowngrade = useMutation({
+    mutationFn: () =>
+      request<BillingSubscription>('/billing/downgrade/schedule', {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      setBillingNotice('Jadwal perubahan paket dibatalkan. Paket aktif Anda tetap berjalan normal.')
+      void queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] })
+    },
+    onError: (err) =>
+      setBillingNotice(err instanceof Error ? err.message : 'Gagal membatalkan jadwal perubahan paket.'),
+  })
+
   const currentTier = user?.tier ?? 'free'
   const isPioneer = currentTier === 'pioneer'
-  const visiblePlans = (plans.data ?? []).filter((p) => p.code !== 'pioneer')
-  const upgradeTarget =
-    currentTier === 'basic'
-      ? 'plus'
-      : currentTier === 'plus' || currentTier === 'ultimate'
-        ? 'ultimate'
-        : 'basic'
+  const visiblePlans = (plans.data ?? []).filter((p) => p.code !== 'pioneer' && p.code !== 'ultimate')
+  const hasActivePaidSub = Boolean(
+    subscription.data &&
+      subscription.data.status === 'active' &&
+      subscription.data.plan_code !== 'free',
+  )
+
+  const handleSelectPlan = (
+    plan: PublicPlan,
+    action: 'checkout' | 'renew' | 'upgrade' | 'downgrade',
+  ) => {
+    setBillingNotice(null)
+    if (action === 'downgrade') {
+      setDowngradeTarget(plan)
+      return
+    }
+    navigate(`/langganan/bayar?paket=${encodeURIComponent(plan.code)}`)
+  }
 
   return (
     <>
@@ -112,9 +153,13 @@ export default function BillingPage() {
         plans={visiblePlans}
         plansLoading={plans.isLoading}
         subscription={subscription.data ?? null}
+        hasActivePaidSub={hasActivePaidSub}
         invoices={invoices.data ?? []}
         invoicesLoading={invoices.isLoading}
         onOpenRedeem={() => setModalRedeem(true)}
+        onSelectPlan={handleSelectPlan}
+        onCancelScheduledDowngrade={() => cancelDowngrade.mutate()}
+        cancellingDowngrade={cancelDowngrade.isPending}
       />
 
       {/* Tampilan Desktop (>= lg) */}
@@ -135,6 +180,8 @@ export default function BillingPage() {
             </div>
           }
         />
+
+        {billingNotice && <Alert>{billingNotice}</Alert>}
 
         {/* Status Khusus Pioneer (Inner Circle / Invite Only) */}
         {isPioneer && (
@@ -178,154 +225,62 @@ export default function BillingPage() {
                     <h3 className="text-sm font-semibold tracking-tight">
                       Langganan Aktif: Paket {tierLabel(subscription.data.plan_code)}
                     </h3>
-                    <Badge variant="solid" className="text-[10px]">Aktif</Badge>
+                    <Badge variant="solid" className="text-[10px]">
+                      {subscription.data.status === 'active' ? 'Aktif' : subscription.data.status}
+                    </Badge>
                   </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Masa aktif berlaku sampai dengan{' '}
-                    <strong className="font-semibold text-foreground">
-                      {formatInvoice(subscription.data.period_end.wib)} WIB
-                    </strong>.
+                    Berlaku hingga {formatInvoice(subscription.data.period_end?.wib)} WIB
                   </p>
                 </div>
               </div>
 
-              <Button size="sm" variant="outline" asChild className="gap-1 text-xs">
-                <Link to={`/langganan/bayar?paket=${upgradeTarget}`}>
-                  {currentTier === 'ultimate' ? 'Perpanjang Paket' : 'Upgrade Paket'}
-                  <ArrowRight className="h-3 w-3" />
-                </Link>
-              </Button>
+              {subscription.data.scheduled_plan_code ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+                  <CalendarClock className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                  <span className="text-foreground">
+                    Terjadwal ganti ke <strong>{tierLabel(subscription.data.scheduled_plan_code)}</strong> di akhir periode
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 px-2 text-[11px]"
+                    disabled={cancelDowngrade.isPending}
+                    onClick={() => cancelDowngrade.mutate()}
+                  >
+                    <X className="h-3 w-3" />
+                    Batalkan
+                  </Button>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         )}
 
-        {/* Pilihan Paket Lengkap & Transparan */}
-        <div className="space-y-4">
+        {/* Katalog Paket 3 Kartu (Free, Basic, Plus 2/3/5/10 Akun) */}
+        <div className="space-y-3">
           <div>
-            <h2 className="text-base font-semibold tracking-tight">Pilihan Paket Langganan</h2>
+            <h2 className="text-base font-semibold tracking-tight">Pilih Paket Langganan</h2>
             <p className="text-xs text-muted-foreground">
-              Semua paket berbayar memiliki masa aktif 30 hari. Harga sudah termasuk pajak sesuai ketentuan resmi.
+              Upgrade di tengah periode otomatis dipotong prorata dari sisa masa aktif paket Anda.
             </p>
           </div>
 
           {plans.isLoading ? (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              {[1, 2, 3, 4].map((i) => (
-                <Skeleton key={i} className="h-96 w-full rounded-2xl" />
+            <div className="grid gap-5 lg:grid-cols-3">
+              {[1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-[440px] w-full rounded-2xl" />
               ))}
             </div>
           ) : (
-            <div
-              className={
-                visiblePlans.length >= 4
-                  ? 'grid gap-4 md:grid-cols-2 xl:grid-cols-4'
-                  : 'grid gap-4 lg:grid-cols-3'
-              }
-            >
-              {visiblePlans.map((plan) => {
-                const isCurrent = currentTier === plan.code
-                const isHighlight = plan.code === 'plus'
-                const isUltimate = plan.code === 'ultimate'
-                const benefits = formatPlanBenefits(plan)
-
-                return (
-                  <div
-                    key={plan.code}
-                    className={
-                      isHighlight
-                        ? 'relative flex flex-col justify-between rounded-2xl border-2 border-foreground bg-card p-5 shadow-sm'
-                        : 'relative flex flex-col justify-between rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/30'
-                    }
-                  >
-                    <div className="space-y-4">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <h3 className="text-base font-bold text-foreground">{plan.name}</h3>
-                            {plan.ila3_coming_soon && <Badge variant="outline">ILA 3.0 Segera</Badge>}
-                          </div>
-                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                            {getPlanAudience(plan)}
-                          </p>
-                        </div>
-
-                        {isHighlight && (
-                          <span className="shrink-0 rounded-full bg-foreground px-2.5 py-0.5 text-[10px] font-semibold text-background">
-                            Populer
-                          </span>
-                        )}
-                        {isUltimate && (
-                          <span className="shrink-0 rounded-full border border-border bg-secondary px-2.5 py-0.5 text-[10px] font-semibold text-foreground">
-                            Terlengkap
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="border-t border-border pt-4">
-                        <div className="flex items-baseline gap-1">
-                          <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
-                            {plan.code === 'free' ? 'Gratis' : formatUSD(plan.price_usd_cents)}
-                          </span>
-                          {plan.code !== 'free' && (
-                            <span className="text-xs text-muted-foreground">/ 30 hari</span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          {plan.code === 'free'
-                            ? 'Akses selamanya tanpa biaya'
-                            : plan.estimated_idr
-                              ? `≈ ${formatIDR(plan.estimated_idr)} (QRIS/VA) atau bayar USDT BEP20`
-                              : 'Pembayaran per 30 hari, tanpa perpanjangan otomatis'}
-                        </p>
-                      </div>
-
-                      {/* Benefit Checklist */}
-                      <div className="space-y-2 border-t border-border pt-4">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                          Benefit Termasuk:
-                        </p>
-                        <ul className="space-y-2 text-xs">
-                          {benefits.map((benefit) => (
-                            <li key={benefit.label} className="flex items-start gap-2">
-                              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                              <span className="text-foreground">{benefit.label}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-
-                    <div className="mt-6 border-t border-border pt-4">
-                      {isPioneer ? (
-                        <Button className="w-full" size="sm" variant="outline" disabled>
-                          Tercakup di Pioneer
-                        </Button>
-                      ) : isCurrent ? (
-                        <Button className="w-full" size="sm" variant="outline" disabled>
-                          Paket Anda Saat Ini
-                        </Button>
-                      ) : plan.code === 'free' ? (
-                        <Button className="w-full" size="sm" variant="outline" disabled>
-                          Paket Dasar
-                        </Button>
-                      ) : (
-                        <Button
-                          className="w-full gap-1.5 font-semibold"
-                          size="sm"
-                          variant={isHighlight || isUltimate ? 'default' : 'outline'}
-                          asChild
-                        >
-                          <Link to={`/langganan/bayar?paket=${plan.code}`}>
-                            Lanjut ke Checkout
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </Link>
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
+            <PricingCardGrid
+              plans={visiblePlans}
+              mode="billing"
+              currentTier={currentTier}
+              hasActivePaidSub={hasActivePaidSub}
+              scheduledPlanCode={subscription.data?.scheduled_plan_code}
+              onSelectPlan={handleSelectPlan}
+            />
           )}
         </div>
 
@@ -366,7 +321,7 @@ export default function BillingPage() {
                       {paginasiInvoice.baris.map((row) => (
                         <TableRow key={row.id}>
                           <TableCell className="font-mono text-xs font-semibold">{row.number}</TableCell>
-                          <TableCell className="text-xs font-medium uppercase">{row.plan_code}</TableCell>
+                          <TableCell className="text-xs font-medium">{tierLabel(row.plan_code)}</TableCell>
                           <TableCell className="text-right text-xs font-semibold tabular-nums">
                             <span>{formatUSD(row.total_usd_cents)}</span>
                             {row.rail === 'fiat' && row.total_idr ? (
@@ -424,6 +379,53 @@ export default function BillingPage() {
         </div>
       </div>
 
+      {/* Modal Konfirmasi Jadwalkan Downgrade Akhir Periode */}
+      <Modal
+        open={Boolean(downgradeTarget)}
+        onClose={() => setDowngradeTarget(null)}
+        title={downgradeTarget ? `Jadwalkan Ganti ke ${tierLabel(downgradeTarget.code)}` : 'Jadwalkan Ganti Paket'}
+        description="Perubahan ke paket yang lebih rendah berlaku mulai akhir periode aktif Anda."
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => setDowngradeTarget(null)}>
+              Batal
+            </Button>
+            <Button
+              size="sm"
+              disabled={!downgradeTarget || scheduleDowngrade.isPending}
+              onClick={() => downgradeTarget && scheduleDowngrade.mutate(downgradeTarget.code)}
+            >
+              {scheduleDowngrade.isPending ? 'Menjadwalkan…' : 'Jadwalkan Ganti Paket'}
+            </Button>
+          </div>
+        }
+      >
+        {downgradeTarget && (
+          <div className="space-y-3 py-1 text-xs leading-relaxed text-muted-foreground">
+            <p>
+              Paket <strong className="text-foreground">{tierLabel(currentTier)}</strong> Anda tetap aktif penuh sampai{' '}
+              <strong className="text-foreground">
+                {subscription.data?.period_end?.wib
+                  ? `${formatInvoice(subscription.data.period_end.wib)} WIB`
+                  : 'akhir masa aktif'}
+              </strong>
+              .
+            </p>
+            <ul className="list-disc space-y-1.5 pl-4">
+              <li>
+                Saat periode baru dimulai, tagihan paket{' '}
+                <strong className="text-foreground">{tierLabel(downgradeTarget.code)}</strong> (
+                {formatUSD(downgradeTarget.price_usd_cents)}/bulan) dibayar penuh tanpa kupon atau voucher.
+              </li>
+              <li>
+                Akun broker Anda yang sudah terhubung tidak akan dihapus. Jika jumlah akun aktif melebihi slot paket
+                baru, eksekusi pada akun berlebih akan dijeda sampai Anda memilih akun aktif yang sesuai.
+              </li>
+            </ul>
+          </div>
+        )}
+      </Modal>
+
       {/* Modal Redeem Kode Kredit */}
       <Modal
         open={modalRedeem}
@@ -469,7 +471,7 @@ export default function BillingPage() {
               className="font-mono text-xs"
             />
           </div>
-          <p className="text-[11.5px] text-muted-foreground leading-relaxed">
+          <p className="text-[11.5px] leading-relaxed text-muted-foreground">
             Saldo kredit yang Anda peroleh dapat digunakan untuk memotong total tagihan saat melakukan checkout paket.
           </p>
         </div>

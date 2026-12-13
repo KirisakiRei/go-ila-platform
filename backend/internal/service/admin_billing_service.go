@@ -156,11 +156,20 @@ func (s *adminBillingService) UpdatePlan(ctx context.Context, actor AdminActor, 
 		}
 	}
 
-	before := map[string]any{"price_usd_cents": plan.PriceUSDCents, "name": plan.Name, "is_active": plan.IsActive, "is_public": plan.IsPublic}
+	before := map[string]any{
+		"price_usd_cents":      plan.PriceUSDCents,
+		"compare_at_usd_cents": plan.CompareAtUSDCents,
+		"name":                 plan.Name,
+		"is_active":            plan.IsActive,
+		"is_public":            plan.IsPublic,
+	}
 
 	updated := *plan
 	updated.Name = strings.TrimSpace(req.Name)
 	updated.PriceUSDCents = req.PriceUSDCents
+	if req.CompareAtUSDCents != nil {
+		updated.CompareAtUSDCents = *req.CompareAtUSDCents
+	}
 	updated.Description = strings.TrimSpace(req.Description)
 	if req.IsActive != nil {
 		updated.IsActive = *req.IsActive
@@ -177,7 +186,13 @@ func (s *adminBillingService) UpdatePlan(ctx context.Context, actor AdminActor, 
 		ActorID: actor.ID, Action: audit.PlanPriceChange,
 		TargetType: "plan", TargetID: code, Reason: req.Reason, RequestID: actor.RequestID,
 		Before: before,
-		After:  map[string]any{"price_usd_cents": req.PriceUSDCents, "name": updated.Name, "is_active": updated.IsActive, "is_public": updated.IsPublic},
+		After: map[string]any{
+			"price_usd_cents":      req.PriceUSDCents,
+			"compare_at_usd_cents": updated.CompareAtUSDCents,
+			"name":                 updated.Name,
+			"is_active":            updated.IsActive,
+			"is_public":            updated.IsPublic,
+		},
 	})
 }
 

@@ -33,8 +33,9 @@ func TestFase2_BatasCycleFreeDanBebasDiBasic(t *testing.T) {
 			{Htf: "D1", Ltf: "H1", Watch: true, Auto: false},
 		},
 	}
-	if _, err := svcFree.Set(ctx, "u1", "acc-1", "XAUUSD", tigaCycle); err == nil {
-		t.Fatal("3 cycle aktif pada Free harus ditolak")
+	// Sejak Pricing v2, Free boleh memantau seluruh cycle (dibatasi 2 sinyal/cycle/hari di runner).
+	if _, err := svcFree.Set(ctx, "u1", "acc-1", "XAUUSD", tigaCycle); err != nil {
+		t.Fatalf("3 cycle aktif pada Free seharusnya lolos: %v", err)
 	}
 
 	// Basic: semua cycle terbuka.
@@ -60,30 +61,23 @@ func TestFase2_BasicBatasSatuPairILA3(t *testing.T) {
 		nil,
 	)
 
-	// Pair pertama untuk ILA 3.0 di Basic harus lolos.
+	// Sejak Pricing v2, ILA 3.0 tertutup di Basic dan terbuka tanpa batas pair di Plus.
 	if _, err := svc.Set(ctx, "u1", "acc-1", "XAUUSD", dto.UpdateStrategySwitchRequest{
-		Strategies: map[string]bool{"ila-3.0": true},
-	}); err != nil {
-		t.Fatalf("pair pertama ILA 3.0 pada Basic harus lolos: %v", err)
-	}
-
-	// Pair kedua untuk ILA 3.0 di Basic harus ditolak.
-	if _, err := svc.Set(ctx, "u1", "acc-1", "EURUSD", dto.UpdateStrategySwitchRequest{
 		Strategies: map[string]bool{"ila-3.0": true},
 	}); err == nil {
-		t.Fatal("pair kedua ILA 3.0 pada Basic seharusnya ditolak (batas 1 pair)")
+		t.Fatal("ILA 3.0 pada Basic seharusnya ditolak")
 	}
 
-	// Matikan XAUUSD dulu, lalu aktifkan EURUSD harus berhasil.
-	if _, err := svc.Set(ctx, "u1", "acc-1", "XAUUSD", dto.UpdateStrategySwitchRequest{
-		Strategies: map[string]bool{"ila-3.0": false},
-	}); err != nil {
-		t.Fatalf("menonaktifkan ILA 3.0 XAUUSD gagal: %v", err)
-	}
-	if _, err := svc.Set(ctx, "u1", "acc-1", "EURUSD", dto.UpdateStrategySwitchRequest{
-		Strategies: map[string]bool{"ila-3.0": true},
-	}); err != nil {
-		t.Fatalf("memindahkan 1 slot ILA 3.0 ke EURUSD harus lolos: %v", err)
+	SetStrategySwitchLimits(svc,
+		func(context.Context, string) (string, error) { return model.TierPlus, nil },
+		nil,
+	)
+	for _, sym := range []string{"XAUUSD", "EURUSD", "GBPUSD"} {
+		if _, err := svc.Set(ctx, "u1", "acc-1", sym, dto.UpdateStrategySwitchRequest{
+			Strategies: map[string]bool{"ila-3.0": true},
+		}); err != nil {
+			t.Fatalf("ILA 3.0 pada Plus (%s) harus lolos: %v", sym, err)
+		}
 	}
 }
 

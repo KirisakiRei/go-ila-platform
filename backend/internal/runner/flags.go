@@ -69,6 +69,13 @@ func (s *Service) legalGateActive(ctx context.Context) bool {
 	return s.opts.Flags.Bool(ctx, settings.KeyLegalGate, true)
 }
 
+func (s *Service) ila3UnderDevelopment(ctx context.Context) bool {
+	if s.opts.Flags == nil {
+		return false
+	}
+	return s.opts.Flags.Bool(ctx, settings.KeyILA3UnderDevelopment, true)
+}
+
 // policy membaca pagar aturan harian yang berlaku saat ini.
 func (s *Service) policy(ctx context.Context) DailyPolicy {
 	current := s.opts.Policy

@@ -12,7 +12,9 @@ import {
   Settings,
   TrendingDown,
   TrendingUp,
+  Wrench,
 } from 'lucide-react'
+import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import {
   Badge,
   Button,
@@ -101,6 +103,9 @@ function useIsDesktopViewport(): boolean {
 }
 
 export default function SignalsPage() {
+  const { user } = useAuthContext()
+  const isAdmin = user?.role === 'admin' || user?.role === 'superadmin'
+  const isFreeTier = (user?.tier ?? 'free') === 'free'
   const isDesktop = useIsDesktopViewport()
   const [params, setParams] = useSearchParams()
   const pairParam = params.get('pair')
@@ -109,14 +114,16 @@ export default function SignalsPage() {
   const { data: positions, isLoading: loadingPositions } = usePositions(100)
   const { data: subscriptions, isLoading: loadingSubs } = useSubscriptions()
   const { data: strategies } = useStrategies()
-  /**
-   * ILA 3.0 hanya ditampilkan bagi tier yang berhak. Bagi pengguna lain seluruh
-   * jejak metode ini disembunyikan agar fitur berbayar tidak terbocorkan.
-   */
-  const adaIla3 = useMemo(
-    () => (strategies ?? []).some((s) => s.version === 'ila-3.0' && s.allowed),
+  const ila3Strategy = useMemo(
+    () => (strategies ?? []).find((s) => s.version === 'ila-3.0'),
     [strategies],
   )
+  const ila3UnderDev = ila3Strategy?.status === 'under_development'
+  const adaIla3 = useMemo(
+    () => Boolean(ila3Strategy?.allowed && (!ila3UnderDev || isAdmin)),
+    [ila3Strategy, ila3UnderDev, isAdmin],
+  )
+  const showIla3Tab = Boolean(ila3UnderDev || adaIla3)
   const [activeStrategyFilter, setActiveStrategyFilter] = useState<'ila-2.0' | 'ila-3.0'>('ila-2.0')
   const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(null)
   const [snapshotSignal, setSnapshotSignal] = useState<Signal | null>(null)
@@ -167,11 +174,12 @@ export default function SignalsPage() {
 
   const cleanSignals = useMemo(() => dedupeSetupSignals(signals ?? []), [signals])
 
-  // Filter metode yang ditawarkan mengikuti hak akses tier pengguna.
+  // Tab ILA 3.0 tetap tampil saat under development agar user melihat status pengembangan.
   const strategiTersedia = useMemo(
-    () => (adaIla3 ? (['ila-2.0', 'ila-3.0'] as const) : (['ila-2.0'] as const)).slice(),
-    [adaIla3],
+    () => (showIla3Tab ? (['ila-2.0', 'ila-3.0'] as const) : (['ila-2.0'] as const)).slice(),
+    [showIla3Tab],
   )
+  const showIla3UnderDevPanel = activeStrategyFilter === 'ila-3.0' && ila3UnderDev && !isAdmin
 
   // Hanya ambil pair dari subscription aktif di watchlist agar sinkron dengan watchlist
   const allPairs = useMemo(() => {
@@ -392,6 +400,8 @@ export default function SignalsPage() {
           isFetching={isFetching}
           refetch={refetch}
           adaIla3={adaIla3}
+          ila3UnderDev={ila3UnderDev}
+          isAdmin={isAdmin}
           activeStrategyFilter={activeStrategyFilter}
           onSelectStrategy={(strat) => {
             setActiveStrategyFilter(strat)
@@ -521,17 +531,73 @@ export default function SignalsPage() {
                         : 'border-transparent text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    {strat === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>{strat === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}</span>
+                      {strat === 'ila-3.0' && ila3UnderDev && (
+                        <Badge variant="outline" className="px-1.5 py-0 text-[9.5px] font-medium">
+                          Dev
+                        </Badge>
+                      )}
+                    </span>
                   </button>
                 )
               })}
             </div>
-            <div className="pb-2 text-xs text-muted-foreground">
-              {activeStrategyFilter === 'ila-2.0' ? 'New ILA 2.0 · Time Cycle' : 'ILA 3.0'} ·{' '}
-              {signalsRiwayat.length} setup · {filteredPositions.length} posisi
+            <div className="flex flex-wrap items-center gap-2 pb-2 text-xs text-muted-foreground">
+              <span>
+                {activeStrategyFilter === 'ila-2.0' ? 'New ILA 2.0 · Time Cycle' : 'ILA 3.0'} ·{' '}
+                {signalsRiwayat.length} setup · {filteredPositions.length} posisi
+              </span>
+              {isFreeTier && activeStrategyFilter === 'ila-2.0' && (
+                <Badge variant="outline" className="text-[10.5px] font-normal">
+                  Free · maks. 2 sinyal entry / cycle / hari
+                </Badge>
+              )}
             </div>
           </div>
 
+          {activeStrategyFilter === 'ila-3.0' && ila3UnderDev && isAdmin && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-foreground">
+              <Wrench className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+              <span>
+                <strong>Mode Pratinjau Admin:</strong> Flag <code>ILA3_UNDER_DEVELOPMENT</code> sedang aktif. Pengguna biasa melihat halaman Under Development dan tidak menerima sinyal ILA 3.0.
+              </span>
+            </div>
+          )}
+
+          {showIla3UnderDevPanel ? (
+            <Card className="border-border bg-card">
+              <CardContent className="flex flex-col items-center px-6 py-14 text-center">
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-secondary/70 text-foreground">
+                  <Wrench className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <Badge variant="outline" className="mt-4 text-[11px]">
+                  Under Development
+                </Badge>
+                <h3 className="mt-3 text-base font-semibold tracking-tight text-foreground">
+                  ILA 3.0 sedang dalam tahap pengembangan
+                </h3>
+                <p className="mt-1.5 max-w-md text-xs leading-relaxed text-muted-foreground">
+                  Strategi multi-timeframe ILA 3.0 sedang disempurnakan dan diuji secara internal sebelum dibuka untuk
+                  pelanggan paket Plus. Anda tetap dapat memantau seluruh radar dan sinyal pada ILA 2.0.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-5"
+                  onClick={() => {
+                    setActiveStrategyFilter('ila-2.0')
+                    setSelectedSlotKey(null)
+                    setSnapshotSignal(null)
+                    setHistoryPage(1)
+                  }}
+                >
+                  Kembali ke ILA 2.0
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+          <>
           {/* Call Entry Alert Banner (Pinned di Paling Atas saat Ada Sinyal Siap Eksekusi) */}
           <CallEntryAlertBanner signals={filteredSignals} />
 
@@ -982,6 +1048,8 @@ export default function SignalsPage() {
               </div>
             )}
           </Section>
+          </>
+          )}
         </div>
       ) : (
         /* OVERVIEW GRID VIEW PER PAIR */

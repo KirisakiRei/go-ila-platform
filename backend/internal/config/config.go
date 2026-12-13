@@ -15,6 +15,9 @@ const (
 	TierFree     Tier = "free"
 	TierBasic    Tier = "basic"
 	TierPlus     Tier = "plus"
+	TierPlus3    Tier = "plus_3"
+	TierPlus5    Tier = "plus_5"
+	TierPlus10   Tier = "plus_10"
 	TierUltimate Tier = "ultimate"
 	TierPioneer  Tier = "pioneer"
 )

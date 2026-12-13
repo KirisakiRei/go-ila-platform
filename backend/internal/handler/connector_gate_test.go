@@ -128,8 +128,8 @@ func TestFase3_HTTPGateDownloadDanConnectorWS(t *testing.T) {
 		t.Fatalf("tanpa auth download harus 401, dapat %d", w.Code)
 	}
 
-	// 2. Download untuk Free/Basic/Plus -> 403 FORBIDDEN pada semua artifact (.ex5/.exe/.apk).
-	for _, tier := range []string{model.TierFree, model.TierBasic, model.TierPlus} {
+	// 2. Download untuk Free -> 403 FORBIDDEN pada semua artifact (.ex5/.exe/.apk).
+	for _, tier := range []string{model.TierFree} {
 		for _, art := range []string{"mt5-ea", "desktop-win", "android-apk"} {
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/connectors/downloads/"+art, nil)
@@ -138,14 +138,14 @@ func TestFase3_HTTPGateDownloadDanConnectorWS(t *testing.T) {
 			if w.Code != http.StatusForbidden {
 				t.Fatalf("tier %s download %s harus 403, dapat %d (%s)", tier, art, w.Code, w.Body.String())
 			}
-			if !strings.Contains(w.Body.String(), "Ultimate") {
-				t.Fatalf("pesan 403 harus menyebut upgrade Ultimate, dapat: %s", w.Body.String())
+			if !strings.Contains(w.Body.String(), "Basic") {
+				t.Fatalf("pesan 403 harus menyebut upgrade Basic, dapat: %s", w.Body.String())
 			}
 		}
 	}
 
-	// 3. Download untuk Ultimate & Pioneer -> 200 OK.
-	for _, tier := range []string{model.TierUltimate, model.TierPioneer} {
+	// 3. Download untuk Basic, Plus, Ultimate & Pioneer -> 200 OK.
+	for _, tier := range []string{model.TierBasic, model.TierPlus, model.TierUltimate, model.TierPioneer} {
 		for _, art := range []string{"mt5-ea", "desktop-win", "android-apk"} {
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/connectors/downloads/"+art, nil)
@@ -158,33 +158,31 @@ func TestFase3_HTTPGateDownloadDanConnectorWS(t *testing.T) {
 	}
 
 	// 4. Jalur WS & download via Connector Bearer token:
-	// Buat token saat Ultimate -> lolos (200), lalu downgrade ke Plus -> 403 FORBIDDEN!
-	created, err := svc.CreateMT5Account(context.Background(), users[model.TierUltimate].ID, dto.CreateMT5AccountRequest{
-		Label: "MT5 Ultimate",
+	// Buat token saat Plus -> lolos (200), lalu downgrade ke Free -> 403 FORBIDDEN!
+	created, err := svc.CreateMT5Account(context.Background(), users[model.TierPlus].ID, dto.CreateMT5AccountRequest{
+		Label: "MT5 Plus",
 	})
 	if err != nil {
 		t.Fatalf("CreateMT5Account: %v", err)
 	}
-
 	wOK := httptest.NewRecorder()
 	reqWS := httptest.NewRequest(http.MethodGet, "/api/v1/connector/ws", nil)
 	reqWS.Header.Set("Authorization", "Bearer "+created.ConnectorToken)
 	r.ServeHTTP(wOK, reqWS)
 	if wOK.Code != http.StatusOK {
-		t.Fatalf("WS Ultimate dengan token sah harus 200, dapat %d (%s)", wOK.Code, wOK.Body.String())
+		t.Fatalf("WS Plus dengan token sah harus 200, dapat %d (%s)", wOK.Code, wOK.Body.String())
 	}
 
-	// Auto-updater dengan connector token milik Ultimate boleh mengunduh artifact.
 	wDL := httptest.NewRecorder()
-	reqDL := httptest.NewRequest(http.MethodGet, "/api/v1/connectors/downloads/desktop-win", nil)
+	reqDL := httptest.NewRequest(http.MethodGet, "/api/v1/connectors/downloads/mt5-ea", nil)
 	reqDL.Header.Set("Authorization", "Bearer "+created.ConnectorToken)
 	r.ServeHTTP(wDL, reqDL)
 	if wDL.Code != http.StatusOK {
-		t.Fatalf("download via token Ultimate harus 200, dapat %d", wDL.Code)
+		t.Fatalf("download via token Plus harus 200, dapat %d", wDL.Code)
 	}
 
-	// Downgrade user ke Plus -> WS & download via token konektor langsung 403 FORBIDDEN.
-	if err := db.Model(&model.User{}).Where("id = ?", users[model.TierUltimate].ID).Update("tier", model.TierPlus).Error; err != nil {
+	// Downgrade user ke Free -> WS & download via token konektor langsung 403 FORBIDDEN.
+	if err := db.Model(&model.User{}).Where("id = ?", users[model.TierPlus].ID).Update("tier", model.TierFree).Error; err != nil {
 		t.Fatalf("downgrade: %v", err)
 	}
 	wDownWS := httptest.NewRecorder()
@@ -192,7 +190,7 @@ func TestFase3_HTTPGateDownloadDanConnectorWS(t *testing.T) {
 	reqDownWS.Header.Set("Authorization", "Bearer "+created.ConnectorToken)
 	r.ServeHTTP(wDownWS, reqDownWS)
 	if wDownWS.Code != http.StatusForbidden {
-		t.Fatalf("WS setelah downgrade ke Plus harus 403, dapat %d (%s)", wDownWS.Code, wDownWS.Body.String())
+		t.Fatalf("WS setelah downgrade ke Free harus 403, dapat %d (%s)", wDownWS.Code, wDownWS.Body.String())
 	}
 
 	wDownDL := httptest.NewRecorder()

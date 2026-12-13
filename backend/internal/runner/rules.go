@@ -52,6 +52,9 @@ const (
 	RejectInsufficientMargin     RejectReason = "Margin bebas di akun exchange tidak mencukupi untuk membuka posisi ini."
 	RejectExistingSymbolPosition RejectReason = "Sudah ada posisi aktif pada simbol ini di akun exchange Anda."
 	RejectCryptoSymbolOnly       RejectReason = "Akun Crypto Futures hanya dapat mengeksekusi pair kategori crypto."
+	// RejectSlotLimitExceeded menahan eksekusi pada akun yang melebihi slot paket
+	// aktif pasca downgrade/expired tanpa menghapus konfigurasi akun user.
+	RejectSlotLimitExceeded RejectReason = "Jumlah akun broker aktif melebihi batas slot paket Anda saat ini. Nonaktifkan akun lain atau upgrade paket."
 )
 
 // Status sinyal dirujuk dari paket model agar hanya ada satu sumber nilai.
@@ -153,20 +156,22 @@ func (p DailyPolicy) Clamp() DailyPolicy {
 
 // EvaluateDaily menentukan apakah akun boleh membuka posisi baru.
 // Urutan pemeriksaan mengikuti plans/05 §3.2, dari yang paling murah.
+// Nilai p.MaxTrades == 0 berarti eksekusi diblokir tier (Free);
+// nilai p.MaxTrades < 0 berarti tanpa batas trade harian (tetap hormati OpenCount & MaxWinStop).
 func EvaluateDaily(d DailyStatus, p DailyPolicy) RejectReason {
 	if d.OpenCount > 0 {
 		return RejectOpenPosition
 	}
-	if p.MaxTrades <= 0 {
+	if p.MaxTrades == 0 {
 		return RejectDailyQuota
 	}
 	if winLimit := p.EffectiveMaxWinStop(); winLimit > 0 && d.WinCount >= winLimit {
 		return RejectDailyWin
 	}
-	if d.TotalTrades >= p.MaxTrades {
+	if p.MaxTrades > 0 && d.TotalTrades >= p.MaxTrades {
 		return RejectDailyQuota
 	}
-	if d.LossCount >= p.MaxLosses {
+	if p.MaxLosses > 0 && d.LossCount >= p.MaxLosses {
 		return RejectTwoStrike
 	}
 	return RejectNone

@@ -32,8 +32,8 @@ import { PaymentChannelBadge } from '@/pages/components/QrisCanvas'
 
 const PRESET_AMOUNTS = [
   { label: 'ILA Basic ($3)', cents: 300 },
-  { label: 'ILA Plus ($5)', cents: 500 },
-  { label: 'ILA Ultimate ($9)', cents: 900 },
+  { label: 'ILA Plus 2 Akun ($5)', cents: 500 },
+  { label: 'ILA Plus 5 Akun ($10)', cents: 1000 },
   { label: 'Tes $1', cents: 100 },
 ]
 

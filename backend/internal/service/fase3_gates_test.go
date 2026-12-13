@@ -88,8 +88,8 @@ func TestFase3_LocalConnectorGatePerTier(t *testing.T) {
 		Clock:    now,
 	})
 
-	// Free, Basic, dan Plus wajib ditolak ErrForbidden pada semua pintu konektor lokal.
-	for _, tier := range []string{model.TierFree, model.TierBasic, model.TierPlus} {
+	// Free wajib ditolak ErrForbidden pada semua pintu konektor lokal.
+	for _, tier := range []string{model.TierFree} {
 		u := seedFase3User(t, db, tier+"@example.com", tier, cur)
 		if err := svc.RequireLocalConnector(ctx, u.ID); !errors.Is(err, apperror.ErrForbidden) {
 			t.Fatalf("tier %s RequireLocalConnector: got %v, want ErrForbidden", tier, err)
@@ -97,7 +97,7 @@ func TestFase3_LocalConnectorGatePerTier(t *testing.T) {
 		if _, err := svc.CreateMT5Account(ctx, u.ID, dto.CreateMT5AccountRequest{Label: "MT5"}); !errors.Is(err, apperror.ErrForbidden) {
 			t.Fatalf("tier %s CreateMT5Account: got %v, want ErrForbidden", tier, err)
 		}
-		// Akun cloud eksisting tidak boleh diganti ke jalur local_connector pada tier < ultimate.
+		// Akun cloud eksisting tidak boleh diganti ke jalur local_connector pada tier Free.
 		cloudAcc := &model.BrokerAccount{
 			UserID:       u.ID,
 			Label:        "Cloud",
@@ -121,8 +121,8 @@ func TestFase3_LocalConnectorGatePerTier(t *testing.T) {
 		}
 	}
 
-	// Ultimate & Pioneer lolos membuat akun MT5, autentikasi token, heartbeat, dan .set.
-	for _, tier := range []string{model.TierUltimate, model.TierPioneer} {
+	// Basic, Plus, dan Pioneer lolos membuat akun MT5, autentikasi token, heartbeat, dan .set.
+	for _, tier := range []string{model.TierBasic, model.TierPlus, model.TierPioneer} {
 		u := seedFase3User(t, db, tier+"@example.com", tier, cur)
 		created, err := svc.CreateMT5Account(ctx, u.ID, dto.CreateMT5AccountRequest{Label: "MT5 " + tier})
 		if err != nil {
@@ -141,18 +141,18 @@ func TestFase3_LocalConnectorGatePerTier(t *testing.T) {
 			t.Fatalf("tier %s BuildMT5SetContent gagal: %v", tier, err)
 		}
 
-		// Bila user downgrade ke Plus, token lama otomatis ditolak ErrForbidden (403).
-		if tier == model.TierUltimate {
-			if err := db.Model(&model.User{}).Where("id = ?", u.ID).Update("tier", model.TierPlus).Error; err != nil {
+		// Bila user downgrade ke Free, token lama otomatis ditolak ErrForbidden (403).
+		if tier == model.TierBasic {
+			if err := db.Model(&model.User{}).Where("id = ?", u.ID).Update("tier", model.TierFree).Error; err != nil {
 				t.Fatalf("downgrade user: %v", err)
 			}
 			if _, err := svc.Authenticate(ctx, created.ConnectorToken); !errors.Is(err, apperror.ErrForbidden) {
-				t.Fatalf("token user downgrade ke Plus harus ErrForbidden, dapat %v", err)
+				t.Fatalf("token user downgrade ke Free harus ErrForbidden, dapat %v", err)
 			}
 			if _, err := svc.Heartbeat(ctx, acc, "dev-"+tier, "mt5_ea", "1.0.0", "PC", dto.ConnectorHeartbeatRequest{
 				BrokerLogin: "12345",
 			}); !errors.Is(err, apperror.ErrForbidden) {
-				t.Fatalf("heartbeat user downgrade ke Plus harus ErrForbidden, dapat %v", err)
+				t.Fatalf("heartbeat user downgrade ke Free harus ErrForbidden, dapat %v", err)
 			}
 		}
 	}
@@ -205,62 +205,38 @@ func TestFase3_BacktestGateDanKuotaHarianWIB(t *testing.T) {
 		Sampai: rangeTo,
 	}
 
-	// 1. Free & Basic: Kuota menandai tidak bisa jalan dan Buat menolak ErrForbidden.
-	for _, tier := range []string{model.TierFree, model.TierBasic} {
+	// 1. Semua user biasa (Free, Basic, Plus, Ultimate, Pioneer) ditolak karena Backtest khusus admin.
+	for _, tier := range []string{model.TierFree, model.TierBasic, model.TierPlus, model.TierUltimate, model.TierPioneer} {
 		u := seedFase3User(t, db, "bt-"+tier+"@example.com", tier, cur)
 		q, err := svc.Kuota(ctx, u.ID)
 		if err != nil {
 			t.Fatalf("Kuota %s: %v", tier, err)
 		}
 		if q.BisaJalankan || q.BatasHarian != 0 || q.Sisa != 0 {
-			t.Fatalf("Kuota %s seharusnya terkunci, dapat %+v", tier, q)
+			t.Fatalf("Kuota %s seharusnya terkunci (admin-only), dapat %+v", tier, q)
 		}
 		if _, err := svc.Buat(ctx, u.ID, req); !errors.Is(err, apperror.ErrForbidden) {
 			t.Fatalf("Buat %s harus ErrForbidden, dapat %v", tier, err)
 		}
 	}
 
-	// 2. Ultimate & Pioneer: Kuota harian terbaca dari PlanFeature (20 & 30).
-	uUlt := seedFase3User(t, db, "bt-ult@example.com", model.TierUltimate, cur)
-	qUlt, err := svc.Kuota(ctx, uUlt.ID)
-	if err != nil || !qUlt.BisaJalankan || qUlt.BatasHarian != 20 || qUlt.Sisa != 20 {
-		t.Fatalf("Kuota Ultimate salah: %+v err=%v", qUlt, err)
+	// 2. Admin dapat menjalankan backtest dengan kuota tak terbatas (BatasHarian=0, Sisa=-1).
+	uAdmin := seedFase3User(t, db, "bt-admin@example.com", model.TierFree, cur)
+	if err := db.Model(&model.User{}).Where("id = ?", uAdmin.ID).Update("role", "admin").Error; err != nil {
+		t.Fatalf("set admin role: %v", err)
 	}
-	uPio := seedFase3User(t, db, "bt-pio@example.com", model.TierPioneer, cur)
-	qPio, err := svc.Kuota(ctx, uPio.ID)
-	if err != nil || !qPio.BisaJalankan || qPio.BatasHarian != 30 || qPio.Sisa != 30 {
-		t.Fatalf("Kuota Pioneer salah: %+v err=%v", qPio, err)
+	qAdmin, err := svc.Kuota(ctx, uAdmin.ID)
+	if err != nil || !qAdmin.BisaJalankan || qAdmin.BatasHarian != 0 || qAdmin.Sisa != -1 {
+		t.Fatalf("Kuota Admin salah: %+v err=%v", qAdmin, err)
 	}
-
-	// 3. Plus (di-override kuota 2 di fitur untuk tes cepat): 2 run sukses, run ke-3 ditolak 429,
-	// lalu reset tepat setelah 00:00 WIB.
-	uPlus := seedFase3User(t, db, "bt-plus@example.com", model.TierPlus, cur)
-	for i := 1; i <= 2; i++ {
-		run, err := svc.Buat(ctx, uPlus.ID, req)
-		if err != nil {
-			t.Fatalf("run Plus ke-%d gagal: %v", i, err)
-		}
-		// Tandai selesai agar tidak tertahan batas 1 job aktif per user.
-		if err := db.Model(&model.BacktestRun{}).Where("id = ?", run.ID).Update("status", model.BacktestStatusDone).Error; err != nil {
-			t.Fatalf("mark done: %v", err)
-		}
+	run, err := svc.Buat(ctx, uAdmin.ID, req)
+	if err != nil {
+		t.Fatalf("run Admin gagal: %v", err)
 	}
-
-	qHabis, err := svc.Kuota(ctx, uPlus.ID)
-	if err != nil || qHabis.BisaJalankan || qHabis.Sisa != 0 || qHabis.Terpakai != 2 {
-		t.Fatalf("kuota Plus seharusnya habis (2/2), dapat %+v err=%v", qHabis, err)
+	if err := db.Model(&model.BacktestRun{}).Where("id = ?", run.ID).Update("status", model.BacktestStatusDone).Error; err != nil {
+		t.Fatalf("mark done: %v", err)
 	}
-	if _, err := svc.Buat(ctx, uPlus.ID, req); !errors.Is(err, apperror.ErrTooManyRequests) {
-		t.Fatalf("run ke-3 Plus harus ditolak ErrTooManyRequests, dapat %v", err)
-	}
-
-	// Geser waktu ke 00:05 WIB hari berikutnya (17:05 UTC).
-	cur = time.Date(2026, 12, 8, 17, 5, 0, 0, time.UTC)
-	qReset, err := svc.Kuota(ctx, uPlus.ID)
-	if err != nil || !qReset.BisaJalankan || qReset.Sisa != 2 {
-		t.Fatalf("setelah 00:00 WIB kuota Plus harus reset ke 2, dapat %+v err=%v", qReset, err)
-	}
-	if _, err := svc.Buat(ctx, uPlus.ID, req); err != nil {
-		t.Fatalf("run Plus setelah reset 00:00 WIB harus lolos: %v", err)
+	if _, err := svc.Buat(ctx, uAdmin.ID, req); err != nil {
+		t.Fatalf("run Admin ke-2 harus tetap lolos: %v", err)
 	}
 }

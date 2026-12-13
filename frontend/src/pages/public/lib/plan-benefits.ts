@@ -1,110 +1,143 @@
 import type { PublicPlan } from '@/types/admin'
+import { isPlusTier, tierMaxAccounts } from '@/lib/tier'
 
 export type PlanBenefit = {
   label: string
   included: boolean
 }
 
-const TIER_AUDIENCE: Record<string, string> = {
-  free: 'Coba sinyal ILA 2.0 real-time tanpa jeda pada 1 pair utama.',
-  basic: 'Untuk trader mandiri dengan 1 akun broker, eksekusi manual, dan ILA AI.',
-  plus: 'Untuk otomasi eksekusi harian, backtest historis, dan 2 akun broker.',
-  ultimate: 'Untuk trader aktif multi-akun dengan MT5 EA, Desktop, dan Android Connector.',
-  pioneer: 'Akses khusus undangan (inner circle) dengan kapasitas dan fitur penuh.',
+export type PlanCardCopy = {
+  headline: string
+  subtitle: string
+  listHeader?: string
+  ctaDefault: string
+  microCopy?: string
+  benefits: PlanBenefit[]
 }
 
 /**
- * Mengubah flag teknis paket dari database menjadi daftar manfaat yang mudah
- * dipahami calon pengguna tanpa menampilkan nama variabel sistem mentah.
+ * Deskripsi ringkas satu kalimat gaya ChatGPT × Claude (Bahasa Indonesia).
  */
 export function getPlanAudience(plan: PublicPlan): string {
-  return TIER_AUDIENCE[plan.code] ?? (plan.description || 'Paket langganan bulanan.')
+  if (plan.code === 'free') return 'Lihat cara radar ILA membaca peluang pasar.'
+  if (plan.code === 'basic') return 'Eksekusi sinyal langsung di akun broker Anda.'
+  if (isPlusTier(plan.code)) return 'Semua pair terbuka, multi-akun, dan kuota AI lebih lega.'
+  if (plan.code === 'pioneer') return 'Akses khusus undangan dengan seluruh kapasitas penuh.'
+  return plan.description || 'Paket langganan bulanan.'
+}
+
+/**
+ * Copywriting final per kartu paket (Plan 35 §Fase 6) agar tampilan Pricing publik,
+ * Billing, dan Live Preview Admin 100% identik.
+ */
+export function getPlanCardCopy(plan: PublicPlan): PlanCardCopy {
+  const f = plan.features ?? {}
+
+  if (plan.code === 'free') {
+    const dailyCap = Number(f.max_daily_signals_per_cycle ?? 2) || 2
+    const symCount = Number(f.max_symbols ?? 1) || 1
+    return {
+      headline: 'Coba ILA',
+      subtitle: 'Lihat cara radar ILA membaca peluang pasar.',
+      ctaDefault: 'Mulai Gratis',
+      benefits: [
+        { label: `Pantau ${symCount} pair pilihan secara real-time`, included: true },
+        { label: 'Radar setup aktif di semua time cycle', included: true },
+        { label: `${dailyCap} sinyal entry per cycle setiap hari`, included: true },
+        { label: 'Tanpa perlu menghubungkan akun broker', included: true },
+      ],
+    }
+  }
+
+  if (plan.code === 'basic') {
+    const symCount = Number(f.max_symbols ?? 15) || 15
+    const aiQuota = Number(f.ai_daily_quota ?? 25) || 25
+    const accCount = Number(f.account_limit ?? 1) || 1
+    return {
+      headline: 'Trading otomatis',
+      subtitle: 'Eksekusi sinyal langsung di akun broker Anda.',
+      listHeader: 'Semua di Free, ditambah:',
+      ctaDefault: 'Upgrade ke Basic',
+      microCopy: 'Tanpa kontrak · Berhenti kapan saja',
+      benefits: [
+        { label: `${accCount} akun broker aktif`, included: true },
+        {
+          label: symCount < 0 ? 'Seluruh pair ILA 2.0 terbuka tanpa batas' : `Pantau hingga ${symCount} pair di ILA 2.0`,
+          included: true,
+        },
+        { label: 'Sinyal entry penuh di semua cycle tanpa kuota harian', included: true },
+        { label: 'Eksekusi otomatis dan manual tanpa batas transaksi harian', included: true },
+        { label: 'Koneksi lokal MT5 EA, Desktop Windows, dan Android', included: true },
+        { label: `Asisten ILA AI hingga ${aiQuota} pertanyaan per hari`, included: true },
+      ],
+    }
+  }
+
+  if (isPlusTier(plan.code)) {
+    const accCount = Number(f.account_limit ?? tierMaxAccounts(plan.code)) || tierMaxAccounts(plan.code)
+    const aiQuota = Number(f.ai_daily_quota ?? 80) || 80
+    return {
+      headline: 'Skala penuh',
+      subtitle: 'Semua pair terbuka, multi-akun, dan kuota AI lebih lega.',
+      listHeader: 'Semua di Basic, ditambah:',
+      ctaDefault: 'Upgrade ke Plus',
+      microCopy: 'Tanpa kontrak · Berhenti kapan saja',
+      benefits: [
+        { label: `${accCount} akun broker aktif sekaligus`, included: true },
+        { label: 'Seluruh pair ILA 2.0 terbuka tanpa batas', included: true },
+        {
+          label: plan.ila3_coming_soon
+            ? 'Akses awal ILA 3.0 saat rilis'
+            : 'Akses strategi ILA 3.0 di semua pair',
+          included: true,
+        },
+        { label: `Asisten ILA AI hingga ${aiQuota} pertanyaan per hari`, included: true },
+      ],
+    }
+  }
+
+  return {
+    headline: plan.name,
+    subtitle: getPlanAudience(plan),
+    ctaDefault: `Pilih ${plan.name}`,
+    benefits: formatPlanBenefits(plan),
+  }
 }
 
 export function formatPlanBenefits(plan: PublicPlan): PlanBenefit[] {
+  if (plan.code === 'free' || plan.code === 'basic' || isPlusTier(plan.code)) {
+    return getPlanCardCopy(plan).benefits
+  }
+
   const f = plan.features ?? {}
   const benefits: PlanBenefit[] = []
-
-  const maxSymbols = f.max_symbols
-  const maxCycles = f.max_cycles
-  if (maxSymbols) {
-    const cycleSuffix =
-      maxCycles && Number(maxCycles) > 0 && Number(maxCycles) < 4
-        ? ` (${maxCycles} cycle)`
-        : ' (semua cycle)'
+  const accCount = Number(f.account_limit ?? tierMaxAccounts(plan.code))
+  if (accCount > 0) {
+    benefits.push({ label: `${accCount} akun broker aktif sekaligus`, included: true })
+  }
+  const maxSymbols = Number(f.max_symbols ?? -1)
+  benefits.push({
+    label:
+      maxSymbols < 0
+        ? 'Seluruh pair ILA 2.0 terbuka tanpa batas'
+        : `Pantau hingga ${maxSymbols} pair di ILA 2.0`,
+    included: true,
+  })
+  const maxIla3 = Number(f.max_symbols_ila3 ?? 0)
+  if (maxIla3 !== 0) {
     benefits.push({
-      label:
-        maxSymbols === '1'
-          ? `Pantau 1 pair${cycleSuffix}`
-          : `Pantau hingga ${maxSymbols} pair${cycleSuffix}`,
+      label: plan.ila3_coming_soon
+        ? 'Akses awal ILA 3.0 saat rilis'
+        : 'Akses strategi ILA 3.0 di semua pair',
       included: true,
     })
   }
-
-  const maxIla3 = f.max_symbols_ila3
-  if (maxIla3 !== undefined) {
-    const ila3Count = Number(maxIla3)
-    const symCount = Number(maxSymbols ?? 0)
-    if (ila3Count <= 0) {
-      benefits.push({ label: 'Strategi ILA 2.0 real-time tanpa jeda', included: true })
-    } else if (symCount > 0 && ila3Count < symCount) {
-      benefits.push({
-        label: `ILA 2.0 penuh + ILA 3.0 (${ila3Count} pair)`,
-        included: true,
-      })
-    } else {
-      benefits.push({ label: 'Strategi ILA 2.0 & ILA 3.0 penuh', included: true })
-    }
-  } else if (f.signal_delay_minutes === '0') {
-    benefits.push({ label: 'Sinyal real-time tanpa jeda', included: true })
-  }
-
-  const accountLimit = f.account_limit
-  const maxDaily = f.max_daily_trades
-  const autoExec = f.auto_execute
-  if (accountLimit !== undefined) {
-    const accCount = Number(accountLimit)
-    if (accCount <= 0) {
-      benefits.push({ label: 'Pantau sinyal saja (tanpa akun broker)', included: true })
-    } else {
-      const accText = accCount === 1 ? '1 akun broker' : `Hingga ${accCount} akun broker`
-      const modeText = autoExec === 'true' ? 'eksekusi otomatis' : 'eksekusi manual'
-      const dailyText =
-        maxDaily && Number(maxDaily) > 0 ? ` · maks. ${maxDaily} trade/hari` : ''
-      benefits.push({
-        label: `${accText} (${modeText}${dailyText})`,
-        included: true,
-      })
-    }
-  }
-
   if (f.local_connector === 'true') {
-    benefits.push({
-      label: 'Local Connector: MT5 EA, Windows Desktop & Android APK',
-      included: true,
-    })
+    benefits.push({ label: 'Koneksi lokal MT5 EA, Desktop Windows, dan Android', included: true })
   }
-
-  if (f.backtest_enabled === 'true') {
-    const btQuota = Number(f.backtest_daily_quota ?? 0)
-    benefits.push({
-      label:
-        btQuota > 0
-          ? `Backtest historis (${btQuota}× per hari)`
-          : 'Backtest historis aktif',
-      included: true,
-    })
-  }
-
   const aiQuota = Number(f.ai_daily_quota ?? 0)
   if (aiQuota > 0) {
-    benefits.push({
-      label: `Asisten ILA AI (${aiQuota} chat/hari)`,
-      included: true,
-    })
-  } else if (f.reason_ai === 'true') {
-    benefits.push({ label: 'Ringkasan konteks setiap setup', included: true })
+    benefits.push({ label: `Asisten ILA AI hingga ${aiQuota} pertanyaan per hari`, included: true })
   }
-
   return benefits.slice(0, 6)
 }

@@ -16,7 +16,7 @@ import { ArrowRight, Clock, History, Lock } from 'lucide-react'
 import { Button, Card, CardContent, EmptyState, PageHeader, Section, Skeleton } from '@/components/ui'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { useBacktestRun, useBacktestTrades, usePairCatalog } from '@/lib/queries'
-import { canUseBacktest, tierLabel } from '@/lib/tier'
+import { canUseBacktest } from '@/lib/tier'
 import type { BacktestStatus } from '@/types/api'
 import { BacktestForm } from '@/features/backtest/components/BacktestForm'
 import { BacktestSummary } from '@/features/backtest/components/BacktestSummary'
@@ -26,7 +26,7 @@ import { labelRingkas } from '@/features/backtest/lib/status'
 export default function BacktestPage() {
   const { user } = useAuthContext()
   const tier = user?.tier ?? 'free'
-  const allowed = canUseBacktest(tier)
+  const allowed = canUseBacktest(tier, user?.role)
 
   const { data: katalog } = usePairCatalog()
   const symbols = katalog?.symbols ?? []
@@ -59,18 +59,17 @@ export default function BacktestPage() {
               </span>
               <div className="space-y-1">
                 <h2 className="text-sm font-semibold text-foreground">
-                  Backtest historis tersedia mulai paket Plus
+                  Backtest khusus administrator
                 </h2>
                 <p className="max-w-xl text-xs leading-relaxed text-muted-foreground">
-                  Paket Anda saat ini ({tierLabel(tier)}) belum mencakup akses backtest. Upgrade ke{' '}
-                  <strong className="font-medium text-foreground">Plus</strong> (10×/hari) atau{' '}
-                  <strong className="font-medium text-foreground">Ultimate</strong> (20×/hari, reset 00:00 WIB) untuk menguji strategi pada data historis lengkap.
+                  Fitur pengujian historis saat ini hanya tersedia untuk tim administrator ILA Platform guna keperluan
+                  riset dan verifikasi kualitas strategi.
                 </p>
               </div>
             </div>
-            <Button asChild size="sm" className="shrink-0 gap-1.5">
-              <Link to="/langganan">
-                Upgrade ke Plus
+            <Button asChild size="sm" variant="outline" className="shrink-0 gap-1.5">
+              <Link to="/dashboard">
+                Kembali ke Dashboard
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </Button>

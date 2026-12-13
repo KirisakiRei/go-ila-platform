@@ -1,0 +1,135 @@
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { PricingCardGrid, computeDiscountPercent } from '@/components/pricing/PricingCardGrid'
+import type { PublicPlan } from '@/types/admin'
+
+const SAMPLE_PLANS: PublicPlan[] = [
+  {
+    code: 'free',
+    name: 'Free',
+    description: 'Gratis',
+    price_usd_cents: 0,
+    compare_at_usd_cents: 0,
+    discount_percent: 0,
+    interval: 'monthly',
+    ila3_coming_soon: false,
+    active: true,
+    features: { max_symbols: '1', max_daily_signals_per_cycle: '2', account_limit: '0' },
+  },
+  {
+    code: 'basic',
+    name: 'Basic',
+    description: 'Basic',
+    price_usd_cents: 300,
+    compare_at_usd_cents: 500,
+    discount_percent: 40,
+    interval: 'monthly',
+    ila3_coming_soon: false,
+    active: true,
+    features: {
+      account_limit: '1',
+      max_symbols: '15',
+      auto_execute: 'true',
+      max_daily_trades: '-1',
+      local_connector: 'true',
+      ai_daily_quota: '25',
+    },
+  },
+  {
+    code: 'plus',
+    name: 'Plus (2 Akun)',
+    description: 'Plus 2',
+    price_usd_cents: 500,
+    compare_at_usd_cents: 900,
+    discount_percent: 44,
+    interval: 'monthly',
+    ila3_coming_soon: true,
+    active: true,
+    features: { account_limit: '2', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '80' },
+  },
+  {
+    code: 'plus_3',
+    name: 'Plus (3 Akun)',
+    description: 'Plus 3',
+    price_usd_cents: 700,
+    compare_at_usd_cents: 1200,
+    discount_percent: 42,
+    interval: 'monthly',
+    ila3_coming_soon: true,
+    active: true,
+    features: { account_limit: '3', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '80' },
+  },
+  {
+    code: 'plus_5',
+    name: 'Plus (5 Akun)',
+    description: 'Plus 5',
+    price_usd_cents: 1000,
+    compare_at_usd_cents: 1800,
+    discount_percent: 44,
+    interval: 'monthly',
+    ila3_coming_soon: false,
+    active: true,
+    features: { account_limit: '5', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '80' },
+  },
+  {
+    code: 'plus_10',
+    name: 'Plus (10 Akun)',
+    description: 'Plus 10',
+    price_usd_cents: 1700,
+    compare_at_usd_cents: 3000,
+    discount_percent: 43,
+    interval: 'monthly',
+    ila3_coming_soon: false,
+    active: true,
+    features: { account_limit: '10', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '80' },
+  },
+]
+
+describe('PricingCardGrid (Plan 35)', () => {
+  it('computes compare-at discount percent accurately', () => {
+    expect(computeDiscountPercent(300, 500)).toBe(40)
+    expect(computeDiscountPercent(500, 900)).toBe(44)
+    expect(computeDiscountPercent(1700, 3000)).toBe(43)
+    expect(computeDiscountPercent(500, 500)).toBe(0)
+    expect(computeDiscountPercent(500, 0)).toBe(0)
+  })
+
+  it('switches Plus account tabs 2 | 3 | 5 | 10 and updates price, discount badge, and ILA 3.0 copy', () => {
+    render(<PricingCardGrid plans={SAMPLE_PLANS} mode="public" />)
+
+    // Default Plus 2 akun ($5, coret $9, Hemat 44%, ILA 3.0 coming soon)
+    expect(screen.getByText('Coba ILA')).toBeInTheDocument()
+    expect(screen.getByText('Trading otomatis')).toBeInTheDocument()
+    expect(screen.getByText('Skala penuh')).toBeInTheDocument()
+    expect(screen.getByText('2 akun broker aktif sekaligus')).toBeInTheDocument()
+    expect(screen.getByText('Akses awal ILA 3.0 saat rilis')).toBeInTheDocument()
+
+    // Pindah ke tab 10 akun ($17, coret $30, Hemat 43%, ILA 3.0 aktif)
+    fireEvent.click(screen.getByRole('tab', { name: 'Plus 10 akun' }))
+    expect(screen.getByText('10 akun broker aktif sekaligus')).toBeInTheDocument()
+    expect(screen.getByText('Hemat 43%')).toBeInTheDocument()
+    expect(screen.getByText('Akses strategi ILA 3.0 di semua pair')).toBeInTheDocument()
+  })
+
+  it('emits upgrade for higher tier and downgrade schedule for lower tier in billing mode', () => {
+    const onSelect = vi.fn()
+    render(
+      <PricingCardGrid
+        plans={SAMPLE_PLANS}
+        mode="billing"
+        currentTier="plus"
+        hasActivePaidSub
+        onSelectPlan={onSelect}
+      />,
+    )
+
+    // Basic < Plus -> Jadwalkan ganti paket (downgrade)
+    fireEvent.click(screen.getByRole('button', { name: /Jadwalkan ganti paket/i }))
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: 'basic' }), 'downgrade')
+
+    // Plus 5 > Plus -> Upgrade
+    fireEvent.click(screen.getByRole('tab', { name: 'Plus 5 akun' }))
+    fireEvent.click(screen.getByRole('button', { name: /Upgrade ke Plus \(5 Akun\)/i }))
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: 'plus_5' }), 'upgrade')
+  })
+})

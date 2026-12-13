@@ -52,22 +52,35 @@ func TestSeedAndSyncFiveTierPlans(t *testing.T) {
 	if err := db.Order("sort_order ASC").Find(&plans).Error; err != nil {
 		t.Fatalf("baca plans: %v", err)
 	}
-	if len(plans) != 5 {
-		t.Fatalf("jumlah paket = %d, ingin 5", len(plans))
+	if len(plans) != 8 {
+		t.Fatalf("jumlah paket = %d, ingin 8", len(plans))
 	}
-
 	byCode := map[string]model.Plan{}
 	for _, p := range plans {
 		byCode[p.Code] = p
 	}
-	if byCode[model.TierBasic].PriceUSDCents != 300 || byCode[model.TierPlus].PriceUSDCents != 500 || byCode[model.TierUltimate].PriceUSDCents != 900 {
-		t.Fatalf("harga paket tidak sesuai: basic=%d plus=%d ultimate=%d",
-			byCode[model.TierBasic].PriceUSDCents, byCode[model.TierPlus].PriceUSDCents, byCode[model.TierUltimate].PriceUSDCents)
+	if byCode[model.TierBasic].PriceUSDCents != 300 ||
+		byCode[model.TierPlus].PriceUSDCents != 500 ||
+		byCode[model.TierPlus3].PriceUSDCents != 700 ||
+		byCode[model.TierPlus5].PriceUSDCents != 1000 ||
+		byCode[model.TierPlus10].PriceUSDCents != 1700 {
+		t.Fatalf("harga paket tidak sesuai: basic=%d plus=%d plus_3=%d plus_5=%d plus_10=%d",
+			byCode[model.TierBasic].PriceUSDCents, byCode[model.TierPlus].PriceUSDCents,
+			byCode[model.TierPlus3].PriceUSDCents, byCode[model.TierPlus5].PriceUSDCents,
+			byCode[model.TierPlus10].PriceUSDCents)
+	}
+	if byCode[model.TierPlus].CompareAtUSDCents != 900 || model.ComputeDiscountPercent(byCode[model.TierPlus].CompareAtUSDCents, byCode[model.TierPlus].PriceUSDCents) != 44 {
+		t.Fatalf("harga coret plus tidak sesuai: compare=%d discount=%d",
+			byCode[model.TierPlus].CompareAtUSDCents,
+			model.ComputeDiscountPercent(byCode[model.TierPlus].CompareAtUSDCents, byCode[model.TierPlus].PriceUSDCents))
 	}
 	if byCode[model.TierPioneer].IsPublic {
 		t.Fatal("pioneer wajib is_public=false")
 	}
-	for _, pub := range []string{model.TierFree, model.TierBasic, model.TierPlus, model.TierUltimate} {
+	if byCode[model.TierUltimate].IsPublic || byCode[model.TierUltimate].IsActive {
+		t.Fatal("ultimate legacy wajib is_public=false dan is_active=false")
+	}
+	for _, pub := range []string{model.TierFree, model.TierBasic, model.TierPlus, model.TierPlus3, model.TierPlus5, model.TierPlus10} {
 		if !byCode[pub].IsPublic {
 			t.Fatalf("paket publik %s wajib is_public=true", pub)
 		}

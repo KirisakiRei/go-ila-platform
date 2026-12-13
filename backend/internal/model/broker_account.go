@@ -29,9 +29,11 @@ const (
 	MaxProtectionSteps          = 4
 
 	// Bawaan dan batas kuota trade harian per akun broker.
-	DefaultMaxDailyTrades = 2
-	MinMaxDailyTrades     = 1
-	MaxMaxDailyTrades     = 10
+	// Nilai UnlimitedMaxDailyTrades (-1) menandakan tanpa batas trade harian.
+	DefaultMaxDailyTrades   = 2
+	UnlimitedMaxDailyTrades = -1
+	MinMaxDailyTrades       = 1
+	MaxMaxDailyTrades       = 50
 	// DefaultMaxWinStop adalah bawaan jumlah win sebelum akun dikunci untuk sisa hari WIB.
 	// Nilai 0 menonaktifkan kunci otomatis berdasarkan win (tetap dibatasi kuota trade harian).
 	DefaultMaxWinStop = 1

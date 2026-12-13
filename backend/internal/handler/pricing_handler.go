@@ -1,8 +1,12 @@
 package handler
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/gin-gonic/gin"
 
+	"ila/backend/internal/middleware"
 	"ila/backend/internal/service"
 	"ila/backend/pkg/httpx"
 )
@@ -40,4 +44,33 @@ func (h *PricingHandler) Plans(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Daftar paket", plans)
+}
+
+// Quote menangani GET /api/v1/billing/quote (user terautentikasi).
+// Query: plan_code, coupon_code (opsional), use_credit (opsional true/false).
+func (h *PricingHandler) Quote(c *gin.Context) {
+	if h.gate != nil && h.gate.InviteOnly(c.Request.Context()) {
+		c.Error(httpx.WrapValidation("pembelian paket belum dibuka saat mode undangan aktif"))
+		return
+	}
+	planCode := strings.TrimSpace(c.Query("plan_code"))
+	if planCode == "" {
+		c.Error(httpx.WrapValidation("plan_code wajib diisi"))
+		return
+	}
+	couponCode := strings.TrimSpace(c.Query("coupon_code"))
+	useCredit, _ := strconv.ParseBool(c.Query("use_credit"))
+
+	quote, err := h.pricing.Quote(
+		c.Request.Context(),
+		middleware.CurrentUserID(c),
+		planCode,
+		couponCode,
+		useCredit,
+	)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Rincian harga", quote)
 }

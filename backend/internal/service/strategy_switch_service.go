@@ -237,15 +237,15 @@ func (s *strategySwitchService) pastikanHakIla3(ctx context.Context, userID stri
 	for _, item := range list {
 		if item.Version == "ila-3.0" {
 			if !item.Allowed {
-				return fmt.Errorf("%w: ILA 3.0 tersedia mulai tier Basic", apperror.ErrForbidden)
+				return fmt.Errorf("%w: ILA 3.0 tersedia mulai paket Plus", apperror.ErrForbidden)
 			}
 			if !item.Available {
-				return fmt.Errorf("%w: ILA 3.0 belum tersedia", apperror.ErrForbidden)
+				return fmt.Errorf("%w: ILA 3.0 sedang dalam tahap pengembangan", apperror.ErrForbidden)
 			}
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: ILA 3.0 tidak tersedia", apperror.ErrForbidden)
+	return nil
 }
 
 func (s *strategySwitchService) batasPairIla3(ctx context.Context, userID string) (string, int, bool) {
@@ -262,7 +262,7 @@ func (s *strategySwitchService) batasPairIla3(ctx context.Context, userID string
 	}
 	raw := s.tierFeature.Feature(ctx, tier, model.FeatureMaxSymbolsILA3, strconv.Itoa(fallback))
 	v, parseErr := strconv.Atoi(strings.TrimSpace(raw))
-	if parseErr != nil || v < 0 {
+	if parseErr != nil || v < -1 {
 		return tier, fallback, true
 	}
 	return tier, v, true
@@ -273,8 +273,12 @@ func (s *strategySwitchService) pastikanKuotaPairIla3(ctx context.Context, userI
 	if !enforced {
 		return nil
 	}
-	if limit <= 0 {
-		return fmt.Errorf("%w: ILA 3.0 tidak tersedia pada tier %s", apperror.ErrForbidden, tier)
+	if limit < 0 {
+		// -1 berarti semua pair ILA 3.0 terbuka tanpa batas.
+		return nil
+	}
+	if limit == 0 {
+		return fmt.Errorf("%w: ILA 3.0 tersedia mulai paket Plus", apperror.ErrForbidden)
 	}
 	rows, err := s.strategies.ListByUser(ctx, userID)
 	if err != nil {

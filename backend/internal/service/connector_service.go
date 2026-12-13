@@ -256,7 +256,7 @@ func (s *connectorService) RequireLocalConnector(ctx context.Context, userID str
 		allowed = raw == "true" || raw == "1"
 	}
 	if !allowed {
-		return fmt.Errorf("%w: konektor lokal (MT5 EA, Desktop, dan Android APK) hanya tersedia pada paket Ultimate ke atas. Silakan upgrade paket Anda", apperror.ErrForbidden)
+		return fmt.Errorf("%w: konektor lokal (MT5 EA, Desktop, dan Android APK) hanya tersedia mulai paket Basic. Silakan upgrade paket Anda", apperror.ErrForbidden)
 	}
 	return nil
 }
@@ -906,30 +906,38 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 	if s.features != nil {
 		raw := s.features.Feature(ctx, tier, model.FeatureMaxDailyTrades, fmt.Sprintf("%d", tierMaxDaily))
 		var parsed int
-		if _, scanErr := fmt.Sscanf(strings.TrimSpace(raw), "%d", &parsed); scanErr == nil && parsed >= 0 {
+		if _, scanErr := fmt.Sscanf(strings.TrimSpace(raw), "%d", &parsed); scanErr == nil && parsed >= -1 {
 			tierMaxDaily = parsed
 		}
 	}
 	maxDaily := req.MaxDailyTrades
-	if maxDaily <= 0 {
-		if tierMaxDaily > 0 {
+	if maxDaily == 0 {
+		if tierMaxDaily < 0 {
+			maxDaily = model.UnlimitedMaxDailyTrades
+		} else if tierMaxDaily > 0 {
 			maxDaily = min(model.DefaultMaxDailyTrades, tierMaxDaily)
 		} else {
 			maxDaily = model.DefaultMaxDailyTrades
 		}
 	}
-	if maxDaily < model.MinMaxDailyTrades || maxDaily > model.MaxMaxDailyTrades {
-		return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d",
+	if maxDaily != model.UnlimitedMaxDailyTrades && (maxDaily < model.MinMaxDailyTrades || maxDaily > model.MaxMaxDailyTrades) {
+		return nil, fmt.Errorf("%w: batas trade per hari harus %d sampai %d atau -1 (tanpa batas)",
 			apperror.ErrBadRequest, model.MinMaxDailyTrades, model.MaxMaxDailyTrades)
+	}
+	if maxDaily == model.UnlimitedMaxDailyTrades && tierMaxDaily >= 0 {
+		return nil, fmt.Errorf("%w: tier %s maksimal %d trade per hari per akun",
+			apperror.ErrForbidden, tier, tierMaxDaily)
 	}
 	if tierMaxDaily > 0 && maxDaily > tierMaxDaily {
 		return nil, fmt.Errorf("%w: tier %s maksimal %d trade per hari per akun",
 			apperror.ErrForbidden, tier, tierMaxDaily)
 	}
 	effectiveWinCap := maxDaily
-	if tierMaxDaily <= 0 {
+	if tierMaxDaily == 0 {
 		effectiveWinCap = 0
-	} else if tierMaxDaily < effectiveWinCap {
+	} else if maxDaily == model.UnlimitedMaxDailyTrades {
+		effectiveWinCap = model.MaxMaxDailyTrades
+	} else if tierMaxDaily > 0 && tierMaxDaily < effectiveWinCap {
 		effectiveWinCap = tierMaxDaily
 	}
 	maxWinStop, winErr := resolveMaxWinStop(req.MaxWinStop, user, effectiveWinCap)

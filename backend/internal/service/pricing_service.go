@@ -35,10 +35,23 @@ type PricingStore interface {
 	CreditBalance(ctx context.Context, userID string) (int64, error)
 }
 
+// PricingSubscriptionReader membaca langganan aktif dan invoice lunas terakhir
+// untuk menghitung prorata upgrade (Opsi A) dan jadwal downgrade akhir periode.
+type PricingSubscriptionReader interface {
+	ActiveSubscription(ctx context.Context, userID string) (*model.SubscriptionRecord, error)
+	LastPaidInvoice(ctx context.Context, userID, planCode string) (*model.Invoice, error)
+}
+
+// MinGatewayCheckoutUSDCents adalah lantai minimum ($1 = 100 cents) untuk
+// tagihan berbayar setelah prorata agar selalu diterima seluruh channel pembayaran.
+const MinGatewayCheckoutUSDCents int64 = 100
+
 type pricingService struct {
-	store PricingStore
-	fx    fx.RateProvider
-	now   func() time.Time
+	store        PricingStore
+	fx           fx.RateProvider
+	subs         PricingSubscriptionReader
+	ila3UnderDev func(ctx context.Context) bool
+	now          func() time.Time
 }
 
 // NewPricingService merangkai perhitungan harga.
@@ -55,6 +68,22 @@ func (s *pricingService) SetFXProvider(provider fx.RateProvider) {
 func SetPricingFX(p PricingService, provider fx.RateProvider) {
 	if setter, ok := p.(interface{ SetFXProvider(fx.RateProvider) }); ok {
 		setter.SetFXProvider(provider)
+	}
+}
+
+// SetPricingSubscriptionReader memasang pembaca langganan untuk kalkulasi prorata
+// upgrade (Opsi A) dan aturan downgrade akhir periode.
+func SetPricingSubscriptionReader(p PricingService, reader PricingSubscriptionReader) {
+	if impl, ok := p.(*pricingService); ok {
+		impl.subs = reader
+	}
+}
+
+// SetPricingILA3UnderDev memasang pembaca flag ILA3_UNDER_DEVELOPMENT agar
+// badge ILA 3.0 Segera di katalog paket selalu sinkron dengan toggle admin.
+func SetPricingILA3UnderDev(p PricingService, fn func(ctx context.Context) bool) {
+	if impl, ok := p.(*pricingService); ok {
+		impl.ila3UnderDev = fn
 	}
 }
 
@@ -82,9 +111,106 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 	quote := &dto.PriceQuote{
 		PlanCode:         plan.Code,
 		PlanName:         plan.Name,
+		BillingAction:    model.BillingActionNew,
 		SubtotalUSDCents: subtotal,
 		TotalUSDCents:    subtotal,
+		CanCheckout:      true,
 		Promo:            overrideLabel,
+	}
+
+	effStart := now
+	effEnd := now.AddDate(0, 1, 0)
+
+	if s.subs != nil && userID != "" {
+		if sub, subErr := s.subs.ActiveSubscription(ctx, userID); subErr == nil && sub != nil && sub.PlanCode != "" && sub.PlanCode != model.TierFree {
+			curRank := model.TierRank(sub.PlanCode)
+			tgtRank := model.TierRank(plan.Code)
+			stillActive := sub.Status == model.SubStatusActive && sub.CurrentPeriodEnd.After(now)
+
+			switch {
+			case stillActive && sub.PlanCode == plan.Code:
+				quote.BillingAction = model.BillingActionRenew
+				quote.CurrentPlanCode = sub.PlanCode
+				effStart = sub.CurrentPeriodEnd
+				effEnd = effStart.AddDate(0, 1, 0)
+
+			case stillActive && tgtRank > curRank:
+				quote.BillingAction = model.BillingActionUpgrade
+				quote.CurrentPlanCode = sub.PlanCode
+				effStart = now
+				effEnd = now.AddDate(0, 1, 0)
+
+				// Prorata berbasis harga efektif yang benar-benar dibayar agar
+				// pemakai kupon besar tidak bisa arbitrase sisa hari.
+				var effectivePaid int64
+				if curPlan, pErr := s.store.FindPlan(ctx, sub.PlanCode); pErr == nil && curPlan != nil {
+					effectivePaid = curPlan.PriceUSDCents
+				}
+				if lastInv, invErr := s.subs.LastPaidInvoice(ctx, userID, sub.PlanCode); invErr == nil && lastInv != nil {
+					paidEff := lastInv.AmountUSDCents - lastInv.DiscountUSDCents
+					if lastInv.AmountUSDCents == 0 && lastInv.TotalUSDCents > 0 {
+						paidEff = lastInv.TotalUSDCents
+					}
+					if paidEff < 0 {
+						paidEff = 0
+					}
+					if effectivePaid == 0 || paidEff < effectivePaid {
+						effectivePaid = paidEff
+					}
+				}
+				totalSec := sub.CurrentPeriodEnd.Sub(sub.CurrentPeriodStart).Seconds()
+				remSec := sub.CurrentPeriodEnd.Sub(now).Seconds()
+				if effectivePaid > 0 && totalSec > 0 && remSec > 0 {
+					proration := int64((float64(effectivePaid) * remSec) / totalSec)
+					if proration > effectivePaid {
+						proration = effectivePaid
+					}
+					if proration > subtotal {
+						proration = subtotal
+					}
+					if proration > 0 {
+						quote.ProrationUSDCents = proration
+					}
+				}
+
+			case stillActive && tgtRank < curRank:
+				if strings.TrimSpace(couponCode) != "" {
+					return nil, validation("kode voucher tidak dapat digunakan untuk downgrade paket")
+				}
+				quote.BillingAction = "downgrade"
+				quote.CurrentPlanCode = sub.PlanCode
+				quote.CanCheckout = false
+				quote.RequiresScheduleDowngrade = true
+				quote.DowngradeNoCoupon = true
+				effStart = sub.CurrentPeriodEnd
+				effEnd = effStart.AddDate(0, 1, 0)
+
+			case !stillActive && (sub.ScheduledPlanCode == plan.Code || tgtRank < curRank):
+				if strings.TrimSpace(couponCode) != "" {
+					return nil, validation("kode voucher tidak dapat digunakan untuk pembayaran downgrade paket")
+				}
+				quote.BillingAction = model.BillingActionDowngradeRenewal
+				quote.CurrentPlanCode = sub.PlanCode
+				quote.DowngradeNoCoupon = true
+				effStart = now
+				effEnd = now.AddDate(0, 1, 0)
+			}
+		}
+	}
+
+	tpStart := dto.NewTimePair(effStart)
+	tpEnd := dto.NewTimePair(effEnd)
+	quote.EffectivePeriodStart = &tpStart
+	quote.EffectivePeriodEnd = &tpEnd
+
+	if quote.RequiresScheduleDowngrade {
+		if s.fx != nil && quote.TotalUSDCents > 0 {
+			if q, err := s.fx.USDToIDR(ctx); err == nil && q.Rate > 0 {
+				quote.FXRate = q.Rate
+				quote.EstimatedIDR = fx.ConvertUSDCentsToIDR(quote.TotalUSDCents, q.Rate, 500)
+			}
+		}
+		return quote, nil
 	}
 
 	if strings.TrimSpace(couponCode) != "" {
@@ -103,10 +229,13 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 			balance = 0
 		}
 		usable := balance
-		remaining := subtotal - quote.DiscountUSDCents
+		remaining := subtotal - quote.DiscountUSDCents - quote.ProrationUSDCents
+		if remaining < 0 {
+			remaining = 0
+		}
 		if usable > remaining-1 {
 			// Kredit tidak boleh membuat total nol: total $0 hanya sah bila
-			// paketnya memang gratis.
+			// paketnya memang gratis atau tertutup prorata penuh.
 			usable = remaining - 1
 		}
 		if usable < 0 {
@@ -115,13 +244,14 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 		quote.CreditUsedUSDCents = usable
 	}
 
-	quote.TotalUSDCents = subtotal - quote.DiscountUSDCents - quote.CreditUsedUSDCents
+	quote.TotalUSDCents = subtotal - quote.DiscountUSDCents - quote.ProrationUSDCents - quote.CreditUsedUSDCents
+	if quote.TotalUSDCents < 0 {
+		quote.TotalUSDCents = 0
+	}
 
 	// Pagar terakhir: total tidak boleh di bawah batas yang ditetapkan admin.
-	//
-	// Pagar ini bersikap tertutup: paket berbayar tanpa baris pagar ditolak
-	// daripada diloloskan. Paket baru yang belum punya batas bawah berarti
-	// admin belum memutuskan harga minimumnya (plans/14 §6).
+	// Pada upgrade prorata, pagar memeriksa harga paket setelah diskon kupon
+	// (sebelum prorata) agar sisa hak yang sudah dibayar user tetap dihormati.
 	guard, guardErr := s.store.FindGuard(ctx, plan.Code)
 	if guardErr != nil {
 		return nil, guardErr
@@ -130,9 +260,23 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 		if plan.PriceUSDCents > 0 || subtotal > 0 {
 			return nil, validation("batas harga minimum paket ini belum ditetapkan admin")
 		}
-	} else if quote.TotalUSDCents < guard.MinPriceUSDCents {
-		return nil, validation("total setelah diskon berada di bawah batas harga yang diizinkan")
+	} else {
+		checkedTotal := quote.TotalUSDCents
+		if quote.BillingAction == model.BillingActionUpgrade && quote.ProrationUSDCents > 0 {
+			checkedTotal = subtotal - quote.DiscountUSDCents
+		}
+		if checkedTotal < guard.MinPriceUSDCents {
+			return nil, validation("total setelah diskon berada di bawah batas harga yang diizinkan")
+		}
 	}
+
+	// Safety floor gateway: tagihan upgrade berbayar di antara $0.01-$0.99
+	// dibulatkan ke $1 agar selalu diterima seluruh channel pembayaran.
+	if quote.BillingAction == model.BillingActionUpgrade && quote.TotalUSDCents > 0 && quote.TotalUSDCents < MinGatewayCheckoutUSDCents {
+		quote.TotalUSDCents = MinGatewayCheckoutUSDCents
+		quote.MinFloorApplied = true
+	}
+
 	if quote.TotalUSDCents < 0 {
 		return nil, validation("total tidak boleh negatif")
 	}
@@ -296,20 +440,30 @@ func (s *pricingService) listPlans(ctx context.Context, publicOnly bool) ([]dto.
 		if fxRate > 0 && price > 0 {
 			estimatedIDR = fx.ConvertUSDCentsToIDR(price, fxRate, 500)
 		}
+		compareAtIDR := int64(0)
+		if fxRate > 0 && plan.CompareAtUSDCents > price {
+			compareAtIDR = fx.ConvertUSDCentsToIDR(plan.CompareAtUSDCents, fxRate, 500)
+		}
+		ila3ComingSoon := strings.EqualFold(features[model.FeatureILA3Status], "coming_soon")
+		if model.TierAllowsILA3(plan.Code) && s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
+			ila3ComingSoon = true
+		}
 		out = append(out, dto.PublicPlan{
-			Code:          plan.Code,
-			Name:          plan.Name,
-			Description:   plan.Description,
-			PriceUSDCents: price,
-			FXRate:        fxRate,
-			EstimatedIDR:  estimatedIDR,
-			Interval:      plan.Interval,
-			Promo:         label,
-			Features:      features,
-			// ILA 3.0 masih penelitian: tampil sebagai coming soon dan mati.
-			ILA3ComingSoon: strings.EqualFold(features[model.FeatureILA3Status], "coming_soon"),
-			Active:         plan.IsActive,
-			IsPublic:       plan.IsPublic,
+			Code:                  plan.Code,
+			Name:                  plan.Name,
+			Description:           plan.Description,
+			PriceUSDCents:         price,
+			CompareAtUSDCents:     plan.CompareAtUSDCents,
+			CompareAtEstimatedIDR: compareAtIDR,
+			DiscountPercent:       model.ComputeDiscountPercent(plan.CompareAtUSDCents, price),
+			FXRate:                fxRate,
+			EstimatedIDR:          estimatedIDR,
+			Interval:              plan.Interval,
+			Promo:                 label,
+			Features:              features,
+			ILA3ComingSoon:        ila3ComingSoon,
+			Active:                plan.IsActive,
+			IsPublic:              plan.IsPublic,
 		})
 	}
 	return out, nil

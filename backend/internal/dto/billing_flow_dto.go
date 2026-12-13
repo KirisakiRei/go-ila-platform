@@ -33,36 +33,48 @@ type CheckoutResult struct {
 
 // InvoiceItem adalah satu tagihan di riwayat pengguna.
 type InvoiceItem struct {
-	ID               string    `json:"id"`
-	Number           string    `json:"number"`
-	PlanCode         string    `json:"plan_code"`
-	Rail             string    `json:"rail"`
-	PayableCurrency  string    `json:"payable_currency"`
-	AmountUSDCents   int64     `json:"amount_usd_cents"`
-	DiscountUSDCents int64     `json:"discount_usd_cents"`
-	CreditUSDCents   int64     `json:"credit_usd_cents"`
-	TotalUSDCents    int64     `json:"total_usd_cents"`
-	FXRate           float64   `json:"fx_rate,omitempty"`
-	TotalIDR         int64     `json:"total_idr,omitempty"`
-	FeeIDR           int64     `json:"fee_idr,omitempty"`
-	Status           string    `json:"status"`
-	CouponCode       string    `json:"coupon_code,omitempty"`
-	PaymentMethod    string    `json:"payment_method,omitempty"`
-	PaymentURL       string    `json:"payment_url,omitempty"`
-	VANumber         string    `json:"va_number,omitempty"`
-	QRString         string    `json:"qr_string,omitempty"`
-	CreatedAt        TimePair  `json:"created_at"`
-	PaidAt           *TimePair `json:"paid_at,omitempty"`
-	ExpiresAt        TimePair  `json:"expires_at"`
+	ID                string    `json:"id"`
+	Number            string    `json:"number"`
+	PlanCode          string    `json:"plan_code"`
+	BillingAction     string    `json:"billing_action,omitempty"`
+	ReplacedPlanCode  string    `json:"replaced_plan_code,omitempty"`
+	Rail              string    `json:"rail"`
+	PayableCurrency   string    `json:"payable_currency"`
+	AmountUSDCents    int64     `json:"amount_usd_cents"`
+	ProrationUSDCents int64     `json:"proration_usd_cents,omitempty"`
+	DiscountUSDCents  int64     `json:"discount_usd_cents"`
+	CreditUSDCents    int64     `json:"credit_usd_cents"`
+	TotalUSDCents     int64     `json:"total_usd_cents"`
+	FXRate            float64   `json:"fx_rate,omitempty"`
+	TotalIDR          int64     `json:"total_idr,omitempty"`
+	FeeIDR            int64     `json:"fee_idr,omitempty"`
+	Status            string    `json:"status"`
+	CouponCode        string    `json:"coupon_code,omitempty"`
+	PaymentMethod     string    `json:"payment_method,omitempty"`
+	PaymentURL        string    `json:"payment_url,omitempty"`
+	VANumber          string    `json:"va_number,omitempty"`
+	QRString          string    `json:"qr_string,omitempty"`
+	CreatedAt         TimePair  `json:"created_at"`
+	PaidAt            *TimePair `json:"paid_at,omitempty"`
+	ExpiresAt         TimePair  `json:"expires_at"`
 }
 
 // SubscriptionItem adalah langganan aktif pengguna.
 type SubscriptionItem struct {
-	PlanCode    string   `json:"plan_code"`
-	Status      string   `json:"status"`
-	PeriodStart TimePair `json:"period_start"`
-	PeriodEnd   TimePair `json:"period_end"`
-	CancelAtEnd bool     `json:"cancel_at_period_end"`
+	PlanCode          string    `json:"plan_code"`
+	Status            string    `json:"status"`
+	PeriodStart       TimePair  `json:"period_start"`
+	PeriodEnd         TimePair  `json:"period_end"`
+	CancelAtEnd       bool      `json:"cancel_at_period_end"`
+	ScheduledPlanCode string    `json:"scheduled_plan_code,omitempty"`
+	ScheduledPlanName string    `json:"scheduled_plan_name,omitempty"`
+	ScheduledAt       *TimePair `json:"scheduled_at,omitempty"`
+}
+
+// ScheduleDowngradeRequest menjadwalkan perpindahan ke paket lebih rendah
+// setelah periode langganan berjalan selesai.
+type ScheduleDowngradeRequest struct {
+	PlanCode string `json:"plan_code" binding:"required,max=20"`
 }
 
 // ManualPaymentRequest mencatat pembayaran manual oleh admin (dalam sen USD).

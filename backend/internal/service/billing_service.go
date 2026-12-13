@@ -28,6 +28,8 @@ type BillingService interface {
 	InvoiceByNumber(ctx context.Context, userID, number string) (*dto.InvoiceItem, error)
 	PaymentMethods(ctx context.Context, amountUSDCents int64) ([]payment.PaymentMethodOption, error)
 	Subscription(ctx context.Context, userID string) (*dto.SubscriptionItem, error)
+	ScheduleDowngrade(ctx context.Context, userID, planCode string) (*dto.SubscriptionItem, error)
+	CancelScheduledDowngrade(ctx context.Context, userID string) (*dto.SubscriptionItem, error)
 	RunGraceSweep(ctx context.Context) (int, error)
 	RedeemCredit(ctx context.Context, userID string, code string) (*dto.CreditSummary, error)
 	// ActivatePlan dipakai admin saat mencatat pembayaran manual: hak paket
@@ -189,6 +191,12 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 	if err != nil {
 		return nil, err
 	}
+	if !quote.CanCheckout {
+		if quote.RequiresScheduleDowngrade {
+			return nil, validation("perubahan ke paket lebih rendah baru berlaku setelah periode aktif selesai; gunakan fitur jadwalkan ganti paket")
+		}
+		return nil, validation("paket ini tidak dapat diproses untuk checkout saat ini")
+	}
 
 	now := s.now()
 	methodCode := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
@@ -207,7 +215,9 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		if finder, ok := s.store.(reusableInvoiceFinder); ok {
 			if existing, err := finder.FindReusablePendingInvoice(
 				ctx, userID, quote.PlanCode, methodCode, quote.CouponCode, now.Add(5*time.Minute),
-			); err == nil && existing != nil {
+			); err == nil && existing != nil &&
+				existing.TotalUSDCents == quote.TotalUSDCents &&
+				(existing.BillingAction == "" || existing.BillingAction == quote.BillingAction) {
 				return &dto.CheckoutResult{
 					InvoiceNumber:   existing.Number,
 					Rail:            existing.Rail,
@@ -230,10 +240,13 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 
 	// Periode dihitung sekali di sini dan dipakai lagi saat pembayaran tuntas,
 	// sehingga angka yang tertera di invoice sama dengan hak yang diberikan.
-	// Perpanjangan menyambung periode berjalan, bukan menimpanya.
+	// Perpanjangan menyambung periode berjalan; upgrade Opsi A dan downgrade
+	// periode baru dimulai hari ini selama 1 bulan penuh.
 	periodStart := now
-	if sub, subErr := s.store.ActiveSubscription(ctx, userID); subErr == nil && sub != nil && sub.CurrentPeriodEnd.After(now) {
-		periodStart = sub.CurrentPeriodEnd
+	if quote.BillingAction == model.BillingActionRenew || quote.BillingAction == "" {
+		if sub, subErr := s.store.ActiveSubscription(ctx, userID); subErr == nil && sub != nil && sub.CurrentPeriodEnd.After(now) {
+			periodStart = sub.CurrentPeriodEnd
+		}
 	}
 	periodEnd := periodStart.AddDate(0, 1, 0)
 	expiresAt := now.Add(24 * time.Hour)
@@ -247,11 +260,17 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		payableCurrency = "USD"
 	}
 
+	billingAction := quote.BillingAction
+	if billingAction == "" {
+		billingAction = model.BillingActionNew
+	}
 	invoice := &model.Invoice{
 		Number: number, UserID: userID, PlanCode: quote.PlanCode,
+		BillingAction: billingAction, ReplacedPlanCode: quote.CurrentPlanCode,
 		Rail: rail, PayableCurrency: payableCurrency,
-		AmountUSDCents: quote.SubtotalUSDCents, DiscountUSDCents: quote.DiscountUSDCents,
-		CreditUSDCents: quote.CreditUsedUSDCents, TotalUSDCents: quote.TotalUSDCents,
+		AmountUSDCents: quote.SubtotalUSDCents, ProrationUSDCents: quote.ProrationUSDCents,
+		DiscountUSDCents: quote.DiscountUSDCents,
+		CreditUSDCents:   quote.CreditUsedUSDCents, TotalUSDCents: quote.TotalUSDCents,
 		Status: model.InvoicePending, CouponCode: quote.CouponCode,
 		PeriodStart: periodStart, PeriodEnd: periodEnd, ExpiresAt: expiresAt,
 		Gateway: gw.Name(), CreatedAt: now, UpdatedAt: now,
@@ -672,13 +691,72 @@ func (s *billingService) Subscription(ctx context.Context, userID string) (*dto.
 	if err != nil || sub == nil {
 		return nil, nil
 	}
-	return &dto.SubscriptionItem{
-		PlanCode:    sub.PlanCode,
-		Status:      sub.Status,
-		PeriodStart: dto.NewTimePair(sub.CurrentPeriodStart),
-		PeriodEnd:   dto.NewTimePair(sub.CurrentPeriodEnd),
-		CancelAtEnd: sub.CancelAtPeriodEnd,
-	}, nil
+	return toSubscriptionItem(sub), nil
+}
+
+type downgradeScheduler interface {
+	ScheduleDowngrade(ctx context.Context, userID, planCode string, at time.Time) (*model.SubscriptionRecord, error)
+}
+
+func toSubscriptionItem(sub *model.SubscriptionRecord) *dto.SubscriptionItem {
+	item := &dto.SubscriptionItem{
+		PlanCode:          sub.PlanCode,
+		Status:            sub.Status,
+		PeriodStart:       dto.NewTimePair(sub.CurrentPeriodStart),
+		PeriodEnd:         dto.NewTimePair(sub.CurrentPeriodEnd),
+		CancelAtEnd:       sub.CancelAtPeriodEnd,
+		ScheduledPlanCode: sub.ScheduledPlanCode,
+		ScheduledAt:       dto.NewTimePairPtr(sub.ScheduledAt),
+	}
+	if sub.ScheduledPlanCode != "" {
+		item.ScheduledPlanName = model.TierDisplayName(sub.ScheduledPlanCode)
+	}
+	return item
+}
+
+func (s *billingService) ScheduleDowngrade(ctx context.Context, userID, planCode string) (*dto.SubscriptionItem, error) {
+	if s.gate != nil && s.gate.InviteOnly(ctx) {
+		return nil, ErrInviteOnly
+	}
+	sched, ok := s.store.(downgradeScheduler)
+	if !ok {
+		return nil, apperror.ErrServiceUnavailable
+	}
+	sub, err := s.store.ActiveSubscription(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	if sub == nil || sub.Status != model.SubStatusActive || !sub.CurrentPeriodEnd.After(now) {
+		return nil, validation("tidak ada langganan aktif yang dapat dijadwalkan untuk downgrade")
+	}
+	plan, err := s.store.FindPlan(ctx, planCode)
+	if err != nil {
+		return nil, err
+	}
+	if !plan.IsActive || !plan.IsPublic {
+		return nil, validation("paket tujuan tidak tersedia untuk dipilih")
+	}
+	if model.TierRank(plan.Code) >= model.TierRank(sub.PlanCode) {
+		return nil, validation("jadwal ganti paket hanya berlaku untuk turun ke paket lebih rendah")
+	}
+	updated, err := sched.ScheduleDowngrade(ctx, userID, plan.Code, now)
+	if err != nil {
+		return nil, err
+	}
+	return toSubscriptionItem(updated), nil
+}
+
+func (s *billingService) CancelScheduledDowngrade(ctx context.Context, userID string) (*dto.SubscriptionItem, error) {
+	sched, ok := s.store.(downgradeScheduler)
+	if !ok {
+		return nil, apperror.ErrServiceUnavailable
+	}
+	updated, err := sched.ScheduleDowngrade(ctx, userID, "", s.now())
+	if err != nil {
+		return nil, err
+	}
+	return toSubscriptionItem(updated), nil
 }
 
 // RunGraceSweep menjalankan pekerjaan harian uang: tagihan lewat tenggat
@@ -740,9 +818,11 @@ func (s *billingService) PaymentMethods(ctx context.Context, amountUSDCents int6
 func toInvoiceItem(row model.Invoice) dto.InvoiceItem {
 	return dto.InvoiceItem{
 		ID: row.ID, Number: row.Number, PlanCode: row.PlanCode,
+		BillingAction: row.BillingAction, ReplacedPlanCode: row.ReplacedPlanCode,
 		Rail: row.Rail, PayableCurrency: row.PayableCurrency,
-		AmountUSDCents: row.AmountUSDCents, DiscountUSDCents: row.DiscountUSDCents,
-		CreditUSDCents: row.CreditUSDCents, TotalUSDCents: row.TotalUSDCents,
+		AmountUSDCents: row.AmountUSDCents, ProrationUSDCents: row.ProrationUSDCents,
+		DiscountUSDCents: row.DiscountUSDCents,
+		CreditUSDCents:   row.CreditUSDCents, TotalUSDCents: row.TotalUSDCents,
 		FXRate: row.FXRate, TotalIDR: row.TotalIDR, FeeIDR: row.FeeIDR,
 		Status: row.Status, CouponCode: row.CouponCode,
 		PaymentMethod: row.PaymentMethod, PaymentURL: row.PaymentURL,

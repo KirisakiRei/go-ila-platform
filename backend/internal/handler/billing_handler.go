@@ -31,6 +31,8 @@ func (h *BillingHandler) RegisterUser(g *gin.RouterGroup) {
 	g.GET("/billing/invoices", h.Invoices)
 	g.GET("/billing/invoices/:number", h.InvoiceDetail)
 	g.GET("/billing/subscription", h.Subscription)
+	g.POST("/billing/downgrade/schedule", h.ScheduleDowngrade)
+	g.DELETE("/billing/downgrade/schedule", h.CancelScheduledDowngrade)
 	g.POST("/billing/credit/redeem", h.RedeemCredit)
 }
 
@@ -97,6 +99,29 @@ func (h *BillingHandler) Subscription(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Langganan aktif", item)
+}
+
+func (h *BillingHandler) ScheduleDowngrade(c *gin.Context) {
+	var req dto.ScheduleDowngradeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	item, err := h.billing.ScheduleDowngrade(c.Request.Context(), middleware.CurrentUserID(c), req.PlanCode)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Downgrade paket dijadwalkan untuk periode berikutnya", item)
+}
+
+func (h *BillingHandler) CancelScheduledDowngrade(c *gin.Context) {
+	item, err := h.billing.CancelScheduledDowngrade(c.Request.Context(), middleware.CurrentUserID(c))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Jadwal downgrade dibatalkan", item)
 }
 
 // RedeemCredit menangani POST /api/v1/billing/credit/redeem.

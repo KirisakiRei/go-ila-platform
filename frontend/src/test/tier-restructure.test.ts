@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   ALL_TIERS,
+  PLUS_TIERS,
   PUBLIC_PAID_TIERS,
   canAutoExecute,
   canUseAI,
   canUseBacktest,
   canUseLocalConnector,
+  isPlusTier,
   normalizeTier,
   tierAIDailyQuota,
   tierBacktestDailyQuota,
@@ -15,105 +17,130 @@ import {
   tierMaxDailyTrades,
   tierMaxSymbols,
   tierMaxSymbolsILA3,
+  tierRank,
 } from '@/lib/tier'
-import { formatPlanBenefits } from '@/pages/public/lib/plan-benefits'
+import { formatPlanBenefits, getPlanCardCopy } from '@/pages/public/lib/plan-benefits'
 import type { PublicPlan } from '@/types/admin'
 
-describe('5-tier helper & plan benefits (Plan 30)', () => {
-  it('enforces exact capability gates across free, basic, plus, ultimate, pioneer', () => {
-    expect(ALL_TIERS).toEqual(['free', 'basic', 'plus', 'ultimate', 'pioneer'])
-    expect(PUBLIC_PAID_TIERS).toEqual(['basic', 'plus', 'ultimate'])
+describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
+  it('enforces exact capability gates across free, basic, plus variants, and pioneer', () => {
+    expect(ALL_TIERS).toEqual([
+      'free',
+      'basic',
+      'plus',
+      'plus_3',
+      'plus_5',
+      'plus_10',
+      'ultimate',
+      'pioneer',
+    ])
+    expect(PLUS_TIERS).toEqual(['plus', 'plus_3', 'plus_5', 'plus_10'])
+    expect(PUBLIC_PAID_TIERS).toEqual(['basic', 'plus', 'plus_3', 'plus_5', 'plus_10'])
 
+    expect(normalizeTier('PLUS_5')).toBe('plus_5')
+    expect(normalizeTier('unknown')).toBe('free')
+    expect(isPlusTier('plus')).toBe(true)
+    expect(isPlusTier('plus_10')).toBe(true)
+    expect(isPlusTier('basic')).toBe(false)
+
+    // Auto execute & local connector aktif mulai Basic ke atas
     expect(canAutoExecute('free')).toBe(false)
-    expect(canAutoExecute('basic')).toBe(false)
+    expect(canAutoExecute('basic')).toBe(true)
     expect(canAutoExecute('plus')).toBe(true)
-    expect(canAutoExecute('ultimate')).toBe(true)
+    expect(canAutoExecute('plus_10')).toBe(true)
     expect(canAutoExecute('pioneer')).toBe(true)
 
-    expect(canUseLocalConnector('plus')).toBe(false)
-    expect(canUseLocalConnector('ultimate')).toBe(true)
+    expect(canUseLocalConnector('free')).toBe(false)
+    expect(canUseLocalConnector('basic')).toBe(true)
+    expect(canUseLocalConnector('plus')).toBe(true)
+    expect(canUseLocalConnector('plus_5')).toBe(true)
     expect(canUseLocalConnector('pioneer')).toBe(true)
 
-    expect(canUseBacktest('basic')).toBe(false)
-    expect(canUseBacktest('plus')).toBe(true)
-    expect(canUseBacktest('ultimate')).toBe(true)
-    expect(canUseBacktest('pioneer')).toBe(true)
+    // Backtest hanya khusus admin/superadmin
+    expect(canUseBacktest('plus', 'user')).toBe(false)
+    expect(canUseBacktest('pioneer', 'user')).toBe(false)
+    expect(canUseBacktest('free', 'admin')).toBe(true)
+    expect(canUseBacktest('free', 'superadmin')).toBe(true)
 
+    // ILA AI aktif mulai Basic ke atas
     expect(canUseAI('free')).toBe(false)
     expect(canUseAI('basic')).toBe(true)
+    expect(canUseAI('plus_3')).toBe(true)
     expect(canUseAI('pioneer')).toBe(true)
   })
 
-  it('returns accurate limits & warning thresholds per tier', () => {
+  it('returns accurate limits, rankings, and quotas per tier', () => {
+    expect(tierRank('free')).toBeLessThan(tierRank('basic'))
+    expect(tierRank('basic')).toBeLessThan(tierRank('plus'))
+    expect(tierRank('plus')).toBeLessThan(tierRank('plus_3'))
+    expect(tierRank('plus_3')).toBeLessThan(tierRank('plus_5'))
+    expect(tierRank('plus_5')).toBeLessThan(tierRank('plus_10'))
+
     expect(tierMaxAccounts('free')).toBe(0)
     expect(tierMaxAccounts('basic')).toBe(1)
     expect(tierMaxAccounts('plus')).toBe(2)
-    expect(tierMaxAccounts('ultimate')).toBe(5)
+    expect(tierMaxAccounts('plus_3')).toBe(3)
+    expect(tierMaxAccounts('plus_5')).toBe(5)
+    expect(tierMaxAccounts('plus_10')).toBe(10)
     expect(tierMaxAccounts('pioneer')).toBe(10)
 
-    expect(tierMaxDailyTrades('basic')).toBe(1)
-    expect(tierMaxDailyTrades('plus')).toBe(3)
-    expect(tierMaxDailyTrades('ultimate')).toBe(5)
-    expect(tierMaxDailyTrades('pioneer')).toBe(5)
-
-    expect(tierDailyTradeWarnAt('plus')).toBe(0)
-    expect(tierDailyTradeWarnAt('ultimate')).toBe(3)
-    expect(tierDailyTradeWarnAt('pioneer')).toBe(0)
+    expect(tierMaxDailyTrades('free')).toBe(0)
+    expect(tierMaxDailyTrades('basic')).toBe(-1)
+    expect(tierMaxDailyTrades('plus')).toBe(-1)
+    expect(tierMaxDailyTrades('plus_10')).toBe(-1)
+    expect(tierDailyTradeWarnAt('basic')).toBe(0)
 
     expect(tierMaxSymbols('free')).toBe(1)
-    expect(tierMaxSymbols('basic')).toBe(6)
-    expect(tierMaxSymbols('plus')).toBe(12)
-    expect(tierMaxSymbols('ultimate')).toBe(15)
-    expect(tierMaxSymbols('pioneer')).toBe(20)
+    expect(tierMaxSymbols('basic')).toBe(15)
+    expect(tierMaxSymbols('plus')).toBe(-1)
+    expect(tierMaxSymbols('plus_5')).toBe(-1)
 
     expect(tierMaxSymbolsILA3('free')).toBe(0)
-    expect(tierMaxSymbolsILA3('basic')).toBe(1)
-    expect(tierMaxSymbolsILA3('ultimate')).toBe(15)
-
-    expect(tierBacktestDailyQuota('basic')).toBe(0)
-    expect(tierBacktestDailyQuota('plus')).toBe(10)
-    expect(tierBacktestDailyQuota('ultimate')).toBe(20)
-    expect(tierBacktestDailyQuota('pioneer')).toBe(30)
+    expect(tierMaxSymbolsILA3('basic')).toBe(0)
+    expect(tierMaxSymbolsILA3('plus')).toBe(-1)
+    expect(tierMaxSymbolsILA3('pioneer')).toBe(-1)
 
     expect(tierAIDailyQuota('free')).toBe(0)
-    expect(tierAIDailyQuota('basic')).toBe(20)
-    expect(tierAIDailyQuota('plus')).toBe(50)
-    expect(tierAIDailyQuota('ultimate')).toBe(100)
+    expect(tierAIDailyQuota('basic')).toBe(25)
+    expect(tierAIDailyQuota('plus')).toBe(80)
+    expect(tierAIDailyQuota('plus_10')).toBe(80)
     expect(tierAIDailyQuota('pioneer')).toBe(100)
 
-    expect(normalizeTier('PIONEER')).toBe('pioneer')
-    expect(normalizeTier('unknown')).toBe('free')
-    expect(tierLabel('pioneer')).toBe('Pioneer')
+    expect(tierBacktestDailyQuota('plus')).toBe(0)
+    expect(tierLabel('plus_5')).toBe('Plus (5 Akun)')
   })
 
-  it('formats ultimate plan features into readable Indonesian benefits', () => {
-    const ultimatePlan: PublicPlan = {
-      code: 'ultimate',
-      name: 'Ultimate',
-      description: 'Paket Ultimate',
-      price_usd_cents: 900,
+  it('formats Pricing v2 plan features into concise Indonesian ChatGPT x Claude copy', () => {
+    const plusPlan: PublicPlan = {
+      code: 'plus_5',
+      name: 'Plus (5 Akun)',
+      description: 'Paket Plus 5 Akun',
+      price_usd_cents: 1000,
+      compare_at_usd_cents: 1800,
+      discount_percent: 44,
       interval: 'monthly',
-      ila3_coming_soon: false,
+      ila3_coming_soon: true,
       active: true,
       features: {
-        max_symbols: '15',
+        max_symbols: '-1',
         max_cycles: '4',
-        max_symbols_ila3: '15',
+        max_symbols_ila3: '-1',
         account_limit: '5',
         auto_execute: 'true',
-        max_daily_trades: '5',
+        max_daily_trades: '-1',
         local_connector: 'true',
-        backtest_enabled: 'true',
-        backtest_daily_quota: '20',
-        ai_daily_quota: '100',
+        ai_daily_quota: '80',
       },
     }
 
-    const labels = formatPlanBenefits(ultimatePlan).map((b) => b.label)
-    expect(labels.some((l) => l.includes('15 pair'))).toBe(true)
-    expect(labels.some((l) => l.includes('5 akun broker') && l.includes('5 trade/hari'))).toBe(true)
-    expect(labels.some((l) => l.includes('Local Connector'))).toBe(true)
-    expect(labels.some((l) => l.includes('Backtest historis (20× per hari)'))).toBe(true)
-    expect(labels.some((l) => l.includes('ILA AI (100 chat/hari)'))).toBe(true)
+    const copy = getPlanCardCopy(plusPlan)
+    expect(copy.headline).toBe('Skala penuh')
+    expect(copy.listHeader).toBe('Semua di Basic, ditambah:')
+    const labels = formatPlanBenefits(plusPlan).map((b) => b.label)
+    expect(labels).toContain('5 akun broker aktif sekaligus')
+    expect(labels).toContain('Seluruh pair ILA 2.0 terbuka tanpa batas')
+    expect(labels).toContain('Akses awal ILA 3.0 saat rilis')
+    expect(labels).toContain('Asisten ILA AI hingga 80 pertanyaan per hari')
+    expect(labels.some((l) => l.toLowerCase().includes('backtest'))).toBe(false)
   })
 })

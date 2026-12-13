@@ -116,14 +116,50 @@ export type PublicPlan = {
   name: string
   description: string
   price_usd_cents: number
+  compare_at_usd_cents?: number
+  discount_percent?: number
   fx_rate?: number
   estimated_idr?: number
+  compare_at_estimated_idr?: number
   interval: string
   promo?: string
   features: Record<string, string>
   ila3_coming_soon: boolean
   active: boolean
   is_public?: boolean
+}
+
+export type PriceQuote = {
+  plan_code: string
+  plan_name: string
+  billing_action: 'new' | 'renew' | 'upgrade' | 'downgrade' | 'downgrade_renewal' | string
+  current_plan_code?: string
+  subtotal_usd_cents: number
+  proration_usd_cents?: number
+  discount_usd_cents: number
+  credit_used_usd_cents: number
+  total_usd_cents: number
+  min_floor_applied?: boolean
+  can_checkout: boolean
+  requires_schedule_downgrade?: boolean
+  downgrade_no_coupon?: boolean
+  effective_period_start?: TimePair
+  effective_period_end?: TimePair
+  fx_rate?: number
+  estimated_idr?: number
+  coupon_code?: string
+  coupon_label?: string
+  promo?: string
+}
+
+export type BillingSubscription = {
+  plan_code: string
+  status: string
+  period_start?: TimePair
+  period_end: TimePair
+  grace_until?: TimePair
+  scheduled_plan_code?: string
+  scheduled_at?: TimePair
 }
 
 /** AdminInvoiceItem adalah tagihan lintas pengguna di panel admin. */

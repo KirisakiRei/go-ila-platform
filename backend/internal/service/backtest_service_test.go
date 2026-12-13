@@ -98,17 +98,18 @@ func TestTengahMalamBerikutnyaMemakaiZonaHarian(t *testing.T) {
 // TestHakTierMenentukanKuota memastikan batas per paket sesuai keputusan 5 tier:
 // free/basic tidak berhak (0), plus 10, ultimate 20, pioneer 30.
 func TestHakTierMenentukanKuota(t *testing.T) {
+	// Sejak Pricing v2, Backtest ditutup untuk semua tier user biasa (khusus admin).
 	kasus := []struct {
 		tier    string
 		allowed bool
 		kuota   int
-		bulan   int
 	}{
-		{model.TierFree, false, KuotaHarianFree, BatasBulanFree},
-		{model.TierBasic, false, KuotaHarianBasic, BatasBulanBasic},
-		{model.TierPlus, true, KuotaHarianPlus, BatasBulanPlus},
-		{model.TierUltimate, true, KuotaHarianUltimate, BatasBulanPlus},
-		{model.TierPioneer, true, KuotaHarianPioneer, BatasBulanPlus},
+		{model.TierFree, false, 0},
+		{model.TierBasic, false, 0},
+		{model.TierPlus, false, 0},
+		{model.TierPlus5, false, 0},
+		{model.TierUltimate, false, 0},
+		{model.TierPioneer, false, 0},
 	}
 	for _, satu := range kasus {
 		if got := model.DefaultTierBacktestEnabled(satu.tier); got != satu.allowed {
@@ -117,20 +118,6 @@ func TestHakTierMenentukanKuota(t *testing.T) {
 		if got := model.DefaultTierBacktestDailyQuota(satu.tier); got != satu.kuota {
 			t.Fatalf("%s: kuota %d, harap %d", satu.tier, got, satu.kuota)
 		}
-		if satu.bulan != batasBulanUntukTier(satu.tier) {
-			t.Fatalf("%s: batas bulan %d, harap %d", satu.tier, batasBulanUntukTier(satu.tier), satu.bulan)
-		}
-	}
-}
-
-func batasBulanUntukTier(tier string) int {
-	switch tier {
-	case model.TierPlus, model.TierUltimate, model.TierPioneer:
-		return BatasBulanPlus
-	case model.TierBasic:
-		return BatasBulanBasic
-	default:
-		return BatasBulanFree
 	}
 }
 

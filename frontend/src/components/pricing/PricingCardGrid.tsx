@@ -1,0 +1,430 @@
+import { useMemo, useState, type KeyboardEvent } from 'react'
+import { ArrowRight, CalendarClock, Check } from 'lucide-react'
+import { formatIDR, formatUSD } from '@/features/admin/lib/format'
+import { isPlusTier, tierMaxAccounts, tierRank } from '@/lib/tier'
+import { cn } from '@/lib/utils'
+import { getPlanCardCopy } from '@/pages/public/lib/plan-benefits'
+import type { PublicPlan } from '@/types/admin'
+import type { Tier } from '@/types/api'
+
+export type PlusVariantOption = {
+  code: Tier
+  accounts: number
+}
+
+export const PLUS_VARIANT_OPTIONS: readonly PlusVariantOption[] = [
+  { code: 'plus', accounts: 2 },
+  { code: 'plus_3', accounts: 3 },
+  { code: 'plus_5', accounts: 5 },
+  { code: 'plus_10', accounts: 10 },
+]
+
+/** Menghitung persentase diskon dari harga coret (dibulatkan ke bilangan bulat terdekat). */
+export function computeDiscountPercent(priceUSDCents: number, compareAtUSDCents?: number): number {
+  if (!compareAtUSDCents || compareAtUSDCents <= priceUSDCents || compareAtUSDCents <= 0) return 0
+  return Math.round(((compareAtUSDCents - priceUSDCents) / compareAtUSDCents) * 100)
+}
+
+export type PricingCardGridProps = {
+  plans: PublicPlan[]
+  /**
+   * - `public`: halaman `/pricing` (palette terang zinc/putih, link ke registrasi)
+   * - `billing`: halaman `/langganan` (mendukung aksi upgrade/renew/schedule downgrade)
+   * - `preview`: pratinjau langsung di `AdminPlansPage` (interaktif tapi tidak navigasi)
+   */
+  mode: 'public' | 'billing' | 'preview'
+  /** Tier aktif user saat ini (dipakai pada mode `billing`). */
+  currentTier?: string
+  /** Apakah langganan berbayar user saat ini masih aktif sampai period_end. */
+  hasActivePaidSub?: boolean
+  /** Paket yang sedang dijadwalkan untuk periode berikutnya (bila ada). */
+  scheduledPlanCode?: string
+  /** Callback saat user menekan CTA paket (mode `billing` atau custom `public`). */
+  onSelectPlan?: (plan: PublicPlan, action: 'checkout' | 'renew' | 'upgrade' | 'downgrade') => void
+  /** Callback saat user memilih varian Plus (opsional, untuk sinkronisasi tabel perbandingan). */
+  onPlusVariantChange?: (code: Tier) => void
+  /** Varian Plus terpilih awal (opsional). */
+  initialPlusCode?: Tier
+}
+
+export function PricingCardGrid({
+  plans,
+  mode,
+  currentTier = 'free',
+  hasActivePaidSub = false,
+  scheduledPlanCode,
+  onSelectPlan,
+  onPlusVariantChange,
+  initialPlusCode,
+}: PricingCardGridProps) {
+  const planByCode = useMemo(() => {
+    const map = new Map<string, PublicPlan>()
+    for (const p of plans) {
+      map.set(p.code, p)
+    }
+    return map
+  }, [plans])
+
+  const availablePlusOptions = useMemo(() => {
+    const found = PLUS_VARIANT_OPTIONS.filter((opt) => planByCode.has(opt.code))
+    return found.length > 0 ? found : PLUS_VARIANT_OPTIONS.slice(0, 1)
+  }, [planByCode])
+
+  const defaultPlusCode: Tier = useMemo(() => {
+    if (initialPlusCode && planByCode.has(initialPlusCode)) return initialPlusCode
+    if (mode === 'billing' && isPlusTier(currentTier) && planByCode.has(currentTier)) {
+      return currentTier as Tier
+    }
+    return availablePlusOptions[0]?.code ?? 'plus'
+  }, [initialPlusCode, mode, currentTier, planByCode, availablePlusOptions])
+
+  const [selectedPlusCode, setSelectedPlusCode] = useState<Tier>(defaultPlusCode)
+
+  const effectivePlusCode = planByCode.has(selectedPlusCode)
+    ? selectedPlusCode
+    : (availablePlusOptions[0]?.code ?? 'plus')
+
+  const freePlan = planByCode.get('free')
+  const basicPlan = planByCode.get('basic')
+  const activePlusPlan = planByCode.get(effectivePlusCode) ?? planByCode.get('plus')
+
+  const cards = useMemo(() => {
+    const list: { key: 'free' | 'basic' | 'plus'; plan: PublicPlan; highlight: boolean }[] = []
+    if (freePlan) list.push({ key: 'free', plan: freePlan, highlight: false })
+    if (basicPlan) list.push({ key: 'basic', plan: basicPlan, highlight: false })
+    if (activePlusPlan) list.push({ key: 'plus', plan: activePlusPlan, highlight: true })
+    return list
+  }, [freePlan, basicPlan, activePlusPlan])
+
+  const handleSelectPlusVariant = (code: Tier) => {
+    setSelectedPlusCode(code)
+    onPlusVariantChange?.(code)
+  }
+
+  const handlePlusTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    event.preventDefault()
+    const delta = event.key === 'ArrowRight' ? 1 : -1
+    const nextIdx = (index + delta + availablePlusOptions.length) % availablePlusOptions.length
+    const nextOpt = availablePlusOptions[nextIdx]
+    if (nextOpt) handleSelectPlusVariant(nextOpt.code)
+  }
+
+  const isPublicTone = mode === 'public'
+  const isPioneer = mode === 'billing' && currentTier === 'pioneer'
+  const curRank = tierRank(currentTier)
+
+  return (
+    <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-3 lg:gap-6">
+      {cards.map(({ key, plan, highlight }) => {
+        const copy = getPlanCardCopy(plan)
+        const discountPct =
+          plan.discount_percent && plan.discount_percent > 0
+            ? plan.discount_percent
+            : computeDiscountPercent(plan.price_usd_cents, plan.compare_at_usd_cents)
+        const showCompareAt =
+          Boolean(plan.compare_at_usd_cents) &&
+          (plan.compare_at_usd_cents ?? 0) > plan.price_usd_cents &&
+          discountPct > 0
+
+        const targetRank = tierRank(plan.code)
+        const isCurrentExact = mode === 'billing' && currentTier === plan.code
+        const isScheduled = mode === 'billing' && Boolean(scheduledPlanCode) && scheduledPlanCode === plan.code
+
+        let ctaLabel = copy.ctaDefault
+        let ctaDisabled = false
+        let ctaAction: 'checkout' | 'renew' | 'upgrade' | 'downgrade' = 'checkout'
+
+        if (mode === 'billing') {
+          if (isPioneer) {
+            ctaLabel = 'Tercakup di Pioneer'
+            ctaDisabled = true
+          } else if (plan.code === 'free') {
+            ctaLabel = isCurrentExact ? 'Paket Anda saat ini' : 'Paket dasar'
+            ctaDisabled = true
+          } else if (isCurrentExact) {
+            ctaLabel = hasActivePaidSub
+              ? 'Perpanjang paket'
+              : `Aktifkan ${key === 'plus' ? `Plus (${tierMaxAccounts(plan.code)} Akun)` : 'Basic'}`
+            ctaAction = hasActivePaidSub ? 'renew' : 'checkout'
+          } else if (isScheduled) {
+            ctaLabel = 'Terjadwal periode berikutnya'
+            ctaDisabled = true
+          } else if (hasActivePaidSub && targetRank < curRank) {
+            ctaLabel = 'Jadwalkan ganti paket'
+            ctaAction = 'downgrade'
+          } else if (hasActivePaidSub && targetRank > curRank) {
+            ctaLabel =
+              key === 'plus'
+                ? `Upgrade ke Plus (${tierMaxAccounts(plan.code)} Akun)`
+                : 'Upgrade ke Basic'
+            ctaAction = 'upgrade'
+          } else {
+            ctaLabel =
+              key === 'plus'
+                ? `Pilih Plus (${tierMaxAccounts(plan.code)} Akun)`
+                : 'Upgrade ke Basic'
+            ctaAction = 'checkout'
+          }
+        }
+
+        const articleClass = isPublicTone
+          ? highlight
+            ? 'relative flex flex-col rounded-2xl border border-[#09090b] bg-[#09090b] p-6 text-white sm:p-7'
+            : 'relative flex flex-col rounded-2xl border border-zinc-200 bg-white p-6 text-[#09090b] sm:p-7'
+          : highlight
+            ? 'relative flex flex-col rounded-2xl border-2 border-foreground bg-card p-6 text-foreground shadow-sm'
+            : 'relative flex flex-col rounded-2xl border border-border bg-card p-6 text-foreground'
+
+        const mutedTextClass =
+          isPublicTone && highlight
+            ? 'text-zinc-400'
+            : isPublicTone
+              ? 'text-[#52525b]'
+              : 'text-muted-foreground'
+
+        const dividerClass =
+          isPublicTone && highlight
+            ? 'border-white/15'
+            : isPublicTone
+              ? 'border-zinc-200'
+              : 'border-border'
+
+        const ctaClass = cn(
+          'inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-[13.5px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          ctaDisabled
+            ? isPublicTone && highlight
+              ? 'cursor-not-allowed bg-white/10 text-zinc-400'
+              : 'cursor-not-allowed border border-border bg-secondary/60 text-muted-foreground'
+            : isPublicTone && highlight
+              ? 'bg-white text-[#09090b] hover:bg-zinc-200'
+              : highlight
+                ? 'bg-foreground text-background hover:opacity-90'
+                : isPublicTone
+                  ? 'border border-zinc-300 bg-white text-[#09090b] hover:bg-zinc-100'
+                  : 'border border-border bg-background text-foreground hover:bg-secondary',
+        )
+
+        return (
+          <article key={key} className={articleClass} data-plan-card={plan.code}>
+            {/* Baris Header: Nama Paket + Segmented Selector untuk Plus */}
+            <div className="flex min-h-[40px] items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    'text-[13px] font-semibold tracking-tight',
+                    isPublicTone && highlight ? 'text-white' : 'text-foreground',
+                  )}
+                >
+                  {key === 'plus' ? 'Plus' : plan.name}
+                </span>
+                {isCurrentExact && (
+                  <span
+                    className={cn(
+                      'rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                      isPublicTone && highlight
+                        ? 'bg-white/15 text-white'
+                        : 'bg-secondary text-foreground',
+                    )}
+                  >
+                    Aktif
+                  </span>
+                )}
+              </div>
+
+              {key === 'plus' && availablePlusOptions.length > 1 ? (
+                <div className="flex items-center gap-1.5">
+                  <span className={cn('text-[11px] font-medium', mutedTextClass)}>Akun</span>
+                  <div
+                    role="tablist"
+                    aria-label="Pilih jumlah akun paket Plus"
+                    className={cn(
+                      'inline-flex items-center rounded-lg p-0.5',
+                      isPublicTone && highlight
+                        ? 'border border-white/15 bg-white/10'
+                        : 'border border-border bg-secondary/70',
+                    )}
+                  >
+                    {availablePlusOptions.map((opt, idx) => {
+                      const active = opt.code === effectivePlusCode
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          aria-label={`Plus ${opt.accounts} akun`}
+                          onClick={() => handleSelectPlusVariant(opt.code)}
+                          onKeyDown={(e) => handlePlusTabKeyDown(e, idx)}
+                          className={cn(
+                            'min-h-[30px] min-w-[30px] rounded-md px-2 text-[12px] font-semibold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[28px]',
+                            active
+                              ? isPublicTone && highlight
+                                ? 'bg-white text-[#09090b] shadow-xs'
+                                : 'bg-foreground text-background shadow-xs'
+                              : isPublicTone && highlight
+                                ? 'text-zinc-300 hover:text-white'
+                                : 'text-muted-foreground hover:text-foreground',
+                          )}
+                        >
+                          {opt.accounts}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Headline & Subjudul (tinggi konsisten agar blok harga sejajar) */}
+            <div className="mt-3 min-h-[68px]">
+              <h2 className="text-[22px] font-semibold leading-tight tracking-tight">
+                {copy.headline}
+              </h2>
+              <p className={cn('mt-1.5 text-[13px] leading-relaxed', mutedTextClass)}>
+                {copy.subtitle}
+              </p>
+            </div>
+
+            {/* Blok Harga (tabular-nums, harga coret + badge hemat otomatis) */}
+            <div className={cn('mt-5 border-b pb-5', dividerClass)}>
+              <div className="flex min-h-[22px] items-center gap-2">
+                {showCompareAt ? (
+                  <>
+                    <span
+                      className={cn(
+                        'text-[13px] font-medium line-through tabular-nums',
+                        mutedTextClass,
+                      )}
+                    >
+                      {formatUSD(plan.compare_at_usd_cents ?? 0)}
+                    </span>
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums',
+                        isPublicTone && highlight
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+                      )}
+                    >
+                      Hemat {discountPct}%
+                    </span>
+                  </>
+                ) : (
+                  <span className="sr-only">Harga standar</span>
+                )}
+              </div>
+
+              <div className="mt-1 flex items-baseline gap-1.5">
+                <span className="text-[36px] font-semibold leading-none tracking-tight tabular-nums">
+                  {plan.price_usd_cents === 0 ? '$0' : formatUSD(plan.price_usd_cents)}
+                </span>
+                <span className={cn('text-[13px]', mutedTextClass)}>
+                  {plan.price_usd_cents === 0 ? '/ selamanya' : '/ bulan'}
+                </span>
+              </div>
+
+              <p className={cn('mt-1.5 min-h-[18px] text-[12px] tabular-nums', mutedTextClass)}>
+                {plan.price_usd_cents === 0
+                  ? 'Tanpa kartu kredit'
+                  : plan.estimated_idr
+                    ? `≈ ${formatIDR(plan.estimated_idr)} / bulan`
+                    : 'Ditagih bulanan'}
+              </p>
+            </div>
+
+            {/* CTA Full-Width + Micro-copy */}
+            <div className="mt-5">
+              {mode === 'public' ? (
+                <a
+                  href={
+                    plan.price_usd_cents === 0
+                      ? '/app/register'
+                      : `/app/register?plan=${encodeURIComponent(plan.code)}`
+                  }
+                  className={ctaClass}
+                >
+                  <span>{ctaLabel}</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </a>
+              ) : mode === 'preview' ? (
+                <button
+                  type="button"
+                  disabled
+                  className={cn(ctaClass, 'cursor-default opacity-90')}
+                >
+                  <span>{ctaLabel}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={ctaDisabled}
+                  onClick={() => onSelectPlan?.(plan, ctaAction)}
+                  className={ctaClass}
+                >
+                  {ctaAction === 'downgrade' && !ctaDisabled ? (
+                    <CalendarClock className="h-4 w-4" aria-hidden="true" />
+                  ) : null}
+                  <span>{ctaLabel}</span>
+                  {!ctaDisabled && ctaAction !== 'downgrade' ? (
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  ) : null}
+                </button>
+              )}
+
+              <p className={cn('mt-2 min-h-[16px] text-center text-[11px]', mutedTextClass)}>
+                {mode === 'billing' && ctaAction === 'upgrade'
+                  ? 'Sisa periode paket lama otomatis dipotong prorata'
+                  : mode === 'billing' && ctaAction === 'downgrade'
+                    ? 'Berlaku di akhir periode berjalan · harga penuh tanpa voucher'
+                    : (copy.microCopy ?? '')}
+              </p>
+            </div>
+
+            {/* Daftar Benefit */}
+            <div className="mt-5 flex-1">
+              {copy.listHeader ? (
+                <p
+                  className={cn(
+                    'mb-3 text-[12px] font-semibold',
+                    isPublicTone && highlight ? 'text-zinc-200' : 'text-foreground',
+                  )}
+                >
+                  {copy.listHeader}
+                </p>
+              ) : null}
+              <ul className="space-y-2.5">
+                {copy.benefits.map((benefit) => (
+                  <li key={benefit.label} className="flex items-start gap-2.5 text-[13px] leading-snug">
+                    <Check
+                      className={cn(
+                        'mt-0.5 h-4 w-4 shrink-0',
+                        isPublicTone && highlight
+                          ? 'text-white'
+                          : isPublicTone
+                            ? 'text-[#18181b]'
+                            : 'text-foreground',
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={
+                        isPublicTone && highlight
+                          ? 'text-zinc-200'
+                          : isPublicTone
+                            ? 'text-[#27272a]'
+                            : 'text-foreground/90'
+                      }
+                    >
+                      {benefit.label}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </article>
+        )
+      })}
+    </div>
+  )
+}

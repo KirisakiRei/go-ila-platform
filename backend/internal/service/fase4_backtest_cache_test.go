@@ -63,6 +63,8 @@ func TestFase4_ExactMatchCacheHistorisDanInvalidasiEngineVersion(t *testing.T) {
 
 	uA := seedFase3User(t, db, "cache-a@example.com", model.TierPlus, cur)
 	uB := seedFase3User(t, db, "cache-b@example.com", model.TierUltimate, cur)
+	// Backtest khusus admin sejak Pricing v2.
+	_ = db.Model(&model.User{}).Where("id IN ?", []string{uA.ID, uB.ID}).Update("role", "admin").Error
 
 	// Rentang historis lampau yang sudah final (1 Des s.d. 5 Des 2026 UTC < 8 Des 00:00 WIB).
 	rangeFrom := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
@@ -170,6 +172,7 @@ func TestFase4_RentangHariBerjalanSelaluKomputasiUlang(t *testing.T) {
 
 	uA := seedFase3User(t, db, "aktif-a@example.com", model.TierPlus, cur)
 	uB := seedFase3User(t, db, "aktif-b@example.com", model.TierPlus, cur)
+	_ = db.Model(&model.User{}).Where("id IN ?", []string{uA.ID, uB.ID}).Update("role", "admin").Error
 
 	// RangeTo menyentuh hari berjalan (8 Des 2026 14:00 WIB > 8 Des 00:00 WIB).
 	rangeFrom := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)

@@ -227,12 +227,57 @@ func (r *billingRepository) UpsertSubscription(ctx context.Context, sub *model.S
 		existing.CurrentPeriodEnd = sub.CurrentPeriodEnd
 		existing.CancelAtPeriodEnd = false
 		existing.CanceledAt = nil
+		existing.ScheduledPlanCode = ""
+		existing.ScheduledAt = nil
 		existing.UpdatedAt = time.Now().UTC()
 		if err := tx.Save(&existing).Error; err != nil {
 			return fmt.Errorf("memperbarui langganan: %w", err)
 		}
 		return nil
 	})
+}
+
+// ScheduleDowngrade mencatat rencana pindah ke paket lebih rendah yang mulai
+// berlaku setelah periode langganan saat ini selesai (kosongkan planCode untuk batal).
+func (r *billingRepository) ScheduleDowngrade(ctx context.Context, userID, planCode string, at time.Time) (*model.SubscriptionRecord, error) {
+	var existing model.SubscriptionRecord
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND status = ?", userID, model.SubStatusActive).
+		Order("current_period_end DESC").Limit(1).Find(&existing).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca langganan aktif: %w", err)
+	}
+	if existing.ID == "" {
+		return nil, apperror.ErrNotFound
+	}
+	existing.ScheduledPlanCode = planCode
+	if planCode == "" {
+		existing.ScheduledAt = nil
+	} else {
+		ts := at.UTC()
+		existing.ScheduledAt = &ts
+	}
+	existing.UpdatedAt = at.UTC()
+	if err := r.db.WithContext(ctx).Save(&existing).Error; err != nil {
+		return nil, fmt.Errorf("menyimpan jadwal downgrade: %w", err)
+	}
+	return &existing, nil
+}
+
+// LastPaidInvoice membaca invoice lunas terakhir untuk kombinasi user dan paket
+// agar prorata upgrade berbasis nilai yang benar-benar dibayar (cegah arbitrase kupon).
+func (r *billingRepository) LastPaidInvoice(ctx context.Context, userID, planCode string) (*model.Invoice, error) {
+	var inv model.Invoice
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND plan_code = ? AND status = ?", userID, planCode, model.InvoicePaid).
+		Order("paid_at DESC, created_at DESC").Limit(1).Find(&inv).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca invoice lunas terakhir: %w", err)
+	}
+	if inv.ID == "" {
+		return nil, nil
+	}
+	return &inv, nil
 }
 
 // ExtendTier menaikkan tier pengguna dan menandai Runner agar memuat ulang.
