@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export type ChartTimezoneId = 'ny' | 'wib' | 'utc'
+export type ChartTimezoneId = 'ny' | 'wib'
 
 export type ChartTimezoneOption = {
   id: ChartTimezoneId
@@ -22,12 +22,6 @@ export const CHART_TIMEZONES: ReadonlyArray<ChartTimezoneOption> = [
     shortLabel: 'WIB',
     title: 'Waktu Indonesia Barat (UTC+7)',
   },
-  {
-    id: 'utc',
-    iana: 'UTC',
-    shortLabel: 'UTC',
-    title: 'Coordinated Universal Time (UTC+0)',
-  },
 ]
 
 const STORAGE_KEY = 'ila_chart_tz'
@@ -40,7 +34,7 @@ export function getChartTimezoneOption(id: ChartTimezoneId): ChartTimezoneOption
 export function readSavedChartTimezone(): ChartTimezoneId {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw === 'ny' || raw === 'wib' || raw === 'utc') return raw
+    if (raw === 'ny' || raw === 'wib') return raw
   } catch {
     // Abaikan bila storage dibatasi browser.
   }
@@ -68,7 +62,7 @@ export function useChartTimezone(): [ChartTimezoneId, (next: ChartTimezoneId) =>
   useEffect(() => {
     const onChange = (event: Event) => {
       const next = (event as CustomEvent<ChartTimezoneId>).detail
-      if (next === 'ny' || next === 'wib' || next === 'utc') {
+      if (next === 'ny' || next === 'wib') {
         setTz(next)
       }
     }

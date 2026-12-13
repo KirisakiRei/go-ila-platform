@@ -2,7 +2,7 @@ import { cn } from '@/lib/utils'
 import { CHART_TIMEZONES, useChartTimezone } from './lib/chartTimezone'
 
 /**
- * ChartTimezoneSwitcher menampilkan pemilih zona waktu ringkas (NY / WIB / UTC)
+ * ChartTimezoneSwitcher menampilkan pemilih zona waktu ringkas (NY / WIB)
  * yang tersinkron di seluruh chart platform. Default NY (America/New_York)
  * mengikuti acuan Time Cycle & CISD pada engine ILA.
  */

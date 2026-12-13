@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { buildIla2Timeline } from '@/features/signals/lib/ila2-progress'
+import { buildIla2Timeline, formatSignalDetailItems } from '@/features/signals/lib/ila2-progress'
 import { buildCycleFilterMap } from '@/features/signals/lib/cycle-filter'
 import { mapSignalsToSlots, pilihSlotAwal } from '@/features/signals/lib/signal-slots'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
@@ -659,5 +659,22 @@ describe('Ila2FlowGuide', () => {
     expect(screen.getByRole('img', { name: /LTF \+CISD Kondisi 3/i })).toBeInTheDocument()
     expect(screen.getByText(/high candle bearish pertama/i)).toBeInTheDocument()
     expect(screen.queryByText(/low candle bullish pertama/i)).not.toBeInTheDocument()
+  })
+})
+
+describe('formatSignalDetailItems', () => {
+  it('merapikan teks detail engine & membersihkan sisa angka minus/desimal panjang', () => {
+    const raw =
+      '⏳ C3 H4 berjalan di dalam cycle DAILY, menunggu CISD di M15. +CISD belum terkonfirmasi: level CISD 3721.53 (open candle bearish pertama 11 Dec 15:00 NY), SL 3717.31. menunggu close body menembus level CISD; puncak sapuan -3717.31000 belum menyentuh swing high -3716.01000'
+    const items = formatSignalDetailItems(raw, 2)
+    expect(items).toHaveLength(4)
+    expect(items[0]?.label).toBe('Cycle')
+    expect(items[1]?.label).toBe('CISD')
+    expect(items[2]?.label).toBe('Syarat')
+    expect(items[3]?.label).toBe('Sapuan')
+    expect(items[3]?.text).not.toContain('-3717')
+    expect(items[3]?.text).not.toMatch(/swing high/i)
+    expect(items[3]?.text).toMatch(/dasar sapuan/i)
+    expect(items[3]?.text).toMatch(/swing low/i)
   })
 })

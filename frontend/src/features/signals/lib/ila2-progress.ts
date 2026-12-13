@@ -1,4 +1,4 @@
-import { formatNYTime } from '@/lib/format'
+import { formatNYTime, formatPrice } from '@/lib/format'
 import type { Signal } from '@/types/api'
 
 export type Ila2StepState = 'done' | 'active' | 'pending' | 'invalid'
@@ -427,4 +427,61 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
       riskReward: signal.risk_reward > 0 ? signal.risk_reward : undefined,
     },
   }
+}
+
+export type SignalDetailItem = {
+  label: string
+  text: string
+}
+
+/**
+ * Memecah teks `next_action` dari engine menjadi baris-baris rapi yang mudah dibaca,
+ * sekaligus membersihkan sisa angka minus/desimal berlebih dari data lama.
+ */
+export function formatSignalDetailItems(raw: string, digits = 2): SignalDetailItem[] {
+  const trimmed = raw
+    .replace(/^[⏳🔍✅❌⚡🎯📌\s]+/u, '')
+    .trim()
+  if (!trimmed) return []
+
+  const isBullish = /\+CISD|bullish/i.test(trimmed)
+
+  // Bersihkan sisa bug mirror lama pada data tersimpan (mis. "puncak sapuan -3717.31000 belum menyentuh swing high -3716.01000")
+  let cleaned = trimmed
+  if (isBullish) {
+    cleaned = cleaned
+      .replace(/puncak sapuan\s*-(\d+(?:\.\d+)?)/gi, (_, n: string) => `dasar sapuan ${n}`)
+      .replace(/swing high\s*-(\d+(?:\.\d+)?)/gi, (_, n: string) => `swing low ${n}`)
+      .replace(/-\s*(\d{2,}\.\d+)/g, '$1')
+  }
+
+  // Rapikan angka desimal berlebih (.31000 -> sesuai presisi pair)
+  cleaned = cleaned.replace(/\b(\d+\.\d{3,})\b/g, (match) => {
+    const num = Number(match)
+    if (!Number.isFinite(num) || num <= 0) return match
+    return formatPrice(num, digits)
+  })
+
+  // Pecah berdasarkan ';' atau '. ' (titik desimal tidak diikuti spasi)
+  const rawClauses = cleaned
+    .split(/(?:;\s*|\.\s+)/)
+    .map((part) => part.replace(/\.+$/, '').trim())
+    .filter(Boolean)
+
+  return rawClauses.map((clause) => {
+    const capitalized = clause.charAt(0).toUpperCase() + clause.slice(1)
+    if (/^c[23]\b|cycle/i.test(clause)) {
+      return { label: 'Cycle', text: capitalized }
+    }
+    if (/^[+-]?cisd\b/i.test(clause)) {
+      return { label: 'CISD', text: capitalized }
+    }
+    if (/^menunggu\b/i.test(clause)) {
+      return { label: 'Syarat', text: capitalized }
+    }
+    if (/sapuan|swing|fvg|sibi|bisi|erl|irl/i.test(clause)) {
+      return { label: 'Sapuan', text: capitalized }
+    }
+    return { label: 'Info', text: capitalized }
+  })
 }

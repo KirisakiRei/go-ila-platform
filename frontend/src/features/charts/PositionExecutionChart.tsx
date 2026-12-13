@@ -1,8 +1,9 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState, type ReactNode } from 'react'
 import { Button, Skeleton } from '@/components/ui'
 import { useMarketCandles, useSignalCandleSnapshot } from '@/lib/queries'
 import { formatMoney, formatNumber, formatPrice, formatR } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
+import { cn } from '@/lib/utils'
 import type { Position } from '@/types/api'
 import { ChartTimezoneSwitcher } from './ChartTimezoneSwitcher'
 import {
@@ -66,6 +67,7 @@ function pilihTimeframe(entryTime: number, now: number): string {
  */
 export function PositionExecutionChart(props: PositionExecutionChartProps) {
   const [active, setActive] = useState<'htf' | 'ltf'>('htf')
+  const [fullscreenPanel, setFullscreenPanel] = useState<'htf' | 'ltf' | null>(null)
   const id = useId()
   const { position, mobile = false } = props
   if (props.timeframe || !position.htf || !position.ltf) {
@@ -81,41 +83,77 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
     )
   }
   const panels = [
-    { key: 'htf' as const, title: 'HTF · Konteks', timeframe: position.htf },
-    { key: 'ltf' as const, title: 'LTF · Eksekusi', timeframe: position.ltf },
+    { key: 'htf' as const, title: 'HTF · Konteks', shortLabel: `HTF ${position.htf}`, timeframe: position.htf },
+    { key: 'ltf' as const, title: 'LTF · Eksekusi', shortLabel: `LTF ${position.ltf}`, timeframe: position.ltf },
   ]
+  const switchFullscreenPanel = (next: 'htf' | 'ltf') => {
+    setActive(next)
+    setFullscreenPanel(next)
+  }
+  const fullscreenToolbar = (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {panels.map((panel) => {
+        const isSelected = fullscreenPanel === panel.key
+        return (
+          <button
+            key={panel.key}
+            type="button"
+            onClick={() => switchFullscreenPanel(panel.key)}
+            aria-pressed={isSelected}
+            className={cn(
+              'press rounded-lg border px-2.5 py-1 text-[11px] font-medium',
+              isSelected
+                ? 'border-foreground bg-foreground text-background'
+                : 'border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground',
+            )}
+          >
+            {panel.shortLabel}
+          </button>
+        )
+      })}
+      <span aria-hidden="true" className="hidden h-4 w-px bg-border/80 sm:inline-block" />
+      <ChartTimezoneSwitcher />
+    </div>
+  )
   return (
     <div className="space-y-3">
-      {mobile && (
-        <div role="tablist" aria-label="Timeframe chart posisi" className="flex gap-2">
-          {panels.map((panel, index) => (
-            <Button
-              key={panel.key}
-              id={`${id}-${panel.key}-tab`}
-              role="tab"
-              aria-selected={active === panel.key}
-              aria-controls={`${id}-${panel.key}-panel`}
-              tabIndex={active === panel.key ? 0 : -1}
-              variant={active === panel.key ? 'secondary' : 'ghost'}
-              onClick={() => setActive(panel.key)}
-              onKeyDown={(event) => {
-                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-                event.preventDefault()
-                const next =
-                  event.key === 'Home'
-                    ? panels[0]
-                    : event.key === 'End'
-                      ? panels[1]
-                      : panels[1 - index]
-                if (next) {
-                  setActive(next.key)
-                  document.getElementById(`${id}-${next.key}-tab`)?.focus()
-                }
-              }}
-            >
-              {panel.title} · {panel.timeframe}
-            </Button>
-          ))}
+      {mobile ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div role="tablist" aria-label="Timeframe chart posisi" className="flex gap-1.5">
+            {panels.map((panel, index) => (
+              <Button
+                key={panel.key}
+                id={`${id}-${panel.key}-tab`}
+                role="tab"
+                aria-selected={active === panel.key}
+                aria-controls={`${id}-${panel.key}-panel`}
+                tabIndex={active === panel.key ? 0 : -1}
+                variant={active === panel.key ? 'secondary' : 'ghost'}
+                onClick={() => setActive(panel.key)}
+                onKeyDown={(event) => {
+                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                  event.preventDefault()
+                  const next =
+                    event.key === 'Home'
+                      ? panels[0]
+                      : event.key === 'End'
+                        ? panels[1]
+                        : panels[1 - index]
+                  if (next) {
+                    setActive(next.key)
+                    document.getElementById(`${id}-${next.key}-tab`)?.focus()
+                  }
+                }}
+              >
+                {panel.title} · {panel.timeframe}
+              </Button>
+            ))}
+          </div>
+          <ChartTimezoneSwitcher />
+        </div>
+      ) : (
+        <div className="flex items-center justify-end">
+          <ChartTimezoneSwitcher />
         </div>
       )}
       <div className={mobile ? '' : 'grid min-w-0 grid-cols-2 gap-3'}>
@@ -136,7 +174,14 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
                   {panel.title} · {panel.timeframe}
                 </h3>
               )}
-              <PositionTimeframeChart {...props} timeframe={panel.timeframe} />
+              <PositionTimeframeChart
+                {...props}
+                timeframe={panel.timeframe}
+                hideTimezoneSwitcher
+                fullscreen={fullscreenPanel === panel.key}
+                onFullscreenChange={(open) => setFullscreenPanel(open ? panel.key : null)}
+                fullscreenToolbar={fullscreenToolbar}
+              />
             </section>
           ))}
       </div>
@@ -144,12 +189,23 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
   )
 }
 
+type PositionTimeframeChartProps = PositionExecutionChartProps & {
+  hideTimezoneSwitcher?: boolean
+  fullscreen?: boolean
+  onFullscreenChange?: (open: boolean) => void
+  fullscreenToolbar?: ReactNode
+}
+
 function PositionTimeframeChart({
   position,
   enabled = true,
   timeframe,
   height = 320,
-}: PositionExecutionChartProps) {
+  hideTimezoneSwitcher = false,
+  fullscreen,
+  onFullscreenChange,
+  fullscreenToolbar,
+}: PositionTimeframeChartProps) {
   const theme = useChartTheme()
 
   // Presisi mengikuti pair: EURUSD 5 desimal, XAUUSD 2, JPY 3. Tanpa ini
@@ -392,25 +448,30 @@ function PositionTimeframeChart({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {usingArchive && (
-          <span className="rounded-md border border-border bg-secondary/40 px-2 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-            Arsip Setup
-          </span>
-        )}
-        <ChartTimezoneSwitcher />
-      </div>
+      {(usingArchive || !hideTimezoneSwitcher) && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {usingArchive && (
+            <span className="rounded-md border border-border bg-secondary/40 px-2 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+              Arsip Setup
+            </span>
+          )}
+          {!hideTimezoneSwitcher && <ChartTimezoneSwitcher />}
+        </div>
+      )}
       <PriceChart
-      candles={candles}
-      timeframe={chartTimeframe}
-      priceLines={priceLines}
-      markers={markers}
-      segments={segments}
-      height={height}
-      digits={digits}
-      focusTime={entryTime || undefined}
-      fullscreenTitle={`${position.symbol} · ${position.direction} (${chartTimeframe})`}
-      emptyMessage={
+        candles={candles}
+        timeframe={chartTimeframe}
+        priceLines={priceLines}
+        markers={markers}
+        segments={segments}
+        height={height}
+        digits={digits}
+        focusTime={entryTime || undefined}
+        fullscreen={fullscreen}
+        onFullscreenChange={onFullscreenChange}
+        fullscreenTitle={`${position.symbol} · ${position.direction} (${chartTimeframe})`}
+        fullscreenToolbar={fullscreenToolbar ?? <ChartTimezoneSwitcher />}
+        emptyMessage={
         query.isError
           ? 'Chart posisi belum bisa dimuat. Coba lagi beberapa saat.'
           : 'Candle untuk rentang posisi ini tidak tersedia.'

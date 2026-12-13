@@ -24,7 +24,12 @@ import { formatDualDateTime, formatNumber, formatPrice } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import { cn } from '@/lib/utils'
 import type { Signal } from '@/types/api'
-import { buildIla2Timeline, type Ila2StepState, type Ila2Substep } from '../lib/ila2-progress'
+import {
+  buildIla2Timeline,
+  formatSignalDetailItems,
+  type Ila2StepState,
+  type Ila2Substep,
+} from '../lib/ila2-progress'
 import { SIGNAL_LABEL, SIGNAL_TONE, getCycleBadge, getIla3Mtf, getIla3Progress } from '../lib/status'
 import { TimeframeBadge } from './TimeframeBadge'
 import { TombolEksekusi } from './TombolEksekusi'
@@ -664,16 +669,29 @@ export function SignalDetail({ signal }: { signal: Signal }) {
             </div>
             {ila2?.nextStepSummary &&
               signal.next_action &&
-              signal.next_action.trim() !== ila2.nextStepSummary.trim() && (
-                <details className="pt-0.5 text-[11px] text-muted-foreground">
-                  <summary className="cursor-pointer select-none font-medium text-muted-foreground/90 hover:text-foreground">
-                    Catatan detail engine
-                  </summary>
-                  <p className="mt-1 break-words rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5 font-mono text-[10.5px] leading-relaxed text-muted-foreground">
-                    {signal.next_action}
-                  </p>
-                </details>
-              )}
+              signal.next_action.trim() !== ila2.nextStepSummary.trim() && (() => {
+                const detailItems = formatSignalDetailItems(signal.next_action, digits)
+                if (detailItems.length === 0) return null
+                return (
+                  <details className="pt-0.5 text-[11px] text-muted-foreground">
+                    <summary className="cursor-pointer select-none font-medium text-muted-foreground/90 hover:text-foreground">
+                      Detail
+                    </summary>
+                    <ul className="mt-1.5 space-y-1 rounded-lg border border-border/60 bg-background/70 px-2.5 py-2 text-[11px] leading-relaxed">
+                      {detailItems.map((item, idx) => (
+                        <li key={`${item.label}-${idx}`} className="flex items-start gap-2">
+                          <span className="shrink-0 font-semibold text-foreground/80">
+                            {item.label}:
+                          </span>
+                          <span className="min-w-0 break-words text-muted-foreground">
+                            {item.text}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )
+              })()}
           </div>
         )}
 

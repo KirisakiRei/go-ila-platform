@@ -112,13 +112,9 @@ export function ChartFullscreenModal({
                   onClick={onClose}
                   aria-label="Keluar layar penuh"
                   title="Keluar layar penuh (Esc)"
-                  className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-2.5 text-xs font-medium text-foreground hover:border-foreground/30 hover:bg-secondary"
+                  className="press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary/50 text-foreground hover:border-foreground/30 hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Minimize2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:inline">Tutup</span>
-                  <kbd className="hidden rounded border border-border/80 bg-card px-1 py-0.5 font-mono text-[9.5px] font-medium text-muted-foreground md:inline">
-                    Esc
-                  </kbd>
                 </button>
               </div>
             </header>
