@@ -1461,8 +1461,12 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 
 	// [5] Slippage guard, kecuali simulasi atau eksekusi lewat konektor lokal
 	// (konektor mengecek slippage lokal tepat sebelum OrderSend).
-	if s.opts.SlippageGuard && route == routeCloud && !s.mustDryRun(ctx, &userSession{User: user}, account) {
-		if reason := s.checkSlippage(ctx, account, signal); reason != RejectNone {
+	if route == routeCloud && !s.mustDryRun(ctx, &userSession{User: user}, account) {
+		if s.opts.SlippageGuard {
+			if reason := s.checkSlippage(ctx, account, signal); reason != RejectNone {
+				return reason, nil
+			}
+		} else if reason := s.checkPriceWithinBarriers(ctx, account, signal); reason != RejectNone {
 			return reason, nil
 		}
 	}
@@ -1671,6 +1675,34 @@ func (s *Service) accountPolicy(ctx context.Context, account *model.BrokerAccoun
 		p.StopAfterWin = winStop > 0
 	}
 	return p
+}
+
+// checkPriceWithinBarriers menolak eksekusi bila harga live sudah melewati SL atau TP
+// saat batas drift slippage dimatikan; order di luar SL/TP tidak valid di broker.
+func (s *Service) checkPriceWithinBarriers(ctx context.Context, account *model.BrokerAccount, signal *model.Signal) RejectReason {
+	if signal == nil || signal.StopLoss <= 0 || signal.TakeProfit <= 0 {
+		return RejectNone
+	}
+	client, err := s.client(ctx, account)
+	if err != nil {
+		return RejectAccountFrozen
+	}
+	price, _, err := s.quoteForSlippage(ctx, client, signal.Symbol)
+	if err != nil || price <= 0 {
+		return RejectNone
+	}
+	buy := strings.EqualFold(signal.Direction, "BUY")
+	invalid := (buy && (price <= signal.StopLoss || price >= signal.TakeProfit)) ||
+		(!buy && (price >= signal.StopLoss || price <= signal.TakeProfit))
+	if invalid {
+		s.logger.Warn("harga live sudah melewati SL/TP sinyal",
+			"evt", "barrier.lewat",
+			"symbol", signal.Symbol, "signal_id", signal.SignalID,
+			"direction", signal.Direction, "price", price,
+			"stop_loss", signal.StopLoss, "take_profit", signal.TakeProfit)
+		return RejectSlippage
+	}
+	return RejectNone
 }
 
 // checkSlippage menolak eksekusi bila harga sudah menjauh dari level entry.
@@ -2370,8 +2402,12 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 		// evaluate() berhenti di pagar harian/posisi sebelum gerbang slippage;
 		// periksa slippage ulang agar eksekusi manual tidak masuk di harga basi.
 		// Akun konektor lokal (MT5 / Desktop / APK) memeriksa slippage langsung di perangkat.
-		if s.opts.SlippageGuard && s.resolveExecutionRoute(ctx, account) == routeCloud && !s.mustDryRun(ctx, &userSession{User: user}, account) {
-			if slip := s.checkSlippage(ctx, account, signal); slip != RejectNone {
+		if s.resolveExecutionRoute(ctx, account) == routeCloud && !s.mustDryRun(ctx, &userSession{User: user}, account) {
+			if s.opts.SlippageGuard {
+				if slip := s.checkSlippage(ctx, account, signal); slip != RejectNone {
+					return slip, nil
+				}
+			} else if slip := s.checkPriceWithinBarriers(ctx, account, signal); slip != RejectNone {
 				return slip, nil
 			}
 		}

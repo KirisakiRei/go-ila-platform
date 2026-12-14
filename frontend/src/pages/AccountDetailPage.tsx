@@ -756,7 +756,8 @@ function TabRiskSettings({
   const [label, setLabel] = useState(account.label)
   const [mode, setMode] = useState<'manual' | 'auto'>(autoAllowed ? account.mode : 'manual')
   const [riskMode, setRiskMode] = useState<RiskMode>(isCrypto ? 'percent' : (account.risk_mode ?? 'percent'))
-  const [riskPercent, setRiskPercent] = useState(account.risk_percent)
+  const [riskPercentInput, setRiskPercentInput] = useState(() => String(account.risk_percent))
+  const riskPercent = riskPercentInput.trim() === '' ? Number.NaN : Number(riskPercentInput)
   const [lotSize, setLotSize] = useState(account.lot_size ?? 0.01)
   const initialLeverage = Math.min(50, Math.max(1, Math.round(account.default_leverage ?? 5)))
   const initialMarginMode: MarginMode = account.margin_mode === 'cross' ? 'cross' : 'isolated'
@@ -890,7 +891,7 @@ function TabRiskSettings({
   const handleResetToDefault = () => {
     setMode('manual')
     setRiskMode('percent')
-    setRiskPercent(0.5)
+    setRiskPercentInput('0.5')
     setLotSize(0.01)
     setMaxDailyTradesInput('2')
     if (isCrypto) {
@@ -1022,11 +1023,12 @@ function TabRiskSettings({
                     <Input
                       id="risk-percent"
                       type="number"
+                      inputMode="decimal"
                       step="0.05"
                       min="0.1"
                       max="5"
-                      value={riskPercent}
-                      onChange={(e) => setRiskPercent(Number(e.target.value))}
+                      value={riskPercentInput}
+                      onChange={(e) => setRiskPercentInput(e.target.value)}
                       className="pr-9 tabular-nums"
                     />
                     <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-medium text-muted-foreground">
@@ -1307,9 +1309,24 @@ function TabRiskSettings({
                 className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 mt-5 lg:bottom-4"
               >
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur">
-                  <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
-                    <span className="truncate">Perubahan belum disimpan</span>
+                  <div
+                    className={
+                      notice?.kind === 'error'
+                        ? 'flex min-w-0 items-center gap-2 text-xs text-destructive'
+                        : 'flex min-w-0 items-center gap-2 text-xs text-muted-foreground'
+                    }
+                  >
+                    <span
+                      className={
+                        notice?.kind === 'error'
+                          ? 'h-2 w-2 shrink-0 rounded-full bg-destructive'
+                          : 'h-2 w-2 shrink-0 rounded-full bg-amber-500'
+                      }
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      {notice?.kind === 'error' ? notice.text : 'Perubahan belum disimpan'}
+                    </span>
                   </div>
                   <Button
                     type="submit"

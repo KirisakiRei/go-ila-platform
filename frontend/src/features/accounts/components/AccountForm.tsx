@@ -576,7 +576,7 @@ export function AccountForm({
                 type="number"
                 step="0.05"
                 min="0.1"
-                max="1"
+                max="5"
                 value={ctraderRisk}
                 onChange={(e) => setCtraderRisk(Number(e.target.value))}
               />
@@ -665,7 +665,7 @@ export function AccountForm({
                 type="number"
                 step="0.05"
                 min="0.1"
-                max="1"
+                max="5"
                 {...mtForm.register('risk_percent')}
               />
               {mtForm.formState.errors.risk_percent && (
@@ -855,7 +855,7 @@ export function AccountForm({
                     type="number"
                     step="0.05"
                     min="0.1"
-                    max="1"
+                    max="5"
                     {...cryptoForm.register('risk_percent')}
                   />
                   {cryptoForm.formState.errors.risk_percent && (

@@ -148,7 +148,8 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 				in.ResumeEntryAt = job.UserSignal.EvalEntryAt
 				in.ResumeAfter = job.UserSignal.EvalCheckedAt
 				in.CandleSeconds = seconds
-				out, ok := evalWithDrillDown(in, key.timeframe, closed, fetchFiner)
+				in.AllowFeedGaps = true
+				out, ok := evalRealtime(in, key.timeframe, seconds, closed, fetchFiner)
 				if !ok {
 					continue
 				}
@@ -165,7 +166,8 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 					in.ResumeEntryAt = gjob.Signal.SetupEntryAt
 					in.ResumeAfter = gjob.Signal.SetupCheckedAt
 					in.CandleSeconds = seconds
-					out, ok := evalWithDrillDown(in, key.timeframe, closed, fetchFiner)
+					in.AllowFeedGaps = true
+					out, ok := evalRealtime(in, key.timeframe, seconds, closed, fetchFiner)
 					if !ok {
 						continue
 					}
@@ -182,6 +184,35 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 		}()
 	}
 	wg.Wait()
+}
+
+// evalRealtime memakai candle M1 tertutup agar sinyal M5/M15/H1 juga terdeteksi
+// TP/SL dalam ~1 menit (untuk Radar, Sinyal, Jurnal, dan Discord sekaligus),
+// lalu fallback aman ke LTF asli saat M1 tidak mencakup posisi cursor.
+func evalRealtime(
+	in evalprice.Input,
+	timeframe string,
+	seconds int64,
+	closed []market.Candle,
+	fetchFiner func(tf string) ([]market.Candle, bool),
+) (evalprice.Outcome, bool) {
+	if seconds > 60 {
+		cursor := in.PublishedAt.Unix()
+		if in.ResumeAfter != nil {
+			cursor = in.ResumeAfter.Unix()
+		}
+		m1Closed, fetched := fetchFiner("M1")
+		if fetched && len(m1Closed) > 0 && m1Closed[0].Time <= cursor {
+			m1In := in
+			m1In.CandleSeconds = 60
+			return evalprice.FromCandles(m1In, m1Closed)
+		}
+		if !fetched && in.ResumeAfter != nil && in.ResumeAfter.Unix()%seconds != 0 {
+			// Jangan timpa checkpoint M1 dengan bar LTF yang tidak sejajar.
+			return evalprice.Outcome{}, false
+		}
+	}
+	return evalWithDrillDown(in, timeframe, closed, fetchFiner)
 }
 
 // drillDownTimeframe mengembalikan 1 tingkat timeframe lebih kecil untuk

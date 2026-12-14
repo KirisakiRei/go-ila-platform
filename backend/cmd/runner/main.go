@@ -227,7 +227,7 @@ func main() {
 			StopAfterWin: cfg.StopAfterWin,
 			MaxLosses:    cfg.MaxDailyLosses,
 		}.Clamp(),
-		SlippageGuard:   true,
+		SlippageGuard:   false,
 		DryRunAll:       cfg.DryRunAll,
 		AutoExecute:     cfg.AutoExecute,
 		MarketOpenCheck: true,

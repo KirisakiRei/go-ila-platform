@@ -239,3 +239,63 @@ func TestForwardMonitorDrillDownResolvesAmbiguousCandle(t *testing.T) {
 		t.Fatalf("ambigu di level M1 tetap harus UNKNOWN, dapat %q", gotM1Both.SetupEvalStatus)
 	}
 }
+
+func TestForwardMonitorRealtimeM1ResolvesBeforeM5Closes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "realtime-m1.db")
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.Signal{}, &model.UserSignal{}, &model.Position{}, &model.ExecutionRecord{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Signal H1/M5 published 8s after 10:00 open; M5 candle hasn't closed yet at 10:01:30,
+	// but closed M1 candle 10:00..10:01 already hit TP.
+	open := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	now := open.Add(90 * time.Second)
+	sig := model.Signal{
+		SignalID: "sig-h1-m5-rt", Symbol: "XAUUSD", FeedSource: "FOREXCOM",
+		Htf: "H1", Ltf: "M5", Direction: "BUY",
+		EntryPrice: 3700, StopLoss: 3695, TakeProfit: 3710, RiskReward: 2,
+		PublishedAt: open.Add(8 * time.Second), ExpiresAt: open.Add(5 * time.Minute),
+	}
+	if err := db.Create(&sig).Error; err != nil {
+		t.Fatal(err)
+	}
+	fetch := func(_ context.Context, _, _, tf string, _ int) ([]market.Candle, error) {
+		switch tf {
+		case "M5":
+			return []market.Candle{
+				{Time: open.Add(-5 * time.Minute).Unix(), Open: 3698, High: 3701, Low: 3697, Close: 3700},
+				{Time: open.Unix(), Open: 3700, High: 3711, Low: 3699, Close: 3710}, // still forming at 10:01:30
+			}, nil
+		case "M1":
+			return []market.Candle{
+				{Time: open.Unix(), Open: 3700, High: 3711, Low: 3699, Close: 3710}, // closed at 10:01:00
+			}, nil
+		}
+		return nil, nil
+	}
+
+	svc := runner.NewService(newFakeStore(), nil, &fakePublisher{}, discardLogger(), runner.Options{
+		Clock:         func() time.Time { return now },
+		CandleFetcher: fetch,
+		Evaluations:   repository.NewSignalEvalRepository(db),
+	})
+	svc.MonitorSignalEvaluations(context.Background())
+
+	var got model.Signal
+	if err := db.Where("signal_id = ?", sig.SignalID).First(&got).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.SetupEvalStatus != model.EvalTP {
+		t.Fatalf("realtime M1 harus langsung resolve TP sebelum M5 tutup, dapat status=%q note=%q",
+			got.SetupEvalStatus, got.SetupEvalNote)
+	}
+}

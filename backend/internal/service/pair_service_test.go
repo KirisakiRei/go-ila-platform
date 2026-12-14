@@ -914,34 +914,30 @@ func TestSubscribe_MenolakSimbolDiLuarKatalog(t *testing.T) {
 
 // --- Batas risiko per akun --------------------------------------------------
 
-func TestRiskGuard_TotalRisikoSemuaAkunDibatasi(t *testing.T) {
+func TestRiskGuard_RisikoIndependenPerAkun(t *testing.T) {
 	features := pairFeatureReader{model.TierPlus + "." + model.FeatureMaxTotalRisk: "1"}
 	fx := newAccountPairFixture(t, model.TierPlus, features)
 	ctx := context.Background()
 
-	first := fx.addAccount(t, sampleToken+"-a", 0.6)
+	first := fx.addAccount(t, sampleToken+"-a", 3.0)
 
-	// 0.6 + 0.6 = 1.2 melewati batas total 1.0.
-	_, err := fx.svc.Create(ctx, userIDTest, dto.CreateAccountRequest{
-		BrokerType: "matchtrader", Token: sampleToken + "-b", RiskPercent: 0.6,
+	// Risiko dikelola independen per akun hingga 5%, tidak dibatasi lintas akun.
+	second, err := fx.svc.Create(ctx, userIDTest, dto.CreateAccountRequest{
+		BrokerType: "matchtrader", Token: sampleToken + "-b", RiskPercent: 5.0,
 	})
-	if !errors.Is(err, apperror.ErrForbidden) {
-		t.Fatalf("total risiko berlebih harus forbidden, dapat %v", err)
+	if err != nil {
+		t.Fatalf("buat akun kedua 5%% harus lolos, dapat %v", err)
 	}
 
-	// 0.6 + 0.4 = 1.0 tepat di batas, boleh.
-	second := fx.addAccount(t, sampleToken+"-b", 0.4)
-
-	// Menaikkan akun kedua ke 0.5 menembus batas.
-	up := 0.5
-	if _, err := fx.svc.Update(ctx, userIDTest, second.ID, dto.UpdateAccountRequest{RiskPercent: &up}); !errors.Is(err, apperror.ErrForbidden) {
-		t.Fatalf("kenaikan risiko melewati total harus forbidden, dapat %v", err)
+	up := 5.0
+	if _, err := fx.svc.Update(ctx, userIDTest, first.ID, dto.UpdateAccountRequest{RiskPercent: &up}); err != nil {
+		t.Fatalf("naikkan akun pertama ke 5%% harus lolos, dapat %v", err)
 	}
 
-	// Menurunkan risiko akun pertama selalu boleh.
-	down := 0.3
-	if _, err := fx.svc.Update(ctx, userIDTest, first.ID, dto.UpdateAccountRequest{RiskPercent: &down}); err != nil {
-		t.Fatalf("penurunan risiko harus lolos: %v", err)
+	// Melebihi 5% per akun tetap ditolak.
+	over := 5.5
+	if _, err := fx.svc.Update(ctx, userIDTest, second.ID, dto.UpdateAccountRequest{RiskPercent: &over}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Fatalf("risiko >5%% per akun harus bad request, dapat %v", err)
 	}
 }
 

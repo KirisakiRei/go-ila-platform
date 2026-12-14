@@ -113,7 +113,7 @@ func (r *SignalEvalRepository) ClaimSignals(ctx context.Context, now time.Time, 
 		for _, row := range rows {
 			ids = append(ids, row.ID)
 		}
-		lease := now.Add(2 * time.Minute)
+		lease := now.Add(50 * time.Second)
 		if err := tx.Model(&model.Signal{}).Where("id IN ?", ids).UpdateColumn("setup_next_at", lease).Error; err != nil {
 			return err
 		}

@@ -470,15 +470,6 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 		return nil, err
 	}
 
-	// Total risiko seluruh akun aktif tidak boleh melewati batas tier.
-	existing, err := s.accounts.ListByUser(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.validateTotalRisk(ctx, tier, existing, riskPercent, ""); err != nil {
-		return nil, err
-	}
-
 	tierMaxDaily := s.tierMaxDailyTrades(ctx, tier)
 	maxDailyTrades := req.MaxDailyTrades
 	if maxDailyTrades == 0 {
@@ -638,19 +629,7 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 		if riskErr != nil {
 			return nil, riskErr
 		}
-		if riskPercent < account.RiskPercent {
-			// Menurunkan risiko tidak pernah melewati batas total.
-			account.RiskPercent = riskPercent
-		} else {
-			siblings, listErr := s.accounts.ListByUser(ctx, userID)
-			if listErr != nil {
-				return nil, listErr
-			}
-			if totalErr := s.validateTotalRisk(ctx, tier, siblings, riskPercent, account.ID); totalErr != nil {
-				return nil, totalErr
-			}
-			account.RiskPercent = riskPercent
-		}
+		account.RiskPercent = riskPercent
 	}
 	if req.IsActive != nil {
 		account.IsActive = *req.IsActive
@@ -2008,16 +1987,6 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 
 		if int(active) >= limit {
 			break
-		}
-
-		// Akumulasi risiko dicek per akun yang akan ditambahkan, sehingga
-		// menghubungkan banyak akun sekaligus tidak melewati batas total.
-		currentAccounts, listErr := s.accounts.ListByUser(ctx, userID)
-		if listErr != nil {
-			return nil, listErr
-		}
-		if totalErr := s.validateTotalRisk(ctx, tier, currentAccounts, riskPercent, ""); totalErr != nil {
-			return nil, totalErr
 		}
 
 		tierMaxDaily := s.tierMaxDailyTrades(ctx, tier)

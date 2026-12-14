@@ -174,3 +174,41 @@ func TestLegacyRunningCannotExitBeforeEntry(t *testing.T) {
 		t.Fatalf("legacy entry must not produce an earlier exit: %+v", out)
 	}
 }
+
+func TestPublishGraceWindowResolvesImmediateHit(t *testing.T) {
+	open := time.Date(2026, 12, 14, 4, 35, 0, 0, time.UTC)
+	in := Input{
+		Direction:     "BUY",
+		EntryPrice:    3703.285,
+		StopLoss:      3701.77,
+		TakeProfit:    3706.31,
+		RiskReward:    2,
+		PublishedAt:   open.Add(8 * time.Second),
+		ExpiresAt:     open.Add(time.Minute),
+		CandleSeconds: 60,
+	}
+	out, ok := FromCandles(in, []market.Candle{lilin(open.Unix(), 3706.50, 3703.00)})
+	if !ok || out.Status != model.EvalTP {
+		t.Fatalf("publish 8s after open hitting TP must resolve TP, got %+v ok=%v", out, ok)
+	}
+	// Both TP and SL in same grace candle stays ambiguous for drill-down.
+	outBoth, okBoth := FromCandles(in, []market.Candle{lilin(open.Unix(), 3706.50, 3701.50)})
+	if !okBoth || outBoth.Status != model.EvalUnknown {
+		t.Fatalf("both barriers in grace candle must stay UNKNOWN, got %+v ok=%v", outBoth, okBoth)
+	}
+}
+
+func TestAllowFeedGapsToleratesRolloverAndShortZeroTickGaps(t *testing.T) {
+	start := time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
+	in := sinyalSELL(start)
+	in.CandleSeconds = 60
+	in.AllowFeedGaps = true
+	// 5-minute missing gap during open session, followed by TP bar.
+	out, ok := FromCandles(in, []market.Candle{
+		lilin(start.Unix(), 101.2, 100.5),
+		lilin(start.Add(6*time.Minute).Unix(), 100.8, 98.8),
+	})
+	if !ok || out.Status != model.EvalTP {
+		t.Fatalf("AllowFeedGaps must tolerate short missing bars and resolve TP, got %+v ok=%v", out, ok)
+	}
+}

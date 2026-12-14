@@ -572,6 +572,18 @@ void HandleOpenCommand(const string cmdJSON)
       }
    }
 
+   // Tolak order jika harga live sudah melewati batas SL atau TP sinyal.
+   if((side == "BUY" && ((sl > 0.0 && execPrice <= sl) || (tp > 0.0 && execPrice >= tp))) ||
+      (side == "SELL" && ((sl > 0.0 && execPrice >= sl) || (tp > 0.0 && execPrice <= tp))))
+   {
+      string rej = StringFormat("{"status":"REJECTED","error_code":"PRICE_BEYOND_BARRIER","error_message":"Harga live %s sudah melewati batas SL/TP sinyal"}", DoubleToString(execPrice, digits));
+      string r = "";
+      int l = 0;
+      if(ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/commands/" + cmdID + "/report", rej, 5000, r, l) != 200)
+         EnqueueRetry("POST", "/api/v1/connector/commands/" + cmdID + "/report", rej);
+      return;
+   }
+
    // 5. Hitung lot presisi & kirim order (Comment KOSONG agar bebas jejak bot).
    double lots = CalculateOrderLots(brokerSym, riskMode, riskPct, fixedLot, execPrice, sl);
    double normSL = sl > 0.0 ? NormalizeDouble(sl, digits) : 0.0;

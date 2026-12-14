@@ -43,7 +43,17 @@ type Input struct {
 	ResumeEntryAt *time.Time
 	ResumeAfter   *time.Time
 	CandleSeconds int64
+	AllowFeedGaps bool
 }
+
+const (
+	// publishGraceSeconds menoleransi jeda publikasi engine di awal candle baru
+	// (mis. sinyal terbit beberapa detik setelah close candle CISD).
+	publishGraceSeconds int64 = 15
+	// maxToleratedFeedGapSeconds menoleransi jeda rollover harian (17:00-18:00 NY)
+	// atau bar M1 tanpa transaksi saat pemantauan live.
+	maxToleratedFeedGapSeconds int64 = 90 * 60
+)
 
 // InputDariSinyal menyalin kolom sinyal yang dibutuhkan penilai.
 func InputDariSinyal(s *model.Signal) Input {
@@ -213,28 +223,41 @@ func forwardTest(in Input, candles []market.Candle) (Outcome, bool) {
 			continue
 		}
 		if c.Time < cursor {
-			// A partial publication candle is safe only when neither barrier
-			// appears anywhere in its range. Otherwise the touch may predate entry.
-			safe := c.Low > 0 && c.High >= c.Low && !math.IsNaN(c.High+c.Low) && !math.IsInf(c.High+c.Low, 0)
-			if buy {
-				safe = safe && c.High < in.TakeProfit && c.Low > in.StopLoss
-			} else {
-				safe = safe && c.Low > in.TakeProfit && c.High < in.StopLoss
+			offset := cursor - c.Time
+			withinGrace := in.ResumeAfter == nil && offset <= publishGraceSeconds && offset*2 < in.CandleSeconds
+			if !withinGrace {
+				// A partial publication candle is safe only when neither barrier
+				// appears anywhere in its range. Otherwise the touch may predate entry.
+				safe := c.Low > 0 && c.High >= c.Low && !math.IsNaN(c.High+c.Low) && !math.IsInf(c.High+c.Low, 0)
+				if buy {
+					safe = safe && c.High < in.TakeProfit && c.Low > in.StopLoss
+				} else {
+					safe = safe && c.Low > in.TakeProfit && c.High < in.StopLoss
+				}
+				if !safe {
+					out.AmbiguousStart = utcPtr(time.Unix(cursor, 0))
+					out.AmbiguousEnd = utcPtr(time.Unix(end, 0))
+					return unknown("Candle mencakup waktu sebelum sinyal terbit; urutan harga setelah entry tidak dapat dipastikan.")
+				}
+				out.CheckedAt = utcPtr(time.Unix(end, 0))
+				cursor = end
+				continue
 			}
-			if !safe {
-				out.AmbiguousStart = utcPtr(time.Unix(cursor, 0))
-				out.AmbiguousEnd = utcPtr(time.Unix(end, 0))
-				return unknown("Candle mencakup waktu sebelum sinyal terbit; urutan harga setelah entry tidak dapat dipastikan.")
-			}
-			out.CheckedAt = utcPtr(time.Unix(end, 0))
-			cursor = end
-			continue
-		}
-		// Weekend gaps are expected. Missing bars during an open session are
-		// not: a skipped interval could have hit the opposite barrier first.
-		for missing := cursor; missing < c.Time; missing += in.CandleSeconds {
-			if timezone.MarketExpectedOpen(time.Unix(missing, 0)) {
-				return unknown("Data candle tidak mencakup seluruh periode pemantauan; TP/SL lebih dahulu tidak dapat dipastikan.")
+		} else {
+			// Weekend gaps are expected. Missing bars during an open session are
+			// tolerated up to maxToleratedFeedGapSeconds when AllowFeedGaps is active
+			// (daily CME rollover / quiet M1 zero-tick bars).
+			var openMissingSeconds int64
+			for missing := cursor; missing < c.Time; missing += in.CandleSeconds {
+				if timezone.MarketExpectedOpen(time.Unix(missing, 0)) {
+					if !in.AllowFeedGaps {
+						return unknown("Data candle tidak mencakup seluruh periode pemantauan; TP/SL lebih dahulu tidak dapat dipastikan.")
+					}
+					openMissingSeconds += in.CandleSeconds
+					if openMissingSeconds > maxToleratedFeedGapSeconds {
+						return unknown("Data candle tidak mencakup seluruh periode pemantauan; TP/SL lebih dahulu tidak dapat dipastikan.")
+					}
+				}
 			}
 		}
 		if c.Low <= 0 || c.High < c.Low || math.IsNaN(c.High+c.Low) || math.IsInf(c.High+c.Low, 0) {

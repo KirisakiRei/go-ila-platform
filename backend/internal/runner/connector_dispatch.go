@@ -142,7 +142,10 @@ func (s *Service) dispatchConnectorOpen(
 		pcPercent = resolved.PartialRules[0].Percent
 	}
 
-	maxSlipPrice, maxSlipPips := connectorSlippageGuard(signal.Symbol, signal.EntryPrice, signal.StopLoss)
+	var maxSlipPrice, maxSlipPips float64
+	if s.opts.SlippageGuard {
+		maxSlipPrice, maxSlipPips = connectorSlippageGuard(signal.Symbol, signal.EntryPrice, signal.StopLoss)
+	}
 
 	payload := connectorOpenPayload{
 		SignalID:              signal.SignalID,
@@ -297,12 +300,16 @@ func (s *Service) reconcileExpiredConnectorCommands(ctx context.Context) {
 			_ = s.rejectAccount(ctx, cmd.UserID, cmd.BrokerAccountID, cmd.SignalID, RejectConnectorOffline)
 			continue
 		}
+		var guardReason RejectReason
 		if s.opts.SlippageGuard {
-			if reason := s.checkSlippage(ctx, account, signal); reason != RejectNone {
-				s.failExecution(ctx, cmd.IdempotencyKey, errors.New("cadangan server dibatalkan: "+string(reason)))
-				_ = s.rejectAccount(ctx, cmd.UserID, cmd.BrokerAccountID, cmd.SignalID, reason)
-				continue
-			}
+			guardReason = s.checkSlippage(ctx, account, signal)
+		} else {
+			guardReason = s.checkPriceWithinBarriers(ctx, account, signal)
+		}
+		if guardReason != RejectNone {
+			s.failExecution(ctx, cmd.IdempotencyKey, errors.New("cadangan server dibatalkan: "+string(guardReason)))
+			_ = s.rejectAccount(ctx, cmd.UserID, cmd.BrokerAccountID, cmd.SignalID, guardReason)
+			continue
 		}
 
 		s.logger.Info("mengalihkan perintah konektor kedaluwarsa ke cadangan server",
