@@ -29,6 +29,10 @@ type AdminUserService interface {
 	// Balances mengembalikan saldo akun; dijaga account.balance.
 	Balances(ctx context.Context, actor AdminActor, userID string) ([]dto.AdminAccountBalanceItem, error)
 	Positions(ctx context.Context, actor AdminActor, userID string) ([]dto.AdminPositionItem, error)
+	// Watchlist mengembalikan pair pantau, saklar strategi, dan konfigurasi auto-eksekusi.
+	Watchlist(ctx context.Context, actor AdminActor, userID string) (*dto.AdminUserWatchlist, error)
+	// TradingEvents mengembalikan sinyal ditolak/dilewati dan log eksekusi (baca sensitif, diaudit).
+	TradingEvents(ctx context.Context, actor AdminActor, userID string) (*dto.AdminUserTradingEvents, error)
 	// ExportPositions mengunduh riwayat posisi pelanggan sebagai CSV.
 	ExportPositions(ctx context.Context, actor AdminActor, userID, from, to string) (*PositionExport, error)
 	Legal(ctx context.Context, actor AdminActor, userID string) ([]dto.AdminLegalAcceptance, error)
@@ -81,12 +85,13 @@ type adminUserService struct {
 	now      func() time.Time
 }
 
-// AdminUserExtras adalah kebutuhan pendukung: akun, posisi, legal, catatan.
+// AdminUserExtras adalah kebutuhan pendukung: akun, posisi, legal, catatan, insight.
 type AdminUserExtras struct {
 	Accounts  AdminAccountStore
 	Positions AdminPositionStore
 	Legal     AdminLegalStore
 	Notes     AdminNoteStore
+	Insights  AdminUserInsightStore
 }
 
 // NewAdminUserService merangkai manajemen pelanggan.
@@ -144,17 +149,52 @@ func (s *adminUserService) Detail(ctx context.Context, actor AdminActor, userID 
 	}
 
 	detail := dto.UserDetail{
-		UserListItem:  toUserListItem(*row),
-		TrialUsed:     row.TrialUsed,
-		TrialExpires:  dto.NewTimePairPtr(row.TrialExpiresAt),
-		GraceUntil:    dto.NewTimePairPtr(row.GraceUntil),
-		SuspendedAt:   dto.NewTimePairPtr(row.SuspendedAt),
-		BannedAt:      dto.NewTimePairPtr(row.BannedAt),
-		BanReason:     row.BanReason,
-		BanCategory:   row.BanCategory,
-		InternalNote:  row.InternalNote,
-		IdleWarning:   row.IdleWarning,
-		NotifyEnabled: row.NotifyEnabled,
+		UserListItem:     toUserListItem(*row),
+		Username:         row.Username,
+		Phone:            row.Phone,
+		EmailVerifiedAt:  dto.NewTimePairPtr(row.EmailVerifiedAt),
+		TierStartedAt:    dto.NewTimePairPtr(row.TierStartedAt),
+		TrialUsed:        row.TrialUsed,
+		TrialStartedAt:   dto.NewTimePairPtr(row.TrialStartedAt),
+		TrialExpires:     dto.NewTimePairPtr(row.TrialExpiresAt),
+		GraceUntil:       dto.NewTimePairPtr(row.GraceUntil),
+		SuspendedAt:      dto.NewTimePairPtr(row.SuspendedAt),
+		BannedAt:         dto.NewTimePairPtr(row.BannedAt),
+		BanReason:        row.BanReason,
+		BanCategory:      row.BanCategory,
+		InternalNote:     row.InternalNote,
+		IdleWarning:      row.IdleWarning,
+		NotifyEnabled:    row.NotifyEnabled,
+		OnboardingDone:   row.OnboardingDone,
+		TelegramLinkedAt: dto.NewTimePairPtr(row.TelegramLinkedAt),
+	}
+	if s.extras.Insights != nil {
+		if ex, err := s.extras.Insights.ProfileExtras(ctx, userID, s.now()); err == nil && ex != nil {
+			detail.TwoFactorOn = ex.TwoFactorEnabled
+			detail.RecoveryCodesLeft = ex.RecoveryCodesLeft
+			detail.ActiveSessionCount = ex.ActiveSessionCount
+			detail.InviteCodeUsed = ex.InviteCodeUsed
+			if ex.Subscription != nil {
+				detail.Subscription = &dto.AdminSubscriptionBrief{
+					PlanCode:          ex.Subscription.PlanCode,
+					Status:            ex.Subscription.Status,
+					PeriodStart:       dto.NewTimePair(ex.Subscription.CurrentPeriodStart),
+					PeriodEnd:         dto.NewTimePair(ex.Subscription.CurrentPeriodEnd),
+					CancelAtEnd:       ex.Subscription.CancelAtPeriodEnd,
+					ScheduledPlanCode: ex.Subscription.ScheduledPlanCode,
+				}
+			}
+			if ex.DailySummary != nil {
+				detail.DailySummary = &dto.AdminDailySummaryBrief{
+					Day:         ex.DailySummary.Day,
+					WinCount:    ex.DailySummary.WinCount,
+					LossCount:   ex.DailySummary.LossCount,
+					TotalTrades: ex.DailySummary.TotalTrades,
+					LockedAt:    dto.NewTimePairPtr(ex.DailySummary.LockedAt),
+					LockReason:  ex.DailySummary.LockReason,
+				}
+			}
+		}
 	}
 	return &detail, nil
 }
@@ -167,9 +207,20 @@ func (s *adminUserService) Accounts(ctx context.Context, actor AdminActor, userI
 	if err != nil {
 		return nil, err
 	}
+	var runtimeMap map[string]repository.AdminAccountRuntime
+	if s.extras.Insights != nil && len(rows) > 0 {
+		if loaded, err := s.extras.Insights.AccountRuntimeMap(ctx, userID, s.now()); err == nil {
+			runtimeMap = loaded
+		}
+	}
 	items := make([]dto.AdminAccountItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, toAdminAccountItem(row))
+		var rt *repository.AdminAccountRuntime
+		if entry, ok := runtimeMap[row.ID]; ok {
+			copyEntry := entry
+			rt = &copyEntry
+		}
+		items = append(items, toAdminAccountItem(row, rt))
 	}
 	return items, nil
 }
@@ -210,13 +261,124 @@ func (s *adminUserService) Balances(ctx context.Context, actor AdminActor, userI
 			AccountID:  accountID,
 			Balance:    balance.Balance,
 			Equity:     balance.Equity,
+			FreeMargin: balance.FreeMargin,
 			Currency:   balance.Currency,
+			Source:     balance.Source,
 			ObservedAt: observed,
 		})
 	}
 	// Urutan peta acak; disortir agar tampilan dan ekspor stabil.
 	sort.Slice(items, func(i, j int) bool { return items[i].AccountID < items[j].AccountID })
 	return items, nil
+}
+
+func (s *adminUserService) Watchlist(ctx context.Context, actor AdminActor, userID string) (*dto.AdminUserWatchlist, error) {
+	if _, err := s.store.FindRow(ctx, userID); err != nil {
+		return nil, err
+	}
+	out := &dto.AdminUserWatchlist{
+		Subscriptions: []dto.AdminSubscriptionPair{},
+		Strategies:    []dto.AdminAccountPairStrategy{},
+		Timeframes:    []dto.AdminAccountPairTimeframe{},
+	}
+	if s.extras.Insights == nil {
+		return out, nil
+	}
+	subs, strategies, timeframes, err := s.extras.Insights.Watchlist(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, sub := range subs {
+		baID := ""
+		if sub.BrokerAccountID != nil {
+			baID = *sub.BrokerAccountID
+		}
+		out.Subscriptions = append(out.Subscriptions, dto.AdminSubscriptionPair{
+			Symbol:          sub.Symbol,
+			FeedSource:      sub.FeedSource,
+			IsActive:        sub.IsActive,
+			BrokerAccountID: baID,
+		})
+	}
+	for _, st := range strategies {
+		out.Strategies = append(out.Strategies, dto.AdminAccountPairStrategy{
+			BrokerAccountID: st.BrokerAccountID,
+			Symbol:          st.Symbol,
+			Strategy:        st.Strategy,
+			IsEnabled:       st.IsEnabled,
+		})
+	}
+	for _, tf := range timeframes {
+		out.Timeframes = append(out.Timeframes, dto.AdminAccountPairTimeframe{
+			BrokerAccountID: tf.BrokerAccountID,
+			Symbol:          tf.Symbol,
+			Strategy:        tf.Strategy,
+			Htf:             tf.Htf,
+			Ltf:             tf.Ltf,
+			IsWatch:         tf.IsWatch,
+			IsAuto:          tf.IsAuto,
+			BiasFilter:      tf.BiasFilter,
+			HTFTypeFilter:   tf.HTFTypeFilter,
+			TargetRR:        tf.TargetRR,
+			SLRules:         parseTimeframeSLRules(tf.SLRulesJSON),
+			PartialRules:    parseTimeframePartialRules(tf.PartialRulesJSON),
+		})
+	}
+	return out, nil
+}
+
+func (s *adminUserService) TradingEvents(ctx context.Context, actor AdminActor, userID string) (*dto.AdminUserTradingEvents, error) {
+	if _, err := s.store.FindRow(ctx, userID); err != nil {
+		return nil, err
+	}
+	if err := s.audit.Record(ctx, AuditEntry{
+		ActorID: actor.ID, Action: audit.UserViewSensitive,
+		TargetType: "user", TargetID: userID, RequestID: actor.RequestID,
+		Reason: "membuka riwayat sinyal dan eksekusi pelanggan",
+	}); err != nil {
+		return nil, err
+	}
+	out := &dto.AdminUserTradingEvents{
+		Signals:    []dto.AdminUserSignalItem{},
+		Executions: []dto.AdminExecutionRecordItem{},
+	}
+	if s.extras.Insights == nil {
+		return out, nil
+	}
+	signals, executions, err := s.extras.Insights.TradingEvents(ctx, userID, 100)
+	if err != nil {
+		return nil, err
+	}
+	for _, sig := range signals {
+		out.Signals = append(out.Signals, dto.AdminUserSignalItem{
+			SignalID:        sig.SignalID,
+			Symbol:          sig.Symbol,
+			StrategyVersion: sig.StrategyVersion,
+			Htf:             sig.Htf,
+			Ltf:             sig.Ltf,
+			Direction:       sig.Direction,
+			BrokerAccountID: sig.BrokerAccountID,
+			Status:          sig.Status,
+			RejectReason:    sig.RejectReason,
+			EvalStatus:      sig.EvalStatus,
+			EvalRLower:      sig.EvalRLower,
+			DecidedAt:       dto.NewTimePairPtr(sig.DecidedAt),
+			CreatedAt:       dto.NewTimePair(sig.CreatedAt),
+		})
+	}
+	for _, ex := range executions {
+		out.Executions = append(out.Executions, dto.AdminExecutionRecordItem{
+			ID:              ex.ID,
+			SignalID:        ex.SignalID,
+			BrokerAccountID: ex.BrokerAccountID,
+			PositionID:      ex.PositionID,
+			Status:          ex.Status,
+			FailureReason:   ex.FailureReason,
+			CreatedAt:       dto.NewTimePair(ex.CreatedAt),
+			CompletedAt:     dto.NewTimePairPtr(ex.CompletedAt),
+		})
+	}
+	return out, nil
 }
 
 func (s *adminUserService) Positions(ctx context.Context, actor AdminActor, userID string) ([]dto.AdminPositionItem, error) {

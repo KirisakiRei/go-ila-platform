@@ -357,4 +357,28 @@ func TestChangeTierToPioneerAndUltimate(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("ubah tier ke ultimate gagal: %v", err)
 	}
+	if err := svc.ChangeTier(context.Background(), AdminActor{ID: "adm"}, "u1", dto.UserTierRequest{
+		Tier:   model.TierPlus5,
+		Reason: "upgrade paket plus 5 akun 30 hari",
+		Days:   30,
+	}); err != nil {
+		t.Fatalf("ubah tier ke plus_5 gagal: %v", err)
+	}
+}
+
+func TestTradingEventsRecordsSensitiveAudit(t *testing.T) {
+	store := newFakeUserStore()
+	store.put("u1", "trader@contoh.id", model.UserStatusActive, model.TierPlus, "user")
+	rec := &fakeAdminAudit{}
+	svc := newTestUserService(store, rec)
+	ev, err := svc.TradingEvents(context.Background(), AdminActor{ID: "adm"}, "u1")
+	if err != nil {
+		t.Fatalf("TradingEvents gagal: %v", err)
+	}
+	if ev == nil || ev.Signals == nil || ev.Executions == nil {
+		t.Fatal("TradingEvents harus mengembalikan slice kosong yang valid")
+	}
+	if len(rec.entries) != 1 || rec.entries[0].Action != audit.UserViewSensitive {
+		t.Fatalf("TradingEvents wajib mencatat audit UserViewSensitive, dapat: %+v", rec.entries)
+	}
 }

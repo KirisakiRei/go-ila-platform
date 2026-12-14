@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -110,6 +111,14 @@ type AdminNoteStore interface {
 	Add(ctx context.Context, userID, authorID, body string) error
 }
 
+// AdminUserInsightStore menyediakan data pelengkap non-rahasia untuk detail pelanggan.
+type AdminUserInsightStore interface {
+	ProfileExtras(ctx context.Context, userID string, now time.Time) (*repository.AdminUserProfileExtras, error)
+	AccountRuntimeMap(ctx context.Context, userID string, now time.Time) (map[string]repository.AdminAccountRuntime, error)
+	Watchlist(ctx context.Context, userID string) ([]model.Subscription, []model.AccountPairStrategy, []model.AccountPairTimeframe, error)
+	TradingEvents(ctx context.Context, userID string, limit int) ([]repository.AdminUserSignalRow, []model.ExecutionRecord, error)
+}
+
 // toUserListItem memetakan baris repository ke DTO daftar.
 func toUserListItem(row repository.UserRow) dto.UserListItem {
 	item := dto.UserListItem{
@@ -130,9 +139,29 @@ func toUserListItem(row repository.UserRow) dto.UserListItem {
 	return item
 }
 
-// toAdminAccountItem memetakan akun broker tanpa menyentuh kredensial.
-func toAdminAccountItem(row repository.AdminAccountRow) dto.AdminAccountItem {
-	return dto.AdminAccountItem{
+// toAdminAccountItem memetakan akun broker tanpa menyentuh kredensial maupun saldo.
+func toAdminAccountItem(row repository.AdminAccountRow, rt *repository.AdminAccountRuntime) dto.AdminAccountItem {
+	probe := &model.BrokerAccount{
+		MaxWinStop:           row.MaxWinStop,
+		TargetRR:             row.TargetRR,
+		BreakevenEnabled:     row.BreakevenEnabled,
+		BreakevenTriggerR:    row.BreakevenTriggerR,
+		PartialCloseEnabled:  row.PartialCloseEnabled,
+		PartialClosePercent:  row.PartialClosePercent,
+		PartialCloseTriggerR: row.PartialCloseTriggerR,
+		SLRulesJSON:          row.SLRulesJSON,
+		PartialRulesJSON:     row.PartialRulesJSON,
+	}
+	slRules := probe.EffectiveSLRules()
+	if slRules == nil {
+		slRules = []model.SLMoveRule{}
+	}
+	partialRules := probe.EffectivePartialRules()
+	if partialRules == nil {
+		partialRules = []model.PartialCloseRule{}
+	}
+
+	item := dto.AdminAccountItem{
 		ID:                row.ID,
 		Label:             row.Label,
 		BrokerType:        row.BrokerType,
@@ -140,6 +169,18 @@ func toAdminAccountItem(row repository.AdminAccountRow) dto.AdminAccountItem {
 		Mode:              row.Mode,
 		RiskMode:          row.RiskMode,
 		RiskPercent:       row.RiskPercent,
+		LotSize:           row.LotSize,
+		MaxDailyTrades:    row.MaxDailyTrades,
+		MaxWinStop:        probe.EffectiveMaxWinStop(),
+		TargetRR:          probe.EffectiveTargetRR(),
+		SLRules:           slRules,
+		PartialRules:      partialRules,
+		ExecutionVia:      row.ExecutionVia,
+		IsPropFirm:        row.IsPropFirm,
+		ConnectorType:     row.ConnectorType,
+		ConnectorMagic:    row.ConnectorMagic,
+		DefaultLeverage:   row.DefaultLeverage,
+		MarginMode:        row.MarginMode,
 		IsActive:          row.IsActive,
 		IsFrozen:          row.IsFrozen,
 		IsDryRun:          row.IsDryRun,
@@ -148,22 +189,80 @@ func toAdminAccountItem(row repository.AdminAccountRow) dto.AdminAccountItem {
 		LastVerifiedAt:    dto.NewTimePairPtr(row.LastVerifiedAt),
 		LastError:         row.LastError,
 	}
+	if rt != nil {
+		item.Connected = rt.Connected
+		if item.LastError == "" && rt.StateLastError != "" {
+			item.LastError = rt.StateLastError
+		}
+		item.ConnectorOnline = rt.ConnectorOnline
+		item.ConnectorDevice = rt.ConnectorDevice
+		item.ConnectorVersion = rt.ConnectorVersion
+		item.BrokerServer = rt.BrokerServer
+		item.LatencyMS = rt.LatencyMS
+		item.LastHeartbeatAt = dto.NewTimePairPtr(rt.LastHeartbeatAt)
+		item.OpenPositionsCount = rt.OpenPositionsCount
+		if rt.Daily != nil {
+			item.Daily = &dto.AdminDailySummaryBrief{
+				Day:         rt.Daily.Day,
+				WinCount:    rt.Daily.WinCount,
+				LossCount:   rt.Daily.LossCount,
+				TotalTrades: rt.Daily.TotalTrades,
+				LockedAt:    dto.NewTimePairPtr(rt.Daily.LockedAt),
+				LockReason:  rt.Daily.LockReason,
+			}
+		}
+	}
+	return item
+}
+
+func parseTimeframeSLRules(raw *string) []model.SLMoveRule {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil
+	}
+	var out []model.SLMoveRule
+	if err := json.Unmarshal([]byte(*raw), &out); err != nil {
+		return nil
+	}
+	return out
+}
+
+func parseTimeframePartialRules(raw *string) []model.PartialCloseRule {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil
+	}
+	var out []model.PartialCloseRule
+	if err := json.Unmarshal([]byte(*raw), &out); err != nil {
+		return nil
+	}
+	return out
 }
 
 // toAdminPositionItem memetakan posisi ke bentuk dua zona waktu.
 func toAdminPositionItem(row model.Position) dto.AdminPositionItem {
 	return dto.AdminPositionItem{
-		ID:              row.ID,
-		Symbol:          row.Symbol,
-		Direction:       row.Direction,
-		StrategyVersion: row.StrategyVersion,
-		Status:          row.Status,
-		OpenPrice:       row.OpenPrice,
-		ExitPrice:       row.ExitPrice,
-		ProfitLoss:      row.ProfitLoss,
-		OutcomeR:        row.OutcomeR,
-		IsDryRun:        row.IsDryRun,
-		OpenedAt:        dto.NewTimePair(row.OpenedAt),
-		ClosedAt:        dto.NewTimePairPtr(row.ClosedAt),
+		ID:               row.ID,
+		BrokerAccountID:  row.BrokerAccountID,
+		SourceSignalID:   row.SourceSignalID,
+		TicketNumber:     row.TicketNumber,
+		Symbol:           row.Symbol,
+		Direction:        row.Direction,
+		StrategyVersion:  row.StrategyVersion,
+		Htf:              row.Htf,
+		Ltf:              row.Ltf,
+		Status:           row.Status,
+		LotSize:          row.LotSize,
+		RiskPercent:      row.RiskPercent,
+		OpenPrice:        row.OpenPrice,
+		StopLoss:         row.StopLoss,
+		TakeProfit:       row.TakeProfit,
+		ExitPrice:        row.ExitPrice,
+		ProfitLoss:       row.ProfitLoss,
+		Currency:         row.Currency,
+		OutcomeR:         row.OutcomeR,
+		IsDryRun:         row.IsDryRun,
+		BreakevenMovedAt: dto.NewTimePairPtr(row.BreakevenMovedAt),
+		PartialClosedAt:  dto.NewTimePairPtr(row.PartialClosedAt),
+		OpenedAt:         dto.NewTimePair(row.OpenedAt),
+		ClosedAt:         dto.NewTimePairPtr(row.ClosedAt),
 	}
 }

@@ -1,5 +1,7 @@
 package dto
 
+import "ila/backend/internal/model"
+
 // UserListItem adalah satu baris di daftar pelanggan admin.
 // Hanya memuat data tingkat 1: tanpa saldo dan tanpa kredensial.
 type UserListItem struct {
@@ -23,47 +25,90 @@ type UserListItem struct {
 // UserDetail adalah profil lengkap satu pelanggan untuk halaman admin.
 type UserDetail struct {
 	UserListItem
-	TrialUsed     bool      `json:"trial_used"`
-	TrialExpires  *TimePair `json:"trial_expires_at,omitempty"`
-	GraceUntil    *TimePair `json:"grace_until,omitempty"`
-	SuspendedAt   *TimePair `json:"suspended_at,omitempty"`
-	BannedAt      *TimePair `json:"banned_at,omitempty"`
-	BanReason     string    `json:"ban_reason,omitempty"`
-	BanCategory   string    `json:"ban_category,omitempty"`
-	InternalNote  string    `json:"internal_note,omitempty"`
-	IdleWarning   bool      `json:"idle_warning"`
-	NotifyEnabled bool      `json:"notify_enabled"`
-	TwoFactorOn   bool      `json:"two_factor_enabled"`
+	Username           string                  `json:"username,omitempty"`
+	Phone              string                  `json:"phone,omitempty"`
+	EmailVerifiedAt    *TimePair               `json:"email_verified_at,omitempty"`
+	TierStartedAt      *TimePair               `json:"tier_started_at,omitempty"`
+	TrialUsed          bool                    `json:"trial_used"`
+	TrialStartedAt     *TimePair               `json:"trial_started_at,omitempty"`
+	TrialExpires       *TimePair               `json:"trial_expires_at,omitempty"`
+	GraceUntil         *TimePair               `json:"grace_until,omitempty"`
+	SuspendedAt        *TimePair               `json:"suspended_at,omitempty"`
+	BannedAt           *TimePair               `json:"banned_at,omitempty"`
+	BanReason          string                  `json:"ban_reason,omitempty"`
+	BanCategory        string                  `json:"ban_category,omitempty"`
+	InternalNote       string                  `json:"internal_note,omitempty"`
+	IdleWarning        bool                    `json:"idle_warning"`
+	NotifyEnabled      bool                    `json:"notify_enabled"`
+	OnboardingDone     bool                    `json:"onboarding_done"`
+	TelegramLinkedAt   *TimePair               `json:"telegram_linked_at,omitempty"`
+	TwoFactorOn        bool                    `json:"two_factor_enabled"`
+	RecoveryCodesLeft  int64                   `json:"recovery_codes_left"`
+	ActiveSessionCount int64                   `json:"active_session_count"`
+	InviteCodeUsed     string                  `json:"invite_code_used,omitempty"`
+	DailySummary       *AdminDailySummaryBrief `json:"daily_summary,omitempty"`
 	// Subscription ringkas agar admin tahu sumber tier: langganan atau manual.
 	Subscription *AdminSubscriptionBrief `json:"subscription,omitempty"`
 }
 
+// AdminDailySummaryBrief adalah ringkasan aktivitas trading hari ini (hari akuntansi).
+type AdminDailySummaryBrief struct {
+	Day         string    `json:"day"`
+	WinCount    int       `json:"win_count"`
+	LossCount   int       `json:"loss_count"`
+	TotalTrades int       `json:"total_trades"`
+	LockedAt    *TimePair `json:"locked_at,omitempty"`
+	LockReason  string    `json:"lock_reason,omitempty"`
+}
+
 // AdminSubscriptionBrief adalah ringkasan langganan aktif.
 type AdminSubscriptionBrief struct {
-	PlanCode    string   `json:"plan_code"`
-	Status      string   `json:"status"`
-	PeriodStart TimePair `json:"period_start"`
-	PeriodEnd   TimePair `json:"period_end"`
-	CancelAtEnd bool     `json:"cancel_at_period_end"`
+	PlanCode          string   `json:"plan_code"`
+	Status            string   `json:"status"`
+	PeriodStart       TimePair `json:"period_start"`
+	PeriodEnd         TimePair `json:"period_end"`
+	CancelAtEnd       bool     `json:"cancel_at_period_end"`
+	ScheduledPlanCode string   `json:"scheduled_plan_code,omitempty"`
 }
 
 // AdminAccountItem adalah akun broker dari sudut pandang admin.
-// Kredensial TIDAK PERNAH ada di sini; nilai tersembunyi hanya penanda.
+// Kredensial dan angka saldo TIDAK PERNAH ada di sini (plans/07 §2).
 type AdminAccountItem struct {
-	ID                string    `json:"id"`
-	Label             string    `json:"label"`
-	BrokerType        string    `json:"broker_type"`
-	ExternalAccountID string    `json:"external_account_id"`
-	Mode              string    `json:"mode"`
-	RiskMode          string    `json:"risk_mode"`
-	RiskPercent       float64   `json:"risk_percent"`
-	IsActive          bool      `json:"is_active"`
-	IsFrozen          bool      `json:"is_frozen"`
-	IsDryRun          bool      `json:"is_dry_run"`
-	FrozenAt          *TimePair `json:"frozen_at,omitempty"`
-	FrozenReason      string    `json:"frozen_reason,omitempty"`
-	LastVerifiedAt    *TimePair `json:"last_verified_at,omitempty"`
-	LastError         string    `json:"last_error,omitempty"`
+	ID                 string                   `json:"id"`
+	Label              string                   `json:"label"`
+	BrokerType         string                   `json:"broker_type"`
+	ExternalAccountID  string                   `json:"external_account_id"`
+	Mode               string                   `json:"mode"`
+	RiskMode           string                   `json:"risk_mode"`
+	RiskPercent        float64                  `json:"risk_percent"`
+	LotSize            float64                  `json:"lot_size"`
+	MaxDailyTrades     int                      `json:"max_daily_trades"`
+	MaxWinStop         int                      `json:"max_win_stop"`
+	TargetRR           float64                  `json:"target_rr"`
+	SLRules            []model.SLMoveRule       `json:"sl_rules"`
+	PartialRules       []model.PartialCloseRule `json:"partial_rules"`
+	ExecutionVia       string                   `json:"execution_via"`
+	IsPropFirm         bool                     `json:"is_prop_firm"`
+	ConnectorType      string                   `json:"connector_type,omitempty"`
+	ConnectorMagic     int64                    `json:"connector_magic,omitempty"`
+	DefaultLeverage    int                      `json:"default_leverage,omitempty"`
+	MarginMode         string                   `json:"margin_mode,omitempty"`
+	IsActive           bool                     `json:"is_active"`
+	IsFrozen           bool                     `json:"is_frozen"`
+	IsDryRun           bool                     `json:"is_dry_run"`
+	FrozenAt           *TimePair                `json:"frozen_at,omitempty"`
+	FrozenReason       string                   `json:"frozen_reason,omitempty"`
+	LastVerifiedAt     *TimePair                `json:"last_verified_at,omitempty"`
+	LastError          string                   `json:"last_error,omitempty"`
+	Connected          bool                     `json:"connected"`
+	ConnectorOnline    bool                     `json:"connector_online"`
+	ConnectorDevice    string                   `json:"connector_device,omitempty"`
+	ConnectorVersion   string                   `json:"connector_version,omitempty"`
+	BrokerServer       string                   `json:"broker_server,omitempty"`
+	LatencyMS          int                      `json:"latency_ms,omitempty"`
+	LastHeartbeatAt    *TimePair                `json:"last_heartbeat_at,omitempty"`
+	OpenPositionsCount int                      `json:"open_positions_count"`
+	Daily              *AdminDailySummaryBrief  `json:"daily,omitempty"`
 }
 
 // AdminAccountBalanceItem adalah telemetri saldo satu akun.
@@ -72,24 +117,109 @@ type AdminAccountBalanceItem struct {
 	AccountID  string   `json:"account_id"`
 	Balance    float64  `json:"balance"`
 	Equity     float64  `json:"equity"`
+	FreeMargin float64  `json:"free_margin"`
 	Currency   string   `json:"currency"`
+	Source     string   `json:"source,omitempty"`
 	ObservedAt TimePair `json:"observed_at"`
 }
 
 // AdminPositionItem adalah satu posisi dalam riwayat pelanggan.
 type AdminPositionItem struct {
-	ID              string    `json:"id"`
+	ID               string    `json:"id"`
+	BrokerAccountID  string    `json:"broker_account_id"`
+	SourceSignalID   string    `json:"source_signal_id,omitempty"`
+	TicketNumber     string    `json:"ticket_number,omitempty"`
+	Symbol           string    `json:"symbol"`
+	Direction        string    `json:"direction"`
+	StrategyVersion  string    `json:"strategy_version"`
+	Htf              string    `json:"htf,omitempty"`
+	Ltf              string    `json:"ltf,omitempty"`
+	Status           string    `json:"status"`
+	LotSize          float64   `json:"lot_size"`
+	RiskPercent      float64   `json:"risk_percent"`
+	OpenPrice        float64   `json:"open_price"`
+	StopLoss         float64   `json:"stop_loss"`
+	TakeProfit       float64   `json:"take_profit"`
+	ExitPrice        float64   `json:"exit_price"`
+	ProfitLoss       float64   `json:"profit_loss"`
+	Currency         string    `json:"currency,omitempty"`
+	OutcomeR         float64   `json:"outcome_r"`
+	IsDryRun         bool      `json:"is_dry_run"`
+	BreakevenMovedAt *TimePair `json:"breakeven_moved_at,omitempty"`
+	PartialClosedAt  *TimePair `json:"partial_closed_at,omitempty"`
+	OpenedAt         TimePair  `json:"opened_at"`
+	ClosedAt         *TimePair `json:"closed_at,omitempty"`
+}
+
+// AdminUserWatchlist memuat daftar pair, saklar strategi, dan konfigurasi
+// pantau vs auto-eksekusi per time cycle milik satu pelanggan.
+type AdminUserWatchlist struct {
+	Subscriptions []AdminSubscriptionPair     `json:"subscriptions"`
+	Strategies    []AdminAccountPairStrategy  `json:"strategies"`
+	Timeframes    []AdminAccountPairTimeframe `json:"timeframes"`
+}
+
+type AdminSubscriptionPair struct {
+	Symbol          string `json:"symbol"`
+	FeedSource      string `json:"feed_source,omitempty"`
+	IsActive        bool   `json:"is_active"`
+	BrokerAccountID string `json:"broker_account_id,omitempty"`
+}
+
+type AdminAccountPairStrategy struct {
+	BrokerAccountID string `json:"broker_account_id"`
+	Symbol          string `json:"symbol"`
+	Strategy        string `json:"strategy"`
+	IsEnabled       bool   `json:"is_enabled"`
+}
+
+type AdminAccountPairTimeframe struct {
+	BrokerAccountID string                   `json:"broker_account_id"`
+	Symbol          string                   `json:"symbol"`
+	Strategy        string                   `json:"strategy"`
+	Htf             string                   `json:"htf"`
+	Ltf             string                   `json:"ltf"`
+	IsWatch         bool                     `json:"is_watch"`
+	IsAuto          bool                     `json:"is_auto"`
+	BiasFilter      string                   `json:"bias_filter"`
+	HTFTypeFilter   string                   `json:"htf_type_filter"`
+	TargetRR        *float64                 `json:"target_rr,omitempty"`
+	SLRules         []model.SLMoveRule       `json:"sl_rules,omitempty"`
+	PartialRules    []model.PartialCloseRule `json:"partial_rules,omitempty"`
+}
+
+// AdminUserTradingEvents memuat sinyal yang ditolak/dilewati serta catatan eksekusi
+// order milik satu pelanggan (baca sensitif, dicatat audit).
+type AdminUserTradingEvents struct {
+	Signals    []AdminUserSignalItem      `json:"signals"`
+	Executions []AdminExecutionRecordItem `json:"executions"`
+}
+
+type AdminUserSignalItem struct {
+	SignalID        string    `json:"signal_id"`
 	Symbol          string    `json:"symbol"`
-	Direction       string    `json:"direction"`
-	StrategyVersion string    `json:"strategy_version"`
+	StrategyVersion string    `json:"strategy_version,omitempty"`
+	Htf             string    `json:"htf,omitempty"`
+	Ltf             string    `json:"ltf,omitempty"`
+	Direction       string    `json:"direction,omitempty"`
+	BrokerAccountID string    `json:"broker_account_id,omitempty"`
 	Status          string    `json:"status"`
-	OpenPrice       float64   `json:"open_price"`
-	ExitPrice       float64   `json:"exit_price"`
-	ProfitLoss      float64   `json:"profit_loss"`
-	OutcomeR        float64   `json:"outcome_r"`
-	IsDryRun        bool      `json:"is_dry_run"`
-	OpenedAt        TimePair  `json:"opened_at"`
-	ClosedAt        *TimePair `json:"closed_at,omitempty"`
+	RejectReason    string    `json:"reject_reason,omitempty"`
+	EvalStatus      string    `json:"eval_status,omitempty"`
+	EvalRLower      float64   `json:"eval_r_lower,omitempty"`
+	DecidedAt       *TimePair `json:"decided_at,omitempty"`
+	CreatedAt       TimePair  `json:"created_at"`
+}
+
+type AdminExecutionRecordItem struct {
+	ID              string    `json:"id"`
+	SignalID        string    `json:"signal_id"`
+	BrokerAccountID string    `json:"broker_account_id"`
+	PositionID      string    `json:"position_id,omitempty"`
+	Status          string    `json:"status"`
+	FailureReason   string    `json:"failure_reason,omitempty"`
+	CreatedAt       TimePair  `json:"created_at"`
+	CompletedAt     *TimePair `json:"completed_at,omitempty"`
 }
 
 // AdminNoteItem adalah catatan internal beserta penulisnya.
@@ -124,7 +254,7 @@ type UserActionRequest struct {
 
 // UserTierRequest mengubah tier manual.
 type UserTierRequest struct {
-	Tier   string `json:"tier" binding:"required,oneof=free basic plus ultimate pioneer"`
+	Tier   string `json:"tier" binding:"required,oneof=free basic plus plus_3 plus_5 plus_10 ultimate pioneer"`
 	Reason string `json:"reason" binding:"required,max=500"`
 	// Days mengisi masa berlaku bila tier bukan free. 0 berarti tanpa batas.
 	Days int `json:"days" binding:"omitempty,min=0,max=3650"`

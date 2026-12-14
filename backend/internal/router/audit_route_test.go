@@ -25,19 +25,20 @@ var mutasiTanpaAudit = map[string]bool{
 // Aksi audit yang diharapkan muncul untuk setiap pasangan metode+path.
 // Tes ini menangkap route mutasi baru yang lupa mencatat jejak.
 var harapanAksiAudit = map[string]audit.Action{
-	"POST /api/v1/admin/users/:id/suspend":     audit.UserSuspend,
-	"POST /api/v1/admin/users/:id/unsuspend":   audit.UserUnsuspend,
-	"POST /api/v1/admin/users/:id/ban":         audit.UserBan,
-	"POST /api/v1/admin/users/:id/unban":       audit.UserUnban,
-	"POST /api/v1/admin/users/:id/delete":      audit.UserDelete,
-	"POST /api/v1/admin/users":                 audit.UserCreate,
-	"PATCH /api/v1/admin/users/:id/tier":       audit.UserTierChange,
-	"POST /api/v1/admin/users/:id/notes":       audit.UserNoteAdd,
-	"POST /api/v1/admin/accounts/:id/freeze":   audit.AccountFreeze,
-	"POST /api/v1/admin/accounts/:id/unfreeze": audit.AccountUnfreeze,
-	"PATCH /api/v1/admin/accounts/:id/label":   audit.AccountUpdate,
-	"DELETE /api/v1/admin/accounts/:id":        audit.AccountDelete,
-	"GET /api/v1/admin/users/:id/positions":    audit.UserViewSensitive,
+	"POST /api/v1/admin/users/:id/suspend":       audit.UserSuspend,
+	"POST /api/v1/admin/users/:id/unsuspend":     audit.UserUnsuspend,
+	"POST /api/v1/admin/users/:id/ban":           audit.UserBan,
+	"POST /api/v1/admin/users/:id/unban":         audit.UserUnban,
+	"POST /api/v1/admin/users/:id/delete":        audit.UserDelete,
+	"POST /api/v1/admin/users":                   audit.UserCreate,
+	"PATCH /api/v1/admin/users/:id/tier":         audit.UserTierChange,
+	"POST /api/v1/admin/users/:id/notes":         audit.UserNoteAdd,
+	"POST /api/v1/admin/accounts/:id/freeze":     audit.AccountFreeze,
+	"POST /api/v1/admin/accounts/:id/unfreeze":   audit.AccountUnfreeze,
+	"PATCH /api/v1/admin/accounts/:id/label":     audit.AccountUpdate,
+	"DELETE /api/v1/admin/accounts/:id":          audit.AccountDelete,
+	"GET /api/v1/admin/users/:id/positions":      audit.UserViewSensitive,
+	"GET /api/v1/admin/users/:id/trading-events": audit.UserViewSensitive,
 
 	// 2FA admin memakai faktor milik sendiri, bukan kewenangan atas orang lain.
 	"POST /api/v1/admin/2fa/setup":          audit.TwoFAEnable,

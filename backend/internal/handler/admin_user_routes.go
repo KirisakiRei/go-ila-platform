@@ -21,6 +21,7 @@ func (h *AdminUserHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 	g.POST("/users", guard(http.MethodPost, "/users", authz.UserEdit), h.Create)
 	g.GET("/users/:id", guard(http.MethodGet, "/users/:id", authz.UserView), h.Detail)
 	g.GET("/users/:id/accounts", guard(http.MethodGet, "/users/:id/accounts", authz.AccountView), h.Accounts)
+	g.GET("/users/:id/watchlist", guard(http.MethodGet, "/users/:id/watchlist", authz.AccountView), h.Watchlist)
 	// Saldo adalah pintu terpisah: hanya admin ber-account.balance yang boleh,
 	// dan setiap pembacaan dicatat sebagai baca sensitif.
 	g.GET("/users/:id/account-balances", guard(http.MethodGet, "/users/:id/account-balances", authz.AccountBalance), h.Balances)
@@ -28,8 +29,9 @@ func (h *AdminUserHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 	g.GET("/users/:id/notes", guard(http.MethodGet, "/users/:id/notes", authz.UserView), h.Notes)
 	g.POST("/users/:id/notes", guard(http.MethodPost, "/users/:id/notes", authz.UserEdit), h.AddNote)
 
-	// Riwayat posisi: baca sensitif, dicatat setiap kali dibuka.
+	// Riwayat posisi & sinyal/eksekusi: baca sensitif, dicatat setiap kali dibuka.
 	g.GET("/users/:id/positions", guard(http.MethodGet, "/users/:id/positions", authz.TradeView), h.Positions)
+	g.GET("/users/:id/trading-events", guard(http.MethodGet, "/users/:id/trading-events", authz.TradeView), h.TradingEvents)
 	// Ekspor riwayat posisi satu pelanggan: baca sensitif + berkas CSV.
 	g.GET("/users/:id/positions-export", guard(http.MethodGet, "/users/:id/positions-export", authz.TradeExport), h.ExportPositions)
 

@@ -105,6 +105,27 @@ func (h *AdminUserHandler) Positions(c *gin.Context) {
 	httpx.OK(c, "Riwayat posisi pelanggan", result)
 }
 
+// Watchlist menangani GET /api/v1/admin/users/:id/watchlist.
+func (h *AdminUserHandler) Watchlist(c *gin.Context) {
+	result, err := h.users.Watchlist(c.Request.Context(), h.actor(c), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Daftar pantau dan auto-eksekusi pelanggan", result)
+}
+
+// TradingEvents menangani GET /api/v1/admin/users/:id/trading-events.
+// Setiap pembacaan tercatat sebagai baca sensitif.
+func (h *AdminUserHandler) TradingEvents(c *gin.Context) {
+	result, err := h.users.TradingEvents(c.Request.Context(), h.actor(c), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Riwayat sinyal dan eksekusi pelanggan", result)
+}
+
 // ExportPositions menangani GET /api/v1/admin/users/:id/positions-export.
 // Berkas langsung diunduh; pembacaan dicatat audit oleh service.
 func (h *AdminUserHandler) ExportPositions(c *gin.Context) {

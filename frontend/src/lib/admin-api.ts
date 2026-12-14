@@ -5,6 +5,7 @@ import type {
   AdminRole,
   AdminRoleDetail,
   AdminPermissionGroup,
+  AdminAccountBalanceItem,
   AdminAccountItem,
   AdminInvoiceItem,
   AdminTrialItem,
@@ -20,6 +21,8 @@ import type {
   AdminSignalTrace,
   AdminUserDetail,
   AdminUserListItem,
+  AdminUserTradingEvents,
+  AdminUserWatchlist,
   AuditCatalogEntry,
   AuditEntry,
   CouponItem,
@@ -89,7 +92,17 @@ export const adminUserApi = {
     request<AdminUserListItem>(`${ADMIN}/users`, { method: 'POST', body: payload }),
   detail: (id: string) => request<AdminUserDetail>(`${ADMIN}/users/${id}`),
   accounts: (id: string) => request<AdminAccountItem[]>(`${ADMIN}/users/${id}/accounts`),
+  balances: (id: string) => request<AdminAccountBalanceItem[]>(`${ADMIN}/users/${id}/account-balances`),
+  watchlist: (id: string) => request<AdminUserWatchlist>(`${ADMIN}/users/${id}/watchlist`),
   positions: (id: string) => request<AdminPositionItem[]>(`${ADMIN}/users/${id}/positions`),
+  tradingEvents: (id: string) => request<AdminUserTradingEvents>(`${ADMIN}/users/${id}/trading-events`),
+  positionsExportUrl: (id: string, from?: string, to?: string) => {
+    const params = new URLSearchParams()
+    if (from) params.set('from', from)
+    if (to) params.set('to', to)
+    const qs = params.toString()
+    return `/api/v1${ADMIN}/users/${id}/positions-export${qs ? `?${qs}` : ''}`
+  },
   legal: (id: string) => request<AdminLegalItem[]>(`${ADMIN}/users/${id}/legal`),
   notes: (id: string) => request<AdminNoteItem[]>(`${ADMIN}/users/${id}/notes`),
   addNote: (id: string, body: string) =>
@@ -111,6 +124,13 @@ export const adminUserApi = {
     request<void>(`${ADMIN}/accounts/${accountID}/freeze`, { method: 'POST', body: { reason } }),
   unfreezeAccount: (accountID: string) =>
     request<void>(`${ADMIN}/accounts/${accountID}/unfreeze`, { method: 'POST', body: {} }),
+  updateAccountLabel: (accountID: string, label: string) =>
+    request<void>(`${ADMIN}/accounts/${accountID}/label`, { method: 'PATCH', body: { label } }),
+  deleteAccount: (accountID: string, reason: string) =>
+    request<void>(`${ADMIN}/accounts/${accountID}`, {
+      method: 'DELETE',
+      body: { reason, category: 'other' },
+    }),
 
   credit: (id: string) => request<CreditSummary>(`${ADMIN}/users/${id}/credit`),
   adjustCredit: (id: string, payload: { amount_usd_cents: number; reason: string }) =>

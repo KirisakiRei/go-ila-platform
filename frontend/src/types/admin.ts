@@ -18,16 +18,31 @@ export type AdminUserListItem = {
   tier_expires_at?: TimePair
 }
 
+export type AdminDailySummaryBrief = {
+  day: string
+  win_count: number
+  loss_count: number
+  total_trades: number
+  locked_at?: TimePair
+  lock_reason?: string
+}
+
 export type AdminSubscriptionBrief = {
   plan_code: Tier
   status: string
   period_start: TimePair
   period_end: TimePair
   cancel_at_period_end: boolean
+  scheduled_plan_code?: string
 }
 
 export type AdminUserDetail = AdminUserListItem & {
+  username?: string
+  phone?: string
+  email_verified_at?: TimePair
+  tier_started_at?: TimePair
   trial_used: boolean
+  trial_started_at?: TimePair
   trial_expires_at?: TimePair
   grace_until?: TimePair
   suspended_at?: TimePair
@@ -37,8 +52,24 @@ export type AdminUserDetail = AdminUserListItem & {
   internal_note?: string
   idle_warning: boolean
   notify_enabled: boolean
+  onboarding_done?: boolean
+  telegram_linked_at?: TimePair
   two_factor_enabled: boolean
+  recovery_codes_left?: number
+  active_session_count?: number
+  invite_code_used?: string
+  daily_summary?: AdminDailySummaryBrief
   subscription?: AdminSubscriptionBrief
+}
+
+export type AdminSLMoveRule = {
+  trigger_r: number
+  move_sl_to_r: number
+}
+
+export type AdminPartialCloseRule = {
+  trigger_r: number
+  percent: number
 }
 
 export type AdminAccountItem = {
@@ -49,6 +80,18 @@ export type AdminAccountItem = {
   mode: string
   risk_mode: string
   risk_percent: number
+  lot_size?: number
+  max_daily_trades?: number
+  max_win_stop?: number
+  target_rr?: number
+  sl_rules?: AdminSLMoveRule[]
+  partial_rules?: AdminPartialCloseRule[]
+  execution_via?: string
+  is_prop_firm?: boolean
+  connector_type?: string
+  connector_magic?: number
+  default_leverage?: number
+  margin_mode?: string
   is_active: boolean
   is_frozen: boolean
   is_dry_run: boolean
@@ -56,21 +99,119 @@ export type AdminAccountItem = {
   frozen_reason?: string
   last_verified_at?: TimePair
   last_error?: string
+  connected?: boolean
+  connector_online?: boolean
+  connector_device?: string
+  connector_version?: string
+  broker_server?: string
+  latency_ms?: number
+  last_heartbeat_at?: TimePair
+  open_positions_count?: number
+  daily?: AdminDailySummaryBrief
+}
+
+export type AdminAccountBalanceItem = {
+  account_id: string
+  balance: number
+  equity: number
+  free_margin: number
+  currency: string
+  source?: string
+  observed_at: TimePair
 }
 
 export type AdminPositionItem = {
   id: string
+  broker_account_id?: string
+  source_signal_id?: string
+  ticket_number?: string
   symbol: string
   direction: string
   strategy_version: string
+  htf?: string
+  ltf?: string
   status: string
+  lot_size?: number
+  risk_percent?: number
   open_price: number
+  stop_loss?: number
+  take_profit?: number
   exit_price: number
   profit_loss: number
+  currency?: string
   outcome_r: number
   is_dry_run: boolean
+  breakeven_moved_at?: TimePair
+  partial_closed_at?: TimePair
   opened_at: TimePair
   closed_at?: TimePair
+}
+
+export type AdminSubscriptionPair = {
+  symbol: string
+  feed_source?: string
+  is_active: boolean
+  broker_account_id?: string
+}
+
+export type AdminAccountPairStrategy = {
+  broker_account_id: string
+  symbol: string
+  strategy: string
+  is_enabled: boolean
+}
+
+export type AdminAccountPairTimeframe = {
+  broker_account_id: string
+  symbol: string
+  strategy: string
+  htf: string
+  ltf: string
+  is_watch: boolean
+  is_auto: boolean
+  bias_filter: string
+  htf_type_filter: string
+  target_rr?: number
+  sl_rules?: AdminSLMoveRule[]
+  partial_rules?: AdminPartialCloseRule[]
+}
+
+export type AdminUserWatchlist = {
+  subscriptions: AdminSubscriptionPair[]
+  strategies: AdminAccountPairStrategy[]
+  timeframes: AdminAccountPairTimeframe[]
+}
+
+export type AdminUserSignalItem = {
+  signal_id: string
+  symbol: string
+  strategy_version?: string
+  htf?: string
+  ltf?: string
+  direction?: string
+  broker_account_id?: string
+  status: string
+  reject_reason?: string
+  eval_status?: string
+  eval_r_lower?: number
+  decided_at?: TimePair
+  created_at: TimePair
+}
+
+export type AdminExecutionRecordItem = {
+  id: string
+  signal_id: string
+  broker_account_id: string
+  position_id?: string
+  status: string
+  failure_reason?: string
+  created_at: TimePair
+  completed_at?: TimePair
+}
+
+export type AdminUserTradingEvents = {
+  signals: AdminUserSignalItem[]
+  executions: AdminExecutionRecordItem[]
 }
 
 export type AdminLegalItem = {

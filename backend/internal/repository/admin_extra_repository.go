@@ -15,21 +15,38 @@ import (
 // AdminAccountRow adalah akun broker tanpa kredensial.
 // Kolom credential tidak pernah ikut dibaca (plans/07 §2 tingkat 4).
 type AdminAccountRow struct {
-	ID                string     `json:"id"`
-	UserID            string     `json:"user_id"`
-	Label             string     `json:"label"`
-	BrokerType        string     `json:"broker_type"`
-	ExternalAccountID string     `json:"external_account_id"`
-	Mode              string     `json:"mode"`
-	RiskMode          string     `json:"risk_mode"`
-	RiskPercent       float64    `json:"risk_percent"`
-	IsActive          bool       `json:"is_active"`
-	IsFrozen          bool       `json:"is_frozen"`
-	IsDryRun          bool       `json:"is_dry_run"`
-	FrozenAt          *time.Time `json:"frozen_at"`
-	FrozenReason      string     `json:"frozen_reason"`
-	LastVerifiedAt    *time.Time `json:"last_verified_at"`
-	LastError         string     `json:"last_error"`
+	ID                   string     `json:"id"`
+	UserID               string     `json:"user_id"`
+	Label                string     `json:"label"`
+	BrokerType           string     `json:"broker_type"`
+	ExternalAccountID    string     `json:"external_account_id"`
+	Mode                 string     `json:"mode"`
+	RiskMode             string     `json:"risk_mode"`
+	RiskPercent          float64    `json:"risk_percent"`
+	LotSize              float64    `json:"lot_size"`
+	MaxDailyTrades       int        `json:"max_daily_trades"`
+	MaxWinStop           *int       `json:"max_win_stop"`
+	BreakevenEnabled     bool       `json:"breakeven_enabled"`
+	BreakevenTriggerR    float64    `json:"breakeven_trigger_r"`
+	PartialCloseEnabled  bool       `json:"partial_close_enabled"`
+	PartialClosePercent  int        `json:"partial_close_percent"`
+	PartialCloseTriggerR float64    `json:"partial_close_trigger_r"`
+	TargetRR             *float64   `json:"target_rr"`
+	SLRulesJSON          string     `json:"-"`
+	PartialRulesJSON     string     `json:"-"`
+	ExecutionVia         string     `json:"execution_via"`
+	IsPropFirm           bool       `json:"is_prop_firm"`
+	ConnectorType        string     `json:"connector_type"`
+	ConnectorMagic       int64      `json:"connector_magic"`
+	DefaultLeverage      int        `json:"default_leverage"`
+	MarginMode           string     `json:"margin_mode"`
+	IsActive             bool       `json:"is_active"`
+	IsFrozen             bool       `json:"is_frozen"`
+	IsDryRun             bool       `json:"is_dry_run"`
+	FrozenAt             *time.Time `json:"frozen_at"`
+	FrozenReason         string     `json:"frozen_reason"`
+	LastVerifiedAt       *time.Time `json:"last_verified_at"`
+	LastError            string     `json:"last_error"`
 }
 
 type adminAccountRepository struct {
@@ -42,8 +59,11 @@ func NewAdminAccountRepository(db *gorm.DB) *adminAccountRepository {
 }
 
 const adminAccountColumns = `id, user_id, label, broker_type, external_account_id, mode,
-	risk_mode, risk_percent, is_active, is_frozen, is_dry_run,
-	frozen_at, frozen_reason, last_verified_at, last_error`
+	risk_mode, risk_percent, lot_size, max_daily_trades, max_win_stop,
+	breakeven_enabled, breakeven_trigger_r, partial_close_enabled, partial_close_percent, partial_close_trigger_r,
+	target_rr, sl_rules_json, partial_rules_json, execution_via, is_prop_firm,
+	connector_type, connector_magic, default_leverage, margin_mode,
+	is_active, is_frozen, is_dry_run, frozen_at, frozen_reason, last_verified_at, last_error`
 
 func (r *adminAccountRepository) ListForAdmin(ctx context.Context, userID string) ([]AdminAccountRow, error) {
 	var rows []AdminAccountRow
@@ -72,19 +92,21 @@ func (r *adminAccountRepository) FindForAdmin(ctx context.Context, accountID str
 	return &row, nil
 }
 
-// AccountBalanceRow adalah telemetri saldo satu akun, ditulis Runner.
+// AccountBalanceRow adalah telemetri saldo satu akun, ditulis Runner atau Connector.
 type AccountBalanceRow struct {
 	BrokerAccountID string     `json:"broker_account_id"`
 	Balance         float64    `json:"balance"`
 	Equity          float64    `json:"equity"`
+	FreeMargin      float64    `json:"free_margin"`
 	Currency        string     `json:"currency"`
+	Source          string     `json:"source"`
 	LastSyncedAt    *time.Time `json:"last_synced_at"`
 }
 
 func (r *adminAccountRepository) BalancesForUser(ctx context.Context, userID string) (map[string]AccountBalanceRow, error) {
 	var rows []AccountBalanceRow
 	err := r.db.WithContext(ctx).Model(&model.BrokerAccountState{}).
-		Select("broker_account_id, balance, equity, currency, last_synced_at").
+		Select("broker_account_id, balance, equity, free_margin, currency, last_synced_at").
 		Where("user_id = ?", userID).
 		Scan(&rows).Error
 	if err != nil {
@@ -92,7 +114,36 @@ func (r *adminAccountRepository) BalancesForUser(ctx context.Context, userID str
 	}
 	out := make(map[string]AccountBalanceRow, len(rows))
 	for _, row := range rows {
+		row.Source = "runner"
 		out[row.BrokerAccountID] = row
+	}
+
+	// Fallback ke telemetri konektor (MT5 EA / Desktop / Android) bila akun belum punya baris state Runner.
+	var connRows []struct {
+		BrokerAccountID string
+		Balance         float64
+		Equity          float64
+		Currency        string
+		LastHeartbeatAt time.Time
+	}
+	if err := r.db.WithContext(ctx).Model(&model.ConnectorSession{}).
+		Select("broker_account_id, balance, equity, currency, last_heartbeat_at").
+		Where("user_id = ?", userID).
+		Scan(&connRows).Error; err == nil {
+		for _, c := range connRows {
+			existing, ok := out[c.BrokerAccountID]
+			if !ok || (existing.Balance == 0 && existing.Equity == 0 && (c.Balance != 0 || c.Equity != 0)) {
+				hb := c.LastHeartbeatAt
+				out[c.BrokerAccountID] = AccountBalanceRow{
+					BrokerAccountID: c.BrokerAccountID,
+					Balance:         c.Balance,
+					Equity:          c.Equity,
+					Currency:        c.Currency,
+					Source:          "connector",
+					LastSyncedAt:    &hb,
+				}
+			}
+		}
 	}
 	return out, nil
 }

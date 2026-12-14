@@ -326,6 +326,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 			Positions: repository.NewAdminPositionRepository(db),
 			Legal:     repository.NewAdminLegalRepository(db),
 			Notes:     repository.NewAdminNoteRepository(db),
+			Insights:  repository.NewAdminUserInsightRepository(db),
 		},
 		adminAudit,
 		userRepo,
