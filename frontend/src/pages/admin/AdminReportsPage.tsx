@@ -90,7 +90,6 @@ export default function AdminReportsPage() {
           <Stat label="Pengguna baru" value={customers.data.new_users} />
           <Stat label="Pengguna berbayar" value={customers.data.paid_users} />
           <Stat label="Berhenti" value={customers.data.canceled} />
-          <Stat label="Uji coba aktif" value={customers.data.trial_started} />
         </StatGrid>
       )}
 

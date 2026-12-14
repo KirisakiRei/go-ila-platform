@@ -31,6 +31,7 @@ import (
 	"ila/backend/internal/session"
 	"ila/backend/internal/settings"
 	"ila/backend/internal/telegram"
+	"ila/backend/internal/turnstile"
 	"ila/backend/pkg/cryptox"
 )
 
@@ -312,7 +313,6 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		MaxTrades: cfg.MaxDailyTrades,
 	})
 	telegramService := service.NewTelegramService(userRepo, onboardingRepo, auditRepo)
-	trialService := service.NewTrialService(userRepo, auditRepo)
 
 	// anonymizer dipakai penghapusan akun pengelola: baris pengguna dianonimkan
 	// agar invoice dan dokumen legal yang menunjuknya tetap utuh.
@@ -342,10 +342,8 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	adminReportService := service.NewAdminReportService(repository.NewReportRepository(db), adminAudit)
 	adminSignalService := service.NewAdminSignalService(repository.NewAdminSignalRepository(db), adminAudit)
 
-	// Gerbang mode undangan. Satu gerbang dipakai pendaftaran, uji coba, dan
-	// pembayaran supaya ketiganya tidak pernah berbeda pendapat.
+	// Gerbang mode undangan.
 	accessGate := service.NewFlagAccessGate(settingsService)
-	service.SetTrialAccessGate(trialService, accessGate)
 
 	systemRepo := repository.NewSystemRepository(db)
 	systemOpsService := service.NewSystemOpsService(systemRepo, runnerRepo, settingsService, adminAudit)
@@ -535,7 +533,6 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	telegramHandler := handler.NewTelegramHandler(telegramService, cfg.TelegramBotUsername, cfg.TelegramWebhookSecret, tgClient).
 		RequireSecret(cfg.IsProduction()).
 		WithMenu(service.NewTelegramMenuServiceWithRadar(journalRepo, runnerRepo, signalRepo, cfg.MaxDailyTrades), approveService, cfg.PublicURL, logger)
-	trialHandler := handler.NewTrialHandler(trialService)
 	adminAuthHandler := handler.NewAdminAuthHandler(
 		adminAuthService,
 		middleware.NewLoginLimiter(),
@@ -559,7 +556,9 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		marketProvider.FetchCandles,
 	)
 	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).WithDiscord(adminDiscordService)
+	turnstileVerifier := turnstile.NewVerifier(cfg.TurnstileSecretKey)
 	publicStatusHandler := handler.NewPublicStatusHandler(systemOpsService)
+	publicStatusHandler.SetTurnstileSiteKey(cfg.TurnstileSiteKey)
 	// Ringkasan arah sinyal untuk halaman depan. Membaca jadwal pasar dari
 	// layanan status yang sama, sehingga buka/tutup pasar dihitung di satu
 	// tempat dan tidak pernah berbeda antar halaman.
@@ -567,6 +566,20 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		service.NewPublicSignalService(repository.NewPublicSignalStore(db), systemOpsService),
 	)
 	socialLinksService := service.NewSocialLinksService(settingsService, settingsRepo, adminAudit)
+	discordOAuthClient := discord.NewOAuthClient(discord.OAuthConfig{
+		ClientID:        cfg.DiscordClientID,
+		ClientSecret:    cfg.DiscordClientSecret,
+		RedirectURI:     cfg.DiscordRedirectURI,
+		GuildID:         cfg.DiscordGuildID,
+		BotToken:        cfg.DiscordBotToken,
+		ServerInviteURL: cfg.DiscordServerInviteURL,
+	}, nil)
+	discordLinkService := service.NewDiscordLinkService(userRepo, discordOAuthClient, func(ctx context.Context) string {
+		return socialLinksService.Get(ctx).Discord
+	})
+	discordLinkHandler := handler.NewDiscordLinkHandler(discordLinkService, cfg.IsProduction())
+	service.SetPricingUserReader(pricingService, userRepo)
+	service.SetPricingDiscordChecker(pricingService, discordLinkService)
 	cmsHandler := handler.NewCMSHandler(cmsService).WithSocialLinks(socialLinksService)
 	pageHandler := handler.NewPageHandler(pageService)
 	emailAccountHandler := handler.NewEmailAccountHandler(emailAccountService)
@@ -597,8 +610,6 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	adminBillingService := service.NewAdminBillingService(billingRepo, adminAudit, billingService, registry.Fiat)
 	service.SetAdminBillingRegistry(adminBillingService, registry)
 	service.SetAdminBillingFX(adminBillingService, fxService)
-	adminTrialService := service.NewAdminTrialService(userRepo, adminAudit)
-	adminTrialHandler := handler.NewAdminTrialHandler(adminTrialService)
 	adminBillingHandler := handler.NewAdminBillingHandler(adminBillingService)
 	billingHandler := handler.NewBillingHandler(billingService)
 	inviteService := service.NewInviteService(repository.NewInviteRepository(db), authService, adminAudit)
@@ -613,10 +624,14 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		logger,
 	)
 	inviteRequestHandler := handler.NewInviteRequestHandler(inviteRequestService, inviteRequestService)
+	inviteRequestHandler.SetTurnstile(turnstileVerifier)
 	bugService := service.NewBugService(repository.NewBugReportRepository(db), cfg.UploadDir, adminAudit)
 	bugHandler := handler.NewBugHandler(bugService, bugService)
-	// Pendaftaran hanya bisa lewat undangan selama mode invite only.
+	// Pendaftaran hanya bisa lewat undangan selama mode invite only; dilindungi
+	// limiter kegagalan kode undangan per IP & Cloudflare Turnstile.
 	authHandler.SetInviteRegistrar(inviteService)
+	authHandler.SetInviteFailLimiter(middleware.NewLoginLimiter(), logger)
+	authHandler.SetTurnstile(turnstileVerifier)
 	legalHandler := handler.NewLegalHandler(legalService)
 
 	// Alamat surel dipakai sebagai label di aplikasi authenticator.
@@ -678,12 +693,14 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		// Halaman depan memakai ringkasan arah sinyal tanpa login. Letaknya di
 		// grup yang dibatasi per alamat IP, sama seperti status layanan.
 		publicStatus.GET("/signals/preview", publicSignalHandler.Preview)
-		// Pemeriksaan tautan undangan: publik karena halaman daftar memakainya
-		// sebelum ada sesi. Tidak memakai kuota; keputusan tetap saat submit.
-		publicStatus.GET("/invites/:code", inviteHandler.Periksa)
+		// Pemeriksaan tautan undangan: dibatasi ketat per IP agar tidak bisa di-brute-force.
+		inviteCheckLimiter := middleware.NewRateLimiter(10, 15*time.Minute)
+		publicStatus.GET("/invites/:code", middleware.RateLimitByIP(inviteCheckLimiter), inviteHandler.Periksa)
 		// Pengajuan akses selama invite-only: dibatasi ketat per IP agar bebas spam & brute-force.
 		inviteReqLimiter := middleware.NewRateLimiter(3, 15*time.Minute)
 		publicStatus.POST("/invite-requests", middleware.RateLimitByIP(inviteReqLimiter), inviteRequestHandler.Submit)
+		// Redirect callback OAuth2 Discord ke rute SPA di origin yang sama.
+		discordLinkHandler.RegisterPublic(publicStatus)
 		cmsHandler.PublicRegister(publicStatus.Group(""))
 		pageHandler.PublicRegister(publicStatus.Group(""))
 	}
@@ -830,19 +847,19 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		// Notifikasi Web Push (VAPID + aes128gcm) per perangkat.
 		webPushHandler.Register(me)
 
-		// Penghubungan Telegram.
+		// Penghubungan Telegram & Discord OAuth2.
 		me.POST("/telegram/link", telegramHandler.CreateLink)
 		me.DELETE("/telegram/link", telegramHandler.Disconnect)
-
-		// Uji coba 7 hari: setara Plus namun hanya simulasi.
-		me.GET("/trial", trialHandler.Status)
-		me.POST("/trial", trialHandler.Start)
+		discordLinkHandler.RegisterUser(me)
 
 		// Billing: checkout dan riwayat tagihan pengguna.
 		// Lapor bug: kirim laporan dan lihat riwayat sendiri.
 		bugHandler.RegisterUser(me)
-		billingHandler.RegisterUser(me)
-		me.GET("/billing/quote", pricingHandler.Quote)
+		billingQuoteLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(20, time.Minute))
+		billingCheckoutLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
+		billingHandler.RegisterUser(me, billingCheckoutLimiter)
+		me.GET("/billing/me/plans", pricingHandler.AuthPlans)
+		me.GET("/billing/quote", billingQuoteLimiter, pricingHandler.Quote)
 
 		// Status pasar, engine, broker, dan kuota harian.
 		me.GET("/system/status", systemHandler.Status)
@@ -879,7 +896,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	}
 
 	backtestCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
-	registerAdmin(r, cfg, logger, userRepo, permCache, adminAuthHandler, adminRoleHandler, twoFactorHandler, legalHandler, adminUserHandler, auditAdminHandler, adminBillingHandler, adminReportHandler, adminSystemHandler, cmsHandler, pageHandler, adminTrialHandler, adminPairHandler, adminSignalHandler, inviteHandler, inviteRequestHandler, bugHandler, backtestHandler, pairHandler, backtestCreateLimiter)
+	registerAdmin(r, cfg, logger, userRepo, permCache, adminAuthHandler, adminRoleHandler, twoFactorHandler, legalHandler, adminUserHandler, auditAdminHandler, adminBillingHandler, adminReportHandler, adminSystemHandler, cmsHandler, pageHandler, adminPairHandler, adminSignalHandler, inviteHandler, inviteRequestHandler, bugHandler, backtestHandler, pairHandler, backtestCreateLimiter)
 
 	// Tidak ada endpoint admin tanpa izin: bila ada yang lupa dideklarasikan,
 	// proses berhenti sebelum menerima permintaan (plans/04 §5.2).
@@ -924,7 +941,6 @@ func registerAdmin(
 	systemHandler *handler.AdminSystemHandler,
 	cmsHandler *handler.CMSHandler,
 	pageHandler *handler.PageHandler,
-	adminTrialHandler *handler.AdminTrialHandler,
 	adminPairHandler *handler.AdminPairHandler,
 	adminSignalHandler *handler.AdminSignalHandler,
 	inviteHandler *handler.InviteHandler,
@@ -1028,7 +1044,6 @@ func registerAdmin(
 	userHandler.Register(admin.Group(""), guard)
 	auditHandler.Register(admin.Group(""), guard)
 	billingHandler.Register(admin.Group(""), guard)
-	adminTrialHandler.Register(admin.Group(""), guard)
 	reportHandler.Register(admin.Group(""), guard)
 	systemHandler.Register(admin.Group(""), guard)
 	cmsHandler.Register(admin.Group(""), guard)

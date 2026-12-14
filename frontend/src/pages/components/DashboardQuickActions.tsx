@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { accountFlowApi } from '@/lib/auth-api'
-import { useInviteOnly } from '@/lib/use-invite-only'
+import { isNativeConnectorApp } from '@/lib/platform'
 import { tierLabel as formatTierLabel } from '@/lib/tier'
 
 type DashboardQuickActionsProps = {
@@ -23,7 +23,7 @@ type DashboardQuickActionsProps = {
 
 export function DashboardQuickActions({ onOpenMore, onOpenOnboarding }: DashboardQuickActionsProps) {
   const { user } = useAuthContext()
-  const inviteOnly = useInviteOnly()
+  const hideBilling = isNativeConnectorApp() || user?.tier === 'pioneer'
 
   // Ambil progres checklist onboarding
   const { data: onboarding } = useQuery({
@@ -111,9 +111,8 @@ export function DashboardQuickActions({ onOpenMore, onOpenOnboarding }: Dashboar
             <span className="text-[11px] font-medium text-foreground leading-tight">Checklist</span>
           </button>
 
-          {/* 6. Billing (dengan badge tier) — saat invite only diganti Backtest
-              agar kisi 4x2 tetap genap 8 item tanpa pintu mati. */}
-          {!inviteOnly ? (
+          {/* 6. Billing (dengan badge tier) — pada aplikasi native dan user Pioneer diganti Backtest. */}
+          {!hideBilling ? (
             <Link
               to="/langganan"
               className="group flex flex-col items-center gap-1 text-center transition-transform active:scale-95"

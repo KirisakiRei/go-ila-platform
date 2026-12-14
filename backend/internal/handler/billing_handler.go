@@ -25,9 +25,14 @@ func NewBillingHandler(billing service.BillingService) *BillingHandler {
 }
 
 // RegisterUser memasang route billing untuk pengguna yang sudah masuk.
-func (h *BillingHandler) RegisterUser(g *gin.RouterGroup) {
+func (h *BillingHandler) RegisterUser(g *gin.RouterGroup, checkoutLimiter ...gin.HandlerFunc) {
 	g.GET("/billing/payment-methods", h.PaymentMethods)
-	g.POST("/billing/checkout", h.Checkout)
+	if len(checkoutLimiter) > 0 {
+		handlers := append(append([]gin.HandlerFunc{}, checkoutLimiter...), h.Checkout)
+		g.POST("/billing/checkout", handlers...)
+	} else {
+		g.POST("/billing/checkout", h.Checkout)
+	}
 	g.GET("/billing/invoices", h.Invoices)
 	g.GET("/billing/invoices/:number", h.InvoiceDetail)
 	g.GET("/billing/subscription", h.Subscription)

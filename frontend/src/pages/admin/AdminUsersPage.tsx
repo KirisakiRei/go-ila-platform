@@ -50,14 +50,13 @@ export default function AdminUsersPage() {
   const status = searchParams.get('status') ?? ''
   const tier = searchParams.get('tier') ?? ''
   const accounts = searchParams.get('accounts') ?? ''
-  const trial = searchParams.get('trial') ?? ''
   const role = searchParams.get('role') ?? ''
   const from = searchParams.get('from') ?? ''
   const to = searchParams.get('to') ?? ''
   const page = Math.max(1, Number(searchParams.get('page') ?? '1') || 1)
   const ukuranHalaman = Math.max(10, Number(searchParams.get('per_page') ?? '20') || 20)
 
-  const advancedCount = [accounts, trial, role, from, to].filter(Boolean).length
+  const advancedCount = [accounts, role, from, to].filter(Boolean).length
   const [showAdvanced, setShowAdvanced] = useState(() => advancedCount > 0)
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [notice, setNotice] = useState<AdminNotice | null>(null)
@@ -91,23 +90,22 @@ export default function AdminUsersPage() {
       status,
       tier,
       accounts,
-      trial,
       role,
       from,
       to,
     }),
-    [page, ukuranHalaman, debounced, status, tier, accounts, trial, role, from, to],
+    [page, ukuranHalaman, debounced, status, tier, accounts, role, from, to],
   )
 
   const exportUrl = useMemo(() => {
     // Ekspor mengikuti filter yang sedang aktif, bukan seluruh basis pengguna.
-    const params = new URLSearchParams({ q: debounced, status, tier, accounts, trial, role, from, to })
+    const params = new URLSearchParams({ q: debounced, status, tier, accounts, role, from, to })
     for (const [key, value] of [...params]) {
       if (!value) params.delete(key)
     }
     const qs = params.toString()
     return `/api/v1/admin/users-export${qs ? `?${qs}` : ''}`
-  }, [debounced, status, tier, accounts, trial, role, from, to])
+  }, [debounced, status, tier, accounts, role, from, to])
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['admin', 'users', query],
@@ -230,17 +228,7 @@ export default function AdminUsersPage() {
                 <option value="no">Belum punya akun</option>
               </Select>
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="filter-trial">Riwayat uji coba</Label>
-              <Select
-                id="filter-trial"
-                value={trial}
-                onChange={(event) => updateParam({ trial: event.target.value || null })}
-              >
-                <option value="">Semua pengguna</option>
-                <option value="yes">Pernah memakai trial</option>
-              </Select>
-            </div>
+
             <div className="flex flex-col gap-1">
               <Label htmlFor="filter-role">Peran</Label>
               <Select

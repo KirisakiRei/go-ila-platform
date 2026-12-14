@@ -169,7 +169,7 @@ export default function PricingPage() {
               href="/app/register"
               className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-5 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800"
             >
-              Mulai Trial 7 Hari
+              Mulai Gratis
             </a>
             <a
               href="/legal/refund"
@@ -282,7 +282,7 @@ export default function PricingPage() {
               </table>
             </div>
             <p className="mt-3 text-[12px] text-[#71717a]">
-              Trial 7 hari menyertakan fitur setara paket tertinggi dalam mode demo.
+              Mulai dari paket Gratis untuk memantau sinyal, atau klaim promo voucher saat tersedia.
             </p>
           </div>
         </section>

@@ -118,14 +118,22 @@ export function PricingCardGrid({
     <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-3 lg:gap-6">
       {cards.map(({ key, plan, highlight }) => {
         const copy = getPlanCardCopy(plan)
+        // Promo voucher hanya ditampilkan pada mode publik atau user billing dengan paket Free.
+        const activePromo = mode === 'billing' && currentTier !== 'free' ? undefined : plan.active_promo
+        const hasPromoPrice =
+          Boolean(activePromo) && (activePromo?.promo_price_usd_cents ?? plan.price_usd_cents) < plan.price_usd_cents
+        const effectivePriceCents = hasPromoPrice
+          ? (activePromo?.promo_price_usd_cents ?? plan.price_usd_cents)
+          : plan.price_usd_cents
         const discountPct =
           plan.discount_percent && plan.discount_percent > 0
             ? plan.discount_percent
             : computeDiscountPercent(plan.price_usd_cents, plan.compare_at_usd_cents)
         const showCompareAt =
-          Boolean(plan.compare_at_usd_cents) &&
-          (plan.compare_at_usd_cents ?? 0) > plan.price_usd_cents &&
-          discountPct > 0
+          hasPromoPrice ||
+          (Boolean(plan.compare_at_usd_cents) &&
+            (plan.compare_at_usd_cents ?? 0) > plan.price_usd_cents &&
+            discountPct > 0)
 
         const targetRank = tierRank(plan.code)
         const isCurrentExact = mode === 'billing' && currentTier === plan.code
@@ -160,12 +168,15 @@ export function PricingCardGrid({
                 : 'Upgrade ke Basic'
             ctaAction = 'upgrade'
           } else {
-            ctaLabel =
-              key === 'plus'
+            ctaLabel = hasPromoPrice && effectivePriceCents === 0
+              ? 'Klaim Gratis Bulan Pertama'
+              : key === 'plus'
                 ? `Pilih Plus (${tierMaxAccounts(plan.code)} Akun)`
-                : 'Upgrade ke Basic'
+                : 'Pilih Basic'
             ctaAction = 'checkout'
           }
+        } else if (hasPromoPrice && effectivePriceCents === 0) {
+          ctaLabel = 'Klaim Gratis Bulan Pertama'
         }
 
         const articleClass = isPublicTone
@@ -288,8 +299,30 @@ export function PricingCardGrid({
 
             {/* Blok Harga (tabular-nums, harga coret + badge hemat otomatis) */}
             <div className={cn('mt-5 border-b pb-5', dividerClass)}>
-              <div className="flex min-h-[22px] items-center gap-2">
-                {showCompareAt ? (
+              <div className="flex min-h-[22px] flex-wrap items-center gap-2">
+                {hasPromoPrice && activePromo ? (
+                  <>
+                    <span
+                      className={cn(
+                        'text-[13px] font-medium line-through tabular-nums',
+                        mutedTextClass,
+                      )}
+                    >
+                      {formatUSD(plan.price_usd_cents)}
+                    </span>
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums',
+                        isPublicTone && highlight
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+                      )}
+                    >
+                      {activePromo.badge ||
+                        (effectivePriceCents === 0 ? 'Promo Gratis Bulan ke-1' : 'Promo Aktif')}
+                    </span>
+                  </>
+                ) : showCompareAt ? (
                   <>
                     <span
                       className={cn(
@@ -317,19 +350,29 @@ export function PricingCardGrid({
 
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-[36px] font-semibold leading-none tracking-tight tabular-nums">
-                  {plan.price_usd_cents === 0 ? '$0' : formatUSD(plan.price_usd_cents)}
+                  {effectivePriceCents === 0 ? '$0' : formatUSD(effectivePriceCents)}
                 </span>
                 <span className={cn('text-[13px]', mutedTextClass)}>
-                  {plan.price_usd_cents === 0 ? '/ selamanya' : '/ bulan'}
+                  {plan.price_usd_cents === 0
+                    ? '/ selamanya'
+                    : hasPromoPrice
+                      ? '/ bulan pertama'
+                      : '/ bulan'}
                 </span>
               </div>
 
               <p className={cn('mt-1.5 min-h-[18px] text-[12px] tabular-nums', mutedTextClass)}>
                 {plan.price_usd_cents === 0
                   ? 'Tanpa kartu kredit'
-                  : plan.estimated_idr
-                    ? `≈ ${formatIDR(plan.estimated_idr)} / bulan`
-                    : 'Ditagih bulanan'}
+                  : hasPromoPrice && activePromo
+                    ? `Bulan berikutnya ${formatUSD(plan.price_usd_cents)}/bln${
+                        activePromo.max_redemptions > 0
+                          ? ` · Sisa ${activePromo.remaining_quota} slot`
+                          : ''
+                      }`
+                    : plan.estimated_idr
+                      ? `≈ ${formatIDR(plan.estimated_idr)} / bulan`
+                      : 'Ditagih bulanan'}
               </p>
             </div>
 
@@ -340,7 +383,9 @@ export function PricingCardGrid({
                   href={
                     plan.price_usd_cents === 0
                       ? '/app/register'
-                      : `/app/register?plan=${encodeURIComponent(plan.code)}`
+                      : hasPromoPrice && activePromo
+                        ? `/app/register?paket=${encodeURIComponent(plan.code)}&voucher=${encodeURIComponent(activePromo.code)}`
+                        : `/app/register?paket=${encodeURIComponent(plan.code)}`
                   }
                   className={ctaClass}
                 >
@@ -377,7 +422,9 @@ export function PricingCardGrid({
                   ? 'Sisa periode paket lama otomatis dipotong prorata'
                   : mode === 'billing' && ctaAction === 'downgrade'
                     ? 'Berlaku di akhir periode berjalan · harga penuh tanpa voucher'
-                    : (copy.microCopy ?? '')}
+                    : hasPromoPrice && activePromo?.require_discord_link
+                      ? 'Syarat promo: email terverifikasi dan akun Discord tertaut'
+                      : (copy.microCopy ?? '')}
               </p>
             </div>
 

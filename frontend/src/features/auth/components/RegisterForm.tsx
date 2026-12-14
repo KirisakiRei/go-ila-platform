@@ -1,8 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Alert, Button, Input, Label } from '@/components/ui'
+import { TurnstileWidget } from '@/components/security/TurnstileWidget'
+import { publicContentApi } from '@/lib/system-api'
 import { ApiError } from '@/lib/api-error'
 import { cn } from '@/lib/utils'
 import { useSignUp } from '../hooks/use-auth'
@@ -21,11 +24,25 @@ import {
  * tanpa sadar. Dengan langkah, kesalahan tertangkap per bagian dan pengguna
  * tahu seberapa jauh prosesnya.
  */
-export function RegisterForm({ inviteCode }: { inviteCode?: string } = {}) {
+export function RegisterForm({
+  inviteCode,
+  nextPath,
+}: {
+  inviteCode?: string
+  nextPath?: string
+} = {}) {
   const signUp = useSignUp()
+  const { data: publicStatus } = useQuery({
+    queryKey: ['public', 'status'],
+    queryFn: publicContentApi.status,
+    staleTime: 60_000,
+  })
+  const turnstileSiteKey = publicStatus?.turnstile_site_key?.trim() || ''
   const [formError, setFormError] = useState('')
   const [isDone, setIsDone] = useState(false)
   const [stepIndex, setStepIndex] = useState(0)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0)
 
   const {
     register,
@@ -57,6 +74,10 @@ export function RegisterForm({ inviteCode }: { inviteCode?: string } = {}) {
 
   const onSubmit = handleSubmit((values) => {
     setFormError('')
+    if (turnstileSiteKey && !turnstileToken) {
+      setFormError('Selesaikan verifikasi keamanan sebelum membuat akun.')
+      return
+    }
     signUp.mutate(
       {
         name: values.name,
@@ -68,15 +89,22 @@ export function RegisterForm({ inviteCode }: { inviteCode?: string } = {}) {
         // Kode undangan diteruskan apa adanya; backend memvalidasi ulang dan
         // memotong kuota di sana. Tanpa ini, pendaftaran saat invite only ditolak.
         ...(inviteCode ? { invite_code: inviteCode } : {}),
+        ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
       },
       {
         onSuccess: () => setIsDone(true),
-        onError: (error) => setFormError(describeError(error)),
+        onError: (error) => {
+          setFormError(describeError(error))
+          if (turnstileSiteKey) {
+            setTurnstileResetKey((n) => n + 1)
+          }
+        },
       },
     )
   })
 
   if (isDone) {
+    const loginHref = nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : '/login'
     return (
       <div className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
@@ -87,7 +115,7 @@ export function RegisterForm({ inviteCode }: { inviteCode?: string } = {}) {
           </p>
         </header>
         <Button asChild className="w-full">
-          <Link to="/login">Ke halaman masuk</Link>
+          <Link to={loginHref}>Ke halaman masuk</Link>
         </Button>
       </div>
     )
@@ -220,6 +248,14 @@ export function RegisterForm({ inviteCode }: { inviteCode?: string } = {}) {
       )}
 
       <p className="text-[12px] text-muted-foreground">Akun baru dimulai pada tier Free.</p>
+
+      {isLastStep && turnstileSiteKey && (
+        <TurnstileWidget
+          siteKey={turnstileSiteKey}
+          resetKey={turnstileResetKey}
+          onToken={setTurnstileToken}
+        />
+      )}
 
       {formError && <Alert>{formError}</Alert>}
 

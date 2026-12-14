@@ -30,6 +30,8 @@ import {
   type PaymentMethodOption,
 } from '@/pages/components/checkout-payment'
 import { PaymentChannelBadge, QrisCanvas } from '@/pages/components/QrisCanvas'
+import { PromoEligibilityPanel } from '@/pages/components/PromoEligibilityPanel'
+import type { CouponEligibility } from '@/types/admin'
 
 type CheckoutMode = 'form' | 'pending' | 'receipt' | 'expired'
 
@@ -65,6 +67,11 @@ type CheckoutMobileViewProps = {
   appliedCoupon: string | null
   couponDiscount: number
   couponError?: string | null
+  couponEligibility?: CouponEligibility | null
+  isFreeCheckout?: boolean
+  checkoutReturnTo?: string
+  onRecheckEligibility?: () => void
+  isRecheckingEligibility?: boolean
   onApplyCoupon: () => void
   onRemoveCoupon: () => void
   useCredit: boolean
@@ -115,6 +122,11 @@ export function CheckoutMobileView({
   appliedCoupon,
   couponDiscount,
   couponError = null,
+  couponEligibility = null,
+  isFreeCheckout = false,
+  checkoutReturnTo = '/app/langganan/bayar',
+  onRecheckEligibility,
+  isRecheckingEligibility = false,
   onApplyCoupon,
   onRemoveCoupon,
   useCredit,
@@ -264,70 +276,84 @@ export function CheckoutMobileView({
             )}
           </div>
 
-          {/* Metode pembayaran dikelompokkan */}
-          <div className="rounded-2xl border border-border bg-card shadow-xs">
-            <div className="flex items-center gap-2 border-b border-border px-3.5 py-3">
-              <Wallet className="h-4 w-4 text-muted-foreground" />
-              <h2 className="text-[13px] font-bold tracking-tight text-foreground">Metode Pembayaran</h2>
+          {/* Metode pembayaran dikelompokkan (disembunyikan saat checkout $0 gratis) */}
+          {isFreeCheckout ? (
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.06] p-4 shadow-xs">
+              <div className="flex items-center gap-2">
+                <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <h2 className="text-[13px] font-bold tracking-tight text-foreground">
+                  Aktivasi Tanpa Pembayaran ($0)
+                </h2>
+              </div>
+              <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                Total bulan pertama Anda $0. Paket langsung aktif selama 30 hari tanpa memilih metode
+                pembayaran. Bulan berikutnya berlaku tarif normal paket.
+              </p>
             </div>
-            <div className="space-y-4 p-3.5">
-              {PAYMENT_CATEGORIES.map((group) => {
-                const items = methods.filter((m) => m.category === group.id)
-                if (items.length === 0) return null
-                return (
-                  <div key={group.id} className="space-y-2">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                      {group.label}
-                    </p>
-                    <div className="space-y-2">
-                      {items.map((method) => {
-                        const isSelected = selectedMethod === method.code
-                        const fee = formatFeeDisplay(method)
-                        return (
-                          <button
-                            key={method.code}
-                            type="button"
-                            onClick={() => onSelectMethod(method.code)}
-                            aria-pressed={isSelected}
-                            className={cn(
-                              'flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left transition-all active:scale-[0.99]',
-                              isSelected ? 'border-foreground bg-secondary/60' : 'border-border bg-card',
-                            )}
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <PaymentChannelBadge code={method.code} active={isSelected} className="h-8 w-10 text-[10px]" />
-                              <div className="min-w-0">
-                                <p className="truncate text-[12px] font-semibold text-foreground">{method.name}</p>
-                                <p className="truncate text-[10.5px] text-muted-foreground">{method.description}</p>
-                                <span
-                                  className={cn(
-                                    'mt-1 inline-block rounded-md px-1.5 py-0.5 text-[9.5px] font-semibold',
-                                    fee.isFree
-                                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
-                                      : 'bg-secondary text-muted-foreground tabular-nums',
-                                  )}
-                                >
-                                  {fee.label}
-                                </span>
-                              </div>
-                            </div>
-                            <span
+          ) : (
+            <div className="rounded-2xl border border-border bg-card shadow-xs">
+              <div className="flex items-center gap-2 border-b border-border px-3.5 py-3">
+                <Wallet className="h-4 w-4 text-muted-foreground" />
+                <h2 className="text-[13px] font-bold tracking-tight text-foreground">Metode Pembayaran</h2>
+              </div>
+              <div className="space-y-4 p-3.5">
+                {PAYMENT_CATEGORIES.map((group) => {
+                  const items = methods.filter((m) => m.category === group.id)
+                  if (items.length === 0) return null
+                  return (
+                    <div key={group.id} className="space-y-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                        {group.label}
+                      </p>
+                      <div className="space-y-2">
+                        {items.map((method) => {
+                          const isSelected = selectedMethod === method.code
+                          const fee = formatFeeDisplay(method)
+                          return (
+                            <button
+                              key={method.code}
+                              type="button"
+                              onClick={() => onSelectMethod(method.code)}
                               className={cn(
-                                'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
-                                isSelected ? 'border-foreground bg-foreground' : 'border-input',
+                                'flex w-full items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors',
+                                isSelected
+                                  ? 'border-foreground bg-secondary/40'
+                                  : 'border-border bg-card active:bg-secondary/30',
                               )}
                             >
-                              {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-background" />}
-                            </span>
-                          </button>
-                        )
-                      })}
+                              <PaymentChannelBadge code={method.code} />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-semibold text-foreground">{method.name}</p>
+                                <p className="truncate text-[10.5px] text-muted-foreground">{method.description}</p>
+                              </div>
+                              <span
+                                className={cn(
+                                  'shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                                  fee.isFree
+                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                    : 'bg-secondary text-muted-foreground',
+                                )}
+                              >
+                                {fee.label}
+                              </span>
+                              <span
+                                className={cn(
+                                  'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                                  isSelected ? 'border-foreground bg-foreground' : 'border-muted-foreground/40',
+                                )}
+                              >
+                                {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-background" />}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
                     </div>
-                  </div>
-                )
-              })}
+                  )
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Voucher & kredit */}
           <div className="rounded-2xl border border-border bg-card shadow-xs">
@@ -363,13 +389,21 @@ export function CheckoutMobileView({
                   {couponError && (
                     <p className="text-[11px] text-destructive">{couponError}</p>
                   )}
-                  {isVoucherApplied && !couponError && (
+                  {isVoucherApplied && !couponError && !(couponEligibility && !couponEligibility.eligible) && (
                     <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
                       <span className="truncate">Voucher {appliedCoupon} diterapkan</span>
                       <button type="button" onClick={onRemoveCoupon} className="ml-2 shrink-0 underline">
                         Hapus
                       </button>
                     </div>
+                  )}
+                  {couponEligibility && (
+                    <PromoEligibilityPanel
+                      eligibility={couponEligibility}
+                      returnTo={checkoutReturnTo}
+                      onRecheck={() => onRecheckEligibility?.()}
+                      isRechecking={isRecheckingEligibility}
+                    />
                   )}
                 </>
               )}
@@ -486,15 +520,23 @@ export function CheckoutMobileView({
               <div className="flex items-center gap-3">
                 <div className="min-w-0">
                   <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Total Bayar</p>
-                  <p className="text-base font-bold tabular-nums text-foreground">{summaryTotalLabel}</p>
+                  <p className="text-base font-bold tabular-nums text-foreground">
+                    {isFreeCheckout ? '$0' : summaryTotalLabel}
+                  </p>
                 </div>
                 <Button
                   className="ml-auto h-10 flex-1 gap-1.5 text-xs font-semibold"
                   size="sm"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || Boolean(couponEligibility && !couponEligibility.eligible)}
                   onClick={onSubmit}
                 >
-                  {isSubmitting ? 'Memproses…' : 'Bayar Sekarang'}
+                  {isSubmitting
+                    ? isFreeCheckout
+                      ? 'Mengaktifkan…'
+                      : 'Memproses…'
+                    : isFreeCheckout
+                      ? 'Aktifkan Paket Gratis'
+                      : 'Bayar Sekarang'}
                 </Button>
               </div>
             )}

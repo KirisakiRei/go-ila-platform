@@ -163,10 +163,12 @@ export type PublicStatus = {
   time_pair: { wib: string; ny: string; utc: string }
   market: MarketWindow
   /**
-   * Platform sedang tertutup untuk pendaftar mandiri: pendaftaran, uji coba,
-   * dan pembayaran tidak ditawarkan. Akun baru hanya dari undangan admin.
+   * Platform sedang tertutup untuk pendaftar mandiri: pendaftaran publik dan
+   * halaman harga publik ditutup. Akun baru hanya dari undangan admin.
    */
   invite_only: boolean
+  /** Site key Cloudflare Turnstile bila aktif di server. */
+  turnstile_site_key?: string
   /** Tautan komunitas publik yang dikelola dari dashboard admin. */
   social_links?: SocialLinks
 }

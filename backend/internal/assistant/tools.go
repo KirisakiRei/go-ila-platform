@@ -405,8 +405,6 @@ func effectiveTierForTool(ctx context.Context, deps ToolDeps, userID string) (st
 		return model.TierPioneer, true
 	}
 	switch {
-	case u.TrialExpiresAt != nil && now.Before(*u.TrialExpiresAt):
-		return model.TierTrial, false
 	case u.TierExpiresAt != nil && now.After(*u.TierExpiresAt):
 		return model.TierFree, false
 	case u.Tier != "":
@@ -956,8 +954,6 @@ func execGetWatchlistAndQuotas(ctx context.Context, deps ToolDeps, userID string
 	if deps.Users != nil {
 		if u, err := deps.Users.FindByID(ctx, userID); err == nil && u != nil {
 			switch {
-			case u.TrialExpiresAt != nil && now.Before(*u.TrialExpiresAt):
-				tier = model.TierTrial
 			case u.TierExpiresAt != nil && now.After(*u.TierExpiresAt):
 				tier = "free"
 			case u.Tier != "":

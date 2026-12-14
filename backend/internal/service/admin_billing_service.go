@@ -273,7 +273,9 @@ func (s *adminBillingService) UpdateCoupon(ctx context.Context, actor AdminActor
 	if used > 0 && (existing.DiscountType != req.DiscountType || existing.DiscountValue != req.DiscountValue) {
 		return validation("nilai kupon tidak dapat diubah setelah dipakai; buat kupon baru")
 	}
-
+	if req.MaxRedemptions > 0 && int64(req.MaxRedemptions) < used {
+		return validation("stok kuota kupon tidak boleh lebih kecil dari jumlah yang sudah terpakai")
+	}
 	updated, err := s.buildCoupon(req)
 	if err != nil {
 		return err
@@ -388,21 +390,29 @@ func (s *adminBillingService) buildCoupon(req dto.CouponRequest) (model.Coupon, 
 	if maxPerUser <= 0 {
 		maxPerUser = 1
 	}
-
+	requireDiscordLink := req.RequireDiscordLink || req.RequireDiscordMember || req.MinDiscordAgeDays > 0
 	return model.Coupon{
-		Code:                code,
-		Description:         strings.TrimSpace(req.Description),
-		DiscountType:        req.DiscountType,
-		DiscountValue:       req.DiscountValue,
-		MaxDiscountUSDCents: req.MaxDiscountUSDCents,
-		MinAmountUSDCents:   req.MinAmountUSDCents,
-		AppliesToPlans:      strings.TrimSpace(req.AppliesToPlans),
-		FirstPurchaseOnly:   req.FirstPurchaseOnly,
-		StartsAt:            startsAt.UTC(),
-		EndsAt:              endsAt.UTC(),
-		MaxRedemptions:      req.MaxRedemptions,
-		MaxPerUser:          maxPerUser,
-		IsActive:            true,
+		Code:                   code,
+		Description:            strings.TrimSpace(req.Description),
+		DiscountType:           req.DiscountType,
+		DiscountValue:          req.DiscountValue,
+		MaxDiscountUSDCents:    req.MaxDiscountUSDCents,
+		MinAmountUSDCents:      req.MinAmountUSDCents,
+		AppliesToPlans:         strings.TrimSpace(req.AppliesToPlans),
+		FirstPurchaseOnly:      req.FirstPurchaseOnly,
+		AllowFreeCheckout:      req.AllowFreeCheckout,
+		RequireVerifiedEmail:   req.RequireVerifiedEmail,
+		RequireDiscordLink:     requireDiscordLink,
+		RequireDiscordMember:   req.RequireDiscordMember,
+		MinDiscordAgeDays:      req.MinDiscordAgeDays,
+		PreventRepeatFreePromo: req.PreventRepeatFreePromo,
+		ShowOnPricing:          req.ShowOnPricing,
+		PromoBadge:             strings.TrimSpace(req.PromoBadge),
+		StartsAt:               startsAt.UTC(),
+		EndsAt:                 endsAt.UTC(),
+		MaxRedemptions:         req.MaxRedemptions,
+		MaxPerUser:             maxPerUser,
+		IsActive:               true,
 	}, nil
 }
 
@@ -419,12 +429,15 @@ func toCouponItem(row model.Coupon, used int64, now time.Time) dto.CouponItem {
 	case row.MaxRedemptions > 0 && used >= int64(row.MaxRedemptions):
 		status = "exhausted"
 	}
-
 	return dto.CouponItem{
 		ID: row.ID, Code: row.Code, Description: row.Description,
 		DiscountType: row.DiscountType, DiscountValue: row.DiscountValue,
 		MaxDiscountUSDCents: row.MaxDiscountUSDCents, MinAmountUSDCents: row.MinAmountUSDCents,
 		AppliesToPlans: row.AppliesToPlans, FirstOnly: row.FirstPurchaseOnly,
+		AllowFreeCheckout: row.AllowFreeCheckout, RequireVerifiedEmail: row.RequireVerifiedEmail,
+		RequireDiscordLink: row.RequireDiscordLink, RequireDiscordMember: row.RequireDiscordMember,
+		MinDiscordAgeDays: row.MinDiscordAgeDays, PreventRepeatFreePromo: row.PreventRepeatFreePromo,
+		ShowOnPricing: row.ShowOnPricing, PromoBadge: row.PromoBadge,
 		StartsAt: dto.NewTimePair(row.StartsAt), EndsAt: dto.NewTimePair(row.EndsAt),
 		MaxRedemptions: row.MaxRedemptions, MaxPerUser: row.MaxPerUser,
 		IsActive: row.IsActive, Redeemed: used, Status: status,

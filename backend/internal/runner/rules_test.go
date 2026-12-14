@@ -332,21 +332,17 @@ func TestEffectiveTier(t *testing.T) {
 	future := now.Add(24 * time.Hour)
 	past := now.Add(-24 * time.Hour)
 
-	if got := EffectiveTier("free", &future, nil, now); got != "basic" {
-		t.Fatalf("trial aktif = %q, ingin basic", got)
+	if got := EffectiveTier("plus_3", &future, now); got != "plus_3" {
+		t.Fatalf("langganan aktif = %q, ingin plus_3", got)
 	}
-	// Sejak Pricing v2, Basic mengizinkan mode eksekusi otomatis.
-	if !ModeAllowed(EffectiveTier("plus", &future, nil, now), "auto") {
-		t.Fatal("trial (basic) seharusnya mengizinkan mode eksekusi otomatis")
+	if got := EffectiveTier("basic", nil, now); got != "basic" {
+		t.Fatalf("basic tanpa expired = %q, ingin basic", got)
 	}
-	if got := EffectiveTier("basic", &past, nil, now); got != "basic" {
-		t.Fatalf("trial habis = %q, ingin basic", got)
-	}
-	if got := EffectiveTier("plus", nil, &past, now); got != "free" {
+	if got := EffectiveTier("plus", &past, now); got != "free" {
 		t.Fatalf("langganan habis = %q, ingin free", got)
 	}
-	if got := EffectiveTier("pioneer", &future, &past, now); got != "pioneer" {
-		t.Fatalf("pioneer tidak boleh diturunkan oleh trial/kedaluwarsa, dapat %q", got)
+	if got := EffectiveTier("pioneer", &past, now); got != "pioneer" {
+		t.Fatalf("pioneer tidak boleh diturunkan oleh kedaluwarsa, dapat %q", got)
 	}
 }
 
@@ -389,6 +385,15 @@ func TestMaxAccountsPerTier(t *testing.T) {
 	}
 	if MaxAccounts("plus") != 2 {
 		t.Fatal("plus maksimal dua akun")
+	}
+	if MaxAccounts("plus_3") != 3 {
+		t.Fatal("plus_3 maksimal tiga akun")
+	}
+	if MaxAccounts("plus_5") != 5 {
+		t.Fatal("plus_5 maksimal lima akun")
+	}
+	if MaxAccounts("plus_10") != 10 {
+		t.Fatal("plus_10 maksimal sepuluh akun")
 	}
 	if MaxAccounts("ultimate") != 5 {
 		t.Fatal("ultimate maksimal lima akun")

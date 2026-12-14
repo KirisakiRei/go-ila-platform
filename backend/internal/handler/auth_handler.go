@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"ila/backend/internal/middleware"
 	"ila/backend/internal/service"
 	"ila/backend/internal/session"
+	"ila/backend/internal/turnstile"
 	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/httpx"
 )
@@ -35,7 +37,13 @@ type AuthHandler struct {
 	accessGate AccessGate
 	// invites dipakai saat pintu mandiri tertutup: satu-satunya jalan masuk
 	// adalah tautan undangan. Nil berarti jalur undangan tidak tersedia.
-	invites   InviteRegistrar
+	invites InviteRegistrar
+	// inviteFailLimiter membatasi percobaan kode undangan yang gagal per IP
+	// agar kode tidak bisa di-brute-force saat mode invite-only aktif.
+	inviteFailLimiter LoginLimiter
+	// turnstile memeriksa tantangan manusia pada pendaftaran.
+	turnstile turnstile.Verifier
+	logger    *slog.Logger
 	cookies   session.Config
 	jwtExpiry time.Duration
 }
@@ -88,6 +96,17 @@ func (h *AuthHandler) SetInviteRegistrar(reg InviteRegistrar) {
 	h.invites = reg
 }
 
+// SetInviteFailLimiter memasang pembatas kegagalan kode undangan per IP.
+func (h *AuthHandler) SetInviteFailLimiter(limiter LoginLimiter, logger *slog.Logger) {
+	h.inviteFailLimiter = limiter
+	h.logger = logger
+}
+
+// SetTurnstile memasang verifikator Cloudflare Turnstile pada pendaftaran.
+func (h *AuthHandler) SetTurnstile(verifier turnstile.Verifier) {
+	h.turnstile = verifier
+}
+
 // WithSessionRevoker menyambungkan verifikasi token dan pencabutan sesi ke DB
 // agar Logout langsung menandai sesi dicabut dan login ulang menimpa sesi lama.
 func (h *AuthHandler) WithSessionRevoker(issuer service.TokenIssuer, revoker sessionIDRevoker) *AuthHandler {
@@ -128,13 +147,34 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	// Verifikasi Cloudflare Turnstile bila aktif di server (baik jalur undangan maupun publik).
+	if h.turnstile != nil && h.turnstile.Enabled() {
+		if err := h.turnstile.Verify(c.Request.Context(), req.TurnstileToken, c.ClientIP()); err != nil {
+			c.Error(httpx.WrapValidation(err.Error()))
+			return
+		}
+	}
+
 	// Selama gate tertutup, satu-satunya jalan masuk adalah tautan undangan.
-	// Limiter per IP/email sengaja TIDAK dipakai di jalur ini: anggota komunitas
-	// sering berbagi satu IP, dan batas sesungguhnya adalah kuota + masa berlaku
-	// pada undangan itu sendiri.
+	// Percobaan kode undangan yang gagal dibatasi per IP untuk mencegah brute-force,
+	// sementara anggota komunitas dengan kode sah tetap bisa mendaftar dari satu Wi-Fi.
 	if h.gateTertutup(c.Request.Context()) {
+		inviteKey := "invite:" + c.ClientIP()
+		if h.inviteFailLimiter != nil && h.inviteFailLimiter.Blocked(inviteKey) {
+			retry := int(h.inviteFailLimiter.RetryAfter(inviteKey).Seconds())
+			if retry < 1 {
+				retry = 60
+			}
+			c.Header("Retry-After", strconv.Itoa(retry))
+			c.Error(errors.Join(apperror.ErrTooManyRequests,
+				errors.New("Terlalu banyak percobaan kode undangan yang gagal. Coba lagi beberapa menit lagi.")))
+			return
+		}
 		code := strings.TrimSpace(req.InviteCode)
 		if code == "" {
+			if h.inviteFailLimiter != nil {
+				h.inviteFailLimiter.Fail(inviteKey)
+			}
 			c.Error(ErrPendaftaranTertutup)
 			return
 		}
@@ -144,8 +184,21 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		}
 		result, err := h.invites.Klaim(c.Request.Context(), code, req)
 		if err != nil {
+			if h.inviteFailLimiter != nil {
+				h.inviteFailLimiter.Fail(inviteKey)
+			}
+			if h.logger != nil {
+				h.logger.Warn("klaim undangan pendaftaran gagal",
+					"ip", c.ClientIP(),
+					"ua", c.Request.UserAgent(),
+					"error", err.Error(),
+				)
+			}
 			c.Error(err)
 			return
+		}
+		if h.inviteFailLimiter != nil {
+			h.inviteFailLimiter.Reset(inviteKey)
 		}
 		httpx.Created(c, "Akun berhasil dibuat lewat undangan", result)
 		return

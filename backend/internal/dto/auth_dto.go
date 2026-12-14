@@ -16,6 +16,8 @@ type RegisterRequest struct {
 	// InviteCode diisi dari tautan undangan. Wajib bila platform sedang
 	// invite only; diabaikan pada pendaftaran mandiri biasa.
 	InviteCode string `json:"invite_code,omitempty"`
+	// TurnstileToken adalah token verifikasi Cloudflare Turnstile dari frontend.
+	TurnstileToken string `json:"turnstile_token,omitempty"`
 }
 
 // LoginRequest menerima email ATAU username pada kolom yang sama.

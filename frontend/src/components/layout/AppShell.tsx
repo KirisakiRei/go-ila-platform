@@ -35,7 +35,6 @@ import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
 import { MobileMoreDrawer } from '@/components/layout/MobileMoreDrawer'
 import { ThemeIconButton } from '@/components/layout/ThemeToggle'
 import { useApplyUserDashboardTheme } from '@/lib/theme'
-import { useInviteOnly } from '@/lib/use-invite-only'
 import { tierLabel } from '@/lib/tier'
 import type { User } from '@/types/api'
 
@@ -153,7 +152,6 @@ function AppShellInner({ user, children }: AppShellProps) {
   const { startTour } = useTour()
   const { pathname } = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const inviteOnly = useInviteOnly()
   const nativeApp = isNativeConnectorApp()
   const { data: onboarding } = useQuery({
     queryKey: ['me', 'onboarding'],
@@ -236,8 +234,9 @@ function AppShellInner({ user, children }: AppShellProps) {
     }
   }, [queryClient])
 
-  // Sembunyikan menu Langganan saat invite-only/native dan sembunyikan Onboarding saat sudah selesai.
-  const hideBilling = inviteOnly || nativeApp
+  // Sembunyikan menu Langganan pada aplikasi native dan bagi pengguna Pioneer.
+  // Pengguna login (Free, Basic, Plus) tetap dapat mengakses Langganan meski mode invite-only publik aktif.
+  const hideBilling = nativeApp || user.tier === 'pioneer'
   const navGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
@@ -424,7 +423,7 @@ function AppShellInner({ user, children }: AppShellProps) {
       </div>
 
       {/* Navigasi Bawah Sticky khusus Mobile */}
-      <MobileBottomNav inviteOnly={inviteOnly} />
+      <MobileBottomNav inviteOnly={hideBilling} />
 
       {/* Drawer menu penuh ketika hamburger atau menu Lainnya dibuka */}
       <MobileMoreDrawer

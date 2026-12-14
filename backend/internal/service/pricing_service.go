@@ -3,13 +3,16 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"ila/backend/internal/discord"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/fx"
 	"ila/backend/internal/model"
 	"ila/backend/pkg/apperror"
+	"ila/backend/pkg/emailguard"
 )
 
 // PricingService menghitung harga akhir: subtotal → kupon → kredit → pagar.
@@ -18,6 +21,7 @@ import (
 type PricingService interface {
 	Quote(ctx context.Context, userID, planCode, couponCode string, useCredit bool) (*dto.PriceQuote, error)
 	Plans(ctx context.Context) ([]dto.PublicPlan, error)
+	PlansForUser(ctx context.Context, userID string) ([]dto.PublicPlan, error)
 	AllPlans(ctx context.Context) ([]dto.PublicPlan, error)
 }
 
@@ -42,6 +46,26 @@ type PricingSubscriptionReader interface {
 	LastPaidInvoice(ctx context.Context, userID, planCode string) (*model.Invoice, error)
 }
 
+// PricingUserReader membaca profil user untuk mengecek eligibilitas voucher.
+type PricingUserReader interface {
+	FindByID(ctx context.Context, id string) (*model.User, error)
+}
+
+// PricingDiscordChecker mengecek keanggotaan server Discord & tautan undangan server.
+type PricingDiscordChecker interface {
+	CheckMember(ctx context.Context, discordUserID string, forceRefresh bool) (bool, error)
+	ServerInviteURL(ctx context.Context) string
+}
+
+type pricingPromoStore interface {
+	ListPublicPromoCoupons(ctx context.Context, at time.Time) ([]model.Coupon, error)
+}
+
+type pricingDiscordRedemptionStore interface {
+	CountDiscordRedemptions(ctx context.Context, couponID, discordUserID string) (int64, error)
+	HasFreePromoRedemption(ctx context.Context, userID, discordUserID string) (bool, error)
+}
+
 // MinGatewayCheckoutUSDCents adalah lantai minimum ($1 = 100 cents) untuk
 // tagihan berbayar setelah prorata agar selalu diterima seluruh channel pembayaran.
 const MinGatewayCheckoutUSDCents int64 = 100
@@ -50,6 +74,8 @@ type pricingService struct {
 	store        PricingStore
 	fx           fx.RateProvider
 	subs         PricingSubscriptionReader
+	users        PricingUserReader
+	discord      PricingDiscordChecker
 	ila3UnderDev func(ctx context.Context) bool
 	now          func() time.Time
 }
@@ -84,6 +110,20 @@ func SetPricingSubscriptionReader(p PricingService, reader PricingSubscriptionRe
 func SetPricingILA3UnderDev(p PricingService, fn func(ctx context.Context) bool) {
 	if impl, ok := p.(*pricingService); ok {
 		impl.ila3UnderDev = fn
+	}
+}
+
+// SetPricingUserReader memasang pembaca user untuk validasi syarat voucher.
+func SetPricingUserReader(p PricingService, reader PricingUserReader) {
+	if impl, ok := p.(*pricingService); ok {
+		impl.users = reader
+	}
+}
+
+// SetPricingDiscordChecker memasang pemeriksa anggota server Discord untuk voucher promo.
+func SetPricingDiscordChecker(p PricingService, checker PricingDiscordChecker) {
+	if impl, ok := p.(*pricingService); ok {
+		impl.discord = checker
 	}
 }
 
@@ -213,6 +253,7 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 		return quote, nil
 	}
 
+	allowFreeCoupon := false
 	if strings.TrimSpace(couponCode) != "" {
 		discount, err := s.evaluateCoupon(ctx, userID, plan, subtotal, couponCode, now)
 		if err != nil {
@@ -221,6 +262,12 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 		quote.CouponCode = discount.Code
 		quote.CouponLabel = discount.Label
 		quote.DiscountUSDCents = discount.Amount
+		quote.AllowFreeCheckout = discount.AllowFreeCheckout
+		quote.CouponEligibility = discount.Eligibility
+		allowFreeCoupon = discount.AllowFreeCheckout
+		if discount.Eligibility != nil && !discount.Eligibility.Eligible {
+			quote.CanCheckout = false
+		}
 	}
 
 	if useCredit {
@@ -249,24 +296,25 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 		quote.TotalUSDCents = 0
 	}
 
-	// Pagar terakhir: total tidak boleh di bawah batas yang ditetapkan admin.
-	// Pada upgrade prorata, pagar memeriksa harga paket setelah diskon kupon
-	// (sebelum prorata) agar sisa hak yang sudah dibayar user tetap dihormati.
-	guard, guardErr := s.store.FindGuard(ctx, plan.Code)
-	if guardErr != nil {
-		return nil, guardErr
-	}
-	if guard == nil {
-		if plan.PriceUSDCents > 0 || subtotal > 0 {
-			return nil, validation("batas harga minimum paket ini belum ditetapkan admin")
+	// Pagar terakhir: total tidak boleh di bawah batas yang ditetapkan admin,
+	// kecuali kupon secara eksplisit diberi izin checkout gratis ($0) oleh admin.
+	if !allowFreeCoupon {
+		guard, guardErr := s.store.FindGuard(ctx, plan.Code)
+		if guardErr != nil {
+			return nil, guardErr
 		}
-	} else {
-		checkedTotal := quote.TotalUSDCents
-		if quote.BillingAction == model.BillingActionUpgrade && quote.ProrationUSDCents > 0 {
-			checkedTotal = subtotal - quote.DiscountUSDCents
-		}
-		if checkedTotal < guard.MinPriceUSDCents {
-			return nil, validation("total setelah diskon berada di bawah batas harga yang diizinkan")
+		if guard == nil {
+			if plan.PriceUSDCents > 0 || subtotal > 0 {
+				return nil, validation("batas harga minimum paket ini belum ditetapkan admin")
+			}
+		} else {
+			checkedTotal := quote.TotalUSDCents
+			if quote.BillingAction == model.BillingActionUpgrade && quote.ProrationUSDCents > 0 {
+				checkedTotal = subtotal - quote.DiscountUSDCents
+			}
+			if checkedTotal < guard.MinPriceUSDCents {
+				return nil, validation("total setelah diskon berada di bawah batas harga yang diizinkan")
+			}
 		}
 	}
 
@@ -291,9 +339,11 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 
 // couponResult adalah hasil perhitungan satu kupon.
 type couponResult struct {
-	Code   string
-	Label  string
-	Amount int64
+	Code              string
+	Label             string
+	Amount            int64
+	AllowFreeCheckout bool
+	Eligibility       *dto.CouponEligibility
 }
 
 // evaluateCoupon menjalankan urutan pemeriksaan sesuai plans/14 §4.3.
@@ -372,15 +422,199 @@ func (s *pricingService) evaluateCoupon(ctx context.Context, userID string, plan
 		return nil, validation("jenis potongan kupon tidak dikenal")
 	}
 
-	// Potongan tidak boleh menghabiskan seluruh subtotal.
-	if amount >= subtotal {
+	// Potongan tidak boleh menghabiskan seluruh subtotal kecuali kupon
+	// secara eksplisit diizinkan checkout gratis ($0).
+	if coupon.AllowFreeCheckout {
+		if amount > subtotal {
+			amount = subtotal
+		}
+	} else if amount >= subtotal {
 		amount = subtotal - 1
 	}
 	if amount < 0 {
 		amount = 0
 	}
 
-	return &couponResult{Code: coupon.Code, Label: coupon.Description, Amount: amount}, nil
+	eligibility, err := s.evaluateCouponEligibility(ctx, userID, coupon, now)
+	if err != nil {
+		return nil, err
+	}
+
+	return &couponResult{
+		Code:              coupon.Code,
+		Label:             coupon.Description,
+		Amount:            amount,
+		AllowFreeCheckout: coupon.AllowFreeCheckout,
+		Eligibility:       eligibility,
+	}, nil
+}
+
+func (s *pricingService) evaluateCouponEligibility(ctx context.Context, userID string, coupon *model.Coupon, now time.Time) (*dto.CouponEligibility, error) {
+	needsCheck := coupon.RequireVerifiedEmail ||
+		coupon.RequireDiscordLink ||
+		coupon.RequireDiscordMember ||
+		coupon.MinDiscordAgeDays > 0 ||
+		coupon.PreventRepeatFreePromo ||
+		coupon.AllowFreeCheckout
+	if !needsCheck {
+		return nil, nil
+	}
+
+	var user *model.User
+	if s.users != nil && userID != "" {
+		u, err := s.users.FindByID(ctx, userID)
+		if err != nil {
+			return nil, err
+		}
+		user = u
+	}
+
+	elig := &dto.CouponEligibility{
+		Eligible: true,
+		Checks:   make([]dto.CouponEligibilityCheck, 0, 4),
+	}
+	if s.discord != nil {
+		elig.ServerInviteURL = s.discord.ServerInviteURL(ctx)
+	}
+	addCheck := func(key, label string, passed bool, detail, blockMsg string) {
+		elig.Checks = append(elig.Checks, dto.CouponEligibilityCheck{
+			Key:    key,
+			Label:  label,
+			Passed: passed,
+			Detail: detail,
+		})
+		if !passed {
+			elig.Eligible = false
+			if elig.BlockingReason == "" {
+				elig.BlockingReason = blockMsg
+			}
+		}
+	}
+
+	if coupon.AllowFreeCheckout && user != nil && !isFreeTier(user.Tier) {
+		addCheck(
+			"free_tier_only",
+			"Khusus pengguna paket Free",
+			false,
+			"Akun Anda sudah berada pada paket berbayar atau Pioneer",
+			"Promo akses gratis ini hanya berlaku untuk akun dengan paket Free.",
+		)
+	}
+
+	if coupon.RequireVerifiedEmail || coupon.AllowFreeCheckout {
+		emailOK := user != nil && user.EmailVerifiedAt != nil
+		emailDetail := "Email sudah terverifikasi"
+		if !emailOK {
+			emailDetail = "Verifikasi alamat email Anda terlebih dahulu"
+		}
+		addCheck(
+			"email_verified",
+			"Email terverifikasi",
+			emailOK,
+			emailDetail,
+			"Verifikasi alamat email Anda terlebih dahulu sebelum mengklaim promo ini.",
+		)
+	}
+
+	if coupon.AllowFreeCheckout && user != nil && emailguard.IsDisposable(user.Email) {
+		addCheck(
+			"email_domain",
+			"Alamat email pribadi aktif",
+			false,
+			"Layanan email sementara tidak memenuhi syarat promo gratis",
+			"Gunakan alamat email pribadi yang aktif, bukan layanan email sementara.",
+		)
+	}
+
+	discordID := ""
+	if user != nil && user.DiscordUserID != nil {
+		discordID = strings.TrimSpace(*user.DiscordUserID)
+		if discordID != "" {
+			elig.DiscordLinked = true
+			elig.DiscordUsername = user.DiscordUsername
+			if age, err := discord.SnowflakeAgeDays(discordID, now); err == nil {
+				elig.DiscordAgeDays = age
+			}
+		}
+	}
+
+	requireDiscord := coupon.RequireDiscordLink || coupon.RequireDiscordMember || coupon.MinDiscordAgeDays > 0
+	if requireDiscord {
+		linkDetail := "Belum ada akun Discord yang tertaut"
+		if elig.DiscordLinked {
+			linkDetail = "Tertaut sebagai " + elig.DiscordUsername
+		}
+		addCheck(
+			"discord_linked",
+			"Tautkan akun Discord",
+			elig.DiscordLinked,
+			linkDetail,
+			"Tautkan akun Discord Anda terlebih dahulu untuk memakai voucher promo ini.",
+		)
+
+		if coupon.MinDiscordAgeDays > 0 {
+			ageOK := elig.DiscordLinked && elig.DiscordAgeDays >= coupon.MinDiscordAgeDays
+			ageDetail := fmt.Sprintf("Minimal usia akun %d hari", coupon.MinDiscordAgeDays)
+			if elig.DiscordLinked {
+				ageDetail = fmt.Sprintf("Usia akun Anda %d hari (minimal %d hari)", elig.DiscordAgeDays, coupon.MinDiscordAgeDays)
+			}
+			addCheck(
+				"discord_age",
+				fmt.Sprintf("Usia akun Discord minimal %d hari", coupon.MinDiscordAgeDays),
+				ageOK,
+				ageDetail,
+				fmt.Sprintf("Akun Discord harus berusia minimal %d hari untuk mengklaim promo ini.", coupon.MinDiscordAgeDays),
+			)
+		}
+
+		if coupon.RequireDiscordMember {
+			isMember := false
+			if elig.DiscordLinked && s.discord != nil {
+				if ok, err := s.discord.CheckMember(ctx, discordID, false); err == nil {
+					isMember = ok
+				}
+			}
+			elig.DiscordMember = isMember
+			memberDetail := "Belum bergabung di server Discord komunitas"
+			if isMember {
+				memberDetail = "Terverifikasi sebagai anggota server Discord"
+			}
+			addCheck(
+				"discord_member",
+				"Anggota server Discord komunitas",
+				isMember,
+				memberDetail,
+				"Bergabunglah ke server Discord komunitas kami terlebih dahulu, lalu tekan Cek Ulang.",
+			)
+		}
+	}
+
+	if redStore, ok := s.store.(pricingDiscordRedemptionStore); ok {
+		if discordID != "" {
+			if usedByDiscord, err := redStore.CountDiscordRedemptions(ctx, coupon.ID, discordID); err == nil && usedByDiscord > 0 {
+				addCheck(
+					"discord_unique",
+					"Satu klaim per akun Discord",
+					false,
+					"Akun Discord ini sudah pernah memakai voucher ini",
+					"Akun Discord ini sudah pernah dipakai untuk mengklaim voucher ini.",
+				)
+			}
+		}
+		if coupon.PreventRepeatFreePromo && userID != "" {
+			if hasFree, err := redStore.HasFreePromoRedemption(ctx, userID, discordID); err == nil && hasFree {
+				addCheck(
+					"free_promo_once",
+					"Belum pernah klaim promo gratis sebelumnya",
+					false,
+					"Akun ini sudah pernah mendapatkan promo gratis sebelumnya",
+					"Promo gratis hanya berlaku satu kali per pengguna dan akun Discord.",
+				)
+			}
+		}
+	}
+
+	return elig, nil
 }
 
 // planAllowed memeriksa daftar paket; kosong berarti semua paket.
@@ -402,6 +636,30 @@ func (s *pricingService) Plans(ctx context.Context) ([]dto.PublicPlan, error) {
 	return s.listPlans(ctx, true)
 }
 
+func isFreeTier(tier string) bool {
+	t := strings.ToLower(strings.TrimSpace(tier))
+	return t == "" || t == model.TierFree
+}
+
+// PlansForUser menampilkan paket publik untuk pengguna yang sedang login.
+// Promo voucher hanya ditampilkan kepada pengguna paket Free; pengguna dengan
+// paket Basic, Plus, Pro, atau Pioneer tidak menerima promo kartu paket.
+func (s *pricingService) PlansForUser(ctx context.Context, userID string) ([]dto.PublicPlan, error) {
+	plans, err := s.listPlans(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	if s.users != nil && strings.TrimSpace(userID) != "" {
+		user, uerr := s.users.FindByID(ctx, userID)
+		if uerr == nil && user != nil && !isFreeTier(user.Tier) {
+			for i := range plans {
+				plans[i].ActivePromo = nil
+			}
+		}
+	}
+	return plans, nil
+}
+
 // AllPlans menampilkan seluruh paket termasuk paket privat (seperti pioneer)
 // untuk panel admin.
 func (s *pricingService) AllPlans(ctx context.Context) ([]dto.PublicPlan, error) {
@@ -421,6 +679,25 @@ func (s *pricingService) listPlans(ctx context.Context, publicOnly bool) ([]dto.
 			fxRate = q.Rate
 		}
 	}
+
+	var publicPromos []model.Coupon
+	promoUsed := make(map[string]int64)
+	if promoStore, ok := s.store.(pricingPromoStore); ok {
+		if promos, err := promoStore.ListPublicPromoCoupons(ctx, now); err == nil {
+			for _, c := range promos {
+				used, uErr := s.store.CountRedemptions(ctx, c.ID)
+				if uErr != nil {
+					continue
+				}
+				if c.MaxRedemptions > 0 && used >= int64(c.MaxRedemptions) {
+					continue
+				}
+				publicPromos = append(publicPromos, c)
+				promoUsed[c.ID] = used
+			}
+		}
+	}
+
 	out := make([]dto.PublicPlan, 0, len(plans))
 	for _, plan := range plans {
 		if publicOnly && !plan.IsPublic {
@@ -448,6 +725,61 @@ func (s *pricingService) listPlans(ctx context.Context, publicOnly bool) ([]dto.
 		if model.TierAllowsILA3(plan.Code) && s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
 			ila3ComingSoon = true
 		}
+		var activePromo *dto.PublicPlanPromo
+		if price > 0 {
+			for _, c := range publicPromos {
+				if !planAllowed(c.AppliesToPlans, plan.Code) {
+					continue
+				}
+				disc := int64(0)
+				if c.DiscountType == model.DiscountPercent {
+					disc = price * c.DiscountValue / 100
+					if c.MaxDiscountUSDCents != nil && disc > *c.MaxDiscountUSDCents {
+						disc = *c.MaxDiscountUSDCents
+					}
+				} else if c.DiscountType == model.DiscountFixed {
+					disc = c.DiscountValue
+				}
+				if c.AllowFreeCheckout {
+					if disc > price {
+						disc = price
+					}
+				} else if disc >= price {
+					disc = price - 1
+				}
+				if disc < 0 {
+					disc = 0
+				}
+				promoPrice := price - disc
+				remaining := 0
+				if c.MaxRedemptions > 0 {
+					rem := int64(c.MaxRedemptions) - promoUsed[c.ID]
+					if rem > 0 {
+						remaining = int(rem)
+					}
+				}
+				badge := strings.TrimSpace(c.PromoBadge)
+				if badge == "" {
+					badge = "Promo"
+				}
+				activePromo = &dto.PublicPlanPromo{
+					Code:                 c.Code,
+					Badge:                badge,
+					Description:          c.Description,
+					DiscountType:         c.DiscountType,
+					DiscountValue:        c.DiscountValue,
+					PromoPriceUSDCents:   promoPrice,
+					AllowFreeCheckout:    c.AllowFreeCheckout,
+					MaxRedemptions:       c.MaxRedemptions,
+					RemainingQuota:       remaining,
+					EndsAt:               dto.NewTimePair(c.EndsAt),
+					RequireDiscordLink:   c.RequireDiscordLink,
+					RequireDiscordMember: c.RequireDiscordMember,
+					MinDiscordAgeDays:    c.MinDiscordAgeDays,
+				}
+				break
+			}
+		}
 		out = append(out, dto.PublicPlan{
 			Code:                  plan.Code,
 			Name:                  plan.Name,
@@ -460,6 +792,7 @@ func (s *pricingService) listPlans(ctx context.Context, publicOnly bool) ([]dto.
 			EstimatedIDR:          estimatedIDR,
 			Interval:              plan.Interval,
 			Promo:                 label,
+			ActivePromo:           activePromo,
 			Features:              features,
 			ILA3ComingSoon:        ila3ComingSoon,
 			Active:                plan.IsActive,

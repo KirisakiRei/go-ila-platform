@@ -13,9 +13,9 @@ import {
   timeframeSwitchApi,
   tradeManagementPresetApi,
   subscriptionApi,
+  discordLinkApi,
   systemApi,
   telegramApi,
-  trialApi,
 } from '@/lib/api'
 import { tradingApi } from '@/lib/api'
 import type {
@@ -59,7 +59,7 @@ export const queryKeys = {
   positions: (limit: number) => ['positions', limit] as const,
   journal: (params: JournalParams) => ['journal', params] as const,
   systemStatus: ['system', 'status'] as const,
-  trial: ['trial'] as const,
+  discordStatus: ['me', 'discord'] as const,
   sessions: ['me', 'sessions'] as const,
   accountPairs: (id: string) => ['accounts', id, 'pairs'] as const,
   pairCatalog: ['pairs', 'catalog'] as const,
@@ -514,18 +514,11 @@ export function useSystemStatus() {
   })
 }
 
-export function useTrial() {
-  return useQuery({ queryKey: queryKeys.trial, queryFn: trialApi.get })
-}
-
-export function useStartTrial() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: trialApi.start,
-    onSuccess: (trial) => {
-      qc.setQueryData(queryKeys.trial, trial)
-      void qc.invalidateQueries({ queryKey: queryKeys.strategies })
-    },
+export function useDiscordStatus() {
+  return useQuery({
+    queryKey: queryKeys.discordStatus,
+    queryFn: discordLinkApi.status,
+    staleTime: 30_000,
   })
 }
 
@@ -559,7 +552,6 @@ export function useTelegramUnlink() {
     mutationFn: telegramApi.unlink,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['me', 'onboarding'] })
-      queryClient.invalidateQueries({ queryKey: ['trial'] })
     },
   })
 }

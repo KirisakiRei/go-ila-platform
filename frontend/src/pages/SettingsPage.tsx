@@ -50,8 +50,8 @@ export default function SettingsPage() {
     },
     {
       id: 'profil',
-      label: 'Profil & Akun',
-      desc: 'Data diri & informasi paket',
+      label: 'Profil & Discord',
+      desc: 'Data diri, paket, dan tautan Discord',
       icon: UserIcon,
     },
     {

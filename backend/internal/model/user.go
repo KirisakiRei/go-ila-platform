@@ -75,6 +75,11 @@ type User struct {
 	// Login tetap boleh; yang dikunci trial, broker, dan checkout (plans/17 §2.5).
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`
 
+	// Identitas Discord tertaut via OAuth2 untuk syarat klaim voucher promo.
+	DiscordUserID   *string    `gorm:"type:varchar(32);uniqueIndex" json:"discord_user_id,omitempty"`
+	DiscordUsername string     `gorm:"type:varchar(80);not null;default:''" json:"discord_username,omitempty"`
+	DiscordLinkedAt *time.Time `json:"discord_linked_at,omitempty"`
+
 	// OnboardingStep mencatat langkah terakhir yang selesai, sehingga alur
 	// bisa dilanjutkan setelah keluar-tengah-jalan (plans/17 §5).
 	OnboardingStep int  `gorm:"not null;default:0" json:"onboarding_step"`

@@ -96,6 +96,11 @@ export default function AdminHomePage() {
     if (!row) return null
     return row.value === 'true'
   }, [flags.data])
+  const inviteOnlyMode = useMemo(() => {
+    const row = (flags.data ?? []).find((item) => item.key === 'INVITE_ONLY')
+    if (!row) return null
+    return row.value === 'true'
+  }, [flags.data])
 
   const failed = [
     canViewBilling && revenue.isError && ('revenue' as const),
@@ -280,10 +285,10 @@ export default function AdminHomePage() {
               sub="Pendaftar · 30 hari"
             />
             <KpiLinkCard
-              to="/admin/promo?tab=trial"
-              label="Uji Coba Aktif"
-              value={String(customers.data.trial_started)}
-              sub="Trial dimulai · 30 hari"
+              to="/admin/promo"
+              label="Voucher & Promo"
+              value="Kelola"
+              sub="Kupon promo & kode kredit"
             />
           </div>
         ) : null)}
@@ -377,21 +382,38 @@ export default function AdminHomePage() {
               )}
 
               {canManageSettings && (
-                <TriageRow
-                  to="/admin/kontrol-sistem?tab=flags"
-                  icon={SlidersHorizontal}
-                  title="Status Strategi ILA 3.0"
-                  desc="Toggle mode Under Development untuk seluruh pengguna"
-                  loading={flags.isLoading}
-                  badge={
-                    ila3UnderDev === null
-                      ? 'Belum diatur'
-                      : ila3UnderDev
-                        ? 'Under Dev'
-                        : 'Aktif'
-                  }
-                  highlight={ila3UnderDev === true}
-                />
+                <>
+                  <TriageRow
+                    to="/admin/kontrol-sistem?tab=flags"
+                    icon={SlidersHorizontal}
+                    title="Mode Undangan & Pricing Publik"
+                    desc="Toggle Invite-Only atau buka Pricing & Pendaftaran di landing page"
+                    loading={flags.isLoading}
+                    badge={
+                      inviteOnlyMode === null
+                        ? 'Belum diatur'
+                        : inviteOnlyMode
+                          ? 'Invite-Only'
+                          : 'Publik Terbuka'
+                    }
+                    highlight={inviteOnlyMode === true}
+                  />
+                  <TriageRow
+                    to="/admin/kontrol-sistem?tab=flags"
+                    icon={SlidersHorizontal}
+                    title="Status Strategi ILA 3.0"
+                    desc="Toggle mode Under Development untuk seluruh pengguna"
+                    loading={flags.isLoading}
+                    badge={
+                      ila3UnderDev === null
+                        ? 'Belum diatur'
+                        : ila3UnderDev
+                          ? 'Under Dev'
+                          : 'Aktif'
+                    }
+                    highlight={ila3UnderDev === true}
+                  />
+                </>
               )}
             </CardContent>
           </Card>

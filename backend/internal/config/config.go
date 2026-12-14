@@ -155,10 +155,20 @@ type Config struct {
 	// TelegramAdminChatID menerima peringatan operasional admin (plans/18 §2).
 	TelegramAdminChatID string
 
-	// DiscordBotToken dipakai bot ILA AI untuk reaction emoji TP/SL & chat komunitas.
+	// DiscordBotToken dipakai bot ILA AI untuk reaction emoji TP/SL, cek member, & chat komunitas.
 	DiscordBotToken          string
 	DiscordAIAllowedChannels []string
 	DiscordAICooldown        time.Duration
+	// Discord OAuth2 dipakai untuk menautkan akun Discord user pada syarat klaim voucher promo.
+	DiscordClientID        string
+	DiscordClientSecret    string
+	DiscordGuildID         string
+	DiscordRedirectURI     string
+	DiscordServerInviteURL string
+
+	// Cloudflare Turnstile memproteksi pendaftaran dan pengajuan akses dari bot.
+	TurnstileSiteKey   string
+	TurnstileSecretKey string
 
 	// SMTP dipakai worker antrean surel. Kosong berarti surel dinonaktifkan
 	// dan pesan tetap menumpuk di antrean, bukan hilang (plans/17 §2.2).
@@ -289,6 +299,13 @@ func Load(service string) (*Config, error) {
 		DiscordBotToken:          env("DISCORD_BOT_TOKEN", ""),
 		DiscordAIAllowedChannels: envList("DISCORD_AI_ALLOWED_CHANNELS", nil),
 		DiscordAICooldown:        envDuration("DISCORD_AI_COOLDOWN", 15*time.Second),
+		DiscordClientID:          env("DISCORD_CLIENT_ID", ""),
+		DiscordClientSecret:      env("DISCORD_CLIENT_SECRET", ""),
+		DiscordGuildID:           env("DISCORD_GUILD_ID", ""),
+		DiscordRedirectURI:       env("DISCORD_REDIRECT_URI", ""),
+		DiscordServerInviteURL:   env("DISCORD_SERVER_INVITE_URL", ""),
+		TurnstileSiteKey:         env("TURNSTILE_SITE_KEY", ""),
+		TurnstileSecretKey:       env("TURNSTILE_SECRET_KEY", ""),
 		SMTPHost:                 env("SMTP_HOST", ""),
 		SMTPPort:                 envInt("SMTP_PORT", 587),
 		SMTPUser:                 env("SMTP_USER", ""),

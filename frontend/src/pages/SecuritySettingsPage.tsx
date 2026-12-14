@@ -133,7 +133,7 @@ export default function SecuritySettingsPage() {
       const meta: Record<SecuritySub, { title: string; desc: string }> = {
         email: {
           title: 'Verifikasi Email',
-          desc: 'Status verifikasi email untuk membuka trial, akun broker, dan checkout.',
+          desc: 'Status verifikasi email untuk membuka akun broker, promo voucher, dan checkout.',
         },
         sandi: {
           title: 'Kata Sandi',
@@ -248,7 +248,7 @@ function EmailVerificationCard() {
           <div className="min-w-0">
             <CardTitle className="text-sm">Email</CardTitle>
             <CardDescription className="text-xs">
-              Verifikasi membuka trial, koneksi broker, dan pembayaran.
+              Verifikasi membuka koneksi broker, promo voucher, dan pembayaran.
             </CardDescription>
           </div>
           <Badge variant={verified ? 'solid' : 'outline'} className="shrink-0">
@@ -261,8 +261,8 @@ function EmailVerificationCard() {
         {!verified && (
           <>
             <p className="text-[12px] text-muted-foreground">
-              Selama belum terverifikasi, dashboard tetap bisa dibuka tetapi trial, akun broker, dan
-              checkout akan ditolak.
+              Selama belum terverifikasi, dashboard tetap bisa dibuka tetapi koneksi broker, klaim
+              voucher promo, dan checkout akan ditolak.
             </p>
             <Button size="sm" disabled={resend.isPending} onClick={() => resend.mutate()}>
               Kirim ulang tautan verifikasi

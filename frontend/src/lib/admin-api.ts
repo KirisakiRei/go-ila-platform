@@ -8,7 +8,6 @@ import type {
   AdminAccountBalanceItem,
   AdminAccountItem,
   AdminInvoiceItem,
-  AdminTrialItem,
   AdminPairCatalog,
   AdminPairCategory,
   AdminPairGroup,
@@ -341,17 +340,7 @@ export const adminCreditCodeApi = {
     request<void>(`${ADMIN}/credit-codes/${id}/disable`, { method: 'POST', body: { reason } }),
 }
 
-export const adminTrialApi = {
-  list: (query?: Record<string, string | number | undefined>) =>
-    requestList<AdminTrialItem>(`${ADMIN}/trials`, { query }),
-  extend: (id: string, payload: { days: number; reason: string }) =>
-    request<AdminTrialItem>(`${ADMIN}/trials/${id}/extend`, { method: 'POST', body: payload }),
-  end: (id: string, reason: string) =>
-    request<void>(`${ADMIN}/trials/${id}/end`, {
-      method: 'POST',
-      body: { reason, category: 'other' },
-    }),
-}
+
 
 /**
  * Panel sinyal admin: daftar sinyal terbit dan telusur perjalanannya.
@@ -378,9 +367,10 @@ export const adminReportApi = {
     request<OperationReport>(`${ADMIN}/reports/operations`, { query: { from, to } }),
 }
 
-/** Paket publik untuk halaman harga; tanpa sesi. */
+/** Paket publik (tanpa sesi) dan paket khusus pengguna login (selalu terbuka meski invite-only). */
 export const publicPlanApi = {
   list: () => request<PublicPlan[]>('/billing/plans'),
+  listMine: () => request<PublicPlan[]>('/billing/me/plans'),
 }
 
 export type { TimePair }

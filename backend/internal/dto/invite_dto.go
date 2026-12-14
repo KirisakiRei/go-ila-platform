@@ -57,11 +57,12 @@ type InvitePublic struct {
 // SubmitInviteRequest adalah payload publik form "Ajukan Bergabung".
 // Tidak memuat kredensial apa pun; field Website adalah honeypot anti-bot.
 type SubmitInviteRequest struct {
-	Name    string `json:"name" binding:"required,min=2,max=100"`
-	Email   string `json:"email" binding:"required,email,max=150"`
-	Contact string `json:"contact" binding:"omitempty,max=100"`
-	Note    string `json:"note" binding:"omitempty,max=500"`
-	Website string `json:"website" binding:"omitempty,max=100"`
+	Name           string `json:"name" binding:"required,min=2,max=100"`
+	Email          string `json:"email" binding:"required,email,max=150"`
+	Contact        string `json:"contact" binding:"omitempty,max=100"`
+	Note           string `json:"note" binding:"omitempty,max=500"`
+	Website        string `json:"website" binding:"omitempty,max=100"`
+	TurnstileToken string `json:"turnstile_token,omitempty"`
 }
 
 // InviteRequestItem adalah satu baris permohonan akses di panel admin.

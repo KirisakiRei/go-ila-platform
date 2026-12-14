@@ -29,10 +29,8 @@ func (h *PricingHandler) SetAccessGate(gate service.AccessGate) {
 }
 
 // Plans menangani GET /api/v1/billing/plans (publik).
+// Selama mode undangan aktif, halaman harga publik belum menampilkan paket.
 func (h *PricingHandler) Plans(c *gin.Context) {
-	// Selama mode undangan tidak ada yang bisa dibeli, jadi daftar paket
-	// tidak perlu ditawarkan. Halaman yang masih memintanya menerima daftar
-	// kosong — lebih jujur daripada 404 yang membuat UI tampak rusak.
 	if h.gate != nil && h.gate.InviteOnly(c.Request.Context()) {
 		httpx.OK(c, "Daftar paket", []any{})
 		return
@@ -46,13 +44,21 @@ func (h *PricingHandler) Plans(c *gin.Context) {
 	httpx.OK(c, "Daftar paket", plans)
 }
 
+// AuthPlans menangani GET /api/v1/billing/me/plans (user terautentikasi).
+// User yang sudah masuk tetap dapat melihat daftar paket dan promo aktif
+// meskipun pendaftaran publik masih mode undangan.
+func (h *PricingHandler) AuthPlans(c *gin.Context) {
+	plans, err := h.pricing.PlansForUser(c.Request.Context(), middleware.CurrentUserID(c))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Daftar paket", plans)
+}
+
 // Quote menangani GET /api/v1/billing/quote (user terautentikasi).
 // Query: plan_code, coupon_code (opsional), use_credit (opsional true/false).
 func (h *PricingHandler) Quote(c *gin.Context) {
-	if h.gate != nil && h.gate.InviteOnly(c.Request.Context()) {
-		c.Error(httpx.WrapValidation("pembelian paket belum dibuka saat mode undangan aktif"))
-		return
-	}
 	planCode := strings.TrimSpace(c.Query("plan_code"))
 	if planCode == "" {
 		c.Error(httpx.WrapValidation("plan_code wajib diisi"))

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Alert,
   Button,
@@ -75,6 +75,8 @@ export default function AccountsPage() {
   const tier = user?.tier ?? 'free'
   const limit = tierMaxAccounts(tier)
   const jumlah = data?.length ?? 0
+  const activeCount = (data ?? []).filter((a) => a.is_active).length
+  const isOverLimit = activeCount > limit
   const bisaTambah = jumlah < limit
 
   return (
@@ -100,6 +102,23 @@ export default function AccountsPage() {
       <DesktopConnectorBanner />
       <AndroidConnectorBanner />
       {limit > 0 && !isNativeConnectorApp() && <ConnectorDownloadsCard tier={tier} />}
+
+      {isOverLimit && (
+        <Alert variant="warning" className="text-xs">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p className="leading-relaxed">
+              {limit === 0
+                ? `Anda memiliki ${activeCount} akun broker aktif, sedangkan paket ${tierLabel(tier)} hanya mendukung mode pantau sinyal. Perpanjang paket berbayar atau nonaktifkan akun broker Anda.`
+                : `Anda memiliki ${activeCount} akun broker aktif, melebihi batas paket ${tierLabel(tier)} (${limit} akun). Nonaktifkan ${activeCount - limit} akun agar hanya akun pilihan Anda yang menerima eksekusi, atau tingkatkan paket.`}
+            </p>
+            {!isNativeConnectorApp() && (
+              <Button size="sm" variant="outline" asChild className="shrink-0 text-xs">
+                <Link to="/langganan">Kelola Paket</Link>
+              </Button>
+            )}
+          </div>
+        </Alert>
+      )}
 
       {isLoading && <Skeleton className="h-40 w-full" />}
       {isError && <Alert variant="destructive">{(error as Error).message}</Alert>}

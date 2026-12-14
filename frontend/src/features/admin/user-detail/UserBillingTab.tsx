@@ -61,11 +61,9 @@ export function UserBillingTab({
   const sub = user.subscription
   const tierSource = sub
     ? 'Langganan'
-    : user.trial_expires_at
-      ? 'Uji coba'
-      : user.tier === 'free'
-        ? 'Bawaan'
-        : 'Manual'
+    : user.tier === 'free'
+      ? 'Bawaan'
+      : 'Manual'
 
   const invoiceRows = invoices.data?.data ?? []
   const invoiceMeta = invoices.data?.meta
@@ -112,16 +110,7 @@ export function UserBillingTab({
                 )}
               </>
             )}
-            <Row
-              label="Trial"
-              value={
-                user.trial_expires_at
-                  ? `Sampai ${formatInvoice(user.trial_expires_at.wib)} WIB`
-                  : user.trial_used
-                    ? 'Sudah pernah dipakai'
-                    : 'Belum dipakai'
-              }
-            />
+
             {user.grace_until && (
               <Row label="Masa tenggang" value={`Sampai ${formatInvoice(user.grace_until.wib)} WIB`} />
             )}

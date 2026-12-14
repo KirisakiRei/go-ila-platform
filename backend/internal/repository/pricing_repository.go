@@ -120,6 +120,68 @@ func (r *pricingRepository) FindCouponByCode(ctx context.Context, code string) (
 	return &coupon, nil
 }
 
+// FindCouponByCodeForUpdate mengunci baris kupon di dalam transaksi (FOR UPDATE)
+// agar validasi stok MaxRedemptions aman dari race condition.
+func (r *pricingRepository) FindCouponByCodeForUpdate(ctx context.Context, code string) (*model.Coupon, error) {
+	var coupon model.Coupon
+	q := r.db.WithContext(ctx)
+	if r.db.Dialector != nil && r.db.Dialector.Name() != "sqlite" {
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	err := q.Where("code = ?", code).First(&coupon).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrNotFound
+		}
+		return nil, fmt.Errorf("mengunci kupon: %w", err)
+	}
+	return &coupon, nil
+}
+
+// ListPublicPromoCoupons mengambil kupon aktif bertanda show_on_pricing yang sedang berlaku.
+func (r *pricingRepository) ListPublicPromoCoupons(ctx context.Context, at time.Time) ([]model.Coupon, error) {
+	var rows []model.Coupon
+	err := r.db.WithContext(ctx).
+		Where("is_active = ? AND show_on_pricing = ? AND starts_at <= ? AND ends_at >= ?", true, true, at, at).
+		Order("created_at DESC").
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca promo publik: %w", err)
+	}
+	return rows, nil
+}
+
+// CountDiscordRedemptions menghitung pemakaian satu kupon oleh identitas Discord tertentu.
+func (r *pricingRepository) CountDiscordRedemptions(ctx context.Context, couponID, discordUserID string) (int64, error) {
+	if discordUserID == "" {
+		return 0, nil
+	}
+	var total int64
+	err := r.db.WithContext(ctx).Model(&model.CouponRedemption{}).
+		Where("coupon_id = ? AND discord_user_id = ?", couponID, discordUserID).
+		Count(&total).Error
+	if err != nil {
+		return 0, fmt.Errorf("menghitung pemakaian kupon discord: %w", err)
+	}
+	return total, nil
+}
+
+// HasFreePromoRedemption mengecek apakah user atau identitas Discord pernah
+// mengklaim promo gratis sebelumnya (lintas kampanye).
+func (r *pricingRepository) HasFreePromoRedemption(ctx context.Context, userID, discordUserID string) (bool, error) {
+	var total int64
+	q := r.db.WithContext(ctx).Model(&model.CouponRedemption{}).Where("is_free_checkout = ?", true)
+	if discordUserID != "" {
+		q = q.Where("(user_id = ? OR discord_user_id = ?)", userID, discordUserID)
+	} else {
+		q = q.Where("user_id = ?", userID)
+	}
+	if err := q.Count(&total).Error; err != nil {
+		return false, fmt.Errorf("memeriksa riwayat promo gratis: %w", err)
+	}
+	return total > 0, nil
+}
+
 func (r *pricingRepository) CountRedemptions(ctx context.Context, couponID string) (int64, error) {
 	var total int64
 	err := r.db.WithContext(ctx).Model(&model.CouponRedemption{}).

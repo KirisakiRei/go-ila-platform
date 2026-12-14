@@ -11,6 +11,7 @@ import (
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
 	"ila/backend/pkg/apperror"
+	"ila/backend/pkg/emailguard"
 	"ila/backend/pkg/utils"
 )
 
@@ -132,6 +133,9 @@ func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*d
 	}
 
 	email := normalizeEmail(req.Email)
+	if emailguard.IsDisposable(email) {
+		return nil, validation("gunakan alamat email pribadi yang aktif, bukan layanan email sementara")
+	}
 	username := normalizeUsername(req.Username)
 
 	if username != "" {

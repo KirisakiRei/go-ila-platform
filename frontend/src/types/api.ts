@@ -74,6 +74,8 @@ export type RegisterPayload = {
    * diabaikan pada pendaftaran mandiri biasa.
    */
   invite_code?: string
+  /** Token verifikasi Cloudflare Turnstile bila aktif di server. */
+  turnstile_token?: string
 }
 
 export type LoginResult = {
@@ -923,14 +925,20 @@ export type SystemStatus = {
   daily_timezone: string
 }
 
-export type Trial = {
-  used: boolean
-  active: boolean
-  duration_days: number
-  days_remaining: number
-  dry_run_only: boolean
-  trial_started_at: string | null
-  trial_expires_at: string | null
+export type DiscordLinkStatus = {
+  configured: boolean
+  linked: boolean
+  discord_user_id?: string
+  discord_username?: string
+  linked_at?: TimePair
+  account_age_days: number
+  is_guild_member: boolean
+  server_invite_url?: string
+}
+
+export type DiscordCallbackResponse = {
+  next: string
+  status: DiscordLinkStatus
 }
 
 export type TelegramLink = {

@@ -57,6 +57,10 @@ func (r *userRepository) FindByTelegramChatID(ctx context.Context, chatID string
 	return r.findOne(ctx, "telegram_chat_id = ?", chatID)
 }
 
+func (r *userRepository) FindByDiscordID(ctx context.Context, discordID string) (*model.User, error) {
+	return r.findOne(ctx, "discord_user_id = ?", discordID)
+}
+
 func (r *userRepository) findOne(ctx context.Context, query string, args ...any) (*model.User, error) {
 	var user model.User
 	err := r.db.WithContext(ctx).Where(query, args...).First(&user).Error

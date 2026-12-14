@@ -6,7 +6,6 @@ import { AdminIdleGuard } from '@/features/admin/components/AdminIdleGuard'
 import { RequireAdminPermission } from '@/features/admin/components/RequireAdminPermission'
 import { useAdminAuth } from '@/features/admin/admin-auth-context'
 import { resolveSafeNextPath, useAuthContext } from '@/features/auth/hooks/use-auth'
-import { useInviteOnly } from '@/lib/use-invite-only'
 import ApprovePage from '@/pages/ApprovePage'
 import DashboardPage from '@/pages/DashboardPage'
 import ForgotPasswordPage from '@/pages/ForgotPasswordPage'
@@ -42,6 +41,7 @@ const BacktestHistoryPage = lazy(() => import('@/pages/BacktestHistoryPage'))
 const BacktestDetailPage = lazy(() => import('@/pages/BacktestDetailPage'))
 const BacktestEntryPage = lazy(() => import('@/pages/BacktestEntryPage'))
 const LegalCenterPage = lazy(() => import('@/pages/public/legal/LegalCenterPage'))
+const DiscordCallbackPage = lazy(() => import('@/pages/DiscordCallbackPage'))
 
 const AdminLoginPage = lazy(() => import('@/pages/admin/AdminLoginPage'))
 const AdminHomePage = lazy(() => import('@/pages/admin/AdminHomePage'))
@@ -96,20 +96,7 @@ function RedirectIfAuthenticated({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
-/**
- * HalamanPembayaran menutup halaman billing saat platform invite only.
- *
- * Route-nya sengaja tetap terdaftar, hanya dialihkan. Menghapus route berarti
- * membuka kembali pembayaran menuntut deploy ulang; mengalihkan cukup
- * mengubah flag. Alamat diketik langsung pun tidak menampilkan harga.
- */
-function HalamanPembayaran({ children }: { children: ReactNode }) {
-  const inviteOnly = useInviteOnly()
-  if (inviteOnly) {
-    return <Navigate to="/dashboard" replace />
-  }
-  return <>{children}</>
-}
+
 
 /**
  * AdminPage membungkus halaman panel admin dan menuntut sesi admin.
@@ -151,6 +138,15 @@ function RequireAdminRole({ children }: { children: ReactNode }) {
 }
 
 /** Halaman dalam kerangka aplikasi; user dijamin tersedia oleh RequireAuth. */
+/** Pengguna Pioneer tidak menampilkan halaman Langganan/Billing. */
+function HalamanNonPioneer({ children }: { children: ReactNode }) {
+  const { user } = useAuthContext()
+  if (user?.tier === 'pioneer') {
+    return <Navigate to="/dashboard" replace />
+  }
+  return <>{children}</>
+}
+
 function ShellPage({ children }: { children: ReactNode }) {
   const { user } = useAuthContext()
   if (!user) return null
@@ -487,11 +483,11 @@ export function AppRoutes() {
           path="/langganan"
           element={
             <RequireAuth>
-              <HalamanPembayaran>
+              <HalamanNonPioneer>
                 <ShellPage>
                   <BillingPage />
                 </ShellPage>
-              </HalamanPembayaran>
+              </HalamanNonPioneer>
             </RequireAuth>
           }
         />
@@ -499,11 +495,21 @@ export function AppRoutes() {
           path="/langganan/bayar"
           element={
             <RequireAuth>
-              <HalamanPembayaran>
+              <HalamanNonPioneer>
                 <ShellPage>
                   <CheckoutPage />
                 </ShellPage>
-              </HalamanPembayaran>
+              </HalamanNonPioneer>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/discord/callback"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <DiscordCallbackPage />
+              </ShellPage>
             </RequireAuth>
           }
         />
@@ -593,7 +599,6 @@ export function AppRoutes() {
             </AdminPage>
           }
         />
-        <Route path="/admin/trial" element={<Navigate to="/admin/promo?tab=trial" replace />} />
         <Route
           path="/admin/dukungan"
           element={

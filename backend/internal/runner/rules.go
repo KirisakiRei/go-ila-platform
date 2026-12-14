@@ -624,14 +624,10 @@ func CalculateFixedLot(requestedLot float64, req LotRequest) (LotCalculation, er
 }
 
 // EffectiveTier mengembalikan tier yang berlaku saat ini.
-// Trial yang masih berjalan diperlakukan setara Basic.
-func EffectiveTier(tier string, trialExpiresAt, tierExpiresAt *time.Time, now time.Time) string {
-	// Pioneer adalah tier inner-circle privat yang tidak diturunkan oleh trial/kadaluarsa.
+func EffectiveTier(tier string, tierExpiresAt *time.Time, now time.Time) string {
+	// Pioneer adalah tier inner-circle privat yang tidak diturunkan oleh kedaluwarsa.
 	if tier == model.TierPioneer {
 		return model.TierPioneer
-	}
-	if trialExpiresAt != nil && now.Before(*trialExpiresAt) {
-		return model.TierTrial
 	}
 	if tierExpiresAt != nil && now.After(*tierExpiresAt) {
 		return "free"
@@ -667,20 +663,10 @@ func StrategyKnown(strategy string) bool {
 	return strategy == "ila-2.0" || strategy == "ila-3.0"
 }
 
-// MaxAccounts mengembalikan batas jumlah akun broker per tier.
+// MaxAccounts mengembalikan batas jumlah akun broker per tier
+// dengan satu sumber kebenaran dari model.DefaultTierAccountLimit.
 func MaxAccounts(tier string) int {
-	switch tier {
-	case model.TierPioneer:
-		return 10
-	case model.TierUltimate:
-		return 5
-	case model.TierPlus:
-		return 2
-	case model.TierBasic:
-		return 1
-	default:
-		return 0
-	}
+	return model.DefaultTierAccountLimit(tier)
 }
 
 // RejectGroup mengelompokkan alasan penolakan menurut apa artinya bagi user.

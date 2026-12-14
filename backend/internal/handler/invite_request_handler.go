@@ -10,18 +10,25 @@ import (
 	"ila/backend/internal/dto"
 	"ila/backend/internal/middleware"
 	"ila/backend/internal/service"
+	"ila/backend/internal/turnstile"
 	"ila/backend/pkg/httpx"
 )
 
 // InviteRequestHandler menangani form pengajuan akses publik dan antrean tinjauan admin.
 type InviteRequestHandler struct {
-	publik service.InviteRequestService
-	admin  service.AdminInviteRequestService
+	publik    service.InviteRequestService
+	admin     service.AdminInviteRequestService
+	turnstile turnstile.Verifier
 }
 
 // NewInviteRequestHandler merangkai handler permohonan undangan.
 func NewInviteRequestHandler(publik service.InviteRequestService, admin service.AdminInviteRequestService) *InviteRequestHandler {
 	return &InviteRequestHandler{publik: publik, admin: admin}
+}
+
+// SetTurnstile memasang verifikator Cloudflare Turnstile pada form pengajuan akses.
+func (h *InviteRequestHandler) SetTurnstile(verifier turnstile.Verifier) {
+	h.turnstile = verifier
 }
 
 // Register memasang route admin dengan permission setara pengelolaan undangan.
@@ -41,6 +48,12 @@ func (h *InviteRequestHandler) Submit(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.Error(httpx.WrapValidation(err.Error()))
 		return
+	}
+	if h.turnstile != nil && h.turnstile.Enabled() {
+		if err := h.turnstile.Verify(c.Request.Context(), req.TurnstileToken, c.ClientIP()); err != nil {
+			c.Error(httpx.WrapValidation(err.Error()))
+			return
+		}
 	}
 	if err := h.publik.Submit(c.Request.Context(), req); err != nil {
 		c.Error(err)

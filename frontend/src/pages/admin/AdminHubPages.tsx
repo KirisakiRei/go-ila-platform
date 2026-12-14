@@ -8,7 +8,6 @@ const AdminPlansPage = lazy(() => import('@/pages/admin/AdminPlansPage'))
 const AdminPaymentSandboxPage = lazy(() => import('@/pages/admin/AdminPaymentSandboxPage'))
 const AdminCouponsPage = lazy(() => import('@/pages/admin/AdminCouponsPage'))
 const AdminCreditCodesPage = lazy(() => import('@/pages/admin/AdminCreditCodesPage'))
-const AdminTrialsPage = lazy(() => import('@/pages/admin/AdminTrialsPage'))
 const AdminPageContentPage = lazy(() => import('@/pages/admin/AdminPageContentPage'))
 const AdminCmsPage = lazy(() => import('@/pages/admin/AdminCmsPage'))
 const AdminLegalPage = lazy(() => import('@/pages/admin/AdminLegalPage'))
@@ -52,12 +51,11 @@ export function AdminBillingHub() {
 export function AdminPromoHub() {
   return (
     <AdminTabbedHub
-      title="Promo & Trial"
-      description="Atur kupon promo, kode kredit kompensasi, dan pemberian uji coba gratis pelanggan."
+      title="Promo & Voucher"
+      description="Kelola voucher promo, promo akses gratis bersyarat, dan kode kredit kompensasi."
       tabs={[
-        { id: 'kupon', label: 'Kupon', permission: 'billing.voucher', render: () => <AdminCouponsPage /> },
+        { id: 'kupon', label: 'Kupon & Voucher', permission: 'billing.voucher', render: () => <AdminCouponsPage /> },
         { id: 'kredit', label: 'Kode Kredit', permission: 'billing.voucher', render: () => <AdminCreditCodesPage /> },
-        { id: 'trial', label: 'Uji Coba', permission: 'user.tier', render: () => <AdminTrialsPage /> },
       ]}
     />
   )

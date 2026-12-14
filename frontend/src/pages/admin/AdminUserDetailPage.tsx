@@ -431,9 +431,7 @@ export default function AdminUserDetailPage() {
               ? `Langganan s/d ${formatInvoice(user.subscription.period_end.wib)}`
               : user.tier_expires_at
                 ? `Berakhir ${formatInvoice(user.tier_expires_at.wib)}`
-                : user.trial_expires_at
-                  ? `Trial s/d ${formatInvoice(user.trial_expires_at.wib)}`
-                  : 'Tanpa masa berakhir'
+                : 'Tanpa masa berakhir'
           }
           onClick={() => setTab('billing')}
         />

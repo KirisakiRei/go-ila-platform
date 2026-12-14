@@ -120,4 +120,6 @@ type PublicStatus struct {
 	InviteOnly bool `json:"invite_only"`
 	// SocialLinks berisi tautan komunitas publik (Discord, X, Telegram).
 	SocialLinks SocialLinks `json:"social_links"`
+	// TurnstileSiteKey dipakai frontend untuk merender widget Cloudflare Turnstile.
+	TurnstileSiteKey string `json:"turnstile_site_key,omitempty"`
 }

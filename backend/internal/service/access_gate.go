@@ -37,16 +37,6 @@ func SetBillingAccessGate(b BillingService, gate AccessGate) {
 	}
 }
 
-// trialGateSetter dipenuhi *trialService.
-type trialGateSetter interface{ SetAccessGate(AccessGate) }
-
-// SetTrialAccessGate memasang gerbang ke layanan uji coba.
-func SetTrialAccessGate(t TrialService, gate AccessGate) {
-	if setter, ok := t.(trialGateSetter); ok {
-		setter.SetAccessGate(gate)
-	}
-}
-
 // FlagAccessGate membaca gerbang dari flag sistem.
 type FlagAccessGate struct {
 	flags *settings.Service

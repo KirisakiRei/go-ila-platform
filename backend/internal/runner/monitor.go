@@ -434,7 +434,7 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 	}
 	tier := ""
 	if user, userErr := s.loadUser(ctx, pos.UserID); userErr == nil && user != nil {
-		tier = EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+		tier = EffectiveTier(user.Tier, user.TierExpiresAt, now)
 	}
 	policy := s.accountPolicy(ctx, account, tier)
 

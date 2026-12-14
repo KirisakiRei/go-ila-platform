@@ -40,6 +40,7 @@ export type SubmitInviteRequestPayload = {
   contact?: string
   note?: string
   website?: string
+  turnstile_token?: string
 }
 
 /** Satu baris permohonan akses di panel admin. */

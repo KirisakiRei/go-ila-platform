@@ -5,6 +5,7 @@ import { ArrowRight, CheckCircle2, Loader2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '@/lib/api-error'
 import { inviteRequestApi } from '@/lib/invite-api'
+import { TurnstileWidget } from '@/components/security/TurnstileWidget'
 import { SocialLinksRow } from './SocialLinksRow'
 import type { SocialLinks } from '@/types/system'
 
@@ -50,6 +51,7 @@ function writeSubmittedRecord(record: SubmittedRecord) {
 
 type InviteRequestSectionProps = {
   socialLinks?: SocialLinks | null
+  turnstileSiteKey?: string
 }
 
 /**
@@ -59,13 +61,19 @@ type InviteRequestSectionProps = {
  * Copy sengaja ringkas: pengunjung hanya mengisi identitas dasar (tanpa kata
  * sandi maupun kredensial broker) untuk masuk antrean undangan admin.
  */
-export function InviteRequestSection({ socialLinks }: InviteRequestSectionProps) {
+export function InviteRequestSection({
+  socialLinks,
+  turnstileSiteKey,
+}: InviteRequestSectionProps) {
   const prefersReducedMotion = useReducedMotion() ?? false
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [contact, setContact] = useState('')
   const [note, setNote] = useState('')
   const [website, setWebsite] = useState('')
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0)
+  const cleanSiteKey = (turnstileSiteKey ?? '').trim()
   const [submittedRecord, setSubmittedRecord] = useState<SubmittedRecord | null>(() =>
     readSubmittedRecord(),
   )
@@ -90,6 +98,7 @@ export function InviteRequestSection({ socialLinks }: InviteRequestSectionProps)
         contact: contact.trim() || undefined,
         note: note.trim() || undefined,
         website,
+        ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
       }),
     onSuccess: () => {
       lockAsSubmitted(name.trim(), email.trim().toLowerCase())
@@ -99,6 +108,9 @@ export function InviteRequestSection({ socialLinks }: InviteRequestSectionProps)
       if (err instanceof ApiError && err.status === 409) {
         lockAsSubmitted(name.trim(), email.trim().toLowerCase())
         return
+      }
+      if (cleanSiteKey) {
+        setTurnstileResetKey((n) => n + 1)
       }
       setErrorMessage(
         err instanceof Error
@@ -118,6 +130,10 @@ export function InviteRequestSection({ socialLinks }: InviteRequestSectionProps)
     }
     if (!email.trim().includes('@')) {
       setErrorMessage('Masukkan alamat email yang valid.')
+      return
+    }
+    if (cleanSiteKey && !turnstileToken) {
+      setErrorMessage('Selesaikan verifikasi keamanan sebelum mengirim permohonan.')
       return
     }
     submitMutation.mutate()
@@ -301,6 +317,15 @@ export function InviteRequestSection({ socialLinks }: InviteRequestSectionProps)
                     >
                       {errorMessage}
                     </p>
+                  )}
+
+                  {cleanSiteKey && (
+                    <TurnstileWidget
+                      siteKey={cleanSiteKey}
+                      theme="dark"
+                      resetKey={turnstileResetKey}
+                      onToken={setTurnstileToken}
+                    />
                   )}
 
                   <div className="flex justify-end pt-1">

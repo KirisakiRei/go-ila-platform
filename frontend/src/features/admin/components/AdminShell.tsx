@@ -114,9 +114,9 @@ const NAV_GROUPS: NavGroup[] = [
       },
       {
         to: '/admin/promo',
-        label: 'Promo & Trial',
+        label: 'Promo & Voucher',
         icon: Percent,
-        permissions: ['billing.voucher', 'user.tier'],
+        permissions: ['billing.voucher'],
       },
       {
         to: '/admin/laporan',
@@ -160,7 +160,7 @@ const NAV_GROUPS: NavGroup[] = [
 const TAB_LABELS_BY_ROUTE: Record<string, Record<string, string>> = {
   '/admin/dukungan': { bug: 'Laporan Bug', dukungan: 'Jurnal Dukungan' },
   '/admin/tagihan': { tagihan: 'Tagihan', paket: 'Paket & Harga' },
-  '/admin/promo': { kupon: 'Kupon', kredit: 'Kode Kredit', trial: 'Uji Coba' },
+  '/admin/promo': { kupon: 'Kupon & Voucher', kredit: 'Kode Kredit' },
   '/admin/konten': { halaman: 'Halaman Publik', blok: 'Blok & FAQ', legal: 'Dokumen Legal' },
   '/admin/kontrol-sistem': {
     mode: 'Mode Pemeliharaan',
@@ -182,9 +182,8 @@ const COMMAND_ENTRIES: CommandPaletteEntry[] = [
   { id: 'backtest', group: 'Trading & Sinyal', label: 'Backtest ILA 2.0', keywords: 'backtest simulasi historis', to: '/admin/backtest', permissions: ['signal.view'] },
   { id: 'invoices', group: 'Bisnis & Konten', label: 'Tagihan & Paket — Tagihan', keywords: 'invoice pembayaran refund', to: '/admin/tagihan', permissions: ['billing.view'] },
   { id: 'plans', group: 'Bisnis & Konten', label: 'Tagihan & Paket — Paket & Harga', keywords: 'pricing plan diskon coret', to: '/admin/tagihan?tab=paket', permissions: ['billing.plan'] },
-  { id: 'coupons', group: 'Bisnis & Konten', label: 'Promo & Trial — Kupon', keywords: 'voucher promo diskon', to: '/admin/promo', permissions: ['billing.voucher'] },
-  { id: 'credits', group: 'Bisnis & Konten', label: 'Promo & Trial — Kode Kredit', keywords: 'credit saldo kompensasi', to: '/admin/promo?tab=kredit', permissions: ['billing.voucher'] },
-  { id: 'trials', group: 'Bisnis & Konten', label: 'Promo & Trial — Uji Coba', keywords: 'trial gratis', to: '/admin/promo?tab=trial', permissions: ['user.tier'] },
+  { id: 'coupons', group: 'Bisnis & Konten', label: 'Promo & Voucher — Kupon', keywords: 'voucher promo diskon gratis', to: '/admin/promo', permissions: ['billing.voucher'] },
+  { id: 'credits', group: 'Bisnis & Konten', label: 'Promo & Voucher — Kode Kredit', keywords: 'credit saldo kompensasi', to: '/admin/promo?tab=kredit', permissions: ['billing.voucher'] },
   { id: 'reports', group: 'Bisnis & Konten', label: 'Laporan Bisnis', keywords: 'revenue pendapatan analitik', to: '/admin/laporan', permissions: ['billing.view'] },
   { id: 'cms-pages', group: 'Bisnis & Konten', label: 'Konten & Legal — Halaman Publik', keywords: 'landing cms seo', to: '/admin/konten', permissions: ['cms.view'] },
   { id: 'cms-faq', group: 'Bisnis & Konten', label: 'Konten & Legal — Blok & FAQ', keywords: 'faq pengumuman sosial', to: '/admin/konten?tab=blok', permissions: ['cms.view'] },

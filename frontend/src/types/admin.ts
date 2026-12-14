@@ -257,6 +257,40 @@ export type AuditCatalogEntry = {
   sensitive: boolean
 }
 
+export type PublicPlanPromo = {
+  code: string
+  badge: string
+  description?: string
+  discount_type: 'percent' | 'fixed'
+  discount_value: number
+  promo_price_usd_cents: number
+  allow_free_checkout: boolean
+  max_redemptions: number
+  remaining_quota: number
+  ends_at: TimePair
+  require_discord_link: boolean
+  require_discord_member: boolean
+  min_discord_age_days: number
+}
+
+export type CouponEligibilityCheck = {
+  key: string
+  label: string
+  passed: boolean
+  detail?: string
+}
+
+export type CouponEligibility = {
+  eligible: boolean
+  blocking_reason?: string
+  checks: CouponEligibilityCheck[]
+  discord_linked: boolean
+  discord_username?: string
+  discord_age_days: number
+  discord_member: boolean
+  server_invite_url?: string
+}
+
 export type PublicPlan = {
   code: Tier
   name: string
@@ -269,6 +303,7 @@ export type PublicPlan = {
   compare_at_estimated_idr?: number
   interval: string
   promo?: string
+  active_promo?: PublicPlanPromo
   features: Record<string, string>
   ila3_coming_soon: boolean
   active: boolean
@@ -295,6 +330,8 @@ export type PriceQuote = {
   estimated_idr?: number
   coupon_code?: string
   coupon_label?: string
+  allow_free_checkout?: boolean
+  coupon_eligibility?: CouponEligibility
   promo?: string
 }
 
@@ -335,20 +372,7 @@ export type AdminInvoiceItem = {
   expires_at: TimePair
 }
 
-/** AdminTrialItem adalah satu baris halaman uji coba admin. */
-export type AdminTrialItem = {
-  user_id: string
-  email: string
-  name: string
-  tier: string
-  trial_used: boolean
-  status: 'active' | 'ended' | 'never'
-  started_at?: TimePair
-  expires_at?: TimePair
-  days_remaining: number
-  tier_during_trial: string
-  account_limit: number
-}
+
 
 /** CreditCodeItem adalah voucher saldo yang bisa ditukar pengguna. */
 export type CreditCodeItem = {
@@ -374,6 +398,14 @@ export type CouponItem = {
   min_amount_usd_cents: number
   applies_to_plans: string
   first_purchase_only: boolean
+  allow_free_checkout: boolean
+  require_verified_email: boolean
+  require_discord_link: boolean
+  require_discord_member: boolean
+  min_discord_age_days: number
+  prevent_repeat_free_promo: boolean
+  show_on_pricing: boolean
+  promo_badge?: string
   starts_at: TimePair
   ends_at: TimePair
   max_redemptions: number

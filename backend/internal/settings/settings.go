@@ -78,7 +78,7 @@ var Catalog = []Definition{
 	{KeyLegalGate, "Tahan bila dokumen belum disetujui", "Entry baru ditolak sampai dokumen wajib disetujui.", KindBool, 0, 0, false},
 	{KeyPairSwitch, "Saklar metode per akun", "Bila nyala, Runner hanya menjalankan metode yang dinyalakan akun pada pair tersebut.", KindBool, 0, 0, true},
 	{KeyTimeframeSwitch, "Saklar timeframe per akun", "Bila nyala, Runner hanya memproses pasangan timeframe yang dipantau dan hanya mengeksekusi yang diizinkan otomatis. Aktifkan setelah engine mengirim htf/ltf.", KindBool, 0, 0, true},
-	{KeyInviteOnly, "Hanya undangan", "Pendaftaran mandiri ditutup, uji coba dan pembayaran dimatikan. Akun baru dibuat admin lewat Undangan.", KindBool, 0, 0, true},
+	{KeyInviteOnly, "Mode Undangan & Pricing Publik", "Jika aktif (true), pendaftaran mandiri & halaman harga publik ditutup (akun baru lewat Undangan Admin). Jika nonaktif (false), landing page pricing & registrasi terbuka untuk umum.", KindBool, 0, 0, true},
 	{KeyILA3UnderDevelopment, "ILA 3.0 mode pengembangan", "Bila nyala, tab ILA 3.0 di Radar & Sinyal menampilkan status Under Development, saklar aktivasi ILA 3.0 dikunci, dan eksekusi ILA 3.0 ditahan untuk user biasa.", KindBool, 0, 0, true},
 }
 

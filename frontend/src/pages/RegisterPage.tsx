@@ -41,6 +41,14 @@ function TidakBisaMasuk({ judul, isi }: { judul: string; isi: string }) {
 export default function RegisterPage() {
   const [params] = useSearchParams()
   const inviteCode = params.get('invite')?.trim() ?? ''
+  const paket = params.get('paket')?.trim() ?? ''
+  const voucher = params.get('voucher')?.trim() ?? ''
+  const nextPath = paket
+    ? `/langganan/bayar?${new URLSearchParams({
+        paket,
+        ...(voucher ? { voucher } : {}),
+      }).toString()}`
+    : undefined
   const inviteOnly = useInviteOnly()
   const cek = useInviteCheck(inviteCode || null)
 
@@ -81,15 +89,14 @@ export default function RegisterPage() {
 
     return (
       <Bungkus>
-        <RegisterForm inviteCode={inviteCode} />
+        <RegisterForm inviteCode={inviteCode} nextPath={nextPath} />
       </Bungkus>
     )
   }
 
-  // Pendaftaran mandiri terbuka seperti sebelumnya.
   return (
     <Bungkus>
-      <RegisterForm />
+      <RegisterForm nextPath={nextPath} />
     </Bungkus>
   )
 }

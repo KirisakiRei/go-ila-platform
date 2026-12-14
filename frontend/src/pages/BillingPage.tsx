@@ -64,7 +64,7 @@ export default function BillingPage() {
   const [downgradeTarget, setDowngradeTarget] = useState<PublicPlan | null>(null)
   const [billingNotice, setBillingNotice] = useState<string | null>(null)
 
-  const plans = useQuery({ queryKey: ['public', 'plans'], queryFn: publicPlanApi.list })
+  const plans = useQuery({ queryKey: ['billing', 'my-plans'], queryFn: publicPlanApi.listMine })
   const invoices = useQuery({
     queryKey: ['billing', 'invoices'],
     queryFn: () => request<Invoice[]>('/billing/invoices'),
@@ -124,6 +124,7 @@ export default function BillingPage() {
 
   const currentTier = user?.tier ?? 'free'
   const isPioneer = currentTier === 'pioneer'
+  const isFreeTier = currentTier === 'free'
   const visiblePlans = (plans.data ?? []).filter((p) => p.code !== 'pioneer' && p.code !== 'ultimate')
   const hasActivePaidSub = Boolean(
     subscription.data &&
@@ -140,8 +141,14 @@ export default function BillingPage() {
       setDowngradeTarget(plan)
       return
     }
-    navigate(`/langganan/bayar?paket=${encodeURIComponent(plan.code)}`)
+    const qs = new URLSearchParams({ paket: plan.code })
+    if (isFreeTier && action === 'checkout' && plan.active_promo?.code) {
+      qs.set('voucher', plan.active_promo.code)
+    }
+    navigate(`/langganan/bayar?${qs.toString()}`)
   }
+
+  const featuredPromo = isFreeTier ? (visiblePlans.find((p) => p.active_promo)?.active_promo ?? null) : null
 
   return (
     <>
@@ -182,6 +189,41 @@ export default function BillingPage() {
         />
 
         {billingNotice && <Alert>{billingNotice}</Alert>}
+
+        {featuredPromo && !isPioneer && (
+          <Card className="border-emerald-500/30 bg-emerald-500/[0.06]">
+            <CardContent className="flex flex-col gap-2.5 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-500/40 bg-emerald-500/15 text-[10.5px] text-emerald-700 dark:text-emerald-400"
+                  >
+                    {featuredPromo.badge || 'Promo Aktif'}
+                  </Badge>
+                  <span className="font-mono text-xs font-semibold text-foreground">
+                    Kode: {featuredPromo.code}
+                  </span>
+                  {featuredPromo.max_redemptions > 0 && (
+                    <span className="text-[11.5px] text-muted-foreground tabular-nums">
+                      Sisa {featuredPromo.remaining_quota} dari {featuredPromo.max_redemptions} kuota
+                    </span>
+                  )}
+                </div>
+                <p className="text-[12.5px] text-muted-foreground">
+                  {featuredPromo.description ||
+                    'Pilih paket yang bertanda promo untuk otomatis menerapkan kode voucher saat checkout.'}
+                  {featuredPromo.require_discord_link
+                    ? ` Memerlukan akun Discord tertaut${featuredPromo.min_discord_age_days > 0 ? ` (usia minimal ${featuredPromo.min_discord_age_days} hari)` : ''}${featuredPromo.require_discord_member ? ' dan bergabung di server komunitas' : ''}.`
+                    : ''}
+                </p>
+              </div>
+              <Button size="sm" variant="outline" asChild className="shrink-0 text-xs">
+                <Link to="/pengaturan?tab=profil">Cek Tautan Discord</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Status Khusus Pioneer (Inner Circle / Invite Only) */}
         {isPioneer && (

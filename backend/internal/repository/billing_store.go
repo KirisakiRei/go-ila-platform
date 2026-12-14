@@ -148,6 +148,21 @@ func (s *billingStore) CountUserRedemptions(ctx context.Context, couponID, userI
 	return s.pricing.CountUserRedemptions(ctx, couponID, userID)
 }
 
+// FindCouponByCodeForUpdate mengunci baris kupon pada transaksi checkout.
+func (s *billingStore) FindCouponByCodeForUpdate(ctx context.Context, code string) (*model.Coupon, error) {
+	return s.pricing.FindCouponByCodeForUpdate(ctx, code)
+}
+
+// CountDiscordRedemptions menghitung pemakaian kupon oleh identitas Discord.
+func (s *billingStore) CountDiscordRedemptions(ctx context.Context, couponID, discordUserID string) (int64, error) {
+	return s.pricing.CountDiscordRedemptions(ctx, couponID, discordUserID)
+}
+
+// HasFreePromoRedemption mengecek riwayat klaim promo gratis lintas kampanye.
+func (s *billingStore) HasFreePromoRedemption(ctx context.Context, userID, discordUserID string) (bool, error) {
+	return s.pricing.HasFreePromoRedemption(ctx, userID, discordUserID)
+}
+
 // CountUserInvoices menghitung invoice lunas pengguna.
 func (s *billingStore) CountUserInvoices(ctx context.Context, userID string) (int64, error) {
 	return s.pricing.CountUserInvoices(ctx, userID)

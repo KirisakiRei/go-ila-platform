@@ -38,7 +38,6 @@ function TelegramCard() {
     try {
       await unlink.mutateAsync()
       await queryClient.invalidateQueries({ queryKey: ['me', 'onboarding'] })
-      await queryClient.invalidateQueries({ queryKey: ['trial'] })
     } catch (err) {
       setGalat(err instanceof ApiError ? err.message : 'Gagal memutuskan Telegram.')
     }

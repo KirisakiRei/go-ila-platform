@@ -146,13 +146,7 @@ func (s *emailAccountService) Banner(ctx context.Context, userID string) (*dto.S
 		return nil, err
 	}
 	now := s.now()
-
-	// Uji coba berlaku lebih dulu selama periodenya belum habis.
 	expiry := user.TierExpiresAt
-	if user.TrialExpiresAt != nil && now.Before(*user.TrialExpiresAt) {
-		expiry = user.TrialExpiresAt
-	}
-
 	if expiry == nil {
 		return &dto.SubscriptionBanner{
 			State:   "normal",

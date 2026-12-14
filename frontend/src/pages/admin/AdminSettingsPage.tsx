@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Wrench } from 'lucide-react'
+import { Lock, Wrench } from 'lucide-react'
 import {
   Alert,
   Badge,
@@ -26,6 +26,7 @@ import { adminSystemApi } from '@/lib/system-api'
 import type { SettingRow } from '@/types/system'
 
 const ILA3_FLAG_KEY = 'ILA3_UNDER_DEVELOPMENT'
+const INVITE_ONLY_FLAG_KEY = 'INVITE_ONLY'
 
 /**
  * AdminSettingsPage mengatur flag operasional.
@@ -46,6 +47,7 @@ export default function AdminSettingsPage() {
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['admin', 'system'] })
+    void queryClient.invalidateQueries({ queryKey: ['public', 'status'] })
     void queryClient.invalidateQueries({ queryKey: ['strategies'] })
     void queryClient.invalidateQueries({ queryKey: ['billing', 'plans'] })
     void queryClient.invalidateQueries({ queryKey: ['admin', 'plans'] })
@@ -82,8 +84,9 @@ export default function AdminSettingsPage() {
   })
 
   const rows: SettingRow[] = data ?? []
+  const inviteOnlyRow = rows.find((row) => row.key === INVITE_ONLY_FLAG_KEY) ?? null
   const ila3Row = rows.find((row) => row.key === ILA3_FLAG_KEY) ?? null
-  const otherRows = rows.filter((row) => row.key !== ILA3_FLAG_KEY)
+  const otherRows = rows.filter((row) => row.key !== ILA3_FLAG_KEY && row.key !== INVITE_ONLY_FLAG_KEY)
   return (
     <>
       <PageHeader
@@ -91,6 +94,20 @@ export default function AdminSettingsPage() {
         description="Perubahan berlaku untuk seluruh pengguna platform. Nilai dari database menimpa konfigurasi bawaan."
       />
       <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+      {inviteOnlyRow && (
+        <InviteOnlyToggleCard
+          row={inviteOnlyRow}
+          busy={save.isPending || reset.isPending}
+          onConfirm={(nextVal, reason) =>
+            save.mutate({
+              key: INVITE_ONLY_FLAG_KEY,
+              value: nextVal ? 'true' : 'false',
+              reason,
+              confirm: INVITE_ONLY_FLAG_KEY,
+            })
+          }
+        />
+      )}
       {ila3Row && (
         <Ila3UnderDevToggleCard
           row={ila3Row}
@@ -160,6 +177,113 @@ export default function AdminSettingsPage() {
         ))}
       </div>
     </>
+  )
+}
+
+function InviteOnlyToggleCard({
+  row,
+  busy,
+  onConfirm,
+}: {
+  row: SettingRow
+  busy: boolean
+  onConfirm: (nextVal: boolean, reason: string) => void
+}) {
+  const isInviteOnly = row.value === 'true'
+  const [pendingNext, setPendingNext] = useState<boolean | null>(null)
+  const [reason, setReason] = useState('')
+
+  const handleToggle = (checked: boolean) => {
+    setPendingNext(checked)
+    setReason(
+      checked
+        ? 'Mengaktifkan kembali mode Invite-Only untuk menutup pendaftaran dan pricing publik'
+        : 'Membuka pendaftaran mandiri dan halaman pricing publik untuk umum',
+    )
+  }
+
+  return (
+    <Card className="mb-4 border-foreground/20">
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary/70 text-foreground">
+              <Lock className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle className="text-sm">Mode Undangan &amp; Pricing Publik</CardTitle>
+                <Badge variant={isInviteOnly ? 'solid' : 'outline'}>
+                  {isInviteOnly ? 'Invite-Only Aktif' : 'Publik Terbuka'}
+                </Badge>
+                <Badge variant={row.source === 'database' ? 'outline' : 'muted'}>
+                  {row.source === 'database' ? 'Dari database' : 'Bawaan env'}
+                </Badge>
+              </div>
+              <CardDescription className="mt-1 text-xs leading-relaxed">
+                {isInviteOnly
+                  ? 'Landing page harga dan pendaftaran mandiri sedang ditutup. Akun baru hanya lewat Undangan Admin; user login (Free, Basic, Plus) tetap bisa membuka halaman Langganan.'
+                  : 'Landing page harga, promo voucher publik, dan pendaftaran mandiri terbuka untuk umum (dilindungi Cloudflare Turnstile).'}
+              </CardDescription>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-medium text-muted-foreground">
+              {isInviteOnly ? 'Invite-Only' : 'Publik'}
+            </span>
+            <Switch
+              checked={pendingNext ?? isInviteOnly}
+              disabled={busy}
+              aria-label="Toggle mode invite-only"
+              onCheckedChange={handleToggle}
+            />
+          </div>
+        </div>
+      </CardHeader>
+
+      {pendingNext !== null && pendingNext !== isInviteOnly && (
+        <CardContent className="border-t border-border pt-3 space-y-3">
+          <p className="text-xs text-foreground">
+            {pendingNext
+              ? 'Aktifkan Mode Invite-Only? Pendaftaran publik dan halaman harga di landing page akan segera disembunyikan.'
+              : 'Buka Mode Publik? Pengunjung landing page dapat melihat harga/promo dan mendaftar mandiri lewat Turnstile.'}
+          </p>
+          <div className="space-y-1">
+            <Label htmlFor="invite-only-reason" className="text-xs">
+              Alasan perubahan (minimal 10 karakter, tercatat di audit log)
+            </Label>
+            <Input
+              id="invite-only-reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Contoh: Buka promo Januari dan pendaftaran publik"
+            />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              disabled={busy || reason.trim().length < 10}
+              isLoading={busy}
+              onClick={() => {
+                onConfirm(pendingNext, reason.trim())
+                setPendingNext(null)
+              }}
+            >
+              {pendingNext ? 'Aktifkan Invite-Only' : 'Buka Pricing & Daftar Publik'}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setPendingNext(null)}
+            >
+              Batal
+            </Button>
+          </div>
+        </CardContent>
+      )}
+    </Card>
   )
 }
 

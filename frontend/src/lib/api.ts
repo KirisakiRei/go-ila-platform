@@ -40,9 +40,10 @@ import type {
   TelegramLink,
   TimeframeSwitchItem,
   TimeframeSwitchMatrix,
+  DiscordCallbackResponse,
+  DiscordLinkStatus,
   TradeManagementPresetsQuery,
   TradeManagementPresetsResponse,
-  Trial,
   UpdateAccountPayload,
   UpdatePairTimeframeTradeManagementPayload,
 } from '@/types/api'
@@ -318,10 +319,7 @@ export const legalApi = {
     }),
 }
 
-export const trialApi = {
-  get: () => request<Trial>('/trial'),
-  start: () => request<Trial>('/trial', { method: 'POST' }),
-}
+
 
 /** Perangkat yang sedang masuk dan pencabutannya. */
 export const sessionApi = {
@@ -344,6 +342,24 @@ export const securityApi = {
 export const telegramApi = {
   link: () => request<TelegramLink>('/telegram/link', { method: 'POST' }),
   unlink: () => request<void>('/telegram/link', { method: 'DELETE' }),
+}
+
+export const discordLinkApi = {
+  status: () => request<DiscordLinkStatus>('/me/discord/status'),
+  connect: (next?: string) =>
+    request<{ url: string }>('/me/discord/connect', {
+      query: next ? { next } : undefined,
+    }),
+  completeCallback: (payload: { code: string; state: string }) =>
+    request<DiscordCallbackResponse>('/me/discord/callback', {
+      method: 'POST',
+      body: payload,
+    }),
+  checkMembership: () =>
+    request<DiscordLinkStatus>('/me/discord/check-membership', {
+      method: 'POST',
+    }),
+  unlink: () => request<void>('/me/discord', { method: 'DELETE' }),
 }
 
 /** Deep-link konfirmasi entry dari bot Telegram. */

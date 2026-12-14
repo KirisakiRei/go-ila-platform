@@ -866,10 +866,6 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 			limit = parsed
 		}
 	}
-	if InTrialPeriod(user, s.clock()) && limit > model.MaxAccountsDuringTrial {
-		limit = model.MaxAccountsDuringTrial
-	}
-
 	existingAccounts, err := s.accounts.ListByUser(ctx, userID)
 	if err != nil {
 		return nil, err

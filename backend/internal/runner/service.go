@@ -89,8 +89,12 @@ type Store interface {
 const ClaimStaleAfter = 5 * time.Minute
 
 // maxAccountsPerUser membatasi akun yang boleh menerima order dari satu sinyal.
-// Satu sinyal melahirkan satu order; akun pertama yang lolos evaluasi dipakai.
-const maxAccountsPerUser = 3
+const maxAccountsPerUser = 10
+
+// mustDryRun menentukan apakah eksekusi wajib disimulasikan.
+func (s *Service) mustDryRun(ctx context.Context, account *model.BrokerAccount) bool {
+	return account.IsDryRun || s.dryRunForced(ctx)
+}
 
 // Options mengatur perilaku Runner.
 type Options struct {
@@ -841,7 +845,7 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 	}
 
 	now := s.opts.Clock()
-	tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+	tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
 
 	// User berhak atas strategi ini?
 	if !StrategyAllowed(tier, signal.StrategyVersion) {
@@ -1024,7 +1028,7 @@ func (s *Service) fanOutWatchOnlyUsers(
 		if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) {
 			continue
 		}
-		tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+		tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
 		if maxPerCycle := s.tierMaxDailySignalsPerCycle(ctx, tier); maxPerCycle > 0 {
 			if !s.allowFreeCycleSignal(ctx, user.ID, signal, now, maxPerCycle) {
 				s.logger.Info("kuota sinyal harian per cycle tier free tercapai",
@@ -1064,7 +1068,7 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 	}
 
 	now := s.opts.Clock()
-	tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+	tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
 
 	if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) {
 		return nil
@@ -1181,7 +1185,7 @@ func pesanPeluang(signal *model.Signal) string {
 func (s *Service) processSignalForUser(ctx context.Context, user *model.User, signal *model.Signal) error {
 	now := s.opts.Clock()
 
-	tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+	tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
 
 	// [1] Sinyal sah?
 	if reason := s.validateSignal(ctx, signal, now); reason != RejectNone {
@@ -1412,7 +1416,7 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 	// Untuk akun yang memakai Local Connector aktif, evaluasi tidak memukul
 	// broker dari IP server agar tidak membocorkan IP cloud.
 	route := s.resolveExecutionRoute(ctx, account)
-	if !s.mustDryRun(ctx, &userSession{User: user}, account) {
+	if !s.mustDryRun(ctx, account) {
 		switch route {
 		case routeConnectorOffline:
 			return RejectConnectorOffline, nil
@@ -1461,7 +1465,7 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 
 	// [5] Slippage guard, kecuali simulasi atau eksekusi lewat konektor lokal
 	// (konektor mengecek slippage lokal tepat sebelum OrderSend).
-	if route == routeCloud && !s.mustDryRun(ctx, &userSession{User: user}, account) {
+	if route == routeCloud && !s.mustDryRun(ctx, account) {
 		if s.opts.SlippageGuard {
 			if reason := s.checkSlippage(ctx, account, signal); reason != RejectNone {
 				return reason, nil
@@ -1820,7 +1824,7 @@ func (s *Service) execute(ctx context.Context, user *model.User, account *model.
 		}
 	}
 
-	dryRun := s.mustDryRun(ctx, &userSession{User: user}, account)
+	dryRun := s.mustDryRun(ctx, account)
 
 	// Jalur Local Connector (MT5 EA / Desktop / Android APK): kirim perintah ke
 	// antrean konektor dan biarkan perangkat user mengeksekusi dari IP sendiri.
@@ -2038,7 +2042,7 @@ func (s *Service) executeBrokerOrder(
 	if err := s.store.IncrementAccountDailyTrade(ctx, user.ID, account.ID, day); err != nil {
 		s.logger.Error("gagal menambah kuota harian akun", "account_id", account.ID, "error", err.Error())
 	} else {
-		tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+		tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
 		if warnAt := s.tierDailyTradeWarnAt(ctx, tier); warnAt > 0 {
 			if summary, sumErr := s.store.GetAccountDailySummary(ctx, account.ID, day); sumErr == nil && summary != nil && summary.TotalTrades == warnAt {
 				if wp, ok := s.pub.(TradeWarningPublisher); ok {
@@ -2349,7 +2353,7 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 		return RejectCryptoSymbolOnly, nil
 	}
 
-	tier := EffectiveTier(user.Tier, user.TrialExpiresAt, user.TierExpiresAt, now)
+	tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
 	tierMaxTrades := s.tierMaxDailyTrades(ctx, tier)
 	if tierMaxTrades == 0 {
 		return RejectEntitlement, nil
@@ -2402,7 +2406,7 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 		// evaluate() berhenti di pagar harian/posisi sebelum gerbang slippage;
 		// periksa slippage ulang agar eksekusi manual tidak masuk di harga basi.
 		// Akun konektor lokal (MT5 / Desktop / APK) memeriksa slippage langsung di perangkat.
-		if s.resolveExecutionRoute(ctx, account) == routeCloud && !s.mustDryRun(ctx, &userSession{User: user}, account) {
+		if s.resolveExecutionRoute(ctx, account) == routeCloud && !s.mustDryRun(ctx, account) {
 			if s.opts.SlippageGuard {
 				if slip := s.checkSlippage(ctx, account, signal); slip != RejectNone {
 					return slip, nil

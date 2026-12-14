@@ -165,16 +165,12 @@ type invoiceForUpdateFinder interface {
 }
 
 // Checkout membuat invoice dan meminta data pembayaran ke gateway.
+// Endpoint ini hanya dapat diakses pengguna terautentikasi sehingga tetap
+// berjalan untuk pengguna terdaftar walau pendaftaran publik masih invite-only.
 func (s *billingService) Checkout(ctx context.Context, userID string, req dto.CheckoutRequest) (*dto.CheckoutResult, error) {
-	// Mode undangan menutup pembayaran lebih dulu: tidak ada tagihan yang
-	// boleh lahir selagi platform tertutup (plans/11 Fase I).
-	if s.gate != nil && s.gate.InviteOnly(ctx) {
-		return nil, ErrInviteOnly
-	}
-
 	// Pembayaran dikunci sampai email terbukti: tanpa itu, akun hasil salah
 	// ketik akan menerima invoice yang tidak bisa dipulihkan (plans/17 §2.5).
-	var customerEmail, customerName string
+	var customerEmail, customerName, customerDiscordID string
 	if s.users != nil {
 		user, err := s.users.FindByID(ctx, userID)
 		if err != nil {
@@ -185,11 +181,20 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		}
 		customerEmail = user.Email
 		customerName = user.Name
+		if user.DiscordUserID != nil {
+			customerDiscordID = strings.TrimSpace(*user.DiscordUserID)
+		}
 	}
-
 	quote, err := s.pricing.Quote(ctx, userID, req.PlanCode, req.CouponCode, req.UseCredit)
 	if err != nil {
 		return nil, err
+	}
+	if quote.CouponEligibility != nil && !quote.CouponEligibility.Eligible {
+		msg := quote.CouponEligibility.BlockingReason
+		if msg == "" {
+			msg = "akun Anda belum memenuhi syarat untuk menggunakan voucher ini"
+		}
+		return nil, validation(msg)
 	}
 	if !quote.CanCheckout {
 		if quote.RequiresScheduleDowngrade {
@@ -276,12 +281,10 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		Gateway: gw.Name(), CreatedAt: now, UpdatedAt: now,
 	}
 
-	// Tagihan gratis (total 0) langsung lunas tanpa gateway.
+	// Tagihan gratis (total 0) langsung dilunasi & diaktifkan secara atomik di
+	// activateWithStore di bawah, tanpa menghubungi gateway pembayaran.
 	paymentURL := ""
-	if quote.TotalUSDCents == 0 {
-		invoice.Status = model.InvoicePaid
-		invoice.PaidAt = &now
-	} else {
+	if quote.TotalUSDCents > 0 {
 		if rail == payment.RailFiat {
 			if s.fx != nil {
 				fxQuote, fxErr := s.fx.USDToIDR(ctx)
@@ -354,13 +357,67 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 			return err
 		}
 		if quote.CouponCode != "" {
-			coupon, err := coupons.FindCouponByCode(ctx, quote.CouponCode)
+			var (
+				coupon *model.Coupon
+				err    error
+			)
+			if locker, ok := coupons.(interface {
+				FindCouponByCodeForUpdate(ctx context.Context, code string) (*model.Coupon, error)
+			}); ok {
+				coupon, err = locker.FindCouponByCodeForUpdate(ctx, quote.CouponCode)
+			} else {
+				coupon, err = coupons.FindCouponByCode(ctx, quote.CouponCode)
+			}
 			if err != nil {
 				return err
 			}
+			if quotaStore, ok := store.(interface {
+				CountRedemptions(ctx context.Context, couponID string) (int64, error)
+				CountUserRedemptions(ctx context.Context, couponID, userID string) (int64, error)
+			}); ok {
+				if coupon.MaxRedemptions > 0 {
+					totalUsed, err := quotaStore.CountRedemptions(ctx, coupon.ID)
+					if err != nil {
+						return err
+					}
+					if totalUsed >= int64(coupon.MaxRedemptions) {
+						return validation("kuota voucher promo ini sudah habis")
+					}
+				}
+				if coupon.MaxPerUser > 0 {
+					userUsed, err := quotaStore.CountUserRedemptions(ctx, coupon.ID, userID)
+					if err != nil {
+						return err
+					}
+					if userUsed >= int64(coupon.MaxPerUser) {
+						return validation("anda sudah memakai kode kupon ini")
+					}
+				}
+			}
+			if antiAbuseStore, ok := store.(pricingDiscordRedemptionStore); ok {
+				if customerDiscordID != "" {
+					if usedByDiscord, err := antiAbuseStore.CountDiscordRedemptions(ctx, coupon.ID, customerDiscordID); err != nil {
+						return err
+					} else if usedByDiscord > 0 {
+						return validation("akun Discord ini sudah pernah dipakai untuk mengklaim voucher ini")
+					}
+				}
+				if coupon.PreventRepeatFreePromo {
+					if hasFree, err := antiAbuseStore.HasFreePromoRedemption(ctx, userID, customerDiscordID); err != nil {
+						return err
+					} else if hasFree {
+						return validation("promo gratis hanya berlaku satu kali per pengguna dan akun Discord")
+					}
+				}
+			}
 			if err := store.SaveRedemption(ctx, &model.CouponRedemption{
-				CouponID: coupon.ID, UserID: userID, InvoiceID: invoice.ID,
-				DiscountUSDCents: quote.DiscountUSDCents, RedeemedAt: now,
+				CouponID:         coupon.ID,
+				UserID:           userID,
+				DiscordUserID:    customerDiscordID,
+				IsFreeCheckout:   quote.TotalUSDCents == 0 && coupon.AllowFreeCheckout,
+				InvoiceID:        invoice.ID,
+				DiscountUSDCents: quote.DiscountUSDCents,
+				RedeemedAt:       now,
 			}); err != nil {
 				return err
 			}
@@ -627,10 +684,6 @@ func (s *billingService) activateWithStore(ctx context.Context, store BillingSto
 // RedeemCredit menukar kode kredit. Penukaran ganda ditolak repository, bukan
 // hanya diperiksa di sini, agar dua permintaan bersamaan tidak lolos.
 func (s *billingService) RedeemCredit(ctx context.Context, userID string, code string) (*dto.CreditSummary, error) {
-	// Saldo kredit hanya berguna untuk membayar; ikut ditutup bersama checkout.
-	if s.gate != nil && s.gate.InviteOnly(ctx) {
-		return nil, ErrInviteOnly
-	}
 	normalized := strings.ToUpper(strings.TrimSpace(code))
 	if normalized == "" {
 		return nil, validation("kode kredit wajib diisi")
@@ -715,9 +768,7 @@ func toSubscriptionItem(sub *model.SubscriptionRecord) *dto.SubscriptionItem {
 }
 
 func (s *billingService) ScheduleDowngrade(ctx context.Context, userID, planCode string) (*dto.SubscriptionItem, error) {
-	if s.gate != nil && s.gate.InviteOnly(ctx) {
-		return nil, ErrInviteOnly
-	}
+	planCode = strings.ToLower(strings.TrimSpace(planCode))
 	sched, ok := s.store.(downgradeScheduler)
 	if !ok {
 		return nil, apperror.ErrServiceUnavailable
@@ -794,9 +845,6 @@ func (s *billingService) InvoiceByNumber(ctx context.Context, userID, number str
 }
 
 func (s *billingService) PaymentMethods(ctx context.Context, amountUSDCents int64) ([]payment.PaymentMethodOption, error) {
-	if s.gate != nil && s.gate.InviteOnly(ctx) {
-		return []payment.PaymentMethodOption{}, nil
-	}
 	if amountUSDCents <= 0 {
 		amountUSDCents = 300
 	}

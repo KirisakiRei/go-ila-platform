@@ -26,7 +26,6 @@ import { pushApi } from '@/lib/push-notifications'
 import { useSignOut, useAuthContext } from '@/features/auth/hooks/use-auth'
 import { accountFlowApi } from '@/lib/auth-api'
 import { useQuery } from '@tanstack/react-query'
-import { useInviteOnly } from '@/lib/use-invite-only'
 import { cn } from '@/lib/utils'
 import { tierLabel } from '@/lib/tier'
 import type { User } from '@/types/api'
@@ -134,7 +133,6 @@ export function SettingsMobileView() {
   const profile: User | null = user ?? null
   const initial = (profile?.name || profile?.email || 'I').trim().charAt(0).toUpperCase()
   const isVerified = Boolean(profile?.email_verified_at)
-  const inviteOnly = useInviteOnly()
 
   return (
     <div className="flex flex-col gap-3.5 pb-2 lg:hidden">
@@ -190,7 +188,7 @@ export function SettingsMobileView() {
         <MenuRow
           icon={UserIcon}
           label="Profil & Akun"
-          description="Data diri dan informasi kontak"
+          description="Data diri, kontak, dan tautan akun Discord"
           to="/pengaturan/profil"
         />
         <MenuRow
@@ -206,7 +204,7 @@ export function SettingsMobileView() {
           trailing={nativeApp || notifAktif ? 'Aktif' : 'Belum'}
           to="/pengaturan/notifikasi"
         />
-        {!inviteOnly && (
+        {!nativeApp && profile?.tier !== 'pioneer' && (
           <MenuRow
             icon={CreditCard}
             label="Langganan & Tagihan"

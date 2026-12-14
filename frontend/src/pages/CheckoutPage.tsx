@@ -32,6 +32,7 @@ import {
   type PaymentMethodOption,
 } from '@/pages/components/checkout-payment'
 import { PaymentChannelBadge } from '@/pages/components/QrisCanvas'
+import { PromoEligibilityPanel } from '@/pages/components/PromoEligibilityPanel'
 import type { BillingSubscription, PriceQuote } from '@/types/admin'
 import type { TimePair } from '@/types/api'
 
@@ -83,18 +84,19 @@ export default function CheckoutPage() {
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const planCodeParam = params.get('paket') ?? 'basic'
+  const voucherParam = (params.get('voucher') ?? '').trim().toUpperCase()
   const invoiceParam = params.get('invoice') ?? ''
 
   const [selectedMethod, setSelectedMethod] = useState<string>('SP')
-  const [coupon, setCoupon] = useState('')
-  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null)
+  const [coupon, setCoupon] = useState(voucherParam)
+  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(voucherParam || null)
   const [couponDiscount, setCouponDiscount] = useState<number>(0)
   const [useCredit, setUseCredit] = useState(false)
   const [copied, setCopied] = useState(false)
   const [scheduleNotice, setScheduleNotice] = useState<string | null>(null)
   const [createdInvoice, setCreatedInvoice] = useState<CheckoutInvoiceState | null>(null)
 
-  const plans = useQuery({ queryKey: ['public', 'plans'], queryFn: publicPlanApi.list })
+  const plans = useQuery({ queryKey: ['billing', 'my-plans'], queryFn: publicPlanApi.listMine })
 
   const quoteQuery = useQuery({
     queryKey: ['billing', 'quote', planCodeParam, appliedCoupon ?? '', useCredit],
@@ -163,6 +165,7 @@ export default function CheckoutPage() {
     if (activeInvoice?.status === 'paid') {
       void queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] })
       void queryClient.invalidateQueries({ queryKey: ['billing', 'invoices'] })
+      void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
     }
   }, [activeInvoice?.status, queryClient])
 
@@ -181,11 +184,19 @@ export default function CheckoutPage() {
   const downgradeNoCoupon = Boolean(quote?.downgrade_no_coupon)
   const requiresScheduleDowngrade = Boolean(quote?.requires_schedule_downgrade)
   const isUpgradeProration = quote?.billing_action === 'upgrade' && prorationDiscount > 0
+  const couponEligibility = quote?.coupon_eligibility ?? null
+  const couponIneligible = Boolean(couponEligibility && !couponEligibility.eligible)
+  const isFreeCheckout = Boolean(quote) && finalPrice === 0 && !couponIneligible
+  const checkoutReturnTo = `/app/langganan/bayar?${new URLSearchParams({
+    paket: planCodeParam,
+    ...(appliedCoupon ? { voucher: appliedCoupon } : {}),
+  }).toString()}`
 
   // Ambil daftar metode & biaya layanan dinamis dari gateway (Fiat + Crypto).
   const methodsQuery = useQuery({
     queryKey: ['billing', 'payment-methods', finalPrice],
     queryFn: () => request<PaymentMethodOption[]>(`/billing/payment-methods?amount_usd_cents=${finalPrice}`),
+    enabled: finalPrice > 0,
     staleTime: 5 * 60 * 1000,
   })
 
@@ -227,7 +238,7 @@ export default function CheckoutPage() {
             ? undefined
             : (appliedCoupon ?? (coupon.trim() ? coupon.trim().toUpperCase() : undefined)),
           use_credit: useCredit,
-          payment_method: selectedMethod,
+          payment_method: isFreeCheckout ? undefined : selectedMethod,
         },
       }),
     onSuccess: (result) => {
@@ -368,6 +379,11 @@ export default function CheckoutPage() {
               : 'Kode voucher tidak dapat diterapkan.'
             : null
         }
+        couponEligibility={couponEligibility}
+        isFreeCheckout={isFreeCheckout}
+        checkoutReturnTo={checkoutReturnTo}
+        onRecheckEligibility={() => void quoteQuery.refetch()}
+        isRecheckingEligibility={quoteQuery.isFetching}
         onApplyCoupon={handleApplyCoupon}
         onRemoveCoupon={() => {
           setAppliedCoupon(null)
@@ -511,79 +527,94 @@ export default function CheckoutPage() {
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <Wallet className="h-4 w-4 text-foreground" />
-                    <CardTitle className="text-sm font-semibold">Pilih Metode Pembayaran</CardTitle>
-                  </div>
-                  <CardDescription className="text-xs">
-                    QRIS bebas biaya layanan (mendukung DANA, ShopeePay, GoPay, OVO &amp; m-banking). Virtual Account
-                    menampilkan biaya kanal secara transparan.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {PAYMENT_CATEGORIES.map((group) => {
-                    const items = paymentMethods.filter((m) => m.category === group.id)
-                    if (items.length === 0) return null
-                    return (
-                      <div key={group.id} className="space-y-2">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                          {group.label}
-                        </p>
-                        <div className="space-y-2">
-                          {items.map((method) => {
-                            const isSelected = selectedMethod === method.code
-                            const fee = formatFeeDisplay(method)
-                            return (
-                              <button
-                                key={method.code}
-                                type="button"
-                                onClick={() => setSelectedMethod(method.code)}
-                                aria-pressed={isSelected}
-                                className={cn(
-                                  'flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-all',
-                                  isSelected
-                                    ? 'border-foreground bg-secondary/60 shadow-xs'
-                                    : 'border-border bg-card hover:border-foreground/30',
-                                )}
-                              >
-                                <div className="flex min-w-0 items-center gap-3">
-                                  <PaymentChannelBadge code={method.code} active={isSelected} />
-                                  <div className="min-w-0">
-                                    <p className="text-xs font-semibold text-foreground">{method.name}</p>
-                                    <p className="truncate text-[11px] text-muted-foreground">{method.description}</p>
+              {isFreeCheckout ? (
+                <Card className="border-emerald-500/30 bg-emerald-500/[0.05]">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center gap-2">
+                      <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      <CardTitle className="text-sm font-semibold">Aktivasi Tanpa Pembayaran ($0)</CardTitle>
+                    </div>
+                    <CardDescription className="text-xs leading-relaxed">
+                      Total tagihan bulan pertama Anda $0. Paket langsung aktif selama 30 hari tanpa perlu memilih
+                      metode pembayaran. Bulan berikutnya berlaku tarif normal paket ({formatUSD(basePrice)}/bulan)
+                      bila Anda memperpanjang.
+                    </CardDescription>
+                  </CardHeader>
+                </Card>
+              ) : (
+                <Card>
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center gap-2">
+                      <Wallet className="h-4 w-4 text-foreground" />
+                      <CardTitle className="text-sm font-semibold">Pilih Metode Pembayaran</CardTitle>
+                    </div>
+                    <CardDescription className="text-xs">
+                      QRIS bebas biaya layanan (mendukung DANA, ShopeePay, GoPay, OVO &amp; m-banking). Virtual Account
+                      menampilkan biaya kanal secara transparan.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {PAYMENT_CATEGORIES.map((group) => {
+                      const items = paymentMethods.filter((m) => m.category === group.id)
+                      if (items.length === 0) return null
+                      return (
+                        <div key={group.id} className="space-y-2">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                            {group.label}
+                          </p>
+                          <div className="space-y-2">
+                            {items.map((method) => {
+                              const isSelected = selectedMethod === method.code
+                              const fee = formatFeeDisplay(method)
+                              return (
+                                <button
+                                  key={method.code}
+                                  type="button"
+                                  onClick={() => setSelectedMethod(method.code)}
+                                  className={cn(
+                                    'flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-all',
+                                    isSelected
+                                      ? 'border-foreground bg-secondary/40 shadow-xs'
+                                      : 'border-border bg-card hover:border-foreground/40 hover:bg-secondary/20',
+                                  )}
+                                >
+                                  <div className="flex min-w-0 items-center gap-3">
+                                    <PaymentChannelBadge code={method.code} />
+                                    <div className="min-w-0">
+                                      <p className="truncate text-xs font-semibold text-foreground">{method.name}</p>
+                                      <p className="truncate text-[11px] text-muted-foreground">{method.description}</p>
+                                    </div>
                                   </div>
-                                </div>
-                                <div className="flex shrink-0 items-center gap-2.5">
-                                  <span
-                                    className={cn(
-                                      'rounded-md px-2 py-0.5 text-[10.5px] font-semibold tabular-nums',
-                                      fee.isFree
-                                        ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
-                                        : 'bg-secondary text-muted-foreground',
-                                    )}
-                                  >
-                                    {fee.label}
-                                  </span>
-                                  <span
-                                    className={cn(
-                                      'flex h-4 w-4 items-center justify-center rounded-full border',
-                                      isSelected ? 'border-foreground bg-foreground' : 'border-input',
-                                    )}
-                                  >
-                                    {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-background" />}
-                                  </span>
-                                </div>
-                              </button>
-                            )
-                          })}
+                                  <div className="flex shrink-0 items-center gap-2.5">
+                                    <span
+                                      className={cn(
+                                        'rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums',
+                                        fee.isFree
+                                          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                          : 'bg-secondary text-muted-foreground',
+                                      )}
+                                    >
+                                      {fee.label}
+                                    </span>
+                                    <span
+                                      className={cn(
+                                        'flex h-4 w-4 items-center justify-center rounded-full border',
+                                        isSelected ? 'border-foreground bg-foreground' : 'border-muted-foreground/40',
+                                      )}
+                                    >
+                                      {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-background" />}
+                                    </span>
+                                  </div>
+                                </button>
+                              )
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    )
-                  })}
-                </CardContent>
-              </Card>
+                      )
+                    })}
+                  </CardContent>
+                </Card>
+              )}
             </div>
 
             {/* KOLOM KANAN (5 Kolom): Ringkasan Tagihan + Voucher & Kredit Terpadu */}
@@ -634,7 +665,7 @@ export default function CheckoutPage() {
                               : 'Kode voucher tidak dapat diterapkan.'}
                           </p>
                         )}
-                        {appliedCoupon && !quoteQuery.isError && (
+                        {appliedCoupon && !quoteQuery.isError && !couponIneligible && (
                           <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-800 dark:text-emerald-300">
                             <span>
                               Voucher <strong>{appliedCoupon}</strong> diterapkan
@@ -651,6 +682,14 @@ export default function CheckoutPage() {
                               Hapus
                             </button>
                           </div>
+                        )}
+                        {couponEligibility && (
+                          <PromoEligibilityPanel
+                            eligibility={couponEligibility}
+                            returnTo={checkoutReturnTo}
+                            onRecheck={() => void quoteQuery.refetch()}
+                            isRechecking={quoteQuery.isFetching}
+                          />
                         )}
                       </>
                     )}
@@ -699,10 +738,12 @@ export default function CheckoutPage() {
                         Minimal tagihan gateway $1.00 diterapkan untuk transaksi berbayar.
                       </p>
                     )}
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Metode Dipilih</span>
-                      <span className="font-medium text-foreground">{currentMethod.name}</span>
-                    </div>
+                    {!isFreeCheckout && (
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Metode Dipilih</span>
+                        <span className="font-medium text-foreground">{currentMethod.name}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between text-muted-foreground">
                       <span>Biaya Layanan</span>
                       <span
@@ -775,10 +816,16 @@ export default function CheckoutPage() {
                       <Button
                         className="w-full gap-1.5 text-xs font-semibold"
                         size="sm"
-                        disabled={checkout.isPending}
+                        disabled={checkout.isPending || couponIneligible}
                         onClick={() => checkout.mutate()}
                       >
-                        {checkout.isPending ? 'Memproses Tagihan...' : 'Konfirmasi & Buat Tagihan'}
+                        {checkout.isPending
+                          ? isFreeCheckout
+                            ? 'Mengaktifkan Paket...'
+                            : 'Memproses Tagihan...'
+                          : isFreeCheckout
+                            ? 'Aktifkan Paket Gratis'
+                            : 'Konfirmasi & Buat Tagihan'}
                       </Button>
                     )}
                     <p className="text-center text-[11px] leading-relaxed text-muted-foreground">

@@ -219,12 +219,18 @@ func (h *AdminSystemHandler) AddSupportNote(c *gin.Context) {
 
 // PublicStatusHandler menyajikan mode platform tanpa sesi.
 type PublicStatusHandler struct {
-	public service.PublicStatusService
+	public           service.PublicStatusService
+	turnstileSiteKey string
 }
 
 // NewPublicStatusHandler merangkai handler status publik.
 func NewPublicStatusHandler(public service.PublicStatusService) *PublicStatusHandler {
 	return &PublicStatusHandler{public: public}
+}
+
+// SetTurnstileSiteKey memasang kunci publik Turnstile untuk diteruskan ke frontend.
+func (h *PublicStatusHandler) SetTurnstileSiteKey(siteKey string) {
+	h.turnstileSiteKey = siteKey
 }
 
 // Status menangani GET /api/v1/status.
@@ -233,6 +239,9 @@ func (h *PublicStatusHandler) Status(c *gin.Context) {
 	if err != nil {
 		c.Error(err)
 		return
+	}
+	if result != nil && h.turnstileSiteKey != "" {
+		result.TurnstileSiteKey = h.turnstileSiteKey
 	}
 	httpx.OK(c, "Status layanan", result)
 }

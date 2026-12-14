@@ -373,7 +373,10 @@ export default function LandingPage() {
         </section>
 
         {/* 6. CTA INVITE-ONLY: form pengajuan akses + sosmed + disclaimer ringkas */}
-        <InviteRequestSection socialLinks={status?.social_links} />
+        <InviteRequestSection
+          socialLinks={status?.social_links}
+          turnstileSiteKey={status?.turnstile_site_key}
+        />
         </div>
 
         {/* Transisi keluar: obsidian (#050507) -> terang (#f5f5f7) menyatu mulus ke footer */}
