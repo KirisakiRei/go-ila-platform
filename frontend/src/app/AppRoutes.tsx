@@ -52,9 +52,8 @@ const AdminSignalTracePage = lazy(() => import('@/pages/admin/AdminSignalTracePa
 const AdminUserDetailPage = lazy(() => import('@/pages/admin/AdminUserDetailPage'))
 const AdminUsersPage = lazy(() => import('@/pages/admin/AdminUsersPage'))
 const AdminInvitesPage = lazy(() => import('@/pages/admin/AdminInvitesPage'))
-const AdminSystemHealthHub = lazy(() =>
-  import('@/pages/admin/AdminHubPages').then((m) => ({ default: m.AdminSystemHealthHub })),
-)
+const AdminHealthPage = lazy(() => import('@/pages/admin/AdminHealthPage'))
+const AdminDiscordPage = lazy(() => import('@/pages/admin/AdminDiscordPage'))
 const AdminSystemControlHub = lazy(() =>
   import('@/pages/admin/AdminHubPages').then((m) => ({ default: m.AdminSystemControlHub })),
 )
@@ -155,6 +154,30 @@ function ShellPage({ children }: { children: ReactNode }) {
   const { user } = useAuthContext()
   if (!user) return null
   return <AppShell user={user}>{children}</AppShell>
+}
+
+export /**
+ * RedirectLegacyTab menjaga bookmark/tautan lama yang membawa query `?tab=`
+ * agar mendarat di tab tujuan yang benar tanpa kehilangan konteks.
+ */
+function RedirectLegacyTab({
+  to,
+  defaultTab,
+  tabOverrides,
+}: {
+  to: string
+  defaultTab?: string
+  tabOverrides?: Record<string, string>
+}) {
+  const { search } = useLocation()
+  const params = new URLSearchParams(search)
+  const rawTab = params.get('tab') ?? params.get('subtab') ?? ''
+  if (rawTab && tabOverrides?.[rawTab]) {
+    return <Navigate to={tabOverrides[rawTab]} replace />
+  }
+  const nextTab = rawTab || defaultTab
+  const target = nextTab ? `${to}?tab=${encodeURIComponent(nextTab)}` : to
+  return <Navigate to={target} replace />
 }
 
 export function AppRoutes() {
@@ -541,20 +564,25 @@ export function AppRoutes() {
         />
         <Route path="/admin/paket" element={<Navigate to="/admin/tagihan?tab=paket" replace />} />
         <Route
-          path="/admin/pairs"
+          path="/admin/pair"
           element={
             <AdminPage>
               <AdminPairsPage />
             </AdminPage>
           }
         />
+        <Route path="/admin/pairs" element={<Navigate to="/admin/pair" replace />} />
         <Route
-          path="/admin/kupon"
+          path="/admin/promo"
           element={
             <AdminPage>
               <AdminPromoHub />
             </AdminPage>
           }
+        />
+        <Route
+          path="/admin/kupon"
+          element={<RedirectLegacyTab to="/admin/promo" defaultTab="kupon" />}
         />
         <Route
           path="/admin/tagihan"
@@ -564,9 +592,9 @@ export function AppRoutes() {
             </AdminPage>
           }
         />
-        <Route path="/admin/trial" element={<Navigate to="/admin/kupon?tab=trial" replace />} />
+        <Route path="/admin/trial" element={<Navigate to="/admin/promo?tab=trial" replace />} />
         <Route
-          path="/admin/laporan-bug"
+          path="/admin/dukungan"
           element={
             <AdminPage>
               <AdminSupportHub />
@@ -574,8 +602,12 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="/admin/laporan-bug"
+          element={<RedirectLegacyTab to="/admin/dukungan" defaultTab="bug" />}
+        />
+        <Route
           path="/admin/kode-kredit"
-          element={<Navigate to="/admin/kupon?tab=kredit" replace />}
+          element={<Navigate to="/admin/promo?tab=kredit" replace />}
         />
         <Route
           path="/admin/laporan"
@@ -595,30 +627,26 @@ export function AppRoutes() {
         />
         <Route
           path="/admin/pengaturan-sistem"
-          element={<Navigate to="/admin/pemeliharaan?tab=flags" replace />}
+          element={<Navigate to="/admin/kontrol-sistem?tab=flags" replace />}
         />
         <Route
           path="/admin/kesehatan"
           element={
             <AdminPage>
-              <AdminSystemHealthHub />
+              <RequireAdminPermission permission="system.view">
+                <AdminHealthPage />
+              </RequireAdminPermission>
             </AdminPage>
           }
         />
-        <Route
-          path="/admin/engine"
-          element={<Navigate to="/admin/kesehatan?tab=engine" replace />}
-        />
-        <Route
-          path="/admin/runner"
-          element={<Navigate to="/admin/kesehatan?tab=runner" replace />}
-        />
+        <Route path="/admin/engine" element={<Navigate to="/admin/kesehatan" replace />} />
+        <Route path="/admin/runner" element={<Navigate to="/admin/kesehatan" replace />} />
         <Route
           path="/admin/kesehatan-broker"
-          element={<Navigate to="/admin/kesehatan?tab=broker" replace />}
+          element={<Navigate to="/admin/kesehatan" replace />}
         />
         <Route
-          path="/admin/pemeliharaan"
+          path="/admin/kontrol-sistem"
           element={
             <AdminPage>
               <AdminSystemControlHub />
@@ -626,8 +654,24 @@ export function AppRoutes() {
           }
         />
         <Route
-          path="/admin/dukungan"
-          element={<Navigate to="/admin/laporan-bug?tab=dukungan" replace />}
+          path="/admin/pemeliharaan"
+          element={
+            <RedirectLegacyTab
+              to="/admin/kontrol-sistem"
+              defaultTab="mode"
+              tabOverrides={{ discord: '/admin/discord' }}
+            />
+          }
+        />
+        <Route
+          path="/admin/discord"
+          element={
+            <AdminPage>
+              <RequireAdminPermission permission="system.settings">
+                <AdminDiscordPage />
+              </RequireAdminPermission>
+            </AdminPage>
+          }
         />
         <Route
           path="/admin/konten"
@@ -666,7 +710,57 @@ export function AppRoutes() {
             </AdminPage>
           }
         />
-        <Route path="/admin/rbac" element={<Navigate to="/admin/audit?tab=rbac" replace />} />
+        {/* Backtest di dalam panel admin tanpa perlu keluar ke dashboard pelanggan. */}
+        <Route
+          path="/admin/backtest"
+          element={
+            <AdminPage>
+              <RequireAdminPermission permission="signal.view">
+                <BacktestPage />
+              </RequireAdminPermission>
+            </AdminPage>
+          }
+        />
+        <Route
+          path="/admin/backtest/riwayat"
+          element={
+            <AdminPage>
+              <RequireAdminPermission permission="signal.view">
+                <BacktestHistoryPage />
+              </RequireAdminPermission>
+            </AdminPage>
+          }
+        />
+        <Route
+          path="/admin/backtest/:id"
+          element={
+            <AdminPage>
+              <RequireAdminPermission permission="signal.view">
+                <BacktestDetailPage />
+              </RequireAdminPermission>
+            </AdminPage>
+          }
+        />
+        <Route
+          path="/admin/backtest/:id/:seq"
+          element={
+            <AdminPage>
+              <RequireAdminPermission permission="signal.view">
+                <BacktestEntryPage />
+              </RequireAdminPermission>
+            </AdminPage>
+          }
+        />
+        <Route
+          path="/admin/rbac"
+          element={
+            <RedirectLegacyTab
+              to="/admin/audit"
+              defaultTab="role"
+              tabOverrides={{ user: '/admin/audit?tab=staf', role: '/admin/audit?tab=role' }}
+            />
+          }
+        />
 
         {/* Dokumen legal boleh dibaca tanpa masuk. */}
         <Route path="/legal" element={<LegalCenterPage />} />

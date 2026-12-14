@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-
 import { Alert, Button, Input, Label } from '@/components/ui'
 import { adminAuthApi, type AdminLoginResult } from '@/lib/admin-api'
 import { useAdminAuth } from '@/features/admin/admin-auth-context'
+import { useApplyUserDashboardTheme } from '@/lib/theme'
 import { Logo } from '@/components/brand/Logo'
 
 /**
@@ -15,6 +15,7 @@ import { Logo } from '@/components/brand/Logo'
  * admin lain, bukan oleh siapa pun yang menemukan halamannya.
  */
 export default function AdminLoginPage() {
+  useApplyUserDashboardTheme()
   const navigate = useNavigate()
   const { signIn } = useAdminAuth()
 
@@ -78,23 +79,21 @@ export default function AdminLoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f5f5f7] px-4 py-10">
-      <div className="w-full max-w-sm">
+    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
+      <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 sm:p-7">
         <div className="flex items-center gap-2.5">
-          <Logo alt="ILA Admin" theme="light" className="h-8 w-auto" />
-          <span className="text-sm font-bold tracking-tight text-[#09090b]">ILA Admin</span>
+          <Logo alt="ILA Admin" className="h-8 w-auto" />
+          <span className="text-sm font-bold tracking-tight text-foreground">ILA Admin</span>
         </div>
-
-        <h1 className="mt-6 text-[24px] font-semibold tracking-tight text-[#09090b]">
+        <h1 className="mt-6 text-2xl font-semibold tracking-tight text-foreground">
           Masuk ke panel admin
         </h1>
-        <p className="mt-2 text-[13px] leading-relaxed text-[#52525b]">
+        <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
           Halaman ini hanya untuk akun pengelola. Akun pelanggan tidak dapat masuk di sini.
         </p>
-
         {error && (
           <div className="mt-5">
-            <Alert>{error}</Alert>
+            <Alert variant="destructive">{error}</Alert>
           </div>
         )}
 
@@ -155,8 +154,8 @@ export default function AdminLoginPage() {
           </form>
         )}
 
-        <p className="mt-6 text-[11px] leading-relaxed text-[#a1a1aa]">
-          Akun admin tidak dibuat lewat pendaftaran. Tambahkan akun pengelola dari menu Pengguna di
+        <p className="mt-6 text-xs leading-relaxed text-muted-foreground">
+          Akun admin tidak dibuat lewat pendaftaran. Tambahkan akun pengelola dari menu Audit &amp; Tim di
           dalam panel admin.
         </p>
       </div>

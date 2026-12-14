@@ -2,9 +2,13 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminTrialApi } from '@/lib/admin-api'
 import { formatInvoice } from '@/features/admin/lib/format'
+import { useDebouncedValue } from '@/features/admin/hooks/use-debounce'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import {
-  Alert,
+  AdminNoticeBanner,
+  type AdminNotice,
+} from '@/features/admin/components/AdminNoticeBanner'
+import {
   Badge,
   Button,
   Card,
@@ -21,7 +25,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  usePaginasiLokal,
 } from '@/components/ui'
 import type { AdminTrialItem } from '@/types/admin'
 
@@ -43,29 +46,36 @@ export default function AdminTrialsPage() {
   const queryClient = useQueryClient()
   const { can } = usePermissions()
   const [status, setStatus] = useState('')
-  const [notice, setNotice] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 300)
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(20)
+  const [notice, setNotice] = useState<AdminNotice | null>(null)
   const [selected, setSelected] = useState<AdminTrialItem | null>(null)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin', 'trials', status],
-    queryFn: () => adminTrialApi.list({ status }),
+    queryKey: ['admin', 'trials', status, debouncedSearch, page, perPage],
+    queryFn: () =>
+      adminTrialApi.list({ status, q: debouncedSearch, page, per_page: perPage }),
   })
 
-  const rows = useMemo(() => data ?? [], [data])
-
-
-  // Daftar dipecah per halaman agar tabel panjang tidak memaksa menggulir jauh.
-
-  const paginasi = usePaginasiLokal(rows)
+  const rows = useMemo(() => data?.data ?? [], [data])
+  const meta = data?.meta
+  const totalItems = meta?.total_items ?? meta?.total ?? rows.length
+  const totalPages = Math.max(1, meta?.total_pages ?? 1)
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['admin', 'trials'] })
 
   const end = useMutation({
     mutationFn: (id: string) => adminTrialApi.end(id, 'Dihentikan dari panel admin'),
     onSuccess: () => {
-      setNotice('Uji coba dihentikan. Akun kembali ke paket aslinya.')
+      setNotice({ kind: 'success', text: 'Uji coba dihentikan. Akun kembali ke paket aslinya.' })
       invalidate()
     },
-    onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal menghentikan trial.'),
+    onError: (error) =>
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : 'Gagal menghentikan trial.',
+      }),
   })
 
   return (
@@ -75,18 +85,48 @@ export default function AdminTrialsPage() {
         description="Trial 7 hari: paket Basic, satu akun broker, seluruh eksekusi simulasi."
       />
 
-      {notice && <Alert>{notice}</Alert>}
+      <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
       <Card className="p-3">
-        <Select
-          aria-label="Filter status uji coba"
-          value={status}
-          onChange={(event) => setStatus(event.target.value)}
-        >
-          <option value="">Semua</option>
-          <option value="active">Berjalan</option>
-          <option value="ended">Berakhir</option>
-        </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            placeholder="Cari nama atau email pengguna"
+            aria-label="Cari pengguna trial"
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
+            className="min-w-[200px] flex-1"
+          />
+          <Select
+            aria-label="Filter status uji coba"
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value)
+              setPage(1)
+            }}
+            className="w-full sm:w-44"
+          >
+            <option value="">Semua status</option>
+            <option value="active">Berjalan</option>
+            <option value="ended">Berakhir</option>
+          </Select>
+          {(search || status) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSearch('')
+                setStatus('')
+                setPage(1)
+              }}
+            >
+              Reset filter
+            </Button>
+          )}
+        </div>
       </Card>
 
       {isLoading && <Skeleton className="h-40 w-full" />}
@@ -99,34 +139,34 @@ export default function AdminTrialsPage() {
       )}
 
       {rows.length > 0 && (
-        <Card className="overflow-x-auto">
+        <Card>
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Pengguna</TableHead>
                 <TableHead>Paket asli</TableHead>
-                <TableHead>Mulai</TableHead>
-                <TableHead>Berakhir</TableHead>
+                <TableHead className="hidden md:table-cell">Mulai</TableHead>
+                <TableHead className="hidden sm:table-cell">Berakhir</TableHead>
                 <TableHead className="text-right">Sisa hari</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Tindakan</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {paginasi.baris.map((row) => (
+              {rows.map((row) => (
                 <TableRow key={row.user_id}>
-                  <TableCell className="text-[12px]">
+                  <TableCell className="text-xs">
                     <span className="font-medium">{row.name}</span>
-                    <span className="block text-[11px] text-muted-foreground">{row.email}</span>
+                    <span className="block text-xs text-muted-foreground">{row.email}</span>
                   </TableCell>
-                  <TableCell className="text-[12px] uppercase">{row.tier}</TableCell>
-                  <TableCell className="text-[11px] text-muted-foreground">
+                  <TableCell className="text-xs uppercase">{row.tier}</TableCell>
+                  <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
                     {formatInvoice(row.started_at?.wib)}
                   </TableCell>
-                  <TableCell className="text-[11px] text-muted-foreground">
+                  <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
                     {formatInvoice(row.expires_at?.wib)}
                   </TableCell>
-                  <TableCell className="text-right text-[12px] tabular-nums">
+                  <TableCell className="text-right text-xs tabular-nums">
                     {row.status === 'active' ? row.days_remaining : '—'}
                   </TableCell>
                   <TableCell>
@@ -150,23 +190,27 @@ export default function AdminTrialsPage() {
                         </Button>
                       </div>
                     ) : (
-                      <span className="text-[11px] text-muted-foreground">—</span>
+                      <span className="text-xs text-muted-foreground">—</span>
                     )}
                   </TableCell>
                 </TableRow>
               ))}
-            </TableBody>          </Table>
-          {paginasi.total > 0 && (
+            </TableBody>
+          </Table>
+          {totalItems > 0 && (
             <div className="border-t border-border px-3 py-2">
               <Pagination
-                page={paginasi.page}
-                totalPages={paginasi.totalPages}
-                shown={paginasi.baris.length}
-                total={paginasi.total}
+                page={meta?.current_page ?? meta?.page ?? page}
+                totalPages={totalPages}
+                shown={rows.length}
+                total={totalItems}
                 unit="uji coba"
-                pageSize={paginasi.pageSize}
-                onPageChange={paginasi.setPage}
-                onPageSizeChange={paginasi.setPageSize}
+                pageSize={perPage}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPerPage(next)
+                  setPage(1)
+                }}
               />
             </div>
           )}
@@ -179,10 +223,10 @@ export default function AdminTrialsPage() {
           onClose={() => setSelected(null)}
           onDone={(message) => {
             setSelected(null)
-            setNotice(message)
+            setNotice({ kind: 'success', text: message })
             invalidate()
           }}
-          onError={setNotice}
+          onError={(msg) => setNotice({ kind: 'error', text: msg })}
         />
       )}
     </>

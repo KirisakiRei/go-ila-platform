@@ -1,10 +1,11 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  Clock,
   Layers,
   Minus,
   Users,
@@ -17,12 +18,15 @@ import {
   Input,
   Label,
   PageHeader,
+  Pagination,
   Select,
   Skeleton,
   StatusPill,
 } from '@/components/ui'
 import { adminSignalApi } from '@/lib/admin-api'
 import { formatNumber } from '@/lib/format'
+import { formatInvoice } from '@/features/admin/lib/format'
+import { useDebouncedValue } from '@/features/admin/hooks/use-debounce'
 import { SIGNAL_LABEL, SIGNAL_TONE } from '@/features/signals/lib/status'
 import type { SignalStatus } from '@/types/api'
 import { Can } from '@/features/admin/components/Can'
@@ -44,6 +48,21 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
   { value: 'REJECTED', label: 'Ditolak user' },
   { value: 'SKIPPED', label: 'Dilewati' },
 ]
+
+const STATUS_HELP: Record<string, string> = {
+  WAIT_HTF_SWEEP: 'Menunggu harga menyapu likuiditas pada timeframe besar (HTF).',
+  WAIT_HTF_CANDLE_CLOSE: 'Sweep terjadi; menunggu penutupan candle HTF untuk validasi.',
+  WAIT_LTF_CISD: 'Menunggu konfirmasi perubahan struktur (CISD) di timeframe kecil (LTF).',
+  READY_TO_ENTRY: 'Setup terkonfirmasi lengkap dan siap dieksekusi Runner.',
+  INVALIDATED: 'Setup batal karena struktur harga menembus batas invalidasi.',
+  ACKED: 'Sinyal telah dikonfirmasi atau disetujui oleh pengguna.',
+  CONSUMED: 'Order berhasil dieksekusi pada akun broker penerima.',
+  EXPIRED: 'Masa berlaku sinyal habis sebelum sempat dieksekusi.',
+  CANCELLED: 'Sinyal dibatalkan oleh sistem atau aturan risiko.',
+  SUPERSEDED: 'Digantikan oleh setup baru yang lebih segar pada pair yang sama.',
+  REJECTED: 'Pengguna menolak persetujuan eksekusi sinyal ini.',
+  SKIPPED: 'Dilewati karena batas risiko, saldo, atau mode platform.',
+}
 
 
 
@@ -105,9 +124,12 @@ export default function AdminSignalsPage() {
   const from = params.get('from') || range.from
   const to = params.get('to') || range.to
   const status = params.get('status') || ''
-  const symbol = params.get('symbol') || ''
-  const strategy = params.get('strategy') || ''
+  const [symbolInput, setSymbolInput] = useState(() => params.get('symbol') || '')
+  const [strategyInput, setStrategyInput] = useState(() => params.get('strategy') || '')
+  const debouncedSymbol = useDebouncedValue(symbolInput.trim().toUpperCase(), 300)
+  const debouncedStrategy = useDebouncedValue(strategyInput.trim(), 300)
   const page = Math.max(1, Number(params.get('page') || '1'))
+  const perPage = Math.max(10, Number(params.get('per_page') || '25') || 25)
 
   const update = (patch: Record<string, string>, resetPage = true) => {
     const next = new URLSearchParams(params)
@@ -120,8 +142,16 @@ export default function AdminSignalsPage() {
   }
 
   const query = useMemo(
-    () => ({ page, per_page: 25, from, to, status, symbol, strategy }),
-    [page, from, to, status, symbol, strategy],
+    () => ({
+      page,
+      per_page: perPage,
+      from,
+      to,
+      status,
+      symbol: debouncedSymbol,
+      strategy: debouncedStrategy,
+    }),
+    [page, perPage, from, to, status, debouncedSymbol, debouncedStrategy],
   )
 
   const { data, isLoading, isError, error } = useQuery({
@@ -184,8 +214,12 @@ export default function AdminSignalsPage() {
               id="signal-symbol"
               className="mt-1"
               placeholder="mis. XAUUSD"
-              value={symbol}
-              onChange={(event) => update({ symbol: event.target.value.toUpperCase() })}
+              value={symbolInput}
+              onChange={(event) => {
+                const next = event.target.value.toUpperCase()
+                setSymbolInput(next)
+                update({ symbol: next })
+              }}
             />
           </div>
           <div>
@@ -194,15 +228,23 @@ export default function AdminSignalsPage() {
               id="signal-strategy"
               className="mt-1"
               placeholder="mis. ila-2.0"
-              value={strategy}
-              onChange={(event) => update({ strategy: event.target.value })}
+              value={strategyInput}
+              onChange={(event) => {
+                const next = event.target.value
+                setStrategyInput(next)
+                update({ strategy: next })
+              }}
             />
           </div>
           <div className="flex items-end">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setParams(new URLSearchParams(), { replace: true })}
+              onClick={() => {
+                setSymbolInput('')
+                setStrategyInput('')
+                setParams(new URLSearchParams(), { replace: true })
+              }}
             >
               Atur ulang filter
             </Button>
@@ -263,19 +305,30 @@ export default function AdminSignalsPage() {
                         </span>
                       </div>
 
-                      <span title={row.status}>
+                      <span title={STATUS_HELP[row.status] ?? row.status}>
                         <StatusPill tone={SIGNAL_TONE[row.status as SignalStatus] ?? 'neutral'}>
                           {SIGNAL_LABEL[row.status as SignalStatus] ?? row.status}
                         </StatusPill>
                       </span>
                     </div>
 
-                    {/* Subheader: Engine & Versi Strategi */}
-                    <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                      <Layers className="h-3 w-3 shrink-0" />
-                      <span>{row.strategy_version ? row.strategy_version.toUpperCase() : 'ILA 2.0'}</span>
+                    {/* Subheader: Engine, Versi Strategi, & Waktu Terbit WIB */}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1">
+                        <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{row.strategy_version ? row.strategy_version.toUpperCase() : 'ILA 2.0'}</span>
+                      </span>
                       <span>·</span>
                       <span>RR {formatNumber(row.risk_reward)}</span>
+                      {row.published_at?.wib && (
+                        <>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>{formatInvoice(row.published_at.wib)} WIB</span>
+                          </span>
+                        </>
+                      )}
                     </div>
 
                     {/* Parameter Harga (Entry, SL, TP) */}
@@ -342,29 +395,18 @@ export default function AdminSignalsPage() {
             })}
           </div>
 
-          {/* Baris Pagination */}
-          <Card className="flex flex-wrap items-center justify-between gap-2 p-3">
-            <p className="text-[12px] text-muted-foreground">
-              {meta ? `${meta.total} sinyal · halaman ${meta.page} dari ${meta.total_pages || 1}` : ''}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => update({ page: String(page - 1) }, false)}
-              >
-                Sebelumnya
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!meta || page >= (meta.total_pages || 1)}
-                onClick={() => update({ page: String(page + 1) }, false)}
-              >
-                Berikutnya
-              </Button>
-            </div>
+          {/* Baris Pagination standar */}
+          <Card className="px-3 py-2">
+            <Pagination
+              page={meta?.current_page ?? meta?.page ?? page}
+              totalPages={Math.max(1, meta?.total_pages ?? 1)}
+              shown={rows.length}
+              total={meta?.total_items ?? meta?.total ?? rows.length}
+              unit="sinyal"
+              pageSize={perPage}
+              onPageChange={(nextPage) => update({ page: String(nextPage) }, false)}
+              onPageSizeChange={(nextSize) => update({ per_page: String(nextSize) }, true)}
+            />
           </Card>
         </div>
       )}

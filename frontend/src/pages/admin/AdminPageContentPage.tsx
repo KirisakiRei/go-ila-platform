@@ -392,39 +392,41 @@ function PageEditor({ slug }: { slug: string }) {
                             : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
                         )}
                       >
-                        <div
-                          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5"
-                          onClick={() => setSelectedNode({ type: 'section', index })}
-                        >
+                        <div className="flex min-w-0 flex-1 items-center gap-1">
                           {section.items.length > 0 ? (
                             <button
                               type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                toggleExpand(index)
-                              }}
-                              className="rounded p-0.5 hover:bg-background"
+                              aria-label={`${isExpanded ? 'Tutup' : 'Buka'} daftar butir ${section.title || section.key}`}
+                              aria-expanded={isExpanded}
+                              onClick={() => toggleExpand(index)}
+                              className="inline-flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               {isExpanded ? (
-                                <ChevronDown className="h-3 w-3" />
+                                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                               ) : (
-                                <ChevronRight className="h-3 w-3" />
+                                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                               )}
                             </button>
                           ) : (
-                            <Layers className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center">
+                              <Layers className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                            </span>
                           )}
-                          <span className="truncate text-[13px]">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedNode({ type: 'section', index })}
+                            className="min-w-0 flex-1 truncate rounded px-1 py-1 text-left text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
                             {section.title || section.key}
-                          </span>
+                          </button>
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1">
-                          <Badge variant="outline" className="text-[10px] py-0 px-1.5">
+                          <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
                             {section.kind}
                           </Badge>
                           {!section.is_published && (
-                            <EyeOff className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                            <EyeOff className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                           )}
                         </div>
                       </div>
@@ -433,13 +435,14 @@ function PageEditor({ slug }: { slug: string }) {
                       {isExpanded && section.items.length > 0 && (
                         <div className="mt-0.5 ml-5 space-y-0.5 border-l border-border pl-2">
                           {section.items.map((item, itemIndex) => (
-                            <div
+                            <button
                               key={`${item.label}-${itemIndex}`}
+                              type="button"
                               onClick={() => setSelectedNode({ type: 'section', index })}
-                              className="cursor-pointer truncate rounded px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+                              className="block w-full truncate rounded px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               • {item.label || `Butir ${itemIndex + 1}`}
-                            </div>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -716,9 +719,11 @@ function SectionFocusedEditor({
                     {itemLabel} {itemIndex + 1}
                   </span>
                   <Button
+                    type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-7 text-destructive hover:bg-destructive/10"
+                    className="h-8 w-8 p-0 text-destructive hover:bg-destructive/10"
+                    aria-label={`Hapus ${itemLabel} ${itemIndex + 1}`}
                     onClick={() => onRemoveItem(itemIndex)}
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

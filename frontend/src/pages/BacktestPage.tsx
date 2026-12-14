@@ -11,11 +11,11 @@
  * entry.
  */
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { ArrowRight, Clock, History, Lock } from 'lucide-react'
 import { Button, Card, CardContent, EmptyState, PageHeader, Section, Skeleton } from '@/components/ui'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
-import { useBacktestRun, useBacktestTrades, usePairCatalog } from '@/lib/queries'
+import { useBacktestPairCatalog, useBacktestRun, useBacktestTrades } from '@/lib/queries'
 import { canUseBacktest } from '@/lib/tier'
 import type { BacktestStatus } from '@/types/api'
 import { BacktestForm } from '@/features/backtest/components/BacktestForm'
@@ -24,11 +24,13 @@ import { BacktestTradeTable } from '@/features/backtest/components/BacktestTrade
 import { labelRingkas } from '@/features/backtest/lib/status'
 
 export default function BacktestPage() {
+  const { pathname } = useLocation()
+  const isAdminPortal = pathname.startsWith('/admin/backtest')
+  const basePath = isAdminPortal ? '/admin/backtest' : '/backtest'
   const { user } = useAuthContext()
   const tier = user?.tier ?? 'free'
-  const allowed = canUseBacktest(tier, user?.role)
-
-  const { data: katalog } = usePairCatalog()
+  const allowed = isAdminPortal || canUseBacktest(tier, user?.role)
+  const { data: katalog } = useBacktestPairCatalog()
   const symbols = katalog?.symbols ?? []
 
   const [symbol, setSymbol] = useState('')
@@ -86,7 +88,7 @@ export default function BacktestPage() {
         description="Uji metode ILA 2.0 pada data historis: seluruh tahapan dari radar sampai hasil, beserta statistik dan kurva ekuitasnya."
         actions={
           <Button asChild variant="outline" size="sm">
-            <Link to="/backtest/riwayat">
+            <Link to={`${basePath}/riwayat`}>
               <History className="h-4 w-4" aria-hidden="true" />
               Riwayat
             </Link>

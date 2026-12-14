@@ -99,8 +99,18 @@ export const accountApi = {
     }),
 }
 
+function isAdminBacktestContext(): boolean {
+  return typeof window !== 'undefined' && window.location.pathname.startsWith('/admin/backtest')
+}
+
+function backtestPrefix(): string {
+  return isAdminBacktestContext() ? '/admin/backtest' : '/backtest'
+}
+
 export const pairApi = {
   catalog: () => request<PairCatalogResponse>('/pairs'),
+  backtestCatalog: () =>
+    request<PairCatalogResponse>(isAdminBacktestContext() ? '/admin/backtest/pairs' : '/pairs'),
 }
 
 /** Simulasi risiko: satu tempat hitungan lot, dipakai pratinjau di detail akun. */
@@ -239,32 +249,31 @@ export const tradingApi = {
  */
 export const backtestApi = {
   coverage: (symbol: string, periksaUlang = false) =>
-    request<BacktestCoverage>('/backtest/coverage', {
+    request<BacktestCoverage>(`${backtestPrefix()}/coverage`, {
       query: { symbol, periksa_ulang: periksaUlang },
       // Pemeriksaan pertama menghubungi feed empat kali, jadi butuh waktu jauh
       // lebih panjang daripada permintaan biasa.
       timeoutMs: 60_000,
     }),
-  quota: () => request<BacktestQuota>('/backtest/quota'),
+  quota: () => request<BacktestQuota>(`${backtestPrefix()}/quota`),
   create: (payload: BacktestCreatePayload) =>
-    request<BacktestRun>('/backtest', { method: 'POST', body: payload }),
-  detail: (id: string) => request<BacktestRunDetail>(`/backtest/${encodeURIComponent(id)}`),
+    request<BacktestRun>(backtestPrefix(), { method: 'POST', body: payload }),
+  detail: (id: string) => request<BacktestRunDetail>(`${backtestPrefix()}/${encodeURIComponent(id)}`),
   trades: (id: string, limit = 200, offset = 0) =>
-    requestList<BacktestTrade>(`/backtest/${encodeURIComponent(id)}/trades`, {
+    requestList<BacktestTrade>(`${backtestPrefix()}/${encodeURIComponent(id)}/trades`, {
       query: { limit, offset },
     }),
   trade: (id: string, seq: number) =>
-    request<BacktestTradeDetail>(`/backtest/${encodeURIComponent(id)}/trades/${seq}`),
+    request<BacktestTradeDetail>(`${backtestPrefix()}/${encodeURIComponent(id)}/trades/${seq}`),
   /**
    * history mengambil daftar run yang sudah ada.
    *
-   * `total` ikut dibaca karena halaman riwayat perlu membagi daftar menjadi
-   * halaman. Tanpa total, tombol halaman berikutnya tidak bisa ditampilkan
-   * meski server mengirimkannya.
+   * Jumlah halaman dikembalikan di meta.total supaya antarmuka bisa
+   * menampilkan tombol halaman tanpa memuat seluruh riwayat sekali jalan.
    */
   history: (limit = 20, offset = 0) =>
-    requestList<BacktestRun>('/backtest/history', { query: { limit, offset } }),
-  remove: (id: string) => request<void>(`/backtest/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    requestList<BacktestRun>(`${backtestPrefix()}/history`, { query: { limit, offset } }),
+  remove: (id: string) => request<void>(`${backtestPrefix()}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 }
 
 export const marketApi = {

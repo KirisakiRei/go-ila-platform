@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { adminAuditApi } from '@/lib/admin-api'
+import { adminAuditApi, adminUserApi } from '@/lib/admin-api'
 import { formatInvoice } from '@/features/admin/lib/format'
+import { useDebouncedValue } from '@/features/admin/hooks/use-debounce'
+import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import {
+  Button,
   Card,
   EmptyState,
   Input,
@@ -20,6 +23,23 @@ import {
 } from '@/components/ui'
 import type { AuditEntry } from '@/types/admin'
 
+const TARGET_TYPE_OPTIONS = [
+  { value: 'user', label: 'Pengguna' },
+  { value: 'account', label: 'Akun broker' },
+  { value: 'invoice', label: 'Invoice' },
+  { value: 'plan', label: 'Paket' },
+  { value: 'coupon', label: 'Kupon' },
+  { value: 'credit_code', label: 'Kode kredit' },
+  { value: 'setting', label: 'Pengaturan sistem' },
+  { value: 'role', label: 'Role & izin' },
+  { value: 'pair', label: 'Katalog pair' },
+  { value: 'invite', label: 'Undangan' },
+  { value: 'bug', label: 'Laporan bug' },
+  { value: 'cms', label: 'Konten & halaman' },
+  { value: 'legal', label: 'Dokumen legal' },
+  { value: 'system', label: 'Mode sistem' },
+] as const
+
 /**
  * AdminAuditPage menampilkan jejak audit.
  *
@@ -27,22 +47,42 @@ import type { AuditEntry } from '@/types/admin'
  * yang tumbuh paling cepat (plans/24 §4.3). Bawaannya 7 hari terakhir.
  */
 export default function AdminAuditPage() {
-  const today = new Date()
-  const weekAgo = new Date(today.getTime() - 6 * 24 * 60 * 60 * 1000)
+  const { can } = usePermissions()
+  const today = useMemo(() => new Date(), [])
+  const defaultFrom = useMemo(
+    () => isoDate(new Date(today.getTime() - 6 * 24 * 60 * 60 * 1000)),
+    [today],
+  )
+  const defaultTo = useMemo(() => isoDate(today), [today])
 
-  const [from, setFrom] = useState(isoDate(weekAgo))
-  const [to, setTo] = useState(isoDate(today))
+  const [from, setFrom] = useState(defaultFrom)
+  const [to, setTo] = useState(defaultTo)
   const [action, setAction] = useState('')
   const [targetType, setTargetType] = useState('')
   const [actorID, setActorID] = useState('')
+  const debouncedActorID = useDebouncedValue(actorID, 300)
   const [cursor, setCursor] = useState<string | undefined>(undefined)
   const [trail, setTrail] = useState<string[]>([])
-  /** Jumlah baris per halaman; dikirim ke server sebagai per_page. */
   const [ukuranHalaman, setUkuranHalaman] = useState(50)
 
+  const staffQuery = useQuery({
+    queryKey: ['admin', 'users', 'staff-options'],
+    queryFn: () => adminUserApi.list({ role: 'admin', per_page: 100 }),
+    enabled: can('user.view'),
+    staleTime: 60_000,
+  })
+
   const query = useMemo(
-    () => ({ from, to, action, target_type: targetType, actor_id: actorID, cursor, per_page: ukuranHalaman }),
-    [from, to, action, targetType, actorID, cursor, ukuranHalaman],
+    () => ({
+      from,
+      to,
+      action,
+      target_type: targetType,
+      actor_id: debouncedActorID,
+      cursor,
+      per_page: ukuranHalaman,
+    }),
+    [from, to, action, targetType, debouncedActorID, cursor, ukuranHalaman],
   )
 
   const { data, isLoading, isError, error } = useQuery({
@@ -54,10 +94,27 @@ export default function AdminAuditPage() {
 
   const rows: AuditEntry[] = data?.data ?? []
   const meta = data?.meta
+  const staffList = staffQuery.data?.data ?? []
+
+  const hasCustomFilter =
+    from !== defaultFrom ||
+    to !== defaultTo ||
+    action !== '' ||
+    targetType !== '' ||
+    actorID.trim() !== ''
 
   const resetCursor = () => {
     setCursor(undefined)
     setTrail([])
+  }
+
+  const resetFilters = () => {
+    setFrom(defaultFrom)
+    setTo(defaultTo)
+    setAction('')
+    setTargetType('')
+    setActorID('')
+    resetCursor()
   }
 
   return (
@@ -67,8 +124,8 @@ export default function AdminAuditPage() {
         description="Setiap tindakan admin tercatat. Catatan ini tidak bisa diubah atau dihapus siapa pun."
       />
 
-      <Card className="p-3">
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+      <Card className="space-y-3 p-3.5">
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
           <div className="flex flex-col gap-1">
             <Label htmlFor="from">Dari (WIB)</Label>
             <Input
@@ -121,27 +178,53 @@ export default function AdminAuditPage() {
                 resetCursor()
               }}
             >
-              <option value="">Semua</option>
-              <option value="user">Pengguna</option>
-              <option value="account">Akun broker</option>
-              <option value="invoice">Invoice</option>
-              <option value="plan">Paket</option>
-              <option value="coupon">Kupon</option>
+              <option value="">Semua sasaran</option>
+              {TARGET_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </Select>
           </div>
           <div className="flex flex-col gap-1">
-            <Label htmlFor="actor">ID pelaku</Label>
-            <Input
-              id="actor"
-              value={actorID}
-              placeholder="ID admin"
-              onChange={(event) => {
-                setActorID(event.target.value)
-                resetCursor()
-              }}
-            />
+            <Label htmlFor="actor">Pelaku (Staf)</Label>
+            {staffList.length > 0 ? (
+              <Select
+                id="actor"
+                value={actorID}
+                onChange={(event) => {
+                  setActorID(event.target.value)
+                  resetCursor()
+                }}
+              >
+                <option value="">Semua staf</option>
+                {staffList.map((staff) => (
+                  <option key={staff.id} value={staff.id}>
+                    {staff.name} ({staff.email})
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <Input
+                id="actor"
+                value={actorID}
+                placeholder="ID atau email admin"
+                onChange={(event) => {
+                  setActorID(event.target.value)
+                  resetCursor()
+                }}
+              />
+            )}
           </div>
         </div>
+
+        {hasCustomFilter && (
+          <div className="flex justify-end">
+            <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
+              Reset filter
+            </Button>
+          </div>
+        )}
       </Card>
 
       {isLoading && <Skeleton className="h-40 w-full" />}
@@ -149,40 +232,45 @@ export default function AdminAuditPage() {
       {isError && (
         <EmptyState
           title="Jejak audit gagal dimuat"
-          description={error instanceof Error ? error.message : 'Persempit rentang tanggal lalu coba lagi.'}
+          description={
+            error instanceof Error ? error.message : 'Persempit rentang tanggal lalu coba lagi.'
+          }
         />
       )}
 
       {!isLoading && !isError && rows.length === 0 && (
-        <EmptyState title="Tidak ada aktivitas" description="Tidak ada tindakan pada rentang ini." />
+        <EmptyState
+          title="Tidak ada aktivitas"
+          description="Tidak ada tindakan pada rentang dan filter ini."
+        />
       )}
 
       {rows.length > 0 && (
-        <Card className="overflow-x-auto">
+        <Card>
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Waktu (WIB)</TableHead>
                 <TableHead>Aksi</TableHead>
                 <TableHead>Pelaku</TableHead>
-                <TableHead>Sasaran</TableHead>
+                <TableHead className="hidden md:table-cell">Sasaran</TableHead>
                 <TableHead>Alasan</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell className="whitespace-nowrap text-[12px] text-muted-foreground">
+                  <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                     {formatInvoice(row.created_at.wib)}
                   </TableCell>
-                  <TableCell className="text-[12px] font-medium">{row.action}</TableCell>
-                  <TableCell className="text-[12px]">
+                  <TableCell className="text-xs font-medium">{row.action}</TableCell>
+                  <TableCell className="text-xs">
                     {row.actor_email || row.actor_id || 'sistem'}
                   </TableCell>
-                  <TableCell className="text-[12px] text-muted-foreground">
+                  <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
                     {row.target_type ? `${row.target_type}:${row.target_id.slice(0, 8)}` : '—'}
                   </TableCell>
-                  <TableCell className="max-w-[22rem] truncate text-[12px] text-muted-foreground">
+                  <TableCell className="max-w-[22rem] truncate text-xs text-muted-foreground">
                     {row.reason || '—'}
                   </TableCell>
                 </TableRow>
@@ -191,9 +279,6 @@ export default function AdminAuditPage() {
           </Table>
 
           <div className="border-t border-border px-3 py-2">
-            {/* Audit memakai kursor, bukan nomor halaman: hanya mundur dan maju
-                yang bermakna. Nomor halaman diturunkan dari panjang jejak agar
-                pengguna tetap tahu sedang di halaman berapa. */}
             <Pagination
               page={trail.length + 1}
               totalPages={meta?.next_cursor ? trail.length + 2 : trail.length + 1}
@@ -214,7 +299,6 @@ export default function AdminAuditPage() {
               }}
               onPageSizeChange={(ukuran) => {
                 setUkuranHalaman(ukuran)
-                // Ukuran berubah berarti kursor lama tidak lagi sebanding.
                 resetCursor()
               }}
             />

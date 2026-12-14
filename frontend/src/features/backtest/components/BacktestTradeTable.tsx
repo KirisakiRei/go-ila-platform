@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import {
   Badge,
@@ -29,6 +29,8 @@ export function BacktestTradeTable({
   /** Presisi harga mengikuti pair, bukan dua desimal tetap. */
   symbol: string
 }) {
+  const { pathname } = useLocation()
+  const basePath = pathname.startsWith('/admin/backtest') ? '/admin/backtest' : '/backtest'
   const isMobileCards = useIsTabletOrMobile()
   const paginasi = usePaginasiLokal(trades, isMobileCards ? 10 : 20)
 
@@ -53,7 +55,7 @@ export function BacktestTradeTable({
             return (
               <li key={trade.seq}>
                 <Link
-                  to={`/backtest/${encodeURIComponent(runID)}/${trade.seq}`}
+                  to={`${basePath}/${encodeURIComponent(runID)}/${trade.seq}`}
                   aria-label={`Buka detail entry ${trade.seq}, ${trade.arah} pada ${formatWaktu(trade.waktu_masuk)}`}
                   className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card p-3.5 shadow-xs transition-colors hover:bg-secondary/40 active:bg-secondary/60"
                 >
@@ -137,7 +139,7 @@ export function BacktestTradeTable({
                   <TableCell className="tabular text-muted-foreground">{trade.seq}</TableCell>
                   <TableCell className="tabular whitespace-nowrap">
                     <Link
-                      to={`/backtest/${encodeURIComponent(runID)}/${trade.seq}`}
+                      to={`${basePath}/${encodeURIComponent(runID)}/${trade.seq}`}
                       className="absolute inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                       aria-label={`Buka detail entry ${trade.seq}, ${trade.arah} pada ${formatWaktu(trade.waktu_masuk)}`}
                     >

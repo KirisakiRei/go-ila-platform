@@ -2,9 +2,13 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminCouponApi } from '@/lib/admin-api'
 import { dollarsToCents, formatInvoice, formatPercent, formatUSD } from '@/features/admin/lib/format'
+import { useDebouncedValue } from '@/features/admin/hooks/use-debounce'
 import { Can } from '@/features/admin/components/Can'
 import {
-  Alert,
+  AdminNoticeBanner,
+  type AdminNotice,
+} from '@/features/admin/components/AdminNoticeBanner'
+import {
   Badge,
   Button,
   Card,
@@ -22,7 +26,6 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  usePaginasiLokal,
 } from '@/components/ui'
 import type { CouponItem } from '@/types/admin'
 
@@ -44,30 +47,36 @@ export default function AdminCouponsPage() {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
-  const [notice, setNotice] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
+  const [perPage, setPerPage] = useState(20)
+  const debouncedSearch = useDebouncedValue(search, 300)
+  const [notice, setNotice] = useState<AdminNotice | null>(null)
   const [creating, setCreating] = useState(false)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin', 'coupons', status, search],
-    queryFn: () => adminCouponApi.list({ status, q: search }),
+    queryKey: ['admin', 'coupons', status, debouncedSearch, page, perPage],
+    queryFn: () =>
+      adminCouponApi.list({ status, q: debouncedSearch, page, per_page: perPage }),
   })
 
-  const rows: CouponItem[] = data ?? []
-
-
-  // Daftar dipecah per halaman agar tabel panjang tidak memaksa menggulir jauh.
-
-  const paginasi = usePaginasiLokal(rows)
+  const rows: CouponItem[] = data?.data ?? []
+  const meta = data?.meta
+  const totalItems = meta?.total_items ?? meta?.total ?? rows.length
+  const totalPages = Math.max(1, meta?.total_pages ?? 1)
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['admin', 'coupons'] })
 
   const disable = useMutation({
     mutationFn: (id: string) => adminCouponApi.disable(id, 'Dihentikan dari panel admin'),
     onSuccess: () => {
-      setNotice('Kupon dihentikan. Riwayat pemakaian tetap utuh.')
+      setNotice({ kind: 'success', text: 'Kupon dihentikan. Riwayat pemakaian tetap utuh.' })
       invalidate()
     },
-    onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal menghentikan kupon.'),
+    onError: (error) =>
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : 'Gagal menghentikan kupon.',
+      }),
   })
 
   return (
@@ -84,7 +93,7 @@ export default function AdminCouponsPage() {
         }
       />
 
-      {notice && <Alert>{notice}</Alert>}
+      <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
       <Modal
         open={creating}
@@ -96,26 +105,34 @@ export default function AdminCouponsPage() {
         <CreateCouponForm
           onDone={() => {
             setCreating(false)
-            setNotice('Kupon dibuat.')
+            setNotice({ kind: 'success', text: 'Kupon dibuat.' })
             invalidate()
           }}
           onCancel={() => setCreating(false)}
-          onError={(message) => setNotice(message)}
+          onError={(message) => setNotice({ kind: 'error', text: message })}
         />
       </Modal>
 
       <Card className="p-3">
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Input
             placeholder="Cari kode"
             value={search}
             aria-label="Cari kupon"
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value)
+              setPage(1)
+            }}
+            className="min-w-[200px] flex-1"
           />
           <Select
             aria-label="Filter status kupon"
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            onChange={(event) => {
+              setStatus(event.target.value)
+              setPage(1)
+            }}
+            className="w-full sm:w-44"
           >
             <option value="">Semua status</option>
             <option value="active">Berjalan</option>
@@ -124,6 +141,20 @@ export default function AdminCouponsPage() {
             <option value="exhausted">Habis</option>
             <option value="disabled">Dihentikan</option>
           </Select>
+          {(search || status) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setSearch('')
+                setStatus('')
+                setPage(1)
+              }}
+            >
+              Reset filter
+            </Button>
+          )}
         </div>
       </Card>
 
@@ -134,31 +165,31 @@ export default function AdminCouponsPage() {
       )}
 
       {rows.length > 0 && (
-        <Card className="overflow-x-auto">
+        <Card>
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Kode</TableHead>
                 <TableHead>Potongan</TableHead>
-                <TableHead>Periode</TableHead>
+                <TableHead className="hidden md:table-cell">Periode</TableHead>
                 <TableHead className="text-right">Dipakai</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Tindakan</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {paginasi.baris.map((row) => (
+              {rows.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell className="text-[13px] font-medium">{row.code}</TableCell>
-                  <TableCell className="text-[12px]">
+                  <TableCell className="text-xs">
                     {row.discount_type === 'percent'
                       ? formatPercent(row.discount_value)
                       : formatUSD(row.discount_value)}
                   </TableCell>
-                  <TableCell className="text-[11px] text-muted-foreground">
+                  <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
                     {formatInvoice(row.starts_at.wib)} → {formatInvoice(row.ends_at.wib)}
                   </TableCell>
-                  <TableCell className="text-right text-[12px] tabular-nums">
+                  <TableCell className="text-right text-xs tabular-nums">
                     {row.redeemed}
                     {row.max_redemptions > 0 ? ` / ${row.max_redemptions}` : ''}
                   </TableCell>
@@ -183,17 +214,20 @@ export default function AdminCouponsPage() {
               ))}
             </TableBody>
           </Table>
-          {paginasi.total > 0 && (
+          {totalItems > 0 && (
             <div className="border-t border-border px-3 py-2">
               <Pagination
-                page={paginasi.page}
-                totalPages={paginasi.totalPages}
-                shown={paginasi.baris.length}
-                total={paginasi.total}
+                page={meta?.current_page ?? meta?.page ?? page}
+                totalPages={totalPages}
+                shown={rows.length}
+                total={totalItems}
                 unit="kupon"
-                pageSize={paginasi.pageSize}
-                onPageChange={paginasi.setPage}
-                onPageSizeChange={paginasi.setPageSize}
+                pageSize={perPage}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPerPage(next)
+                  setPage(1)
+                }}
               />
             </div>
           )}

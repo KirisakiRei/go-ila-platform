@@ -1,8 +1,8 @@
 package handler
 
 import (
+	"context"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -39,13 +39,25 @@ func (h *AdminTrialHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 
 // List menangani GET /api/v1/admin/trials.
 func (h *AdminTrialHandler) List(c *gin.Context) {
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
-	items, err := h.trials.Trials(c.Request.Context(), c.Query("status"), limit)
+	q := parseAdminPagination(c)
+	if pagedSvc, ok := h.trials.(interface {
+		TrialsPaged(ctx context.Context, status, q string, page dto.PaginationQuery) ([]dto.AdminTrialItem, dto.PaginationMeta, error)
+	}); ok {
+		items, meta, err := pagedSvc.TrialsPaged(c.Request.Context(), c.Query("status"), c.Query("q"), q)
+		if err != nil {
+			c.Error(err)
+			return
+		}
+		httpx.OKWithMeta(c, "Daftar uji coba", items, meta)
+		return
+	}
+	items, err := h.trials.Trials(c.Request.Context(), c.Query("status"), 100)
 	if err != nil {
 		c.Error(err)
 		return
 	}
-	httpx.OK(c, "Daftar uji coba", items)
+	paged, meta := paginateSlice(items, q)
+	httpx.OKWithMeta(c, "Daftar uji coba", paged, meta)
 }
 
 // Extend menangani POST /api/v1/admin/trials/:id/extend.

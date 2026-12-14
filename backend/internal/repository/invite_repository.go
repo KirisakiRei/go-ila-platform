@@ -44,7 +44,37 @@ func (r *InviteRepository) FindByHash(ctx context.Context, hash string) (*model.
 	return &row, nil
 }
 
-// List membaca undangan untuk panel admin, terbaru lebih dulu.
+// ListPaged membaca daftar undangan dengan COUNT + LIMIT/OFFSET.
+func (r *InviteRepository) ListPaged(ctx context.Context, status string, limit, offset int) ([]model.InviteCode, int64, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	query := r.db.WithContext(ctx).Model(&model.InviteCode{})
+	switch status {
+	case "aktif":
+		query = query.Where("is_active = ? AND expires_at > ? AND used_count < max_uses", true, r.now())
+	case "habis":
+		query = query.Where("used_count >= max_uses")
+	case "kedaluwarsa":
+		query = query.Where("is_active = ? AND expires_at <= ? AND used_count < max_uses", true, r.now())
+	case "dicabut":
+		query = query.Where("is_active = ?", false)
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("menghitung daftar undangan: %w", err)
+	}
+	var rows []model.InviteCode
+	if err := query.Order("created_at DESC").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		return nil, 0, fmt.Errorf("membaca daftar undangan: %w", err)
+	}
+	return rows, total, nil
+}
+
+// List membaca daftar undangan untuk panel admin, terbaru lebih dulu.
 func (r *InviteRepository) List(ctx context.Context, status string, limit int) ([]model.InviteCode, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 100

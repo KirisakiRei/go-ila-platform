@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -68,7 +69,41 @@ func (r *userRepository) findOne(ctx context.Context, query string, args ...any)
 	return &user, nil
 }
 
-// ListTrials membaca pengguna yang memakai atau pernah memakai uji coba.
+// ListTrialsPaged membaca pengguna yang pernah atau sedang memakai uji coba
+// dengan pagination SQL penuh (COUNT + LIMIT/OFFSET) serta pencarian opsional.
+func (r *userRepository) ListTrialsPaged(ctx context.Context, status, q string, limit, offset int) ([]model.User, int64, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	query := r.db.WithContext(ctx).Model(&model.User{}).Where("trial_used = ?", true)
+	now := time.Now().UTC()
+	switch status {
+	case "active":
+		query = query.Where("trial_expires_at > ?", now)
+	case "ended":
+		query = query.Where("trial_expires_at <= ?", now)
+	}
+	if q = strings.TrimSpace(q); q != "" {
+		like := "%" + strings.ToLower(q) + "%"
+		query = query.Where("LOWER(email) LIKE ? OR LOWER(name) LIKE ?", like, like)
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("menghitung daftar uji coba: %w", err)
+	}
+
+	var rows []model.User
+	if err := query.Order("trial_expires_at DESC").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		return nil, 0, fmt.Errorf("membaca daftar uji coba: %w", err)
+	}
+	return rows, total, nil
+}
+
+// ListTrials membaca pengguna yang sedang atau pernah memakai uji coba.
 // status: active (masih berjalan), ended (sudah lewat), kosong berarti semua.
 func (r *userRepository) ListTrials(ctx context.Context, status string, limit int) ([]model.User, error) {
 	if limit <= 0 || limit > 200 {

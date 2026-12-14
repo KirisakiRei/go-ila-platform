@@ -208,6 +208,43 @@ func (s *inviteService) Create(ctx context.Context, actor AdminActor, req dto.Cr
 }
 
 // List membaca daftar undangan untuk admin, tanpa kode mentah.
+// ListPaged membaca daftar undangan secara terpaginasi.
+func (s *inviteService) ListPaged(ctx context.Context, status string, page dto.PaginationQuery) ([]dto.InviteItem, dto.PaginationMeta, error) {
+	var (
+		rows  []model.InviteCode
+		total int64
+		err   error
+	)
+	if paged, ok := s.store.(interface {
+		ListPaged(ctx context.Context, status string, limit, offset int) ([]model.InviteCode, int64, error)
+	}); ok {
+		rows, total, err = paged.ListPaged(ctx, status, page.PerPage, page.Offset())
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+	} else {
+		all, err := s.store.List(ctx, status, 200)
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+		total = int64(len(all))
+		start := page.Offset()
+		if start < len(all) {
+			end := start + page.PerPage
+			if end > len(all) {
+				end = len(all)
+			}
+			rows = all[start:end]
+		}
+	}
+	now := s.clock()
+	out := make([]dto.InviteItem, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toInviteItem(row, now))
+	}
+	return out, dto.NewPaginationMeta(page, total), nil
+}
+
 func (s *inviteService) List(ctx context.Context, status string) ([]dto.InviteItem, error) {
 	rows, err := s.store.List(ctx, status, 100)
 	if err != nil {

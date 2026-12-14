@@ -6,7 +6,10 @@ import { adminPlanApi } from '@/lib/admin-api'
 import { dollarsToCents, formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import {
-  Alert,
+  AdminNoticeBanner,
+  type AdminNotice,
+} from '@/features/admin/components/AdminNoticeBanner'
+import {
   Badge,
   Button,
   Card,
@@ -36,7 +39,7 @@ export default function AdminPlansPage() {
   const [compareAt, setCompareAt] = useState('')
   const [reason, setReason] = useState('')
   const [guard, setGuard] = useState('')
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<AdminNotice | null>(null)
 
   const parsedPriceCents = useMemo(() => (price.trim() ? dollarsToCents(price) : 0), [price])
   const parsedCompareAtCents = useMemo(
@@ -50,39 +53,42 @@ export default function AdminPlansPage() {
   const save = useMutation({
     mutationFn: async (code: string) => {
       const target = data?.find((plan) => plan.code === code)
-      return adminPlanApi.update(code, {
+      await adminPlanApi.update(code, {
         name: target?.name ?? code,
         price_usd_cents: parsedPriceCents,
         compare_at_usd_cents: compareAtInvalid ? 0 : parsedCompareAtCents,
         description: target?.description ?? '',
         features: target?.features ?? {},
-        reason,
+        reason: reason.trim(),
       })
+      if (guard.trim()) {
+        await adminPlanApi.setGuard(code, {
+          min_price_usd_cents: dollarsToCents(guard),
+          reason: reason.trim(),
+        })
+      }
     },
     onSuccess: () => {
-      setNotice('Harga dan diskon paket diperbarui. Invoice lama tidak berubah.')
+      const withGuard = guard.trim().length > 0
+      setNotice({
+        kind: 'success',
+        text: withGuard
+          ? 'Harga, diskon, dan batas bawah harga diperbarui. Invoice lama tidak berubah.'
+          : 'Harga dan diskon paket diperbarui. Invoice lama tidak berubah.',
+      })
       setEditing(null)
       setPrice('')
       setCompareAt('')
+      setGuard('')
       setReason('')
       void queryClient.invalidateQueries({ queryKey: ['admin', 'plans'] })
       void queryClient.invalidateQueries({ queryKey: ['public', 'plans'] })
     },
-    onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal menyimpan.'),
-  })
-
-  const saveGuard = useMutation({
-    mutationFn: (code: string) =>
-      adminPlanApi.setGuard(code, {
-        min_price_usd_cents: dollarsToCents(guard),
-        reason,
+    onError: (error) =>
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : 'Gagal menyimpan perubahan paket.',
       }),
-    onSuccess: () => {
-      setNotice('Batas bawah harga diperbarui.')
-      setGuard('')
-      setReason('')
-    },
-    onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal menyimpan.'),
   })
 
   const publicPreviewPlans = useMemo(
@@ -102,7 +108,7 @@ export default function AdminPlansPage() {
         description="Harga jual dan harga coret di sini langsung menjadi acuan katalog publik dan invoice berikutnya."
       />
 
-      {notice && <Alert>{notice}</Alert>}
+      <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
       {/* Pratinjau Langsung Kartu Pricing Tampilan User */}
       {publicPreviewPlans.length > 0 && (
@@ -312,7 +318,7 @@ export default function AdminPlansPage() {
                 onChange={(event) => setCompareAt(event.target.value)}
               />
               {compareAtInvalid ? (
-                <p className="text-[11.5px] text-destructive">
+                <p className="text-xs text-destructive" role="alert">
                   Harga coret harus lebih besar dari harga jual agar badge diskon tampil.
                 </p>
               ) : previewDiscount > 0 ? (
@@ -324,19 +330,22 @@ export default function AdminPlansPage() {
                   <span className="font-semibold text-foreground tabular-nums">
                     → {formatUSD(parsedPriceCents)}
                   </span>
-                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                  <Badge variant="solid" className="tabular-nums">
                     Hemat {previewDiscount}%
-                  </span>
+                  </Badge>
                 </div>
               ) : null}
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`guard-${editing}`}>Batas bawah harga (USD, contoh: 1.50)</Label>
+              <Label htmlFor={`guard-${editing}`}>
+                Batas bawah harga (USD, opsional — contoh: 1.50)
+              </Label>
               <Input
                 id={`guard-${editing}`}
                 value={guard}
                 inputMode="decimal"
+                placeholder="Kosongkan jika tidak mengubah batas bawah"
                 onChange={(event) => setGuard(event.target.value)}
               />
             </div>
@@ -354,22 +363,12 @@ export default function AdminPlansPage() {
               <Button variant="outline" size="sm" type="button" onClick={() => setEditing(null)}>
                 Batal
               </Button>
-              {guard && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={reason.trim().length < 10 || saveGuard.isPending}
-                  onClick={() => saveGuard.mutate(editing)}
-                >
-                  {saveGuard.isPending ? 'Menyimpan…' : 'Simpan batas'}
-                </Button>
-              )}
               <Button
                 size="sm"
                 disabled={reason.trim().length < 10 || compareAtInvalid || save.isPending}
                 onClick={() => save.mutate(editing)}
               >
-                {save.isPending ? 'Menyimpan…' : 'Simpan harga'}
+                {save.isPending ? 'Menyimpan…' : 'Simpan perubahan'}
               </Button>
             </div>
           </div>

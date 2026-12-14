@@ -14,9 +14,14 @@ import {
   Input,
   Label,
   PageHeader,
+  Select,
   Skeleton,
   Switch,
 } from '@/components/ui'
+import {
+  AdminNoticeBanner,
+  type AdminNotice,
+} from '@/features/admin/components/AdminNoticeBanner'
 import { adminSystemApi } from '@/lib/system-api'
 import type { SettingRow } from '@/types/system'
 
@@ -31,7 +36,7 @@ const ILA3_FLAG_KEY = 'ILA3_UNDER_DEVELOPMENT'
  */
 export default function AdminSettingsPage() {
   const queryClient = useQueryClient()
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<AdminNotice | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
 
   const { data, isLoading } = useQuery({
@@ -50,22 +55,30 @@ export default function AdminSettingsPage() {
     mutationFn: (payload: { key: string; value: string; reason: string; confirm: string }) =>
       adminSystemApi.updateSetting(payload.key, payload),
     onSuccess: () => {
-      setNotice('Flag diperbarui. Nilai berlaku paling lama 10 detik.')
+      setNotice({ kind: 'success', text: 'Flag diperbarui. Nilai berlaku paling lama 10 detik.' })
       setEditing(null)
       invalidate()
     },
-    onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal menyimpan flag.'),
+    onError: (error) =>
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : 'Gagal menyimpan flag.',
+      }),
   })
 
   const reset = useMutation({
     mutationFn: (payload: { key: string; reason: string; confirm: string }) =>
       adminSystemApi.resetSetting(payload.key, payload),
     onSuccess: () => {
-      setNotice('Flag dikembalikan ke nilai bawaan (environment).')
+      setNotice({ kind: 'success', text: 'Flag dikembalikan ke nilai bawaan (environment).' })
       setEditing(null)
       invalidate()
     },
-    onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal mengembalikan flag.'),
+    onError: (error) =>
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : 'Gagal mengembalikan flag.',
+      }),
   })
 
   const rows: SettingRow[] = data ?? []
@@ -77,7 +90,7 @@ export default function AdminSettingsPage() {
         title="Pengaturan Sistem"
         description="Perubahan berlaku untuk seluruh pengguna platform. Nilai dari database menimpa konfigurasi bawaan."
       />
-      {notice && <Alert>{notice}</Alert>}
+      <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
       {ila3Row && (
         <Ila3UnderDevToggleCard
           row={ila3Row}
@@ -280,15 +293,15 @@ function FlagForm({ row, busy, onSubmit, onReset }: FlagFormProps) {
         <div>
           <Label htmlFor={`value-${row.key}`}>Nilai baru</Label>
           {row.kind === 'bool' ? (
-            <select
+            <Select
               id={`value-${row.key}`}
               value={value}
               onChange={(event) => setValue(event.target.value)}
-              className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              className="mt-1"
             >
               <option value="true">true</option>
               <option value="false">false</option>
-            </select>
+            </Select>
           ) : (
             <Input
               id={`value-${row.key}`}

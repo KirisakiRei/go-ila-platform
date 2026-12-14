@@ -214,6 +214,13 @@ export function usePairCatalog() {
   })
 }
 
+export function useBacktestPairCatalog() {
+  return useQuery({
+    queryKey: ['backtest', 'pairs', 'catalog'] as const,
+    queryFn: pairApi.backtestCatalog,
+  })
+}
+
 /**
  * useRiskSimulation menghitung pratinjau risiko di server.
  *

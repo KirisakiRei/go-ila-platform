@@ -5,7 +5,7 @@
  * hasil diletakkan sebagai tiga kolom tetap (trade, win rate, R) sehingga mata
  * bisa membandingkan banyak kartu tanpa membaca kalimat.
  */
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import { Button, StatusPill } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -23,6 +23,8 @@ export function BacktestHistoryCard({
   onHapus: (id: string) => void
   sedangDihapus: boolean
 }) {
+  const { pathname } = useLocation()
+  const basePath = pathname.startsWith('/admin/backtest') ? '/admin/backtest' : '/backtest'
   const status = statusRun(run.status)
   const selesai = run.status === 'done'
   const statistik = run.statistik
@@ -36,7 +38,7 @@ export function BacktestHistoryCard({
             {/* Tautan menutupi seluruh kartu supaya satu kartu terasa seperti
                 satu pintu, bukan sekadar judul yang bisa diklik. */}
             <Link
-              to={`/backtest/${encodeURIComponent(run.id)}`}
+              to={`${basePath}/${encodeURIComponent(run.id)}`}
               className="focus-visible:outline-none after:absolute after:inset-0 after:content-['']"
             >
               {run.symbol}

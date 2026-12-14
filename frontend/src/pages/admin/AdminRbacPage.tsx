@@ -17,8 +17,15 @@ import {
   Label,
   Modal,
   PageHeader,
+  Pagination,
   Select,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '@/components/ui'
 import { adminRoleApi, adminUserApi } from '@/lib/admin-api'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
@@ -52,18 +59,17 @@ const PAGE_SIZE_USERS = 25
  */
 export default function AdminRbacPage() {
   const [params, setParams] = useSearchParams()
-  const tab: Tab = params.get('tab') === 'user' ? 'user' : 'role'
-
+  const tab: Tab =
+    params.get('subtab') === 'user' || params.get('tab') === 'user' ? 'user' : 'role'
   const switchTab = (next: Tab) => {
     const updated = new URLSearchParams(params)
-    updated.set('tab', next)
+    updated.set('subtab', next)
     setParams(updated, { replace: true })
   }
-
   return (
     <>
       <PageHeader
-        title="Role & Permission"
+        title="Role & Izin"
         description="Atur kewenangan tiap role dan tugaskan role ke akun pengelola. Perubahan berlaku seketika untuk sesi berikutnya."
       />
 
@@ -102,7 +108,7 @@ export default function AdminRbacPage() {
 
 // --- Tab Role ---------------------------------------------------------------
 
-function RoleTab() {
+export function RoleTab() {
   const queryClient = useQueryClient()
   const { can, permissions: mine } = usePermissions()
   const [notice, setNotice] = useState<string | null>(null)
@@ -574,7 +580,7 @@ function PermissionMatrix({
  * Daftar memakai filter `role_id` di server supaya role dengan pemakai banyak
  * tidak perlu disaring di browser setelah seluruh halaman ditarik.
  */
-function UserRoleTab() {
+export function UserRoleTab() {
   const queryClient = useQueryClient()
   const { can, permissions: mine } = usePermissions()
   const [roleFilter, setRoleFilter] = useState('')
@@ -707,47 +713,40 @@ function UserRoleTab() {
       )}
 
       {rows.length > 0 && (
-        <Card className="overflow-x-auto">
-          <table className="w-full text-[13px]">
-            <thead className="bg-secondary/40">
-              <tr className="border-b border-border">
-                <th className="h-9 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Akun
-                </th>
-                <th className="h-9 px-3 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Role saat ini
-                </th>
-                <th className="h-9 px-3 text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  Aksi
-                </th>
-              </tr>
-            </thead>
-            <tbody>
+        <Card>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Akun</TableHead>
+                <TableHead>Role saat ini</TableHead>
+                <TableHead className="text-right">Aksi</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {rows.map((row) => (
-                <tr key={row.id} className="border-b border-border last:border-0">
-                  <td className="px-3 py-2.5">
+                <TableRow key={row.id}>
+                  <TableCell>
                     <div className="flex flex-col">
                       <span className="text-[13px] font-medium">{row.name}</span>
-                      <span className="text-[11px] text-muted-foreground">{row.email}</span>
+                      <span className="text-xs text-muted-foreground">{row.email}</span>
                     </div>
-                  </td>
-                  <td className="px-3 py-2.5 text-[12px]">
+                  </TableCell>
+                  <TableCell className="text-xs">
                     {row.role_code ? (
-                      <Badge variant="muted">{roleName(roleRows.find((r) => r.code === row.role_code)?.id)}</Badge>
+                      <Badge variant="muted">
+                        {roleName(roleRows.find((r) => r.code === row.role_code)?.id)}
+                      </Badge>
                     ) : (
                       <span className="text-muted-foreground">Belum ditugaskan</span>
                     )}
-                  </td>
-                  <td className="px-3 py-2.5">
+                  </TableCell>
+                  <TableCell>
                     <div className="flex flex-wrap justify-end gap-2">
                       {can('role.edit') && (
                         <Button size="sm" variant="outline" onClick={() => setAssigning(row)}>
                           Ubah role
                         </Button>
                       )}
-                      {/* Akun terlindungi tidak ditawari tombol hapus: server
-                          tetap menolak, dan tombol mati lebih jelas daripada
-                          pesan galat setelah alasan diketik. */}
                       {can('role.delete') &&
                         (row.is_protected ? (
                           <Badge variant="muted" title="Akun superadmin utama tidak dapat dihapus">
@@ -764,34 +763,22 @@ function UserRoleTab() {
                           </Button>
                         ))}
                     </div>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2">
-            <p className="text-[11px] text-muted-foreground">
-              {meta ? `${meta.total} akun · halaman ${meta.page}/${meta.total_pages || 1}` : ''}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => setPage((value) => Math.max(1, value - 1))}
-              >
-                Sebelumnya
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!meta || page >= (meta.total_pages || 1)}
-                onClick={() => setPage((value) => value + 1)}
-              >
-                Berikutnya
-              </Button>
-            </div>
+          <div className="border-t border-border px-3 py-2">
+            <Pagination
+              page={meta?.current_page ?? meta?.page ?? page}
+              totalPages={Math.max(1, meta?.total_pages ?? 1)}
+              shown={rows.length}
+              total={meta?.total_items ?? meta?.total ?? rows.length}
+              unit="akun"
+              pageSize={PAGE_SIZE_USERS}
+              onPageChange={setPage}
+            />
           </div>
         </Card>
       )}

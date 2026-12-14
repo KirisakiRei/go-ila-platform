@@ -1,8 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, Save, Search, Send } from 'lucide-react'
+import { BarChart3, RotateCcw, Save, Search, Send } from 'lucide-react'
 import {
-  Alert,
   Badge,
   Button,
   Card,
@@ -13,6 +12,7 @@ import {
   EmptyState,
   Input,
   Label,
+  PageHeader,
   Select,
   Skeleton,
   Switch,
@@ -23,6 +23,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui'
+import {
+  AdminNoticeBanner,
+  type AdminNotice,
+} from '@/features/admin/components/AdminNoticeBanner'
+import { ConfirmReasonModal } from '@/features/admin/components/ConfirmReasonModal'
 import { adminSystemApi } from '@/lib/system-api'
 import { formatDateTime } from '@/lib/format'
 import type { DiscordBroadcastItem, DiscordSignalConfig } from '@/types/system'
@@ -106,11 +111,27 @@ export default function AdminDiscordPage() {
     rh: data.recap_hour_wib,
   })
 
-  return <DiscordConfigForm key={formKey} config={data} />
+  return (
+    <>
+      <PageHeader
+        title="Siaran Discord"
+        description="Atur webhook, kuota harian, filter strategi/cycle/pair, alert hasil TP/SL, dan rekap harian otomatis ke channel komunitas."
+      />
+      <DiscordConfigForm key={formKey} config={data} />
+    </>
+  )
 }
 
 function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
   const queryClient = useQueryClient()
+
+  const buildInitialCycleLimits = () => {
+    const init: Record<string, string> = {}
+    for (const [k, v] of Object.entries(config.cycle_limits ?? {})) {
+      if (v > 0) init[k] = String(v)
+    }
+    return init
+  }
 
   const [enabled, setEnabled] = useState(config.enabled)
   const [webhookURL, setWebhookURL] = useState('')
@@ -118,19 +139,76 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
   const [symbols, setSymbols] = useState<string[]>(config.symbols ?? [])
   const [strategies, setStrategies] = useState<string[]>(config.strategies ?? [])
   const [cycles, setCycles] = useState<string[]>(config.cycles ?? [])
-  const [cycleLimits, setCycleLimits] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {}
-    for (const [k, v] of Object.entries(config.cycle_limits ?? {})) {
-      if (v > 0) init[k] = String(v)
-    }
-    return init
-  })
+  const [cycleLimits, setCycleLimits] = useState<Record<string, string>>(buildInitialCycleLimits)
   const [feedSources, setFeedSources] = useState<string[]>(config.feed_sources ?? [])
   const [outcomeAlertEnabled, setOutcomeAlertEnabled] = useState(config.outcome_alert_enabled ?? false)
   const [recapEnabled, setRecapEnabled] = useState(config.recap_enabled)
   const [recapHour, setRecapHour] = useState(config.recap_hour_wib)
   const [pairSearch, setPairSearch] = useState('')
-  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const [notice, setNotice] = useState<AdminNotice | null>(null)
+  const [pendingTest, setPendingTest] = useState<'signal' | 'recap' | null>(null)
+
+  const initialSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        enabled: config.enabled,
+        maxDaily: String(config.max_daily_signals),
+        symbols: [...(config.symbols ?? [])].sort(),
+        strategies: [...(config.strategies ?? [])].sort(),
+        cycles: [...(config.cycles ?? [])].sort(),
+        cycleLimits: buildInitialCycleLimits(),
+        feedSources: [...(config.feed_sources ?? [])].sort(),
+        outcomeAlertEnabled: config.outcome_alert_enabled ?? false,
+        recapEnabled: config.recap_enabled,
+        recapHour: config.recap_hour_wib,
+      }),
+    [config],
+  )
+
+  const currentSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        enabled,
+        maxDaily,
+        symbols: [...symbols].sort(),
+        strategies: [...strategies].sort(),
+        cycles: [...cycles].sort(),
+        cycleLimits,
+        feedSources: [...feedSources].sort(),
+        outcomeAlertEnabled,
+        recapEnabled,
+        recapHour,
+      }),
+    [
+      enabled,
+      maxDaily,
+      symbols,
+      strategies,
+      cycles,
+      cycleLimits,
+      feedSources,
+      outcomeAlertEnabled,
+      recapEnabled,
+      recapHour,
+    ],
+  )
+
+  const isDirty = webhookURL.trim().length > 0 || currentSnapshot !== initialSnapshot
+
+  const resetForm = () => {
+    setEnabled(config.enabled)
+    setWebhookURL('')
+    setMaxDaily(String(config.max_daily_signals))
+    setSymbols(config.symbols ?? [])
+    setStrategies(config.strategies ?? [])
+    setCycles(config.cycles ?? [])
+    setCycleLimits(buildInitialCycleLimits())
+    setFeedSources(config.feed_sources ?? [])
+    setOutcomeAlertEnabled(config.outcome_alert_enabled ?? false)
+    setRecapEnabled(config.recap_enabled)
+    setRecapHour(config.recap_hour_wib)
+    setNotice(null)
+  }
 
   const parsedLimit = Number(maxDaily)
   const limitValid =
@@ -198,24 +276,32 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
 
   const testSignal = useMutation({
     mutationFn: () => adminSystemApi.testDiscordSignal(),
-    onSuccess: () =>
-      setNotice({ kind: 'success', text: 'Contoh sinyal terkirim ke channel Discord.' }),
-    onError: (err) =>
+    onSuccess: () => {
+      setPendingTest(null)
+      setNotice({ kind: 'success', text: 'Contoh sinyal terkirim ke channel Discord.' })
+    },
+    onError: (err) => {
+      setPendingTest(null)
       setNotice({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Gagal mengirim contoh sinyal.',
-      }),
+      })
+    },
   })
 
   const testRecap = useMutation({
     mutationFn: () => adminSystemApi.testDiscordRecap(),
-    onSuccess: () =>
-      setNotice({ kind: 'success', text: 'Rekap harian terkirim ke channel Discord.' }),
-    onError: (err) =>
+    onSuccess: () => {
+      setPendingTest(null)
+      setNotice({ kind: 'success', text: 'Rekap harian terkirim ke channel Discord.' })
+    },
+    onError: (err) => {
+      setPendingTest(null)
       setNotice({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Gagal mengirim rekap harian.',
-      }),
+      })
+    },
   })
 
   const handleSubmit = (e: FormEvent) => {
@@ -238,13 +324,9 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
 
   return (
     <div className="space-y-5">
-      {notice && (
-        <Alert variant={notice.kind === 'error' ? 'destructive' : 'success'} className="text-xs">
-          {notice.text}
-        </Alert>
-      )}
+      <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
-      <form onSubmit={handleSubmit} className="space-y-5">
+      <form id="discord-config-form" onSubmit={handleSubmit} className="space-y-5">
         {/* Status & Webhook */}
         <Card>
           <CardHeader className="border-b border-border/70 pb-4">
@@ -309,12 +391,12 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
                 isLoading={testSignal.isPending}
                 onClick={() => {
                   setNotice(null)
-                  testSignal.mutate()
+                  setPendingTest('signal')
                 }}
                 className="gap-1.5"
               >
-                <Send className="h-3.5 w-3.5" />
-                Test Sinyal
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                Uji Sinyal
               </Button>
               <Button
                 type="button"
@@ -324,12 +406,12 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
                 isLoading={testRecap.isPending}
                 onClick={() => {
                   setNotice(null)
-                  testRecap.mutate()
+                  setPendingTest('recap')
                 }}
                 className="gap-1.5"
               >
-                <BarChart3 className="h-3.5 w-3.5" />
-                Test Rekap
+                <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+                Uji Rekap
               </Button>
             </div>
           </CardContent>
@@ -528,12 +610,16 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
                   >
                     Fokus XAUUSD
                   </Button>
-                  <div className="relative w-40">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <div className="relative w-full sm:w-44">
+                    <Search
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                     <Input
                       value={pairSearch}
                       onChange={(e) => setPairSearch(e.target.value)}
                       placeholder="Cari pair..."
+                      aria-label="Cari pair"
                       className="h-8 pl-8 text-xs"
                     />
                   </div>
@@ -655,7 +741,7 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
             </div>
           </CardHeader>
 
-          <CardContent className="flex flex-col gap-3 pt-5 sm:flex-row sm:items-end sm:justify-between">
+          <CardContent className="pt-5">
             <div className="w-full space-y-1.5 sm:max-w-xs">
               <Label htmlFor="discord-recap-hour" className="text-xs font-medium">
                 Jam Kirim Rekap (WIB)
@@ -672,26 +758,60 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
                   </option>
                 ))}
               </Select>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {config.last_recap_date
                   ? `Rekap terakhir terkirim untuk tanggal ${config.last_recap_date}.`
                   : 'Belum pernah mengirim rekap harian otomatis.'}
               </p>
             </div>
+          </CardContent>
+        </Card>
 
+        {/* Sticky action bar agar tombol Simpan selalu terjangkau dari bagian mana pun */}
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-md backdrop-blur">
+          <p className="text-xs text-muted-foreground">
+            {isDirty
+              ? 'Ada perubahan pengaturan yang belum disimpan.'
+              : 'Semua pengaturan Discord sudah tersimpan.'}
+          </p>
+          <div className="flex items-center gap-2">
+            {isDirty && (
+              <Button type="button" variant="outline" size="sm" onClick={resetForm} className="gap-1.5">
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Reset
+              </Button>
+            )}
             <Button
               type="submit"
               size="sm"
               isLoading={save.isPending}
-              disabled={!limitValid || !cycleLimitsValid}
+              disabled={!isDirty || !limitValid || !cycleLimitsValid}
               className="gap-1.5"
             >
-              <Save className="h-3.5 w-3.5" />
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
               Simpan Pengaturan
             </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </form>
+
+      <ConfirmReasonModal
+        open={pendingTest !== null}
+        onClose={() => setPendingTest(null)}
+        onConfirm={() => {
+          if (pendingTest === 'signal') testSignal.mutate()
+          else if (pendingTest === 'recap') testRecap.mutate()
+        }}
+        mode="simple"
+        title={pendingTest === 'signal' ? 'Kirim Contoh Sinyal ke Discord?' : 'Kirim Uji Rekap Harian ke Discord?'}
+        description={
+          pendingTest === 'signal'
+            ? 'Pesan contoh sinyal akan langsung muncul di channel Discord webhook aktif dan terlihat oleh anggota komunitas.'
+            : 'Pesan rekap harian akan langsung dikirim ke channel Discord webhook aktif.'
+        }
+        confirmLabel={pendingTest === 'signal' ? 'Kirim Uji Sinyal' : 'Kirim Uji Rekap'}
+        pending={testSignal.isPending || testRecap.isPending}
+      />
 
       {/* Riwayat Kiriman Terbaru */}
       <Card>
@@ -707,8 +827,7 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
               Belum ada sinyal yang dikirim ke Discord.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
+            <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Waktu</TableHead>
@@ -752,7 +871,6 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
                   ))}
                 </TableBody>
               </Table>
-            </div>
           )}
         </CardContent>
       </Card>

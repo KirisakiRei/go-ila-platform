@@ -56,6 +56,8 @@ type BillingStore interface {
 	CreditHistory(ctx context.Context, userID string, limit int) ([]model.CreditTransaction, error)
 
 	ListInvoicesByStatus(ctx context.Context, status, q string, limit int) ([]model.Invoice, error)
+	ListInvoicesByStatusPaged(ctx context.Context, status, q string, limit, offset int) ([]model.Invoice, int64, error)
+	FindLatestPaymentsByInvoiceIDs(ctx context.Context, invoiceIDs []string) (map[string]string, error)
 	RefundedAmount(ctx context.Context, paymentID string) (int64, error)
 
 	Redeem(ctx context.Context, userID, code string, now time.Time) (int64, error)

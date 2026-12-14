@@ -181,6 +181,7 @@ export type AdminInvoiceItem = {
   coupon_code?: string
   gateway?: string
   payment_method?: string
+  payment_id?: string
   period_start: TimePair
   period_end: TimePair
   created_at: TimePair

@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
@@ -96,12 +97,14 @@ func (h *AdminBillingHandler) SetGuard(c *gin.Context) {
 
 // Coupons menangani GET /api/v1/admin/coupons.
 func (h *AdminBillingHandler) Coupons(c *gin.Context) {
+	q := parseAdminPagination(c)
 	items, err := h.billing.Coupons(c.Request.Context(), c.Query("status"), c.Query("q"))
 	if err != nil {
 		c.Error(err)
 		return
 	}
-	httpx.OK(c, "Daftar kupon", items)
+	paged, meta := paginateSlice(items, q)
+	httpx.OKWithMeta(c, "Daftar kupon", paged, meta)
 }
 
 // CreateCoupon menangani POST /api/v1/admin/coupons.
@@ -173,12 +176,14 @@ func (h *AdminBillingHandler) AdjustCredit(c *gin.Context) {
 
 // CreditCodes menangani GET /api/v1/admin/credit-codes.
 func (h *AdminBillingHandler) CreditCodes(c *gin.Context) {
+	q := parseAdminPagination(c)
 	items, err := h.billing.CreditCodes(c.Request.Context(), c.Query("status"), c.Query("q"))
 	if err != nil {
 		c.Error(err)
 		return
 	}
-	httpx.OK(c, "Daftar kode kredit", items)
+	paged, meta := paginateSlice(items, q)
+	httpx.OKWithMeta(c, "Daftar kode kredit", paged, meta)
 }
 
 // CreateCreditCode menangani POST /api/v1/admin/credit-codes.
@@ -211,12 +216,25 @@ func (h *AdminBillingHandler) DisableCreditCode(c *gin.Context) {
 
 // Invoices menangani GET /api/v1/admin/invoices.
 func (h *AdminBillingHandler) Invoices(c *gin.Context) {
+	q := parseAdminPagination(c)
+	if pagedSvc, ok := h.billing.(interface {
+		InvoicesPaged(ctx context.Context, status, q string, page dto.PaginationQuery) ([]dto.AdminInvoiceItem, dto.PaginationMeta, error)
+	}); ok {
+		items, meta, err := pagedSvc.InvoicesPaged(c.Request.Context(), c.Query("status"), c.Query("q"), q)
+		if err != nil {
+			c.Error(err)
+			return
+		}
+		httpx.OKWithMeta(c, "Daftar invoice", items, meta)
+		return
+	}
 	items, err := h.billing.Invoices(c.Request.Context(), c.Query("status"), c.Query("q"), 100)
 	if err != nil {
 		c.Error(err)
 		return
 	}
-	httpx.OK(c, "Daftar invoice", items)
+	paged, meta := paginateSlice(items, q)
+	httpx.OKWithMeta(c, "Daftar invoice", paged, meta)
 }
 
 // MarkPaid menangani POST /api/v1/admin/invoices/:id/mark-paid.

@@ -28,7 +28,7 @@
     --secondary-foreground: 0 0% 9%;
 
     --muted: 0 0% 96%;
-    --muted-foreground: 0 0% 45%;
+    --muted-foreground: 0 0% 40%;
 
     --accent: 0 0% 93%;
     --accent-foreground: 0 0% 9%;
@@ -203,6 +203,11 @@
       transition-property: opacity, color, background-color, border-color, fill, stroke !important;
       transition-duration: 200ms !important;
       scroll-behavior: auto !important;
+    }
+
+    /* Indikator loading tetap menampilkan pulse pelan agar tidak tampak macet. */
+    .animate-spin {
+      animation: pulse 2s ease-in-out infinite !important;
     }
   }
 

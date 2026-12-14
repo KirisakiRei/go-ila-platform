@@ -138,7 +138,11 @@ func (s *systemOpsService) ChangeMode(ctx context.Context, actor AdminActor, req
 	if mode != model.ModeNormal && mode != model.ModeReadOnly && mode != model.ModeMaintenance {
 		return nil, validation("mode tidak dikenal")
 	}
-	if mode != model.ModeNormal && strings.TrimSpace(req.Confirm) != MaintenanceConfirmWord {
+	confirmWord := strings.TrimSpace(req.Confirm)
+	if mode == model.ModeReadOnly && confirmWord != "READ-ONLY" && confirmWord != MaintenanceConfirmWord {
+		return nil, validation("ketik READ-ONLY untuk konfirmasi")
+	}
+	if mode == model.ModeMaintenance && confirmWord != MaintenanceConfirmWord {
 		return nil, validation("ketik MAINTENANCE untuk konfirmasi")
 	}
 	if err := ValidateReason(audit.SystemModeChange, req.Reason); err != nil {

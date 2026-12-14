@@ -1,14 +1,22 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Check, Link2, MailCheck, Inbox } from 'lucide-react'
+import { Copy, Check, Link2, MailCheck } from 'lucide-react'
 import {
   inviteApi,
   inviteRequestApi,
   type ApprovedInviteRequestResult,
   type CreatedInvite,
+  type InviteItem,
   type InviteRequestItem,
 } from '@/lib/invite-api'
 import { Can } from '@/features/admin/components/Can'
+import { AdminTabs } from '@/features/admin/components/AdminTabs'
+import { ConfirmReasonModal } from '@/features/admin/components/ConfirmReasonModal'
+import {
+  AdminNoticeBanner,
+  type AdminNotice,
+} from '@/features/admin/components/AdminNoticeBanner'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { ALL_TIERS, tierLabel } from '@/lib/tier'
 import {
@@ -30,9 +38,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  usePaginasiLokal,
 } from '@/components/ui'
-import { cn } from '@/lib/utils'
 
 const STATUS_VARIANT: Record<string, 'muted' | 'outline' | 'solid'> = {
   aktif: 'solid',
@@ -75,17 +81,35 @@ type CreatedModalState = {
  */
 export default function AdminInvitesPage() {
   const queryClient = useQueryClient()
-  const [tab, setTab] = useState<'requests' | 'invites'>('requests')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawTab = searchParams.get('tab')
+  const tab: 'permohonan' | 'tautan' = rawTab === 'tautan' || rawTab === 'invites' ? 'tautan' : 'permohonan'
+
+  const setTab = (next: 'permohonan' | 'tautan') => {
+    const updated = new URLSearchParams(searchParams)
+    updated.set('tab', next)
+    setSearchParams(updated, { replace: true })
+  }
+
   const [status, setStatus] = useState('')
+  const [invitePage, setInvitePage] = useState(1)
+  const [invitePerPage, setInvitePerPage] = useState(20)
   const [reqStatus, setReqStatus] = useState<'pending' | 'approved' | 'rejected' | ''>('pending')
   const [creating, setCreating] = useState(false)
   const [approving, setApproving] = useState<InviteRequestItem | null>(null)
+  const [rejectTarget, setRejectTarget] = useState<InviteRequestItem | null>(null)
+  const [revokeTarget, setRevokeTarget] = useState<InviteItem | null>(null)
   const [created, setCreated] = useState<CreatedModalState | null>(null)
-  const [galat, setGalat] = useState<string | null>(null)
+  const [notice, setNotice] = useState<AdminNotice | null>(null)
 
   const { data, isLoading } = useQuery({
-    queryKey: ['admin', 'invites', status],
-    queryFn: () => inviteApi.list(status || undefined),
+    queryKey: ['admin', 'invites', status, invitePage, invitePerPage],
+    queryFn: () =>
+      inviteApi.list({
+        status: status || undefined,
+        page: invitePage,
+        per_page: invitePerPage,
+      }),
   })
 
   const requestsQuery = useQuery({
@@ -93,8 +117,10 @@ export default function AdminInvitesPage() {
     queryFn: () => inviteRequestApi.list({ status: reqStatus || undefined, per_page: 50 }),
   })
 
-  const rows = data ?? []
-  const paginasi = usePaginasiLokal(rows)
+  const rows = data?.data ?? []
+  const meta = data?.meta
+  const totalInvites = meta?.total_items ?? meta?.total ?? rows.length
+  const totalInvitePages = Math.max(1, meta?.total_pages ?? 1)
   const requestRows = requestsQuery.data?.items ?? []
   const pendingCount = requestsQuery.data?.pending_count ?? 0
 
@@ -105,15 +131,31 @@ export default function AdminInvitesPage() {
 
   const revoke = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => inviteApi.revoke(id, reason),
-    onSuccess: invalidate,
-    onError: () => setGalat('Gagal mencabut undangan.'),
+    onSuccess: () => {
+      setRevokeTarget(null)
+      setNotice({ kind: 'success', text: 'Tautan undangan dicabut.' })
+      invalidate()
+    },
+    onError: (err) =>
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Gagal mencabut undangan.',
+      }),
   })
 
   const rejectRequest = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
       inviteRequestApi.reject(id, reason),
-    onSuccess: invalidate,
-    onError: (err) => setGalat(err instanceof Error ? err.message : 'Gagal menolak permohonan.'),
+    onSuccess: () => {
+      setRejectTarget(null)
+      setNotice({ kind: 'success', text: 'Permohonan akses ditolak.' })
+      invalidate()
+    },
+    onError: (err) =>
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Gagal menolak permohonan.',
+      }),
   })
 
   const fullInviteUrl = created ? `${window.location.origin}${created.invite.url}` : ''
@@ -135,63 +177,45 @@ export default function AdminInvitesPage() {
           </Can>
         }
       />
-      {galat && <Alert>{galat}</Alert>}
+      <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
-      {/* Tab pemilih Permintaan Masuk vs Daftar Tautan */}
-      <div className="inline-flex w-fit items-center gap-1 rounded-lg border border-border bg-secondary/40 p-1">
-        <button
-          type="button"
-          onClick={() => setTab('requests')}
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-            tab === 'requests'
-              ? 'bg-background text-foreground shadow-2xs'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <Inbox className="h-3.5 w-3.5" />
-          Permintaan Masuk
-          {pendingCount > 0 && (
-            <Badge variant="solid" className="ml-0.5 px-1.5 py-0 text-[10px] tabular-nums">
-              {pendingCount}
-            </Badge>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('invites')}
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-            tab === 'invites'
-              ? 'bg-background text-foreground shadow-2xs'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <Link2 className="h-3.5 w-3.5" />
-          Tautan Undangan
-        </button>
-      </div>
-
-      {tab === 'requests' ? (
-        <Card className="p-4">
-          <div className="mb-3 flex flex-wrap items-end gap-3">
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="status-permohonan">Status permohonan</Label>
-              <Select
-                id="status-permohonan"
-                value={reqStatus}
-                onChange={(e) =>
-                  setReqStatus(e.target.value as 'pending' | 'approved' | 'rejected' | '')
-                }
-                className="w-44"
-              >
-                <option value="pending">Menunggu</option>
-                <option value="approved">Disetujui</option>
-                <option value="rejected">Ditolak</option>
-                <option value="">Semua</option>
-              </Select>
+      <AdminTabs
+        ariaLabel="Tab undangan"
+        activeTab={tab}
+        onChange={setTab}
+        tabs={[
+          {
+            id: 'permohonan',
+            label: 'Permintaan Masuk',
+            badge:
+              pendingCount > 0 ? (
+                <Badge variant="solid" className="px-1.5 py-0 tabular-nums">
+                  {pendingCount}
+                </Badge>
+              ) : undefined,
+          },
+          { id: 'tautan', label: 'Tautan Undangan' },
+        ]}
+      >
+        {tab === 'permohonan' ? (
+          <Card className="p-4">
+            <div className="mb-3 flex flex-wrap items-end gap-3">
+              <div className="flex w-full flex-col gap-1 sm:w-44">
+                <Label htmlFor="status-permohonan">Status permohonan</Label>
+                <Select
+                  id="status-permohonan"
+                  value={reqStatus}
+                  onChange={(e) =>
+                    setReqStatus(e.target.value as 'pending' | 'approved' | 'rejected' | '')
+                  }
+                >
+                  <option value="pending">Menunggu</option>
+                  <option value="approved">Disetujui</option>
+                  <option value="rejected">Ditolak</option>
+                  <option value="">Semua</option>
+                </Select>
+              </div>
             </div>
-          </div>
 
           {requestsQuery.isLoading ? (
             <Skeleton className="h-40 w-full rounded-xl" />
@@ -240,7 +264,7 @@ export default function AdminInvitesPage() {
                             <Button
                               size="sm"
                               onClick={() => {
-                                setGalat(null)
+                                setNotice(null)
                                 setApproving(row)
                               }}
                             >
@@ -251,13 +275,8 @@ export default function AdminInvitesPage() {
                               variant="outline"
                               disabled={rejectRequest.isPending}
                               onClick={() => {
-                                const reason = window.prompt(
-                                  'Alasan penolakan (opsional, tidak dikirim ke pemohon):',
-                                  '',
-                                )
-                                if (reason === null) return
-                                setGalat(null)
-                                rejectRequest.mutate({ id: row.id, reason })
+                                setNotice(null)
+                                setRejectTarget(row)
                               }}
                             >
                               Tolak
@@ -279,13 +298,15 @@ export default function AdminInvitesPage() {
       ) : (
         <Card className="p-4">
           <div className="mb-3 flex flex-wrap items-end gap-3">
-            <div className="flex flex-col gap-1">
+            <div className="flex w-full flex-col gap-1 sm:w-44">
               <Label htmlFor="status-undangan">Status</Label>
               <Select
                 id="status-undangan"
                 value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-44"
+                onChange={(e) => {
+                  setStatus(e.target.value)
+                  setInvitePage(1)
+                }}
               >
                 <option value="">Semua</option>
                 <option value="aktif">Aktif</option>
@@ -317,7 +338,7 @@ export default function AdminInvitesPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {paginasi.baris.map((row) => (
+                  {rows.map((row) => (
                     <TableRow key={row.id}>
                       <TableCell className="font-mono text-xs">
                         {row.prefix}…
@@ -344,9 +365,8 @@ export default function AdminInvitesPage() {
                               size="sm"
                               variant="outline"
                               onClick={() => {
-                                const reason = window.prompt('Alasan mencabut undangan ini:')
-                                if (!reason || reason.trim().length < 3) return
-                                revoke.mutate({ id: row.id, reason })
+                                setNotice(null)
+                                setRevokeTarget(row)
                               }}
                             >
                               Cabut
@@ -360,20 +380,60 @@ export default function AdminInvitesPage() {
               </Table>
               <div className="border-t border-border px-3 py-2">
                 <Pagination
-                  page={paginasi.page}
-                  totalPages={paginasi.totalPages}
-                  shown={paginasi.baris.length}
-                  total={paginasi.total}
+                  page={meta?.current_page ?? meta?.page ?? invitePage}
+                  totalPages={totalInvitePages}
+                  shown={rows.length}
+                  total={totalInvites}
                   unit="undangan"
-                  pageSize={paginasi.pageSize}
-                  onPageChange={paginasi.setPage}
-                  onPageSizeChange={paginasi.setPageSize}
+                  pageSize={invitePerPage}
+                  onPageChange={setInvitePage}
+                  onPageSizeChange={(next) => {
+                    setInvitePerPage(next)
+                    setInvitePage(1)
+                  }}
                 />
               </div>
             </>
           )}
         </Card>
       )}
+      </AdminTabs>
+
+      <ConfirmReasonModal
+        open={Boolean(rejectTarget)}
+        onClose={() => setRejectTarget(null)}
+        onConfirm={(reason) => {
+          if (!rejectTarget) return
+          rejectRequest.mutate({ id: rejectTarget.id, reason })
+        }}
+        mode="reason"
+        destructive
+        minReasonLength={0}
+        title={rejectTarget ? `Tolak permohonan ${rejectTarget.name}?` : 'Tolak permohonan?'}
+        description="Permohonan akan ditandai ditolak. Catatan internal tidak dikirimkan ke pemohon."
+        reasonLabel="Catatan penolakan internal (opsional)"
+        reasonPlaceholder="Contoh: data pemohon belum lengkap atau duplikat"
+        confirmLabel="Tolak permohonan"
+        pending={rejectRequest.isPending}
+      />
+
+      <ConfirmReasonModal
+        open={Boolean(revokeTarget)}
+        onClose={() => setRevokeTarget(null)}
+        onConfirm={(reason) => {
+          if (!revokeTarget) return
+          revoke.mutate({ id: revokeTarget.id, reason })
+        }}
+        mode="reason"
+        destructive
+        minReasonLength={3}
+        title={revokeTarget ? `Cabut undangan ${revokeTarget.prefix}…?` : 'Cabut undangan?'}
+        description="Tautan undangan yang dicabut langsung tidak bisa digunakan untuk mendaftar."
+        reasonLabel="Alasan pencabutan (minimal 3 karakter)"
+        reasonPlaceholder="Contoh: tautan terkirim ke alamat salah"
+        confirmLabel="Cabut undangan"
+        pending={revoke.isPending}
+      />
 
       <BuatUndanganModal
         open={creating}
@@ -383,7 +443,7 @@ export default function AdminInvitesPage() {
           setCreated({ invite: result })
           invalidate()
         }}
-        onError={setGalat}
+        onError={(msg) => setNotice({ kind: 'error', text: msg })}
       />
 
       <SetujuiPermohonanModal
@@ -398,7 +458,7 @@ export default function AdminInvitesPage() {
           })
           invalidate()
         }}
-        onError={setGalat}
+        onError={(msg) => setNotice({ kind: 'error', text: msg })}
       />
 
       {/* Kode hanya bisa dilihat sekarang. Peringatan ini bagian dari desain. */}

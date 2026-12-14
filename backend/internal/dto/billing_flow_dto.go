@@ -111,6 +111,7 @@ type AdminInvoiceItem struct {
 	CouponCode       string    `json:"coupon_code,omitempty"`
 	Gateway          string    `json:"gateway,omitempty"`
 	PaymentMethod    string    `json:"payment_method,omitempty"`
+	PaymentID        string    `json:"payment_id,omitempty"`
 	PeriodStart      TimePair  `json:"period_start"`
 	PeriodEnd        TimePair  `json:"period_end"`
 	CreatedAt        TimePair  `json:"created_at"`

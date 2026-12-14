@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"ila/backend/internal/audit"
+	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
 	"ila/backend/pkg/apperror"
 )
@@ -359,6 +360,46 @@ func (s *bugService) OpenAttachment(ctx context.Context, actor BugActor, reportI
 // ---------------------------------------------------------------------------
 
 // List membaca laporan untuk triage, beserta lampirannya.
+// ListPaged membaca laporan bug lintas pengguna secara terpaginasi.
+func (s *bugService) ListPaged(ctx context.Context, status, category string, page dto.PaginationQuery) ([]BugDetail, dto.PaginationMeta, error) {
+	var (
+		rows  []model.BugReport
+		total int64
+		err   error
+	)
+	if paged, ok := s.store.(interface {
+		ListPaged(ctx context.Context, status, category string, limit, offset int) ([]model.BugReport, int64, error)
+	}); ok {
+		rows, total, err = paged.ListPaged(ctx, status, category, page.PerPage, page.Offset())
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+	} else {
+		all, err := s.store.List(ctx, status, category, 200)
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+		total = int64(len(all))
+		start := page.Offset()
+		if start < len(all) {
+			end := start + page.PerPage
+			if end > len(all) {
+				end = len(all)
+			}
+			rows = all[start:end]
+		}
+	}
+	out := make([]BugDetail, 0, len(rows))
+	for _, row := range rows {
+		atts, err := s.store.AttachmentsOf(ctx, row.ID)
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+		out = append(out, *toBugDetail(row, atts))
+	}
+	return out, dto.NewPaginationMeta(page, total), nil
+}
+
 func (s *bugService) List(ctx context.Context, status, category string) ([]BugDetail, error) {
 	rows, err := s.store.List(ctx, status, category, 100)
 	if err != nil {

@@ -272,7 +272,7 @@ function LegalEditor({ slug }: { slug: LegalSlug }) {
         </CardHeader>
         <CardContent>
           <p className="mb-3 text-base font-semibold text-foreground">{activeTitle}</p>
-          <div className="max-h-80 overflow-y-auto rounded-lg border border-border bg-white px-5 py-4">
+          <div className="max-h-80 overflow-y-auto rounded-lg border border-border bg-card px-5 py-4">
             <MarkdownView source={activeBody} />
           </div>
         </CardContent>
@@ -598,19 +598,31 @@ function DraftSectionEditor({
               </div>
             </div>
 
-            <Input
-              value={section.heading}
-              placeholder="Judul pasal, mis. Ruang Lingkup Layanan"
-              onChange={(event) => ubahBagian(section.id, { heading: event.target.value })}
-            />
+            <div className="space-y-1">
+              <Label htmlFor={`legal-heading-${section.id}`} className="text-xs">
+                Judul pasal {index + 1}
+              </Label>
+              <Input
+                id={`legal-heading-${section.id}`}
+                value={section.heading}
+                placeholder="Judul pasal, mis. Ruang Lingkup Layanan"
+                onChange={(event) => ubahBagian(section.id, { heading: event.target.value })}
+              />
+            </div>
 
-            <textarea
-              value={section.content}
-              rows={6}
-              placeholder="Isi pasal. Baris kosong memisahkan paragraf; awali '-' untuk daftar dan '> [!catatan]' untuk catatan."
-              onChange={(event) => ubahBagian(section.id, { content: event.target.value })}
-              className="mt-2 w-full rounded-md border border-input bg-background p-3 font-mono text-xs leading-relaxed outline-none focus:ring-1 focus:ring-ring"
-            />
+            <div className="mt-2 space-y-1">
+              <Label htmlFor={`legal-content-${section.id}`} className="text-xs">
+                Isi pasal {index + 1}
+              </Label>
+              <textarea
+                id={`legal-content-${section.id}`}
+                value={section.content}
+                rows={6}
+                placeholder="Isi pasal. Baris kosong memisahkan paragraf; awali '-' untuk daftar dan '> [!catatan]' untuk catatan."
+                onChange={(event) => ubahBagian(section.id, { content: event.target.value })}
+                className="w-full rounded-md border border-input bg-background p-3 font-mono text-xs leading-relaxed outline-none focus:ring-1 focus:ring-ring"
+              />
+            </div>
           </div>
         ))}
 
@@ -625,7 +637,7 @@ function DraftSectionEditor({
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
             Pratinjau Publik
           </p>
-          <div className="max-h-96 overflow-y-auto rounded-xl border border-border bg-white px-5 py-4">
+          <div className="max-h-96 overflow-y-auto rounded-xl border border-border bg-card px-5 py-4">
             <MarkdownView source={markdown} />
           </div>
         </div>

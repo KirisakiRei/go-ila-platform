@@ -16,6 +16,10 @@ var mutasiTanpaAudit = map[string]bool{
 	"POST /api/v1/admin/auth/logout":     true,
 	// Heartbeat hanya memperpanjang sesi sendiri, tidak mengubah data.
 	"POST /api/v1/admin/auth/heartbeat": true,
+	// Backtest hanya menjalankan simulasi historis milik staf sendiri dan tidak
+	// menyentuh akun pelanggan, saldo, maupun eksekusi trading live.
+	"POST /api/v1/admin/backtest":       true,
+	"DELETE /api/v1/admin/backtest/:id": true,
 }
 
 // Aksi audit yang diharapkan muncul untuk setiap pasangan metode+path.

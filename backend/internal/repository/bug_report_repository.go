@@ -63,6 +63,32 @@ func (r *BugReportRepository) ListByUser(ctx context.Context, userID string, lim
 	return rows, nil
 }
 
+// ListPaged membaca laporan bug lintas pengguna dengan COUNT + LIMIT/OFFSET.
+func (r *BugReportRepository) ListPaged(ctx context.Context, status, category string, limit, offset int) ([]model.BugReport, int64, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	query := r.db.WithContext(ctx).Model(&model.BugReport{})
+	if status != "" {
+		query = query.Where("status = ?", status)
+	}
+	if category != "" {
+		query = query.Where("category = ?", category)
+	}
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("menghitung laporan bug: %w", err)
+	}
+	var rows []model.BugReport
+	if err := query.Order("created_at DESC").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		return nil, 0, fmt.Errorf("membaca daftar laporan: %w", err)
+	}
+	return rows, total, nil
+}
+
 // List membaca laporan untuk panel admin dengan penyaring status dan kategori.
 func (r *BugReportRepository) List(ctx context.Context, status, category string, limit int) ([]model.BugReport, error) {
 	if limit <= 0 || limit > 200 {

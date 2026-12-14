@@ -1,13 +1,8 @@
 import { lazy } from 'react'
 import { AdminTabbedHub } from '@/features/admin/components/AdminTabbedHub'
 
-const AdminHealthPage = lazy(() => import('@/pages/admin/AdminHealthPage'))
-const AdminEnginePage = lazy(() => import('@/pages/admin/AdminEnginePage'))
-const AdminRunnerPage = lazy(() => import('@/pages/admin/AdminRunnerPage'))
-const AdminBrokerHealthPage = lazy(() => import('@/pages/admin/AdminBrokerHealthPage'))
 const AdminMaintenancePage = lazy(() => import('@/pages/admin/AdminMaintenancePage'))
 const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminSettingsPage'))
-const AdminDiscordPage = lazy(() => import('@/pages/admin/AdminDiscordPage'))
 const AdminInvoicesPage = lazy(() => import('@/pages/admin/AdminInvoicesPage'))
 const AdminPlansPage = lazy(() => import('@/pages/admin/AdminPlansPage'))
 const AdminPaymentSandboxPage = lazy(() => import('@/pages/admin/AdminPaymentSandboxPage'))
@@ -20,32 +15,22 @@ const AdminLegalPage = lazy(() => import('@/pages/admin/AdminLegalPage'))
 const AdminBugReportsPage = lazy(() => import('@/pages/admin/AdminBugReportsPage'))
 const AdminSupportPage = lazy(() => import('@/pages/admin/AdminSupportPage'))
 const AdminAuditPage = lazy(() => import('@/pages/admin/AdminAuditPage'))
-const AdminRbacPage = lazy(() => import('@/pages/admin/AdminRbacPage'))
-
-export function AdminSystemHealthHub() {
-  return (
-    <AdminTabbedHub
-      title="Kesehatan Sistem"
-      description="Pantau kondisi keseluruhan platform, telemetri engine, proses Runner, dan koneksi broker."
-      tabs={[
-        { id: 'ringkasan', label: 'Ringkasan', permission: 'system.view', render: () => <AdminHealthPage /> },
-        { id: 'engine', label: 'Engine', permission: 'system.view', render: () => <AdminEnginePage /> },
-        { id: 'runner', label: 'Runner', permission: 'system.view', render: () => <AdminRunnerPage /> },
-        { id: 'broker', label: 'Broker', permission: 'system.view', render: () => <AdminBrokerHealthPage /> },
-      ]}
-    />
-  )
-}
+const AdminRoleTab = lazy(() =>
+  import('@/pages/admin/AdminRbacPage').then((m) => ({ default: m.RoleTab })),
+)
+const AdminUserRoleTab = lazy(() =>
+  import('@/pages/admin/AdminRbacPage').then((m) => ({ default: m.UserRoleTab })),
+)
 
 export function AdminSystemControlHub() {
   return (
     <AdminTabbedHub
-      title="Kontrol Sistem"
-      description="Atur mode operasional platform dan override flag sistem secara aman dengan konfirmasi."
+      title="Kontrol & Flags"
+      description="Atur mode operasional platform, toggle strategi ILA 3.0, flag sistem, dan sandbox payment gateway."
       tabs={[
         { id: 'mode', label: 'Mode Pemeliharaan', permission: 'system.maintenance', render: () => <AdminMaintenancePage /> },
         { id: 'flags', label: 'System Flags & ILA 3.0', permission: 'system.settings', render: () => <AdminSettingsPage /> },
-        { id: 'discord', label: 'Discord Signal', permission: 'system.settings', render: () => <AdminDiscordPage /> },
+        { id: 'sandbox', label: 'Sandbox Pembayaran', permission: 'billing.view', render: () => <AdminPaymentSandboxPage /> },
       ]}
     />
   )
@@ -55,11 +40,10 @@ export function AdminBillingHub() {
   return (
     <AdminTabbedHub
       title="Tagihan & Paket"
-      description="Kelola daftar invoice pelanggan, konfigurasi paket, serta uji coba payment gateway sandbox."
+      description="Kelola daftar invoice pelanggan dan konfigurasi harga paket langganan produksi."
       tabs={[
         { id: 'tagihan', label: 'Tagihan', permission: 'billing.view', render: () => <AdminInvoicesPage /> },
         { id: 'paket', label: 'Paket & Harga', permission: 'billing.plan', render: () => <AdminPlansPage /> },
-        { id: 'sandbox', label: 'Sandbox Pembayaran', permission: 'billing.view', render: () => <AdminPaymentSandboxPage /> },
       ]}
     />
   )
@@ -109,11 +93,12 @@ export function AdminSupportHub() {
 export function AdminAuditAccessHub() {
   return (
     <AdminTabbedHub
-      title="Audit & Akses"
-      description="Periksa rekam jejak tindakan staf serta kelola role dan izin akses panel admin."
+      title="Audit & Tim"
+      description="Periksa jejak aktivitas staf serta kelola role, izin akses, dan daftar akun pengelola panel admin."
       tabs={[
         { id: 'audit', label: 'Jejak Audit', permission: 'audit.view', render: () => <AdminAuditPage /> },
-        { id: 'rbac', label: 'Role & Izin', permission: 'role.view', render: () => <AdminRbacPage /> },
+        { id: 'role', label: 'Role & Izin', permission: 'role.view', render: () => <AdminRoleTab /> },
+        { id: 'staf', label: 'Staf Admin', permission: 'role.view', render: () => <AdminUserRoleTab /> },
       ]}
     />
   )

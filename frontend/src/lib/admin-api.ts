@@ -205,8 +205,8 @@ export const adminPlanApi = {
 }
 
 export const adminCouponApi = {
-  list: (query?: Record<string, string | undefined>) =>
-    request<CouponItem[]>(`${ADMIN}/coupons`, { query }),
+  list: (query?: Record<string, string | number | undefined>) =>
+    requestList<CouponItem>(`${ADMIN}/coupons`, { query }),
   create: (payload: Record<string, unknown>) =>
     request<CouponItem>(`${ADMIN}/coupons`, { method: 'POST', body: payload }),
   update: (id: string, payload: Record<string, unknown>) =>
@@ -216,8 +216,8 @@ export const adminCouponApi = {
 }
 
 export const adminInvoiceApi = {
-  list: (query?: Record<string, string | undefined>) =>
-    request<AdminInvoiceItem[]>(`${ADMIN}/invoices`, { query }),
+  list: (query?: Record<string, string | number | undefined>) =>
+    requestList<AdminInvoiceItem>(`${ADMIN}/invoices`, { query }),
   markPaid: (id: string, payload: { amount_usd_cents: number; note: string }) =>
     request<void>(`${ADMIN}/invoices/${id}/mark-paid`, { method: 'POST', body: payload }),
   refund: (
@@ -312,8 +312,8 @@ export const adminPaymentGatewayApi = {
 }
 
 export const adminCreditCodeApi = {
-  list: (query?: Record<string, string | undefined>) =>
-    request<CreditCodeItem[]>(`${ADMIN}/credit-codes`, { query }),
+  list: (query?: Record<string, string | number | undefined>) =>
+    requestList<CreditCodeItem>(`${ADMIN}/credit-codes`, { query }),
   create: (payload: Record<string, unknown>) =>
     request<CreditCodeItem>(`${ADMIN}/credit-codes`, { method: 'POST', body: payload }),
   disable: (id: string, reason: string) =>
@@ -321,8 +321,8 @@ export const adminCreditCodeApi = {
 }
 
 export const adminTrialApi = {
-  list: (query?: Record<string, string | undefined>) =>
-    request<AdminTrialItem[]>(`${ADMIN}/trials`, { query }),
+  list: (query?: Record<string, string | number | undefined>) =>
+    requestList<AdminTrialItem>(`${ADMIN}/trials`, { query }),
   extend: (id: string, payload: { days: number; reason: string }) =>
     request<AdminTrialItem>(`${ADMIN}/trials/${id}/extend`, { method: 'POST', body: payload }),
   end: (id: string, reason: string) =>

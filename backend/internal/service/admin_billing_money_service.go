@@ -114,11 +114,52 @@ func (s *adminBillingService) DisableCreditCode(ctx context.Context, actor Admin
 	})
 }
 
-// Invoices membaca tagihan seluruh pengguna untuk panel admin.
-func (s *adminBillingService) Invoices(ctx context.Context, status, q string, limit int) ([]dto.AdminInvoiceItem, error) {
-	rows, err := s.store.ListInvoicesByStatus(ctx, status, q, limit)
-	if err != nil {
-		return nil, err
+// InvoicesPaged membaca tagihan lintas pengguna secara terpaginasi.
+func (s *adminBillingService) InvoicesPaged(ctx context.Context, status, q string, page dto.PaginationQuery) ([]dto.AdminInvoiceItem, dto.PaginationMeta, error) {
+	var (
+		rows  []model.Invoice
+		total int64
+		err   error
+	)
+	if paged, ok := s.store.(interface {
+		ListInvoicesByStatusPaged(ctx context.Context, status, q string, limit, offset int) ([]model.Invoice, int64, error)
+	}); ok {
+		rows, total, err = paged.ListInvoicesByStatusPaged(ctx, status, q, page.PerPage, page.Offset())
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+	} else {
+		all, err := s.store.ListInvoicesByStatus(ctx, status, q, 500)
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+		total = int64(len(all))
+		start := page.Offset()
+		if start < len(all) {
+			end := start + page.PerPage
+			if end > len(all) {
+				end = len(all)
+			}
+			rows = all[start:end]
+		}
+	}
+
+	items := s.mapAdminInvoices(ctx, rows)
+	return items, dto.NewPaginationMeta(page, total), nil
+}
+
+func (s *adminBillingService) mapAdminInvoices(ctx context.Context, rows []model.Invoice) []dto.AdminInvoiceItem {
+	paymentByInvoice := map[string]string{}
+	if loader, ok := s.store.(interface {
+		FindLatestPaymentsByInvoiceIDs(ctx context.Context, invoiceIDs []string) (map[string]string, error)
+	}); ok && len(rows) > 0 {
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.ID)
+		}
+		if loaded, err := loader.FindLatestPaymentsByInvoiceIDs(ctx, ids); err == nil {
+			paymentByInvoice = loaded
+		}
 	}
 	out := make([]dto.AdminInvoiceItem, 0, len(rows))
 	for _, row := range rows {
@@ -130,6 +171,7 @@ func (s *adminBillingService) Invoices(ctx context.Context, status, q string, li
 			FXRate: row.FXRate, TotalIDR: row.TotalIDR,
 			Status: row.Status, CouponCode: row.CouponCode,
 			Gateway: row.Gateway, PaymentMethod: row.PaymentMethod,
+			PaymentID:   paymentByInvoice[row.ID],
 			PeriodStart: dto.NewTimePair(row.PeriodStart),
 			PeriodEnd:   dto.NewTimePair(row.PeriodEnd), CreatedAt: dto.NewTimePair(row.CreatedAt),
 			ExpiresAt: dto.NewTimePair(row.ExpiresAt),
@@ -140,7 +182,16 @@ func (s *adminBillingService) Invoices(ctx context.Context, status, q string, li
 		}
 		out = append(out, item)
 	}
-	return out, nil
+	return out
+}
+
+// Invoices membaca tagihan seluruh pengguna untuk panel admin.
+func (s *adminBillingService) Invoices(ctx context.Context, status, q string, limit int) ([]dto.AdminInvoiceItem, error) {
+	rows, err := s.store.ListInvoicesByStatus(ctx, status, q, limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.mapAdminInvoices(ctx, rows), nil
 }
 
 // MarkInvoicePaid mencatat pembayaran manual (transfer bank) sebagai lunas.

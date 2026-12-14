@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Alert,
@@ -17,6 +16,11 @@ import {
   Skeleton,
 } from '@/components/ui'
 import { Can } from '@/features/admin/components/Can'
+import { ConfirmReasonModal } from '@/features/admin/components/ConfirmReasonModal'
+import {
+  AdminNoticeBanner,
+  type AdminNotice,
+} from '@/features/admin/components/AdminNoticeBanner'
 import { adminCmsApi } from '@/lib/system-api'
 import { formatDateTime } from '@/lib/format'
 import type { AnnouncementItem, FaqItem, SocialLinks } from '@/types/system'
@@ -32,17 +36,9 @@ export default function AdminCmsPage() {
   return (
     <>
       <PageHeader
-        title="Konten"
-        description="FAQ tampil di pusat bantuan; pengumuman tampil di dashboard pelanggan; isi halaman publik disunting di menu Halaman Publik."
+        title="Blok & FAQ"
+        description="Tautan media sosial tampil di situs publik, FAQ tampil di pusat bantuan, dan pengumuman tampil di dashboard pelanggan."
       />
-      <div className="mb-4">
-        <Link
-          to="/admin/konten/halaman"
-          className="inline-flex items-center gap-1.5 text-sm font-medium underline underline-offset-4"
-        >
-          Buka pengelolaan isi halaman publik
-        </Link>
-      </div>
       <div className="grid gap-4">
         <SocialLinksSection />
         <FaqSection />
@@ -154,8 +150,9 @@ function SocialLinksSection() {
 
 function FaqSection() {
   const queryClient = useQueryClient()
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<AdminNotice | null>(null)
   const [draft, setDraft] = useState({ category: '', question: '', answer_md: '' })
+  const [pendingDelete, setPendingDelete] = useState<FaqItem | null>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin', 'cms', 'faq'],
@@ -167,27 +164,40 @@ function FaqSection() {
   const create = useMutation({
     mutationFn: () => adminCmsApi.createFaq({ ...draft, is_active: true }),
     onSuccess: () => {
-      setNotice('FAQ ditambahkan.')
+      setNotice({ kind: 'success', text: 'FAQ ditambahkan.' })
       setDraft({ category: '', question: '', answer_md: '' })
       invalidate()
     },
-    onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal menambah FAQ.'),
+    onError: (error) =>
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : 'Gagal menambah FAQ.',
+      }),
   })
 
   const toggle = useMutation({
     mutationFn: (row: FaqItem) =>
       adminCmsApi.updateFaq(row.id, { ...row, is_active: !row.is_active }),
     onSuccess: invalidate,
-    onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal mengubah FAQ.'),
+    onError: (error) =>
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : 'Gagal mengubah FAQ.',
+      }),
   })
 
   const remove = useMutation({
     mutationFn: (id: string) => adminCmsApi.deleteFaq(id),
     onSuccess: () => {
-      setNotice('FAQ dihapus.')
+      setPendingDelete(null)
+      setNotice({ kind: 'success', text: 'FAQ dihapus.' })
       invalidate()
     },
-    onError: (error) => setNotice(error instanceof Error ? error.message : 'Gagal menghapus FAQ.'),
+    onError: (error) =>
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : 'Gagal menghapus FAQ.',
+      }),
   })
 
   const rows: FaqItem[] = data ?? []
@@ -201,7 +211,7 @@ function FaqSection() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {notice && <Alert>{notice}</Alert>}
+        <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
         {isLoading && <Skeleton className="h-24 w-full" />}
         {!isLoading && rows.length === 0 && (
           <EmptyState title="Belum ada FAQ" description="Tambahkan pertanyaan pertama di bawah." />
@@ -214,7 +224,7 @@ function FaqSection() {
           >
             <div className="min-w-0">
               <p className="text-[13px] font-medium">{row.question}</p>
-              <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+              <p className="text-xs uppercase tracking-wider text-muted-foreground">
                 {row.category}
               </p>
             </div>
@@ -223,12 +233,30 @@ function FaqSection() {
               <Button size="sm" variant="outline" onClick={() => toggle.mutate(row)}>
                 {row.is_active ? 'Nonaktifkan' : 'Aktifkan'}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => remove.mutate(row.id)}>
+              <Button size="sm" variant="ghost" onClick={() => setPendingDelete(row)}>
                 Hapus
               </Button>
             </div>
           </div>
         ))}
+
+        <ConfirmReasonModal
+          open={Boolean(pendingDelete)}
+          onClose={() => setPendingDelete(null)}
+          onConfirm={() => {
+            if (pendingDelete) remove.mutate(pendingDelete.id)
+          }}
+          mode="simple"
+          destructive
+          title="Hapus FAQ?"
+          description={
+            pendingDelete
+              ? `Pertanyaan "${pendingDelete.question}" akan dihapus permanen dari pusat bantuan.`
+              : undefined
+          }
+          confirmLabel="Hapus FAQ"
+          pending={remove.isPending}
+        />
 
         <div className="space-y-2 border-t border-border pt-4">
           <div className="grid gap-2 sm:grid-cols-2">

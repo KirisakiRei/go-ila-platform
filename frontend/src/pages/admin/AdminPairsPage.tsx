@@ -1,13 +1,11 @@
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
 import {
   Alert,
   Badge,
   Button,
-  Card,
-  CardDescription,
-  CardHeader,
   Drawer,
   EmptyState,
   Input,
@@ -26,6 +24,11 @@ import {
   TableRow,
   usePaginasiLokal,
 } from '@/components/ui'
+import { AdminTabs } from '@/features/admin/components/AdminTabs'
+import {
+  AdminNoticeBanner,
+  type AdminNotice,
+} from '@/features/admin/components/AdminNoticeBanner'
 import { adminPairApi } from '@/lib/admin-api'
 import { formatFeedLabel, getFeedLogo } from '@/features/signals/lib/feed-label'
 import { queryKeys } from '@/lib/queries'
@@ -68,10 +71,17 @@ const adminPairKey = ['admin', 'pairs'] as const
  */
 export default function AdminPairsPage() {
   const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawTab = searchParams.get('tab')
+  const tab: Tab = rawTab === 'kategori' || rawTab === 'grup' ? rawTab : 'pair'
 
-  const [tab, setTab] = useState<Tab>('pair')
-  const [notice, setNotice] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const setTab = (next: Tab) => {
+    const updated = new URLSearchParams(searchParams)
+    updated.set('tab', next)
+    setSearchParams(updated, { replace: true })
+  }
+
+  const [notice, setNotice] = useState<AdminNotice | null>(null)
 
   const [pairForm, setPairForm] = useState<'baru' | AdminPairItem | { cloneFrom: AdminPairItem } | null>(null)
   const [pairToDelete, setPairToDelete] = useState<AdminPairItem | null>(null)
@@ -119,14 +129,12 @@ export default function AdminPairsPage() {
   }
 
   const sukses = (pesan: string) => {
-    setError(null)
-    setNotice(pesan)
+    setNotice({ kind: 'success', text: pesan })
     segarkan()
   }
 
   const gagal = (error_: unknown, fallback: string) => {
-    setNotice(null)
-    setError(mesinGalat(error_, fallback))
+    setNotice({ kind: 'error', text: mesinGalat(error_, fallback) })
   }
 
   const togglePair = useMutation({
@@ -198,32 +206,19 @@ export default function AdminPairsPage() {
         }
       />
 
-      {error && <Alert variant="destructive">{error}</Alert>}
-      {!error && notice && <Alert>{notice}</Alert>}
+      <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
-              {TABS.map((entry) => (
-                <Button
-                  key={entry.key}
-                  size="sm"
-                  variant={tab === entry.key ? 'default' : 'outline'}
-                  onClick={() => setTab(entry.key)}
-                >
-                  {entry.label}
-                </Button>
-              ))}
-            </div>
-            <CardDescription className="text-xs">
-              {TABS.find((entry) => entry.key === tab)?.hint}
-            </CardDescription>
-          </div>
-        </CardHeader>
-      </Card>
+      <AdminTabs
+        ariaLabel="Tab katalog pair"
+        activeTab={tab}
+        onChange={setTab}
+        tabs={TABS.map((entry) => ({ id: entry.key, label: entry.label }))}
+      >
+        <p className="text-xs text-muted-foreground">
+          {TABS.find((entry) => entry.key === tab)?.hint}
+        </p>
 
-      {isLoading && <Skeleton className="h-40 w-full" />}
+        {isLoading && <Skeleton className="h-40 w-full" />}
 
       {!isLoading && tab === 'pair' && (
         <Section
@@ -530,6 +525,7 @@ export default function AdminPairsPage() {
           </div>
         </Section>
       )}
+      </AdminTabs>
 
       {/* --- Form pair --------------------------------------------------- */}
       {pairForm && (

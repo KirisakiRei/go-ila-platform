@@ -10,7 +10,7 @@
  * useBacktestRun, sehingga pengguna bisa membuka run yang antre lalu
  * meninggalkannya terbuka.
  */
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Clock, Trash2 } from 'lucide-react'
 import {
   Button,
@@ -29,6 +29,8 @@ import { statusRun } from '@/features/backtest/lib/status'
 import { formatTanggalPanjang, formatWaktu } from '@/features/backtest/lib/tanggal'
 
 export default function BacktestDetailPage() {
+  const { pathname } = useLocation()
+  const basePath = pathname.startsWith('/admin/backtest') ? '/admin/backtest' : '/backtest'
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const run = useBacktestRun(id || null)
@@ -53,7 +55,7 @@ export default function BacktestDetailPage() {
         description="Run ini mungkin sudah dihapus, atau bukan milik akun ini."
         action={
           <Button asChild size="sm" variant="outline">
-            <Link to="/backtest/riwayat">Kembali ke riwayat</Link>
+            <Link to={`${basePath}/riwayat`}>Kembali ke riwayat</Link>
           </Button>
         }
       />
@@ -67,7 +69,7 @@ export default function BacktestDetailPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
         <Link
-          to="/backtest/riwayat"
+          to={`${basePath}/riwayat`}
           className="inline-flex w-fit items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -89,7 +91,7 @@ export default function BacktestDetailPage() {
                     // Setelah run hilang, halaman detailnya tidak punya isi lagi.
                     // Navigasi lewat aplikasi, bukan muat ulang penuh, supaya
                     // sesi dan cache tidak dibuang hanya untuk pindah halaman.
-                    onSuccess: () => navigate('/backtest/riwayat'),
+                    onSuccess: () => navigate(`${basePath}/riwayat`),
                   })
                 }
                 disabled={hapus.isPending}

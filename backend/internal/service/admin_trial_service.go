@@ -57,6 +57,43 @@ func (s *adminTrialService) Trials(ctx context.Context, status string, limit int
 	return out, nil
 }
 
+// TrialsPaged membaca daftar pengguna uji coba secara terpaginasi.
+func (s *adminTrialService) TrialsPaged(ctx context.Context, status, q string, page dto.PaginationQuery) ([]dto.AdminTrialItem, dto.PaginationMeta, error) {
+	var (
+		rows  []model.User
+		total int64
+		err   error
+	)
+	if paged, ok := s.store.(interface {
+		ListTrialsPaged(ctx context.Context, status, q string, limit, offset int) ([]model.User, int64, error)
+	}); ok {
+		rows, total, err = paged.ListTrialsPaged(ctx, status, q, page.PerPage, page.Offset())
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+	} else {
+		all, err := s.store.ListTrials(ctx, status, 200)
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+		total = int64(len(all))
+		start := page.Offset()
+		if start < len(all) {
+			end := start + page.PerPage
+			if end > len(all) {
+				end = len(all)
+			}
+			rows = all[start:end]
+		}
+	}
+	now := s.now()
+	out := make([]dto.AdminTrialItem, 0, len(rows))
+	for i := range rows {
+		out = append(out, toAdminTrialItem(&rows[i], now))
+	}
+	return out, dto.NewPaginationMeta(page, total), nil
+}
+
 // Extend menambah hari uji coba yang masih berjalan.
 func (s *adminTrialService) Extend(ctx context.Context, actor AdminActor, userID string, req dto.AdminTrialExtendRequest) (*dto.AdminTrialItem, error) {
 	if err := ValidateReason(audit.UserTierChange, req.Reason); err != nil {

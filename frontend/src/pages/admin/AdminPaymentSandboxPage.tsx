@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ExternalLink, ShieldCheck, Wallet } from 'lucide-react'
 import { adminPaymentGatewayApi } from '@/lib/admin-api'
@@ -17,6 +17,7 @@ import {
   CardTitle,
   Input,
   Label,
+  PageHeader,
   Skeleton,
 } from '@/components/ui'
 import { CheckoutPaymentView } from '@/pages/components/CheckoutPaymentView'
@@ -157,14 +158,6 @@ export default function AdminPaymentSandboxPage() {
     return Number.isFinite(parsed) ? parsed : null
   }, [expiresAtUtc])
 
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!expiresAtMs || activeInvoice?.status !== 'pending') return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [expiresAtMs, activeInvoice?.status])
-
-  const remainingMs = expiresAtMs ? Math.max(0, expiresAtMs - now) : FALLBACK_WINDOW_MS
   const currentFee = formatFeeDisplay(currentMethod)
   const fxRate = overview.data?.fx_rate ?? 0
   const estimatedSubtotalIDR = estimateIDRFromUSDCents(amountUSDCents, fxRate)
@@ -198,6 +191,11 @@ export default function AdminPaymentSandboxPage() {
 
   return (
     <div className="space-y-5">
+      <PageHeader
+        title="Sandbox Pembayaran"
+        description="Uji coba rail Fiat (Duitku) dan Crypto (OxaPay) di lingkungan sandbox terisolasi tanpa memengaruhi tagihan pelanggan."
+      />
+
       {/* Banner status gateway & isolasi produksi */}
       <Card className="border-border">
         <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
@@ -310,12 +308,13 @@ export default function AdminPaymentSandboxPage() {
               </Button>
             </div>
           </div>
-          <CheckoutPaymentView
+          <SandboxPaymentViewWithCountdown
+            expiresAtMs={expiresAtMs}
+            tickActive={activeInvoice.status === 'pending'}
             mode={viewMode}
             invoice={activeInvoice}
             invoiceMethod={invoiceMethod}
             planName={`Uji Coba Sandbox (${formatUSD(activeInvoice.total_usd_cents)})`}
-            remainingMs={remainingMs}
             paidAtLabel={paidAtLabel}
             copied={copied}
             isCheckingStatus={statusQuery.isFetching}
@@ -437,6 +436,7 @@ export default function AdminPaymentSandboxPage() {
                     type="number"
                     min={1}
                     step={0.5}
+                    aria-label="Nominal kustom dalam USD"
                     value={amountUSDCents / 100}
                     onChange={(e) => {
                       const dollars = Number(e.target.value)
@@ -534,4 +534,28 @@ export default function AdminPaymentSandboxPage() {
       )}
     </div>
   )
+}
+
+/**
+ * SandboxPaymentViewWithCountdown mengisolasi timer 1 detik pada leaf component
+ * sehingga root AdminPaymentSandboxPage tidak re-render setiap detik.
+ */
+function SandboxPaymentViewWithCountdown({
+  expiresAtMs,
+  tickActive,
+  ...rest
+}: Omit<ComponentProps<typeof CheckoutPaymentView>, 'remainingMs'> & {
+  expiresAtMs: number | null
+  tickActive: boolean
+}) {
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (!expiresAtMs || !tickActive) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [expiresAtMs, tickActive])
+
+  const remainingMs = expiresAtMs ? Math.max(0, expiresAtMs - now) : FALLBACK_WINDOW_MS
+  return <CheckoutPaymentView {...rest} remainingMs={remainingMs} />
 }

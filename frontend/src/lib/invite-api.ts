@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { request } from './http'
+import { request, requestList } from './http'
 import type { Tier } from '@/types/api'
 
 /** Balasan pemeriksaan tautan undangan. Tidak memuat alamat surel tujuan. */
@@ -71,8 +71,8 @@ export type ApprovedInviteRequestResult = {
 export const inviteApi = {
   /** Pemeriksaan publik untuk halaman daftar; tidak memakai kuota. */
   periksa: (code: string) => request<InvitePublic>(`/invites/${encodeURIComponent(code)}`),
-  list: (status?: string) =>
-    request<InviteItem[]>('/admin/invites', { query: status ? { status } : undefined }),
+  list: (query?: { status?: string; page?: number; per_page?: number }) =>
+    requestList<InviteItem>('/admin/invites', { query }),
   create: (payload: {
     tier?: string
     max_uses: number

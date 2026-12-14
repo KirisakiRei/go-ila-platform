@@ -11,13 +11,15 @@
  * lewat tautan sebelumnya/berikutnya di atas, supaya pembaca tidak perlu
  * kembali ke tabel setiap kali.
  */
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { Button, EmptyState, Skeleton, StatusPill } from '@/components/ui'
 import { useBacktestRun, useBacktestTrades } from '@/lib/queries'
 import { BacktestTradeChart } from '@/features/backtest/components/BacktestTradeChart'
 
 export default function BacktestEntryPage() {
+  const { pathname } = useLocation()
+  const basePath = pathname.startsWith('/admin/backtest') ? '/admin/backtest' : '/backtest'
   const { id = '', seq = '' } = useParams()
   const nomorEntry = Number(seq)
 
@@ -42,7 +44,7 @@ export default function BacktestEntryPage() {
         description="Run ini mungkin sudah dihapus, atau bukan milik akun ini."
         action={
           <Button asChild size="sm" variant="outline">
-            <Link to="/backtest/riwayat">Kembali ke riwayat</Link>
+            <Link to={`${basePath}/riwayat`}>Kembali ke riwayat</Link>
           </Button>
         }
       />
@@ -56,7 +58,7 @@ export default function BacktestEntryPage() {
         description="Alamat halaman ini tidak menunjuk entry mana pun."
         action={
           <Button asChild size="sm" variant="outline">
-            <Link to={`/backtest/${encodeURIComponent(id)}`}>Kembali ke run</Link>
+            <Link to={`${basePath}/${encodeURIComponent(id)}`}>Kembali ke run</Link>
           </Button>
         }
       />
@@ -76,7 +78,7 @@ export default function BacktestEntryPage() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3">
         <Link
-          to={`/backtest/${encodeURIComponent(data.id)}`}
+          to={`${basePath}/${encodeURIComponent(data.id)}`}
           className="inline-flex w-fit items-center gap-1.5 text-[12px] text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -101,7 +103,7 @@ export default function BacktestEntryPage() {
             <StatusPill tone="muted">{data.versi || data.strategi}</StatusPill>
             <Button asChild variant="outline" size="sm" disabled={!sebelumnya}>
               <Link
-                to={sebelumnya ? `/backtest/${encodeURIComponent(data.id)}/${sebelumnya.seq}` : '#'}
+                to={sebelumnya ? `${basePath}/${encodeURIComponent(data.id)}/${sebelumnya.seq}` : '#'}
                 aria-disabled={!sebelumnya}
                 tabIndex={sebelumnya ? undefined : -1}
               >
@@ -111,7 +113,7 @@ export default function BacktestEntryPage() {
             </Button>
             <Button asChild variant="outline" size="sm" disabled={!berikutnya}>
               <Link
-                to={berikutnya ? `/backtest/${encodeURIComponent(data.id)}/${berikutnya.seq}` : '#'}
+                to={berikutnya ? `${basePath}/${encodeURIComponent(data.id)}/${berikutnya.seq}` : '#'}
                 aria-disabled={!berikutnya}
                 tabIndex={berikutnya ? undefined : -1}
               >

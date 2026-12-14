@@ -1,16 +1,30 @@
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Alert, Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, PageHeader, Skeleton } from '@/components/ui'
-import { StatusDot } from '@/components/ui'
+import {
+  Alert,
+  Badge,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  PageHeader,
+  Skeleton,
+  Stat,
+  StatGrid,
+  StatusDot,
+} from '@/components/ui'
 import { adminSystemApi } from '@/lib/system-api'
 import { formatDateTime } from '@/lib/format'
 
 /**
- * AdminHealthPage menampilkan kondisi Runner, engine, dan akun broker.
+ * AdminHealthPage menampilkan kondisi terpadu Runner, Akun Broker, dan Engine Analisis
+ * dalam satu halaman tanpa tab berlapis.
  *
- * Semua nilai berasal dari laporan terakhir yang masuk ke database, bukan
- * tebakan: engine yang berhenti melapor ditandai "basi" walau statusnya
- * masih tertulis tersambung (plans/18 §6).
+ * Semua nilai berasal dari telemetri terakhir yang masuk ke database:
+ * engine atau runner yang berhenti melapor lebih dari 3 menit ditandai "Kedaluwarsa"
+ * meskipun status koneksi terakhir masih tersambung.
  */
 export default function AdminHealthPage() {
   const { data, isLoading, error } = useQuery({
@@ -19,87 +33,159 @@ export default function AdminHealthPage() {
     refetchInterval: 30_000,
   })
 
+  const runnerOnline = Boolean(data?.runner.connected && !data?.runner.stale)
+  const runnerStatusLabel = data?.runner.stale
+    ? 'Kedaluwarsa'
+    : data?.runner.connected
+      ? 'Aktif'
+      : 'Tidak ada laporan'
+  const brokerFailing = (data?.broker_health.error_count ?? 0) > 0
+
   return (
     <>
       <PageHeader
         title="Kesehatan Sistem"
-        description="Diperbarui otomatis tiap 30 detik. Status Stale menandakan telemetri terakhir lebih dari 3 menit."
+        description="Telemetri Runner, akun broker, dan engine analisis diperbarui otomatis tiap 30 detik. Status Kedaluwarsa berarti tidak ada laporan masuk lebih dari 3 menit."
       />
 
       {error && <Alert variant="destructive">Gagal memuat kondisi sistem.</Alert>}
-      {isLoading && <Skeleton className="h-40 w-full" />}
+      {isLoading && (
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-24 w-full rounded-xl" />
+            ))}
+          </div>
+          <Skeleton className="h-44 w-full rounded-xl" />
+        </div>
+      )}
 
       {data && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm">Runner</CardTitle>
-              <CardDescription className="text-xs">
-                Proses yang mengeksekusi order dan memantau posisi.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2 text-[13px]">
-              <Row label="Status">
-                <StatusDot state={data.runner.connected ? 'online' : 'offline'} label={data.runner.connected ? 'tersambung' : 'tidak ada laporan'} />
-                {data.runner.connected ? 'Tersambung' : 'Tidak ada laporan'}
-              </Row>
-              <Row label="Terakhir terlihat">
-                {data.runner.last_seen ? formatDateTime(data.runner.last_seen) : 'Belum pernah'}
-              </Row>
-              <Row label="Waktu server">{formatDateTime(data.server_time)}</Row>
-            </CardContent>
-          </Card>
+        <div className="space-y-4">
+          <section className="space-y-2.5">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">Ringkasan Akun Broker</h2>
+              <p className="text-xs text-muted-foreground">
+                Kredensial akun tidak pernah ditampilkan. Satu token kedaluwarsa tidak menghentikan akun lain.
+              </p>
+            </div>
+            <StatGrid>
+              <Stat label="Akun aktif" value={String(data.broker_health.total)} />
+              <Stat label="Tersambung" value={String(data.broker_health.connected)} />
+              <Stat label="Gagal" value={String(data.broker_health.error_count)} />
+              <Stat label="Dibekukan" value={String(data.broker_health.frozen)} />
+            </StatGrid>
+            {brokerFailing && (
+              <Alert variant="warning">
+                Ada {data.broker_health.error_count} akun broker yang gagal tersambung. Bila hanya satu atau dua,
+                minta pengguna menghubungkan ulang token brokernya. Bila banyak sekaligus, pertimbangkan mode
+                hanya-baca sampai gangguan broker mereda.
+              </Alert>
+            )}
+          </section>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm">Akun Broker</CardTitle>
-              <CardDescription className="text-xs">
-                Akun yang gagal tersambung tidak menghentikan akun lain.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2 text-[13px]">
-              <Row label="Total akun aktif">{data.broker_health.total}</Row>
-              <Row label="Tersambung">{data.broker_health.connected}</Row>
-              <Row label="Gagal">
-                {data.broker_health.error_count > 0 ? (
-                  <Badge variant="solid">{data.broker_health.error_count}</Badge>
-                ) : (
-                  '0'
-                )}
-              </Row>
-              <Row label="Dibekukan">{data.broker_health.frozen}</Row>
-            </CardContent>
-          </Card>
-
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-sm">Engine</CardTitle>
-              <CardDescription className="text-xs">
-                Engine mencari setup; Runner yang mengeksekusi. Bila engine berhenti, posisi tetap dikelola.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {data.engines.length === 0 && (
-                <p className="text-[13px] text-muted-foreground">Belum ada engine yang pernah melapor.</p>
-              )}
-              {data.engines.map((engine) => (
-                <div key={engine.strategy} className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 last:border-0 last:pb-0">
-                  <div className="flex items-center gap-2">
-                    <StatusDot state={engine.connected ? 'online' : 'offline'} label={engine.connected ? 'tersambung' : 'tidak ada laporan'} />
-                    <span className="text-[13px] font-medium uppercase">{engine.strategy}</span>
-                    {engine.stale && <Badge variant="default">Stale</Badge>}
-                    {engine.engine_version && <Badge variant="outline">{engine.engine_version}</Badge>}
+          <div className="grid gap-4 lg:grid-cols-12">
+            <Card className="lg:col-span-5">
+              <CardHeader>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-sm">Execution Runner</CardTitle>
+                    <CardDescription className="text-xs">
+                      Proses yang menilai sinyal per akun, mengeksekusi order, dan memantau posisi.
+                    </CardDescription>
                   </div>
-                  <div className="text-[12px] text-muted-foreground">
-                    Pasar {engine.market_state || '—'} · terakhir {engine.last_seen_at ? formatDateTime(engine.last_seen_at) : 'belum pernah'}
-                  </div>
-                  {engine.last_error && (
-                    <p className="w-full text-[12px] text-muted-foreground">Error terakhir: {engine.last_error}</p>
-                  )}
+                  <Badge variant={runnerOnline ? 'solid' : 'outline'}>{runnerStatusLabel}</Badge>
                 </div>
-              ))}
-            </CardContent>
-          </Card>
+              </CardHeader>
+              <CardContent className="space-y-2.5 text-[13px]">
+                <Row label="Koneksi">
+                  <StatusDot state={runnerOnline ? 'online' : 'offline'} label={runnerStatusLabel} />
+                  <span>{runnerOnline ? 'Mengirim laporan' : runnerStatusLabel}</span>
+                </Row>
+                <Row label="Terakhir terlihat">
+                  {data.runner.last_seen ? formatDateTime(data.runner.last_seen) : 'Belum pernah'}
+                </Row>
+                <Row label="Waktu server">{formatDateTime(data.server_time)}</Row>
+                {!runnerOnline && (
+                  <Alert variant="warning" className="mt-2">
+                    Runner tidak melapor. Periksa layanan eksekusi server lalu mulai ulang; rekonsiliasi posisi
+                    berjalan otomatis setelah Runner kembali aktif.
+                  </Alert>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="lg:col-span-7">
+              <CardHeader>
+                <CardTitle className="text-sm">Engine Analisis</CardTitle>
+                <CardDescription className="text-xs">
+                  Engine mencari setup lalu mengirim sinyal ke Runner. Bila engine berhenti, stop loss dan take
+                  profit posisi aktif tetap dijaga broker.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {data.engines.length === 0 ? (
+                  <EmptyState
+                    title="Belum ada engine yang melapor"
+                    description="Engine akan muncul di sini setelah koneksi pertamanya ke Runner."
+                  />
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {data.engines.map((engine) => {
+                      const online = engine.connected && !engine.stale
+                      const statusLabel = engine.stale
+                        ? 'Kedaluwarsa'
+                        : engine.connected
+                          ? 'Online'
+                          : 'Offline'
+                      return (
+                        <div
+                          key={engine.strategy}
+                          className="space-y-2 rounded-lg border border-border bg-secondary/20 p-3 text-[13px]"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <StatusDot state={online ? 'online' : 'offline'} label={statusLabel} />
+                                <span className="font-semibold uppercase text-foreground">
+                                  {engine.strategy}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-xs text-muted-foreground">
+                                {engine.engine_version
+                                  ? `Versi ${engine.engine_version}`
+                                  : 'Versi belum dilaporkan'}
+                              </p>
+                            </div>
+                            <Badge variant={online ? 'solid' : 'outline'}>{statusLabel}</Badge>
+                          </div>
+
+                          <div className="space-y-1 border-t border-border/70 pt-2 text-xs">
+                            <Row label="Sesi pasar">
+                              <StatusDot
+                                state={engine.market_state === 'OPEN' ? 'online' : 'idle'}
+                                label={engine.market_state || 'tidak diketahui'}
+                              />
+                              <span>{engine.market_state || '—'}</span>
+                            </Row>
+                            <Row label="Terakhir terlihat">
+                              {engine.last_seen_at ? formatDateTime(engine.last_seen_at) : 'Belum pernah'}
+                            </Row>
+                          </div>
+
+                          {engine.last_error && (
+                            <p className="rounded-md border border-border bg-card p-2 text-xs text-muted-foreground">
+                              Galat terakhir: {engine.last_error}
+                            </p>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
         </div>
       )}
     </>
@@ -110,7 +196,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <span className="text-muted-foreground">{label}</span>
-      <span className="flex items-center gap-2 font-medium">{children}</span>
+      <span className="flex items-center gap-1.5 font-medium text-foreground">{children}</span>
     </div>
   )
 }

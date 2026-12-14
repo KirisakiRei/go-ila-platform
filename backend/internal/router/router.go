@@ -876,7 +876,8 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		}
 	}
 
-	registerAdmin(r, cfg, logger, userRepo, permCache, adminAuthHandler, adminRoleHandler, twoFactorHandler, legalHandler, adminUserHandler, auditAdminHandler, adminBillingHandler, adminReportHandler, adminSystemHandler, cmsHandler, pageHandler, adminTrialHandler, adminPairHandler, adminSignalHandler, inviteHandler, inviteRequestHandler, bugHandler)
+	backtestCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
+	registerAdmin(r, cfg, logger, userRepo, permCache, adminAuthHandler, adminRoleHandler, twoFactorHandler, legalHandler, adminUserHandler, auditAdminHandler, adminBillingHandler, adminReportHandler, adminSystemHandler, cmsHandler, pageHandler, adminTrialHandler, adminPairHandler, adminSignalHandler, inviteHandler, inviteRequestHandler, bugHandler, backtestHandler, pairHandler, backtestCreateLimiter)
 
 	// Tidak ada endpoint admin tanpa izin: bila ada yang lupa dideklarasikan,
 	// proses berhenti sebelum menerima permintaan (plans/04 §5.2).
@@ -927,6 +928,9 @@ func registerAdmin(
 	inviteHandler *handler.InviteHandler,
 	inviteRequestHandler *handler.InviteRequestHandler,
 	bugHandler *handler.BugHandler,
+	backtestHandler *handler.BacktestHandler,
+	pairHandler *handler.PairHandler,
+	backtestCreateLimiter gin.HandlerFunc,
 ) {
 	issuer := newAdminTokenIssuer(cfg)
 
@@ -1031,7 +1035,13 @@ func registerAdmin(
 	// Sinyal lintas pengguna: baca tingkat lanjut untuk operasional.
 	adminSignalHandler.Register(admin.Group(""), guard)
 	pageHandler.Register(admin.Group(""), guard)
-
+	if backtestHandler != nil {
+		var catalogFn gin.HandlerFunc
+		if pairHandler != nil {
+			catalogFn = pairHandler.Catalog
+		}
+		backtestHandler.RegisterAdmin(admin.Group(""), guard, catalogFn, backtestCreateLimiter)
+	}
 	logger.Info("pintu admin siap", "base", "/api/v1/admin")
 }
 

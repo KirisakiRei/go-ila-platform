@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"ila/backend/internal/authz"
+	"ila/backend/internal/dto"
 	"ila/backend/internal/middleware"
 	"ila/backend/internal/service"
 	"ila/backend/pkg/httpx"
@@ -152,12 +154,25 @@ func (h *BugHandler) Attachment(c *gin.Context) {
 
 // AdminList menangani GET /api/v1/admin/bug-reports.
 func (h *BugHandler) AdminList(c *gin.Context) {
+	q := parseAdminPagination(c)
+	if pagedSvc, ok := h.admin.(interface {
+		ListPaged(ctx context.Context, status, category string, page dto.PaginationQuery) ([]service.BugDetail, dto.PaginationMeta, error)
+	}); ok {
+		items, meta, err := pagedSvc.ListPaged(c.Request.Context(), c.Query("status"), c.Query("category"), q)
+		if err != nil {
+			c.Error(err)
+			return
+		}
+		httpx.OKWithMeta(c, "Daftar laporan bug", items, meta)
+		return
+	}
 	items, err := h.admin.List(c.Request.Context(), c.Query("status"), c.Query("category"))
 	if err != nil {
 		c.Error(err)
 		return
 	}
-	httpx.OK(c, "Daftar laporan bug", items)
+	paged, meta := paginateSlice(items, q)
+	httpx.OKWithMeta(c, "Daftar laporan bug", paged, meta)
 }
 
 // BugTriageRequest adalah payload perubahan status laporan.

@@ -1,14 +1,16 @@
 package handler
 
 import (
+	"net/http"
 	"strconv"
 
-	"github.com/gin-gonic/gin"
-
+	"ila/backend/internal/authz"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/middleware"
 	"ila/backend/internal/service"
 	"ila/backend/pkg/httpx"
+
+	"github.com/gin-gonic/gin"
 )
 
 // BacktestHandler melayani backtest ILA 2.0 atas data historis.
@@ -38,6 +40,30 @@ func (h *BacktestHandler) Register(me *gin.RouterGroup, createMiddlewares ...gin
 	grup.DELETE("/:id", h.Hapus)
 	grup.GET("/:id/trades", h.TradeDaftar)
 	grup.GET("/:id/trades/:seq", h.TradeAmbil)
+}
+
+// RegisterAdmin memasang seluruh route backtest di dalam grup sesi admin agar
+// panel admin dapat menjalankan backtest tanpa login ulang ke portal pelanggan.
+func (h *BacktestHandler) RegisterAdmin(
+	admin *gin.RouterGroup,
+	guard func(method, path, permission string) gin.HandlerFunc,
+	catalogHandler gin.HandlerFunc,
+	createMiddlewares ...gin.HandlerFunc,
+) {
+	if catalogHandler != nil {
+		admin.GET("/backtest/pairs", guard(http.MethodGet, "/backtest/pairs", authz.SignalView), catalogHandler)
+	}
+	admin.GET("/backtest/coverage", guard(http.MethodGet, "/backtest/coverage", authz.SignalView), h.Cakupan)
+	admin.GET("/backtest/quota", guard(http.MethodGet, "/backtest/quota", authz.SignalView), h.Kuota)
+	admin.GET("/backtest/history", guard(http.MethodGet, "/backtest/history", authz.SignalView), h.Riwayat)
+	postHandlers := []gin.HandlerFunc{guard(http.MethodPost, "/backtest", authz.SignalView)}
+	postHandlers = append(postHandlers, createMiddlewares...)
+	postHandlers = append(postHandlers, h.Buat)
+	admin.POST("/backtest", postHandlers...)
+	admin.GET("/backtest/:id", guard(http.MethodGet, "/backtest/:id", authz.SignalView), h.Ambil)
+	admin.DELETE("/backtest/:id", guard(http.MethodDelete, "/backtest/:id", authz.SignalView), h.Hapus)
+	admin.GET("/backtest/:id/trades", guard(http.MethodGet, "/backtest/:id/trades", authz.SignalView), h.TradeDaftar)
+	admin.GET("/backtest/:id/trades/:seq", guard(http.MethodGet, "/backtest/:id/trades/:seq", authz.SignalView), h.TradeAmbil)
 }
 
 // Cakupan menangani GET /api/v1/backtest/coverage.

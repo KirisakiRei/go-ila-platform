@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { request } from './http'
+import { request, requestList } from './http'
 
 /** Batas lampiran HARUS sama dengan `request_body max_size` di Caddyfile. */
 export const BUG_MAX_LAMPIRAN_BYTE = 1 << 20
@@ -83,8 +83,8 @@ export const bugApi = {
     return request<void>(`/admin/bug-reports/${id}/reply`, { method: 'POST', body: form })
   },
 
-  adminList: (query?: { status?: string; category?: string }) =>
-    request<BugDetail[]>('/admin/bug-reports', { query }),
+  adminList: (query?: { status?: string; category?: string; page?: number; per_page?: number }) =>
+    requestList<BugDetail>('/admin/bug-reports', { query }),
   adminUpdate: (id: string, payload: { status: BugStatus; note?: string }) =>
     request<void>(`/admin/bug-reports/${id}`, { method: 'PATCH', body: payload }),
 }

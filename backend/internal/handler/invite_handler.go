@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -40,12 +41,25 @@ func (h *InviteHandler) actor(c *gin.Context) service.AdminActor {
 
 // List menangani GET /api/v1/admin/invites.
 func (h *InviteHandler) List(c *gin.Context) {
+	q := parseAdminPagination(c)
+	if pagedSvc, ok := h.admin.(interface {
+		ListPaged(ctx context.Context, status string, page dto.PaginationQuery) ([]dto.InviteItem, dto.PaginationMeta, error)
+	}); ok {
+		items, meta, err := pagedSvc.ListPaged(c.Request.Context(), c.Query("status"), q)
+		if err != nil {
+			c.Error(err)
+			return
+		}
+		httpx.OKWithMeta(c, "Daftar undangan", items, meta)
+		return
+	}
 	items, err := h.admin.List(c.Request.Context(), c.Query("status"))
 	if err != nil {
 		c.Error(err)
 		return
 	}
-	httpx.OK(c, "Daftar undangan", items)
+	paged, meta := paginateSlice(items, q)
+	httpx.OKWithMeta(c, "Daftar undangan", paged, meta)
 }
 
 // Create menangani POST /api/v1/admin/invites.

@@ -432,6 +432,60 @@ func (r *billingRepository) ListInvoicesByStatus(ctx context.Context, status, q 
 	return rows, nil
 }
 
+// ListInvoicesByStatusPaged membaca tagihan lintas pengguna dengan COUNT + LIMIT/OFFSET.
+func (r *billingRepository) ListInvoicesByStatusPaged(ctx context.Context, status, q string, limit, offset int) ([]model.Invoice, int64, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	query := r.db.WithContext(ctx).Model(&model.Invoice{})
+	if status != "" {
+		query = query.Where("status = ?", status)
+	}
+	if q = strings.TrimSpace(q); q != "" {
+		like := "%" + q + "%"
+		query = query.Where("number LIKE ? OR user_id = ?", like, q)
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("menghitung daftar invoice: %w", err)
+	}
+
+	var rows []model.Invoice
+	if err := query.Order("created_at DESC").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		return nil, 0, fmt.Errorf("membaca daftar invoice: %w", err)
+	}
+	return rows, total, nil
+}
+
+// FindLatestPaymentsByInvoiceIDs mengambil ID pembayaran terbaru untuk tiap invoice
+// dalam satu query batch agar panel admin dapat mengisi payment_id refund otomatis.
+func (r *billingRepository) FindLatestPaymentsByInvoiceIDs(ctx context.Context, invoiceIDs []string) (map[string]string, error) {
+	out := make(map[string]string, len(invoiceIDs))
+	if len(invoiceIDs) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		ID        string
+		InvoiceID string
+	}
+	err := r.db.WithContext(ctx).Model(&model.Payment{}).
+		Select("id, invoice_id").
+		Where("invoice_id IN ?", invoiceIDs).
+		Order("created_at ASC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca pembayaran invoice: %w", err)
+	}
+	for _, row := range rows {
+		out[row.InvoiceID] = row.ID
+	}
+	return out, nil
+}
+
 // RefundedAmount menjumlahkan refund yang sudah tercatat untuk satu pembayaran.
 func (r *billingRepository) RefundedAmount(ctx context.Context, paymentID string) (int64, error) {
 	var total struct{ Sum int64 }

@@ -10,7 +10,7 @@
  * puluh kartu pertama membuang waktu serta memori.
  */
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { FlaskConical, History } from 'lucide-react'
 import { Button, EmptyState, PageHeader, Pagination, Skeleton } from '@/components/ui'
 import { useBacktestHistory, useDeleteBacktest } from '@/lib/queries'
@@ -20,6 +20,8 @@ import { BacktestHistoryCard } from '@/features/backtest/components/BacktestHist
 const KARTU_PER_HALAMAN = 12
 
 export default function BacktestHistoryPage() {
+  const { pathname } = useLocation()
+  const basePath = pathname.startsWith('/admin/backtest') ? '/admin/backtest' : '/backtest'
   const [halaman, setHalaman] = useState(1)
   const offset = (halaman - 1) * KARTU_PER_HALAMAN
 
@@ -37,7 +39,7 @@ export default function BacktestHistoryPage() {
         description="Setiap run yang pernah dijalankan, terbaru di atas. Buka satu kartu untuk membaca statistik dan seluruh entry-nya."
         actions={
           <Button asChild variant="outline" size="sm">
-            <Link to="/backtest">
+            <Link to={basePath}>
               <FlaskConical className="h-4 w-4" aria-hidden="true" />
               Backtest baru
             </Link>
@@ -58,7 +60,7 @@ export default function BacktestHistoryPage() {
           description="Mulai satu pengujian, lalu hasilnya muncul di sini untuk dibandingkan dengan run berikutnya."
           action={
             <Button asChild size="sm">
-              <Link to="/backtest">Jalankan backtest pertama</Link>
+              <Link to={basePath}>Jalankan backtest pertama</Link>
             </Button>
           }
         />

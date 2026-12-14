@@ -5,6 +5,11 @@ import { Link, useParams } from 'react-router-dom'
 import { adminUserApi } from '@/lib/admin-api'
 import { formatInvoice, formatUSD } from '@/features/admin/lib/format'
 import { Can } from '@/features/admin/components/Can'
+import { ConfirmReasonModal } from '@/features/admin/components/ConfirmReasonModal'
+import {
+  AdminNoticeBanner,
+  type AdminNotice,
+} from '@/features/admin/components/AdminNoticeBanner'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import {
   Alert,
@@ -112,7 +117,7 @@ export default function AdminUserDetailPage() {
           <div className="flex items-center gap-2">
             {user.role === 'admin' && can('role.view') && (
               <Button variant="outline" size="sm" asChild>
-                <Link to="/admin/rbac?tab=user">Kelola role admin</Link>
+                <Link to="/admin/audit?tab=staf">Kelola role admin</Link>
               </Button>
             )}
             <Button variant="outline" size="sm" asChild>
@@ -251,7 +256,7 @@ function UserActions({ user, onDone }: { user: AdminUserDetail; onDone: () => vo
   const [confirmEmail, setConfirmEmail] = useState('')
   const [acknowledge, setAcknowledge] = useState(false)
   const [tier, setTier] = useState<Tier>(user.tier)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<AdminNotice | null>(null)
 
   const mutation = useMutation({
     mutationFn: async (action: string) => {
@@ -279,7 +284,7 @@ function UserActions({ user, onDone }: { user: AdminUserDetail; onDone: () => vo
       }
     },
     onSuccess: () => {
-      setNotice('Tindakan tersimpan dan tercatat di audit.')
+      setNotice({ kind: 'success', text: 'Tindakan tersimpan dan tercatat di audit.' })
       setPending(null)
       setReason('')
       setConfirmEmail('')
@@ -287,7 +292,10 @@ function UserActions({ user, onDone }: { user: AdminUserDetail; onDone: () => vo
       onDone()
     },
     onError: (error) => {
-      setNotice(error instanceof Error ? error.message : 'Tindakan gagal.')
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : 'Tindakan gagal.',
+      })
     },
   })
 
@@ -314,7 +322,7 @@ function UserActions({ user, onDone }: { user: AdminUserDetail; onDone: () => vo
 
   return (
     <Section title="Tindakan" description="Setiap tindakan wajib beralasan dan tercatat.">
-      {notice && <Alert>{notice}</Alert>}
+      <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
       <div className="flex flex-wrap gap-2">
         <Can permission="user.suspend">
@@ -419,21 +427,14 @@ function UserActions({ user, onDone }: { user: AdminUserDetail; onDone: () => vo
 
             {needsEmail && (
               <div className="flex flex-col gap-1">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="confirm-email">Ketik ulang email pelanggan</Label>
-                  <button
-                    type="button"
-                    className="text-[11px] text-primary hover:underline"
-                    onClick={() => setConfirmEmail(user.email)}
-                  >
-                    Salin email
-                  </button>
-                </div>
+                <Label htmlFor="confirm-email">
+                  Ketik ulang email pelanggan (<code className="font-mono text-xs">{user.email}</code>)
+                </Label>
                 <Input
                   id="confirm-email"
                   value={confirmEmail}
                   onChange={(event) => setConfirmEmail(event.target.value)}
-                  placeholder={user.email}
+                  placeholder="Ketik email pelanggan secara manual"
                   autoComplete="off"
                 />
               </div>
@@ -468,16 +469,25 @@ function UserActions({ user, onDone }: { user: AdminUserDetail; onDone: () => vo
 
 function AccountsTable({ accounts, onDone }: { accounts: AdminAccountItem[]; onDone: () => void }) {
   const { can } = usePermissions()
-  // Daftar akun dipecah per halaman agar seragam dengan tabel lain.
   const paginasi = usePaginasiLokal(accounts)
+  const [freezeTarget, setFreezeTarget] = useState<AdminAccountItem | null>(null)
+  const [freezeError, setFreezeError] = useState<string | null>(null)
+
   const freeze = useMutation({
     mutationFn: async ({ id, frozen, reason }: { id: string; frozen: boolean; reason: string }) =>
       frozen ? adminUserApi.freezeAccount(id, reason) : adminUserApi.unfreezeAccount(id),
-    onSuccess: onDone,
+    onSuccess: () => {
+      setFreezeTarget(null)
+      setFreezeError(null)
+      onDone()
+    },
+    onError: (err) => {
+      setFreezeError(err instanceof Error ? err.message : 'Gagal memperbarui status pembekuan akun.')
+    },
   })
 
   return (
-    <Card className="overflow-x-auto">
+    <Card>
       <Table>
         <TableHeader>
           <TableRow>
@@ -492,9 +502,9 @@ function AccountsTable({ accounts, onDone }: { accounts: AdminAccountItem[]; onD
           {paginasi.baris.map((account) => (
             <TableRow key={account.id}>
               <TableCell className="text-[13px]">{account.label || '—'}</TableCell>
-              <TableCell className="text-[12px]">{account.broker_type}</TableCell>
-              <TableCell className="text-[12px]">{account.mode}</TableCell>
-              <TableCell className="text-[12px]">
+              <TableCell className="text-xs">{account.broker_type}</TableCell>
+              <TableCell className="text-xs">{account.mode}</TableCell>
+              <TableCell className="text-xs">
                 {account.is_frozen ? 'Dibekukan' : account.is_active ? 'Aktif' : 'Nonaktif'}
               </TableCell>
               <TableCell className="text-right">
@@ -504,11 +514,12 @@ function AccountsTable({ accounts, onDone }: { accounts: AdminAccountItem[]; onD
                     size="sm"
                     disabled={freeze.isPending}
                     onClick={() => {
-                      const reason = account.is_frozen
-                        ? ''
-                        : window.prompt('Alasan pembekuan (minimal 10 karakter):') ?? ''
-                      if (!account.is_frozen && reason.trim().length < 10) return
-                      freeze.mutate({ id: account.id, frozen: !account.is_frozen, reason })
+                      setFreezeError(null)
+                      if (account.is_frozen) {
+                        freeze.mutate({ id: account.id, frozen: false, reason: '' })
+                      } else {
+                        setFreezeTarget(account)
+                      }
                     }}
                   >
                     {account.is_frozen ? 'Buka beku' : 'Bekukan'}
@@ -531,6 +542,28 @@ function AccountsTable({ accounts, onDone }: { accounts: AdminAccountItem[]; onD
           onPageSizeChange={paginasi.setPageSize}
         />
       </div>
+
+      <ConfirmReasonModal
+        open={Boolean(freezeTarget)}
+        onClose={() => {
+          setFreezeTarget(null)
+          setFreezeError(null)
+        }}
+        onConfirm={(reason) => {
+          if (!freezeTarget) return
+          freeze.mutate({ id: freezeTarget.id, frozen: true, reason })
+        }}
+        mode="reason"
+        destructive
+        minReasonLength={10}
+        title={`Bekukan akun broker${freezeTarget?.label ? ` "${freezeTarget.label}"` : ''}?`}
+        description="Pembekuan menghentikan eksekusi entry baru pada akun ini. Posisi terbuka tetap dikelola hingga ditutup broker."
+        reasonLabel="Alasan pembekuan (minimal 10 karakter)"
+        reasonPlaceholder="Contoh: anomali eksekusi berulang atau permintaan pemilik akun"
+        confirmLabel="Bekukan akun"
+        pending={freeze.isPending}
+        error={freezeError}
+      />
     </Card>
   )
 }
@@ -574,7 +607,7 @@ function PositionsSection({ userID }: { userID: string }) {
         <p className="text-[12px] text-muted-foreground">Belum ada posisi.</p>
       )}
       {open && rows.length > 0 && (
-        <Card className="overflow-x-auto">
+        <Card>
           <Table>
             <TableHeader>
               <TableRow>
@@ -640,7 +673,9 @@ function NotesBox({
   return (
     <Card className="p-4">
       <div className="flex flex-col gap-2">
+        <Label htmlFor="admin-user-note">Catatan internal tim</Label>
         <textarea
+          id="admin-user-note"
           value={body}
           onChange={(event) => setBody(event.target.value)}
           rows={2}
@@ -657,14 +692,14 @@ function NotesBox({
 
       <ul className="mt-4 flex flex-col gap-2">
         {notes.map((note) => (
-          <li key={note.id} className="rounded-md border border-border p-2">
-            <p className="text-[12px]">{note.body}</p>
-            <p className="mt-1 text-[10px] text-muted-foreground">
+          <li key={note.id} className="rounded-md border border-border p-2.5">
+            <p className="text-xs">{note.body}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
               {note.author_name || 'Staf'} · {note.created_at.wib}
             </p>
           </li>
         ))}
-        {notes.length === 0 && <li className="text-[12px] text-muted-foreground">Belum ada catatan.</li>}
+        {notes.length === 0 && <li className="text-xs text-muted-foreground">Belum ada catatan.</li>}
       </ul>
     </Card>
   )
