@@ -466,11 +466,11 @@ export default function PositionsPage() {
 
       {/* --- Desktop: tabel dengan accordion chart ------------------------- */}
       {tab !== 'terlewat' && tampil.length > 0 && !isTabletOrMobile && (
-        <div className="hidden lg:block">
-          <Table>
+        <div className="hidden lg:block [container-type:inline-size]">
+          <Table className="[&_th]:px-2 [&_td]:px-2 xl:[&_th]:px-2.5 xl:[&_td]:px-2.5">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-8" />
+                <TableHead className="w-7 pr-0" />
                 <TableHead>Simbol</TableHead>
                 <TableHead>Arah</TableHead>
                 <TableHead className="text-right">Lot</TableHead>
@@ -565,12 +565,11 @@ export default function PositionsPage() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">
+                      <TableCell>
                         <TradeStatusGroup
                           status={position.status}
                           breakeven={Boolean(position.breakeven_moved_at)}
                           partial={Boolean(position.partial_closed_at)}
-                          className="flex-nowrap"
                         />
                       </TableCell>
                       <TableCell className="tabular whitespace-nowrap text-right text-muted-foreground">
@@ -580,12 +579,19 @@ export default function PositionsPage() {
 
                     {expanded && (
                       <TableRow className="bg-secondary/20 hover:bg-secondary/20">
-                        <TableCell colSpan={10} className="p-3">
-                          <div className="flex items-center gap-1.5 pb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                            <LineChart className="h-3.5 w-3.5" aria-hidden="true" />
-                            Jejak eksekusi
+                        <TableCell colSpan={10} className="!p-0">
+                          <div className="sticky left-0 box-border w-full max-w-[calc(100cqi-2px)] p-3">
+                            <PositionExecutionChart
+                              position={position}
+                              enabled={expanded}
+                              headerLeft={
+                                <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                                  <LineChart className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Jejak eksekusi
+                                </div>
+                              }
+                            />
                           </div>
-                          <PositionExecutionChart position={position} enabled={expanded} />
                         </TableCell>
                       </TableRow>
                     )}

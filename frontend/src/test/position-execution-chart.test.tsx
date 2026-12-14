@@ -235,4 +235,21 @@ describe('Position execution HTF/LTF', () => {
     expect(screen.getAllByText(/circle:[^:]+:aboveBar:US\$116[,.]66 \(\+0\.76R\)/)).toHaveLength(2)
     expect(screen.getAllByText(/US\$150[,.]06 \(\+0\.98R\)/)).toHaveLength(2)
   })
+
+  it('renders headerLeft inline with a single NY/WIB switcher in dual and fallback modes', () => {
+    const { rerender } = render(
+      <PositionExecutionChart position={position} headerLeft={<span>Jejak eksekusi</span>} />,
+    )
+    expect(screen.getByText('Jejak eksekusi')).toBeInTheDocument()
+    expect(screen.getAllByRole('group', { name: 'Zona waktu chart' })).toHaveLength(1)
+
+    rerender(
+      <PositionExecutionChart
+        position={{ ...position, htf: undefined, ltf: undefined }}
+        headerLeft={<span>Jejak eksekusi</span>}
+      />,
+    )
+    expect(screen.getByText('Jejak eksekusi')).toBeInTheDocument()
+    expect(screen.getAllByRole('group', { name: 'Zona waktu chart' })).toHaveLength(1)
+  })
 })

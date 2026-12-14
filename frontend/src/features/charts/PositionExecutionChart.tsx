@@ -23,6 +23,8 @@ type PositionExecutionChartProps = {
   timeframe?: string
   height?: number
   mobile?: boolean
+  /** Label opsional di sisi kiri baris kontrol (sejajar dengan pemilih NY/WIB). */
+  headerLeft?: ReactNode
 }
 
 function toUnix(value: string | null | undefined): number {
@@ -69,16 +71,22 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
   const [active, setActive] = useState<'htf' | 'ltf'>('htf')
   const [fullscreenPanel, setFullscreenPanel] = useState<'htf' | 'ltf' | null>(null)
   const id = useId()
-  const { position, mobile = false } = props
+  const { position, mobile = false, headerLeft } = props
   if (props.timeframe || !position.htf || !position.ltf) {
     return (
       <div className="space-y-2">
+        {headerLeft && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {headerLeft}
+            <ChartTimezoneSwitcher className="ml-auto shrink-0" />
+          </div>
+        )}
         {!props.timeframe && (
           <p className="text-xs text-muted-foreground">
             Timeframe source tidak tersedia; memakai timeframe otomatis.
           </p>
         )}
-        <PositionTimeframeChart {...props} />
+        <PositionTimeframeChart {...props} hideTimezoneSwitcher={Boolean(headerLeft)} />
       </div>
     )
   }
@@ -152,8 +160,9 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
           <ChartTimezoneSwitcher />
         </div>
       ) : (
-        <div className="flex items-center justify-end">
-          <ChartTimezoneSwitcher />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {headerLeft}
+          <ChartTimezoneSwitcher className="ml-auto shrink-0" />
         </div>
       )}
       <div className={mobile ? '' : 'grid min-w-0 grid-cols-2 gap-3'}>

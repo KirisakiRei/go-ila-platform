@@ -66,10 +66,10 @@ describe('Mode undangan di UI', () => {
     expect(screen.queryByText(/Akses lewat undangan/i)).not.toBeInTheDocument()
   })
 
-  it('navigasi bawah menyembunyikan tab Billing saat invite only', () => {
+  it('navigasi bawah mengganti tab Billing menjadi Broker saat invite only', () => {
     bungkus(<MobileBottomNav inviteOnly />)
     expect(screen.queryByRole('link', { name: /billing/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /ila ai/i })).toHaveAttribute('href', '/asisten')
+    expect(screen.getByRole('link', { name: /broker/i })).toHaveAttribute('href', '/akun')
   })
 
   it('navigasi bawah tetap menampilkan tab Billing saat pendaftaran dibuka', () => {
