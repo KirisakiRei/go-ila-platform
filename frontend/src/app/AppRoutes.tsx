@@ -48,6 +48,7 @@ const AdminHomePage = lazy(() => import('@/pages/admin/AdminHomePage'))
 const AdminPairsPage = lazy(() => import('@/pages/admin/AdminPairsPage'))
 const AdminReportsPage = lazy(() => import('@/pages/admin/AdminReportsPage'))
 const AdminSignalsPage = lazy(() => import('@/pages/admin/AdminSignalsPage'))
+const AdminSignalPairDetailPage = lazy(() => import('@/pages/admin/AdminSignalPairDetailPage'))
 const AdminSignalTracePage = lazy(() => import('@/pages/admin/AdminSignalTracePage'))
 const AdminUserDetailPage = lazy(() => import('@/pages/admin/AdminUserDetailPage'))
 const AdminUsersPage = lazy(() => import('@/pages/admin/AdminUsersPage'))
@@ -696,6 +697,16 @@ export function AppRoutes() {
             <AdminPage>
               <RequireAdminPermission permission="signal.view">
                 <AdminSignalsPage />
+              </RequireAdminPermission>
+            </AdminPage>
+          }
+        />
+        <Route
+          path="/admin/sinyal/pair/:symbol"
+          element={
+            <AdminPage>
+              <RequireAdminPermission permission="signal.view">
+                <AdminSignalPairDetailPage />
               </RequireAdminPermission>
             </AdminPage>
           }

@@ -122,7 +122,12 @@ export type AdminAccountBalanceItem = {
 
 export type AdminPositionItem = {
   id: string
+  user_id?: string
+  user_name?: string
+  user_email?: string
   broker_account_id?: string
+  broker_account_label?: string
+  broker_type?: string
   source_signal_id?: string
   ticket_number?: string
   symbol: string
@@ -533,6 +538,9 @@ export type AdminRoleDetail = AdminRole & {
 export type AdminSignalItem = {
   signal_id: string
   symbol: string
+  feed_source?: string
+  htf?: string
+  ltf?: string
   strategy_version: string
   engine_version: string
   direction: string
@@ -544,6 +552,7 @@ export type AdminSignalItem = {
   summary: string
   next_action: string
   published_at: TimePair
+  updated_at?: TimePair
   expires_at: TimePair
   cancel_reason?: string
   /** Jumlah user yang menerima sinyal ini. */
@@ -552,12 +561,35 @@ export type AdminSignalItem = {
   executed: number
 }
 
+/** Ringkasan satu cycle timeframe pada satu pair di panel admin. */
+export type AdminSignalCycleSlot = {
+  strategy: string
+  htf: string
+  ltf: string
+  subscriber_count: number
+  auto_account_count: number
+  latest_signal?: AdminSignalItem
+}
+
+/** Ringkasan kondisi pantauan dan subscriber satu pair di panel admin. */
+export type AdminSignalPairOverview = {
+  symbol: string
+  feed_source: string
+  display_name?: string
+  total_subscribers: number
+  total_auto_accounts: number
+  executed_recent: number
+  cycles: AdminSignalCycleSlot[]
+}
+
 /** Nasib sinyal pada satu user. */
 export type AdminSignalRecipient = {
   user_id: string
   user_name: string
   user_email: string
   broker_account_id?: string
+  broker_account_label?: string
+  broker_type?: string
   status: string
   reject_reason?: string
   position_id?: string
@@ -568,6 +600,8 @@ export type AdminSignalRecipient = {
 /** Satu perubahan status sinyal. */
 export type AdminSignalEvent = {
   user_id: string
+  user_name?: string
+  user_email?: string
   from_status?: string
   to_status: string
   reason?: string
@@ -577,7 +611,11 @@ export type AdminSignalEvent = {
 /** Klaim eksekusi satu sinyal pada satu akun. */
 export type AdminSignalExecution = {
   user_id: string
+  user_name?: string
+  user_email?: string
   broker_account_id: string
+  broker_account_label?: string
+  broker_type?: string
   status: string
   created_at: TimePair
 }

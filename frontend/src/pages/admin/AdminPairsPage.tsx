@@ -1,46 +1,25 @@
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import {
   Alert,
-  Badge,
   Button,
   Drawer,
-  EmptyState,
   Input,
   Label,
   Modal,
   PageHeader,
-  Pagination,
-  Section,
   Select,
   Skeleton,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  usePaginasiLokal,
 } from '@/components/ui'
-import { AdminTabs } from '@/features/admin/components/AdminTabs'
 import {
   AdminNoticeBanner,
   type AdminNotice,
 } from '@/features/admin/components/AdminNoticeBanner'
+import { PairCatalogTree } from '@/features/admin/pairs/PairCatalogTree'
 import { adminPairApi } from '@/lib/admin-api'
-import { formatFeedLabel, getFeedLogo } from '@/features/signals/lib/feed-label'
 import { queryKeys } from '@/lib/queries'
 import type { AdminPairCategory, AdminPairGroup, AdminPairItem } from '@/types/admin'
-
-type Tab = 'pair' | 'kategori' | 'grup'
-
-const TABS: { key: Tab; label: string; hint: string }[] = [
-  { key: 'pair', label: 'Pair', hint: 'Instrumen yang dapat dipilih user.' },
-  { key: 'kategori', label: 'Kategori', hint: 'Kelas aset: Forex, Indeks, Komoditas, Kripto.' },
-  { key: 'grup', label: 'Sub-kategori', hint: 'Pengelompokan halus di dalam satu kategori.' },
-]
 
 const mesinGalat = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback
@@ -57,33 +36,25 @@ const FEED_OPTIONS = [
   'BINANCE',
 ]
 
-/** adminPairKey adalah kunci tunggal katalog admin; satu kali muat, dipakai tiga tab. */
+/** adminPairKey adalah kunci tunggal katalog admin. */
 const adminPairKey = ['admin', 'pairs'] as const
 
+type PairFormState =
+  | { mode: 'create'; categoryId?: string; groupId?: string }
+  | { mode: 'edit'; pair: AdminPairItem }
+  | { mode: 'clone'; cloneFrom: AdminPairItem }
+  | null
+
 /**
- * AdminPairsPage mengelola kamus pair yang menjadi satu-satunya sumber pilihan
- * bagi user. User tidak pernah mengetik simbol sendiri: halaman Pair Pantauan
- * hanya menampilkan isi katalog ini.
- *
- * Tiga entitas dikelola di sini karena saling mengunci: pair wajib punya
- * kategori, dan grup wajib berada di dalam kategori. Tanpa tab kategori dan
- * grup, admin tidak akan bisa menambah pair pertama.
+ * AdminPairsPage mengelola kamus pair dalam tampilan pohon 3 tingkat
+ * (Kategori -> Sub-kategori -> Pair) agar hierarki katalog mudah dipindai.
  */
 export default function AdminPairsPage() {
   const queryClient = useQueryClient()
-  const [searchParams, setSearchParams] = useSearchParams()
-  const rawTab = searchParams.get('tab')
-  const tab: Tab = rawTab === 'kategori' || rawTab === 'grup' ? rawTab : 'pair'
-
-  const setTab = (next: Tab) => {
-    const updated = new URLSearchParams(searchParams)
-    updated.set('tab', next)
-    setSearchParams(updated, { replace: true })
-  }
 
   const [notice, setNotice] = useState<AdminNotice | null>(null)
 
-  const [pairForm, setPairForm] = useState<'baru' | AdminPairItem | { cloneFrom: AdminPairItem } | null>(null)
+  const [pairForm, setPairForm] = useState<PairFormState>(null)
   const [pairToDelete, setPairToDelete] = useState<AdminPairItem | null>(null)
   const [categoryForm, setCategoryForm] = useState<'baru' | AdminPairCategory | null>(null)
   const [categoryToDelete, setCategoryToDelete] = useState<AdminPairCategory | null>(null)
@@ -99,28 +70,6 @@ export default function AdminPairsPage() {
   })
 
   const categories = useMemo(() => data?.categories ?? [], [data])
-
-  const daftarPair = useMemo(
-    () =>
-      categories.flatMap((category) =>
-        category.pairs.map((pair) => ({ pair, category })),
-      ),
-    [categories],
-  )
-
-  const daftarGroup = useMemo(
-    () =>
-      categories.flatMap((category) =>
-        category.groups.map((group) => ({ group, category })),
-      ),
-    [categories],
-  )
-
-  // Daftar pair dan grup bisa panjang; dipecah per halaman agar tabel
-  // tetap ringkas tanpa kehilangan baris.
-  const paginasiPair = usePaginasiLokal(daftarPair)
-  const paginasiGroup = usePaginasiLokal(daftarGroup)
-  const paginasiKategori = usePaginasiLokal(categories)
 
   const segarkan = () => {
     void queryClient.invalidateQueries({ queryKey: adminPairKey })
@@ -181,365 +130,76 @@ export default function AdminPairsPage() {
     <>
       <PageHeader
         title="Katalog Pair"
-        description="Kamus simbol yang boleh dipilih user. Watchlist Pair hanya menampilkan isi katalog ini, sehingga penulisan simbol bebas tidak dimungkinkan."
+        description="Atur kategori, sub-kategori, dan pair yang bisa dipilih user di Watchlist."
         actions={
-          tab === 'pair' ? (
-            <Button size="sm" onClick={() => setPairForm('baru')} disabled={categories.length === 0}>
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Tambah Pair
-            </Button>
-          ) : tab === 'kategori' ? (
-            <Button size="sm" onClick={() => setCategoryForm('baru')}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => setCategoryForm('baru')}>
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Tambah Kategori
             </Button>
-          ) : (
             <Button
               size="sm"
-              onClick={() => setGroupForm({ categoryId: categories[0]?.id ?? '' })}
+              onClick={() => setPairForm({ mode: 'create' })}
               disabled={categories.length === 0}
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Tambah Sub-kategori
+              Tambah Pair
             </Button>
-          )
+          </div>
         }
       />
 
       <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
-      <AdminTabs
-        ariaLabel="Tab katalog pair"
-        activeTab={tab}
-        onChange={setTab}
-        tabs={TABS.map((entry) => ({ id: entry.key, label: entry.label }))}
-      >
-        <p className="text-xs text-muted-foreground">
-          {TABS.find((entry) => entry.key === tab)?.hint}
-        </p>
-
-        {isLoading && <Skeleton className="h-40 w-full" />}
-
-      {!isLoading && tab === 'pair' && (
-        <Section
-          title="Daftar Pair"
-          description="Nonaktifkan pair untuk menghentikan sinyal baru tanpa menghapus riwayat."
-        >
-          {daftarPair.length === 0 ? (
-            <EmptyState
-              title="Katalog pair masih kosong"
-              description={
-                categories.length === 0
-                  ? 'Buat kategori terlebih dahulu, lalu tambahkan pair ke dalamnya.'
-                  : 'Tambahkan pair pertama agar user dapat memilihnya di halaman Watchlist Pair.'
-              }
-              action={
-                categories.length === 0 ? (
-                  <Button size="sm" onClick={() => setCategoryForm('baru')}>
-                    Tambah Kategori
-                  </Button>
-                ) : (
-                  <Button size="sm" onClick={() => setPairForm('baru')}>
-                    Tambah Pair
-                  </Button>
-                )
-              }
-            />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Simbol</TableHead>
-                  <TableHead>Nama Tampilan</TableHead>
-                  <TableHead>Kategori / Sub</TableHead>
-                  <TableHead>Alias</TableHead>
-                  <TableHead>Feed</TableHead>
-                  <TableHead className="text-right">Pelanggan</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {paginasiPair.baris.map(({ pair, category }) => (
-                  <TableRow key={pair.id}>
-                    <TableCell className="font-semibold text-foreground">{pair.symbol}</TableCell>
-                    <TableCell>{pair.display_name || <span className="text-muted-foreground">—</span>}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {category.label}
-                      {pair.group_key ? ` · ${labelGroup(categories, pair)}` : ''}
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{pair.aliases || '—'}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="gap-1 text-[10px] uppercase">
-                        {getFeedLogo(pair.feed_source) && (
-                          <img
-                            src={getFeedLogo(pair.feed_source) ?? undefined}
-                            alt=""
-                            aria-hidden="true"
-                            draggable={false}
-                            className="h-3 w-3 shrink-0 rounded-full object-contain"
-                          />
-                        )}
-                        <span>{formatFeedLabel(pair.feed_source) || 'Bawaan'}</span>
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right tabular">{pair.subscribers}</TableCell>
-                    <TableCell>
-                      <Badge variant={pair.is_enabled ? 'outline' : 'muted'}>
-                        {pair.is_enabled ? 'Aktif' : 'Nonaktif'}
-                      </Badge>
-                      {!category.is_enabled && <Badge variant="muted">Kategori off</Badge>}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setPairForm({ cloneFrom: pair })}
-                          aria-label={`Duplikasi ${pair.symbol} ke server lain`}
-                          title="Duplikasi ke server lain"
-                        >
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setPairForm(pair)}
-                          aria-label={`Sunting ${pair.symbol}`}
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={togglePair.isPending}
-                          onClick={() => togglePair.mutate(pair)}
-                        >
-                          {pair.is_enabled ? 'Nonaktifkan' : 'Aktifkan'}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="text-destructive hover:bg-destructive/10"
-                          onClick={() => setPairToDelete(pair)}
-                          aria-label={`Hapus ${pair.symbol}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-          <div className="border-t border-border px-3 py-2">
-            <Pagination
-              page={paginasiPair.page}
-              totalPages={paginasiPair.totalPages}
-              shown={paginasiPair.baris.length}
-              total={paginasiPair.total}
-              unit="pair"
-              pageSize={paginasiPair.pageSize}
-              onPageChange={paginasiPair.setPage}
-              onPageSizeChange={paginasiPair.setPageSize}
-            />
-          </div>
-        </Section>
+      {isLoading ? (
+        <div className="space-y-3" aria-busy="true">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-36 w-full rounded-xl" />
+          <Skeleton className="h-36 w-full rounded-xl" />
+        </div>
+      ) : (
+        <PairCatalogTree
+          categories={categories}
+          togglingPair={togglePair.isPending}
+          togglingCategory={toggleCategory.isPending}
+          togglingGroup={toggleGroup.isPending}
+          onAddCategory={() => setCategoryForm('baru')}
+          onEditCategory={(cat) => setCategoryForm(cat)}
+          onToggleCategory={(cat) => toggleCategory.mutate(cat)}
+          onDeleteCategory={(cat) => setCategoryToDelete(cat)}
+          onAddGroup={(categoryId) => setGroupForm({ categoryId })}
+          onEditGroup={(categoryId, group) => setGroupForm({ categoryId, group })}
+          onToggleGroup={(group) => toggleGroup.mutate(group)}
+          onDeleteGroup={(category, group) => setGroupToDelete({ category, group })}
+          onAddPair={(defaults) =>
+            setPairForm({
+              mode: 'create',
+              categoryId: defaults?.categoryId,
+              groupId: defaults?.groupId,
+            })
+          }
+          onEditPair={(pair) => setPairForm({ mode: 'edit', pair })}
+          onClonePair={(pair) => setPairForm({ mode: 'clone', cloneFrom: pair })}
+          onTogglePair={(pair) => togglePair.mutate(pair)}
+          onDeletePair={(pair) => setPairToDelete(pair)}
+        />
       )}
-
-      {!isLoading && tab === 'kategori' && (
-        <Section
-          title="Kategori"
-          description="Menonaktifkan kategori ikut menyembunyikan seluruh pair di dalamnya dari user."
-        >
-          {categories.length === 0 ? (
-            <EmptyState
-              title="Belum ada kategori"
-              description="Kategori adalah wadah tertinggi katalog. Buat satu dulu sebelum menambah pair."
-              action={
-                <Button size="sm" onClick={() => setCategoryForm('baru')}>
-                  Tambah Kategori
-                </Button>
-              }
-            />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Kunci</TableHead>
-                  <TableHead>Label</TableHead>
-                  <TableHead className="text-right">Urutan</TableHead>
-                  <TableHead className="text-right">Pair</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {paginasiKategori.baris.map((category) => (
-                  <TableRow key={category.id}>
-                    <TableCell className="font-mono text-[12px]">{category.key}</TableCell>
-                    <TableCell className="font-medium">{category.label}</TableCell>
-                    <TableCell className="text-right tabular">{category.sort_order}</TableCell>
-                    <TableCell className="text-right tabular">{category.pairs.length}</TableCell>
-                    <TableCell>
-                      <Badge variant={category.is_enabled ? 'outline' : 'muted'}>
-                        {category.is_enabled ? 'Aktif' : 'Nonaktif'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setCategoryForm(category)}
-                          aria-label={`Sunting kategori ${category.label}`}
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={toggleCategory.isPending}
-                          onClick={() => toggleCategory.mutate(category)}
-                        >
-                          {category.is_enabled ? 'Nonaktifkan' : 'Aktifkan'}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="text-destructive hover:bg-destructive/10"
-                          onClick={() => setCategoryToDelete(category)}
-                          aria-label={`Hapus kategori ${category.label}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-          <div className="border-t border-border px-3 py-2">
-            <Pagination
-              page={paginasiKategori.page}
-              totalPages={paginasiKategori.totalPages}
-              shown={paginasiKategori.baris.length}
-              total={paginasiKategori.total}
-              unit="kategori"
-              pageSize={paginasiKategori.pageSize}
-              onPageChange={paginasiKategori.setPage}
-              onPageSizeChange={paginasiKategori.setPageSize}
-            />
-          </div>
-        </Section>
-      )}
-
-      {!isLoading && tab === 'grup' && (
-        <Section
-          title="Sub-kategori"
-          description="Grup memecah kategori menjadi bagian kecil, misalnya Forex · Major."
-        >
-          {daftarGroup.length === 0 ? (
-            <EmptyState
-              title="Belum ada sub-kategori"
-              description="Sub-kategori bersifat opsional; pair tanpa grup otomatis masuk grup “Umum”."
-              action={
-                categories.length === 0 ? undefined : (
-                  <Button size="sm" onClick={() => setGroupForm({ categoryId: categories[0]?.id ?? '' })}>
-                    Tambah Sub-kategori
-                  </Button>
-                )
-              }
-            />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Kategori</TableHead>
-                  <TableHead>Kunci</TableHead>
-                  <TableHead>Label</TableHead>
-                  <TableHead className="text-right">Urutan</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {paginasiGroup.baris.map(({ group, category }) => (
-                  <TableRow key={group.id}>
-                    <TableCell className="text-muted-foreground">{category.label}</TableCell>
-                    <TableCell className="font-mono text-[12px]">{group.key}</TableCell>
-                    <TableCell className="font-medium">{group.label}</TableCell>
-                    <TableCell className="text-right tabular">{group.sort_order}</TableCell>
-                    <TableCell>
-                      <Badge variant={group.is_enabled ? 'outline' : 'muted'}>
-                        {group.is_enabled ? 'Aktif' : 'Nonaktif'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setGroupForm({ categoryId: category.id, group })}
-                          aria-label={`Sunting sub-kategori ${group.label}`}
-                        >
-                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={toggleGroup.isPending}
-                          onClick={() => toggleGroup.mutate(group)}
-                        >
-                          {group.is_enabled ? 'Nonaktifkan' : 'Aktifkan'}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="text-destructive hover:bg-destructive/10"
-                          onClick={() => setGroupToDelete({ group, category })}
-                          aria-label={`Hapus sub-kategori ${group.label}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-          <div className="border-t border-border px-3 py-2">
-            <Pagination
-              page={paginasiGroup.page}
-              totalPages={paginasiGroup.totalPages}
-              shown={paginasiGroup.baris.length}
-              total={paginasiGroup.total}
-              unit="grup"
-              pageSize={paginasiGroup.pageSize}
-              onPageChange={paginasiGroup.setPage}
-              onPageSizeChange={paginasiGroup.setPageSize}
-            />
-          </div>
-        </Section>
-      )}
-      </AdminTabs>
 
       {/* --- Form pair --------------------------------------------------- */}
       {pairForm && (
         <PairFormModal
           key={
-            pairForm === 'baru'
-              ? 'pair-baru'
-              : 'cloneFrom' in pairForm
+            pairForm.mode === 'create'
+              ? `pair-baru-${pairForm.categoryId ?? ''}-${pairForm.groupId ?? ''}`
+              : pairForm.mode === 'clone'
                 ? `pair-clone-${pairForm.cloneFrom.id}`
-                : pairForm.id
+                : pairForm.pair.id
           }
           categories={categories}
-          initial={pairForm === 'baru' || 'cloneFrom' in pairForm ? null : pairForm}
-          cloneFrom={pairForm !== 'baru' && 'cloneFrom' in pairForm ? pairForm.cloneFrom : null}
+          initial={pairForm.mode === 'edit' ? pairForm.pair : null}
+          cloneFrom={pairForm.mode === 'clone' ? pairForm.cloneFrom : null}
+          defaultCategoryId={pairForm.mode === 'create' ? pairForm.categoryId : undefined}
+          defaultGroupId={pairForm.mode === 'create' ? pairForm.groupId : undefined}
           onClose={() => setPairForm(null)}
           onSaved={(pesan) => {
             setPairForm(null)
@@ -613,7 +273,7 @@ export default function AdminPairsPage() {
       <ConfirmModal
         open={Boolean(groupToDelete)}
         title={`Hapus sub-kategori ${groupToDelete?.group.label ?? ''}?`}
-        description="Pair di dalam grup ini tidak terhapus; pair tersebut kembali ke grup “Umum”."
+        description="Pair di dalam sub-kategori ini tidak terhapus, hanya dipindahkan ke Tanpa sub-kategori."
         confirmLabel="Hapus Sub-kategori"
         pending={hapusGroup.isPending}
         onClose={() => setGroupToDelete(null)}
@@ -624,15 +284,6 @@ export default function AdminPairsPage() {
       />
     </>
   )
-}
-
-/** labelGroup mencari label grup dari pair; dipakai pada kolom kategori. */
-function labelGroup(categories: AdminPairCategory[], pair: AdminPairItem): string {
-  for (const category of categories) {
-    const found = category.groups.find((group) => group.id === pair.group_id)
-    if (found) return found.label
-  }
-  return 'Umum'
 }
 
 type FormShellProps = {
@@ -688,6 +339,8 @@ function PairFormModal({
   categories,
   initial,
   cloneFrom,
+  defaultCategoryId,
+  defaultGroupId,
   onClose,
   onSaved,
   onError,
@@ -695,6 +348,8 @@ function PairFormModal({
   categories: AdminPairCategory[]
   initial: AdminPairItem | null
   cloneFrom?: AdminPairItem | null
+  defaultCategoryId?: string
+  defaultGroupId?: string
   onClose: () => void
   onSaved: (pesan: string) => void
   onError: (error: unknown) => void
@@ -703,8 +358,10 @@ function PairFormModal({
   const [symbol, setSymbol] = useState(seed?.symbol ?? '')
   const [displayName, setDisplayName] = useState(seed?.display_name ?? '')
   const [description, setDescription] = useState(seed?.description ?? '')
-  const [categoryId, setCategoryId] = useState(seed?.category_id ?? categories[0]?.id ?? '')
-  const [groupId, setGroupId] = useState(seed?.group_id ?? '')
+  const [categoryId, setCategoryId] = useState(
+    seed?.category_id ?? defaultCategoryId ?? categories[0]?.id ?? '',
+  )
+  const [groupId, setGroupId] = useState(seed?.group_id ?? defaultGroupId ?? '')
   const [aliases, setAliases] = useState(seed?.aliases ?? '')
   const [correlated, setCorrelated] = useState(seed?.correlated_symbols ?? '')
   const [feedSource, setFeedSource] = useState(initial?.feed_source ?? '')

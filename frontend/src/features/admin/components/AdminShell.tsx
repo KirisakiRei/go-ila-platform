@@ -220,8 +220,9 @@ function findActiveCrumb(
           sublabel = tabMap[tabParam]
         } else if (pathname !== item.to && pathname.startsWith(`${item.to}/`)) {
           if (item.to === '/admin/pengguna') sublabel = 'Detail Pengguna'
-          else if (item.to === '/admin/sinyal') sublabel = 'Trace Sinyal'
-          else if (item.to === '/admin/backtest') {
+          else if (item.to === '/admin/sinyal') {
+            sublabel = pathname.startsWith('/admin/sinyal/pair/') ? 'Detail Pair' : 'Trace Sinyal'
+          } else if (item.to === '/admin/backtest') {
             sublabel = pathname.includes('/riwayat') ? 'Riwayat Backtest' : 'Detail Run'
           }
         }

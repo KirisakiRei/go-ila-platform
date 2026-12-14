@@ -18,6 +18,7 @@ import type {
   AdminNoteItem,
   AdminPositionItem,
   AdminSignalItem,
+  AdminSignalPairOverview,
   AdminSignalTrace,
   AdminUserDetail,
   AdminUserListItem,
@@ -361,6 +362,8 @@ export const adminTrialApi = {
 export const adminSignalApi = {
   list: (query: Record<string, string | number | boolean | undefined>) =>
     requestList<AdminSignalItem>(`${ADMIN}/signals`, { query }),
+  pairs: (query?: Record<string, string | number | boolean | undefined>) =>
+    request<AdminSignalPairOverview[]>(`${ADMIN}/signals/pairs`, { query }),
   trace: (id: string) => request<AdminSignalTrace>(`${ADMIN}/signals/${id}/trace`),
 }
 

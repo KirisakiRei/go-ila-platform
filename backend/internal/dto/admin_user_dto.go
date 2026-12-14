@@ -125,9 +125,14 @@ type AdminAccountBalanceItem struct {
 
 // AdminPositionItem adalah satu posisi dalam riwayat pelanggan.
 type AdminPositionItem struct {
-	ID               string    `json:"id"`
-	BrokerAccountID  string    `json:"broker_account_id"`
-	SourceSignalID   string    `json:"source_signal_id,omitempty"`
+	ID                 string    `json:"id"`
+	UserID             string    `json:"user_id,omitempty"`
+	UserName           string    `json:"user_name,omitempty"`
+	UserEmail          string    `json:"user_email,omitempty"`
+	BrokerAccountID    string    `json:"broker_account_id"`
+	BrokerAccountLabel string    `json:"broker_account_label,omitempty"`
+	BrokerType         string    `json:"broker_type,omitempty"`
+	SourceSignalID     string    `json:"source_signal_id,omitempty"`
 	TicketNumber     string    `json:"ticket_number,omitempty"`
 	Symbol           string    `json:"symbol"`
 	Direction        string    `json:"direction"`

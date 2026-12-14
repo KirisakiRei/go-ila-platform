@@ -1,101 +1,30 @@
-import { useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { Search, SlidersHorizontal, X } from 'lucide-react'
 import {
-  ArrowDownRight,
-  ArrowRight,
-  ArrowUpRight,
-  Clock,
-  Layers,
-  Minus,
-  Users,
-  Zap,
-} from 'lucide-react'
-import {
+  Badge,
   Button,
   Card,
   EmptyState,
   Input,
   Label,
   PageHeader,
-  Pagination,
   Select,
   Skeleton,
-  StatusPill,
 } from '@/components/ui'
 import { adminSignalApi } from '@/lib/admin-api'
-import { formatNumber } from '@/lib/format'
-import { formatInvoice } from '@/features/admin/lib/format'
 import { useDebouncedValue } from '@/features/admin/hooks/use-debounce'
-import { SIGNAL_LABEL, SIGNAL_TONE } from '@/features/signals/lib/status'
-import type { SignalStatus } from '@/types/api'
-import { Can } from '@/features/admin/components/Can'
+import { AdminSignalLogTable } from '@/features/admin/signals/AdminSignalLogTable'
+import { AdminSignalPairsGrid } from '@/features/admin/signals/AdminSignalPairsGrid'
+import { STATUS_FILTER_OPTIONS } from '@/features/admin/signals/formatters'
 import { cn } from '@/lib/utils'
-import type { AdminSignalItem } from '@/types/admin'
 
-const STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: '', label: 'Semua status' },
-  { value: 'WAIT_HTF_SWEEP', label: 'Menunggu sweep HTF' },
-  { value: 'WAIT_HTF_CANDLE_CLOSE', label: 'Menunggu candle HTF' },
-  { value: 'WAIT_LTF_CISD', label: 'Menunggu CISD LTF' },
-  { value: 'READY_TO_ENTRY', label: 'Siap entry' },
-  { value: 'INVALIDATED', label: 'Batal (invalidated)' },
-  { value: 'ACKED', label: 'Dikonfirmasi user' },
-  { value: 'CONSUMED', label: 'Dieksekusi' },
-  { value: 'EXPIRED', label: 'Kedaluwarsa' },
-  { value: 'CANCELLED', label: 'Dibatalkan' },
-  { value: 'SUPERSEDED', label: 'Digantikan sinyal baru' },
-  { value: 'REJECTED', label: 'Ditolak user' },
-  { value: 'SKIPPED', label: 'Dilewati' },
-]
+type ViewMode = 'pair' | 'log'
+type StrategyTab = 'ila-2.0' | 'ila-3.0'
 
-const STATUS_HELP: Record<string, string> = {
-  WAIT_HTF_SWEEP: 'Menunggu harga menyapu likuiditas pada timeframe besar (HTF).',
-  WAIT_HTF_CANDLE_CLOSE: 'Sweep terjadi; menunggu penutupan candle HTF untuk validasi.',
-  WAIT_LTF_CISD: 'Menunggu konfirmasi perubahan struktur (CISD) di timeframe kecil (LTF).',
-  READY_TO_ENTRY: 'Setup terkonfirmasi lengkap dan siap dieksekusi Runner.',
-  INVALIDATED: 'Setup batal karena struktur harga menembus batas invalidasi.',
-  ACKED: 'Sinyal telah dikonfirmasi atau disetujui oleh pengguna.',
-  CONSUMED: 'Order berhasil dieksekusi pada akun broker penerima.',
-  EXPIRED: 'Masa berlaku sinyal habis sebelum sempat dieksekusi.',
-  CANCELLED: 'Sinyal dibatalkan oleh sistem atau aturan risiko.',
-  SUPERSEDED: 'Digantikan oleh setup baru yang lebih segar pada pair yang sama.',
-  REJECTED: 'Pengguna menolak persetujuan eksekusi sinyal ini.',
-  SKIPPED: 'Dilewati karena batas risiko, saldo, atau mode platform.',
-}
+const ALLOWED_PAGE_SIZES = new Set([10, 20, 50, 100])
 
-
-
-function directionMeta(direction: string | undefined) {
-  const dir = (direction ?? '').toUpperCase()
-  if (dir === 'BULLISH' || dir === 'BUY' || dir === 'LONG') {
-    return {
-      label: 'Bullish',
-      icon: ArrowUpRight,
-      borderClass: 'border-emerald-300 dark:border-emerald-800',
-      bgClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-      badgeClass: 'bg-emerald-600 text-white',
-    }
-  }
-  if (dir === 'BEARISH' || dir === 'SELL' || dir === 'SHORT') {
-    return {
-      label: 'Bearish',
-      icon: ArrowDownRight,
-      borderClass: 'border-rose-300 dark:border-rose-800',
-      bgClass: 'bg-rose-500/10 text-rose-700 dark:text-rose-400',
-      badgeClass: 'bg-rose-600 text-white',
-    }
-  }
-  return {
-    label: dir || 'Netral',
-    icon: Minus,
-    borderClass: 'border-border',
-    bgClass: 'bg-muted text-muted-foreground',
-    badgeClass: 'bg-secondary text-secondary-foreground',
-  }
-}
-
-/** isoDate mengubah tanggal lokal menjadi YYYY-MM-DD untuk query server. */
 function isoDate(date: Date): string {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -103,7 +32,6 @@ function isoDate(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
-/** defaultRange adalah tujuh hari terakhir, sesuai bawaan server. */
 function defaultRange(): { from: string; to: string } {
   const to = new Date()
   const from = new Date()
@@ -112,26 +40,34 @@ function defaultRange(): { from: string; to: string } {
 }
 
 /**
- * AdminSignalsPage menampilkan sinyal yang diterbitkan engine.
- *
- * Rentang tanggal wajib karena tabel sinyal tumbuh terus; filter disimpan di
- * query string agar tautan bisa dibagikan dan tombol kembali bekerja.
+ * AdminSignalsPage menyediakan dua sudut pandang:
+ *  1. Pantauan Pair (default): menampilkan pair yang aktif di-subscribe user
+ *     lengkap dengan ringkasan cycle dan jumlah subscriber.
+ *  2. Log Sinyal: tabel riwayat terbitan sinyal dengan filter tersembunyi dan pagination.
  */
 export default function AdminSignalsPage() {
   const range = useMemo(() => defaultRange(), [])
   const [params, setParams] = useSearchParams()
 
+  const view: ViewMode = params.get('view') === 'log' ? 'log' : 'pair'
+  const pairStrategy: StrategyTab = params.get('strategy') === 'ila-3.0' ? 'ila-3.0' : 'ila-2.0'
+  const includeEmpty = params.get('include_empty') === '1'
+
   const from = params.get('from') || range.from
   const to = params.get('to') || range.to
   const status = params.get('status') || ''
-  const [symbolInput, setSymbolInput] = useState(() => params.get('symbol') || '')
-  const [strategyInput, setStrategyInput] = useState(() => params.get('strategy') || '')
-  const debouncedSymbol = useDebouncedValue(symbolInput.trim().toUpperCase(), 300)
-  const debouncedStrategy = useDebouncedValue(strategyInput.trim(), 300)
-  const page = Math.max(1, Number(params.get('page') || '1'))
-  const perPage = Math.max(10, Number(params.get('per_page') || '25') || 25)
+  const logStrategy = params.get('log_strategy') || ''
 
-  const update = (patch: Record<string, string>, resetPage = true) => {
+  const rawPage = Number(params.get('page') || '1')
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1
+  const rawPerPage = Number(params.get('per_page') || '20')
+  const perPage = ALLOWED_PAGE_SIZES.has(rawPerPage) ? rawPerPage : 20
+
+  const [searchInput, setSearchInput] = useState(() => params.get('q') || params.get('symbol') || '')
+  const debouncedSearch = useDebouncedValue(searchInput.trim(), 250)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+
+  const updateParams = (patch: Record<string, string>, resetPage = true) => {
     const next = new URLSearchParams(params)
     for (const [key, value] of Object.entries(patch)) {
       if (value) next.set(key, value)
@@ -141,274 +77,318 @@ export default function AdminSignalsPage() {
     setParams(next, { replace: true })
   }
 
-  const query = useMemo(
+  // Sinkronkan pencarian yang sudah di-debounce ke query string tanpa mereset halaman saat paginasi diklik.
+  const prevDebouncedRef = useRef(debouncedSearch)
+  useEffect(() => {
+    if (prevDebouncedRef.current === debouncedSearch) return
+    prevDebouncedRef.current = debouncedSearch
+    const next = new URLSearchParams(params)
+    next.delete('symbol')
+    if (debouncedSearch) next.set('q', debouncedSearch)
+    else next.delete('q')
+    next.delete('page')
+    setParams(next, { replace: true })
+  }, [debouncedSearch, params, setParams])
+
+  const activeFilterCount = useMemo(() => {
+    if (view === 'pair') {
+      return includeEmpty ? 1 : 0
+    }
+    let count = 0
+    if (status) count += 1
+    if (logStrategy) count += 1
+    if (from !== range.from || to !== range.to) count += 1
+    return count
+  }, [view, includeEmpty, status, logStrategy, from, to, range.from, range.to])
+
+  const pairsQuery = useQuery({
+    queryKey: ['admin', 'signals', 'pairs', debouncedSearch, pairStrategy, includeEmpty],
+    queryFn: () =>
+      adminSignalApi.pairs({
+        q: debouncedSearch || undefined,
+        strategy: pairStrategy,
+        include_empty: includeEmpty ? 'true' : undefined,
+      }),
+    enabled: view === 'pair',
+  })
+
+  const logQueryParams = useMemo(
     () => ({
       page,
       per_page: perPage,
       from,
       to,
-      status,
-      symbol: debouncedSymbol,
-      strategy: debouncedStrategy,
+      status: status || undefined,
+      q: debouncedSearch || undefined,
+      strategy: logStrategy || undefined,
     }),
-    [page, perPage, from, to, status, debouncedSymbol, debouncedStrategy],
+    [page, perPage, from, to, status, debouncedSearch, logStrategy],
   )
 
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['admin', 'signals', query],
-    queryFn: () => adminSignalApi.list(query),
+  const logQuery = useQuery({
+    queryKey: ['admin', 'signals', 'log', logQueryParams],
+    queryFn: () => adminSignalApi.list(logQueryParams),
+    enabled: view === 'log',
   })
 
-  const rows: AdminSignalItem[] = data?.data ?? []
-  const meta = data?.meta
+  const resetAll = () => {
+    setSearchInput('')
+    prevDebouncedRef.current = ''
+    const next = new URLSearchParams()
+    if (view === 'log') next.set('view', 'log')
+    if (view === 'pair' && pairStrategy === 'ila-3.0') next.set('strategy', 'ila-3.0')
+    setParams(next, { replace: true })
+  }
 
   return (
     <>
       <PageHeader
-        title="Sinyal"
-        description="Pemantauan sinyal yang diterbitkan analisis pasar, status distribusi ke pengguna, dan riwayat konfirmasi order."
+        title="Sinyal & Trace"
+        description="Pantau progres sinyal per pair, jumlah subscriber aktif, dan riwayat distribusinya."
+        actions={
+          <div
+            role="group"
+            aria-label="Mode tampilan sinyal"
+            className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5"
+          >
+            <button
+              type="button"
+              aria-pressed={view === 'pair'}
+              onClick={() => updateParams({ view: '' }, true)}
+              className={cn(
+                'rounded-md px-3 py-1 text-xs font-medium transition-colors',
+                view === 'pair'
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              Pantauan Pair
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === 'log'}
+              onClick={() => updateParams({ view: 'log' }, true)}
+              className={cn(
+                'rounded-md px-3 py-1 text-xs font-medium transition-colors',
+                view === 'log'
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              Log Sinyal
+            </button>
+          </div>
+        }
       />
 
-      <Card className="p-3">
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <Label htmlFor="signal-from">Dari tanggal (WIB)</Label>
-            <Input
-              id="signal-from"
-              type="date"
-              className="mt-1"
-              value={from}
-              max={to}
-              onChange={(event) => update({ from: event.target.value, to })}
+      {/* Toolbar utama 1 baris: searchbar + tab metode + tombol filter tersembunyi */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
             />
-          </div>
-          <div>
-            <Label htmlFor="signal-to">Sampai tanggal (WIB)</Label>
             <Input
-              id="signal-to"
-              type="date"
-              className="mt-1"
-              value={to}
-              min={from}
-              onChange={(event) => update({ from, to: event.target.value })}
+              aria-label="Cari simbol pair"
+              placeholder="Cari simbol, mis. XAUUSD atau BTC..."
+              className="pl-8 pr-8"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
             />
+            {searchInput && (
+              <button
+                type="button"
+                aria-label="Hapus pencarian"
+                onClick={() => setSearchInput('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
-          <div>
-            <Label htmlFor="signal-status">Status</Label>
-            <Select
-              id="signal-status"
-              className="mt-1"
-              value={status}
-              onChange={(event) => update({ status: event.target.value })}
-            >
-              {STATUS_OPTIONS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <Label htmlFor="signal-symbol">Simbol</Label>
-            <Input
-              id="signal-symbol"
-              className="mt-1"
-              placeholder="mis. XAUUSD"
-              value={symbolInput}
-              onChange={(event) => {
-                const next = event.target.value.toUpperCase()
-                setSymbolInput(next)
-                update({ symbol: next })
-              }}
-            />
-          </div>
-          <div>
-            <Label htmlFor="signal-strategy">Versi strategi</Label>
-            <Input
-              id="signal-strategy"
-              className="mt-1"
-              placeholder="mis. ila-2.0"
-              value={strategyInput}
-              onChange={(event) => {
-                const next = event.target.value
-                setStrategyInput(next)
-                update({ strategy: next })
-              }}
-            />
-          </div>
-          <div className="flex items-end">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSymbolInput('')
-                setStrategyInput('')
-                setParams(new URLSearchParams(), { replace: true })
-              }}
-            >
-              Atur ulang filter
-            </Button>
-          </div>
-        </div>
-      </Card>
 
-      {isLoading && (
-        <div className="flex flex-col gap-2" aria-busy="true">
-          {Array.from({ length: 5 }).map((_, index) => (
+          {view === 'pair' && (
+            <div
+              role="tablist"
+              aria-label="Pilih metode analisis"
+              className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5"
+            >
+              {(['ila-2.0', 'ila-3.0'] as const).map((strat) => {
+                const selected = pairStrategy === strat
+                return (
+                  <button
+                    key={strat}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => updateParams({ strategy: strat === 'ila-2.0' ? '' : strat }, false)}
+                    className={cn(
+                      'rounded-md px-3 py-1 text-xs font-medium transition-colors',
+                      selected
+                        ? 'bg-card text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {strat === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          <Button
+            type="button"
+            variant={filtersOpen || activeFilterCount > 0 ? 'secondary' : 'outline'}
+            size="sm"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((open) => !open)}
+            className="h-9 gap-1.5"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            Filter
+            {activeFilterCount > 0 && (
+              <Badge variant="outline" className="ml-0.5 px-1.5 py-0 text-[10px] tabular-nums">
+                {activeFilterCount}
+              </Badge>
+            )}
+          </Button>
+        </div>
+
+        {/* Panel filter tersembunyi */}
+        {filtersOpen && (
+          <Card className="p-3.5">
+            {view === 'pair' ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={includeEmpty}
+                    onChange={(event) =>
+                      updateParams({ include_empty: event.target.checked ? '1' : '' }, false)
+                    }
+                    className="h-4 w-4 rounded border-border"
+                  />
+                  <span>Tampilkan juga pair katalog yang belum punya subscriber</span>
+                </label>
+                {activeFilterCount > 0 && (
+                  <Button type="button" variant="ghost" size="sm" onClick={resetAll}>
+                    Atur ulang
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div>
+                  <Label htmlFor="signal-from">Dari tanggal (WIB)</Label>
+                  <Input
+                    id="signal-from"
+                    type="date"
+                    className="mt-1"
+                    value={from}
+                    max={to}
+                    onChange={(event) => updateParams({ from: event.target.value, to }, true)}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="signal-to">Sampai tanggal (WIB)</Label>
+                  <Input
+                    id="signal-to"
+                    type="date"
+                    className="mt-1"
+                    value={to}
+                    min={from}
+                    onChange={(event) => updateParams({ from, to: event.target.value }, true)}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="signal-status">Status</Label>
+                  <Select
+                    id="signal-status"
+                    className="mt-1"
+                    value={status}
+                    onChange={(event) => updateParams({ status: event.target.value }, true)}
+                  >
+                    {STATUS_FILTER_OPTIONS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="signal-strategy">Metode</Label>
+                  <Select
+                    id="signal-strategy"
+                    className="mt-1"
+                    value={logStrategy}
+                    onChange={(event) => updateParams({ log_strategy: event.target.value }, true)}
+                  >
+                    <option value="">Semua metode</option>
+                    <option value="ila-2.0">ILA 2.0</option>
+                    <option value="ila-3.0">ILA 3.0</option>
+                  </Select>
+                </div>
+                <div className="flex items-end">
+                  <Button type="button" variant="outline" size="sm" className="w-full" onClick={resetAll}>
+                    Atur ulang
+                  </Button>
+                </div>
+              </div>
+            )}
+          </Card>
+        )}
+      </div>
+
+      {/* Konten sesuai mode */}
+      {view === 'pair' ? (
+        pairsQuery.isLoading ? (
+          <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <Skeleton key={index} className="h-44 w-full rounded-xl" />
+            ))}
+          </div>
+        ) : pairsQuery.isError ? (
+          <EmptyState
+            title="Ringkasan pair gagal dimuat"
+            description={
+              pairsQuery.error instanceof Error ? pairsQuery.error.message : 'Silakan coba lagi.'
+            }
+          />
+        ) : (
+          <AdminSignalPairsGrid
+            pairs={pairsQuery.data ?? []}
+            strategy={pairStrategy}
+            includeEmpty={includeEmpty}
+            hasSearch={Boolean(debouncedSearch)}
+            onResetFilters={resetAll}
+            onShowEmpty={() => updateParams({ include_empty: '1' }, false)}
+          />
+        )
+      ) : logQuery.isLoading ? (
+        <div className="space-y-2" aria-busy="true">
+          {Array.from({ length: 6 }).map((_, index) => (
             <Skeleton key={index} className="h-12 w-full" />
           ))}
         </div>
-      )}
-
-      {isError && (
+      ) : logQuery.isError ? (
         <EmptyState
           title="Daftar sinyal gagal dimuat"
-          description={error instanceof Error ? error.message : 'Silakan coba lagi.'}
+          description={
+            logQuery.error instanceof Error ? logQuery.error.message : 'Silakan coba lagi.'
+          }
         />
-      )}
-
-      {!isLoading && !isError && rows.length === 0 && (
-        <EmptyState
-          title="Tidak ada sinyal pada rentang ini"
-          description="Coba perluas rentang tanggal atau longgarkan filter."
+      ) : (
+        <AdminSignalLogTable
+          rows={logQuery.data?.data ?? []}
+          meta={logQuery.data?.meta}
+          page={page}
+          perPage={perPage}
+          isFetching={logQuery.isFetching}
+          onPageChange={(nextPage) => updateParams({ page: String(nextPage) }, false)}
+          onPageSizeChange={(nextSize) => updateParams({ per_page: String(nextSize) }, true)}
+          onResetFilters={resetAll}
         />
-      )}
-
-      {rows.length > 0 && (
-        <div className="space-y-4">
-          {/* Card Grid Daftar Pair / Sinyal */}
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-            {rows.map((row) => {
-              const dir = directionMeta(row.direction)
-              const DirIcon = dir.icon
-
-              return (
-                <Card
-                  key={row.signal_id}
-                  className="flex flex-col justify-between overflow-hidden border transition-all hover:border-foreground/30 hover:shadow-sm"
-                >
-                  <div className="p-4">
-                    {/* Header: Simbol, Arah, dan Status */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[17px] font-bold tracking-tight text-foreground">
-                          {row.symbol}
-                        </span>
-                        <span
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold',
-                            dir.bgClass,
-                          )}
-                        >
-                          <DirIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                          {dir.label}
-                        </span>
-                      </div>
-
-                      <span title={STATUS_HELP[row.status] ?? row.status}>
-                        <StatusPill tone={SIGNAL_TONE[row.status as SignalStatus] ?? 'neutral'}>
-                          {SIGNAL_LABEL[row.status as SignalStatus] ?? row.status}
-                        </StatusPill>
-                      </span>
-                    </div>
-
-                    {/* Subheader: Engine, Versi Strategi, & Waktu Terbit WIB */}
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                      <span className="inline-flex items-center gap-1">
-                        <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>{row.strategy_version ? row.strategy_version.toUpperCase() : 'ILA 2.0'}</span>
-                      </span>
-                      <span>·</span>
-                      <span>RR {formatNumber(row.risk_reward)}</span>
-                      {row.published_at?.wib && (
-                        <>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1 tabular-nums">
-                            <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            <span>{formatInvoice(row.published_at.wib)} WIB</span>
-                          </span>
-                        </>
-                      )}
-                    </div>
-
-                    {/* Parameter Harga (Entry, SL, TP) */}
-                    <div className="mt-3.5 grid grid-cols-3 gap-2 rounded-lg border border-border/60 bg-muted/30 p-2.5 text-[11.5px]">
-                      <div>
-                        <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
-                          Entry
-                        </span>
-                        <span className="font-semibold text-foreground">
-                          {formatNumber(row.entry_price)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
-                          Stop Loss
-                        </span>
-                        <span className="font-semibold text-rose-600 dark:text-rose-400">
-                          {formatNumber(row.stop_loss)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
-                          Take Profit
-                        </span>
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                          {formatNumber(row.take_profit)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Ringkasan Analisis / Summary jika ada */}
-                    {row.summary && (
-                      <p className="mt-3 line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
-                        {row.summary.replace(/^💎\s*SETUP[^\n:]+:\s*/gi, '')}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Kaki Card: Statistik Distribusi & Tombol Telusuri */}
-                  <div className="flex items-center justify-between border-t border-border/80 bg-muted/20 px-4 py-2.5">
-                    <div className="flex items-center gap-3 text-[11.5px] text-muted-foreground">
-                      <span className="flex items-center gap-1" title="User penerima sinyal">
-                        <Users className="h-3.5 w-3.5" />
-                        <strong className="text-foreground">{row.recipients}</strong> user
-                      </span>
-                      <span>·</span>
-                      <span className="flex items-center gap-1" title="Akun tereksekusi">
-                        <Zap className="h-3.5 w-3.5 text-amber-500" />
-                        <strong className="text-foreground">{row.executed}</strong> order
-                      </span>
-                    </div>
-
-                    <Can permission="signal.trace">
-                      <Button asChild size="sm" variant="outline" className="h-7 gap-1 px-2.5 text-[11.5px]">
-                        <Link to={`/admin/sinyal/${row.signal_id}`}>
-                          Detail &amp; Trace
-                          <ArrowRight className="h-3 w-3" />
-                        </Link>
-                      </Button>
-                    </Can>
-                  </div>
-                </Card>
-              )
-            })}
-          </div>
-
-          {/* Baris Pagination standar */}
-          <Card className="px-3 py-2">
-            <Pagination
-              page={meta?.current_page ?? meta?.page ?? page}
-              totalPages={Math.max(1, meta?.total_pages ?? 1)}
-              shown={rows.length}
-              total={meta?.total_items ?? meta?.total ?? rows.length}
-              unit="sinyal"
-              pageSize={perPage}
-              onPageChange={(nextPage) => update({ page: String(nextPage) }, false)}
-              onPageSizeChange={(nextSize) => update({ per_page: String(nextSize) }, true)}
-            />
-          </Card>
-        </div>
       )}
     </>
   )
