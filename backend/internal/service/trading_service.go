@@ -382,6 +382,14 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 			} else if us.Status == model.SignalStatusConsumed {
 				view.Status = model.SignalStatusConsumed
 			}
+		} else if !delayed &&
+			tier != "free" &&
+			!isRadarSignalRow(signal) &&
+			matchedPos == nil &&
+			signal.Status == model.SignalStatusReadyToEntry &&
+			now.Before(signal.ExpiresAt) &&
+			hasActiveAccountForSignal(cycleFilters, signal) {
+			view.CanConfirm = true
 		}
 
 		if !isRadarSignalRow(signal) {
@@ -403,8 +411,9 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 }
 
 type activeCycleFilter struct {
-	biasFilter    string
-	htfTypeFilter string
+	biasFilter     string
+	htfTypeFilter  string
+	hasRealAccount bool
 }
 
 func cycleFilterKey(symbol, strategy, htf, ltf string) string {
@@ -440,6 +449,7 @@ func (s *tradingService) loadActiveCycleFilters(ctx context.Context, userID stri
 		}
 	}
 
+	userWatchScope := model.UserWatchScopeID(userID)
 	out := make(map[string][]activeCycleFilter)
 	for _, row := range rows {
 		if !row.IsWatch {
@@ -453,11 +463,25 @@ func (s *tradingService) loadActiveCycleFilters(ctx context.Context, userID stri
 		}
 		key := cycleFilterKey(row.Symbol, row.Strategy, row.Htf, row.Ltf)
 		out[key] = append(out[key], activeCycleFilter{
-			biasFilter:    row.BiasFilter,
-			htfTypeFilter: row.HTFTypeFilter,
+			biasFilter:     row.BiasFilter,
+			htfTypeFilter:  row.HTFTypeFilter,
+			hasRealAccount: row.BrokerAccountID != "" && row.BrokerAccountID != userWatchScope,
 		})
 	}
 	return out
+}
+
+func hasActiveAccountForSignal(filters map[string][]activeCycleFilter, signal *model.Signal) bool {
+	if len(filters) == 0 || signal == nil || signal.Htf == "" || signal.Ltf == "" {
+		return false
+	}
+	list := filters[cycleFilterKey(signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf)]
+	for _, f := range list {
+		if f.hasRealAccount && model.MatchesCycleFilter(f.biasFilter, f.htfTypeFilter, signal.Direction, signal.HtfSweepJSON) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchesActiveCycleFilters(filters map[string][]activeCycleFilter, signal *model.Signal) bool {

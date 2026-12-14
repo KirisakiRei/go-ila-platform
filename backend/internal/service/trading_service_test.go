@@ -445,3 +445,90 @@ func TestSignalsMenyembunyikanSetupDiLuarFilterCycleDanPertahankanPosisi(t *test
 		t.Error("sinyal yang sudah menjadi posisi tereksekusi harus tetap tampil")
 	}
 }
+
+func TestCanConfirmSaatBaruAktifkanCycleSetelahSinyalTerbit(t *testing.T) {
+	now := time.Now().UTC()
+	sig := newSignal("sig-w-h4-late-watch", now.Add(-30*time.Minute), now.Add(3*time.Hour))
+	sig.Htf = "W"
+	sig.Ltf = "H4"
+	sig.Direction = "SELL"
+
+	users := newFakeUserRepo()
+	users.users["u1@contoh.id"] = newTestUser("pioneer")
+
+	tfRepo := &fakeTimeframeRepo{
+		rows: []model.AccountPairTimeframe{
+			{
+				BrokerAccountID: "acct-cent",
+				UserID:          userIDTest,
+				Symbol:          "XAUUSD",
+				Strategy:        "ila-2.0",
+				Htf:             "W",
+				Ltf:             "H4",
+				IsWatch:         true,
+				IsAuto:          true,
+				BiasFilter:      model.BiasFilterBoth,
+				HTFTypeFilter:   model.HTFTypeFilterBoth,
+			},
+		},
+	}
+	accounts := &fakeStrategyLister{
+		accounts: []model.BrokerAccount{
+			{Base: model.Base{ID: "acct-cent"}, UserID: userIDTest, IsActive: true, IsFrozen: false},
+		},
+	}
+
+	svc := NewTradingService(
+		users,
+		&fakeSignalLister{signals: []model.Signal{sig}},
+		&fakePositionLister{},
+		&fakeUserSignalReader{status: map[string]*model.UserSignal{}},
+	).WithTimeframeFilter(tfRepo, accounts).Build()
+
+	list, err := svc.Signals(context.Background(), userIDTest, 20)
+	if err != nil {
+		t.Fatalf("signals: %v", err)
+	}
+	if len(list) != 1 || !list[0].CanConfirm {
+		t.Fatalf("sinyal aktif tanpa user_signal dengan akun aktif di cycle yang sama harus CanConfirm=true, dapat %+v", list)
+	}
+
+	// User tanpa akun broker nyata (hanya scope pantauan gratis) tetap tidak boleh CanConfirm.
+	tfRepoFree := &fakeTimeframeRepo{
+		rows: []model.AccountPairTimeframe{
+			{
+				BrokerAccountID: model.UserWatchScopeID(userIDTest),
+				UserID:          userIDTest,
+				Symbol:          "XAUUSD",
+				Strategy:        "ila-2.0",
+				Htf:             "W",
+				Ltf:             "H4",
+				IsWatch:         true,
+			},
+		},
+	}
+	svcFree := NewTradingService(
+		users,
+		&fakeSignalLister{signals: []model.Signal{sig}},
+		&fakePositionLister{},
+		&fakeUserSignalReader{status: map[string]*model.UserSignal{}},
+	).WithTimeframeFilter(tfRepoFree, &fakeStrategyLister{}).Build()
+
+	listFree, err := svcFree.Signals(context.Background(), userIDTest, 20)
+	if err != nil {
+		t.Fatalf("signals free: %v", err)
+	}
+	if len(listFree) != 1 || listFree[0].CanConfirm {
+		t.Fatalf("user tanpa akun broker nyata tidak boleh CanConfirm=true, dapat %+v", listFree)
+	}
+
+	// Fallback resolver di approveService juga harus menemukan akun aktif yang cocok saat user_signal belum ada.
+	appSvc := &approveService{
+		users:      &fakeUserSignalReader{status: map[string]*model.UserSignal{}},
+		timeframes: tfRepo,
+		accounts:   accounts,
+	}
+	if gotAcc := appSvc.resolveAccountID(context.Background(), userIDTest, &sig); gotAcc != "acct-cent" {
+		t.Fatalf("resolveAccountID fallback = %q, ingin acct-cent", gotAcc)
+	}
+}

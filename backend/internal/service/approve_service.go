@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"ila/backend/internal/model"
+	"ila/backend/internal/repository"
 	"ila/backend/internal/runner"
 	"ila/backend/pkg/apperror"
 )
@@ -99,12 +100,28 @@ type AuditRecorder interface {
 }
 
 type approveService struct {
-	tokens  ApprovalTokenStore
-	users   UserSignalStore
-	signals SignalStore
-	audit   AuditRecorder
-	runner  ApprovalRunner
-	clock   func() time.Time
+	tokens     ApprovalTokenStore
+	users      UserSignalStore
+	signals    SignalStore
+	audit      AuditRecorder
+	runner     ApprovalRunner
+	timeframes repository.AccountPairTimeframeRepository
+	accounts   switchAccountReader
+	clock      func() time.Time
+}
+
+// SetApproveAccountFallback menyuntikkan pembaca akun & timeframe agar konfirmasi
+// manual tetap bisa menemukan akun broker aktif yang baru menyalakan cycle
+// setelah sinyal terbit (baris user_signal belum ada).
+func SetApproveAccountFallback(
+	svc ApproveService,
+	timeframes repository.AccountPairTimeframeRepository,
+	accounts switchAccountReader,
+) {
+	if impl, ok := svc.(*approveService); ok && impl != nil {
+		impl.timeframes = timeframes
+		impl.accounts = accounts
+	}
 }
 
 // NewApproveService merangkai layanan konfirmasi entry.
@@ -147,7 +164,7 @@ func (s *approveService) Resolve(ctx context.Context, userID, rawToken string) (
 		TakeProfit:      signal.TakeProfit,
 		RiskReward:      signal.RiskReward,
 		ExpiresAt:       signal.ExpiresAt,
-		BrokerAccountID: tokenBrokerAccount(ctx, s.users, userID, signal.SignalID),
+		BrokerAccountID: s.resolveAccountID(ctx, userID, signal),
 	}
 
 	// Alasan tombol nonaktif selalu ditampilkan, bukan dibiarkan kosong.
@@ -171,7 +188,7 @@ func (s *approveService) Confirm(ctx context.Context, userID, rawToken string) (
 		return nil, errors.Join(apperror.ErrConflict, errors.New(reason))
 	}
 
-	accountID := tokenBrokerAccount(ctx, s.users, userID, signal.SignalID)
+	accountID := s.resolveAccountID(ctx, userID, signal)
 	if accountID == "" {
 		return nil, errors.Join(apperror.ErrConflict, errors.New("Akun broker belum terhubung atau kredensial tidak valid."))
 	}
@@ -394,6 +411,52 @@ func (s *approveService) recordAudit(ctx context.Context, userID, signalID, even
 	}
 	// Kegagalan audit tidak membatalkan aksi user, tetapi tidak boleh disembunyikan.
 	_ = s.audit.Record(ctx, entry)
+}
+
+func (s *approveService) resolveAccountID(ctx context.Context, userID string, signal *model.Signal) string {
+	if id := tokenBrokerAccount(ctx, s.users, userID, signal.SignalID); id != "" {
+		return id
+	}
+	if s.timeframes == nil || s.accounts == nil || signal == nil || signal.Htf == "" || signal.Ltf == "" {
+		return ""
+	}
+	accounts, err := s.accounts.ListByUser(ctx, userID)
+	if err != nil || len(accounts) == 0 {
+		return ""
+	}
+	activeAccounts := make(map[string]bool, len(accounts))
+	for _, acc := range accounts {
+		if acc.IsActive && !acc.IsFrozen {
+			activeAccounts[acc.ID] = true
+		}
+	}
+	if len(activeAccounts) == 0 {
+		return ""
+	}
+	rows, err := s.timeframes.ListByUser(ctx, userID)
+	if err != nil || len(rows) == 0 {
+		return ""
+	}
+	targetKey := cycleFilterKey(signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf)
+	var fallback string
+	for _, row := range rows {
+		if !row.IsWatch || !activeAccounts[row.BrokerAccountID] {
+			continue
+		}
+		if cycleFilterKey(row.Symbol, row.Strategy, row.Htf, row.Ltf) != targetKey {
+			continue
+		}
+		if !model.MatchesCycleFilter(row.BiasFilter, row.HTFTypeFilter, signal.Direction, signal.HtfSweepJSON) {
+			continue
+		}
+		if row.IsAuto {
+			return row.BrokerAccountID
+		}
+		if fallback == "" {
+			fallback = row.BrokerAccountID
+		}
+	}
+	return fallback
 }
 
 func tokenBrokerAccount(ctx context.Context, users UserSignalStore, userID, signalID string) string {

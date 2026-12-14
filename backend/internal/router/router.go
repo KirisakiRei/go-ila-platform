@@ -206,6 +206,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	pairCatalogService := service.NewPairCatalogService(pairRepo)
 	accountPairStrategyRepo := repository.NewAccountPairStrategyRepository(db)
 	accountPairTimeframeRepo := repository.NewAccountPairTimeframeRepository(db)
+	service.SetApproveAccountFallback(approveService, accountPairTimeframeRepo, accountRepo)
 
 	// Katalog paket adalah sumber kebenaran tahap strategi. Nilai env hanya
 	// cadangan bila katalog belum punya barisnya.
