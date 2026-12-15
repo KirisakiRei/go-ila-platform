@@ -197,6 +197,7 @@ type Config struct {
 	AIProvider           string
 	AIBaseURL            string
 	AIAPIKey             string
+	AICommandCodeVersion string
 	AIModel              string
 	AICompactModel       string
 	AITimeout            time.Duration
@@ -321,6 +322,7 @@ func Load(service string) (*Config, error) {
 		AIProvider:               strings.ToLower(strings.TrimSpace(env("AI_PROVIDER", "openai"))),
 		AIBaseURL:                strings.TrimRight(env("AI_BASE_URL", ""), "/"),
 		AIAPIKey:                 env("AI_API_KEY", ""),
+		AICommandCodeVersion:     strings.TrimSpace(env("AI_COMMANDCODE_VERSION", "")),
 		AIModel:                  env("AI_MODEL", ""),
 		AICompactModel:           env("AI_COMPACT_MODEL", ""),
 		AITimeout:                envDuration("AI_TIMEOUT", 90*time.Second),

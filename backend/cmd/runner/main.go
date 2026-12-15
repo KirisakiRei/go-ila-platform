@@ -364,10 +364,11 @@ func main() {
 	// Bot komunitas Discord @ILA AI (hanya aktif bila token, AI, dan whitelist channel diset).
 	if cfg.DiscordBotToken != "" && cfg.IsAIConfigured() && len(cfg.DiscordAIAllowedChannels) > 0 {
 		toolLLM := assistant.NewClient(assistant.ClientConfig{
-			Provider: cfg.AIProvider,
-			BaseURL:  cfg.AIBaseURL,
-			APIKey:   cfg.AIAPIKey,
-			Timeout:  cfg.AITimeout,
+			Provider:           cfg.AIProvider,
+			BaseURL:            cfg.AIBaseURL,
+			APIKey:             cfg.AIAPIKey,
+			CommandCodeVersion: cfg.AICommandCodeVersion,
+			Timeout:            cfg.AITimeout,
 		})
 		aiResponder, err := discordbot.NewResponder(discordClient, discordRepo, nil, logger, discordbot.Config{
 			AllowedChannels: cfg.DiscordAIAllowedChannels,

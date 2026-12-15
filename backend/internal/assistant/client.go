@@ -16,10 +16,11 @@ import (
 
 // ClientConfig mengatur koneksi ke provider LLM (OpenAI-compatible/9router atau CommandCode).
 type ClientConfig struct {
-	Provider string
-	BaseURL  string
-	APIKey   string
-	Timeout  time.Duration
+	Provider           string
+	BaseURL            string
+	APIKey             string
+	CommandCodeVersion string
+	Timeout            time.Duration
 }
 
 // ChatRequest adalah permintaan ke provider LLM.

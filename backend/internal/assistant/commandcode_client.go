@@ -19,7 +19,7 @@ import (
 
 const (
 	defaultCommandCodeEndpoint  = "https://api.commandcode.ai/alpha/generate"
-	commandCodeVersion          = "1.88.0"
+	commandCodeVersion          = "1.96.2"
 	commandCodeProjectSlug      = "ila-platform"
 	commandCodeWorkingDir       = "/workspace"
 	commandCodeTextHeadroom     = 1536
@@ -32,6 +32,7 @@ const (
 type commandCodeClient struct {
 	baseURL     string
 	apiKey      string
+	version     string
 	httpClient  *http.Client
 	now         func() time.Time
 	retryDelays []time.Duration
@@ -44,9 +45,14 @@ func NewCommandCodeClient(cfg ClientConfig) LLMClient {
 	if timeout <= 0 {
 		timeout = 90 * time.Second
 	}
+	version := strings.TrimSpace(cfg.CommandCodeVersion)
+	if version == "" {
+		version = commandCodeVersion
+	}
 	return &commandCodeClient{
 		baseURL:     strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/"),
 		apiKey:      strings.TrimSpace(cfg.APIKey),
+		version:     version,
 		httpClient:  &http.Client{Timeout: timeout},
 		now:         time.Now,
 		retryDelays: []time.Duration{1 * time.Second, 2 * time.Second},
@@ -134,7 +140,7 @@ func (c *commandCodeClient) streamAttempt(
 	httpReq.Header.Set("Accept", "text/event-stream")
 	httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
 	httpReq.Header.Set("User-Agent", "cli")
-	httpReq.Header.Set("x-command-code-version", commandCodeVersion)
+	httpReq.Header.Set("x-command-code-version", c.version)
 	httpReq.Header.Set("x-cli-environment", "production")
 	httpReq.Header.Set("x-cli-surface", "cli")
 	httpReq.Header.Set("x-taste-learning", "false")

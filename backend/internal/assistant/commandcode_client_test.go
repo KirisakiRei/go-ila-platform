@@ -26,7 +26,7 @@ func TestCommandCodeClient_PayloadHeadersAndStreamToolCalls(t *testing.T) {
 		if r.Header.Get("User-Agent") != "cli" {
 			t.Fatalf("User-Agent salah: %q", r.Header.Get("User-Agent"))
 		}
-		if r.Header.Get("x-command-code-version") != "1.88.0" {
+		if r.Header.Get("x-command-code-version") != "1.96.2" {
 			t.Fatalf("x-command-code-version salah: %q", r.Header.Get("x-command-code-version"))
 		}
 		if r.Header.Get("x-cli-environment") != "production" ||
@@ -272,4 +272,29 @@ func TestCommandCodeClient_NonRetryableAuthErrorAndMidStreamError(t *testing.T) 
 			t.Fatalf("error di tengah stream tidak boleh di-retry, percobaan=%d", attempts.Load())
 		}
 	})
+}
+
+func TestCommandCodeClient_CustomVersionOverride(t *testing.T) {
+	var gotVersion string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotVersion = r.Header.Get("x-command-code-version")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprintln(w, `{"type":"text-delta","text":"ok"}`)
+	}))
+	defer srv.Close()
+
+	cc := NewCommandCodeClient(ClientConfig{
+		BaseURL:            srv.URL,
+		APIKey:             "user_ver",
+		CommandCodeVersion: "2.0.0",
+	})
+	if _, err := cc.Complete(context.Background(), ChatRequest{
+		Model:    "deepseek/deepseek-v4.1-flash",
+		Messages: []ChatMessage{{Role: "user", Content: "ping"}},
+	}); err != nil {
+		t.Fatalf("complete gagal: %v", err)
+	}
+	if gotVersion != "2.0.0" {
+		t.Fatalf("x-command-code-version = %q, ingin 2.0.0", gotVersion)
+	}
 }
