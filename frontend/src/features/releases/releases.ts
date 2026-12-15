@@ -25,10 +25,53 @@ export type ReleaseNote = {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.6',
+    date: '15 Des 2026',
+    headline:
+      'Header lebih rapi, notifikasi trade tersinkron lintas perangkat, kotak R:R LTF di chart posisi, dan jam sesi WIB/NY.',
+    autoOpen: true,
+    cta: {
+      label: 'Buka Posisi',
+      to: '/posisi',
+    },
+    items: [
+      {
+        tag: 'new',
+        title: 'Notifikasi Trade di Header (Tersinkron Lintas Perangkat)',
+        detail:
+          'Pantau posisi tereksekusi, TP, dan SL langsung dari ikon lonceng di header desktop maupun mobile. Klik notifikasi untuk membuka detail posisinya; status baca tersinkron otomatis di web, Desktop, dan Android.',
+      },
+      {
+        tag: 'new',
+        title: 'Kotak Long/Short R:R di Chart LTF & Label Time Cycle',
+        detail:
+          'Chart posisi kini menampilkan area visual Entry–TP–SL di timeframe LTF lengkap dengan penanda Break Even / SL Geser, serta label Time Cycle (Monthly, Weekly, Daily, 90M, Micro) tepat di samping nama pair.',
+      },
+      {
+        tag: 'new',
+        title: 'Jam Sesi Realtime WIB ↔ NY & Sapaan Dashboard',
+        detail:
+          'Header Dashboard kini lebih bersih dengan sapaan personal serta jam sesi pasar realtime yang bergantian otomatis antara WIB dan New York (atau klik langsung untuk ganti manual).',
+      },
+      {
+        tag: 'improved',
+        title: 'Navigasi Sidebar, Dropdown Profil, & Edit Username',
+        detail:
+          'Sidebar desktop memakai tombol collapse panah melayang, menu akun dan tombol keluar dipindah ke dropdown profil di header dengan modal konfirmasi, serta halaman Profil kini mendukung ubah @username (cooldown 30 hari) dan ringkasan masa aktif paket.',
+      },
+      {
+        tag: 'fixed',
+        title: 'Snapshot Chart Riwayat Posisi Lebih Utuh',
+        detail:
+          'Snapshot candle HTF dan LTF kini dipastikan tersimpan lengkap saat posisi ditutup (TP/SL) sehingga grafik riwayat posisi tidak lagi terpotong atau kehilangan garis struktur.',
+      },
+    ],
+  },
+  {
     version: '2.5',
     date: '9 Des 2026',
     headline: 'Manajemen Trade kustom, Setelan Populer Komunitas, dan override per Time Cycle.',
-    autoOpen: true,
+    autoOpen: false,
     cta: {
       label: 'Buka Akun Broker',
       to: '/akun',
