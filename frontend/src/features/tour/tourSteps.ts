@@ -39,9 +39,9 @@ export const TOUR_STEPS: TourStep[] = [
     section: 'Dashboard',
     route: '/dashboard',
     target: '[data-tour="dashboard-radar"]',
-    title: 'Radar Prioritas & Kondisi Pasar',
+    title: 'Radar Aktif & Kondisi Pasar',
     description:
-      'Radar Terpanas merangkum pair yang paling dekat ke konfirmasi entry, didampingi Kurva Performa dan Status Konektor Broker di bawahnya agar kesiapan eksekusi selalu terpantau.',
+      'Radar Aktif merangkum pair yang paling dekat ke konfirmasi entry, didampingi Kurva Performa dan status broker di bawahnya.',
   },
   {
     id: 'signals-watchlist',

@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -156,7 +158,13 @@ func (s *emailAccountService) Banner(ctx context.Context, userID string) (*dto.S
 		}, nil
 	}
 
-	daysLeft := int(time.Until(*expiry).Hours() / 24)
+	planCode := ""
+	if user.Tier != "" && user.Tier != model.TierFree && user.Tier != model.TierPioneer {
+		planCode = user.Tier
+	}
+
+	remainingHours := expiry.Sub(now).Hours()
+	daysLeft := int(math.Ceil(remainingHours / 24))
 	if daysLeft < 0 {
 		daysLeft = 0
 	}
@@ -169,6 +177,7 @@ func (s *emailAccountService) Banner(ctx context.Context, userID string) (*dto.S
 				State:     "grace",
 				Title:     "Langganan berakhir, masa tenggang aktif",
 				Message:   "Entry baru ditahan sampai pembayaran diterima. Posisi berjalan tetap dikelola.",
+				PlanCode:  planCode,
 				ExpiresAt: user.GraceUntil,
 				DaysLeft:  daysUntil(now, *user.GraceUntil),
 				Level:     "warning",
@@ -178,14 +187,20 @@ func (s *emailAccountService) Banner(ctx context.Context, userID string) (*dto.S
 			State:     "expired",
 			Title:     "Langganan berakhir",
 			Message:   "Perpanjang langganan untuk membuka entry baru.",
+			PlanCode:  planCode,
 			ExpiresAt: expiry,
 			Level:     "critical",
 		}, nil
 	case daysLeft <= graceBannerDays:
+		dayText := "hari ini"
+		if daysLeft >= 1 {
+			dayText = strconv.Itoa(daysLeft) + " hari lagi"
+		}
 		return &dto.SubscriptionBanner{
 			State:     "ending",
-			Title:     "Langganan akan berakhir",
+			Title:     "Paket " + model.TierDisplayName(user.Tier) + " berakhir " + dayText,
 			Message:   "Perpanjang sekarang agar eksekusi tidak tertahan.",
+			PlanCode:  planCode,
 			ExpiresAt: expiry,
 			DaysLeft:  daysLeft,
 			Level:     "warning",
@@ -193,8 +208,9 @@ func (s *emailAccountService) Banner(ctx context.Context, userID string) (*dto.S
 	default:
 		return &dto.SubscriptionBanner{
 			State:     "normal",
-			Title:     "Paket " + tierLabel(user.Tier),
+			Title:     "Paket " + model.TierDisplayName(user.Tier),
 			Message:   "Aktif sampai tanggal berikut.",
+			PlanCode:  planCode,
 			ExpiresAt: expiry,
 			DaysLeft:  daysLeft,
 			Level:     "info",

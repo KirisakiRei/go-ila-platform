@@ -101,7 +101,7 @@ describe('PricingCardGrid (Plan 35)', () => {
     // Default Plus 2 akun ($5, coret $9, Hemat 44%, ILA 3.0 coming soon)
     expect(screen.getByText('Coba ILA')).toBeInTheDocument()
     expect(screen.getByText('Trading otomatis')).toBeInTheDocument()
-    expect(screen.getByText('Skala penuh')).toBeInTheDocument()
+    expect(screen.getByText('Multi-akun & semua pair')).toBeInTheDocument()
     expect(screen.getByText('2 akun broker aktif sekaligus')).toBeInTheDocument()
     expect(screen.getByText('Akses awal ILA 3.0 saat rilis')).toBeInTheDocument()
 
@@ -124,8 +124,8 @@ describe('PricingCardGrid (Plan 35)', () => {
       />,
     )
 
-    // Basic < Plus -> Jadwalkan ganti paket (downgrade)
-    fireEvent.click(screen.getByRole('button', { name: /Jadwalkan ganti paket/i }))
+    // Basic < Plus -> Pindah ke Basic (downgrade)
+    fireEvent.click(screen.getByRole('button', { name: /Pindah ke Basic/i }))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: 'basic' }), 'downgrade')
 
     // Plus 5 > Plus -> Upgrade
@@ -139,7 +139,8 @@ describe('PricingCardGrid (Plan 35)', () => {
     render(<Ila3UnderDevState id="panel-ila3" labelledBy="tab-ila3" onBackToIla2={onBack} />)
 
     expect(screen.getByRole('tabpanel')).toBeInTheDocument()
-    expect(screen.getByText('ILA 3.0 — Dalam Pengembangan')).toBeInTheDocument()
+    expect(screen.getByText('ILA 3.0')).toBeInTheDocument()
+    expect(screen.getByText('Sedang dalam pengembangan.')).toBeInTheDocument()
     expect(screen.queryByText(/ILA3_UNDER_DEVELOPMENT/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/Mode Pratinjau Admin/i)).not.toBeInTheDocument()
 

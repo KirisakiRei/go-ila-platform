@@ -185,11 +185,10 @@ export function PerformanceCurveCard({
               <LineChart className="h-5 w-5" />
             </div>
             <p className="mt-3 text-sm font-semibold text-foreground">
-              Belum ada posisi tertutup pada periode ini
+              Belum ada transaksi selesai
             </p>
             <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-              Kurva pertumbuhan R &amp; P/L akan tergambar otomatis setelah eksekusi Time Cycle
-              selesai di broker.
+              Kurva muncul setelah ada posisi yang ditutup.
             </p>
             <div className="mt-4 flex items-center gap-2">
               <Button asChild size="sm" variant="outline" className="h-8 text-xs active:scale-[0.97]">

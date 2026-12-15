@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom'
-import { CalendarClock, Crown, Receipt, Tag, X } from 'lucide-react'
+import { ArrowRight, CalendarClock, Crown, Receipt, Tag, X } from 'lucide-react'
 import { PricingCardGrid } from '@/components/pricing/PricingCardGrid'
 import { Alert, Badge, Button, Skeleton } from '@/components/ui'
-import { formatInvoice } from '@/features/admin/lib/format'
-import { tierLabel, TIER_SUMMARY } from '@/lib/tier'
+import { formatDateWIB } from '@/features/admin/lib/format'
+import { tierLabel, tierMaxAccounts } from '@/lib/tier'
 import { cn } from '@/lib/utils'
 import type { BillingSubscription, PublicPlan, PublicPlanPromo } from '@/types/admin'
 
@@ -13,6 +13,8 @@ type BillingMobileViewProps = {
   plansLoading: boolean
   subscription?: BillingSubscription | null
   hasActivePaidSub?: boolean
+  canRenewCurrent?: boolean
+  renewalDaysLeft?: number | null
   billingNotice?: string | null
   featuredPromo?: PublicPlanPromo | null
   onOpenRedeem: () => void
@@ -27,6 +29,8 @@ export function BillingMobileView({
   plansLoading,
   subscription,
   hasActivePaidSub = false,
+  canRenewCurrent = true,
+  renewalDaysLeft = null,
   billingNotice = null,
   featuredPromo = null,
   onOpenRedeem,
@@ -37,13 +41,27 @@ export function BillingMobileView({
   const tierName = tierLabel(currentTier)
   const isPioneer = currentTier === 'pioneer'
   const visiblePlans = plans.filter((p) => p.code !== 'pioneer' && p.code !== 'ultimate')
+  const activePlanCode = isPioneer ? 'pioneer' : subscription?.plan_code ?? currentTier
+  const activeAccounts = tierMaxAccounts(activePlanCode)
+  const activeEndDate = formatDateWIB(subscription?.period_end?.utc)
+  const statusLabel = isPioneer
+    ? 'Aktif'
+    : subscription
+      ? subscription.status === 'active'
+        ? 'Aktif'
+        : subscription.status === 'grace'
+          ? 'Masa tenggang'
+          : subscription.status === 'expired'
+            ? 'Berakhir'
+            : subscription.status
+      : 'Gratis'
 
   return (
     <div className="flex flex-col gap-4 pb-2 lg:hidden">
       <div>
         <h1 className="text-lg font-bold tracking-tight text-foreground">Langganan</h1>
         <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
-          Kelola paket aktif dan lihat riwayat tagihan akun Anda.
+          Kelola paket aktif dan pilihan langganan
         </p>
       </div>
 
@@ -79,45 +97,58 @@ export function BillingMobileView({
 
       {/* Ringkasan paket aktif + tombol riwayat & kredit */}
       <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          Paket Aktif
-        </p>
-        <div className="mt-1.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Crown className="h-4 w-4 text-foreground" />
-            <span className="text-[17px] font-bold tracking-tight text-foreground">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {isPioneer && <Crown className="h-4 w-4 shrink-0 text-foreground" />}
+            <span className="truncate text-[16px] font-semibold tracking-tight text-foreground">
               {isPioneer
-                ? 'Paket Pioneer'
+                ? `Paket Pioneer (${activeAccounts} akun)`
                 : subscription
-                  ? `Paket ${tierLabel(subscription.plan_code)}`
+                  ? `Paket ${tierLabel(subscription.plan_code)}${activeAccounts > 0 ? ` (${activeAccounts} akun)` : ''}`
                   : `Paket ${tierName}`}
             </span>
           </div>
           <span
             className={cn(
-              'rounded-lg border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
+              'shrink-0 rounded-lg border px-2 py-0.5 text-[10px] font-medium',
               isPioneer || subscription
                 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                 : 'border-border bg-secondary text-muted-foreground',
             )}
           >
-            {isPioneer ? 'Undangan Khusus' : subscription ? 'Aktif' : 'Gratis'}
+            {statusLabel}
           </span>
         </div>
-        <p className="mt-1 text-[11.5px] text-muted-foreground">
+
+        <p className="mt-1 text-xs text-muted-foreground">
           {isPioneer
-            ? TIER_SUMMARY.pioneer.description
+            ? 'Akses permanen'
             : subscription
-              ? `Aktif hingga ${formatInvoice(subscription.period_end?.wib)} WIB`
-              : 'Belum ada langganan berbayar yang aktif.'}
+              ? `Aktif hingga ${activeEndDate}`
+              : 'Paket gratis aktif'}
         </p>
+
+        {!isPioneer &&
+          subscription &&
+          !subscription.scheduled_plan_code &&
+          canRenewCurrent &&
+          subscription.plan_code !== 'free' && (
+            <Button size="sm" asChild className="mt-3 h-10 w-full gap-1.5 text-xs font-semibold active:scale-[0.97]">
+              <Link to={`/langganan/bayar?paket=${encodeURIComponent(subscription.plan_code)}`}>
+                {renewalDaysLeft !== null && renewalDaysLeft > 0
+                  ? `Perpanjang Sekarang (${renewalDaysLeft} hari lagi)`
+                  : 'Perpanjang Sekarang'}
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </Button>
+          )}
 
         {subscription?.scheduled_plan_code && (
           <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px]">
             <div className="flex items-center gap-1.5 text-foreground">
               <CalendarClock className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-400" />
               <span>
-                Ganti ke <strong>{tierLabel(subscription.scheduled_plan_code)}</strong> akhir periode
+                Beralih ke <strong>{tierLabel(subscription.scheduled_plan_code)}</strong> pada {activeEndDate}
               </span>
             </div>
             {onCancelScheduledDowngrade && (
@@ -165,6 +196,7 @@ export function BillingMobileView({
             mode="billing"
             currentTier={currentTier}
             hasActivePaidSub={hasActivePaidSub}
+            canRenewCurrent={canRenewCurrent}
             scheduledPlanCode={subscription?.scheduled_plan_code}
             onSelectPlan={onSelectPlan}
           />

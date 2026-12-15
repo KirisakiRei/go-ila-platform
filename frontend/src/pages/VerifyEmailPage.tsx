@@ -27,7 +27,7 @@ export default function VerifyEmailPage() {
         <CardHeader>
           <CardTitle className="text-base">Verifikasi email</CardTitle>
           <CardDescription className="text-xs">
-            Verifikasi membuka koneksi broker, klaim voucher promo, dan pembayaran.
+            Verifikasi email diperlukan untuk menghubungkan broker dan berlangganan.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">

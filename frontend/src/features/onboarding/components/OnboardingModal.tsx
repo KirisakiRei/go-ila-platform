@@ -69,8 +69,8 @@ export function OnboardingModal({ forceOpen, onCloseForce }: OnboardingModalProp
             <h2 className="text-base font-semibold tracking-tight">Penyiapan Akun</h2>
             <p className="text-xs font-normal text-muted-foreground">
               {completed === total
-                ? 'Semua langkah telah selesai dikonfigurasi!'
-                : `${completed} dari ${total} langkah penyiapan selesai (${percentage}%)`}
+                ? 'Penyiapan selesai'
+                : `${completed} dari ${total} langkah selesai (${percentage}%)`}
             </p>
           </div>
         </div>
@@ -78,8 +78,7 @@ export function OnboardingModal({ forceOpen, onCloseForce }: OnboardingModalProp
       description={
         <div className="mt-2 space-y-2">
           <p className="text-[12.5px] text-muted-foreground">
-            Lengkapi langkah di bawah ini agar akun Anda siap menerima sinyal trading dan mengeksekusi
-            order secara aman.
+            Lengkapi langkah berikut untuk mulai menggunakan akun Anda.
           </p>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
             <div

@@ -19,31 +19,31 @@ type StepMeta = {
 const STEP_META: Record<string, StepMeta> = {
   verifikasi_email: {
     title: 'Verifikasi Email',
-    hint: 'Wajib aktif sebelum simulasi, menghubungkan broker, dan memilih paket.',
+    hint: 'Diperlukan untuk menghubungkan broker dan berlangganan.',
     actionLabel: 'Kirim tautan verifikasi',
     href: '',
   },
   hubungkan_broker: {
     title: 'Hubungkan Akun Broker',
-    hint: 'Gunakan cTrader OAuth atau access token broker Anda untuk eksekusi sinyal.',
+    hint: 'Hubungkan akun broker Anda untuk menerima eksekusi sinyal.',
     actionLabel: 'Buka halaman akun',
     href: '/akun',
   },
   pilih_strategi: {
     title: 'Pilih Watchlist Pair',
-    hint: 'Tentukan instrumen pair yang ingin Anda pantau di Radar & Sinyal.',
+    hint: 'Pilih pair yang ingin dipantau di Radar & Sinyal.',
     actionLabel: 'Kelola watchlist',
     href: '/sinyal?watchlist=1',
   },
   hubungkan_telegram: {
     title: 'Aktifkan Notifikasi & Telegram',
-    hint: 'Terima peringatan sinyal siap entry dan perubahan status akun secara real-time.',
+    hint: 'Terima notifikasi sinyal entry dan perubahan status akun.',
     actionLabel: 'Buka notifikasi',
     href: '/pengaturan/notifikasi',
   },
   setel_risiko: {
     title: 'Setel Risiko & Pair Akun',
-    hint: 'Tetapkan batas risiko per trade, proteksi posisi, serta pilih pair yang dieksekusi.',
+    hint: 'Atur risiko per trade dan pair aktif pada akun broker Anda.',
     actionLabel: 'Atur akun broker',
     href: '/akun',
   },

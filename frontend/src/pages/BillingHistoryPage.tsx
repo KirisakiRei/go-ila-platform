@@ -112,7 +112,7 @@ export default function BillingHistoryPage() {
             Riwayat Tagihan
           </h1>
           <p className="text-xs text-muted-foreground sm:text-sm">
-            Pilih tagihan untuk melihat rincian lengkap dan mengunduh invoice resmi.
+            Daftar tagihan dan invoice langganan Anda
           </p>
         </div>
       </div>
@@ -161,8 +161,8 @@ export default function BillingHistoryPage() {
               title={items.length === 0 ? 'Belum ada riwayat tagihan' : 'Tidak ada tagihan pada filter ini'}
               description={
                 items.length === 0
-                  ? 'Tagihan dan invoice akan tercatat otomatis saat Anda memilih paket.'
-                  : 'Coba pilih status lain untuk melihat seluruh transaksi Anda.'
+                  ? 'Riwayat tagihan muncul setelah Anda berlangganan.'
+                  : 'Coba pilih status lain untuk melihat tagihan lainnya.'
               }
               action={
                 items.length === 0 ? (

@@ -44,6 +44,21 @@ export function formatInvoice(wib: string | undefined): string {
   return wib && wib.trim() !== '' ? wib : '—'
 }
 
+/**
+ * formatDateWIB memformat ISO UTC dari server ke tanggal ringkas WIB (mis. "15 Feb 2027").
+ */
+export function formatDateWIB(utcIso: string | undefined): string {
+  if (!utcIso || utcIso.trim() === '') return '—'
+  const date = new Date(utcIso)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Jakarta',
+  }).format(date)
+}
+
 /** formatPercent menampilkan potongan kupon dalam persen. */
 export function formatPercent(value: number): string {
   return `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(value)}%`

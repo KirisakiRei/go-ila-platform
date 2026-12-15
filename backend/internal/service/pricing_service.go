@@ -173,6 +173,16 @@ func (s *pricingService) Quote(ctx context.Context, userID, planCode, couponCode
 				quote.CurrentPlanCode = sub.PlanCode
 				effStart = sub.CurrentPeriodEnd
 				effEnd = effStart.AddDate(0, 1, 0)
+				// Perpanjangan paket yang sama hanya dibuka mulai H-7 sebelum berakhir
+				// agar pengguna tidak salah bayar dobel atau menumpuk periode di awal.
+				const renewalWindow = 7 * 24 * time.Hour
+				if sub.CurrentPeriodEnd.Sub(now) > renewalWindow {
+					quote.CanCheckout = false
+					opensAt := sub.CurrentPeriodEnd.Add(-renewalWindow)
+					tpOpen := dto.NewTimePair(opensAt)
+					quote.RenewalOpensAt = &tpOpen
+					quote.RenewalBlockedReason = "Paket Anda masih aktif. Perpanjangan dibuka mulai 7 hari sebelum masa aktif berakhir."
+				}
 
 			case stillActive && tgtRank > curRank:
 				quote.BillingAction = model.BillingActionUpgrade

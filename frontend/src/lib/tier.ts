@@ -213,7 +213,7 @@ const PLUS_SUMMARY = (accounts: number) => ({
   description: 'Semua pair terbuka, multi-akun, dan kuota AI lebih lega.',
   benefits: [
     `${accounts} akun broker aktif sekaligus`,
-    'Seluruh pair ILA 2.0 terbuka tanpa batas',
+    'Semua pair ILA 2.0',
     'Akses strategi ILA 3.0 di semua pair',
     'Asisten ILA AI hingga 80 pertanyaan per hari',
   ],
@@ -263,8 +263,8 @@ export const TIER_SUMMARY: Record<
     description: 'Akses khusus undangan dengan seluruh kapasitas penuh dan kuota AI tertinggi.',
     benefits: [
       '10 akun broker aktif sekaligus',
-      'Seluruh pair ILA 2.0 dan ILA 3.0 terbuka tanpa batas',
-      'Eksekusi otomatis dan manual tanpa batas transaksi harian',
+      'Semua pair ILA 2.0 dan ILA 3.0',
+      'Eksekusi otomatis & manual',
       'Koneksi lokal MT5 EA, Desktop Windows, dan Android',
       'Asisten ILA AI hingga 100 pertanyaan per hari',
     ],

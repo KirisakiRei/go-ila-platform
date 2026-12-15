@@ -6,7 +6,7 @@ import { useOptionalAuthContext } from '@/features/auth/auth-context'
 import { request } from '@/lib/http'
 import { publicPlanApi } from '@/lib/admin-api'
 import { tierLabel, tierRank } from '@/lib/tier'
-import { formatIDR, formatUSD } from '@/features/admin/lib/format'
+import { formatDateWIB, formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { cn } from '@/lib/utils'
 import {
   Alert,
@@ -232,6 +232,10 @@ export default function CheckoutPage() {
   const fxRate = quote?.fx_rate || activePlan?.fx_rate || 0
   const downgradeNoCoupon = Boolean(quote?.downgrade_no_coupon)
   const requiresScheduleDowngrade = Boolean(quote?.requires_schedule_downgrade)
+  const renewalBlockedReason = quote?.renewal_blocked_reason ?? null
+  const renewalOpensAtWib = quote?.renewal_opens_at?.utc
+    ? formatDateWIB(quote.renewal_opens_at.utc)
+    : null
   const isUpgradeProration = quote?.billing_action === 'upgrade' && prorationDiscount > 0
   const couponEligibility = quote?.coupon_eligibility ?? null
   const couponIneligible = Boolean(couponEligibility && !couponEligibility.eligible)
@@ -552,6 +556,8 @@ export default function CheckoutPage() {
         minFloorApplied={Boolean(quote?.min_floor_applied)}
         downgradeNoCoupon={downgradeNoCoupon}
         requiresScheduleDowngrade={requiresScheduleDowngrade}
+        renewalBlockedReason={renewalBlockedReason}
+        renewalOpensAtWib={renewalOpensAtWib}
         isSchedulingDowngrade={scheduleDowngrade.isPending}
         scheduleNotice={scheduleNotice}
         onScheduleDowngrade={() => scheduleDowngrade.mutate()}
@@ -591,7 +597,7 @@ export default function CheckoutPage() {
       <div className="hidden flex-col gap-5 lg:flex">
         <PageHeader
           title="Checkout"
-          description="Konfirmasi paket dan selesaikan transaksi langsung di halaman ini."
+          description="Selesaikan pembayaran paket Anda"
           actions={
             <Button variant="outline" size="sm" onClick={() => navigate('/langganan')} className="gap-1.5 text-xs">
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -715,8 +721,7 @@ export default function CheckoutPage() {
                       <CardTitle className="text-sm font-semibold">Aktivasi Gratis</CardTitle>
                     </div>
                     <CardDescription className="text-xs leading-relaxed">
-                      Total bulan pertama $0. Paket aktif langsung selama 30 hari tanpa memilih metode pembayaran.
-                      Bulan berikutnya berlaku tarif normal {formatUSD(basePrice)} per bulan.
+                      Gratis 30 hari pertama. Selanjutnya {formatUSD(basePrice)}/bulan.
                     </CardDescription>
                   </CardHeader>
                 </Card>
@@ -788,13 +793,9 @@ export default function CheckoutPage() {
                   <div className="space-y-2.5 rounded-xl border border-border bg-secondary/20 p-3">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
                       <Tag className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span>Voucher &amp; Saldo Kredit</span>
+                      <span>{downgradeNoCoupon ? 'Saldo Kredit' : 'Voucher & Saldo Kredit'}</span>
                     </div>
-                    {downgradeNoCoupon ? (
-                      <p className="rounded-lg border border-border bg-background/80 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
-                        Pembayaran downgrade berlaku harga penuh tanpa voucher.
-                      </p>
-                    ) : (
+                    {!downgradeNoCoupon && (
                       <>
                         <div className="flex gap-2">
                           <Label htmlFor="coupon-input" className="sr-only">
@@ -914,7 +915,7 @@ export default function CheckoutPage() {
                     ) : null}
                     {quote?.min_floor_applied && (
                       <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                        Minimal tagihan gateway $1.00 berlaku untuk transaksi berbayar.
+                        Minimal transaksi $1.
                       </p>
                     )}
 
@@ -987,11 +988,27 @@ export default function CheckoutPage() {
                       </p>
                     )}
                     {scheduleNotice && <Alert>{scheduleNotice}</Alert>}
-                    {requiresScheduleDowngrade ? (
+                    {renewalBlockedReason ? (
+                      <div className="space-y-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+                        <p className="leading-relaxed text-foreground">{renewalBlockedReason}</p>
+                        {renewalOpensAtWib && (
+                          <p className="text-[11px] text-muted-foreground">
+                            Dibuka mulai <strong className="text-foreground">{renewalOpensAtWib}</strong>.
+                          </p>
+                        )}
+                        <Button
+                          variant="outline"
+                          className="w-full text-xs font-semibold"
+                          size="sm"
+                          onClick={() => navigate('/langganan')}
+                        >
+                          Kembali ke Langganan
+                        </Button>
+                      </div>
+                    ) : requiresScheduleDowngrade ? (
                       <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
                         <p className="leading-relaxed text-foreground">
-                          Paket aktif Anda masih berjalan. Perubahan ke paket lebih rendah dimulai di akhir periode
-                          tanpa voucher.
+                          Paket aktif masih berjalan. Perubahan ke {planDisplayName} berlaku setelah periode aktif berakhir.
                         </p>
                         <Button
                           className="w-full text-xs font-semibold"
@@ -1000,8 +1017,8 @@ export default function CheckoutPage() {
                           onClick={() => scheduleDowngrade.mutate()}
                         >
                           {scheduleDowngrade.isPending
-                            ? 'Menjadwalkan...'
-                            : 'Jadwalkan Ganti Paket di Akhir Periode'}
+                            ? 'Menyimpan...'
+                            : `Pindah ke ${planDisplayName}`}
                         </Button>
                       </div>
                     ) : (

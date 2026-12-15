@@ -37,6 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // langsung terbuka tanpa perlu reload/hard refresh halaman.
         void Promise.all([
           queryClient.invalidateQueries({ queryKey: ['billing'] }),
+          queryClient.invalidateQueries({ queryKey: ['me', 'banner'] }),
           queryClient.invalidateQueries({ queryKey: ['accounts'] }),
           queryClient.invalidateQueries({ queryKey: ['system-status'] }),
           queryClient.invalidateQueries({ queryKey: ['signals'] }),

@@ -218,3 +218,46 @@ func TestPricingV2_DowngradeBlockedMidPeriodAndNoCouponAtExpiry(t *testing.T) {
 		t.Fatalf("Quote downgrade akhir periode salah: %+v", qDown)
 	}
 }
+
+func TestPricingV2_RenewLockedUntilSevenDaysBeforeExpiry(t *testing.T) {
+	store := newPricingV2Store()
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	svc := NewPricingService(store)
+	svc.(*pricingService).now = func() time.Time { return now }
+
+	sub := &model.SubscriptionRecord{
+		UserID:             "u1",
+		PlanCode:           model.TierPlus,
+		Status:             model.SubStatusActive,
+		CurrentPeriodStart: now.Add(-10 * 24 * time.Hour),
+		CurrentPeriodEnd:   now.Add(20 * 24 * time.Hour),
+	}
+	SetPricingSubscriptionReader(svc, &fakeSubReader{sub: sub})
+
+	// Sisa 20 hari (> 7 hari): perpanjang paket sama terkunci, upgrade tetap terbuka.
+	qEarly, err := svc.Quote(context.Background(), "u1", model.TierPlus, "", false)
+	if err != nil {
+		t.Fatalf("Quote early renew gagal: %v", err)
+	}
+	if qEarly.CanCheckout || qEarly.RenewalBlockedReason == "" || qEarly.RenewalOpensAt == nil {
+		t.Fatalf("perpanjangan > H-7 wajib terkunci: %+v", qEarly)
+	}
+
+	qUpgrade, err := svc.Quote(context.Background(), "u1", model.TierPlus3, "", false)
+	if err != nil {
+		t.Fatalf("Quote upgrade gagal: %v", err)
+	}
+	if !qUpgrade.CanCheckout || qUpgrade.BillingAction != model.BillingActionUpgrade {
+		t.Fatalf("upgrade harus tetap terbuka kapan saja: %+v", qUpgrade)
+	}
+
+	// Masuk H-5 (<= 7 hari): perpanjangan paket sama otomatis terbuka.
+	sub.CurrentPeriodEnd = now.Add(5 * 24 * time.Hour)
+	qWindow, err := svc.Quote(context.Background(), "u1", model.TierPlus, "", false)
+	if err != nil {
+		t.Fatalf("Quote renew H-5 gagal: %v", err)
+	}
+	if !qWindow.CanCheckout || qWindow.BillingAction != model.BillingActionRenew || qWindow.RenewalBlockedReason != "" {
+		t.Fatalf("perpanjangan H-5 harus terbuka: %+v", qWindow)
+	}
+}

@@ -65,7 +65,7 @@ export default function OnboardingPage() {
       <div className="hidden flex-col gap-6 lg:flex">
         <PageHeader
           title="Mulai"
-          description="Lima langkah singkat agar sistem mengenal akun, broker, dan preferensi risiko Anda."
+          description="Selesaikan pengaturan awal akun Anda"
           actions={
             data && !data.done && completed < total ? (
               <Button
@@ -96,8 +96,8 @@ export default function OnboardingPage() {
                     </div>
                     <CardDescription className="mt-1 text-xs">
                       {completed === total
-                        ? 'Semua langkah penyiapan sudah selesai!'
-                        : `${completed} dari ${total} langkah selesai (${percentage}%). Posisi tersimpan otomatis.`}
+                        ? 'Penyiapan selesai'
+                        : `${completed} dari ${total} langkah selesai (${percentage}%)`}
                     </CardDescription>
                   </div>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">

@@ -51,7 +51,7 @@ export default function BacktestPage() {
       <div className="flex flex-col gap-6">
         <PageHeader
           title="Backtest"
-          description="Uji metode ILA 2.0 pada data historis: seluruh tahapan dari radar sampai hasil, beserta statistik dan kurva ekuitasnya."
+          description="Uji strategi ILA 2.0 pada data historis"
         />
         <Card className="border-border bg-card">
           <CardContent className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
@@ -85,7 +85,7 @@ export default function BacktestPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Backtest"
-        description="Uji metode ILA 2.0 pada data historis: seluruh tahapan dari radar sampai hasil, beserta statistik dan kurva ekuitasnya."
+        description="Uji strategi ILA 2.0 pada data historis"
         actions={
           <Button asChild variant="outline" size="sm">
             <Link to={`${basePath}/riwayat`}>
@@ -138,8 +138,8 @@ export default function BacktestPage() {
       {!runID && (
         <EmptyState
           icon={<History className="h-5 w-5" aria-hidden="true" />}
-          title="Belum ada hasil di halaman ini"
-          description="Hasil run baru muncul di sini setelah dijalankan. Run yang sudah pernah dibuat ada di riwayat."
+          title="Belum ada hasil"
+          description="Jalankan pengujian untuk melihat hasil di sini."
           action={
             <Button asChild variant="outline" size="sm">
               <Link to="/backtest/riwayat">Lihat riwayat backtest</Link>

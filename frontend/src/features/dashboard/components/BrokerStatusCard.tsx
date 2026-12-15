@@ -57,7 +57,7 @@ export function BrokerStatusCard({
               Belum ada akun broker terhubung
             </p>
             <p className="mt-1 text-[11.5px] text-muted-foreground">
-              Hubungkan Match-Trader atau cTrader agar sinyal bisa dieksekusi.
+              Hubungkan akun broker untuk mulai menerima eksekusi.
             </p>
             <Link
               to="/akun"

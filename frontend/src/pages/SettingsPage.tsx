@@ -79,7 +79,7 @@ export default function SettingsPage() {
           <div data-tour="settings-hub">
             <PageHeader
               title="Pengaturan"
-              description="Notifikasi, profil akun, tampilan, keamanan, dan sesi perangkat dalam satu tempat."
+              description="Profil, notifikasi, tampilan, dan keamanan akun"
               actions={
                 <div className="flex items-center gap-2">
                   {latestVersion && (

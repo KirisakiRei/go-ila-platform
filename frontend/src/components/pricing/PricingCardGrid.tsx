@@ -37,6 +37,8 @@ export type PricingCardGridProps = {
   currentTier?: string
   /** Apakah langganan berbayar user saat ini masih aktif sampai period_end. */
   hasActivePaidSub?: boolean
+  /** Apakah jendela perpanjangan (H-7 sebelum berakhir) sudah terbuka untuk paket aktif. */
+  canRenewCurrent?: boolean
   /** Paket yang sedang dijadwalkan untuk periode berikutnya (bila ada). */
   scheduledPlanCode?: string
   /** Callback saat user menekan CTA paket (mode `billing` atau custom `public`). */
@@ -52,6 +54,7 @@ export function PricingCardGrid({
   mode,
   currentTier = 'free',
   hasActivePaidSub = false,
+  canRenewCurrent = true,
   scheduledPlanCode,
   onSelectPlan,
   onPlusVariantChange,
@@ -151,15 +154,20 @@ export function PricingCardGrid({
             ctaLabel = isCurrentExact ? 'Paket Anda saat ini' : 'Paket dasar'
             ctaDisabled = true
           } else if (isCurrentExact) {
-            ctaLabel = hasActivePaidSub
-              ? 'Perpanjang paket'
-              : `Aktifkan ${key === 'plus' ? 'Plus' : 'Basic'}`
-            ctaAction = hasActivePaidSub ? 'renew' : 'checkout'
+            if (hasActivePaidSub && !canRenewCurrent) {
+              ctaLabel = 'Paket aktif saat ini'
+              ctaDisabled = true
+            } else {
+              ctaLabel = hasActivePaidSub
+                ? 'Perpanjang paket'
+                : `Aktifkan ${key === 'plus' ? 'Plus' : 'Basic'}`
+              ctaAction = hasActivePaidSub ? 'renew' : 'checkout'
+            }
           } else if (isScheduled) {
-            ctaLabel = 'Terjadwal periode berikutnya'
+            ctaLabel = 'Beralih di akhir periode'
             ctaDisabled = true
           } else if (hasActivePaidSub && targetRank < curRank) {
-            ctaLabel = 'Jadwalkan ganti paket'
+            ctaLabel = key === 'plus' ? 'Pindah ke Plus' : 'Pindah ke Basic'
             ctaAction = 'downgrade'
           } else if (hasActivePaidSub && targetRank > curRank) {
             ctaLabel = key === 'plus' ? 'Upgrade ke Plus' : 'Upgrade ke Basic'
@@ -419,7 +427,7 @@ export function PricingCardGrid({
                 {mode === 'billing' && ctaAction === 'upgrade'
                   ? 'Sisa periode paket lama otomatis dipotong prorata'
                   : mode === 'billing' && ctaAction === 'downgrade'
-                    ? 'Berlaku di akhir periode berjalan · harga penuh tanpa voucher'
+                    ? 'Berlaku setelah periode aktif berakhir'
                     : hasPromoPrice && activePromo?.require_discord_link
                       ? 'Syarat promo: email terverifikasi dan akun Discord tertaut'
                       : (copy.microCopy ?? '')}

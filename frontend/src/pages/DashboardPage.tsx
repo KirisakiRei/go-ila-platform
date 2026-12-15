@@ -123,11 +123,11 @@ function RecentPositionsCard({ accountId }: { accountId?: string }) {
         ) : recent.length === 0 ? (
           <div className="flex flex-1 items-center justify-center">
             <EmptyState
-              title="Belum ada posisi trading"
-              description="Posisi muncul otomatis setelah sinyal dieksekusi di akun broker."
+              title="Belum ada posisi"
+              description="Posisi muncul saat sinyal dieksekusi di broker."
               action={
                 <Button asChild variant="outline" size="sm" className="active:scale-[0.97]">
-                  <Link to="/sinyal">Buka Signals</Link>
+                  <Link to="/sinyal">Lihat Sinyal</Link>
                 </Button>
               }
             />
@@ -360,7 +360,7 @@ export default function DashboardPage() {
         <div className="hidden lg:block">
           <PageHeader
             title="Dashboard"
-            description="Ringkasan performa trading, radar Time Cycle terdekat entry, posisi terkini, dan status broker."
+            description="Ringkasan performa, radar aktif, dan status broker"
             actions={
               <div className="flex flex-wrap items-center gap-2.5">
                 <DashboardEngineStatusPills />
@@ -402,10 +402,10 @@ export default function DashboardPage() {
             />
             <div className="min-w-0 flex-1">
               <p className="font-semibold text-foreground tabular-nums">
-                Peringatan Risiko Harian: {selectedUsedTrades}/{selectedMaxTrades} trade pada akun ini
+                Batas risiko harian: {selectedUsedTrades}/{selectedMaxTrades} trade
               </p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Anda sudah mencapai trade ke-{selectedUsedTrades} hari ini. Evaluasi risiko sebelum melanjutkan eksekusi berikutnya — kuota reset pukul 18:00 NY.
+                Kuota harian direset pukul 18:00 NY.
               </p>
             </div>
           </div>

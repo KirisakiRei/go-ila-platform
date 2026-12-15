@@ -215,6 +215,9 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		if quote.RequiresScheduleDowngrade {
 			return nil, validation("perubahan ke paket lebih rendah baru berlaku setelah periode aktif selesai; gunakan fitur jadwalkan ganti paket")
 		}
+		if quote.RenewalBlockedReason != "" {
+			return nil, validation(quote.RenewalBlockedReason)
+		}
 		return nil, validation("paket ini tidak dapat diproses untuk checkout saat ini")
 	}
 

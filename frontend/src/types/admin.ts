@@ -324,6 +324,8 @@ export type PriceQuote = {
   can_checkout: boolean
   requires_schedule_downgrade?: boolean
   downgrade_no_coupon?: boolean
+  renewal_opens_at?: TimePair
+  renewal_blocked_reason?: string
   effective_period_start?: TimePair
   effective_period_end?: TimePair
   fx_rate?: number

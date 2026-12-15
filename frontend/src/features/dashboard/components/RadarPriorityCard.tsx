@@ -30,7 +30,7 @@ export function RadarPriorityCard() {
       <CardContent className="flex flex-1 flex-col gap-3 p-3.5 sm:gap-3.5 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold tracking-tight text-foreground">Radar Terpanas</h2>
+            <h2 className="text-sm font-bold tracking-tight text-foreground">Radar Aktif</h2>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
               <span className="relative flex h-1.5 w-1.5">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
@@ -61,7 +61,7 @@ export function RadarPriorityCard() {
               Belum ada pair di watchlist
             </p>
             <p className="mt-1 text-[11.5px] text-muted-foreground">
-              Tambahkan pair untuk mulai memantau Time Cycle &amp; LTF CISD.
+              Tambahkan pair ke watchlist untuk mulai memantau.
             </p>
             <Link
               to="/sinyal?watchlist=1"

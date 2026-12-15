@@ -19,11 +19,11 @@ export type PlanCardCopy = {
  * Deskripsi ringkas satu kalimat gaya ChatGPT × Claude (Bahasa Indonesia).
  */
 export function getPlanAudience(plan: PublicPlan): string {
-  if (plan.code === 'free') return 'Lihat cara radar ILA membaca peluang pasar.'
-  if (plan.code === 'basic') return 'Eksekusi sinyal langsung di akun broker Anda.'
-  if (isPlusTier(plan.code)) return 'Semua pair terbuka, multi-akun, dan kuota AI lebih lega.'
-  if (plan.code === 'pioneer') return 'Akses khusus undangan dengan seluruh kapasitas penuh.'
-  return plan.description || 'Paket langganan bulanan.'
+  if (plan.code === 'free') return 'Coba radar ILA sebelum berlangganan'
+  if (plan.code === 'basic') return 'Eksekusi sinyal langsung di akun broker Anda'
+  if (isPlusTier(plan.code)) return 'Semua pair, multi-akun, dan kuota AI lebih besar'
+  if (plan.code === 'pioneer') return 'Akses khusus undangan dengan kapasitas penuh'
+  return plan.description || 'Paket langganan bulanan'
 }
 
 /**
@@ -38,10 +38,10 @@ export function getPlanCardCopy(plan: PublicPlan): PlanCardCopy {
     const symCount = Number(f.max_symbols ?? 1) || 1
     return {
       headline: 'Coba ILA',
-      subtitle: 'Lihat cara radar ILA membaca peluang pasar.',
+      subtitle: 'Coba radar ILA sebelum berlangganan',
       ctaDefault: 'Mulai Gratis',
       benefits: [
-        { label: `Pantau ${symCount} pair pilihan secara real-time`, included: true },
+        { label: `Pantau ${symCount} pair pilihan`, included: true },
         { label: 'Radar setup aktif di semua time cycle', included: true },
         { label: `${dailyCap} sinyal entry per cycle setiap hari`, included: true },
         { label: 'Tanpa perlu menghubungkan akun broker', included: true },
@@ -55,18 +55,18 @@ export function getPlanCardCopy(plan: PublicPlan): PlanCardCopy {
     const accCount = Number(f.account_limit ?? 1) || 1
     return {
       headline: 'Trading otomatis',
-      subtitle: 'Eksekusi sinyal langsung di akun broker Anda.',
+      subtitle: 'Eksekusi sinyal langsung di akun broker Anda',
       listHeader: 'Semua di Free, ditambah:',
       ctaDefault: 'Upgrade ke Basic',
-      microCopy: 'Tanpa kontrak · Berhenti kapan saja',
+      microCopy: 'Berhenti kapan saja',
       benefits: [
         { label: `${accCount} akun broker aktif`, included: true },
         {
-          label: symCount < 0 ? 'Seluruh pair ILA 2.0 terbuka tanpa batas' : `Pantau hingga ${symCount} pair di ILA 2.0`,
+          label: symCount < 0 ? 'Semua pair ILA 2.0' : `Pantau hingga ${symCount} pair di ILA 2.0`,
           included: true,
         },
         { label: 'Sinyal entry penuh di semua cycle tanpa kuota harian', included: true },
-        { label: 'Eksekusi otomatis dan manual tanpa batas transaksi harian', included: true },
+        { label: 'Eksekusi otomatis & manual', included: true },
         { label: 'Koneksi lokal MT5 EA, Desktop Windows, dan Android', included: true },
         { label: `Asisten ILA AI hingga ${aiQuota} pertanyaan per hari`, included: true },
       ],
@@ -77,14 +77,14 @@ export function getPlanCardCopy(plan: PublicPlan): PlanCardCopy {
     const accCount = Number(f.account_limit ?? tierMaxAccounts(plan.code)) || tierMaxAccounts(plan.code)
     const aiQuota = Number(f.ai_daily_quota ?? 80) || 80
     return {
-      headline: 'Skala penuh',
-      subtitle: 'Semua pair terbuka, multi-akun, dan kuota AI lebih lega.',
+      headline: 'Multi-akun & semua pair',
+      subtitle: 'Semua pair, multi-akun, dan kuota AI lebih besar',
       listHeader: 'Semua di Basic, ditambah:',
       ctaDefault: 'Upgrade ke Plus',
-      microCopy: 'Tanpa kontrak · Berhenti kapan saja',
+      microCopy: 'Berhenti kapan saja',
       benefits: [
         { label: `${accCount} akun broker aktif sekaligus`, included: true },
-        { label: 'Seluruh pair ILA 2.0 terbuka tanpa batas', included: true },
+        { label: 'Semua pair ILA 2.0', included: true },
         {
           label: plan.ila3_coming_soon
             ? 'Akses awal ILA 3.0 saat rilis'
@@ -119,7 +119,7 @@ export function formatPlanBenefits(plan: PublicPlan): PlanBenefit[] {
   benefits.push({
     label:
       maxSymbols < 0
-        ? 'Seluruh pair ILA 2.0 terbuka tanpa batas'
+        ? 'Semua pair ILA 2.0'
         : `Pantau hingga ${maxSymbols} pair di ILA 2.0`,
     included: true,
   })

@@ -996,6 +996,7 @@ export type SubscriptionBanner = {
   state: 'normal' | 'ending' | 'grace' | 'expired'
   title: string
   message: string
+  plan_code?: string
   expires_at?: string
   days_left: number
   level: 'info' | 'warning' | 'critical'

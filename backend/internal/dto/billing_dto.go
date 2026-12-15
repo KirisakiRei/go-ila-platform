@@ -57,6 +57,8 @@ type PriceQuote struct {
 	CanCheckout               bool               `json:"can_checkout"`
 	RequiresScheduleDowngrade bool               `json:"requires_schedule_downgrade,omitempty"`
 	DowngradeNoCoupon         bool               `json:"downgrade_no_coupon,omitempty"`
+	RenewalOpensAt            *TimePair          `json:"renewal_opens_at,omitempty"`
+	RenewalBlockedReason      string             `json:"renewal_blocked_reason,omitempty"`
 	EffectivePeriodStart      *TimePair          `json:"effective_period_start,omitempty"`
 	EffectivePeriodEnd        *TimePair          `json:"effective_period_end,omitempty"`
 	FXRate                    float64            `json:"fx_rate,omitempty"`

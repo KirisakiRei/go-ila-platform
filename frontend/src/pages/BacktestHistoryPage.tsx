@@ -36,7 +36,7 @@ export default function BacktestHistoryPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Riwayat backtest"
-        description="Setiap run yang pernah dijalankan, terbaru di atas. Buka satu kartu untuk membaca statistik dan seluruh entry-nya."
+        description="Daftar pengujian yang pernah dijalankan"
         actions={
           <Button asChild variant="outline" size="sm">
             <Link to={basePath}>

@@ -63,6 +63,8 @@ type CheckoutMobileViewProps = {
   minFloorApplied?: boolean
   downgradeNoCoupon?: boolean
   requiresScheduleDowngrade?: boolean
+  renewalBlockedReason?: string | null
+  renewalOpensAtWib?: string | null
   isSchedulingDowngrade?: boolean
   scheduleNotice?: string | null
   onScheduleDowngrade?: () => void
@@ -122,6 +124,8 @@ export function CheckoutMobileView({
   minFloorApplied = false,
   downgradeNoCoupon = false,
   requiresScheduleDowngrade = false,
+  renewalBlockedReason = null,
+  renewalOpensAtWib = null,
   isSchedulingDowngrade = false,
   scheduleNotice = null,
   onScheduleDowngrade,
@@ -252,8 +256,8 @@ export function CheckoutMobileView({
             {mode === 'receipt'
               ? `Paket ${planName} aktif selama 30 hari.`
               : mode === 'pending'
-                ? 'Selesaikan pembayaran sebelum batas waktu berakhir.'
-                : 'Konfirmasi paket dan selesaikan transaksi.'}
+                ? 'Selesaikan pembayaran sebelum batas waktu berakhir'
+                : 'Selesaikan pembayaran paket Anda'}
           </p>
         </div>
       </div>
@@ -308,7 +312,7 @@ export function CheckoutMobileView({
                 <h2 className="text-[13px] font-bold tracking-tight text-foreground">Aktivasi Gratis</h2>
               </div>
               <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
-                Total bulan pertama $0. Paket langsung aktif selama 30 hari tanpa memilih metode pembayaran.
+                Gratis 30 hari pertama. Selanjutnya {formatUSD(basePrice)}/bulan.
               </p>
             </div>
           ) : (
@@ -396,14 +400,12 @@ export function CheckoutMobileView({
           <div className="rounded-2xl border border-border bg-card shadow-xs">
             <div className="flex items-center gap-2 border-b border-border px-3.5 py-3">
               <Tag className="h-4 w-4 text-muted-foreground" />
-              <h2 className="text-[13px] font-bold tracking-tight text-foreground">Voucher &amp; Kredit</h2>
+              <h2 className="text-[13px] font-bold tracking-tight text-foreground">
+                {downgradeNoCoupon ? 'Saldo Kredit' : 'Voucher & Kredit'}
+              </h2>
             </div>
             <div className="space-y-3 p-3.5">
-              {downgradeNoCoupon ? (
-                <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
-                  Pembayaran downgrade berlaku harga penuh tanpa voucher.
-                </p>
-              ) : (
+              {!downgradeNoCoupon && (
                 <>
                   <div className="flex gap-2">
                     <input
@@ -522,7 +524,7 @@ export function CheckoutMobileView({
               ) : null}
               {minFloorApplied && (
                 <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5 text-[10.5px] text-muted-foreground">
-                  Minimal tagihan gateway $1.00 berlaku untuk transaksi berbayar.
+                  Minimal transaksi $1.
                 </p>
               )}
               {!isFreeCheckout && (
@@ -570,14 +572,24 @@ export function CheckoutMobileView({
 
           {/* Tombol konfirmasi sticky */}
           <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-20 -mx-4 mt-1 border-t border-border bg-card/95 px-4 py-3 backdrop-blur-xl">
-            {requiresScheduleDowngrade ? (
+            {renewalBlockedReason ? (
+              <div className="space-y-2">
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-foreground">
+                  {renewalBlockedReason}
+                  {renewalOpensAtWib ? ` Dibuka mulai ${renewalOpensAtWib}.` : ''}
+                </p>
+                <Button variant="outline" className="h-10 w-full text-xs font-semibold" size="sm" onClick={onBack}>
+                  Kembali ke Langganan
+                </Button>
+              </div>
+            ) : requiresScheduleDowngrade ? (
               <Button
                 className="w-full text-xs font-semibold"
                 size="sm"
                 disabled={isSchedulingDowngrade}
                 onClick={onScheduleDowngrade}
               >
-                {isSchedulingDowngrade ? 'Menjadwalkan...' : 'Jadwalkan Ganti Paket'}
+                {isSchedulingDowngrade ? 'Menyimpan...' : `Pindah ke ${planName}`}
               </Button>
             ) : (
               <Button

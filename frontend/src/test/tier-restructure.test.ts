@@ -21,6 +21,7 @@ import {
   tierRank,
 } from '@/lib/tier'
 import { formatPlanBenefits, getPlanCardCopy } from '@/pages/public/lib/plan-benefits'
+import { formatDateWIB } from '@/features/admin/lib/format'
 import type { PublicPlan } from '@/types/admin'
 
 describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
@@ -136,13 +137,19 @@ describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
     }
 
     const copy = getPlanCardCopy(plusPlan)
-    expect(copy.headline).toBe('Skala penuh')
+    expect(copy.headline).toBe('Multi-akun & semua pair')
     expect(copy.listHeader).toBe('Semua di Basic, ditambah:')
     const labels = formatPlanBenefits(plusPlan).map((b) => b.label)
     expect(labels).toContain('5 akun broker aktif sekaligus')
-    expect(labels).toContain('Seluruh pair ILA 2.0 terbuka tanpa batas')
+    expect(labels).toContain('Semua pair ILA 2.0')
     expect(labels).toContain('Akses awal ILA 3.0 saat rilis')
     expect(labels).toContain('Asisten ILA AI hingga 80 pertanyaan per hari')
     expect(labels.some((l) => l.toLowerCase().includes('backtest'))).toBe(false)
+  })
+
+  it('formats UTC timestamp into concise WIB date without hour/minute noise', () => {
+    expect(formatDateWIB('2027-02-14T18:00:00Z')).toBe('15 Feb 2027')
+    expect(formatDateWIB('')).toBe('—')
+    expect(formatDateWIB('not-a-date')).toBe('—')
   })
 })

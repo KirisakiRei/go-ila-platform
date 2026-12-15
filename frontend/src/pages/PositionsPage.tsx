@@ -171,7 +171,7 @@ export default function PositionsPage() {
     <>
       <PageHeader
         title="Jurnal Eksekusi"
-        description="Rekam jejak trading dari sinyal ILA: posisi berjalan, hasil yang sudah ditutup, dan peluang yang terlewat."
+        description="Posisi berjalan, riwayat transaksi, dan sinyal terlewat"
       />
 
       {/* --- Toolbar Akun Broker & Panel Filter (collapsible) -------------- */}

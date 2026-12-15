@@ -49,7 +49,7 @@ export function OnboardingCard() {
                 </span>
               </div>
               <p className="mt-1 text-[12.5px] text-muted-foreground">
-                Selesaikan langkah penyiapan agar akun siap menerima sinyal dan mengeksekusi order.
+                Lengkapi langkah awal agar akun siap digunakan.
               </p>
               <div className="mt-2.5 h-1.5 w-48 overflow-hidden rounded-full bg-secondary sm:w-64">
                 <div

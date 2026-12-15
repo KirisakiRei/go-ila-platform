@@ -250,9 +250,17 @@ func (r *billingRepository) UpsertSubscription(ctx context.Context, sub *model.S
 			return nil
 		}
 
+		// Pertahankan tanggal mulai periode berjalan ketika pengguna memperpanjang
+		// lebih awal (H-7) agar perhitungan prorata bila suatu saat upgrade tetap akurat.
+		keepRunningStart := existing.PlanCode == sub.PlanCode &&
+			existing.Status == model.SubStatusActive &&
+			existing.CurrentPeriodEnd.After(time.Now().UTC()) &&
+			sub.CurrentPeriodStart.After(existing.CurrentPeriodStart)
 		existing.PlanCode = sub.PlanCode
 		existing.Status = sub.Status
-		existing.CurrentPeriodStart = sub.CurrentPeriodStart
+		if !keepRunningStart {
+			existing.CurrentPeriodStart = sub.CurrentPeriodStart
+		}
 		existing.CurrentPeriodEnd = sub.CurrentPeriodEnd
 		existing.CancelAtPeriodEnd = false
 		existing.CanceledAt = nil

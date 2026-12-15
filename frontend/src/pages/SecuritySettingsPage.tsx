@@ -178,7 +178,7 @@ export default function SecuritySettingsPage() {
             description={me.data?.email ?? 'Status konfirmasi alamat email akun'}
             badge={
               <Badge variant={verified ? 'solid' : 'outline'} className="text-[10px]">
-                {verified ? 'Terverifikasi' : 'Belum'}
+                {verified ? 'Terverifikasi' : 'Belum diverifikasi'}
               </Badge>
             }
             onClick={() => setSub('email')}
@@ -244,30 +244,24 @@ function EmailVerificationCard() {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <CardTitle className="text-sm">Email</CardTitle>
-            <CardDescription className="text-xs">
-              Verifikasi membuka koneksi broker, promo voucher, dan pembayaran.
-            </CardDescription>
-          </div>
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="text-sm">Email</CardTitle>
           <Badge variant={verified ? 'solid' : 'outline'} className="shrink-0">
-            {verified ? 'Terverifikasi' : 'Belum'}
+            {verified ? 'Terverifikasi' : 'Belum diverifikasi'}
           </Badge>
         </div>
       </CardHeader>
-      <CardContent className="space-y-2">
+      <CardContent className="space-y-3">
         <p className="break-all text-[13px] font-medium">{me.data?.email ?? '—'}</p>
         {!verified && (
           <>
             <p className="text-[12px] text-muted-foreground">
-              Selama belum terverifikasi, dashboard tetap bisa dibuka tetapi koneksi broker, klaim
-              voucher promo, dan checkout akan ditolak.
+              Verifikasi email diperlukan untuk menghubungkan broker dan berlangganan.
             </p>
             <Button size="sm" disabled={resend.isPending} onClick={() => resend.mutate()}>
-              Kirim ulang tautan verifikasi
+              Kirim tautan verifikasi
             </Button>
-            {resend.isSuccess && <Alert variant="success">Tautan baru sudah dikirim.</Alert>}
+            {resend.isSuccess && <Alert variant="success">Tautan verifikasi terkirim.</Alert>}
             {resend.isError && (
               <Alert variant="destructive">
                 {resend.error instanceof Error ? resend.error.message : 'Gagal mengirim tautan.'}

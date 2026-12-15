@@ -437,8 +437,8 @@ export default function SignalsPage() {
           title={activePair ? `Radar & Sinyal — ${activePair}` : 'Radar & Sinyal'}
           description={
             activePair
-              ? `Ringkasan sinyal aktif${adaIla3 ? ', analisis per metode (ILA 2.0 & ILA 3.0),' : ''} serta riwayat eksekusi order pada pair ${activePair}.`
-              : 'Pusat sinyal, watchlist pair, dan radar pergerakan pasar secara real-time.'
+              ? `Sinyal aktif dan riwayat eksekusi ${activePair}`
+              : 'Watchlist pair dan sinyal aktif'
           }
           actions={
             <div data-tour="signals-watchlist" className="flex flex-wrap items-center gap-2">
@@ -958,7 +958,7 @@ export default function SignalsPage() {
           {/* Riwayat Posisi / Eksekusi Order */}
           <Section
             title="Riwayat Eksekusi Order"
-            description={`Catatan entry posisi riil broker yang dieksekusi dari sinyal ${activePair}.`}
+            description={`Eksekusi broker untuk ${activePair}`}
           >
             {loadingPositions ? (
               <Skeleton className="h-32 w-full" />

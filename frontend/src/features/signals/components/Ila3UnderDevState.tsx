@@ -23,11 +23,10 @@ export function Ila3UnderDevState({
             <Wrench className="h-5 w-5" aria-hidden="true" />
           </span>
           <h3 className="mt-4 text-base font-semibold tracking-tight text-foreground sm:text-lg">
-            ILA 3.0 — Dalam Pengembangan
+            ILA 3.0
           </h3>
-          <p className="mt-2 max-w-md text-xs leading-relaxed text-muted-foreground sm:text-sm">
-            Strategi multi-timeframe ILA 3.0 sedang disempurnakan dan diuji sebelum dibuka untuk
-            pelanggan paket Plus. Seluruh radar dan sinyal ILA 2.0 tetap berjalan seperti biasa.
+          <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-muted-foreground sm:text-sm">
+            Sedang dalam pengembangan.
           </p>
           <Button
             size="sm"

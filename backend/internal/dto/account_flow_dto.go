@@ -46,6 +46,7 @@ type SubscriptionBanner struct {
 	State     string     `json:"state"`
 	Title     string     `json:"title"`
 	Message   string     `json:"message"`
+	PlanCode  string     `json:"plan_code,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	DaysLeft  int        `json:"days_left"`
 	Level     string     `json:"level"`
