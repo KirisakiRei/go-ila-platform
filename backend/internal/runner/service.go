@@ -157,6 +157,7 @@ type Options struct {
 	// Snapshots menyimpan potongan candle HTF+LTF terkompresi saat setup selesai.
 	Snapshots interface {
 		ExistsByCanonical(ctx context.Context, canonicalID string) (bool, error)
+		FindBySignalOrCanonical(ctx context.Context, signalID, canonicalID string) (*model.SignalCandleSnapshot, error)
 		Upsert(ctx context.Context, snap *model.SignalCandleSnapshot) error
 	}
 	// ConnectorRepo dipakai menaruh perintah untuk MT5 EA / Desktop / Android APK.

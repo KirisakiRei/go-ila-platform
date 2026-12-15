@@ -267,7 +267,7 @@ export default function InvoiceDetailPage() {
               {(invoice.proration_usd_cents ?? 0) > 0 && (
                 <div className="flex items-center justify-between gap-3 px-4 py-3 text-xs text-emerald-700 dark:text-emerald-400">
                   <div>
-                    <p className="font-semibold">Kredit Prorata</p>
+                    <p className="font-semibold">Potongan sisa paket</p>
                     <p className="text-[11px] text-muted-foreground">Sisa masa aktif paket sebelumnya</p>
                   </div>
                   <span className="font-mono font-semibold tabular-nums">

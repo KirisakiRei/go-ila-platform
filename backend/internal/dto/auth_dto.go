@@ -67,15 +67,21 @@ type ChangePasswordRequest struct {
 	NewPassword     string `json:"new_password" binding:"required,min=10,max=72"`
 }
 
+// UpdateProfileRequest memperbarui nama pengguna akun (cooldown 30 hari).
+type UpdateProfileRequest struct {
+	Username string `json:"username" binding:"required,min=3,max=40"`
+}
+
 // UserResponse adalah representasi akun yang aman dikirim ke klien.
 type UserResponse struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Username string `json:"username"`
-	Email    string `json:"email"`
-	Phone    string `json:"phone"`
-	Role     string `json:"role"`
-	Tier     string `json:"tier"`
+	ID                string  `json:"id"`
+	Name              string  `json:"name"`
+	Username          string  `json:"username"`
+	UsernameUpdatedAt *string `json:"username_updated_at,omitempty"`
+	Email             string  `json:"email"`
+	Phone             string  `json:"phone"`
+	Role              string  `json:"role"`
+	Tier              string  `json:"tier"`
 	// IdleWarning memutuskan apakah modal "masih di sini?" ditampilkan.
 	// Batas diam di server tidak terpengaruh nilai ini (plans/23 §5).
 	IdleWarning     bool    `json:"idle_warning"`

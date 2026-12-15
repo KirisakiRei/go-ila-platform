@@ -77,6 +77,8 @@ type PriceChartProps = {
    * agar titik entry tidak hilang di luar layar pada trade lama.
    */
   focusTime?: number
+  /** Unix detik opsional untuk titik akhir fokus (mis. waktu exit posisi). */
+  focusEndTime?: number
   /** Legend ringkas di bawah chart. */
   footer?: ReactNode
   /**
@@ -116,6 +118,7 @@ type PriceChartCanvasProps = Pick<
   | 'loading'
   | 'emptyMessage'
   | 'focusTime'
+  | 'focusEndTime'
   | 'digits'
   | 'seriesKey'
 > & {
@@ -167,6 +170,7 @@ function PriceChartCanvas({
   loading = false,
   emptyMessage = 'Belum ada data candle untuk ditampilkan.',
   focusTime,
+  focusEndTime,
   digits = 2,
   seriesKey,
   fillHeight = false,
@@ -209,6 +213,47 @@ function PriceChartCanvas({
     }
     return out
   }, [segments, barTimes, lastBarEnd])
+
+  // Selaraskan timeFrom/timeTo zona ke timestamp lilin nyata agar timeToCoordinate
+  // di lightweight-charts selalu menemukan posisi kotak (FVG maupun Long/Short tool).
+  const snappedZones = useMemo(() => {
+    if (zones.length === 0 || barTimes.length === 0) return zones
+    const firstBar = barTimes[0]!
+    const endBound = lastBarEnd ?? barTimes[barTimes.length - 1]!
+    const out: ZoneSpec[] = []
+    for (const zone of zones) {
+      let timeFrom = zone.timeFrom
+      if (timeFrom !== undefined) {
+        if (timeFrom > endBound) continue
+        if (timeFrom < firstBar) {
+          timeFrom = undefined
+        } else {
+          const snapped = snapKeBar(timeFrom, barTimes, lastBarEnd)
+          if (snapped === null) continue
+          timeFrom = snapped
+        }
+      }
+      let timeTo = zone.timeTo
+      if (timeTo !== undefined) {
+        if (timeTo < firstBar) continue
+        if (timeTo > endBound) {
+          timeTo = undefined
+        } else {
+          const snapped = snapKeBar(timeTo, barTimes, lastBarEnd)
+          if (snapped === null) continue
+          // Jika buka & tutup di lilin yang sama, geser 1 lilin agar kotak tetap tampak.
+          if (timeFrom !== undefined && snapped <= timeFrom) {
+            const idx = barTimes.indexOf(snapped)
+            timeTo = idx >= 0 && idx + 1 < barTimes.length ? barTimes[idx + 1] : undefined
+          } else {
+            timeTo = snapped
+          }
+        }
+      }
+      out.push({ ...zone, timeFrom, timeTo })
+    }
+    return out
+  }, [zones, barTimes, lastBarEnd])
 
   // Chart dibuat sekali; data dan overlay diperbarui lewat effect terpisah.
   useEffect(() => {
@@ -408,15 +453,33 @@ function PriceChartCanvas({
     series.setData(data)
 
     if (focusPending) {
-      // Jendela 60 lilin sebelum dan 40 sesudah titik fokus: cukup untuk
-      // melihat konteks struktur sebelum entry. Hanya dipakai sekali agar
-      // gulir/zoom pengguna tidak dipaksa kembali pada penyegaran berikutnya.
+      // Jendela fokus menyertakan ruang kiri agar marker di lilin awal tidak terpotong
+      // dan (bila posisi sudah tutup) menampilkan seluruh rentang entry → exit.
       let index = data.findIndex((bar) => (bar.time as number) >= (focusTime as number))
       if (index < 0) index = data.length - 1
-      chart.timeScale().setVisibleLogicalRange({
-        from: Math.max(0, index - 60),
-        to: Math.min(data.length - 1, index + 40),
-      })
+
+      let endIdx = -1
+      const endBound = lastBarEnd ?? (data[data.length - 1]?.time as number | undefined) ?? 0
+      if (focusEndTime && focusEndTime > (focusTime as number)) {
+        endIdx = data.findIndex((bar) => (bar.time as number) >= focusEndTime)
+        if (endIdx < 0 && focusEndTime <= endBound) endIdx = data.length - 1
+      }
+
+      if (endIdx >= index) {
+        const span = Math.max(20, endIdx - index)
+        const leftPad = Math.min(35, Math.max(12, Math.round(span * 0.25)))
+        const rightPad = Math.min(20, Math.max(8, Math.round(span * 0.15)))
+        chart.timeScale().setVisibleLogicalRange({
+          from: index - leftPad < 0 ? Math.max(-12, index - 12) : index - leftPad,
+          to: Math.min(data.length + 4, endIdx + rightPad),
+        })
+      } else {
+        const from = index < 12 ? index - 12 : Math.max(0, index - 60)
+        chart.timeScale().setVisibleLogicalRange({
+          from,
+          to: Math.min(data.length + 3, index + 40),
+        })
+      }
       focusAppliedRef.current = focusTime ?? null
       return
     }
@@ -427,7 +490,7 @@ function PriceChartCanvas({
     }
 
     chart.timeScale().fitContent()
-  }, [candles, focusTime, seriesKey])
+  }, [candles, focusTime, focusEndTime, lastBarEnd, seriesKey])
 
   // Garis harga: Entry, SL, TP, Sweep, CISD.
   useEffect(() => {
@@ -470,10 +533,10 @@ function PriceChartCanvas({
     api.setMarkers(list)
   }, [snappedMarkers])
 
-  // Zona harga (FVG).
+  // Zona harga (FVG & Long/Short position box).
   useEffect(() => {
-    zonePrimitiveRef.current?.updateZones(zones)
-  }, [zones])
+    zonePrimitiveRef.current?.updateZones(snappedZones)
+  }, [snappedZones])
 
   // Garis penghubung entry → exit.
   useEffect(() => {
@@ -540,6 +603,7 @@ export function PriceChart({
   emptyMessage = 'Belum ada data candle untuk ditampilkan.',
   className,
   focusTime,
+  focusEndTime,
   footer,
   digits = 2,
   seriesKey,
@@ -595,6 +659,7 @@ export function PriceChart({
           loading={loading}
           emptyMessage={emptyMessage}
           focusTime={focusTime}
+          focusEndTime={focusEndTime}
           digits={digits}
           seriesKey={seriesKey}
         />
@@ -628,6 +693,7 @@ export function PriceChart({
             loading={loading}
             emptyMessage={emptyMessage}
             focusTime={focusTime}
+            focusEndTime={focusEndTime}
             digits={digits}
             seriesKey={seriesKey}
             fillHeight

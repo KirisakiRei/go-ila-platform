@@ -892,7 +892,7 @@ export default function CheckoutPage() {
                     </div>
                     {isUpgradeProration && (
                       <div className="flex justify-between font-medium text-emerald-600 dark:text-emerald-400">
-                        <span>Potongan Prorata</span>
+                        <span>Potongan sisa paket</span>
                         <span className="tabular-nums">- {formatUSD(prorationDiscount)}</span>
                       </div>
                     )}

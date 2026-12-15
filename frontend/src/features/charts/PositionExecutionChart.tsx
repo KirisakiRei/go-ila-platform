@@ -12,6 +12,7 @@ import {
   type PriceLineSpec,
   type SegmentSpec,
 } from './PriceChart'
+import type { ZoneSpec } from './lib/zonePrimitive'
 import { useChartTheme } from './lib/theme'
 import { candleEnd, normalizeTimeframe, snapKeBar } from './lib/candleTime'
 
@@ -44,6 +45,9 @@ const BAR_SECONDS: Record<string, number> = {
 
 const POSITION_LIMIT = 500
 const PARTIAL_LINE_COLOR = '#f59e0b'
+const MOVED_SL_LINE_COLOR = '#0ea5e9'
+const POSITION_PROFIT_FILL = 'rgba(16, 185, 129, 0.14)'
+const POSITION_RISK_FILL = 'rgba(239, 68, 68, 0.14)'
 
 /**
  * pilihTimeframe memilih timeframe terkecil yang jendelanya masih memuat titik
@@ -86,7 +90,7 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
             Timeframe source tidak tersedia; memakai timeframe otomatis.
           </p>
         )}
-        <PositionTimeframeChart {...props} hideTimezoneSwitcher={Boolean(headerLeft)} />
+        <PositionTimeframeChart {...props} isLtf hideTimezoneSwitcher={Boolean(headerLeft)} />
       </div>
     )
   }
@@ -186,6 +190,7 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
               <PositionTimeframeChart
                 {...props}
                 timeframe={panel.timeframe}
+                isLtf={panel.key === 'ltf'}
                 hideTimezoneSwitcher
                 fullscreen={fullscreenPanel === panel.key}
                 onFullscreenChange={(open) => setFullscreenPanel(open ? panel.key : null)}
@@ -199,6 +204,7 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
 }
 
 type PositionTimeframeChartProps = PositionExecutionChartProps & {
+  isLtf?: boolean
   hideTimezoneSwitcher?: boolean
   fullscreen?: boolean
   onFullscreenChange?: (open: boolean) => void
@@ -210,6 +216,7 @@ function PositionTimeframeChart({
   enabled = true,
   timeframe,
   height = 320,
+  isLtf = false,
   hideTimezoneSwitcher = false,
   fullscreen,
   onFullscreenChange,
@@ -248,8 +255,19 @@ function PositionTimeframeChart({
     if (tfNorm === ltfNorm && (data.ltf_candles?.length ?? 0) > 0) return data.ltf_candles!
     return null
   }, [snapshotArchive.data, isClosed, chartTimeframe])
-  const usingArchive = Boolean(archivedCandles && archivedCandles.length > 0)
-  const needMarketFetch = !isClosed || !position.source_signal_id || (!snapshotArchive.isLoading && !usingArchive)
+  const archiveCoversExit = useMemo(() => {
+    if (!archivedCandles || archivedCandles.length === 0) return false
+    if (!hasExit) return true
+    const lastTime = archivedCandles[archivedCandles.length - 1]?.time ?? 0
+    const endLimit = candleEnd(lastTime, chartTimeframe) ?? lastTime
+    return exitTime <= endLimit
+  }, [archivedCandles, hasExit, exitTime, chartTimeframe])
+
+  const archiveComplete = Boolean(archivedCandles && archivedCandles.length > 0 && archiveCoversExit)
+  // Jika arsip berhenti sebelum posisi ditutup (mis. posisi berjalan melampaui evaluasi sinyal awal),
+  // tetap muat candle pasar supaya titik exit & TP/SL terlihat utuh.
+  const needMarketFetch =
+    !isClosed || !position.source_signal_id || (!snapshotArchive.isLoading && !archiveComplete)
 
   const query = useMarketCandles(
     position.symbol,
@@ -260,9 +278,24 @@ function PositionTimeframeChart({
       staticSnapshot: isClosed,
     },
   )
+
+  const marketCandles = query.data?.candles ?? []
+  const marketCoversPosition = useMemo(() => {
+    if (marketCandles.length === 0) return false
+    const first = marketCandles[0]?.time ?? 0
+    const lastTime = marketCandles[marketCandles.length - 1]?.time ?? 0
+    const lastEnd = candleEnd(lastTime, chartTimeframe) ?? lastTime
+    if (hasExit && exitTime > lastEnd) return false
+    if (entryTime > 0 && first > entryTime) return false
+    return true
+  }, [marketCandles, chartTimeframe, hasExit, exitTime, entryTime])
+
+  const usingArchive = archiveComplete || (Boolean(archivedCandles?.length) && !marketCoversPosition)
+  const archiveTruncatedBeforeExit = usingArchive && hasExit && !archiveCoversExit
+
   const candles = useMemo(
-    () => (usingArchive ? archivedCandles! : (query.data?.candles ?? [])),
-    [usingArchive, archivedCandles, query.data?.candles],
+    () => (usingArchive ? archivedCandles! : marketCandles),
+    [usingArchive, archivedCandles, marketCandles],
   )
   const windowStart = candles.length > 0 ? (candles[0]?.time ?? 0) : 0
   const windowEnd = candles.at(-1)?.time ?? 0
@@ -284,14 +317,25 @@ function PositionTimeframeChart({
     return candles.find((c) => c.time === snapped)?.close ?? 0
   }, [position.partial_closed_at, position.partial_close_price, partialTime, candles, windowStart, lastBarEnd])
 
-  const { priceLines, markers, segments } = useMemo(() => {
+  const { priceLines, markers, segments, zones } = useMemo(() => {
     const lines: PriceLineSpec[] = []
     const marks: ChartMarkerSpec[] = []
     const links: SegmentSpec[] = []
+    const areas: ZoneSpec[] = []
 
     const isBuy = position.direction === 'BUY'
 
     const hasEntry = entryTime > 0 && position.open_price > 0
+    const initialSL =
+      position.initial_stop_loss && position.initial_stop_loss > 0 ? position.initial_stop_loss : 0
+    const slMoved =
+      position.stop_loss > 0 &&
+      (Boolean(position.breakeven_moved_at) ||
+        (initialSL > 0 && Math.abs(position.stop_loss - initialSL) > 1e-6))
+    const slInProfitOrBE =
+      slMoved &&
+      position.open_price > 0 &&
+      (isBuy ? position.stop_loss >= position.open_price : position.stop_loss <= position.open_price)
     const hasPartial = partialTime > 0 && partialPrice > 0
     const hasPartialProfit =
       typeof position.partial_closed_profit === 'number' &&
@@ -332,13 +376,61 @@ function PositionTimeframeChart({
     }
 
     if (position.stop_loss > 0) {
-      lines.push({
-        price: position.stop_loss,
-        color: theme.stopLoss,
-        title: `SL ${formatPrice(position.stop_loss, digits)}`,
-        style: 'solid',
-        width: 1,
-      })
+      if (slInProfitOrBE) {
+        const atEntry = Math.abs(position.stop_loss - position.open_price) < 1e-6
+        lines.push({
+          price: position.stop_loss,
+          color: MOVED_SL_LINE_COLOR,
+          title: atEntry
+            ? `BE ${formatPrice(position.stop_loss, digits)}`
+            : `SL Geser ${formatPrice(position.stop_loss, digits)}`,
+          style: 'dashed',
+          width: 1,
+        })
+        if (initialSL > 0) {
+          lines.push({
+            price: initialSL,
+            color: theme.stopLoss,
+            title: `SL Awal ${formatPrice(initialSL, digits)}`,
+            style: 'dotted',
+            width: 1,
+          })
+        }
+      } else {
+        lines.push({
+          price: position.stop_loss,
+          color: theme.stopLoss,
+          title: `SL ${formatPrice(position.stop_loss, digits)}`,
+          style: 'solid',
+          width: 1,
+        })
+      }
+    }
+
+    // Kotak Long/Short Position Tool pada panel LTF (menyerupai proyeksi R:R di alert Discord).
+    if (isLtf && hasEntry) {
+      const boxTimeTo = hasExit ? exitTime : undefined
+      if (position.take_profit > 0) {
+        areas.push({
+          from: position.open_price,
+          to: position.take_profit,
+          color: POSITION_PROFIT_FILL,
+          timeFrom: entryTime,
+          timeTo: boxTimeTo,
+        })
+      }
+      const riskSL = initialSL > 0 ? initialSL : position.stop_loss
+      const slOnRiskSide =
+        riskSL > 0 && (isBuy ? riskSL < position.open_price : riskSL > position.open_price)
+      if (slOnRiskSide) {
+        areas.push({
+          from: position.open_price,
+          to: riskSL,
+          color: POSITION_RISK_FILL,
+          timeFrom: entryTime,
+          timeTo: boxTimeTo,
+        })
+      }
     }
 
     if (partialPrice > 0) {
@@ -423,13 +515,15 @@ function PositionTimeframeChart({
       }
     }
 
-    return { priceLines: lines, markers: marks, segments: links }
+    return { priceLines: lines, markers: marks, segments: links, zones: areas }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     position.id,
     position.direction,
     position.open_price,
     position.stop_loss,
+    position.initial_stop_loss,
+    position.breakeven_moved_at,
     position.take_profit,
     position.exit_price,
     position.profit_loss,
@@ -439,6 +533,7 @@ function PositionTimeframeChart({
     position.partial_closed_lot,
     position.partial_closed_profit,
     position.status,
+    isLtf,
     entryTime,
     exitTime,
     hasExit,
@@ -447,6 +542,10 @@ function PositionTimeframeChart({
     theme,
     digits,
   ])
+
+  const feedLabel = usingArchive
+    ? snapshotArchive.data?.feed_source || position.feed_source || query.data?.feed
+    : query.data?.feed || position.feed_source
 
   if (
     (isClosed && snapshotArchive.isLoading && !usingArchive) ||
@@ -472,10 +571,12 @@ function PositionTimeframeChart({
         timeframe={chartTimeframe}
         priceLines={priceLines}
         markers={markers}
+        zones={zones}
         segments={segments}
         height={height}
         digits={digits}
         focusTime={entryTime || undefined}
+        focusEndTime={hasExit ? exitTime : undefined}
         fullscreen={fullscreen}
         onFullscreenChange={onFullscreenChange}
         fullscreenTitle={`${position.symbol} · ${position.direction} (${chartTimeframe})`}
@@ -488,9 +589,9 @@ function PositionTimeframeChart({
       footer={
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span>
-            {position.symbol} · {chartTimeframe} · Feed {query.data?.feed || 'tidak diketahui'}
+            {position.symbol} · {chartTimeframe} · Feed {feedLabel || 'tidak diketahui'}
           </span>
-          {position.feed_source && query.data?.feed && position.feed_source !== query.data.feed && (
+          {!usingArchive && position.feed_source && query.data?.feed && position.feed_source !== query.data.feed && (
             <span className="w-full text-muted-foreground">
               Feed source {position.feed_source} tidak tersedia di chart ini; candle memakai{' '}
               {query.data.feed}.
@@ -511,6 +612,11 @@ function PositionTimeframeChart({
               style={{ color: position.profit_loss >= 0 ? theme.profit : theme.loss }}
             >
               {formatMoney(position.profit_loss, position.currency)} ({formatR(position.outcome_r)})
+            </span>
+          )}
+          {archiveTruncatedBeforeExit && (
+            <span className="w-full text-[10.5px] text-muted-foreground">
+              Arsip candle berakhir sebelum posisi ditutup; titik exit berada di luar rentang arsip.
             </span>
           )}
           {entryDiLuarJendela && (

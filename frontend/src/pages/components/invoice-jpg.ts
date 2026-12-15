@@ -359,7 +359,7 @@ export function renderInvoiceJpgDataUrl(
   const adjustments: { title: string; subtitle: string; amount: string }[] = []
   if ((invoice.proration_usd_cents ?? 0) > 0) {
     adjustments.push({
-      title: 'Kredit Prorata',
+      title: 'Potongan sisa paket',
       subtitle: 'Sisa masa aktif paket sebelumnya',
       amount: `- ${formatUSD(invoice.proration_usd_cents!)}`,
     })

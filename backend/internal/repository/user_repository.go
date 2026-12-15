@@ -141,6 +141,9 @@ func (r *userRepository) UpdateLastLogin(ctx context.Context, id string, at time
 
 func (r *userRepository) Update(ctx context.Context, user *model.User) error {
 	if err := r.db.WithContext(ctx).Save(user).Error; err != nil {
+		if errors.Is(err, gorm.ErrDuplicatedKey) {
+			return apperror.ErrAlreadyExists
+		}
 		return fmt.Errorf("memperbarui user: %w", err)
 	}
 	return nil

@@ -53,7 +53,7 @@ const TITLES: Record<string, string> = {
   '/langganan/bayar': 'Checkout Langganan',
   '/pengaturan': 'Pengaturan',
   '/pengaturan/notifikasi': 'Notifikasi',
-  '/pengaturan/profil': 'Profil & Akun',
+  '/pengaturan/profil': 'Profil',
   '/pengaturan/keamanan': 'Keamanan',
   '/pengaturan/perangkat': 'Perangkat & Sesi',
   '/mulai': 'Onboarding',

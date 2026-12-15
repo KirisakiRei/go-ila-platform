@@ -4,7 +4,11 @@ import type { Position } from '@/types/api'
 
 const marketCandles = vi.hoisted(() => vi.fn())
 const signalCandleSnapshot = vi.hoisted(() =>
-  vi.fn(() => ({ data: undefined, isLoading: false, isFetching: false })),
+  vi.fn((): { data: unknown; isLoading: boolean; isFetching: boolean } => ({
+    data: undefined,
+    isLoading: false,
+    isFetching: false,
+  })),
 )
 vi.mock('@/lib/queries', () => ({
   useMarketCandles: marketCandles,
@@ -14,6 +18,7 @@ vi.mock('@/features/charts/PriceChart', () => ({
   PriceChart: (props: {
     priceLines: { price: number; color: string; style?: string; title: string }[]
     markers?: { shape: string; color: string; text?: string; position: string }[]
+    zones?: { from: number; to: number; color: string; timeFrom?: number; timeTo?: number }[]
     segments: { fromPrice: number; toPrice: number; color: string }[]
     footer: React.ReactNode
     emptyMessage: string
@@ -29,6 +34,9 @@ vi.mock('@/features/charts/PriceChart', () => ({
         {(props.markers ?? [])
           .map((marker) => `${marker.shape}:${marker.color}:${marker.position}:${marker.text ?? ''}`)
           .join('|')}
+      </span>
+      <span data-testid="zones">
+        {(props.zones ?? []).map((z) => `${z.from}..${z.to}`).join('|')}
       </span>
       <span>
         {props.segments
@@ -64,6 +72,8 @@ const position = {
 } as Position
 
 beforeEach(() => {
+  signalCandleSnapshot.mockReset()
+  signalCandleSnapshot.mockReturnValue({ data: undefined, isLoading: false, isFetching: false })
   marketCandles.mockReset()
   marketCandles.mockReturnValue({
     data: {
@@ -234,6 +244,61 @@ describe('Position execution HTF/LTF', () => {
     expect(screen.getAllByText(/circle:#f59e0b:aboveBar:US\$33[,.]40 \(\+0\.22R\)/)).toHaveLength(2)
     expect(screen.getAllByText(/circle:[^:]+:aboveBar:US\$116[,.]66 \(\+0\.76R\)/)).toHaveLength(2)
     expect(screen.getAllByText(/US\$150[,.]06 \(\+0\.98R\)/)).toHaveLength(2)
+  })
+
+  it('draws Long/Short position boxes only on LTF, labels moved SL in profit, and falls back to market when archive ends before exit', () => {
+    const openSec = Date.parse('2026-11-25T10:00:00Z') / 1000
+    const closeSec = Date.parse('2026-11-25T11:30:00Z') / 1000
+    signalCandleSnapshot.mockReturnValue({
+      data: {
+        available: true,
+        feed_source: 'FOREXCOM',
+        htf: 'H4',
+        ltf: 'M5',
+        htf_candles: [{ time: openSec, open: 4000, high: 4010, low: 3990, close: 4005 }],
+        // Arsip LTF berhenti sebelum closeSec -> harus fallback ke market candles
+        ltf_candles: [{ time: openSec + 300, open: 4000, high: 4010, low: 3995, close: 4005 }],
+      },
+      isLoading: false,
+      isFetching: false,
+    })
+    marketCandles.mockReturnValue({
+      data: {
+        feed: 'FOREXCOM',
+        candles: [
+          { time: openSec - 300, open: 3998, high: 4005, low: 3990, close: 4001 },
+          { time: closeSec, open: 4020, high: 4035, low: 4018, close: 4030 },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    render(
+      <PositionExecutionChart
+        position={{
+          ...position,
+          direction: 'SELL',
+          open_price: 3679.12,
+          stop_loss: 3671.92,
+          initial_stop_loss: 3686.32,
+          take_profit: 3657.88,
+          exit_price: 3657.88,
+          breakeven_moved_at: '2026-11-25T10:20:00Z',
+          opened_at: '2026-11-25T10:00:00Z',
+          closed_at: '2026-11-25T11:30:00Z',
+        }}
+      />,
+    )
+
+    const zoneNodes = screen.getAllByTestId('zones')
+    expect(zoneNodes[0]).toHaveTextContent('') // HTF tidak menampilkan kotak posisi
+    expect(zoneNodes[1]).toHaveTextContent('3679.12..3657.88|3679.12..3686.32') // LTF menampilkan TP & SL Awal box
+    expect(screen.getAllByText(/SL Geser 3\.?671[,.]92:dashed:#0ea5e9/)).toHaveLength(2)
+    expect(screen.getAllByText(/SL Awal 3\.?686[,.]32:dotted:/)).toHaveLength(2)
+    expect(screen.getAllByText(/Feed FOREXCOM/)).toHaveLength(2)
+    // Karena LTF arsip berhenti sebelum closeSec, useMarketCandles wajib dipanggil aktif untuk M5
+    expect(marketCandles).toHaveBeenCalledWith('XAUUSD', 'M5', 500, true, { staticSnapshot: true })
   })
 
   it('renders headerLeft inline with a single NY/WIB switcher in dual and fallback modes', () => {

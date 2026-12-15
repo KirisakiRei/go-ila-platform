@@ -23,6 +23,9 @@ func (f *fakeUserRepo) Create(_ context.Context, user *model.User) error {
 	if _, exists := f.users[user.Email]; exists {
 		return apperror.ErrAlreadyExists
 	}
+	if user.ID == "" {
+		user.ID = user.Email
+	}
 	f.users[user.Email] = user
 	return nil
 }

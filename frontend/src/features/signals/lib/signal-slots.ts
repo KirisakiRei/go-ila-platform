@@ -97,6 +97,25 @@ export function signalMatchesSlot(
 }
 
 /**
+ * resolveCycleShortName mengembalikan nama ringkas cycle (mis. "Monthly", "Daily", "Micro")
+ * dari pasangan HTF/LTF posisi atau sinyal agar langsung terbaca tanpa membuka accordion.
+ */
+export function resolveCycleShortName(
+  strategy?: string,
+  htf?: string,
+  ltf?: string,
+): string | null {
+  if (!htf && !ltf) return null
+  const primary = (strategy ?? '').toLowerCase() === 'ila-3.0' ? ILA3_SLOTS : ILA2_SLOTS
+  const found =
+    primary.find((s) => matchTF(s.htf, htf ?? '') && matchTF(s.ltf, ltf ?? '')) ??
+    ILA2_SLOTS.find((s) => matchTF(s.htf, htf ?? '') && matchTF(s.ltf, ltf ?? '')) ??
+    ILA3_SLOTS.find((s) => matchTF(s.htf, htf ?? '') && matchTF(s.ltf, ltf ?? ''))
+  if (found) return found.cycle.replace(/\s+Cycle$/i, '')
+  return htf && ltf ? `${htf}/${ltf}` : htf || ltf || null
+}
+
+/**
  * mapSignalsToSlots memetakan daftar sinyal dari server ke dalam slot pasangan timeframe yang tepat.
  * Setiap slot memegang sinyal terbarunya sendiri sehingga tidak saling menimpa.
  */

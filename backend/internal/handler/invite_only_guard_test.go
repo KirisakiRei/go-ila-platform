@@ -42,6 +42,10 @@ func (a *authServiceTiruan) Profile(context.Context, string) (*dto.UserResponse,
 	return nil, nil
 }
 
+func (a *authServiceTiruan) UpdateProfile(context.Context, string, dto.UpdateProfileRequest) (*dto.UserResponse, error) {
+	return nil, nil
+}
+
 func (a *authServiceTiruan) ChangePassword(context.Context, string, dto.ChangePasswordRequest) error {
 	return nil
 }

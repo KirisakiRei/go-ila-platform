@@ -29,6 +29,7 @@ import { useIsMobile, useIsTabletOrMobile } from '@/lib/use-mobile-viewport'
 import { cn } from '@/lib/utils'
 import type { BrokerAccount, JournalEvalStatus, JournalResponse } from '@/types/api'
 import { PositionExecutionChart } from '@/features/charts/PositionExecutionChart'
+import { resolveCycleShortName } from '@/features/signals/lib/signal-slots'
 import { JournalSummary } from '@/features/journal/components/JournalSummary'
 import { JournalSkippedList } from '@/features/journal/components/JournalSkippedList'
 import { SimulasiBadge } from '@/features/journal/components/SimulasiBadge'
@@ -513,6 +514,25 @@ export default function PositionsPage() {
                         <div className="flex flex-col gap-0.5">
                           <span className="flex items-center gap-1.5">
                             {position.symbol}
+                            {(() => {
+                              const cycle = resolveCycleShortName(
+                                position.strategy_version,
+                                position.htf,
+                                position.ltf,
+                              )
+                              return cycle ? (
+                                <span
+                                  className="text-[11px] font-normal text-muted-foreground"
+                                  title={
+                                    position.htf && position.ltf
+                                      ? `${position.htf} · ${position.ltf}`
+                                      : undefined
+                                  }
+                                >
+                                  ({cycle})
+                                </span>
+                              ) : null
+                            })()}
                             {position.is_dry_run && <SimulasiBadge />}
                           </span>
                           {!accountId &&
@@ -623,6 +643,25 @@ export default function PositionsPage() {
                   <div className="flex w-full items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <span className="text-[13px] font-semibold text-foreground">{position.symbol}</span>
+                      {(() => {
+                        const cycle = resolveCycleShortName(
+                          position.strategy_version,
+                          position.htf,
+                          position.ltf,
+                        )
+                        return cycle ? (
+                          <span
+                            className="text-[11px] font-normal text-muted-foreground"
+                            title={
+                              position.htf && position.ltf
+                                ? `${position.htf} · ${position.ltf}`
+                                : undefined
+                            }
+                          >
+                            ({cycle})
+                          </span>
+                        ) : null
+                      })()}
                       <Badge variant="outline" className="px-1.5 py-0 text-[9.5px]">
                         {position.direction}
                       </Badge>

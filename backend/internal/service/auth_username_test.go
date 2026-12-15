@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"ila/backend/internal/dto"
 	"ila/backend/pkg/apperror"
@@ -113,5 +115,68 @@ func TestLoginUsernameTidakAdaTidakMembocorkan(t *testing.T) {
 	_, err := svc.Login(context.Background(), dto.LoginRequest{Identifier: "siapa-yang-tahu", Password: "apa-saja"})
 	if err != apperror.ErrUnauthorized {
 		t.Errorf("username tak dikenal harus ErrUnauthorized, dapat %v", err)
+	}
+}
+
+func TestUpdateProfileUsernameCooldownDanUnik(t *testing.T) {
+	svc, _, _ := newTestAuth()
+	ctx := context.Background()
+
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	svc.(*authService).now = func() time.Time { return now }
+
+	u1, err := svc.Register(ctx, dto.RegisterRequest{
+		Name: "Farhan", Username: "farhan", Email: "farhan@example.com", Password: "rahasia-panjang-123",
+	})
+	if err != nil {
+		t.Fatalf("register u1: %v", err)
+	}
+	_, err = svc.Register(ctx, dto.RegisterRequest{
+		Name: "Budi", Username: "budi", Email: "budi@example.com", Password: "rahasia-panjang-123",
+	})
+	if err != nil {
+		t.Fatalf("register u2: %v", err)
+	}
+
+	// Username sama: no-op, tidak memicu cooldown.
+	same, err := svc.UpdateProfile(ctx, u1.ID, dto.UpdateProfileRequest{Username: "@FARHAN"})
+	if err != nil {
+		t.Fatalf("update same username should succeed: %v", err)
+	}
+	if same.UsernameUpdatedAt != nil {
+		t.Fatalf("no-op tidak boleh mengisi username_updated_at")
+	}
+
+	// Username sudah dipakai orang lain: ditolak.
+	if _, err := svc.UpdateProfile(ctx, u1.ID, dto.UpdateProfileRequest{Username: "budi"}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Fatalf("username duplikat ingin ErrBadRequest, dapat %v", err)
+	}
+
+	// Ubah pertama kali: berhasil dan mencatat username_updated_at.
+	updated, err := svc.UpdateProfile(ctx, u1.ID, dto.UpdateProfileRequest{Username: "@Farhan_Pro"})
+	if err != nil {
+		t.Fatalf("update pertama gagal: %v", err)
+	}
+	if updated.Username != "farhan_pro" {
+		t.Fatalf("username ingin farhan_pro, dapat %q", updated.Username)
+	}
+	if updated.UsernameUpdatedAt == nil {
+		t.Fatalf("username_updated_at harus terisi")
+	}
+
+	// Hari ke-29: masih cooldown 30 hari, wajib ditolak.
+	now = now.Add(29 * 24 * time.Hour)
+	if _, err := svc.UpdateProfile(ctx, u1.ID, dto.UpdateProfileRequest{Username: "farhan_baru"}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Fatalf("ganti username saat cooldown ingin ErrBadRequest, dapat %v", err)
+	}
+
+	// Hari ke-30: boleh diubah lagi.
+	now = now.Add(24 * time.Hour)
+	again, err := svc.UpdateProfile(ctx, u1.ID, dto.UpdateProfileRequest{Username: "farhan_baru"})
+	if err != nil {
+		t.Fatalf("update setelah 30 hari gagal: %v", err)
+	}
+	if again.Username != "farhan_baru" {
+		t.Fatalf("username ingin farhan_baru, dapat %q", again.Username)
 	}
 }

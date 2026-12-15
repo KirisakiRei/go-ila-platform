@@ -125,6 +125,7 @@ type PositionResponse struct {
 	LotSize             float64    `json:"lot_size"`
 	OpenPrice           float64    `json:"open_price"`
 	StopLoss            float64    `json:"stop_loss"`
+	InitialStopLoss     float64    `json:"initial_stop_loss,omitempty"`
 	TakeProfit          float64    `json:"take_profit"`
 	ExitPrice           float64    `json:"exit_price"`
 	ProfitLoss          float64    `json:"profit_loss"`

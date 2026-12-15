@@ -27,7 +27,7 @@ describe('Menu pengaturan mobile', () => {
       </QueryClientProvider>,
     )
 
-    expect(screen.getByText('Profil & Akun').closest('a')).toHaveAttribute(
+    expect(screen.getByText('Profil').closest('a')).toHaveAttribute(
       'href',
       '/pengaturan/profil',
     )

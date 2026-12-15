@@ -425,7 +425,7 @@ export function PricingCardGrid({
 
               <p className={cn('mt-2 min-h-[16px] text-center text-[11px]', mutedTextClass)}>
                 {mode === 'billing' && ctaAction === 'upgrade'
-                  ? 'Sisa periode paket lama otomatis dipotong prorata'
+                  ? 'Sisa periode paket lama otomatis menjadi potongan sisa paket'
                   : mode === 'billing' && ctaAction === 'downgrade'
                     ? 'Berlaku setelah periode aktif berakhir'
                     : hasPromoPrice && activePromo?.require_discord_link

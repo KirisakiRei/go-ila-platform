@@ -501,6 +501,21 @@ func (h *AuthHandler) Profile(c *gin.Context) {
 	httpx.OK(c, "Profil akun", result)
 }
 
+// UpdateProfile menangani PATCH /api/v1/me/profile.
+func (h *AuthHandler) UpdateProfile(c *gin.Context) {
+	var req dto.UpdateProfileRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	result, err := h.authService.UpdateProfile(c.Request.Context(), middleware.CurrentUserID(c), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Profil akun diperbarui", result)
+}
+
 // SetIdleWarning menangani PATCH /api/v1/me/idle-warning.
 func (h *AuthHandler) SetIdleWarning(c *gin.Context) {
 	var req struct {

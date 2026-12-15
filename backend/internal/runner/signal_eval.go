@@ -334,7 +334,18 @@ func (s *Service) recordSignalCandleSnapshot(
 	if ltfSec <= 0 {
 		ltfSec = 900
 	}
-	slicedLTF := snapshot.SliceWindow(ltfCandles, startTime.Unix(), endTime.Unix(), ltfSec, 50, 12, 220)
+	// Saat evalRealtime mendeteksi TP/SL lewat M1 sebelum bar LTF selesai,
+	// ltfCandles (khusus candle tertutup) belum memuat bar terakhir tempat TP/SL tersentuh.
+	sourceLTF := ltfCandles
+	if s.opts.CandleFetcher != nil && (len(sourceLTF) == 0 || sourceLTF[len(sourceLTF)-1].Time+ltfSec < endTime.Unix()) {
+		fCtx, stop := context.WithTimeout(ctx, 10*time.Second)
+		fetched, err := s.opts.CandleFetcher(fCtx, sig.Symbol, sig.FeedSource, sig.Ltf, EvalCandleLimit)
+		stop()
+		if err == nil && len(fetched) > 0 {
+			sourceLTF = fetched
+		}
+	}
+	slicedLTF := snapshot.SliceWindow(sourceLTF, startTime.Unix(), endTime.Unix(), ltfSec, 50, 12, 220)
 
 	var slicedHTF []market.Candle
 	htfKey := strings.ToUpper(strings.TrimSpace(sig.Htf))

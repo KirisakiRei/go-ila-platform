@@ -11,6 +11,7 @@ import (
 	"ila/backend/internal/broker/symmatch"
 	"ila/backend/internal/market"
 	"ila/backend/internal/model"
+	"ila/backend/internal/snapshot"
 )
 
 // MonitorInterval adalah jeda pemeriksaan posisi yang masih hidup.
@@ -500,6 +501,47 @@ func (s *Service) applyClose(ctx context.Context, pos *model.Position, closed br
 	// Notifikasi tutup posisi wajib dikirim: tanpa ini user tidak tahu hasil
 	// trading-nya dan harus membuka dashboard sendiri (plans/19 C1).
 	s.pub.PublishPositionClosed(ctx, pos, daily)
+
+	// Rekam/perluas arsip candle HTF+LTF sampai titik penutupan aktual di latar
+	// belakang agar tidak menghambat pemantauan posisi lain.
+	if s.opts.Snapshots != nil && s.opts.CandleFetcher != nil && pos.SourceSignalID != "" && pos.ClosedAt != nil {
+		posCopy := *pos
+		closedAtCopy := *pos.ClosedAt
+		posCopy.ClosedAt = &closedAtCopy
+		go s.recordClosedPositionSnapshot(posCopy)
+	}
+}
+
+func (s *Service) recordClosedPositionSnapshot(pos model.Position) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	htf := strings.TrimSpace(pos.Htf)
+	ltf := strings.TrimSpace(pos.Ltf)
+	var feed, canonical string
+	if sig, err := s.store.FindSignal(ctx, pos.SourceSignalID); err == nil && sig != nil {
+		if htf == "" {
+			htf = strings.TrimSpace(sig.Htf)
+		}
+		if ltf == "" {
+			ltf = strings.TrimSpace(sig.Ltf)
+		}
+		feed = sig.FeedSource
+		canonical = sig.SetupCanonicalID
+	}
+	if err := snapshot.EnsurePositionSnapshot(ctx, s.opts.Snapshots, s.opts.CandleFetcher, snapshot.PositionInput{
+		SignalID:         pos.SourceSignalID,
+		SetupCanonicalID: canonical,
+		Symbol:           pos.Symbol,
+		FeedSource:       feed,
+		HTF:              htf,
+		LTF:              ltf,
+		OutcomeStatus:    pos.Status,
+		OpenedAt:         pos.OpenedAt,
+		ClosedAt:         *pos.ClosedAt,
+	}); err != nil && s.logger != nil {
+		s.logger.Warn("save closed position candle snapshot", "position_id", pos.ID, "signal_id", pos.SourceSignalID, "error", err)
+	}
 }
 
 // Reconcile menyelaraskan database dengan broker saat Runner mulai.

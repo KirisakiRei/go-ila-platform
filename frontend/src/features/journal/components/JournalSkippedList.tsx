@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { EmptyState } from '@/components/ui'
 import { SkippedEvidenceChart } from '@/features/charts/SkippedEvidenceChart'
+import { resolveCycleShortName } from '@/features/signals/lib/signal-slots'
 import { formatDateTime, formatPrice, formatR } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import { useIsMobile } from '@/lib/use-mobile-viewport'
@@ -217,7 +218,20 @@ export function JournalSkippedList({ items }: { items: JournalSkipped[] }) {
             <li key={kunci} className="flex min-w-0 flex-col gap-2 break-words p-3 sm:p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold">{item.symbol || '—'}</span>
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    {item.symbol || '—'}
+                    {(() => {
+                      const cycle = resolveCycleShortName(item.strategy_version, item.htf, item.ltf)
+                      return cycle ? (
+                        <span
+                          className="text-[11px] font-normal text-muted-foreground"
+                          title={item.htf && item.ltf ? `${item.htf} · ${item.ltf}` : undefined}
+                        >
+                          ({cycle})
+                        </span>
+                      ) : null
+                    })()}
+                  </span>
                   {item.direction && (
                     <span className="text-[11px] font-medium uppercase text-muted-foreground">
                       {item.direction}

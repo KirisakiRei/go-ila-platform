@@ -45,6 +45,7 @@ import {
   TableRow,
   usePaginasiLokal,
 } from '@/components/ui'
+import { resolveCycleShortName } from '@/features/signals/lib/signal-slots'
 import {
   useAccounts,
   useAccountCycleOverrides,
@@ -1866,8 +1867,19 @@ function TabOrderHistory({
                   className="space-y-2 rounded-xl border border-border bg-secondary/15 p-3 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <span className="font-bold text-foreground">{pos.symbol}</span>
+                      {(() => {
+                        const cycle = resolveCycleShortName(pos.strategy_version, pos.htf, pos.ltf)
+                        return cycle ? (
+                          <span
+                            className="text-[11px] font-normal text-muted-foreground"
+                            title={pos.htf && pos.ltf ? `${pos.htf} · ${pos.ltf}` : undefined}
+                          >
+                            ({cycle})
+                          </span>
+                        ) : null
+                      })()}
                       <Badge variant={pos.direction === 'BUY' ? 'solid' : 'outline'} className="text-[10px]">
                         {pos.direction}
                       </Badge>
@@ -1947,7 +1959,22 @@ function TabOrderHistory({
                       <TableCell className="whitespace-nowrap text-muted-foreground">
                         {formatDateTime(pos.opened_at)}
                       </TableCell>
-                      <TableCell className="font-bold">{pos.symbol}</TableCell>
+                      <TableCell className="whitespace-nowrap font-bold">
+                        <span className="inline-flex items-center gap-1.5">
+                          {pos.symbol}
+                          {(() => {
+                            const cycle = resolveCycleShortName(pos.strategy_version, pos.htf, pos.ltf)
+                            return cycle ? (
+                              <span
+                                className="text-[11px] font-normal text-muted-foreground"
+                                title={pos.htf && pos.ltf ? `${pos.htf} · ${pos.ltf}` : undefined}
+                              >
+                                ({cycle})
+                              </span>
+                            ) : null
+                          })()}
+                        </span>
+                      </TableCell>
                       <TableCell>
                         <Badge variant={pos.direction === 'BUY' ? 'solid' : 'outline'}>
                           {pos.direction}

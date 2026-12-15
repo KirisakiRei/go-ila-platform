@@ -464,6 +464,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// agar satu halaman yang terus diperbarui tidak menembak feed untuk setiap
 	// permintaan, ditambah hub SSE berbagi-pakai untuk pergerakan lilin live.
 	marketProvider := market.NewTradingViewProvider()
+	service.SetConnectorSnapshotter(connectorService, signalSnapshotRepo, runnerRepo.FindSignal, marketProvider.FetchCandles)
 	marketService := market.NewService(marketProvider, 10*time.Second)
 	marketStreamHub := market.NewStreamHub(marketProvider, market.StreamHubOptions{
 		Cache: marketService,
@@ -792,6 +793,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	me.Use(middleware.RequireCSRF(cfg.CSRFCookieName))
 	{
 		me.GET("/me", authHandler.Profile)
+		me.PATCH("/me/profile", authHandler.UpdateProfile)
 		// Ganti password & cabut seluruh sesi (plans/23 §6).
 		me.POST("/me/password", authHandler.ChangePassword)
 		me.POST("/me/logout-all", authHandler.LogoutAll)

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -10,16 +11,22 @@ import (
 	"ila/backend/internal/config"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
+	"ila/backend/internal/timezone"
 	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/emailguard"
 	"ila/backend/pkg/utils"
 )
+
+// UsernameChangeCooldown adalah jeda minimum sebelum nama pengguna boleh diubah lagi.
+const UsernameChangeCooldown = 30 * 24 * time.Hour
 
 // AuthService menangani pendaftaran dan masuk akun.
 type AuthService interface {
 	Register(ctx context.Context, req dto.RegisterRequest) (*dto.UserResponse, error)
 	Login(ctx context.Context, req dto.LoginRequest) (*dto.LoginResponse, error)
 	Profile(ctx context.Context, userID string) (*dto.UserResponse, error)
+	// UpdateProfile memperbarui nama pengguna akun dengan jeda 30 hari.
+	UpdateProfile(ctx context.Context, userID string, req dto.UpdateProfileRequest) (*dto.UserResponse, error)
 	// ChangePassword mencabut semua sesi lain setelah password berganti.
 	ChangePassword(ctx context.Context, userID string, req dto.ChangePasswordRequest) error
 	// LogoutAll menaikkan session_version sehingga semua token lama ditolak.
@@ -421,6 +428,52 @@ func (s *authService) Profile(ctx context.Context, userID string) (*dto.UserResp
 	return toUserResponse(user), nil
 }
 
+func (s *authService) UpdateProfile(ctx context.Context, userID string, req dto.UpdateProfileRequest) (*dto.UserResponse, error) {
+	user, err := s.userRepo.FindByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, apperror.ErrNotFound) {
+			return nil, apperror.ErrUnauthorized
+		}
+		return nil, err
+	}
+
+	username := normalizeUsername(req.Username)
+	if !isValidUsername(username) {
+		return nil, validation("nama pengguna harus 3-32 karakter (huruf kecil, angka, titik, garis bawah, atau strip)")
+	}
+	if username == user.Username {
+		return toUserResponse(user), nil
+	}
+
+	now := s.now()
+	if user.UsernameUpdatedAt != nil {
+		nextAllowed := user.UsernameUpdatedAt.Add(UsernameChangeCooldown)
+		if now.Before(nextAllowed) {
+			nextWIB := nextAllowed.In(timezone.WIB).Format("02 Jan 2006")
+			return nil, validation(fmt.Sprintf("nama pengguna hanya dapat diubah 30 hari sekali. Dapat diubah lagi pada %s", nextWIB))
+		}
+	}
+
+	if existing, err := s.userRepo.FindByUsername(ctx, username); err == nil && existing != nil && existing.ID != user.ID {
+		return nil, validation("nama pengguna sudah dipakai akun lain")
+	} else if err != nil && !errors.Is(err, apperror.ErrNotFound) {
+		return nil, err
+	}
+
+	user.Username = username
+	updatedAt := now
+	user.UsernameUpdatedAt = &updatedAt
+	if err := s.userRepo.Update(ctx, user); err != nil {
+		if errors.Is(err, apperror.ErrAlreadyExists) {
+			return nil, validation("nama pengguna sudah dipakai akun lain")
+		}
+		return nil, err
+	}
+
+	s.recordAudit(ctx, user.ID, "user.username_updated", "user", user.ID)
+	return toUserResponse(user), nil
+}
+
 // SetIdleWarning hanya mengubah tampilan peringatan. Batas diam di server
 // tidak ikut berubah: mematikannya tidak memperpanjang sesi (plans/23 §5).
 func (s *authService) SetIdleWarning(ctx context.Context, userID string, enabled bool) error {
@@ -501,17 +554,23 @@ func toUserResponse(user *model.User) *dto.UserResponse {
 		formatted := user.EmailVerifiedAt.UTC().Format(time.RFC3339)
 		emailVerifiedAt = &formatted
 	}
+	var usernameUpdatedAt *string
+	if user.UsernameUpdatedAt != nil {
+		formatted := user.UsernameUpdatedAt.UTC().Format(time.RFC3339)
+		usernameUpdatedAt = &formatted
+	}
 	return &dto.UserResponse{
-		ID:              user.ID,
-		Name:            user.Name,
-		Username:        user.Username,
-		Email:           user.Email,
-		Phone:           user.Phone,
-		Role:            user.Role,
-		Tier:            user.Tier,
-		IdleWarning:     user.IdleWarning,
-		EmailVerifiedAt: emailVerifiedAt,
-		CreatedAt:       user.CreatedAt.Format(time.RFC3339),
+		ID:                user.ID,
+		Name:              user.Name,
+		Username:          user.Username,
+		UsernameUpdatedAt: usernameUpdatedAt,
+		Email:             user.Email,
+		Phone:             user.Phone,
+		Role:              user.Role,
+		Tier:              user.Tier,
+		IdleWarning:       user.IdleWarning,
+		EmailVerifiedAt:   emailVerifiedAt,
+		CreatedAt:         user.CreatedAt.Format(time.RFC3339),
 	}
 }
 

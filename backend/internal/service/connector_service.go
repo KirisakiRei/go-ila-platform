@@ -19,6 +19,7 @@ import (
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
+	"ila/backend/internal/snapshot"
 	"ila/backend/internal/timezone"
 	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/cryptox"
@@ -104,6 +105,9 @@ type connectorService struct {
 	features            TierFeatureReader
 	audit               AuditRepository
 	hub                 *connector.Hub
+	snapshots           snapshot.Store
+	signalLookup        func(ctx context.Context, signalID string) (*model.Signal, error)
+	candleFetcher       snapshot.CandleFetcher
 	clock               func() time.Time
 }
 
@@ -138,6 +142,21 @@ func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
 func SetConnectorStrategySeeder(target ConnectorService, seeder StrategySwitchService) {
 	if svc, ok := target.(*connectorService); ok {
 		svc.seeder = seeder
+	}
+}
+
+// SetConnectorSnapshotter memasang perekam arsip candle HTF+LTF saat posisi
+// konektor MT5 ditutup agar chart riwayat selalu lengkap sampai TP/SL.
+func SetConnectorSnapshotter(
+	target ConnectorService,
+	store snapshot.Store,
+	signalLookup func(ctx context.Context, signalID string) (*model.Signal, error),
+	fetcher snapshot.CandleFetcher,
+) {
+	if svc, ok := target.(*connectorService); ok {
+		svc.snapshots = store
+		svc.signalLookup = signalLookup
+		svc.candleFetcher = fetcher
 	}
 }
 
@@ -798,6 +817,13 @@ func (s *connectorService) finalizeConnectorClose(
 		return false, nil
 	}
 
+	if s.snapshots != nil && s.candleFetcher != nil && pos.SourceSignalID != "" && pos.ClosedAt != nil {
+		posCopy := *pos
+		closedCopy := *pos.ClosedAt
+		posCopy.ClosedAt = &closedCopy
+		go s.recordClosedPositionSnapshot(posCopy)
+	}
+
 	pnlKnown := pos.ExitPrice != 0 || pos.ProfitLoss != 0
 	if !pnlKnown {
 		return true, nil
@@ -819,6 +845,38 @@ func (s *connectorService) finalizeConnectorClose(
 		_ = s.repo.LockAccountDaily(ctx, account.UserID, account.ID, dayKey, reason)
 	}
 	return true, nil
+}
+
+func (s *connectorService) recordClosedPositionSnapshot(pos model.Position) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	htf := strings.TrimSpace(pos.Htf)
+	ltf := strings.TrimSpace(pos.Ltf)
+	var feed, canonical string
+	if s.signalLookup != nil {
+		if sig, err := s.signalLookup(ctx, pos.SourceSignalID); err == nil && sig != nil {
+			if htf == "" {
+				htf = strings.TrimSpace(sig.Htf)
+			}
+			if ltf == "" {
+				ltf = strings.TrimSpace(sig.Ltf)
+			}
+			feed = sig.FeedSource
+			canonical = sig.SetupCanonicalID
+		}
+	}
+	_ = snapshot.EnsurePositionSnapshot(ctx, s.snapshots, s.candleFetcher, snapshot.PositionInput{
+		SignalID:         pos.SourceSignalID,
+		SetupCanonicalID: canonical,
+		Symbol:           pos.Symbol,
+		FeedSource:       feed,
+		HTF:              htf,
+		LTF:              ltf,
+		OutcomeStatus:    pos.Status,
+		OpenedAt:         pos.OpenedAt,
+		ClosedAt:         *pos.ClosedAt,
+	})
 }
 
 // sanitizeConnectorCloseTime menetralisir timestamp jam server broker (mis. MT5 UTC+2/+3)

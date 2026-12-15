@@ -48,6 +48,10 @@ export const authApi = {
     return request<User>('/me')
   },
 
+  updateProfile(username: string) {
+    return request<User>('/me/profile', { method: 'PATCH', body: { username } })
+  },
+
   logout() {
     return request<{ logged_out: boolean }>('/auth/logout', { method: 'POST' })
   },

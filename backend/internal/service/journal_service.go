@@ -215,6 +215,7 @@ func jurnalPositionsResponse(rows []model.Position, sources map[string]model.Sig
 			LotSize:             pos.LotSize,
 			OpenPrice:           pos.OpenPrice,
 			StopLoss:            pos.StopLoss,
+			InitialStopLoss:     pos.InitialStopLoss,
 			TakeProfit:          pos.TakeProfit,
 			ExitPrice:           pos.ExitPrice,
 			ProfitLoss:          pos.ProfitLoss,

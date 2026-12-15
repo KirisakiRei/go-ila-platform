@@ -48,7 +48,8 @@ func (r *SignalSnapshotRepository) Upsert(ctx context.Context, snap *model.Signa
 		Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "setup_canonical_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
-				"signal_id", "outcome_status", "entry_at", "closed_at",
+				"signal_id", "feed_source", "htf", "ltf",
+				"outcome_status", "entry_at", "closed_at",
 				"htf_count", "ltf_count", "payload_gzip", "updated_at",
 			}),
 		}).

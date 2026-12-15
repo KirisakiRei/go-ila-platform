@@ -140,6 +140,9 @@ func (a *authTiruan) Login(context.Context, dto.LoginRequest) (*dto.LoginRespons
 	return nil, nil
 }
 func (a *authTiruan) Profile(context.Context, string) (*dto.UserResponse, error) { return nil, nil }
+func (a *authTiruan) UpdateProfile(context.Context, string, dto.UpdateProfileRequest) (*dto.UserResponse, error) {
+	return nil, nil
+}
 func (a *authTiruan) ChangePassword(context.Context, string, dto.ChangePasswordRequest) error {
 	return nil
 }

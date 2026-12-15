@@ -42,6 +42,7 @@ export type User = {
   id: string
   name: string
   username: string
+  username_updated_at?: string | null
   phone: string
   email: string
   role: Role
@@ -773,6 +774,7 @@ export type Position = {
   lot_size: number
   open_price: number
   stop_loss: number
+  initial_stop_loss?: number
   take_profit: number
   exit_price: number
   profit_loss: number

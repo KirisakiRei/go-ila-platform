@@ -187,8 +187,8 @@ export function SettingsMobileView() {
       <Group title="Umum">
         <MenuRow
           icon={UserIcon}
-          label="Profil & Akun"
-          description="Data diri, kontak, dan tautan akun Discord"
+          label="Profil"
+          description="Data diri, paket, dan tautan Discord"
           to="/pengaturan/profil"
         />
         <MenuRow

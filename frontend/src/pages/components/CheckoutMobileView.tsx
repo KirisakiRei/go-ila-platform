@@ -501,7 +501,7 @@ export function CheckoutMobileView({
               </div>
               {prorationDiscount > 0 && (
                 <div className="flex justify-between gap-2 text-emerald-700 dark:text-emerald-400">
-                  <span>Potongan prorata</span>
+                  <span>Potongan sisa paket</span>
                   <span className="font-semibold tabular-nums">- {formatUSD(prorationDiscount)}</span>
                 </div>
               )}
