@@ -1,13 +1,15 @@
+import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertCircle,
+  ArrowRight,
   Check,
-  CheckCircle2,
   Clock,
   Copy,
   Download,
   ExternalLink,
   FileText,
+  Loader2,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -25,20 +27,42 @@ import {
 } from '@/pages/components/checkout-payment'
 import { resolveInvoiceMethodLabel, type InvoiceCustomerInfo } from '@/pages/components/invoice-jpg'
 import { PaymentChannelBadge, QrisCanvas } from '@/pages/components/QrisCanvas'
+import type { PlanBenefit } from '@/pages/public/lib/plan-benefits'
 
 type CheckoutPaymentViewProps = {
   mode: 'pending' | 'receipt' | 'expired'
   invoice: CheckoutInvoiceState
   invoiceMethod: PaymentMethodOption
   planName: string
+  previousTierName?: string | null
+  benefits?: PlanBenefit[]
   customer?: InvoiceCustomerInfo
   remainingMs: number
   paidAtLabel: string
-  copied: boolean
+  copiedKey: string | null
   isCheckingStatus: boolean
-  onCopy: (text: string) => void
+  isResettingInvoice?: boolean
+  statusCheckHint?: string | null
+  onCopy: (text: string, key?: string) => void
   onCheckStatus: () => void
   onResetInvoice: () => void
+}
+
+function AnimatedSuccessMark() {
+  return (
+    <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/12 text-emerald-600 ring-1 ring-emerald-500/25 dark:text-emerald-400">
+      <svg viewBox="0 0 24 24" fill="none" className="h-7 w-7" aria-hidden="true">
+        <path
+          d="M5 12.5L9.8 17.2L19 7.8"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="ui-check-draw"
+        />
+      </svg>
+    </div>
+  )
 }
 
 /** Tampilan desktop langkah pembayaran (Menunggu Pembayaran, Bukti Lunas/Aktivasi Gratis, atau Kedaluwarsa). */
@@ -47,11 +71,15 @@ export function CheckoutPaymentView({
   invoice,
   invoiceMethod,
   planName,
+  previousTierName,
+  benefits = [],
   customer,
   remainingMs,
   paidAtLabel,
-  copied,
+  copiedKey,
   isCheckingStatus,
+  isResettingInvoice = false,
+  statusCheckHint = null,
   onCopy,
   onCheckStatus,
   onResetInvoice,
@@ -66,25 +94,64 @@ export function CheckoutPaymentView({
     : isCrypto
       ? formatUSD(invoice.total_usd_cents)
       : formatIDR(grandTotalIDR)
+  const copyAmountValue = isCrypto
+    ? (invoice.total_usd_cents / 100).toFixed(invoice.total_usd_cents % 100 === 0 ? 0 : 2)
+    : String(grandTotalIDR)
   const methodDisplay = resolveInvoiceMethodLabel(invoice, invoiceMethod.name)
   const steps = getPaymentSteps(invoice.payment_method ?? invoiceMethod.code, invoiceMethod.category)
+  const showUpgradePill = Boolean(previousTierName && previousTierName !== planName)
 
   if (mode === 'receipt') {
+    const visibleBenefits = benefits.slice(0, 4)
     return (
-      <div className="mx-auto w-full max-w-2xl">
-        <Card className="border-border">
-          <CardHeader className="border-b border-border bg-emerald-500/5 pb-5 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="h-8 w-8" />
+      <div className="ui-receipt-enter mx-auto w-full max-w-2xl">
+        <Card className="overflow-hidden border-border">
+          <CardHeader className="border-b border-border bg-emerald-500/[0.05] pb-5 text-center">
+            <AnimatedSuccessMark />
+            <div className="mt-3 flex justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                {showUpgradePill ? (
+                  <>
+                    <span className="opacity-75">{previousTierName}</span>
+                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                    <span>{planName} Aktif</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-3 w-3" aria-hidden="true" />
+                    <span>Paket {planName} Aktif</span>
+                  </>
+                )}
+              </span>
             </div>
-            <CardTitle className="mt-3 text-lg font-bold">
+            <CardTitle className="mt-2.5 text-lg font-bold">
               {isFreeInvoice ? 'Paket Berhasil Diaktifkan' : 'Pembayaran Berhasil'}
             </CardTitle>
             <CardDescription className="text-xs">
-              Paket <strong className="text-foreground">{planName}</strong> aktif pada akun Anda selama 30 hari.
+              Seluruh fitur <strong className="text-foreground">Paket {planName}</strong> langsung terbuka pada akun Anda selama 30 hari.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5 pt-6">
+            {visibleBenefits.length > 0 && (
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/[0.03] p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  Fitur yang Kini Aktif
+                </p>
+                <ul className="mt-2.5 grid gap-2 text-xs sm:grid-cols-2">
+                  {visibleBenefits.map((benefit, index) => (
+                    <li
+                      key={benefit.label}
+                      style={{ '--stagger-index': index } as CSSProperties}
+                      className="ui-stagger-item flex items-center gap-2 text-foreground"
+                    >
+                      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <span className="truncate">{benefit.label}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <div className="rounded-xl border border-border bg-secondary/20 p-4">
               <dl className="space-y-2.5 text-xs">
                 <div className="flex items-center justify-between">
@@ -93,11 +160,11 @@ export function CheckoutPaymentView({
                     {invoice.number}
                     <button
                       type="button"
-                      onClick={() => onCopy(invoice.number)}
+                      onClick={() => onCopy(invoice.number, 'invoice')}
                       aria-label="Salin nomor invoice"
-                      className="text-muted-foreground hover:text-foreground"
+                      className="text-muted-foreground transition-colors hover:text-foreground active:scale-95"
                     >
-                      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copiedKey === 'invoice' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                     </button>
                   </dd>
                 </div>
@@ -150,13 +217,18 @@ export function CheckoutPaymentView({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="gap-1.5 text-xs"
+                  className="gap-1.5 text-xs transition-transform duration-150 ease-out active:scale-[0.97]"
                   onClick={() => downloadReceipt(invoice, planName, methodDisplay, paidAtLabel, customer)}
                 >
                   <Download className="h-3.5 w-3.5" />
                   Unduh Invoice JPG
                 </Button>
-                <Button variant="outline" size="sm" asChild className="gap-1.5 text-xs">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  asChild
+                  className="gap-1.5 text-xs transition-transform duration-150 ease-out active:scale-[0.97]"
+                >
                   <Link to={`/langganan/invoice/${encodeURIComponent(invoice.number)}`}>
                     <FileText className="h-3.5 w-3.5" />
                     Detail Invoice
@@ -167,7 +239,11 @@ export function CheckoutPaymentView({
                 <Button variant="outline" size="sm" asChild className="text-xs">
                   <Link to="/langganan/riwayat">Riwayat Tagihan</Link>
                 </Button>
-                <Button size="sm" asChild className="text-xs">
+                <Button
+                  size="sm"
+                  asChild
+                  className="text-xs transition-transform duration-150 ease-out active:scale-[0.97]"
+                >
                   <Link to="/dashboard">Buka Dashboard</Link>
                 </Button>
               </div>
@@ -196,11 +272,8 @@ export function CheckoutPaymentView({
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-2">
-              <Button variant="outline" size="sm" asChild>
-                <Link to="/langganan/riwayat">Riwayat Tagihan</Link>
-              </Button>
-              <Button size="sm" onClick={onResetInvoice}>
-                Buat Tagihan Baru
+              <Button size="sm" onClick={onResetInvoice} className="active:scale-[0.97]">
+                Pilih Metode Pembayaran
               </Button>
             </div>
           </CardContent>
@@ -209,7 +282,7 @@ export function CheckoutPaymentView({
     )
   }
 
-  // Mode 'pending': 2 kolom (kiri instrumen & panduan, kanan status & ringkasan sticky).
+  // Mode 'pending': 2 kolom (kiri instrumen & panduan, kanan Total Tagihan bersih + Aksi + Detail Tagihan terpisah).
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       <div className="space-y-5 lg:col-span-7">
@@ -250,11 +323,11 @@ export function CheckoutPaymentView({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="gap-1.5 text-xs font-semibold"
-                    onClick={() => onCopy(invoice.va_number ?? '')}
+                    className="gap-1.5 text-xs font-semibold transition-transform duration-150 ease-out active:scale-[0.97]"
+                    onClick={() => onCopy(invoice.va_number ?? '', 'va')}
                   >
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copied ? 'Tersalin' : 'Salin Nomor'}
+                    {copiedKey === 'va' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedKey === 'va' ? 'Tersalin' : 'Salin Nomor'}
                   </Button>
                 </div>
                 <p className="text-[11.5px] text-muted-foreground">
@@ -277,7 +350,11 @@ export function CheckoutPaymentView({
                     </>
                   )}
                 </p>
-                <Button size="sm" className="gap-1.5 px-5 text-xs font-semibold" asChild>
+                <Button
+                  size="sm"
+                  className="gap-1.5 px-5 text-xs font-semibold transition-transform duration-150 ease-out active:scale-[0.97]"
+                  asChild
+                >
                   <a href={invoice.payment_url} target="_blank" rel="noopener noreferrer">
                     {isCrypto ? 'Bayar via OxaPay' : `Lanjutkan ke ${invoiceMethod.name}`}
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -308,104 +385,160 @@ export function CheckoutPaymentView({
         </Card>
       </div>
 
-      {/* Kolom Kanan (5): Status Live, Countdown, Nominal & Aksi */}
-      <div className="lg:col-span-5">
-        <Card className="sticky top-20 border-border">
-          <CardHeader className="border-b border-border bg-secondary/25 pb-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="relative flex h-2.5 w-2.5">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-60" />
-                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-500" />
-                </span>
-                <CardTitle className="text-sm font-bold">Menunggu Pembayaran</CardTitle>
-              </div>
-              <Badge variant="outline" className="gap-1 font-mono text-[11px] tabular-nums">
-                <Clock className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                {formatCountdown(remainingMs)}
-              </Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-4">
-            <div className="rounded-xl border border-border bg-secondary/20 p-4 text-center">
-              <p className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Total Tagihan
-              </p>
-              <p className="mt-1 text-2xl font-extrabold tracking-tight text-foreground tabular-nums">
-                {displayTotal}
-              </p>
-              {isCrypto ? (
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  USDT BEP20 · Network fee ditanggung pengirim
-                </p>
-              ) : invoice.fee_idr > 0 ? (
-                <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
-                  Paket {formatIDR(invoice.total_idr)} + Biaya layanan {formatIDR(invoice.fee_idr)}
-                </p>
-              ) : (
-                <p className="mt-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                  Bebas biaya layanan
-                </p>
-              )}
-              {!isCrypto && invoice.total_usd_cents > 0 && invoice.fx_rate ? (
-                <p className="mt-1 text-[10.5px] text-muted-foreground tabular-nums">
-                  Setara {formatUSD(invoice.total_usd_cents)} · 1 USD = {formatIDR(Math.round(invoice.fx_rate))}
-                </p>
-              ) : null}
-            </div>
-
-            <dl className="space-y-2 text-xs">
+      {/* Kolom Kanan (5): Card Total Tagihan Bersih + Aksi, dan Card Detail Tagihan Terpisah */}
+      <div className="space-y-4 lg:col-span-5">
+        <div className="sticky top-20 space-y-4">
+          <Card className="border-border">
+            <CardHeader className="border-b border-border bg-secondary/25 pb-3.5">
               <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">Nomor Invoice</dt>
-                <dd className="flex items-center gap-1.5 font-mono font-semibold text-foreground">
-                  {invoice.number}
+                <div className="flex items-center gap-2">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-500 opacity-60" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-500" />
+                  </span>
+                  <CardTitle className="text-sm font-bold">Menunggu Pembayaran</CardTitle>
+                </div>
+                <Badge variant="outline" className="gap-1 font-mono text-[11px] tabular-nums">
+                  <Clock className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                  {formatCountdown(remainingMs)}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4 pt-4">
+              {/* Hero Total Tagihan: bersih, hanya nominal utama */}
+              <div className="rounded-xl border border-border bg-secondary/20 px-4 py-5 text-center">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Total Tagihan
+                </p>
+                <p className="mt-1.5 text-3xl font-extrabold tracking-tight text-foreground tabular-nums">
+                  {displayTotal}
+                </p>
+                {!isFreeInvoice && (isCrypto ? invoice.total_usd_cents > 0 : grandTotalIDR > 0) && (
                   <button
                     type="button"
-                    onClick={() => onCopy(invoice.number)}
-                    aria-label="Salin nomor invoice"
-                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() => onCopy(copyAmountValue, 'amount')}
+                    className="mt-2.5 inline-flex items-center gap-1 rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground active:scale-[0.97]"
                   >
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedKey === 'amount' ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                        <span>Nominal tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>Salin nominal</span>
+                      </>
+                    )}
                   </button>
-                </dd>
+                )}
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">Paket</dt>
-                <dd className="font-medium text-foreground">Paket {planName}</dd>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-foreground">Metode</dt>
-                <dd className="font-medium text-foreground">{invoiceMethod.name}</dd>
-              </div>
-            </dl>
 
-            <div className="space-y-2 border-t border-border pt-3">
-              <Button
-                className="w-full gap-1.5 text-xs font-semibold"
-                size="sm"
-                disabled={isCheckingStatus}
-                onClick={onCheckStatus}
-              >
-                <RefreshCw className={cn('h-3.5 w-3.5', isCheckingStatus && 'animate-spin')} />
-                {isCheckingStatus ? 'Memeriksa Status...' : 'Cek Status Sekarang'}
-              </Button>
-              <div className="grid grid-cols-2 gap-2">
-                <Button variant="outline" size="sm" className="gap-1.5 text-xs" onClick={onResetInvoice}>
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Ganti Metode
+              <div className="space-y-2">
+                <Button
+                  className="w-full gap-1.5 text-xs font-semibold transition-transform duration-150 ease-out active:scale-[0.97]"
+                  size="sm"
+                  disabled={isCheckingStatus || isResettingInvoice}
+                  onClick={onCheckStatus}
+                >
+                  <RefreshCw className={cn('h-3.5 w-3.5', isCheckingStatus && 'animate-spin')} />
+                  {isCheckingStatus ? 'Memeriksa ke Gateway...' : 'Cek Status Sekarang'}
                 </Button>
-                <Button variant="outline" size="sm" className="text-xs" asChild>
-                  <Link to="/langganan/riwayat">Riwayat Tagihan</Link>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full gap-1.5 text-xs transition-transform duration-150 ease-out active:scale-[0.97]"
+                  disabled={isResettingInvoice || isCheckingStatus}
+                  onClick={onResetInvoice}
+                >
+                  {isResettingInvoice ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  )}
+                  {isResettingInvoice ? 'Membatalkan Tagihan...' : 'Ganti Metode Pembayaran'}
                 </Button>
+                {statusCheckHint && (
+                  <p className="rounded-lg border border-border bg-secondary/35 px-3 py-2 text-center text-[11px] text-muted-foreground">
+                    {statusCheckHint}
+                  </p>
+                )}
               </div>
-            </div>
 
-            <div className="flex items-center justify-center gap-2 border-t border-border pt-3 text-[11px] text-muted-foreground">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>Status diperbarui otomatis setiap 5 detik</span>
-            </div>
-          </CardContent>
-        </Card>
+              <div className="flex items-center justify-center gap-2 border-t border-border pt-3 text-[11px] text-muted-foreground">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>Terverifikasi otomatis segera setelah pembayaran masuk</span>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Detail Tagihan terpisah di luar card Total Tagihan */}
+          <Card className="border-border">
+            <CardHeader className="pb-2.5">
+              <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Detail Tagihan
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0">
+              <dl className="space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground">Nomor Invoice</dt>
+                  <dd className="flex items-center gap-1.5 font-mono font-semibold text-foreground">
+                    {invoice.number}
+                    <button
+                      type="button"
+                      onClick={() => onCopy(invoice.number, 'invoice')}
+                      aria-label="Salin nomor invoice"
+                      className="text-muted-foreground transition-colors hover:text-foreground active:scale-95"
+                    >
+                      {copiedKey === 'invoice' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    </button>
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground">Paket</dt>
+                  <dd className="font-medium text-foreground">Paket {planName}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground">Metode</dt>
+                  <dd className="font-medium text-foreground">{invoiceMethod.name}</dd>
+                </div>
+                {!isCrypto ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
+                      <dt className="text-muted-foreground">Subtotal Paket</dt>
+                      <dd className="font-medium tabular-nums text-foreground">{formatIDR(invoice.total_idr)}</dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted-foreground">Biaya Layanan</dt>
+                      <dd
+                        className={cn(
+                          'font-medium tabular-nums',
+                          invoice.fee_idr > 0 ? 'text-foreground' : 'text-emerald-700 dark:text-emerald-400',
+                        )}
+                      >
+                        {invoice.fee_idr > 0 ? formatIDR(invoice.fee_idr) : 'Gratis'}
+                      </dd>
+                    </div>
+                    {invoice.total_usd_cents > 0 && invoice.fx_rate ? (
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="text-muted-foreground">Kurs Acuan</dt>
+                        <dd className="tabular-nums text-muted-foreground">
+                          {formatUSD(invoice.total_usd_cents)} · 1 USD = {formatIDR(Math.round(invoice.fx_rate))}
+                        </dd>
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2">
+                    <dt className="text-muted-foreground">Jaringan</dt>
+                    <dd className="text-muted-foreground">USDT BEP20 (Network fee pengirim)</dd>
+                  </div>
+                )}
+              </dl>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   )

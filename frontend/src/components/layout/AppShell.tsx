@@ -19,7 +19,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Badge, Button } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { Logo } from '@/components/brand/Logo'
 import { useSignOut } from '@/features/auth/hooks/use-auth'
 import { UserBanners } from '@/components/layout/UserBanners'
@@ -34,8 +34,8 @@ import { MobileTopBar } from '@/components/layout/MobileTopBar'
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
 import { MobileMoreDrawer } from '@/components/layout/MobileMoreDrawer'
 import { ThemeIconButton } from '@/components/layout/ThemeToggle'
+import { LiveTierBadge } from '@/components/layout/LiveTierBadge'
 import { useApplyUserDashboardTheme } from '@/lib/theme'
-import { tierLabel } from '@/lib/tier'
 import type { User } from '@/types/api'
 
 /** Nama halaman untuk ditampilkan di bilah atas. */
@@ -294,9 +294,7 @@ function AppShellInner({ user, children }: AppShellProps) {
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
-                <Badge variant="muted" className="inline-flex text-[10px]">
-                  {tierLabel(user.tier)}
-                </Badge>
+                <LiveTierBadge tier={user.tier} className="inline-flex text-[10px]" />
                 <button
                   type="button"
                   onClick={toggleSidebar}
@@ -374,7 +372,7 @@ function AppShellInner({ user, children }: AppShellProps) {
                   <p className="truncate text-[12.5px] font-semibold">{user.name}</p>
                   <p className="truncate text-[11px] text-muted-foreground">{user.email}</p>
                 </div>
-                <Badge variant="muted">{tierLabel(user.tier)}</Badge>
+                <LiveTierBadge tier={user.tier} />
               </div>
               <Button variant="outline" size="sm" className="w-full text-xs" onClick={signOut}>
                 Keluar
@@ -396,7 +394,7 @@ function AppShellInner({ user, children }: AppShellProps) {
           <h2 className="truncate text-[13px] font-semibold">{title}</h2>
           <div className="flex items-center gap-2">
             <span className="text-[12px] text-muted-foreground">{user.email}</span>
-            <Badge variant="muted">{tierLabel(user.tier)}</Badge>
+            <LiveTierBadge tier={user.tier} />
             <UpdateNotesHeaderButton />
             <button
               type="button"

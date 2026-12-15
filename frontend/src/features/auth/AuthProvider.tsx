@@ -22,6 +22,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Mencegah peringatan berulang saat keluar dipicu dua kali.
   const signingOut = useRef(false)
+  const refreshInFlight = useRef<Promise<User | null> | null>(null)
+
+  const refreshUser = useCallback(async (): Promise<User | null> => {
+    if (refreshInFlight.current) {
+      return refreshInFlight.current
+    }
+    const run = (async () => {
+      try {
+        const freshUser = await authApi.me()
+        setUser(freshUser)
+        setStatus('authenticated')
+        // Segarkan seluruh cache yang bergantung pada hak tier agar fitur
+        // langsung terbuka tanpa perlu reload/hard refresh halaman.
+        void Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['billing'] }),
+          queryClient.invalidateQueries({ queryKey: ['accounts'] }),
+          queryClient.invalidateQueries({ queryKey: ['system-status'] }),
+          queryClient.invalidateQueries({ queryKey: ['signals'] }),
+          queryClient.invalidateQueries({ queryKey: ['assistant'] }),
+          queryClient.invalidateQueries({ queryKey: ['backtest'] }),
+          queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
+        ])
+        return freshUser
+      } catch {
+        return null
+      } finally {
+        refreshInFlight.current = null
+      }
+    })()
+    refreshInFlight.current = run
+    return run
+  }, [queryClient])
 
   const finishSignOut = useCallback(
     (reason?: 'idle' | 'expired') => {
@@ -106,8 +138,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading: status === 'restoring',
       signIn,
       signOut: () => signOut(),
+      refreshUser,
     }),
-    [user, status, signIn, signOut],
+    [user, status, signIn, signOut, refreshUser],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

@@ -32,6 +32,8 @@ type BillingStore interface {
 	ListInvoices(ctx context.Context, userID string, limit int) ([]model.Invoice, error)
 	SavePayment(ctx context.Context, payment *model.Payment) (bool, error)
 	SaveRedemption(ctx context.Context, redemption *model.CouponRedemption) error
+	DeleteRedemptionByInvoice(ctx context.Context, invoiceID string) error
+	ListPendingInvoicesByUserForUpdate(ctx context.Context, userID, excludeInvoiceID string) ([]model.Invoice, error)
 	ActiveSubscription(ctx context.Context, userID string) (*model.SubscriptionRecord, error)
 	UpsertSubscription(ctx context.Context, sub *model.SubscriptionRecord) error
 	ExtendTier(ctx context.Context, userID, planCode string, start, end time.Time) error

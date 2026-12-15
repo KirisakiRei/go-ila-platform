@@ -55,7 +55,7 @@ export default function AdminPaymentSandboxPage() {
   const [selectedMethod, setSelectedMethod] = useState<string>('SP')
   const [customerEmail, setCustomerEmail] = useState('sandbox-tester@rekavia.com')
   const [customerName, setCustomerName] = useState('Tester Sandbox ILA')
-  const [copied, setCopied] = useState(false)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [sandboxInvoice, setSandboxInvoice] = useState<CheckoutInvoiceState | null>(null)
 
   const overview = useQuery({
@@ -144,11 +144,11 @@ export default function AdminPaymentSandboxPage() {
     },
   })
 
-  const handleCopy = (text: string) => {
+  const handleCopy = (text: string, key = 'default') => {
     if (!text) return
     void navigator.clipboard.writeText(text)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    setCopiedKey(key)
+    window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 2000)
   }
 
   const expiresAtUtc = activeInvoice?.expires_at?.utc ?? null
@@ -316,7 +316,7 @@ export default function AdminPaymentSandboxPage() {
             invoiceMethod={invoiceMethod}
             planName={`Uji Coba Sandbox (${formatUSD(activeInvoice.total_usd_cents)})`}
             paidAtLabel={paidAtLabel}
-            copied={copied}
+            copiedKey={copiedKey}
             isCheckingStatus={statusQuery.isFetching}
             onCopy={handleCopy}
             onCheckStatus={() => void statusQuery.refetch()}

@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ila/backend/internal/audit"
@@ -26,6 +29,8 @@ type BillingService interface {
 	HandleWebhookForRail(ctx context.Context, rail string, header map[string]string, body []byte) error
 	Invoices(ctx context.Context, userID string) ([]dto.InvoiceItem, error)
 	InvoiceByNumber(ctx context.Context, userID, number string) (*dto.InvoiceItem, error)
+	CancelInvoice(ctx context.Context, userID, number string) (*dto.InvoiceItem, error)
+	SyncInvoiceStatus(ctx context.Context, userID, number string) (*dto.InvoiceItem, error)
 	PaymentMethods(ctx context.Context, amountUSDCents int64) ([]payment.PaymentMethodOption, error)
 	Subscription(ctx context.Context, userID string) (*dto.SubscriptionItem, error)
 	ScheduleDowngrade(ctx context.Context, userID, planCode string) (*dto.SubscriptionItem, error)
@@ -75,8 +80,10 @@ type billingService struct {
 	fx       fx.RateProvider
 	audit    AdminAudit
 	// gate nil berarti pintar terbuka (perilaku lama).
-	gate AccessGate
-	now  func() time.Time
+	gate     AccessGate
+	now      func() time.Time
+	syncMu   sync.Mutex
+	lastSync map[string]time.Time
 }
 
 // couponLookup membaca id kupon berdasarkan kode untuk dicatat pemakaiannya.
@@ -162,6 +169,14 @@ type reusableInvoiceFinder interface {
 
 type invoiceForUpdateFinder interface {
 	FindInvoiceByNumberForUpdate(ctx context.Context, number string) (*model.Invoice, error)
+}
+
+type redemptionDeleter interface {
+	DeleteRedemptionByInvoice(ctx context.Context, invoiceID string) error
+}
+
+type pendingInvoiceLister interface {
+	ListPendingInvoicesByUserForUpdate(ctx context.Context, userID, excludeInvoiceID string) ([]model.Invoice, error)
 }
 
 // Checkout membuat invoice dan meminta data pembayaran ke gateway.
@@ -351,8 +366,20 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 
 	// Simpan invoice, pemakaian kupon, potongan kredit, dan aktivasi (bila total 0)
 	// secara atomik dalam satu transaksi DB agar tidak pernah terjadi split state.
-	var auditEntry *AuditEntry
+	var (
+		auditEntry   *AuditEntry
+		cancelAudits []AuditEntry
+	)
 	if err := s.runBillingTx(ctx, func(store BillingStore, coupons couponLookup) error {
+		// Batalkan tagihan pending lama milik pengguna (beserta pengembalian kredit &
+		// pelepasan kupon yang belum terbayar) agar ganti metode tidak meninggalkan
+		// tagihan "Menunggu" menumpuk di riwayat.
+		entries, err := s.cancelOtherPendingInvoices(ctx, store, userID, "", now, "digantikan tagihan baru "+number)
+		if err != nil {
+			return err
+		}
+		cancelAudits = append(cancelAudits, entries...)
+
 		if err := store.CreateInvoice(ctx, invoice); err != nil {
 			return err
 		}
@@ -443,6 +470,11 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		return nil, err
 	}
 
+	for _, entry := range cancelAudits {
+		if err := s.audit.Record(ctx, entry); err != nil {
+			return nil, err
+		}
+	}
 	if auditEntry != nil {
 		if err := s.audit.Record(ctx, *auditEntry); err != nil {
 			return nil, err
@@ -499,7 +531,16 @@ func (s *billingService) HandleWebhookForRail(ctx context.Context, rail string, 
 		return nil
 	}
 
-	var auditEntry *AuditEntry
+	return s.processGatewayEvent(ctx, rail, gw.Name(), event, body)
+}
+
+// processGatewayEvent menjalankan langkah 3–7 pemrosesan status terverifikasi dari
+// webhook maupun active status sync dalam satu transaksi DB berkunci FOR UPDATE.
+func (s *billingService) processGatewayEvent(ctx context.Context, rail, gwName string, event *payment.WebhookEvent, body []byte) error {
+	var (
+		auditEntry   *AuditEntry
+		cancelAudits []AuditEntry
+	)
 	if err := s.runBillingTx(ctx, func(store BillingStore, _ couponLookup) error {
 		// 3. Temukan & kunci baris invoice (FOR UPDATE) agar eksklusif.
 		var (
@@ -556,7 +597,7 @@ func (s *billingService) HandleWebhookForRail(ctx context.Context, rail string, 
 		// 5. Catat pembayaran lunas secara idempoten. Bila gagal di langkah berikut,
 		// seluruh transaksi rollback sehingga retry gateway tetap bisa memproses.
 		isNew, err := store.SavePayment(ctx, &model.Payment{
-			InvoiceID: invoice.ID, Gateway: gw.Name(),
+			InvoiceID: invoice.ID, Gateway: gwName,
 			GatewayTxnID:   event.TransactionID,
 			AmountUSDCents: amountUSDCents, AmountIDR: event.AmountIDR, Currency: payCurrency,
 			Status: event.Status, SignatureValid: true,
@@ -583,16 +624,29 @@ func (s *billingService) HandleWebhookForRail(ctx context.Context, rail string, 
 		}
 
 		// 7. Tandai lunas dan aktifkan langganan dalam transaksi yang sama.
-		entry, err := s.activateWithStore(ctx, store, invoice, s.now())
+		now := s.now()
+		entry, err := s.activateWithStore(ctx, store, invoice, now)
 		if err != nil {
 			return err
 		}
 		auditEntry = entry
+
+		// Bersihkan sisa tagihan pending lain milik pengguna agar tidak tertinggal "Menunggu".
+		superseded, err := s.cancelOtherPendingInvoices(ctx, store, invoice.UserID, invoice.ID, now, "tagihan "+invoice.Number+" sudah lunas")
+		if err != nil {
+			return err
+		}
+		cancelAudits = append(cancelAudits, superseded...)
 		return nil
 	}); err != nil {
 		return err
 	}
 
+	for _, entry := range cancelAudits {
+		if err := s.audit.Record(ctx, entry); err != nil {
+			return err
+		}
+	}
 	if auditEntry != nil {
 		return s.audit.Record(ctx, *auditEntry)
 	}
@@ -611,7 +665,8 @@ func (s *billingService) closeInvoice(ctx context.Context, invoice *model.Invoic
 	return nil
 }
 
-// closeInvoiceWithStore mencatat invoice yang mati di sisi gateway.
+// closeInvoiceWithStore mencatat invoice yang mati di sisi gateway dan melepas
+// kupon/kredit yang sempat terikat bila invoice belum terbayar.
 // Hanya invoice pending yang berubah: invoice lunas tidak boleh dibatalkan
 // oleh webhook yang datang terlambat.
 func (s *billingService) closeInvoiceWithStore(ctx context.Context, store BillingStore, invoice *model.Invoice, status string) (*AuditEntry, error) {
@@ -622,17 +677,84 @@ func (s *billingService) closeInvoiceWithStore(ctx context.Context, store Billin
 	if status == payment.StatusExpired {
 		target = model.InvoiceExpired
 	}
-	invoice.Status = target
-	invoice.UpdatedAt = s.now()
+	return s.voidPendingInvoiceWithStore(ctx, store, invoice, target, s.now(), "system", "gateway melaporkan tagihan "+status)
+}
+
+// voidPendingInvoiceWithStore menutup invoice pending ke status target (cancelled/expired),
+// mengembalikan kredit yang terpotong, dan melepas pemakaian kupon dalam transaksi yang sama.
+func (s *billingService) voidPendingInvoiceWithStore(
+	ctx context.Context,
+	store BillingStore,
+	invoice *model.Invoice,
+	targetStatus string,
+	now time.Time,
+	actorType string,
+	reason string,
+) (*AuditEntry, error) {
+	if invoice.Status != model.InvoicePending {
+		return nil, nil
+	}
+	invoice.Status = targetStatus
+	invoice.UpdatedAt = now
 	if err := store.UpdateInvoice(ctx, invoice); err != nil {
 		return nil, err
 	}
+	if invoice.CreditUSDCents > 0 {
+		invoiceID := invoice.ID
+		if _, err := store.ApplyCredit(ctx, &repository.ApplyCreditInput{
+			UserID:        invoice.UserID,
+			DeltaUSDCents: invoice.CreditUSDCents,
+			Kind:          model.CreditKindRefund,
+			InvoiceID:     &invoiceID,
+			Reason:        "pengembalian kredit karena tagihan dibatalkan (" + invoice.Number + ")",
+		}); err != nil {
+			return nil, err
+		}
+	}
+	if deleter, ok := store.(redemptionDeleter); ok && invoice.ID != "" {
+		if err := deleter.DeleteRedemptionByInvoice(ctx, invoice.ID); err != nil {
+			return nil, err
+		}
+	}
 	return &AuditEntry{
-		ActorType: "system", Action: audit.InvoiceVoid,
-		Reason:     "gateway melaporkan tagihan " + status,
-		TargetType: "invoice", TargetID: invoice.ID,
-		After: map[string]any{"number": invoice.Number, "status": target},
+		ActorType:  actorType,
+		Action:     audit.InvoiceVoid,
+		Reason:     reason,
+		TargetType: "invoice",
+		TargetID:   invoice.ID,
+		After:      map[string]any{"number": invoice.Number, "status": targetStatus},
 	}, nil
+}
+
+// cancelOtherPendingInvoices membatalkan seluruh invoice pending lain milik userID
+// (kecuali excludeInvoiceID) di dalam transaksi DB yang sedang berjalan.
+func (s *billingService) cancelOtherPendingInvoices(
+	ctx context.Context,
+	store BillingStore,
+	userID string,
+	excludeInvoiceID string,
+	now time.Time,
+	reason string,
+) ([]AuditEntry, error) {
+	lister, ok := store.(pendingInvoiceLister)
+	if !ok {
+		return nil, nil
+	}
+	others, err := lister.ListPendingInvoicesByUserForUpdate(ctx, userID, excludeInvoiceID)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]AuditEntry, 0, len(others))
+	for i := range others {
+		entry, err := s.voidPendingInvoiceWithStore(ctx, store, &others[i], model.InvoiceCancelled, now, "system", reason)
+		if err != nil {
+			return nil, err
+		}
+		if entry != nil {
+			entries = append(entries, *entry)
+		}
+	}
+	return entries, nil
 }
 
 // activateWithStore menandai invoice lunas dan memperpanjang langganan di dalam
@@ -842,6 +964,192 @@ func (s *billingService) InvoiceByNumber(ctx context.Context, userID, number str
 	}
 	item := toInvoiceItem(*inv)
 	return &item, nil
+}
+
+// CancelInvoice membatalkan tagihan pending milik pengguna (misal saat klik "Ganti Metode").
+// Jika tagihan ternyata sudah lunas/berakhir, status aktual dikembalikan tanpa merusaknya.
+func (s *billingService) CancelInvoice(ctx context.Context, userID, number string) (*dto.InvoiceItem, error) {
+	trimmed := strings.TrimSpace(number)
+	var (
+		result     *model.Invoice
+		auditEntry *AuditEntry
+	)
+	if err := s.runBillingTx(ctx, func(store BillingStore, _ couponLookup) error {
+		var (
+			inv *model.Invoice
+			err error
+		)
+		if locker, ok := store.(invoiceForUpdateFinder); ok {
+			inv, err = locker.FindInvoiceByNumberForUpdate(ctx, trimmed)
+		} else {
+			inv, err = store.FindInvoiceByNumber(ctx, trimmed)
+		}
+		if err != nil {
+			return err
+		}
+		if inv.UserID != userID {
+			return apperror.ErrNotFound
+		}
+		if inv.Status == model.InvoicePending {
+			entry, err := s.voidPendingInvoiceWithStore(ctx, store, inv, model.InvoiceCancelled, s.now(), "user", "pengguna mengganti metode pembayaran")
+			if err != nil {
+				return err
+			}
+			auditEntry = entry
+		}
+		result = inv
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	if auditEntry != nil {
+		if err := s.audit.Record(ctx, *auditEntry); err != nil {
+			return nil, err
+		}
+	}
+	item := toInvoiceItem(*result)
+	return &item, nil
+}
+
+const invoiceSyncCooldown = 3 * time.Second
+
+func (s *billingService) allowGatewaySync(invoiceNumber string, now time.Time) bool {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if s.lastSync == nil {
+		s.lastSync = make(map[string]time.Time)
+	}
+	if prev, ok := s.lastSync[invoiceNumber]; ok && now.Sub(prev) < invoiceSyncCooldown {
+		return false
+	}
+	// Jaga ukuran map agar tetap kecil pada proses panjang.
+	if len(s.lastSync) > 1000 {
+		for k, ts := range s.lastSync {
+			if now.Sub(ts) >= invoiceSyncCooldown*10 {
+				delete(s.lastSync, k)
+			}
+		}
+	}
+	s.lastSync[invoiceNumber] = now
+	return true
+}
+
+// SyncInvoiceStatus memeriksa status tagihan pending secara aktif ke gateway (Duitku/OxaPay)
+// agar pembayaran terverifikasi seketika tanpa harus menunggu retry webhook.
+func (s *billingService) SyncInvoiceStatus(ctx context.Context, userID, number string) (*dto.InvoiceItem, error) {
+	trimmed := strings.TrimSpace(number)
+	inv, err := s.store.FindInvoiceByNumber(ctx, trimmed)
+	if err != nil {
+		return nil, err
+	}
+	if inv.UserID != userID {
+		return nil, apperror.ErrNotFound
+	}
+	if inv.Status != model.InvoicePending {
+		item := toInvoiceItem(*inv)
+		return &item, nil
+	}
+
+	now := s.now()
+	if !s.allowGatewaySync(inv.Number, now) {
+		item := toInvoiceItem(*inv)
+		return &item, nil
+	}
+
+	rail := inv.Rail
+	if rail == "" {
+		rail = s.resolveRail(inv.PaymentMethod)
+	}
+	gw := s.gatewayForRail(rail)
+
+	var (
+		event   *payment.WebhookEvent
+		rawBody []byte
+	)
+	switch g := gw.(type) {
+	case *payment.Duitku:
+		if g.Ready() {
+			res, qErr := g.CheckTransactionStatus(ctx, inv.Number)
+			if qErr != nil {
+				slog.Warn("sync status duitku gagal", "invoice", inv.Number, "error", qErr.Error())
+			} else if res != nil {
+				mapped := g.MapStatus(res.StatusCode)
+				if mapped == payment.StatusPaid || mapped == payment.StatusCancelled || mapped == payment.StatusExpired {
+					amountIDR := parseFlexibleInt64(res.Amount)
+					if amountIDR == 0 && mapped == payment.StatusPaid {
+						amountIDR = inv.TotalIDR
+					}
+					txnID := strings.TrimSpace(res.Reference)
+					if txnID == "" {
+						txnID = strings.TrimSpace(inv.GatewayRef)
+					}
+					if txnID == "" {
+						txnID = inv.Number
+					}
+					rawBody, _ = json.Marshal(res)
+					event = &payment.WebhookEvent{
+						TransactionID: txnID,
+						InvoiceNumber: inv.Number,
+						AmountIDR:     amountIDR,
+						Currency:      "IDR",
+						Status:        mapped,
+						PaidAt:        now,
+					}
+				}
+			}
+		}
+	case *payment.OxaPay:
+		if g.Ready() && strings.TrimSpace(inv.GatewayRef) != "" {
+			detail, qErr := g.TransactionDetail(ctx, inv.GatewayRef)
+			if qErr != nil {
+				slog.Warn("sync status oxapay gagal", "invoice", inv.Number, "error", qErr.Error())
+			} else if detail != nil && (detail.OrderID == "" || detail.OrderID == inv.Number) {
+				if detail.Status == payment.StatusPaid || detail.Status == payment.StatusCancelled || detail.Status == payment.StatusExpired {
+					txnID := strings.TrimSpace(detail.TrackID)
+					if txnID == "" {
+						txnID = inv.GatewayRef
+					}
+					rawBody, _ = json.Marshal(detail)
+					event = &payment.WebhookEvent{
+						TransactionID:  txnID,
+						InvoiceNumber:  inv.Number,
+						AmountUSDCents: detail.AmountUSDCents,
+						Currency:       detail.Currency,
+						Status:         detail.Status,
+						PaidAt:         now,
+					}
+				}
+			}
+		}
+	}
+
+	if event != nil {
+		if err := s.processGatewayEvent(ctx, rail, gw.Name(), event, rawBody); err != nil {
+			slog.Warn("memproses hasil sync gateway gagal", "invoice", inv.Number, "error", err.Error())
+		}
+	}
+
+	latest, err := s.store.FindInvoiceByNumber(ctx, trimmed)
+	if err != nil {
+		return nil, err
+	}
+	item := toInvoiceItem(*latest)
+	return &item, nil
+}
+
+func parseFlexibleInt64(raw string) int64 {
+	clean := strings.TrimSpace(raw)
+	if clean == "" {
+		return 0
+	}
+	if i, err := strconv.ParseInt(clean, 10, 64); err == nil {
+		return i
+	}
+	if f, err := strconv.ParseFloat(clean, 64); err == nil {
+		return int64(f)
+	}
+	return 0
 }
 
 func (s *billingService) PaymentMethods(ctx context.Context, amountUSDCents int64) ([]payment.PaymentMethodOption, error) {

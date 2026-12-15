@@ -407,14 +407,90 @@
     .hover-surface:hover {
       background-color: hsl(var(--secondary) / 0.65);
     }
+    .payment-method-card:hover:not([data-selected='true']) {
+      border-color: hsl(var(--foreground) / 0.35);
+      background-color: hsl(var(--secondary) / 0.28);
+    }
+  }
+
+  /* Transisi khusus aktivasi & naik kelas paket (GPU-only transform + opacity) */
+  .ui-receipt-enter {
+    animation: ui-receipt-in 240ms var(--ease-out) backwards;
+  }
+
+  @keyframes ui-receipt-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .ui-check-draw {
+    stroke-dasharray: 28;
+    stroke-dashoffset: 28;
+    animation: ui-check-stroke 340ms var(--ease-out) 90ms forwards;
+  }
+
+  @keyframes ui-check-stroke {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  .ui-stagger-item {
+    opacity: 0;
+    transform: translateY(6px);
+    animation: ui-stagger-in 220ms var(--ease-out) forwards;
+    animation-delay: calc(var(--stagger-index, 0) * 40ms + 120ms);
+  }
+
+  @keyframes ui-stagger-in {
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .ui-tier-upgraded {
+    animation: ui-tier-pop 560ms var(--ease-out);
+  }
+
+  @keyframes ui-tier-pop {
+    0% {
+      transform: scale(0.95);
+      box-shadow: 0 0 0 0 rgb(16 185 129 / 0.45);
+    }
+    45% {
+      transform: scale(1.05);
+      box-shadow: 0 0 0 6px rgb(16 185 129 / 0);
+    }
+    100% {
+      transform: scale(1);
+      box-shadow: 0 0 0 0 rgb(16 185 129 / 0);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .ui-modal-backdrop,
     .ui-modal-panel,
     .ui-drawer-panel,
-    .ui-step-enter {
-      animation: ui-fade-in 120ms ease backwards;
+    .ui-step-enter,
+    .ui-receipt-enter,
+    .ui-stagger-item {
+      animation: ui-fade-in 120ms ease forwards;
+      opacity: 1;
+      transform: none;
+    }
+    .ui-check-draw {
+      animation: none;
+      stroke-dashoffset: 0;
+    }
+    .ui-tier-upgraded {
+      animation: none;
     }
     .ui-tooltip-enter {
       animation: ui-fade-in 120ms ease backwards;

@@ -185,6 +185,35 @@ func (r *billingRepository) SaveRedemption(ctx context.Context, redemption *mode
 	return nil
 }
 
+// DeleteRedemptionByInvoice melepas catatan pemakaian kupon milik invoice yang
+// dibatalkan/kedaluwarsa agar pengguna tidak kehilangan voucher saat ganti metode.
+func (r *billingRepository) DeleteRedemptionByInvoice(ctx context.Context, invoiceID string) error {
+	if strings.TrimSpace(invoiceID) == "" {
+		return nil
+	}
+	if err := r.db.WithContext(ctx).Where("invoice_id = ?", invoiceID).Delete(&model.CouponRedemption{}).Error; err != nil {
+		return fmt.Errorf("melepas pemakaian kupon: %w", err)
+	}
+	return nil
+}
+
+// ListPendingInvoicesByUserForUpdate membaca dan mengunci semua invoice pending
+// lain milik pengguna (selain excludeInvoiceID) untuk dibatalkan saat ganti metode
+// atau saat tagihan lain sudah lunas.
+func (r *billingRepository) ListPendingInvoicesByUserForUpdate(ctx context.Context, userID, excludeInvoiceID string) ([]model.Invoice, error) {
+	var rows []model.Invoice
+	q := r.db.WithContext(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ? AND status = ?", userID, model.InvoicePending)
+	if strings.TrimSpace(excludeInvoiceID) != "" {
+		q = q.Where("id <> ?", excludeInvoiceID)
+	}
+	if err := q.Order("created_at DESC").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("membaca invoice pending pengguna: %w", err)
+	}
+	return rows, nil
+}
+
 func (r *billingRepository) ActiveSubscription(ctx context.Context, userID string) (*model.SubscriptionRecord, error) {
 	var row model.SubscriptionRecord
 	err := r.db.WithContext(ctx).

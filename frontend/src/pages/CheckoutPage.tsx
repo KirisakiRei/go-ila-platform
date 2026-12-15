@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertCircle, ArrowLeft, Check, Loader2, ShieldCheck, Sparkles, Tag, Wallet } from 'lucide-react'
 import { useOptionalAuthContext } from '@/features/auth/auth-context'
 import { request } from '@/lib/http'
 import { publicPlanApi } from '@/lib/admin-api'
-import { tierLabel } from '@/lib/tier'
+import { tierLabel, tierRank } from '@/lib/tier'
 import { formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { cn } from '@/lib/utils'
 import {
@@ -106,9 +106,26 @@ export default function CheckoutPage() {
   const [coupon, setCoupon] = useState(voucherParam)
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(voucherParam || null)
   const [useCredit, setUseCredit] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [scheduleNotice, setScheduleNotice] = useState<string | null>(null)
+  const [statusCheckHint, setStatusCheckHint] = useState<string | null>(null)
   const [createdInvoice, setCreatedInvoice] = useState<CheckoutInvoiceState | null>(null)
+
+  const [initialTier, setInitialTier] = useState<string | null>(() => user?.tier ?? null)
+  if (initialTier === null && user?.tier) {
+    setInitialTier(user.tier)
+  }
+  const refreshedPaidInvoiceRef = useRef<string | null>(null)
+  const lastAutoSyncAtRef = useRef<number>(0)
+  const hintTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (hintTimerRef.current !== null) {
+        window.clearTimeout(hintTimerRef.current)
+      }
+    }
+  }, [])
 
   const customerInfo = useMemo(
     () => ({ name: user?.name, email: user?.email }),
@@ -150,7 +167,7 @@ export default function CheckoutPage() {
     enabled: Boolean(activeInvoiceNumber),
     refetchInterval: (query) => {
       const status = query.state.data?.status ?? createdInvoice?.status
-      return status === 'pending' ? 5000 : false
+      return status === 'pending' ? 3000 : false
     },
   })
 
@@ -186,12 +203,19 @@ export default function CheckoutPage() {
   }, [invoiceQuery.data, createdInvoice])
 
   useEffect(() => {
-    if (activeInvoice?.status === 'paid') {
-      void queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] })
-      void queryClient.invalidateQueries({ queryKey: ['billing', 'invoices'] })
-      void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
+    const status = activeInvoice?.status
+    const number = activeInvoice?.number
+    if ((status === 'paid' || status === 'success') && number && refreshedPaidInvoiceRef.current !== number) {
+      refreshedPaidInvoiceRef.current = number
+      setStatusCheckHint(null)
+      // Langsung segarkan profil & hak tier pengguna tanpa perlu refresh halaman.
+      if (auth?.refreshUser) {
+        void auth.refreshUser()
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['billing'] })
+      }
     }
-  }, [activeInvoice?.status, queryClient])
+  }, [activeInvoice?.status, activeInvoice?.number, auth, queryClient])
 
   const effectivePlanCode = activeInvoice?.plan_code || planCodeParam
   const activePlan = useMemo(() => {
@@ -334,20 +358,77 @@ export default function CheckoutPage() {
     setCoupon('')
   }
 
-  const handleCopy = (text: string) => {
-    if (!text) return
-    void navigator.clipboard.writeText(text)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
+  const syncInvoice = useMutation({
+    mutationFn: ({ number }: { number: string; manual: boolean }) =>
+      request<InvoiceDetailResponse>(`/billing/invoices/${encodeURIComponent(number)}/sync`, {
+        method: 'POST',
+      }),
+    onSuccess: (updated, vars) => {
+      queryClient.setQueryData(['billing', 'invoice', vars.number], updated)
+      if (vars.manual && updated.status === 'pending') {
+        setStatusCheckHint('Pembayaran belum masuk. Coba lagi beberapa detik setelah transfer.')
+        if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current)
+        hintTimerRef.current = window.setTimeout(() => setStatusCheckHint(null), 4000)
+      } else if (updated.status !== 'pending') {
+        setStatusCheckHint(null)
+      }
+    },
+  })
 
-  const handleResetInvoice = () => {
+  const cancelInvoiceMutation = useMutation({
+    mutationFn: (number: string) =>
+      request<InvoiceDetailResponse>(`/billing/invoices/${encodeURIComponent(number)}/cancel`, {
+        method: 'POST',
+      }),
+  })
+
+  const { reset: resetCheckout } = checkout
+  const { mutate: triggerSyncInvoice } = syncInvoice
+
+  const clearInvoiceSelection = useCallback(() => {
     setCreatedInvoice(null)
-    checkout.reset()
+    setStatusCheckHint(null)
+    resetCheckout()
     const next = new URLSearchParams(params)
     next.delete('invoice')
     setParams(next, { replace: true })
+    void queryClient.invalidateQueries({ queryKey: ['billing', 'invoices'] })
+    void queryClient.invalidateQueries({ queryKey: ['billing', 'quote'] })
+  }, [resetCheckout, params, setParams, queryClient])
+
+  const handleCopy = (text: string, key = 'default') => {
+    if (!text) return
+    void navigator.clipboard.writeText(text)
+    setCopiedKey(key)
+    window.setTimeout(() => {
+      setCopiedKey((current) => (current === key ? null : current))
+    }, 2000)
   }
+
+  const handleCheckStatus = useCallback(() => {
+    if (!activeInvoiceNumber) return
+    setStatusCheckHint(null)
+    lastAutoSyncAtRef.current = Date.now()
+    triggerSyncInvoice({ number: activeInvoiceNumber, manual: true })
+  }, [activeInvoiceNumber, triggerSyncInvoice])
+
+  const handleResetInvoice = useCallback(async () => {
+    if (activeInvoice && activeInvoice.status === 'pending') {
+      try {
+        const updated = await cancelInvoiceMutation.mutateAsync(activeInvoice.number)
+        // Jika pembayaran ternyata sudah masuk tepat saat user klik ganti metode,
+        // langsung tampilkan kwitansi lunas tanpa membuang invoice tersebut.
+        if (updated.status === 'paid' || updated.status === 'success') {
+          queryClient.setQueryData(['billing', 'invoice', updated.number], updated)
+          return
+        }
+      } catch {
+        // Tetap kembalikan ke pilihan metode walau pembatalan jaringan gagal;
+        // backend Checkout juga otomatis membatalkan pending lama milik user.
+      }
+    }
+    clearInvoiceSelection()
+  }, [activeInvoice, cancelInvoiceMutation, clearInvoiceSelection, queryClient])
 
   const viewMode: 'form' | 'pending' | 'receipt' | 'expired' = !activeInvoice
     ? 'form'
@@ -356,6 +437,36 @@ export default function CheckoutPage() {
       : activeInvoice.status === 'expired' || activeInvoice.status === 'cancelled'
         ? 'expired'
         : 'pending'
+
+  // Saat user kembali dari tab/aplikasi pembayaran (OxaPay / m-banking / e-wallet)
+  // atau tiap 8 detik selama layar pending terlihat (misal scan QRIS dari perangkat lain),
+  // langsung cek status aktif ke gateway agar tier terbuka seketika tanpa menunggu retry webhook.
+  useEffect(() => {
+    if (viewMode !== 'pending' || !activeInvoiceNumber) return
+    const triggerAutoSync = () => {
+      if (document.visibilityState === 'hidden') return
+      const nowMs = Date.now()
+      if (nowMs - lastAutoSyncAtRef.current < 3000) return
+      lastAutoSyncAtRef.current = nowMs
+      triggerSyncInvoice({ number: activeInvoiceNumber, manual: false })
+    }
+    const intervalId = window.setInterval(triggerAutoSync, 8000)
+    window.addEventListener('focus', triggerAutoSync)
+    document.addEventListener('visibilitychange', triggerAutoSync)
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', triggerAutoSync)
+      document.removeEventListener('visibilitychange', triggerAutoSync)
+    }
+  }, [viewMode, activeInvoiceNumber, triggerSyncInvoice])
+
+  const previousTierName = useMemo(() => {
+    if (!initialTier) return null
+    if (tierRank(effectivePlanCode) > tierRank(initialTier)) {
+      return tierLabel(initialTier)
+    }
+    return null
+  }, [effectivePlanCode, initialTier])
 
   const isFreeFlow = isFreeCheckout || (activeInvoice !== null && activeInvoice.total_usd_cents === 0)
   const steps = isFreeFlow ? FREE_CHECKOUT_STEPS : PAID_CHECKOUT_STEPS
@@ -420,6 +531,7 @@ export default function CheckoutPage() {
       <CheckoutMobileView
         mode={viewMode}
         planName={planDisplayName}
+        previousTierName={previousTierName}
         planAudience={
           activePlan ? getPlanAudience(activePlan) : 'Akses pemantauan dan eksekusi sinyal trading.'
         }
@@ -431,7 +543,7 @@ export default function CheckoutPage() {
         onSelectMethod={setSelectedMethod}
         currentMethod={currentMethod}
         invoiceMethod={invoiceMethod}
-        copied={copied}
+        copiedKey={copiedKey}
         onCopy={handleCopy}
         basePrice={basePrice}
         finalPrice={finalPrice}
@@ -462,11 +574,13 @@ export default function CheckoutPage() {
         useCredit={useCredit}
         onUseCreditChange={setUseCredit}
         isSubmitting={checkout.isPending}
-        isCheckingStatus={invoiceQuery.isFetching}
+        isCheckingStatus={syncInvoice.isPending || invoiceQuery.isFetching}
+        isResettingInvoice={cancelInvoiceMutation.isPending}
+        statusCheckHint={statusCheckHint}
         errorMessage={errorMessage}
         onSubmit={() => checkout.mutate()}
-        onCheckStatus={() => void invoiceQuery.refetch()}
-        onResetInvoice={handleResetInvoice}
+        onCheckStatus={handleCheckStatus}
+        onResetInvoice={() => void handleResetInvoice()}
         onBack={() => navigate('/langganan')}
         onOpenInvoices={() => navigate('/langganan/riwayat')}
         onOpenDashboard={() => navigate('/dashboard')}
@@ -535,14 +649,18 @@ export default function CheckoutPage() {
             invoice={activeInvoice}
             invoiceMethod={invoiceMethod}
             planName={planDisplayName}
+            previousTierName={previousTierName}
+            benefits={benefits}
             customer={customerInfo}
             remainingMs={remainingMs}
             paidAtLabel={paidAtLabel}
-            copied={copied}
-            isCheckingStatus={invoiceQuery.isFetching}
+            copiedKey={copiedKey}
+            isCheckingStatus={syncInvoice.isPending || invoiceQuery.isFetching}
+            isResettingInvoice={cancelInvoiceMutation.isPending}
+            statusCheckHint={statusCheckHint}
             onCopy={handleCopy}
-            onCheckStatus={() => void invoiceQuery.refetch()}
-            onResetInvoice={handleResetInvoice}
+            onCheckStatus={handleCheckStatus}
+            onResetInvoice={() => void handleResetInvoice()}
           />
         ) : (
           <div className="grid gap-6 lg:grid-cols-12">
@@ -622,17 +740,17 @@ export default function CheckoutPage() {
                           <div className="grid grid-cols-2 gap-2.5">
                             {items.map((method) => {
                               const isSelected = selectedMethod === method.code
-                              const fee = formatFeeDisplay(method)
                               return (
                                 <button
                                   key={method.code}
                                   type="button"
+                                  data-selected={isSelected}
                                   onClick={() => setSelectedMethod(method.code)}
                                   className={cn(
-                                    'flex flex-col justify-between gap-3 rounded-xl border p-3.5 text-left transition-all',
+                                    'payment-method-card flex flex-col justify-between gap-3 rounded-xl border p-3.5 text-left transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.98]',
                                     isSelected
                                       ? 'border-foreground bg-secondary/45 shadow-xs ring-1 ring-foreground/20'
-                                      : 'border-border bg-card hover:border-foreground/40 hover:bg-secondary/20',
+                                      : 'border-border bg-card',
                                   )}
                                 >
                                   <div className="flex w-full items-center justify-between gap-2">
@@ -646,19 +764,7 @@ export default function CheckoutPage() {
                                       {isSelected && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
                                     </span>
                                   </div>
-                                  <div className="flex items-center justify-between gap-2">
-                                    <p className="truncate text-xs font-semibold text-foreground">{method.name}</p>
-                                    <span
-                                      className={cn(
-                                        'shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
-                                        fee.isFree
-                                          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                                          : 'bg-secondary text-muted-foreground',
-                                      )}
-                                    >
-                                      {fee.label}
-                                    </span>
-                                  </div>
+                                  <p className="truncate text-xs font-semibold text-foreground">{method.name}</p>
                                 </button>
                               )
                             })}

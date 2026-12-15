@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom'
 import { Bell, HelpCircle, Info, Menu, User as UserIcon } from 'lucide-react'
 import { ThemeIconButton } from '@/components/layout/ThemeToggle'
+import { LiveTierBadge } from '@/components/layout/LiveTierBadge'
 import { useUpdateNotes } from '@/features/releases/updateNotesContext'
-import { tierLabel } from '@/lib/tier'
 import type { User } from '@/types/api'
 
 type MobileTopBarProps = {
@@ -12,7 +12,6 @@ type MobileTopBarProps = {
 }
 
 export function MobileTopBar({ user, onOpenMenu, onStartTour }: MobileTopBarProps) {
-  const tierName = tierLabel(user.tier)
   const { hasUnread, latestVersion, openNotes } = useUpdateNotes()
 
   return (
@@ -36,9 +35,7 @@ export function MobileTopBar({ user, onOpenMenu, onStartTour }: MobileTopBarProp
 
         <Link to="/dashboard" className="flex items-center gap-1.5">
           <span className="text-base font-bold tracking-tight text-foreground">ILA</span>
-          <span className="rounded bg-foreground px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-background">
-            {tierName}
-          </span>
+          <LiveTierBadge tier={user.tier} variant="solid" />
         </Link>
       </div>
 

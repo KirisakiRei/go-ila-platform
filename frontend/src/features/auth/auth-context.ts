@@ -8,6 +8,8 @@ export type AuthContextValue = {
   /** Sesi sudah ada di cookie HttpOnly; klien hanya menyimpan data akun. */
   signIn: (user: User) => void
   signOut: () => void
+  /** Memuat ulang profil & tier terbaru dari server tanpa reload halaman. */
+  refreshUser: () => Promise<User | null>
 }
 
 /** Konteks sesi dipisah dari provider agar hot-reload tetap stabil. */

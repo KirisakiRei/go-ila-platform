@@ -34,6 +34,12 @@ func (s *stubBillingService) Invoices(context.Context, string) ([]dto.InvoiceIte
 func (s *stubBillingService) InvoiceByNumber(context.Context, string, string) (*dto.InvoiceItem, error) {
 	return nil, nil
 }
+func (s *stubBillingService) CancelInvoice(context.Context, string, string) (*dto.InvoiceItem, error) {
+	return nil, nil
+}
+func (s *stubBillingService) SyncInvoiceStatus(context.Context, string, string) (*dto.InvoiceItem, error) {
+	return nil, nil
+}
 func (s *stubBillingService) PaymentMethods(context.Context, int64) ([]payment.PaymentMethodOption, error) {
 	return nil, nil
 }

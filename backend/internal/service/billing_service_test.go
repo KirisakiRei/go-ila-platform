@@ -16,11 +16,13 @@ import (
 
 // fakeBillingStore menyimpan invoice dan langganan di memori untuk pengujian.
 type fakeBillingStore struct {
-	invoices    map[string]*model.Invoice
-	payments    map[string]bool
-	sub         *model.SubscriptionRecord
-	tierChanges []tierChange
-	redemptions int
+	invoices           map[string]*model.Invoice
+	payments           map[string]bool
+	sub                *model.SubscriptionRecord
+	tierChanges        []tierChange
+	redemptions        int
+	creditDeltas       []int64
+	deletedRedemptions []string
 
 	graceStarted []string
 	downgraded   []string
@@ -59,7 +61,23 @@ func (f *fakeBillingStore) CreditBalance(ctx context.Context, userID string) (in
 }
 
 func (f *fakeBillingStore) ApplyCredit(ctx context.Context, in *repository.ApplyCreditInput) (int64, error) {
+	f.creditDeltas = append(f.creditDeltas, in.DeltaUSDCents)
 	return 0, nil
+}
+
+func (f *fakeBillingStore) DeleteRedemptionByInvoice(_ context.Context, invoiceID string) error {
+	f.deletedRedemptions = append(f.deletedRedemptions, invoiceID)
+	return nil
+}
+
+func (f *fakeBillingStore) ListPendingInvoicesByUserForUpdate(_ context.Context, userID, excludeInvoiceID string) ([]model.Invoice, error) {
+	var out []model.Invoice
+	for _, inv := range f.invoices {
+		if inv.UserID == userID && inv.Status == model.InvoicePending && inv.ID != excludeInvoiceID {
+			out = append(out, *inv)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeBillingStore) NextInvoiceNumber(ctx context.Context, at time.Time) (string, error) {
@@ -336,5 +354,124 @@ func TestGraceSweepDijalankan(t *testing.T) {
 	}
 	if !store.graceRan || !store.downgradeRan {
 		t.Fatal("kedua langkah masa tenggang harus dijalankan")
+	}
+}
+
+func TestCancelInvoiceReleasesCreditAndCouponAndProtectsPaid(t *testing.T) {
+	store := newFakeBillingStore()
+	store.invoices["ILA-2026-PENDING"] = &model.Invoice{
+		ID: "inv-1", Number: "ILA-2026-PENDING", UserID: "u1", PlanCode: model.TierPlus,
+		TotalUSDCents: 300, CreditUSDCents: 200, Status: model.InvoicePending,
+	}
+	store.invoices["ILA-2026-PAID"] = &model.Invoice{
+		ID: "inv-2", Number: "ILA-2026-PAID", UserID: "u1", PlanCode: model.TierPlus,
+		TotalUSDCents: 500, CreditUSDCents: 100, Status: model.InvoicePaid,
+	}
+	svc := newFakeBillingService(store)
+
+	cancelled, err := svc.CancelInvoice(context.Background(), "u1", "ILA-2026-PENDING")
+	if err != nil {
+		t.Fatalf("cancel pending gagal: %v", err)
+	}
+	if cancelled.Status != model.InvoiceCancelled {
+		t.Fatalf("status = %s; ingin cancelled", cancelled.Status)
+	}
+	if len(store.creditDeltas) != 1 || store.creditDeltas[0] != 200 {
+		t.Fatalf("kredit refund = %v; ingin [+200]", store.creditDeltas)
+	}
+	if len(store.deletedRedemptions) != 1 || store.deletedRedemptions[0] != "inv-1" {
+		t.Fatalf("deletedRedemptions = %v; ingin [inv-1]", store.deletedRedemptions)
+	}
+
+	// Invoice lunas tidak boleh berubah jadi cancelled.
+	paid, err := svc.CancelInvoice(context.Background(), "u1", "ILA-2026-PAID")
+	if err != nil {
+		t.Fatalf("cancel paid gagal: %v", err)
+	}
+	if paid.Status != model.InvoicePaid {
+		t.Fatalf("invoice paid berubah menjadi %s", paid.Status)
+	}
+	if len(store.creditDeltas) != 1 {
+		t.Fatalf("invoice paid tidak boleh memicu refund kredit: %v", store.creditDeltas)
+	}
+}
+
+func TestSyncInvoiceStatusDuitkuActivatesAndCancelsOtherPending(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"merchantOrderId": "ILA-2026-SYNC1",
+			"reference":       "DTK-REF-99",
+			"amount":          "92000",
+			"statusCode":      "00",
+			"statusMessage":   "SUCCESS",
+		})
+	}))
+	defer srv.Close()
+
+	store := newFakeBillingStore()
+	store.invoices["ILA-2026-SYNC1"] = &model.Invoice{
+		ID: "inv-sync-1", Number: "ILA-2026-SYNC1", UserID: "u1", PlanCode: model.TierPlus,
+		Rail: payment.RailFiat, TotalUSDCents: 500, TotalIDR: 92000, Status: model.InvoicePending,
+	}
+	store.invoices["ILA-2026-OLD"] = &model.Invoice{
+		ID: "inv-old", Number: "ILA-2026-OLD", UserID: "u1", PlanCode: model.TierPlus,
+		Rail: payment.RailFiat, TotalUSDCents: 500, TotalIDR: 97000, Status: model.InvoicePending,
+	}
+
+	duitku := payment.NewDuitku("sandbox", srv.URL, "M123", "SECRET", "https://example.com/cb", "https://example.com/ret")
+	svc := newFakeBillingService(store)
+	svc.gateway = duitku
+
+	item, err := svc.SyncInvoiceStatus(context.Background(), "u1", "ILA-2026-SYNC1")
+	if err != nil {
+		t.Fatalf("sync gagal: %v", err)
+	}
+	if item.Status != model.InvoicePaid {
+		t.Fatalf("status = %s; ingin paid", item.Status)
+	}
+	if len(store.tierChanges) != 1 || store.tierChanges[0].plan != model.TierPlus {
+		t.Fatalf("tierChanges = %+v; ingin upgrade ke plus", store.tierChanges)
+	}
+	if store.invoices["ILA-2026-OLD"].Status != model.InvoiceCancelled {
+		t.Fatalf("invoice pending lama seharusnya dibatalkan, status=%s", store.invoices["ILA-2026-OLD"].Status)
+	}
+}
+
+func TestSyncInvoiceStatusOxaPayActivatesCrypto(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":  200,
+			"message": "ok",
+			"data": map[string]any{
+				"track_id": "OXA-777",
+				"order_id": "ILA-2026-CRYPTO1",
+				"amount":   5.0,
+				"currency": "USDT",
+				"status":   "Paid",
+			},
+		})
+	}))
+	defer srv.Close()
+
+	store := newFakeBillingStore()
+	store.invoices["ILA-2026-CRYPTO1"] = &model.Invoice{
+		ID: "inv-crypto-1", Number: "ILA-2026-CRYPTO1", UserID: "u1", PlanCode: model.TierPlus,
+		Rail: payment.RailCrypto, GatewayRef: "OXA-777", TotalUSDCents: 500, Status: model.InvoicePending,
+	}
+
+	oxapay := payment.NewOxaPay(srv.URL, "APIKEY", "https://example.com/cb", "https://example.com/ret", "BSC", false, 1, 1.0)
+	reg := &payment.Registry{Fiat: payment.NewManual(), Crypto: oxapay}
+	svc := newFakeBillingService(store)
+	svc.SetPaymentRegistry(reg)
+
+	item, err := svc.SyncInvoiceStatus(context.Background(), "u1", "ILA-2026-CRYPTO1")
+	if err != nil {
+		t.Fatalf("sync oxapay gagal: %v", err)
+	}
+	if item.Status != model.InvoicePaid {
+		t.Fatalf("status = %s; ingin paid", item.Status)
+	}
+	if len(store.tierChanges) != 1 || store.tierChanges[0].plan != model.TierPlus {
+		t.Fatalf("tierChanges = %+v; ingin upgrade ke plus", store.tierChanges)
 	}
 }

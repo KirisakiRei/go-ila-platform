@@ -94,7 +94,7 @@ export default function BillingHistoryPage() {
     { id: 'all', label: 'Semua' },
     { id: 'paid', label: 'Lunas' },
     { id: 'pending', label: 'Menunggu' },
-    { id: 'expired', label: 'Kedaluwarsa' },
+    { id: 'expired', label: 'Dibatalkan / Berakhir' },
   ]
 
   return (

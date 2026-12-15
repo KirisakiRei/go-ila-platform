@@ -35,6 +35,8 @@ func (h *BillingHandler) RegisterUser(g *gin.RouterGroup, checkoutLimiter ...gin
 	}
 	g.GET("/billing/invoices", h.Invoices)
 	g.GET("/billing/invoices/:number", h.InvoiceDetail)
+	g.POST("/billing/invoices/:number/cancel", h.CancelInvoice)
+	g.POST("/billing/invoices/:number/sync", h.SyncInvoice)
 	g.GET("/billing/subscription", h.Subscription)
 	g.POST("/billing/downgrade/schedule", h.ScheduleDowngrade)
 	g.DELETE("/billing/downgrade/schedule", h.CancelScheduledDowngrade)
@@ -69,6 +71,26 @@ func (h *BillingHandler) InvoiceDetail(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Detail tagihan", item)
+}
+
+// CancelInvoice menangani POST /api/v1/billing/invoices/:number/cancel saat pengguna ganti metode.
+func (h *BillingHandler) CancelInvoice(c *gin.Context) {
+	item, err := h.billing.CancelInvoice(c.Request.Context(), middleware.CurrentUserID(c), c.Param("number"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Status tagihan diperbarui", item)
+}
+
+// SyncInvoice menangani POST /api/v1/billing/invoices/:number/sync untuk memeriksa status langsung ke gateway.
+func (h *BillingHandler) SyncInvoice(c *gin.Context) {
+	item, err := h.billing.SyncInvoiceStatus(c.Request.Context(), middleware.CurrentUserID(c), c.Param("number"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Status tagihan diperiksa", item)
 }
 
 // Checkout menangani POST /api/v1/billing/checkout.
