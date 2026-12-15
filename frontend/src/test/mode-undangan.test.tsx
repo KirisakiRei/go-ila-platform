@@ -60,9 +60,9 @@ describe('Mode undangan di UI', () => {
 
     bungkus(<RegisterPage />)
 
-    // Formulir pendaftaran bertahap: judul "Daftar" dan langkah pertama tampil.
-    expect(await screen.findByRole('heading', { name: 'Daftar' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Nama lengkap')).toBeInTheDocument()
+    // Formulir pendaftaran 2 langkah: judul "Buat akun" dan kolom email langkah pertama tampil.
+    expect(await screen.findByRole('heading', { name: 'Buat akun' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toBeInTheDocument()
     expect(screen.queryByText(/Akses lewat undangan/i)).not.toBeInTheDocument()
   })
 

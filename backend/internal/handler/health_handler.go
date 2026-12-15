@@ -1,9 +1,9 @@
 package handler
 
 import (
-	"github.com/gin-gonic/gin"
+	"net/http"
 
-	"ila/backend/pkg/httpx"
+	"github.com/gin-gonic/gin"
 )
 
 // HealthHandler menyediakan penanda hidup dan kesiapan proses.
@@ -18,19 +18,19 @@ func NewHealthHandler(serviceName string, readyCheck func() error) *HealthHandle
 	return &HealthHandler{serviceName: serviceName, readyCheck: readyCheck}
 }
 
-// Live menangani GET /health: proses hidup.
+// Live menangani GET /health: proses hidup tanpa mengekspos detail internal.
 func (h *HealthHandler) Live(c *gin.Context) {
-	httpx.OK(c, "ok", gin.H{"service": h.serviceName, "status": "alive"})
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
 
 // Ready menangani GET /ready: dependensi siap menerima pekerjaan.
 func (h *HealthHandler) Ready(c *gin.Context) {
 	if h.readyCheck != nil {
 		if err := h.readyCheck(); err != nil {
-			c.Error(err)
+			_ = c.Error(err)
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error"})
 			return
 		}
 	}
-
-	httpx.OK(c, "ok", gin.H{"service": h.serviceName, "status": "ready"})
+	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }

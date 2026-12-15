@@ -68,8 +68,10 @@ func main() {
 		Host: cfg.SMTPHost, Port: cfg.SMTPPort,
 		Username: cfg.SMTPUser, Password: cfg.SMTPPass, From: cfg.SMTPFrom,
 	}
+	var emailWake func()
 	if mailCfg.Enabled() {
 		worker := email.NewWorker(repository.NewEmailRepository(db), email.NewSMTPSender(mailCfg), logger)
+		emailWake = worker.Wake
 		go worker.Run(ctx, 30*time.Second)
 		logger.Info("pengirim surel aktif", "host", mailCfg.Host)
 	} else {
@@ -129,7 +131,7 @@ func main() {
 	var pekerjaanLatar []func(ctx context.Context)
 	srv := &http.Server{
 		Addr:              ":" + cfg.HTTPPort,
-		Handler:           router.NewBackendAPI(cfg, db, logger, router.DenganStrategi(strategiSettings), router.DenganTelegramClient(tgClient), router.DenganPekerjaanLatar(func(daftar []func(ctx context.Context)) { pekerjaanLatar = daftar })),
+		Handler:           router.NewBackendAPI(cfg, db, logger, router.DenganStrategi(strategiSettings), router.DenganTelegramClient(tgClient), router.DenganEmailWake(emailWake), router.DenganPekerjaanLatar(func(daftar []func(ctx context.Context)) { pekerjaanLatar = daftar })),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

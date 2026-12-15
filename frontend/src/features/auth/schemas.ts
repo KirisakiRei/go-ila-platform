@@ -1,14 +1,10 @@
 import { z } from 'zod'
 
 /**
- * Skema validasi mengikuti aturan backend agar pengguna mendapat pesan
- * sebelum permintaan dikirim, bukan sesudah.
+ * Skema validasi autentikasi mengikuti aturan backend agar pengguna mendapat
+ * umpan balik sebelum permintaan dikirim.
  */
 
-/**
- * Satu kolom untuk email atau username. Pembedanya sederhana: yang memuat
- * `@` dianggap email, sisanya username. Backend mencocokkan keduanya.
- */
 const identifierField = z
   .string()
   .trim()
@@ -24,7 +20,7 @@ export const loginSchema = z.object({
   rememberMe: z.boolean(),
 })
 
-/** Username dipakai untuk masuk, jadi bentuknya dibatasi dan mudah diingat. */
+/** Username unik dipakai sebagai identitas utama dan untuk masuk. */
 const usernameField = z
   .string()
   .trim()
@@ -32,45 +28,82 @@ const usernameField = z
   .max(32, 'Username maksimal 32 karakter')
   .regex(/^[a-zA-Z0-9._-]+$/, 'Hanya huruf, angka, titik, garis bawah, dan strip')
 
-/**
- * Nomor telepon opsional. Yang diperiksa hanya bentuk kasar karena nomor
- * tidak dipakai untuk verifikasi; backend menyisakan angka dan tanda +.
- */
-const phoneField = z
-  .string()
-  .trim()
-  .refine((value) => value === '' || /^\+?[0-9\s-]{7,20}$/.test(value), {
-    message: 'Nomor telepon tidak sah',
-  })
+export type PasswordRuleStatus = {
+  minLength: boolean
+  hasUpper: boolean
+  hasDigit: boolean
+  hasSymbol: boolean
+  allPassed: boolean
+  missingLabels: string[]
+}
 
-export const registerSchema = z.object({
-  name: z.string().trim().min(3, 'Nama minimal 3 karakter').max(100, 'Nama maksimal 100 karakter'),
-  username: usernameField,
+/**
+ * evaluatePasswordRules mengevaluasi syarat kata sandi pendaftaran baru:
+ * minimal 8 karakter, huruf besar, angka, dan simbol.
+ * Aturan ini hanya untuk akun baru; login akun lama tidak terpengaruh.
+ */
+export function evaluatePasswordRules(password: string): PasswordRuleStatus {
+  const minLength = password.length >= 8 && password.length <= 72
+  const hasUpper = /[A-Z]/.test(password)
+  const hasDigit = /[0-9]/.test(password)
+  const hasSymbol = /[^A-Za-z0-9\s]/.test(password)
+
+  const missingLabels: string[] = []
+  if (!minLength) missingLabels.push('minimal 8 karakter')
+  if (!hasUpper) missingLabels.push('huruf besar')
+  if (!hasDigit) missingLabels.push('angka')
+  if (!hasSymbol) missingLabels.push('simbol')
+
+  return {
+    minLength,
+    hasUpper,
+    hasDigit,
+    hasSymbol,
+    allPassed: missingLabels.length === 0,
+    missingLabels,
+  }
+}
+
+export function formatPasswordRequirementError(missingLabels: string[]): string {
+  if (missingLabels.length === 0) return ''
+  if (missingLabels.length === 1) return `Perlu ${missingLabels[0]}`
+  const head = missingLabels.slice(0, -1).join(', ')
+  const tail = missingLabels[missingLabels.length - 1]
+  return `Perlu ${head}, dan ${tail}`
+}
+
+export const registerEmailSchema = z.object({
   email: z.string().trim().min(1, 'Email wajib diisi').email('Format email tidak sah'),
-  phone: phoneField,
-  password: z
-    .string()
-    .min(10, 'Password minimal 10 karakter')
-    .max(72, 'Password maksimal 72 karakter'),
-  // Backend mewajibkan persetujuan Syarat Layanan, Kebijakan Privasi, dan
-  // Kebijakan Penggunaan Wajar sebelum akun dibuat.
-  acceptTerms: z.boolean().refine((value) => value, {
-    message: 'Anda harus menyetujui syarat dan kebijakan',
-  }),
 })
 
+export const registerSchema = z
+  .object({
+    username: usernameField,
+    password: z
+      .string()
+      .max(72, 'Kata sandi maksimal 72 karakter')
+      .superRefine((value, ctx) => {
+        const status = evaluatePasswordRules(value)
+        if (!status.allPassed) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: formatPasswordRequirementError(status.missingLabels),
+          })
+        }
+      }),
+    confirmPassword: z.string().min(1, 'Konfirmasi kata sandi wajib diisi'),
+    acceptTerms: z.boolean().refine((value) => value, {
+      message: 'Anda harus menyetujui syarat dan kebijakan',
+    }),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Konfirmasi kata sandi tidak cocok',
+  })
+
 export type LoginFormValues = z.infer<typeof loginSchema>
+export type RegisterEmailFormValues = z.infer<typeof registerEmailSchema>
 export type RegisterFormValues = z.infer<typeof registerSchema>
 
-/** Langkah pendaftaran dipisah menjadi 2 tahap agar ringkas dan cepat. */
-export const REGISTER_STEPS = ['Akun', 'Keamanan'] as const
+export const REGISTER_STEPS = ['Verifikasi Email', 'Buat Akun'] as const
 export type RegisterStep = (typeof REGISTER_STEPS)[number]
-
-/**
- * Field yang diperiksa pada tiap langkah. Pengguna tidak bisa lanjut
- * sebelum bagiannya sah, tetapi validasi akhir tetap dilakukan saat kirim.
- */
-export const REGISTER_STEP_FIELDS: Record<RegisterStep, (keyof RegisterFormValues)[]> = {
-  Akun: ['name', 'username', 'email', 'phone'],
-  Keamanan: ['password', 'acceptTerms'],
-}

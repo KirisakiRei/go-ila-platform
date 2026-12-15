@@ -26,21 +26,38 @@ const MaxAttempts = 5
 // RetryDelay adalah jeda antarpercobaan; cukup longgar agar tidak membanjiri SMTP.
 const RetryDelay = 5 * time.Minute
 
-// Worker mengirim antrean surel secara berkala.
+// Worker mengirim antrean surel secara berkala atau segera saat dibangunkan.
 type Worker struct {
 	store  OutboxStore
 	sender Sender
 	logger *slog.Logger
 	now    func() time.Time
+	wake   chan struct{}
 }
 
 // NewWorker merangkai pengirim antrean.
 func NewWorker(store OutboxStore, sender Sender, logger *slog.Logger) *Worker {
-	return &Worker{store: store, sender: sender, logger: logger, now: func() time.Time { return time.Now().UTC() }}
+	return &Worker{
+		store:  store,
+		sender: sender,
+		logger: logger,
+		now:    func() time.Time { return time.Now().UTC() },
+		wake:   make(chan struct{}, 1),
+	}
 }
 
-// Run mengirim antrean tiap interval sampai konteks selesai.
-// Interval sengaja jarang: surel transaksional tidak butuh latensi rendah.
+// Wake meminta worker segera mengirim antrean tanpa menunggu interval berikutnya.
+func (w *Worker) Wake() {
+	if w == nil || w.wake == nil {
+		return
+	}
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Run mengirim antrean tiap interval atau segera saat Wake dipanggil.
 func (w *Worker) Run(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 30 * time.Second
@@ -52,6 +69,8 @@ func (w *Worker) Run(ctx context.Context, interval time.Duration) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-w.wake:
+			w.Drain(ctx)
 		case <-ticker.C:
 			w.Drain(ctx)
 		}
@@ -110,6 +129,32 @@ func Render(row model.EmailOutbox, tokens TokenSource) (Message, error) {
 	name := strings.TrimSpace(payload.Name)
 	if name == "" {
 		name = "Pengguna"
+	}
+
+	if row.Template == "register_otp" {
+		if tokens == nil {
+			return Message{}, errTokenGone
+		}
+		rawCode, ok := tokens.TokenFor(row.ID)
+		if !ok || strings.TrimSpace(rawCode) == "" {
+			return Message{}, errTokenGone
+		}
+		return Message{
+			To:      row.ToEmail,
+			Subject: rawCode + " adalah kode verifikasi Imaginary Liquidity Anda",
+			Body: "Kode verifikasi pendaftaran Anda: " + rawCode + "\n\n" +
+				"Masukkan 6 digit kode tersebut pada halaman pendaftaran. Kode berlaku 10 menit.\n" +
+				"Jangan bagikan kode ini kepada siapa pun.\n",
+			HTML: renderOTPHTML(emailOTPLayoutData{
+				Preheader: "Kode verifikasi pendaftaran Anda adalah " + rawCode + " (berlaku 10 menit).",
+				Eyebrow:   "Verifikasi Pendaftaran",
+				Heading:   "Kode verifikasi email Anda",
+				Intro:     "Masukkan 6 digit kode berikut untuk melanjutkan pembuatan akun di ILA Platform.",
+				Code:      rawCode,
+				Highlight: "Kode berlaku selama 10 menit. Jangan bagikan kode ini kepada siapa pun.",
+				Footnote:  "Jika Anda tidak sedang mendaftar di Imaginary Liquidity, abaikan email ini.",
+			}),
+		}, nil
 	}
 
 	link := payload.Link

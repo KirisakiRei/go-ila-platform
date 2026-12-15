@@ -77,8 +77,9 @@ func SystemOps(cfg *config.Config, db *gorm.DB, logger *slog.Logger) service.Adm
 type OpsiBackendAPI func(*konfigurasiBackendAPI)
 
 type konfigurasiBackendAPI struct {
-	strategi *runner.Settings
-	tgClient *telegram.Client
+	strategi  *runner.Settings
+	tgClient  *telegram.Client
+	emailWake func()
 	// latar menerima pekerjaan latar yang perlu dijalankan pemanggil.
 	latar func([]func(ctx context.Context))
 }
@@ -104,6 +105,11 @@ func DenganPekerjaanLatar(terima func([]func(ctx context.Context))) OpsiBackendA
 // DenganTelegramClient memakai klien telegram yang sudah disiapkan pemanggil.
 func DenganTelegramClient(c *telegram.Client) OpsiBackendAPI {
 	return func(k *konfigurasiBackendAPI) { k.tgClient = c }
+}
+
+// DenganEmailWake membangunkan worker email segera setelah surel baru masuk antrean.
+func DenganEmailWake(fn func()) OpsiBackendAPI {
+	return func(k *konfigurasiBackendAPI) { k.emailWake = fn }
 }
 
 // NewBackendAPI merangkai seluruh endpoint backend-api.
@@ -356,7 +362,9 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	pageService := service.NewPageService(repository.NewPageRepository(db))
 
 	// Alur akun: lupa sandi, verifikasi email, onboarding (plans/17).
-	emailRepo := repository.NewEmailRepository(db)
+	emailRepo := repository.NewEmailRepository(db).WithOnEnqueue(pilihan.emailWake)
+	registrationOTPService := service.NewRegistrationOTPService(emailRepo, userRepo)
+	authService = service.WithRegistrationOTP(authService, registrationOTPService)
 	emailAccountStore := &emailAccountStoreAdapter{
 		UserRepository:   userRepo,
 		EmailRepository:  emailRepo,
@@ -633,6 +641,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	authHandler.SetInviteRegistrar(inviteService)
 	authHandler.SetInviteFailLimiter(middleware.NewLoginLimiter(), logger)
 	authHandler.SetTurnstile(turnstileVerifier)
+	authHandler.SetRegistrationOTP(registrationOTPService)
 	legalHandler := handler.NewLegalHandler(legalService)
 
 	// Alamat surel dipakai sebagai label di aplikasi authenticator.
@@ -742,6 +751,10 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	{
 		loginIPLimiter := middleware.NewRateLimiter(20, time.Minute)
 		twoFactorLimiter := middleware.NewRateLimiter(10, time.Minute)
+		otpRequestLimiter := middleware.NewRateLimiter(5, time.Minute)
+		otpVerifyLimiter := middleware.NewRateLimiter(15, time.Minute)
+		auth.POST("/register/otp/request", middleware.RateLimitByIP(otpRequestLimiter), authHandler.RequestRegisterOTP)
+		auth.POST("/register/otp/verify", middleware.RateLimitByIP(otpVerifyLimiter), authHandler.VerifyRegisterOTP)
 		auth.POST("/register", authHandler.Register)
 		auth.POST("/login", middleware.RateLimitByIP(loginIPLimiter), authHandler.Login)
 		auth.POST("/verify-2fa", middleware.RateLimitByIP(twoFactorLimiter), authHandler.VerifyTwoFactor)

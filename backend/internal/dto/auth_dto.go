@@ -2,14 +2,16 @@ package dto
 
 // RegisterRequest adalah payload pendaftaran akun.
 //
-// Username dan Phone tidak wajib agar klien lama tetap berjalan; bila
-// dikirim, keduanya divalidasi keunikan dan formatnya (plans/09 §3).
+// Name dan Phone bersifat opsional. Pada alur pendaftaran 2 langkah baru,
+// pengguna memverifikasi email lewat OTP terlebih dahulu lalu mengirimkan
+// SignupToken bersama Username dan Password.
 type RegisterRequest struct {
-	Name     string `json:"name" binding:"required,min=3,max=100"`
-	Username string `json:"username" binding:"omitempty,min=3,max=32"`
-	Email    string `json:"email" binding:"required,email,max=150"`
-	Phone    string `json:"phone" binding:"omitempty,max=24"`
-	Password string `json:"password" binding:"required,min=10,max=72"`
+	Name        string `json:"name" binding:"omitempty,max=100"`
+	Username    string `json:"username" binding:"omitempty,min=3,max=32"`
+	Email       string `json:"email" binding:"required,email,max=150"`
+	Phone       string `json:"phone" binding:"omitempty,max=24"`
+	Password    string `json:"password" binding:"required,min=8,max=72"`
+	SignupToken string `json:"signup_token,omitempty"`
 	// AcceptTerms menandai centang Syarat & Ketentuan + Kebijakan Privasi.
 	// Registrasi tanpa centang ditolak (plans/09 §3).
 	AcceptTerms bool `json:"accept_terms"`
@@ -18,6 +20,33 @@ type RegisterRequest struct {
 	InviteCode string `json:"invite_code,omitempty"`
 	// TurnstileToken adalah token verifikasi Cloudflare Turnstile dari frontend.
 	TurnstileToken string `json:"turnstile_token,omitempty"`
+}
+
+// RegisterOTPRequest meminta pengiriman kode OTP 6 digit ke alamat email calon pengguna.
+type RegisterOTPRequest struct {
+	Email          string `json:"email" binding:"required,email,max=150"`
+	InviteCode     string `json:"invite_code,omitempty"`
+	TurnstileToken string `json:"turnstile_token,omitempty"`
+}
+
+// RegisterOTPResponse mengembalikan jeda kirim ulang dan masa berlaku OTP.
+type RegisterOTPResponse struct {
+	Email             string `json:"email"`
+	ResendAfterSecond int    `json:"resend_after_seconds"`
+	ExpiresInSeconds  int    `json:"expires_in_seconds"`
+}
+
+// RegisterOTPVerifyRequest memverifikasi 6 digit OTP untuk membuka langkah buat akun.
+type RegisterOTPVerifyRequest struct {
+	Email string `json:"email" binding:"required,email,max=150"`
+	Code  string `json:"code" binding:"required,min=6,max=10"`
+}
+
+// RegisterOTPVerifyResponse membawa token pendaftaran sekali pakai yang valid 15 menit.
+type RegisterOTPVerifyResponse struct {
+	Email       string `json:"email"`
+	SignupToken string `json:"signup_token"`
+	ExpiresAt   string `json:"expires_at"`
 }
 
 // LoginRequest menerima email ATAU username pada kolom yang sama.
@@ -49,8 +78,9 @@ type UserResponse struct {
 	Tier     string `json:"tier"`
 	// IdleWarning memutuskan apakah modal "masih di sini?" ditampilkan.
 	// Batas diam di server tidak terpengaruh nilai ini (plans/23 §5).
-	IdleWarning bool   `json:"idle_warning"`
-	CreatedAt   string `json:"created_at"`
+	IdleWarning     bool    `json:"idle_warning"`
+	EmailVerifiedAt *string `json:"email_verified_at,omitempty"`
+	CreatedAt       string  `json:"created_at"`
 }
 
 // LoginResponse membawa data akun; token sesi dikirim lewat cookie HttpOnly

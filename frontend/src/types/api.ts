@@ -61,12 +61,14 @@ export type LoginPayload = {
 }
 
 export type RegisterPayload = {
-  name: string
-  /** Wajib diisi backend hari ini; lihat plans/09 untuk aturan final. */
+  /** Nama opsional; bila kosong backend memakai username. */
+  name?: string
   username: string
   email: string
-  phone: string
+  phone?: string
   password: string
+  /** Token sekali pakai hasil verifikasi OTP email pada langkah 1. */
+  signup_token?: string
   /** Wajib true: backend menolak pendaftaran tanpa persetujuan. */
   accept_terms: boolean
   /**
@@ -76,6 +78,24 @@ export type RegisterPayload = {
   invite_code?: string
   /** Token verifikasi Cloudflare Turnstile bila aktif di server. */
   turnstile_token?: string
+}
+
+export type RegisterOTPRequestPayload = {
+  email: string
+  invite_code?: string
+  turnstile_token?: string
+}
+
+export type RegisterOTPResult = {
+  email: string
+  resend_after_seconds: number
+  expires_in_seconds: number
+}
+
+export type RegisterOTPVerifyResult = {
+  email: string
+  signup_token: string
+  expires_at: string
 }
 
 export type LoginResult = {

@@ -85,32 +85,83 @@ describe('LoginPage', () => {
 })
 
 describe('RegisterForm', () => {
-  // Pendaftaran dibagi dua langkah (Akun -> Keamanan).
-  it('menampilkan pesan saat password terlalu pendek', async () => {
-    const user = userEvent.setup()
-    renderWithProviders(<RegisterForm />)
-
-    await user.type(screen.getByLabelText('Nama lengkap'), 'Budi Santoso')
-    await user.type(screen.getByLabelText('Username'), 'budi.santoso')
-    await user.type(screen.getByLabelText('Email'), 'budi@example.com')
-    await user.click(screen.getByRole('button', { name: 'Lanjut' }))
-
-    await user.type(await screen.findByLabelText('Password'), 'pendek')
-    await user.click(screen.getByRole('button', { name: 'Buat akun' }))
-
-    expect(await screen.findByText(/minimal 10/i)).toBeInTheDocument()
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
-  it('menahan langkah pertama bila username tidak sah', async () => {
+  it('menjalankan alur 2 langkah: email -> OTP -> username & password dengan checklist', async () => {
     const user = userEvent.setup()
+    const requestSpy = vi.spyOn(authApi, 'requestRegisterOTP').mockResolvedValue({
+      email: 'budi@example.com',
+      resend_after_seconds: 60,
+      expires_in_seconds: 600,
+    })
+    const verifySpy = vi.spyOn(authApi, 'verifyRegisterOTP').mockResolvedValue({
+      email: 'budi@example.com',
+      signup_token: 'tok-signup-123',
+      expires_at: '2026-12-27T00:00:00Z',
+    })
+    const registerSpy = vi.spyOn(authApi, 'register').mockResolvedValue({
+      step: 'complete',
+      expires_at: '2026-12-27T00:00:00Z',
+      user: {
+        id: 'u-new',
+        name: 'budi_trader',
+        username: 'budi_trader',
+        email: 'budi@example.com',
+        phone: '',
+        role: 'user',
+        tier: 'free',
+        idle_warning: false,
+        email_verified_at: '2026-12-15T14:00:00Z',
+        created_at: '2026-12-15T14:00:00Z',
+        updated_at: '2026-12-15T14:00:00Z',
+      },
+    })
+
     renderWithProviders(<RegisterForm />)
 
-    await user.type(screen.getByLabelText('Nama lengkap'), 'Budi Santoso')
-    await user.type(screen.getByLabelText('Username'), 'budi santoso')
+    // Step 1A: Email
     await user.type(screen.getByLabelText('Email'), 'budi@example.com')
-    await user.click(screen.getByRole('button', { name: 'Lanjut' }))
+    await user.click(screen.getByRole('button', { name: /Kirim Kode OTP/i }))
+    await waitFor(() => {
+      expect(requestSpy).toHaveBeenCalledWith({ email: 'budi@example.com' })
+    })
 
-    expect(await screen.findByText(/Hanya huruf, angka/i)).toBeInTheDocument()
-    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    // Step 1B: 6-digit OTP auto-verifies
+    const firstDigit = await screen.findByLabelText('Digit 1 dari 6')
+    await user.type(firstDigit, '123456')
+    await waitFor(() => {
+      expect(verifySpy).toHaveBeenCalledWith('budi@example.com', '123456')
+    })
+
+    // Step 2: Username + Password checklist + Konfirmasi
+    const usernameInput = await screen.findByLabelText('Username')
+    expect(screen.queryByLabelText('Nama lengkap')).not.toBeInTheDocument()
+
+    await user.type(usernameInput, 'budi_trader')
+    await user.type(screen.getByLabelText('Kata sandi'), 'lemahaja')
+    await user.type(screen.getByLabelText('Konfirmasi kata sandi'), 'lemahaja')
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: /Buat Akun/i }))
+
+    expect(await screen.findByText(/Perlu huruf besar, angka, dan simbol/i)).toBeInTheDocument()
+    expect(registerSpy).not.toHaveBeenCalled()
+
+    await user.clear(screen.getByLabelText('Kata sandi'))
+    await user.clear(screen.getByLabelText('Konfirmasi kata sandi'))
+    await user.type(screen.getByLabelText('Kata sandi'), 'Kuat123!')
+    await user.type(screen.getByLabelText('Konfirmasi kata sandi'), 'Kuat123!')
+    await user.click(screen.getByRole('button', { name: /Buat Akun/i }))
+
+    await waitFor(() => {
+      expect(registerSpy).toHaveBeenCalledWith({
+        username: 'budi_trader',
+        email: 'budi@example.com',
+        password: 'Kuat123!',
+        signup_token: 'tok-signup-123',
+        accept_terms: true,
+      })
+    })
   })
 })

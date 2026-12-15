@@ -100,6 +100,7 @@ func main() {
 		&model.BugReport{}, &model.BugReportAttachment{},
 		&model.EmailOutbox{},
 		&model.EmailToken{},
+		&model.RegistrationOTP{},
 		&model.PairCategory{},
 		&model.PairGroup{},
 		&model.TradingPair{},

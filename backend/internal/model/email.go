@@ -74,3 +74,31 @@ func (e *EmailToken) BeforeCreate(_ *gorm.DB) error {
 	}
 	return nil
 }
+
+// RegistrationOTP menyimpan kode verifikasi 6 digit dan token pendaftaran sekali
+// pakai selama proses registrasi 2 langkah. Hanya hash SHA-256 yang tersimpan.
+type RegistrationOTP struct {
+	ID              string     `gorm:"primaryKey;type:varchar(36)" json:"id"`
+	Email           string     `gorm:"type:varchar(150);index;not null" json:"email"`
+	CodeHash        string     `gorm:"type:varchar(64);index;not null" json:"-"`
+	Attempts        int        `gorm:"not null;default:0" json:"attempts"`
+	ExpiresAt       time.Time  `gorm:"index;not null" json:"expires_at"`
+	VerifiedAt      *time.Time `json:"verified_at,omitempty"`
+	SignupTokenHash string     `gorm:"type:varchar(64);index;not null;default:''" json:"-"`
+	SignupExpiresAt *time.Time `json:"signup_expires_at,omitempty"`
+	UsedAt          *time.Time `json:"used_at,omitempty"`
+	CreatedAt       time.Time  `gorm:"index;not null" json:"created_at"`
+}
+
+// TableName menetapkan nama tabel tanpa bentuk jamak.
+func (RegistrationOTP) TableName() string {
+	return "registration_otp"
+}
+
+// BeforeCreate mengisi ID bila kosong.
+func (r *RegistrationOTP) BeforeCreate(_ *gorm.DB) error {
+	if r.ID == "" {
+		r.ID = uuid.NewString()
+	}
+	return nil
+}

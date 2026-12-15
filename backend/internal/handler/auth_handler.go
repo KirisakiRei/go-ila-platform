@@ -42,10 +42,11 @@ type AuthHandler struct {
 	// agar kode tidak bisa di-brute-force saat mode invite-only aktif.
 	inviteFailLimiter LoginLimiter
 	// turnstile memeriksa tantangan manusia pada pendaftaran.
-	turnstile turnstile.Verifier
-	logger    *slog.Logger
-	cookies   session.Config
-	jwtExpiry time.Duration
+	turnstile       turnstile.Verifier
+	registrationOTP service.RegistrationOTPService
+	logger          *slog.Logger
+	cookies         session.Config
+	jwtExpiry       time.Duration
 }
 
 // InviteRegistrar memakai satu undangan lalu membuat akun.
@@ -107,6 +108,11 @@ func (h *AuthHandler) SetTurnstile(verifier turnstile.Verifier) {
 	h.turnstile = verifier
 }
 
+// SetRegistrationOTP memasang layanan verifikasi OTP email untuk pendaftaran 2 langkah.
+func (h *AuthHandler) SetRegistrationOTP(otp service.RegistrationOTPService) {
+	h.registrationOTP = otp
+}
+
 // WithSessionRevoker menyambungkan verifikasi token dan pencabutan sesi ke DB
 // agar Logout langsung menandai sesi dicabut dan login ulang menimpa sesi lama.
 func (h *AuthHandler) WithSessionRevoker(issuer service.TokenIssuer, revoker sessionIDRevoker) *AuthHandler {
@@ -139,6 +145,86 @@ func (h *AuthHandler) gateTertutup(ctx context.Context) bool {
 	return h.accessGate.InviteOnly(ctx)
 }
 
+// RequestRegisterOTP menangani POST /api/v1/auth/register/otp/request.
+func (h *AuthHandler) RequestRegisterOTP(c *gin.Context) {
+	if h.registrationOTP == nil {
+		c.Error(apperror.ErrNotFound)
+		return
+	}
+	var req dto.RegisterOTPRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	if h.turnstile != nil && h.turnstile.Enabled() {
+		if err := h.turnstile.Verify(c.Request.Context(), req.TurnstileToken, c.ClientIP()); err != nil {
+			c.Error(httpx.WrapValidation(err.Error()))
+			return
+		}
+	}
+	// Selama mode undangan aktif, verifikasi kode undangan sebelum mengirim OTP
+	// agar alamat email tidak bisa dipakai membanjiri pengiriman tanpa undangan sah.
+	if h.gateTertutup(c.Request.Context()) {
+		inviteKey := "invite:" + c.ClientIP()
+		if h.inviteFailLimiter != nil && h.inviteFailLimiter.Blocked(inviteKey) {
+			retry := int(h.inviteFailLimiter.RetryAfter(inviteKey).Seconds())
+			if retry < 1 {
+				retry = 60
+			}
+			c.Header("Retry-After", strconv.Itoa(retry))
+			c.Error(errors.Join(apperror.ErrTooManyRequests,
+				errors.New("Terlalu banyak percobaan kode undangan yang gagal. Coba lagi beberapa menit lagi.")))
+			return
+		}
+		code := strings.TrimSpace(req.InviteCode)
+		if code == "" || h.invites == nil {
+			if h.inviteFailLimiter != nil {
+				h.inviteFailLimiter.Fail(inviteKey)
+			}
+			c.Error(ErrPendaftaranTertutup)
+			return
+		}
+		type inviteChecker interface {
+			Periksa(ctx context.Context, code string) (*dto.InvitePublic, error)
+		}
+		if checker, ok := h.invites.(inviteChecker); ok {
+			if _, err := checker.Periksa(c.Request.Context(), code); err != nil {
+				if h.inviteFailLimiter != nil {
+					h.inviteFailLimiter.Fail(inviteKey)
+				}
+				c.Error(err)
+				return
+			}
+		}
+	}
+
+	res, err := h.registrationOTP.RequestOTP(c.Request.Context(), req.Email)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Kode OTP dikirim ke email Anda", res)
+}
+
+// VerifyRegisterOTP menangani POST /api/v1/auth/register/otp/verify.
+func (h *AuthHandler) VerifyRegisterOTP(c *gin.Context) {
+	if h.registrationOTP == nil {
+		c.Error(apperror.ErrNotFound)
+		return
+	}
+	var req dto.RegisterOTPVerifyRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	res, err := h.registrationOTP.VerifyOTP(c.Request.Context(), req.Email, req.Code)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Email berhasil diverifikasi", res)
+}
+
 // Register menangani POST /api/v1/auth/register.
 func (h *AuthHandler) Register(c *gin.Context) {
 	var req dto.RegisterRequest
@@ -147,8 +233,10 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
-	// Verifikasi Cloudflare Turnstile bila aktif di server (baik jalur undangan maupun publik).
-	if h.turnstile != nil && h.turnstile.Enabled() {
+	// Pada alur 2 langkah, Turnstile sudah diverifikasi saat meminta OTP email.
+	// Untuk permintaan langsung tanpa signup_token, tetap periksa Turnstile.
+	hasSignupToken := h.registrationOTP != nil && strings.TrimSpace(req.SignupToken) != ""
+	if !hasSignupToken && h.turnstile != nil && h.turnstile.Enabled() {
 		if err := h.turnstile.Verify(c.Request.Context(), req.TurnstileToken, c.ClientIP()); err != nil {
 			c.Error(httpx.WrapValidation(err.Error()))
 			return
@@ -200,6 +288,12 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		if h.inviteFailLimiter != nil {
 			h.inviteFailLimiter.Reset(inviteKey)
 		}
+		if hasSignupToken {
+			if loginRes, ok := h.tryAutoLoginAfterRegister(c, result); ok {
+				httpx.Created(c, "Akun berhasil dibuat lewat undangan", loginRes)
+				return
+			}
+		}
 		httpx.Created(c, "Akun berhasil dibuat lewat undangan", result)
 		return
 	}
@@ -221,11 +315,48 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		c.Error(err)
 		return
 	}
-
 	if h.registerLimiter != nil {
 		h.registerLimiter.Record(c.ClientIP(), strings.ToLower(strings.TrimSpace(req.Email)))
 	}
+	if hasSignupToken {
+		if loginRes, ok := h.tryAutoLoginAfterRegister(c, result); ok {
+			httpx.Created(c, "Akun berhasil dibuat", loginRes)
+			return
+		}
+	}
 	httpx.Created(c, "Akun berhasil dibuat", result)
+}
+
+func (h *AuthHandler) tryAutoLoginAfterRegister(c *gin.Context, user *dto.UserResponse) (*dto.LoginResponse, bool) {
+	if user == nil || user.ID == "" {
+		return nil, false
+	}
+	type sessionIssuerAfterRegister interface {
+		IssueSessionForUser(ctx context.Context, userID string, device service.LoginContext) (*dto.LoginResponse, error)
+	}
+	issuer, ok := h.authService.(sessionIssuerAfterRegister)
+	if !ok {
+		return nil, false
+	}
+	deviceID, _ := h.cookies.EnsureDeviceID(c)
+	prevSessionID, _ := h.currentCookieSession(c)
+	loginRes, err := issuer.IssueSessionForUser(c.Request.Context(), user.ID, service.LoginContext{
+		UserAgent:         c.Request.UserAgent(),
+		DeviceID:          deviceID,
+		PreviousSessionID: prevSessionID,
+	})
+	if err != nil {
+		return nil, false
+	}
+	expiresAt, err := time.Parse(time.RFC3339, loginRes.ExpiresAt)
+	if err != nil {
+		return nil, false
+	}
+	if err := h.issueCookies(c, loginRes.Token, expiresAt); err != nil {
+		return nil, false
+	}
+	loginRes.Token = ""
+	return loginRes, true
 }
 
 // Login menangani POST /api/v1/auth/login dengan batas percobaan.

@@ -168,3 +168,98 @@ func renderHTML(data emailLayoutData) string {
 		footnote,
 	)
 }
+
+type emailOTPLayoutData struct {
+	Preheader string
+	Eyebrow   string
+	Heading   string
+	Intro     string
+	Code      string
+	Highlight string
+	Footnote  string
+}
+
+// renderOTPHTML menyusun surel kode OTP 6 digit bergaya monokrom rekavia.com.
+func renderOTPHTML(data emailOTPLayoutData) string {
+	baseURL := strings.TrimRight(strings.TrimSpace(PublicBaseURL), "/")
+	logoURL := ""
+	if strings.HasPrefix(baseURL, "https://") || strings.HasPrefix(baseURL, "http://") {
+		logoURL = baseURL + "/brand/logo-dark-64.png"
+	}
+
+	preheader := html.EscapeString(data.Preheader)
+	eyebrow := html.EscapeString(data.Eyebrow)
+	heading := html.EscapeString(data.Heading)
+	intro := html.EscapeString(data.Intro)
+	code := html.EscapeString(data.Code)
+	highlight := html.EscapeString(data.Highlight)
+	footnote := html.EscapeString(data.Footnote)
+
+	logoBlock := ""
+	if logoURL != "" {
+		logoBlock = fmt.Sprintf(
+			`<img src="%s" alt="ILA" width="24" height="33" style="display:block;border:0;height:28px;width:auto;" />`,
+			html.EscapeString(logoURL),
+		)
+	}
+
+	return fmt.Sprintf(`<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>%s</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#f4f4f5;-webkit-font-smoothing:antialiased;">
+    <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">%s</div>
+    <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;background-color:#f4f4f5;">
+      <tr>
+        <td align="center" style="padding:32px 16px;">
+          <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="max-width:520px;border-collapse:collapse;background-color:#ffffff;border:1px solid #e4e4e7;border-radius:16px;overflow:hidden;">
+            <tr>
+              <td style="background-color:#050507;padding:22px 28px;">
+                <table role="presentation" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+                  <tr>
+                    <td style="vertical-align:middle;padding-right:12px;">%s</td>
+                    <td style="vertical-align:middle;">
+                      <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;font-weight:700;letter-spacing:-0.01em;color:#ffffff;line-height:1.15;">ILA Platform</div>
+                      <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:11px;color:#a1a1aa;letter-spacing:0.06em;text-transform:uppercase;margin-top:2px;">Imaginary Liquidity</div>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:30px 28px 24px 28px;">
+                <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#71717a;">%s</div>
+                <div style="margin-top:6px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:21px;font-weight:700;letter-spacing:-0.02em;line-height:1.3;color:#09090b;">%s</div>
+                <div style="margin-top:14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#52525b;">%s</div>
+                <div style="margin-top:24px;padding:18px 20px;background-color:#f4f4f5;border:1px solid #e4e4e7;border-radius:12px;text-align:center;">
+                  <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:32px;font-weight:700;letter-spacing:0.28em;color:#09090b;line-height:1.2;">%s</div>
+                </div>
+                <div style="margin-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.55;color:#52525b;">%s</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="background-color:#fafafa;border-top:1px solid #f4f4f5;padding:16px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:11px;line-height:1.6;color:#71717a;">
+                <div>%s</div>
+                <div style="margin-top:6px;color:#a1a1aa;">Imaginary Liquidity · rekavia.com</div>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`,
+		heading,
+		preheader,
+		logoBlock,
+		eyebrow,
+		heading,
+		intro,
+		code,
+		highlight,
+		footnote,
+	)
+}

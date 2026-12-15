@@ -45,6 +45,8 @@ type authService struct {
 	legal LegalSignupRecorder
 	// signupSubscriber menyiapkan langganan default saat pendaftaran baru.
 	signupSubscriber UserSignupSubscriber
+	// registrationOTP memverifikasi token hasil OTP email pada pendaftaran baru.
+	registrationOTP RegistrationOTPVerifier
 	// gate & challenges membuat 2FA opsional untuk user.
 	gate       TwoFactorGate
 	challenges *challengeService
@@ -70,6 +72,19 @@ type LegalSignupRecorder interface {
 // UserSignupSubscriber menyiapkan langganan pair bawaan saat pendaftaran.
 type UserSignupSubscriber interface {
 	SubscribeDefaults(ctx context.Context, userID string) error
+}
+
+// RegistrationOTPVerifier mengonsumsi token pendaftaran sekali pakai hasil OTP email.
+type RegistrationOTPVerifier interface {
+	ConsumeSignupToken(ctx context.Context, email, signupToken string) error
+}
+
+// WithRegistrationOTP mewajibkan verifikasi OTP email dan aturan sandi baru saat daftar.
+func WithRegistrationOTP(s AuthService, verifier RegistrationOTPVerifier) AuthService {
+	if svc, ok := s.(*authService); ok {
+		svc.registrationOTP = verifier
+	}
+	return s
 }
 
 // WithTwoFactor menambahkan 2FA opsional ke pintu masuk user.
@@ -137,10 +152,23 @@ func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*d
 		return nil, validation("gunakan alamat email pribadi yang aktif, bukan layanan email sementara")
 	}
 	username := normalizeUsername(req.Username)
-
+	requireOTP := s.registrationOTP != nil
+	if requireOTP || strings.TrimSpace(req.Name) == "" {
+		if username == "" {
+			return nil, validation("username wajib diisi")
+		}
+	}
 	if username != "" {
 		if !isValidUsername(username) {
+			if requireOTP {
+				return nil, validation("username hanya boleh memuat huruf kecil, angka, titik, garis bawah, atau strip (3-32 karakter)")
+			}
 			return nil, apperror.ErrBadRequest
+		}
+	}
+	if requireOTP || strings.TrimSpace(req.SignupToken) != "" {
+		if err := ValidateRegistrationPassword(req.Password); err != nil {
+			return nil, err
 		}
 	}
 
@@ -157,11 +185,24 @@ func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*d
 	if username != "" {
 		_, err := s.userRepo.FindByUsername(ctx, username)
 		if err == nil {
+			if requireOTP {
+				return nil, errors.Join(apperror.ErrAlreadyExists, errors.New("Username sudah digunakan. Pilih username lain."))
+			}
 			return nil, apperror.ErrAlreadyExists
 		}
 		if err != apperror.ErrNotFound {
 			return nil, err
 		}
+	}
+
+	// Konsumsi token OTP paling akhir setelah seluruh validasi lain lulus agar
+	// pengguna tidak perlu mengulang OTP bila hanya salah pilih username.
+	otpVerified := false
+	if requireOTP {
+		if err := s.registrationOTP.ConsumeSignupToken(ctx, email, req.SignupToken); err != nil {
+			return nil, err
+		}
+		otpVerified = true
 	}
 
 	hash, err := utils.HashPassword(req.Password)
@@ -170,16 +211,26 @@ func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*d
 	}
 
 	now := s.now()
+	displayName := strings.TrimSpace(req.Name)
+	if displayName == "" {
+		displayName = username
+	}
+	var verifiedAt *time.Time
+	if otpVerified {
+		t := now
+		verifiedAt = &t
+	}
 	user := &model.User{
-		Name:          strings.TrimSpace(req.Name),
-		Username:      username,
-		Phone:         normalizePhone(req.Phone),
-		Email:         email,
-		PasswordHash:  hash,
-		Role:          string(config.RoleUser),
-		Tier:          string(config.TierFree),
-		Status:        "active",
-		NotifyEnabled: true,
+		Name:            displayName,
+		Username:        username,
+		Phone:           normalizePhone(req.Phone),
+		Email:           email,
+		EmailVerifiedAt: verifiedAt,
+		PasswordHash:    hash,
+		Role:            string(config.RoleUser),
+		Tier:            string(config.TierFree),
+		Status:          "active",
+		NotifyEnabled:   true,
 	}
 	user.CreatedAt = now
 	user.UpdatedAt = now
@@ -255,6 +306,18 @@ func (s *authService) LoginWithDevice(ctx context.Context, req dto.LoginRequest,
 	}
 
 	return s.issueSession(ctx, user, device, req.RememberMe)
+}
+
+// IssueSessionForUser menerbitkan sesi langsung setelah pendaftaran ber-OTP selesai.
+func (s *authService) IssueSessionForUser(ctx context.Context, userID string, device LoginContext) (*dto.LoginResponse, error) {
+	user, err := s.userRepo.FindByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if user.Status != "active" {
+		return nil, apperror.ErrForbidden
+	}
+	return s.issueSession(ctx, user, device, true)
 }
 
 // VerifyTwoFactor menuntaskan masuk user setelah kode 2FA diperiksa.
@@ -433,16 +496,22 @@ func normalizePhone(phone string) string {
 }
 
 func toUserResponse(user *model.User) *dto.UserResponse {
+	var emailVerifiedAt *string
+	if user.EmailVerifiedAt != nil {
+		formatted := user.EmailVerifiedAt.UTC().Format(time.RFC3339)
+		emailVerifiedAt = &formatted
+	}
 	return &dto.UserResponse{
-		ID:          user.ID,
-		Name:        user.Name,
-		Username:    user.Username,
-		Email:       user.Email,
-		Phone:       user.Phone,
-		Role:        user.Role,
-		Tier:        user.Tier,
-		IdleWarning: user.IdleWarning,
-		CreatedAt:   user.CreatedAt.Format(time.RFC3339),
+		ID:              user.ID,
+		Name:            user.Name,
+		Username:        user.Username,
+		Email:           user.Email,
+		Phone:           user.Phone,
+		Role:            user.Role,
+		Tier:            user.Tier,
+		IdleWarning:     user.IdleWarning,
+		EmailVerifiedAt: emailVerifiedAt,
+		CreatedAt:       user.CreatedAt.Format(time.RFC3339),
 	}
 }
 

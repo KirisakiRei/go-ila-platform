@@ -1,5 +1,15 @@
 import { request } from './http'
-import type { LoginPayload, LoginResult, OnboardingState, RegisterPayload, SubscriptionBanner, User } from '@/types/api'
+import type {
+  LoginPayload,
+  LoginResult,
+  OnboardingState,
+  RegisterOTPRequestPayload,
+  RegisterOTPResult,
+  RegisterOTPVerifyResult,
+  RegisterPayload,
+  SubscriptionBanner,
+  User,
+} from '@/types/api'
 
 /**
  * Semua panggilan autentikasi terkumpul di satu modul.
@@ -16,6 +26,17 @@ export const authApi = {
     return request<LoginResult>('/auth/verify-2fa', {
       method: 'POST',
       body: { challenge_id: challengeId, code, remember_me: Boolean(rememberMe) },
+    })
+  },
+
+  requestRegisterOTP(payload: RegisterOTPRequestPayload) {
+    return request<RegisterOTPResult>('/auth/register/otp/request', { method: 'POST', body: payload })
+  },
+
+  verifyRegisterOTP(email: string, code: string) {
+    return request<RegisterOTPVerifyResult>('/auth/register/otp/verify', {
+      method: 'POST',
+      body: { email, code },
     })
   },
 

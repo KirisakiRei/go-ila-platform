@@ -1,8 +1,9 @@
+import { useContext } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { authApi } from '@/lib/auth-api'
-import type { LoginPayload, RegisterPayload } from '@/types/api'
-import { useAuthContext } from '../auth-context'
+import type { LoginPayload, RegisterOTPRequestPayload, RegisterPayload } from '@/types/api'
+import { AuthContext, useAuthContext } from '../auth-context'
 
 /**
  * Hanya izinkan path internal satu garis miring (mis. /approve/TOKEN) supaya
@@ -64,10 +65,31 @@ export function useVerifyTwoFactor() {
   })
 }
 
-/** Mutation untuk mendaftar; akun baru belum memiliki sesi. */
+/** Meminta kode OTP 6 digit ke email calon pengguna. */
+export function useRequestRegisterOTP() {
+  return useMutation({
+    mutationFn: (payload: RegisterOTPRequestPayload) => authApi.requestRegisterOTP(payload),
+  })
+}
+
+/** Memverifikasi 6 digit OTP untuk mendapatkan signup_token sekali pakai. */
+export function useVerifyRegisterOTP() {
+  return useMutation({
+    mutationFn: ({ email, code }: { email: string; code: string }) =>
+      authApi.verifyRegisterOTP(email, code),
+  })
+}
+
+/** Mutation untuk mendaftar; sesi langsung aktif bila backend menerbitkan cookie. */
 export function useSignUp() {
+  const auth = useContext(AuthContext)
   return useMutation({
     mutationFn: (payload: RegisterPayload) => authApi.register(payload),
+    onSuccess: (result) => {
+      if (result?.user) {
+        auth?.signIn(result.user)
+      }
+    },
   })
 }
 

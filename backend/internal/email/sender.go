@@ -133,9 +133,19 @@ func randomBoundary() string {
 	return "ila-" + hex.EncodeToString(buf[:])
 }
 
+func randomMessageID(fromAddr string) string {
+	var buf [12]byte
+	_, _ = rand.Read(buf[:])
+	domain := "rekavia.com"
+	if at := strings.LastIndex(fromAddr, "@"); at >= 0 && at+1 < len(fromAddr) {
+		domain = sanitizeHeader(fromAddr[at+1:])
+	}
+	return fmt.Sprintf("<%d.%s@%s>", time.Now().UTC().UnixNano(), hex.EncodeToString(buf[:]), domain)
+}
+
 // render menyusun surel dengan header aman dan format multipart/alternative bila HTML tersedia.
 func (s *SMTPSender) render(msg Message) []byte {
-	_, fromHeader := envelopeFrom(s.cfg.From)
+	fromAddr, fromHeader := envelopeFrom(s.cfg.From)
 	toHeader := sanitizeHeader(msg.To)
 	subjectHeader := mime.QEncoding.Encode("UTF-8", sanitizeHeader(msg.Subject))
 
@@ -143,6 +153,8 @@ func (s *SMTPSender) render(msg Message) []byte {
 	b.WriteString("From: " + fromHeader + "\r\n")
 	b.WriteString("To: " + toHeader + "\r\n")
 	b.WriteString("Subject: " + subjectHeader + "\r\n")
+	b.WriteString("Message-ID: " + randomMessageID(fromAddr) + "\r\n")
+	b.WriteString("Auto-Submitted: auto-generated\r\n")
 	b.WriteString("MIME-Version: 1.0\r\n")
 	b.WriteString("Date: " + time.Now().UTC().Format(time.RFC1123Z) + "\r\n")
 
