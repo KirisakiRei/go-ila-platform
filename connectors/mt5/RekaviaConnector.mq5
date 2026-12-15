@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.24"
+#property version   "1.25"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -580,7 +580,7 @@ void HandleOpenCommand(const string cmdJSON)
    if((side == "BUY" && ((sl > 0.0 && execPrice <= sl) || (tp > 0.0 && execPrice >= tp))) ||
       (side == "SELL" && ((sl > 0.0 && execPrice >= sl) || (tp > 0.0 && execPrice <= tp))))
    {
-      string rej = StringFormat("{"status":"REJECTED","error_code":"PRICE_BEYOND_BARRIER","error_message":"Harga live %s sudah melewati batas SL/TP sinyal"}", DoubleToString(execPrice, digits));
+      string rej = StringFormat("{\"status\":\"REJECTED\",\"error_code\":\"PRICE_BEYOND_BARRIER\",\"error_message\":\"Harga live %s sudah melewati batas SL/TP sinyal\"}", DoubleToString(execPrice, digits));
       string r = "";
       int l = 0;
       if(ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/commands/" + cmdID + "/report", rej, 5000, r, l) != 200)
