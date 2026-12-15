@@ -18,7 +18,7 @@ import {
   type AdminNotice,
 } from '@/features/admin/components/AdminNoticeBanner'
 import { formatDate, formatDateTime } from '@/lib/format'
-import { ALL_TIERS, tierLabel } from '@/lib/tier'
+import { ALL_TIERS, tierLabelAdmin } from '@/lib/tier'
 import {
   Alert,
   Badge,
@@ -595,7 +595,7 @@ function SetujuiPermohonanModal({
               >
                 {ALL_TIERS.map((t) => (
                   <option key={t} value={t}>
-                    {tierLabel(t)}
+                    {tierLabelAdmin(t)}
                     {t === 'pioneer' ? ' (Undangan Khusus)' : ''}
                   </option>
                 ))}
@@ -687,7 +687,7 @@ function BuatUndanganModal({
             <Select id="tier-undangan" value={tier} onChange={(e) => setTier(e.target.value)}>
               {ALL_TIERS.map((t) => (
                 <option key={t} value={t}>
-                  {tierLabel(t)}
+                  {tierLabelAdmin(t)}
                   {t === 'pioneer' ? ' (Undangan Khusus)' : ''}
                 </option>
               ))}

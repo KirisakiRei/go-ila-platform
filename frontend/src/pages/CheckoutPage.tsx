@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Check, ShieldCheck, Sparkles, Tag, Wallet } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Check, Loader2, ShieldCheck, Sparkles, Tag, Wallet } from 'lucide-react'
+import { useOptionalAuthContext } from '@/features/auth/auth-context'
 import { request } from '@/lib/http'
 import { publicPlanApi } from '@/lib/admin-api'
+import { tierLabel } from '@/lib/tier'
 import { formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { cn } from '@/lib/utils'
 import {
   Alert,
-  Badge,
   Button,
   Card,
   CardContent,
@@ -21,7 +22,7 @@ import {
   Skeleton,
 } from '@/components/ui'
 import { formatPlanBenefits, getPlanAudience } from '@/pages/public/lib/plan-benefits'
-import { CheckoutMobileView } from '@/pages/components/CheckoutMobileView'
+import { CheckoutMobileView, type CouponStatus } from '@/pages/components/CheckoutMobileView'
 import { CheckoutPaymentView } from '@/pages/components/CheckoutPaymentView'
 import {
   estimateIDRFromUSDCents,
@@ -56,31 +57,45 @@ type CheckoutResult = {
 type InvoiceDetailResponse = {
   number: string
   plan_code: string
+  billing_action?: string
   rail?: 'fiat' | 'crypto' | string
   payable_currency?: string
+  amount_usd_cents?: number
+  proration_usd_cents?: number
+  discount_usd_cents?: number
+  credit_usd_cents?: number
   total_usd_cents: number
   fx_rate?: number
   total_idr?: number
   fee_idr?: number
   status: string
+  coupon_code?: string
   payment_method?: string
   payment_url?: string
   va_number?: string
   qr_string?: string
+  created_at?: TimePair
   expires_at?: TimePair
   paid_at?: TimePair | null
 }
 
 const FALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000
 
-const CHECKOUT_STEPS = [
+const PAID_CHECKOUT_STEPS = [
   { step: 1, label: 'Pilih Metode' },
   { step: 2, label: 'Bayar Tagihan' },
   { step: 3, label: 'Paket Aktif' },
 ] as const
 
+const FREE_CHECKOUT_STEPS = [
+  { step: 1, label: 'Konfirmasi' },
+  { step: 2, label: 'Paket Aktif' },
+] as const
+
 export default function CheckoutPage() {
   const navigate = useNavigate()
+  const auth = useOptionalAuthContext()
+  const user = auth?.user ?? null
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const planCodeParam = params.get('paket') ?? 'basic'
@@ -90,11 +105,15 @@ export default function CheckoutPage() {
   const [selectedMethod, setSelectedMethod] = useState<string>('SP')
   const [coupon, setCoupon] = useState(voucherParam)
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(voucherParam || null)
-  const [couponDiscount, setCouponDiscount] = useState<number>(0)
   const [useCredit, setUseCredit] = useState(false)
   const [copied, setCopied] = useState(false)
   const [scheduleNotice, setScheduleNotice] = useState<string | null>(null)
   const [createdInvoice, setCreatedInvoice] = useState<CheckoutInvoiceState | null>(null)
+
+  const customerInfo = useMemo(
+    () => ({ name: user?.name, email: user?.email }),
+    [user?.name, user?.email],
+  )
 
   const plans = useQuery({ queryKey: ['billing', 'my-plans'], queryFn: publicPlanApi.listMine })
 
@@ -118,14 +137,13 @@ export default function CheckoutPage() {
         body: { plan_code: planCodeParam },
       }),
     onSuccess: () => {
-      setScheduleNotice('Perubahan paket dijadwalkan untuk aktif otomatis di akhir periode berjalan.')
+      setScheduleNotice('Perubahan paket dijadwalkan aktif di akhir periode berjalan.')
       void queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] })
     },
   })
 
   const activeInvoiceNumber = createdInvoice?.number ?? invoiceParam
 
-  // Polling status tagihan setiap 5 detik selama masih menunggu pembayaran.
   const invoiceQuery = useQuery({
     queryKey: ['billing', 'invoice', activeInvoiceNumber],
     queryFn: () => request<InvoiceDetailResponse>(`/billing/invoices/${encodeURIComponent(activeInvoiceNumber)}`),
@@ -136,24 +154,30 @@ export default function CheckoutPage() {
     },
   })
 
-  // Gabungkan hasil langsung checkout dengan pembaruan polling agar data QR/VA tetap terjaga.
   const activeInvoice = useMemo<CheckoutInvoiceState | null>(() => {
     const polled = invoiceQuery.data
     if (polled) {
       return {
         number: polled.number,
         plan_code: polled.plan_code,
+        billing_action: polled.billing_action ?? createdInvoice?.billing_action,
         rail: polled.rail || createdInvoice?.rail,
         payable_currency: polled.payable_currency || createdInvoice?.payable_currency,
+        amount_usd_cents: polled.amount_usd_cents ?? createdInvoice?.amount_usd_cents,
+        proration_usd_cents: polled.proration_usd_cents ?? createdInvoice?.proration_usd_cents,
+        discount_usd_cents: polled.discount_usd_cents ?? createdInvoice?.discount_usd_cents,
+        credit_usd_cents: polled.credit_usd_cents ?? createdInvoice?.credit_usd_cents,
         total_usd_cents: polled.total_usd_cents ?? createdInvoice?.total_usd_cents ?? 0,
         fx_rate: polled.fx_rate ?? createdInvoice?.fx_rate,
         total_idr: polled.total_idr ?? createdInvoice?.total_idr ?? 0,
         fee_idr: polled.fee_idr ?? createdInvoice?.fee_idr ?? 0,
         status: polled.status,
+        coupon_code: polled.coupon_code || createdInvoice?.coupon_code,
         payment_method: polled.payment_method || createdInvoice?.payment_method,
         payment_url: polled.payment_url || createdInvoice?.payment_url,
         va_number: polled.va_number || createdInvoice?.va_number,
         qr_string: polled.qr_string || createdInvoice?.qr_string,
+        created_at: polled.created_at ?? createdInvoice?.created_at,
         expires_at: polled.expires_at ?? createdInvoice?.expires_at,
         paid_at: polled.paid_at ?? createdInvoice?.paid_at,
       }
@@ -173,13 +197,14 @@ export default function CheckoutPage() {
   const activePlan = useMemo(() => {
     return (plans.data ?? []).find((p) => p.code === effectivePlanCode) ?? null
   }, [plans.data, effectivePlanCode])
-
+  const planDisplayName = tierLabel(effectivePlanCode)
   const benefits = activePlan ? formatPlanBenefits(activePlan) : []
+
   const basePrice = quote?.subtotal_usd_cents ?? activePlan?.price_usd_cents ?? 300
   const prorationDiscount = quote?.proration_usd_cents ?? 0
-  const effectiveCouponDiscount = quote ? quote.discount_usd_cents : couponDiscount
+  const effectiveCouponDiscount = quote?.discount_usd_cents ?? 0
   const creditDiscount = quote?.credit_used_usd_cents ?? 0
-  const finalPrice = quote ? quote.total_usd_cents : Math.max(0, basePrice - effectiveCouponDiscount)
+  const finalPrice = quote ? quote.total_usd_cents : basePrice
   const fxRate = quote?.fx_rate || activePlan?.fx_rate || 0
   const downgradeNoCoupon = Boolean(quote?.downgrade_no_coupon)
   const requiresScheduleDowngrade = Boolean(quote?.requires_schedule_downgrade)
@@ -187,19 +212,36 @@ export default function CheckoutPage() {
   const couponEligibility = quote?.coupon_eligibility ?? null
   const couponIneligible = Boolean(couponEligibility && !couponEligibility.eligible)
   const isFreeCheckout = Boolean(quote) && finalPrice === 0 && !couponIneligible
+
+  // Status kupon eksplisit agar kode acak tidak sempat memicu badge hijau sebelum verifikasi server selesai.
+  const couponStatus: CouponStatus = !appliedCoupon
+    ? 'idle'
+    : quoteQuery.isFetching
+      ? 'checking'
+      : quoteQuery.isError
+        ? 'invalid'
+        : quote?.coupon_code && !couponIneligible
+          ? 'applied'
+          : 'idle'
+
+  const couponErrorMessage =
+    couponStatus === 'invalid'
+      ? quoteQuery.error instanceof Error
+        ? quoteQuery.error.message
+        : 'Kode voucher tidak valid atau telah habis.'
+      : null
+
   const checkoutReturnTo = `/app/langganan/bayar?${new URLSearchParams({
     paket: planCodeParam,
     ...(appliedCoupon ? { voucher: appliedCoupon } : {}),
   }).toString()}`
 
-  // Ambil daftar metode & biaya layanan dinamis dari gateway (Fiat + Crypto).
   const methodsQuery = useQuery({
     queryKey: ['billing', 'payment-methods', finalPrice],
     queryFn: () => request<PaymentMethodOption[]>(`/billing/payment-methods?amount_usd_cents=${finalPrice}`),
     enabled: finalPrice > 0,
     staleTime: 5 * 60 * 1000,
   })
-
   const paymentMethods = useMemo<PaymentMethodOption[]>(() => {
     if (methodsQuery.data && methodsQuery.data.length > 0) {
       return methodsQuery.data
@@ -236,23 +278,35 @@ export default function CheckoutPage() {
           plan_code: planCodeParam,
           coupon_code: downgradeNoCoupon
             ? undefined
-            : (appliedCoupon ?? (coupon.trim() ? coupon.trim().toUpperCase() : undefined)),
+            : couponStatus === 'applied' && appliedCoupon
+              ? appliedCoupon
+              : !appliedCoupon && coupon.trim()
+                ? coupon.trim().toUpperCase()
+                : undefined,
           use_credit: useCredit,
           payment_method: isFreeCheckout ? undefined : selectedMethod,
         },
       }),
     onSuccess: (result) => {
+      const totalCents = result.total_usd_cents ?? finalPrice
+      const isFreeRes = totalCents === 0
       setCreatedInvoice({
         number: result.invoice_number,
         plan_code: planCodeParam,
+        billing_action: quote?.billing_action,
         rail: result.rail,
         payable_currency: result.payable_currency,
-        total_usd_cents: result.total_usd_cents ?? finalPrice,
+        amount_usd_cents: basePrice,
+        proration_usd_cents: prorationDiscount,
+        discount_usd_cents: effectiveCouponDiscount,
+        credit_usd_cents: creditDiscount,
+        total_usd_cents: totalCents,
         fx_rate: result.fx_rate,
         total_idr: result.total_idr ?? 0,
         fee_idr: result.fee_idr ?? 0,
         status: result.status,
-        payment_method: result.payment_method ?? selectedMethod,
+        coupon_code: appliedCoupon ?? undefined,
+        payment_method: isFreeRes ? undefined : (result.payment_method ?? selectedMethod),
         reference: result.reference,
         payment_url: result.payment_url,
         va_number: result.va_number,
@@ -266,9 +320,18 @@ export default function CheckoutPage() {
   })
 
   const handleApplyCoupon = () => {
-    if (!coupon.trim()) return
-    setAppliedCoupon(coupon.trim().toUpperCase())
-    setCouponDiscount(Math.round(basePrice * 0.1))
+    const cleaned = coupon.trim().toUpperCase()
+    if (!cleaned) return
+    if (cleaned === appliedCoupon) {
+      void quoteQuery.refetch()
+      return
+    }
+    setAppliedCoupon(cleaned)
+  }
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null)
+    setCoupon('')
   }
 
   const handleCopy = (text: string) => {
@@ -294,7 +357,17 @@ export default function CheckoutPage() {
         ? 'expired'
         : 'pending'
 
-  const activeStep = viewMode === 'form' ? 1 : viewMode === 'receipt' ? 3 : 2
+  const isFreeFlow = isFreeCheckout || (activeInvoice !== null && activeInvoice.total_usd_cents === 0)
+  const steps = isFreeFlow ? FREE_CHECKOUT_STEPS : PAID_CHECKOUT_STEPS
+  const activeStep = isFreeFlow
+    ? viewMode === 'receipt'
+      ? 2
+      : 1
+    : viewMode === 'form'
+      ? 1
+      : viewMode === 'receipt'
+        ? 3
+        : 2
 
   const expiresAtUtc = activeInvoice?.expires_at?.utc ?? null
   const expiresAtMs = useMemo(() => {
@@ -314,7 +387,7 @@ export default function CheckoutPage() {
   const currentFee = formatFeeDisplay(currentMethod)
 
   const paidAtLabel = useMemo(() => {
-    if (activeInvoice?.paid_at?.wib) return activeInvoice.paid_at.wib
+    if (activeInvoice?.paid_at?.wib) return `${activeInvoice.paid_at.wib} WIB`
     return (
       new Intl.DateTimeFormat('id-ID', {
         timeZone: 'Asia/Jakarta',
@@ -337,17 +410,22 @@ export default function CheckoutPage() {
         : 'Tagihan tidak ditemukan.'
       : null
 
+  const canApplyCouponDesktop =
+    Boolean(coupon.trim()) &&
+    couponStatus !== 'checking' &&
+    (coupon.trim().toUpperCase() !== appliedCoupon || couponStatus === 'invalid')
+
   return (
     <>
       <CheckoutMobileView
         mode={viewMode}
-        planCode={effectivePlanCode}
-        planName={activePlan?.name ?? 'Paket Langganan'}
+        planName={planDisplayName}
         planAudience={
           activePlan ? getPlanAudience(activePlan) : 'Akses pemantauan dan eksekusi sinyal trading.'
         }
         benefits={benefits}
         plansLoading={plans.isLoading}
+        customer={customerInfo}
         methods={paymentMethods}
         selectedMethod={selectedMethod}
         onSelectMethod={setSelectedMethod}
@@ -371,25 +449,16 @@ export default function CheckoutPage() {
         coupon={coupon}
         onCouponChange={setCoupon}
         appliedCoupon={appliedCoupon}
+        couponStatus={couponStatus}
         couponDiscount={effectiveCouponDiscount}
-        couponError={
-          appliedCoupon && quoteQuery.isError
-            ? quoteQuery.error instanceof Error
-              ? quoteQuery.error.message
-              : 'Kode voucher tidak dapat diterapkan.'
-            : null
-        }
+        couponError={couponErrorMessage}
         couponEligibility={couponEligibility}
         isFreeCheckout={isFreeCheckout}
         checkoutReturnTo={checkoutReturnTo}
         onRecheckEligibility={() => void quoteQuery.refetch()}
         isRecheckingEligibility={quoteQuery.isFetching}
         onApplyCoupon={handleApplyCoupon}
-        onRemoveCoupon={() => {
-          setAppliedCoupon(null)
-          setCouponDiscount(0)
-          setCoupon('')
-        }}
+        onRemoveCoupon={handleRemoveCoupon}
         useCredit={useCredit}
         onUseCreditChange={setUseCredit}
         isSubmitting={checkout.isPending}
@@ -399,7 +468,7 @@ export default function CheckoutPage() {
         onCheckStatus={() => void invoiceQuery.refetch()}
         onResetInvoice={handleResetInvoice}
         onBack={() => navigate('/langganan')}
-        onOpenInvoices={() => navigate('/langganan')}
+        onOpenInvoices={() => navigate('/langganan/riwayat')}
         onOpenDashboard={() => navigate('/dashboard')}
         invoice={activeInvoice}
       />
@@ -407,22 +476,22 @@ export default function CheckoutPage() {
       {/* Tampilan Desktop (>= lg) */}
       <div className="hidden flex-col gap-5 lg:flex">
         <PageHeader
-          title="Checkout & Pembayaran"
-          description="Selesaikan pembayaran langsung di halaman ini. Status langganan diperbarui otomatis."
+          title="Checkout"
+          description="Konfirmasi paket dan selesaikan transaksi langsung di halaman ini."
           actions={
             <Button variant="outline" size="sm" onClick={() => navigate('/langganan')} className="gap-1.5 text-xs">
               <ArrowLeft className="h-3.5 w-3.5" />
-              Kembali ke Pilihan Paket
+              Kembali ke Langganan
             </Button>
           }
         />
 
-        {/* Stepper 3 langkah terstruktur */}
+        {/* Stepper */}
         <ol
           aria-label="Tahapan checkout"
           className="flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs"
         >
-          {CHECKOUT_STEPS.map((item, idx) => {
+          {steps.map((item, idx) => {
             const isDone = activeStep > item.step
             const isCurrent = activeStep === item.step
             return (
@@ -447,7 +516,7 @@ export default function CheckoutPage() {
                 >
                   {item.label}
                 </span>
-                {idx < CHECKOUT_STEPS.length - 1 && <span className="ml-2 h-px flex-1 bg-border" />}
+                {idx < steps.length - 1 && <span className="ml-2 h-px flex-1 bg-border" />}
               </li>
             )
           })}
@@ -465,7 +534,8 @@ export default function CheckoutPage() {
             mode={viewMode}
             invoice={activeInvoice}
             invoiceMethod={invoiceMethod}
-            planName={activePlan?.name ?? effectivePlanCode.toUpperCase()}
+            planName={planDisplayName}
+            customer={customerInfo}
             remainingMs={remainingMs}
             paidAtLabel={paidAtLabel}
             copied={copied}
@@ -475,20 +545,14 @@ export default function CheckoutPage() {
             onResetInvoice={handleResetInvoice}
           />
         ) : (
-          /* LANGKAH 1: PILIH METODE & KONFIRMASI (2 KOLOM RAPI) */
           <div className="grid gap-6 lg:grid-cols-12">
-            {/* KOLOM KIRI (7 Kolom): Paket Ringkas + Pilihan Kanal Bayar */}
+            {/* KOLOM KIRI (7 Kolom): Paket Ringkas + Kartu Pilihan Kanal Bayar */}
             <div className="space-y-5 lg:col-span-7">
               <Card>
                 <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="h-4 w-4 text-foreground" />
-                      <CardTitle className="text-sm font-semibold">Paket yang Dipilih</CardTitle>
-                    </div>
-                    <Badge variant="outline" className="text-xs uppercase">
-                      {effectivePlanCode}
-                    </Badge>
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-foreground" />
+                    <CardTitle className="text-sm font-semibold">Paket yang Dipilih</CardTitle>
                   </div>
                 </CardHeader>
                 <CardContent>
@@ -498,9 +562,7 @@ export default function CheckoutPage() {
                     <div className="space-y-3 rounded-xl border border-border bg-secondary/20 p-4">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <h4 className="text-base font-bold text-foreground">
-                            {activePlan?.name ?? 'Paket Langganan'}
-                          </h4>
+                          <h4 className="text-base font-bold text-foreground">Paket {planDisplayName}</h4>
                           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
                             {activePlan
                               ? getPlanAudience(activePlan)
@@ -509,7 +571,7 @@ export default function CheckoutPage() {
                         </div>
                         <div className="shrink-0 text-right">
                           <p className="text-lg font-bold tabular-nums text-foreground">{formatUSD(basePrice)}</p>
-                          <p className="text-[11px] text-muted-foreground">/ 30 hari</p>
+                          <p className="text-[11px] text-muted-foreground">30 hari</p>
                         </div>
                       </div>
                       {benefits.length > 0 && (
@@ -529,15 +591,14 @@ export default function CheckoutPage() {
 
               {isFreeCheckout ? (
                 <Card className="border-emerald-500/30 bg-emerald-500/[0.05]">
-                  <CardHeader className="pb-3">
+                  <CardHeader className="pb-4">
                     <div className="flex items-center gap-2">
                       <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                      <CardTitle className="text-sm font-semibold">Aktivasi Tanpa Pembayaran ($0)</CardTitle>
+                      <CardTitle className="text-sm font-semibold">Aktivasi Gratis</CardTitle>
                     </div>
                     <CardDescription className="text-xs leading-relaxed">
-                      Total tagihan bulan pertama Anda $0. Paket langsung aktif selama 30 hari tanpa perlu memilih
-                      metode pembayaran. Bulan berikutnya berlaku tarif normal paket ({formatUSD(basePrice)}/bulan)
-                      bila Anda memperpanjang.
+                      Total bulan pertama $0. Paket aktif langsung selama 30 hari tanpa memilih metode pembayaran.
+                      Bulan berikutnya berlaku tarif normal {formatUSD(basePrice)} per bulan.
                     </CardDescription>
                   </CardHeader>
                 </Card>
@@ -548,10 +609,6 @@ export default function CheckoutPage() {
                       <Wallet className="h-4 w-4 text-foreground" />
                       <CardTitle className="text-sm font-semibold">Pilih Metode Pembayaran</CardTitle>
                     </div>
-                    <CardDescription className="text-xs">
-                      QRIS bebas biaya layanan (mendukung DANA, ShopeePay, GoPay, OVO &amp; m-banking). Virtual Account
-                      menampilkan biaya kanal secara transparan.
-                    </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     {PAYMENT_CATEGORIES.map((group) => {
@@ -562,7 +619,7 @@ export default function CheckoutPage() {
                           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                             {group.label}
                           </p>
-                          <div className="space-y-2">
+                          <div className="grid grid-cols-2 gap-2.5">
                             {items.map((method) => {
                               const isSelected = selectedMethod === method.code
                               const fee = formatFeeDisplay(method)
@@ -572,37 +629,34 @@ export default function CheckoutPage() {
                                   type="button"
                                   onClick={() => setSelectedMethod(method.code)}
                                   className={cn(
-                                    'flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-all',
+                                    'flex flex-col justify-between gap-3 rounded-xl border p-3.5 text-left transition-all',
                                     isSelected
-                                      ? 'border-foreground bg-secondary/40 shadow-xs'
+                                      ? 'border-foreground bg-secondary/45 shadow-xs ring-1 ring-foreground/20'
                                       : 'border-border bg-card hover:border-foreground/40 hover:bg-secondary/20',
                                   )}
                                 >
-                                  <div className="flex min-w-0 items-center gap-3">
-                                    <PaymentChannelBadge code={method.code} />
-                                    <div className="min-w-0">
-                                      <p className="truncate text-xs font-semibold text-foreground">{method.name}</p>
-                                      <p className="truncate text-[11px] text-muted-foreground">{method.description}</p>
-                                    </div>
-                                  </div>
-                                  <div className="flex shrink-0 items-center gap-2.5">
+                                  <div className="flex w-full items-center justify-between gap-2">
+                                    <PaymentChannelBadge code={method.code} active={isSelected} />
                                     <span
                                       className={cn(
-                                        'rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums',
+                                        'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                                        isSelected ? 'border-foreground bg-foreground text-background' : 'border-muted-foreground/40',
+                                      )}
+                                    >
+                                      {isSelected && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <p className="truncate text-xs font-semibold text-foreground">{method.name}</p>
+                                    <span
+                                      className={cn(
+                                        'shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
                                         fee.isFree
                                           ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                                           : 'bg-secondary text-muted-foreground',
                                       )}
                                     >
                                       {fee.label}
-                                    </span>
-                                    <span
-                                      className={cn(
-                                        'flex h-4 w-4 items-center justify-center rounded-full border',
-                                        isSelected ? 'border-foreground bg-foreground' : 'border-muted-foreground/40',
-                                      )}
-                                    >
-                                      {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-background" />}
                                     </span>
                                   </div>
                                 </button>
@@ -617,15 +671,14 @@ export default function CheckoutPage() {
               )}
             </div>
 
-            {/* KOLOM KANAN (5 Kolom): Ringkasan Tagihan + Voucher & Kredit Terpadu */}
+            {/* KOLOM KANAN (5 Kolom): Ringkasan Tagihan + Voucher & Kredit */}
             <div className="lg:col-span-5">
               <Card className="sticky top-20 border-border">
                 <CardHeader className="border-b border-border pb-3">
                   <CardTitle className="text-sm font-bold">Ringkasan Tagihan</CardTitle>
-                  <CardDescription className="text-xs">Rincian harga &amp; promo sebelum tagihan terbit.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4 pt-4">
-                  {/* Voucher & Saldo Kredit terpadu di ringkasan */}
+                  {/* Voucher & Saldo Kredit */}
                   <div className="space-y-2.5 rounded-xl border border-border bg-secondary/20 p-3">
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-foreground">
                       <Tag className="h-3.5 w-3.5 text-muted-foreground" />
@@ -633,7 +686,7 @@ export default function CheckoutPage() {
                     </div>
                     {downgradeNoCoupon ? (
                       <p className="rounded-lg border border-border bg-background/80 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
-                        Pembayaran downgrade paket berlaku harga penuh tanpa kupon atau voucher.
+                        Pembayaran downgrade berlaku harga penuh tanpa voucher.
                       </p>
                     ) : (
                       <>
@@ -645,44 +698,64 @@ export default function CheckoutPage() {
                             id="coupon-input"
                             value={coupon}
                             onChange={(e) => setCoupon(e.target.value.toUpperCase())}
-                            placeholder="Kode promo (opsional)"
+                            placeholder="Masukkan kode promo"
                             className="h-8 bg-background font-mono text-xs"
                           />
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={handleApplyCoupon}
-                            disabled={!coupon.trim()}
+                            disabled={!canApplyCouponDesktop}
                             className="h-8 shrink-0 text-xs font-semibold"
                           >
-                            Terapkan
+                            {couponStatus === 'checking' ? 'Cek...' : 'Terapkan'}
                           </Button>
                         </div>
-                        {appliedCoupon && quoteQuery.isError && (
-                          <p className="text-[11px] text-destructive">
-                            {quoteQuery.error instanceof Error
-                              ? quoteQuery.error.message
-                              : 'Kode voucher tidak dapat diterapkan.'}
-                          </p>
+
+                        {couponStatus === 'checking' && (
+                          <div className="flex items-center gap-2 rounded-lg border border-border bg-background/80 px-2.5 py-1.5 text-[11.5px] text-muted-foreground">
+                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                            <span>Memeriksa kode voucher...</span>
+                          </div>
                         )}
-                        {appliedCoupon && !quoteQuery.isError && !couponIneligible && (
-                          <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-800 dark:text-emerald-300">
-                            <span>
-                              Voucher <strong>{appliedCoupon}</strong> diterapkan
+
+                        {couponStatus === 'invalid' && (
+                          <div
+                            role="alert"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11.5px] font-medium text-destructive"
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                              <span>{couponErrorMessage || 'Kode voucher tidak valid atau telah habis.'}</span>
                             </span>
                             <button
                               type="button"
-                              className="text-[11px] text-muted-foreground underline hover:text-foreground"
-                              onClick={() => {
-                                setAppliedCoupon(null)
-                                setCouponDiscount(0)
-                                setCoupon('')
-                              }}
+                              className="shrink-0 text-[11px] underline hover:opacity-80"
+                              onClick={handleRemoveCoupon}
                             >
                               Hapus
                             </button>
                           </div>
                         )}
+
+                        {couponStatus === 'applied' && appliedCoupon && (
+                          <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11.5px] font-medium text-emerald-800 dark:text-emerald-300">
+                            <span className="flex items-center gap-1.5">
+                              <Check className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                Voucher <strong>{appliedCoupon}</strong> diterapkan
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              className="text-[11px] text-muted-foreground underline hover:text-foreground"
+                              onClick={handleRemoveCoupon}
+                            >
+                              Hapus
+                            </button>
+                          </div>
+                        )}
+
                         {couponEligibility && (
                           <PromoEligibilityPanel
                             eligibility={couponEligibility}
@@ -707,12 +780,12 @@ export default function CheckoutPage() {
                   {/* Breakdown harga */}
                   <div className="space-y-2 text-xs">
                     <div className="flex justify-between text-muted-foreground">
-                      <span>Harga Paket ({activePlan?.name ?? effectivePlanCode})</span>
+                      <span>Harga Paket</span>
                       <span className="font-medium tabular-nums text-foreground">{formatUSD(basePrice)}</span>
                     </div>
                     {isUpgradeProration && (
                       <div className="flex justify-between font-medium text-emerald-600 dark:text-emerald-400">
-                        <span>Potongan Prorata Sisa Paket Lama</span>
+                        <span>Potongan Prorata</span>
                         <span className="tabular-nums">- {formatUSD(prorationDiscount)}</span>
                       </div>
                     )}
@@ -724,66 +797,79 @@ export default function CheckoutPage() {
                     )}
                     {creditDiscount > 0 ? (
                       <div className="flex justify-between font-medium text-emerald-600 dark:text-emerald-400">
-                        <span>Saldo Kredit Digunakan</span>
+                        <span>Saldo Kredit</span>
                         <span className="tabular-nums">- {formatUSD(creditDiscount)}</span>
                       </div>
                     ) : useCredit ? (
                       <div className="flex justify-between text-muted-foreground">
                         <span>Saldo Kredit</span>
-                        <span>Dihitung otomatis saat terbit</span>
+                        <span>Dihitung saat terbit</span>
                       </div>
                     ) : null}
                     {quote?.min_floor_applied && (
                       <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                        Minimal tagihan gateway $1.00 diterapkan untuk transaksi berbayar.
+                        Minimal tagihan gateway $1.00 berlaku untuk transaksi berbayar.
                       </p>
                     )}
+
                     {!isFreeCheckout && (
-                      <div className="flex justify-between text-muted-foreground">
-                        <span>Metode Dipilih</span>
-                        <span className="font-medium text-foreground">{currentMethod.name}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Biaya Layanan</span>
-                      <span
-                        className={cn(
-                          'font-medium tabular-nums',
-                          currentFee.isFree ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground',
+                      <>
+                        <div className="flex justify-between text-muted-foreground">
+                          <span>Metode Dipilih</span>
+                          <span className="font-medium text-foreground">{currentMethod.name}</span>
+                        </div>
+                        <div className="flex justify-between text-muted-foreground">
+                          <span>Biaya Layanan</span>
+                          <span
+                            className={cn(
+                              'font-medium tabular-nums',
+                              currentFee.isFree ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground',
+                            )}
+                          >
+                            {isCryptoSelected
+                              ? 'Network fee BEP20'
+                              : currentFee.isFree
+                                ? 'Gratis'
+                                : currentMethod.fee_idr > 0
+                                  ? `+ ${formatIDR(currentMethod.fee_idr)}`
+                                  : 'Ditanggung pembeli'}
+                          </span>
+                        </div>
+                        {!isCryptoSelected && fxRate > 0 && (
+                          <div className="flex justify-between text-muted-foreground">
+                            <span>Estimasi Kurs</span>
+                            <span className="tabular-nums">1 USD = {formatIDR(Math.round(fxRate))}</span>
+                          </div>
                         )}
-                      >
-                        {isCryptoSelected
-                          ? 'Network fee (BEP20)'
-                          : currentFee.isFree
-                            ? 'Gratis'
-                            : currentMethod.fee_idr > 0
-                              ? `+ ${formatIDR(currentMethod.fee_idr)}`
-                              : 'Ditanggung pembeli'}
-                      </span>
-                    </div>
-                    {!isCryptoSelected && fxRate > 0 && (
-                      <div className="flex justify-between text-muted-foreground">
-                        <span>Estimasi Kurs</span>
-                        <span className="tabular-nums">1 USD ≈ {formatIDR(Math.round(fxRate))}</span>
-                      </div>
+                      </>
                     )}
+
                     <div className="flex items-baseline justify-between border-t border-border pt-3">
                       <div>
                         <p className="text-sm font-bold text-foreground">Total Pembayaran</p>
                         <p className="text-[11px] text-muted-foreground">
-                          {isCryptoSelected
-                            ? 'Dibayar dalam USDT (BEP20)'
-                            : estimatedTotalIDR > 0
-                              ? `Setara ${formatUSD(finalPrice)} · Masa aktif 30 hari`
-                              : 'Masa aktif 30 hari'}
+                          {isFreeCheckout
+                            ? 'Masa aktif 30 hari'
+                            : isCryptoSelected
+                              ? 'USDT BEP20 · 30 hari'
+                              : estimatedTotalIDR > 0
+                                ? `Setara ${formatUSD(finalPrice)} · 30 hari`
+                                : 'Masa aktif 30 hari'}
                         </p>
                       </div>
-                      <span className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
-                        {isCryptoSelected
-                          ? formatUSD(estimatedTotal)
-                          : estimatedTotalIDR > 0
-                            ? formatIDR(estimatedTotalIDR)
-                            : formatUSD(estimatedTotal)}
+                      <span
+                        className={cn(
+                          'text-2xl font-bold tracking-tight tabular-nums',
+                          isFreeCheckout ? 'text-emerald-700 dark:text-emerald-400' : 'text-foreground',
+                        )}
+                      >
+                        {isFreeCheckout
+                          ? '$0 · Gratis'
+                          : isCryptoSelected
+                            ? formatUSD(estimatedTotal)
+                            : estimatedTotalIDR > 0
+                              ? formatIDR(estimatedTotalIDR)
+                              : formatUSD(estimatedTotal)}
                       </span>
                     </div>
                   </div>
@@ -798,8 +884,8 @@ export default function CheckoutPage() {
                     {requiresScheduleDowngrade ? (
                       <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
                         <p className="leading-relaxed text-foreground">
-                          Paket Anda saat ini masih aktif. Perubahan ke paket lebih rendah dijadwalkan untuk mulai
-                          pada akhir periode berjalan tanpa potongan voucher.
+                          Paket aktif Anda masih berjalan. Perubahan ke paket lebih rendah dimulai di akhir periode
+                          tanpa voucher.
                         </p>
                         <Button
                           className="w-full text-xs font-semibold"
@@ -808,7 +894,7 @@ export default function CheckoutPage() {
                           onClick={() => scheduleDowngrade.mutate()}
                         >
                           {scheduleDowngrade.isPending
-                            ? 'Menjadwalkan…'
+                            ? 'Menjadwalkan...'
                             : 'Jadwalkan Ganti Paket di Akhir Periode'}
                         </Button>
                       </div>
@@ -816,7 +902,7 @@ export default function CheckoutPage() {
                       <Button
                         className="w-full gap-1.5 text-xs font-semibold"
                         size="sm"
-                        disabled={checkout.isPending || couponIneligible}
+                        disabled={checkout.isPending || couponIneligible || couponStatus === 'checking'}
                         onClick={() => checkout.mutate()}
                       >
                         {checkout.isPending
@@ -828,15 +914,10 @@ export default function CheckoutPage() {
                             : 'Konfirmasi & Buat Tagihan'}
                       </Button>
                     )}
-                    <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
-                      Dengan melanjutkan, Anda menyetujui Ketentuan Layanan dan Kebijakan Pengembalian Dana ILA
-                      Platform.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-center gap-2 border-t border-border pt-3 text-[11px] text-muted-foreground">
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>Transaksi aman &amp; verifikasi otomatis</span>
+                    <div className="flex items-center justify-center gap-1.5 pt-1 text-[11px] text-muted-foreground">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      <span>Transaksi terenkripsi dan diverifikasi otomatis</span>
+                    </div>
                   </div>
                 </CardContent>
               </Card>

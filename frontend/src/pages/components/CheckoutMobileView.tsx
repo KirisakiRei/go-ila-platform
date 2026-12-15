@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowLeft,
@@ -9,6 +10,8 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileText,
+  Loader2,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -29,19 +32,21 @@ import {
   type CheckoutInvoiceState,
   type PaymentMethodOption,
 } from '@/pages/components/checkout-payment'
+import { resolveInvoiceMethodLabel, type InvoiceCustomerInfo } from '@/pages/components/invoice-jpg'
 import { PaymentChannelBadge, QrisCanvas } from '@/pages/components/QrisCanvas'
 import { PromoEligibilityPanel } from '@/pages/components/PromoEligibilityPanel'
 import type { CouponEligibility } from '@/types/admin'
 
 type CheckoutMode = 'form' | 'pending' | 'receipt' | 'expired'
+export type CouponStatus = 'idle' | 'checking' | 'invalid' | 'applied'
 
 type CheckoutMobileViewProps = {
   mode: CheckoutMode
-  planCode: string
   planName: string
   planAudience: string
   benefits: PlanBenefit[]
   plansLoading: boolean
+  customer?: InvoiceCustomerInfo
   methods: PaymentMethodOption[]
   selectedMethod: string
   onSelectMethod: (code: string) => void
@@ -65,6 +70,7 @@ type CheckoutMobileViewProps = {
   coupon: string
   onCouponChange: (value: string) => void
   appliedCoupon: string | null
+  couponStatus: CouponStatus
   couponDiscount: number
   couponError?: string | null
   couponEligibility?: CouponEligibility | null
@@ -92,11 +98,11 @@ const FALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000
 
 export function CheckoutMobileView({
   mode,
-  planCode,
   planName,
   planAudience,
   benefits,
   plansLoading,
+  customer,
   methods,
   selectedMethod,
   onSelectMethod,
@@ -120,6 +126,7 @@ export function CheckoutMobileView({
   coupon,
   onCouponChange,
   appliedCoupon,
+  couponStatus,
   couponDiscount,
   couponError = null,
   couponEligibility = null,
@@ -150,7 +157,6 @@ export function CheckoutMobileView({
   }, [expiresAtUtc])
 
   const [now, setNow] = useState(() => Date.now())
-
   useEffect(() => {
     if (!expiresAt || mode !== 'pending') return
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -158,8 +164,6 @@ export function CheckoutMobileView({
   }, [expiresAt, mode])
 
   const remainingMs = expiresAt ? Math.max(0, expiresAt - now) : FALLBACK_WINDOW_MS
-  const isVoucherApplied = Boolean(appliedCoupon)
-
   const paidAtLabel = useMemo(() => {
     if (invoice?.paid_at?.wib) return invoice.paid_at.wib
     return (
@@ -176,22 +180,36 @@ export function CheckoutMobileView({
 
   const currentFee = formatFeeDisplay(currentMethod)
   const isCryptoSelected = currentMethod.category === 'crypto' || currentMethod.rail === 'crypto'
+  const isFreeInvoice = Boolean(invoice && invoice.total_usd_cents === 0)
   const isCryptoInvoice = Boolean(
     invoice &&
+      !isFreeInvoice &&
       (invoice.rail === 'crypto' || invoice.payable_currency === 'USD' || invoiceMethod.category === 'crypto'),
   )
   const invoiceGrandTotalIDR = invoice ? invoice.total_idr + (invoice.fee_idr ?? 0) : 0
   const invoiceDisplayTotal = invoice
-    ? isCryptoInvoice
-      ? formatUSD(invoice.total_usd_cents)
-      : formatIDR(invoiceGrandTotalIDR)
+    ? isFreeInvoice
+      ? '$0 · Gratis'
+      : isCryptoInvoice
+        ? formatUSD(invoice.total_usd_cents)
+        : formatIDR(invoiceGrandTotalIDR)
     : formatUSD(finalPrice)
-  const summaryTotalLabel = isCryptoSelected
-    ? formatUSD(estimatedTotal)
-    : estimatedTotalIDR && estimatedTotalIDR > 0
-      ? formatIDR(estimatedTotalIDR)
-      : formatUSD(estimatedTotal)
+  const methodDisplay = invoice ? resolveInvoiceMethodLabel(invoice, invoiceMethod.name) : currentMethod.name
+
+  const summaryTotalLabel = isFreeCheckout
+    ? '$0 · Gratis'
+    : isCryptoSelected
+      ? formatUSD(estimatedTotal)
+      : estimatedTotalIDR && estimatedTotalIDR > 0
+        ? formatIDR(estimatedTotalIDR)
+        : formatUSD(estimatedTotal)
+
   const paymentSteps = getPaymentSteps(invoice?.payment_method ?? invoiceMethod.code, invoiceMethod.category)
+  const couponIneligible = Boolean(couponEligibility && !couponEligibility.eligible)
+  const canApplyCoupon =
+    Boolean(coupon.trim()) &&
+    couponStatus !== 'checking' &&
+    (coupon.trim().toUpperCase() !== appliedCoupon || couponStatus === 'invalid')
 
   return (
     <div className="flex flex-col gap-4 pb-2 lg:hidden">
@@ -208,40 +226,36 @@ export function CheckoutMobileView({
         <div className="min-w-0">
           <h1 className="text-lg font-bold tracking-tight text-foreground">
             {mode === 'receipt'
-              ? 'Status Pembayaran'
+              ? isFreeInvoice
+                ? 'Aktivasi Paket'
+                : 'Pembayaran Berhasil'
               : mode === 'expired'
                 ? 'Tagihan Berakhir'
                 : mode === 'pending'
                   ? 'Detail Pembayaran'
-                  : 'Ringkasan Tagihan'}
+                  : 'Checkout'}
           </h1>
           <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
             {mode === 'receipt'
-              ? 'Konfirmasi pembayaran langganan Anda.'
-              : mode === 'expired'
-                ? 'Tagihan sudah tidak aktif. Anda dapat membuat tagihan baru.'
-                : mode === 'pending'
-                  ? 'Selesaikan pembayaran sebelum batas waktu berakhir.'
-                  : 'Periksa kembali pesanan dan pilih kanal pembayaran.'}
+              ? `Paket ${planName} aktif selama 30 hari.`
+              : mode === 'pending'
+                ? 'Selesaikan pembayaran sebelum batas waktu berakhir.'
+                : 'Konfirmasi paket dan selesaikan transaksi.'}
           </p>
         </div>
       </div>
 
-      {errorMessage && (
-        <div className="rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-[11.5px] font-medium text-destructive">
-          {errorMessage}
-        </div>
-      )}
+      {errorMessage && <Alert variant="destructive">{errorMessage}</Alert>}
 
       {mode === 'form' && (
         <>
-          {/* Kartu paket */}
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
+          {/* Ringkasan paket */}
+          <div className="rounded-2xl border border-border bg-card p-3.5 shadow-xs">
             {plansLoading ? (
               <Skeleton className="h-28 w-full rounded-xl" />
             ) : (
               <>
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-foreground text-background">
                       <Sparkles className="h-4 w-4" />
@@ -250,18 +264,15 @@ export function CheckoutMobileView({
                       <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                         Paket Dipilih
                       </p>
-                      <h2 className="text-sm font-bold tracking-tight text-foreground">{planName}</h2>
+                      <h2 className="text-sm font-bold tracking-tight text-foreground">Paket {planName}</h2>
                     </div>
                   </div>
-                  <span className="rounded-md border border-border px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    {planCode}
-                  </span>
+                  <div className="text-right">
+                    <p className="text-base font-bold tabular-nums text-foreground">{formatUSD(basePrice)}</p>
+                    <p className="text-[10px] text-muted-foreground">30 hari</p>
+                  </div>
                 </div>
                 <p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">{planAudience}</p>
-                <div className="mt-3 flex items-baseline justify-between gap-2 border-t border-border/70 pt-3">
-                  <span className="text-[11px] text-muted-foreground">Masa aktif 30 hari</span>
-                  <span className="text-base font-bold tabular-nums text-foreground">{formatUSD(basePrice)}</span>
-                </div>
                 {benefits.length > 0 && (
                   <ul className="mt-3 grid grid-cols-1 gap-1.5 border-t border-border/70 pt-3">
                     {benefits.map((benefit) => (
@@ -276,18 +287,15 @@ export function CheckoutMobileView({
             )}
           </div>
 
-          {/* Metode pembayaran dikelompokkan (disembunyikan saat checkout $0 gratis) */}
+          {/* Metode pembayaran: Card Grid 2 kolom */}
           {isFreeCheckout ? (
             <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.06] p-4 shadow-xs">
               <div className="flex items-center gap-2">
                 <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                <h2 className="text-[13px] font-bold tracking-tight text-foreground">
-                  Aktivasi Tanpa Pembayaran ($0)
-                </h2>
+                <h2 className="text-[13px] font-bold tracking-tight text-foreground">Aktivasi Gratis</h2>
               </div>
               <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">
-                Total bulan pertama Anda $0. Paket langsung aktif selama 30 hari tanpa memilih metode
-                pembayaran. Bulan berikutnya berlaku tarif normal paket.
+                Total bulan pertama $0. Paket langsung aktif selama 30 hari tanpa memilih metode pembayaran.
               </p>
             </div>
           ) : (
@@ -305,45 +313,85 @@ export function CheckoutMobileView({
                       <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                         {group.label}
                       </p>
-                      <div className="space-y-2">
+                      <div className={cn('grid gap-2.5', items.length === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
                         {items.map((method) => {
                           const isSelected = selectedMethod === method.code
                           const fee = formatFeeDisplay(method)
+                          const isSingle = items.length === 1
                           return (
                             <button
                               key={method.code}
                               type="button"
                               onClick={() => onSelectMethod(method.code)}
                               className={cn(
-                                'flex w-full items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors',
+                                'rounded-xl border p-3 text-left transition-all active:scale-[0.99]',
+                                isSingle
+                                  ? 'flex items-center justify-between gap-3'
+                                  : 'flex flex-col justify-between gap-2.5',
                                 isSelected
-                                  ? 'border-foreground bg-secondary/40'
+                                  ? 'border-foreground bg-secondary/45 ring-1 ring-foreground/20'
                                   : 'border-border bg-card active:bg-secondary/30',
                               )}
                             >
-                              <PaymentChannelBadge code={method.code} />
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-xs font-semibold text-foreground">{method.name}</p>
-                                <p className="truncate text-[10.5px] text-muted-foreground">{method.description}</p>
-                              </div>
-                              <span
-                                className={cn(
-                                  'shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
-                                  fee.isFree
-                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                                    : 'bg-secondary text-muted-foreground',
-                                )}
-                              >
-                                {fee.label}
-                              </span>
-                              <span
-                                className={cn(
-                                  'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
-                                  isSelected ? 'border-foreground bg-foreground' : 'border-muted-foreground/40',
-                                )}
-                              >
-                                {isSelected && <span className="h-1.5 w-1.5 rounded-full bg-background" />}
-                              </span>
+                              {isSingle ? (
+                                <>
+                                  <div className="flex min-w-0 items-center gap-3">
+                                    <PaymentChannelBadge code={method.code} active={isSelected} />
+                                    <div className="min-w-0 space-y-1">
+                                      <p className="truncate text-xs font-semibold text-foreground">{method.name}</p>
+                                      <span
+                                        className={cn(
+                                          'inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                                          fee.isFree
+                                            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                            : 'bg-secondary text-muted-foreground',
+                                        )}
+                                      >
+                                        {fee.label}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={cn(
+                                      'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                                      isSelected
+                                        ? 'border-foreground bg-foreground text-background'
+                                        : 'border-muted-foreground/40',
+                                    )}
+                                  >
+                                    {isSelected && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <div className="flex w-full items-center justify-between gap-2">
+                                    <PaymentChannelBadge code={method.code} active={isSelected} />
+                                    <span
+                                      className={cn(
+                                        'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                                        isSelected
+                                          ? 'border-foreground bg-foreground text-background'
+                                          : 'border-muted-foreground/40',
+                                      )}
+                                    >
+                                      {isSelected && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                                    </span>
+                                  </div>
+                                  <div className="space-y-1">
+                                    <p className="line-clamp-1 text-xs font-semibold text-foreground">{method.name}</p>
+                                    <span
+                                      className={cn(
+                                        'inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                                        fee.isFree
+                                          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                          : 'bg-secondary text-muted-foreground',
+                                      )}
+                                    >
+                                      {fee.label}
+                                    </span>
+                                  </div>
+                                </>
+                              )}
                             </button>
                           )
                         })}
@@ -364,7 +412,7 @@ export function CheckoutMobileView({
             <div className="space-y-3 p-3.5">
               {downgradeNoCoupon ? (
                 <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
-                  Pembayaran downgrade paket berlaku harga penuh tanpa kupon atau voucher.
+                  Pembayaran downgrade berlaku harga penuh tanpa voucher.
                 </p>
               ) : (
                 <>
@@ -372,31 +420,63 @@ export function CheckoutMobileView({
                     <input
                       value={coupon}
                       onChange={(event) => onCouponChange(event.target.value.toUpperCase())}
-                      placeholder="Kode promo"
+                      placeholder="Masukkan kode promo"
                       aria-label="Kode voucher"
-                      className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 font-mono text-[11.5px] uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 font-mono text-xs uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={onApplyCoupon}
-                      disabled={!coupon.trim() || isVoucherApplied}
-                      className="shrink-0 text-[11px] font-semibold"
+                      disabled={!canApplyCoupon}
+                      className="h-10 shrink-0 px-3.5 text-xs font-semibold"
                     >
-                      Terapkan
+                      {couponStatus === 'checking' ? 'Cek...' : 'Terapkan'}
                     </Button>
                   </div>
-                  {couponError && (
-                    <p className="text-[11px] text-destructive">{couponError}</p>
+
+                  {couponStatus === 'checking' && (
+                    <div className="flex items-center gap-2 rounded-lg border border-border bg-secondary/40 px-3 py-2 text-[11.5px] text-muted-foreground">
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                      <span>Memeriksa kode voucher...</span>
+                    </div>
                   )}
-                  {isVoucherApplied && !couponError && !(couponEligibility && !couponEligibility.eligible) && (
-                    <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
-                      <span className="truncate">Voucher {appliedCoupon} diterapkan</span>
-                      <button type="button" onClick={onRemoveCoupon} className="ml-2 shrink-0 underline">
+
+                  {couponStatus === 'invalid' && (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-[11.5px] font-medium text-destructive"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                        <span>{couponError || 'Kode voucher tidak valid atau telah habis.'}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onRemoveCoupon}
+                        className="shrink-0 rounded-md px-2 py-1 text-[11px] font-semibold underline"
+                      >
                         Hapus
                       </button>
                     </div>
                   )}
+
+                  {couponStatus === 'applied' && appliedCoupon && (
+                    <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11.5px] font-medium text-emerald-800 dark:text-emerald-300">
+                      <span className="flex items-center gap-1.5 truncate">
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">Voucher {appliedCoupon} diterapkan</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onRemoveCoupon}
+                        className="ml-2 shrink-0 rounded-md px-2 py-1 text-[11px] font-semibold underline"
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  )}
+
                   {couponEligibility && (
                     <PromoEligibilityPanel
                       eligibility={couponEligibility}
@@ -407,14 +487,15 @@ export function CheckoutMobileView({
                   )}
                 </>
               )}
-              <label className="flex items-start gap-2 text-[11.5px] text-foreground">
+
+              <label className="flex min-h-[38px] cursor-pointer items-center gap-2.5 text-xs text-foreground">
                 <input
                   type="checkbox"
                   checked={useCredit}
                   onChange={(event) => onUseCreditChange(event.target.checked)}
-                  className="mt-0.5 rounded border-input accent-foreground"
+                  className="h-4 w-4 rounded border-input accent-foreground"
                 />
-                <span className="leading-snug">Gunakan saldo kredit akun saya jika tersedia</span>
+                <span className="leading-snug">Gunakan saldo kredit akun jika tersedia</span>
               </label>
             </div>
           </div>
@@ -429,127 +510,108 @@ export function CheckoutMobileView({
               </div>
               {prorationDiscount > 0 && (
                 <div className="flex justify-between gap-2 text-emerald-700 dark:text-emerald-400">
-                  <span>Potongan prorata sisa paket lama</span>
-                  <span className="font-semibold tabular-nums">− {formatUSD(prorationDiscount)}</span>
+                  <span>Potongan prorata</span>
+                  <span className="font-semibold tabular-nums">- {formatUSD(prorationDiscount)}</span>
                 </div>
               )}
               {couponDiscount > 0 && (
                 <div className="flex justify-between gap-2 text-emerald-700 dark:text-emerald-400">
                   <span>Diskon voucher</span>
-                  <span className="font-semibold tabular-nums">− {formatUSD(couponDiscount)}</span>
+                  <span className="font-semibold tabular-nums">- {formatUSD(couponDiscount)}</span>
                 </div>
               )}
               {creditDiscount > 0 ? (
                 <div className="flex justify-between gap-2 text-emerald-700 dark:text-emerald-400">
-                  <span>Saldo kredit digunakan</span>
-                  <span className="font-semibold tabular-nums">− {formatUSD(creditDiscount)}</span>
+                  <span>Saldo kredit</span>
+                  <span className="font-semibold tabular-nums">- {formatUSD(creditDiscount)}</span>
                 </div>
               ) : useCredit ? (
                 <div className="flex justify-between gap-2">
                   <span className="text-muted-foreground">Saldo kredit</span>
-                  <span className="text-muted-foreground">Diterapkan saat checkout</span>
+                  <span className="text-muted-foreground">Dihitung saat terbit</span>
                 </div>
               ) : null}
               {minFloorApplied && (
                 <p className="rounded-lg border border-border bg-secondary/40 px-2.5 py-1.5 text-[10.5px] text-muted-foreground">
-                  Minimal tagihan gateway $1.00 diterapkan untuk transaksi berbayar.
+                  Minimal tagihan gateway $1.00 berlaku untuk transaksi berbayar.
                 </p>
               )}
-              <div className="flex justify-between gap-2">
-                <span className="text-muted-foreground">Biaya layanan ({currentMethod.name})</span>
+              {!isFreeCheckout && (
+                <>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">Biaya layanan</span>
+                    <span
+                      className={cn(
+                        'font-medium tabular-nums',
+                        currentFee.isFree ? 'text-emerald-700 dark:text-emerald-400' : 'text-foreground',
+                      )}
+                    >
+                      {isCryptoSelected
+                        ? 'Network fee BEP20'
+                        : currentFee.isFree
+                          ? 'Gratis'
+                          : currentMethod.fee_idr > 0
+                            ? `+ ${formatIDR(currentMethod.fee_idr)}`
+                            : 'Ditanggung pembeli'}
+                    </span>
+                  </div>
+                  {!isCryptoSelected && fxRate && fxRate > 0 ? (
+                    <div className="flex justify-between gap-2 text-muted-foreground">
+                      <span>Kurs estimasi</span>
+                      <span className="tabular-nums">1 USD = {formatIDR(Math.round(fxRate))}</span>
+                    </div>
+                  ) : null}
+                </>
+              )}
+              <div className="flex items-baseline justify-between border-t border-border/70 pt-2.5">
+                <span className="font-bold text-foreground">Total</span>
                 <span
                   className={cn(
-                    'font-medium tabular-nums',
-                    currentFee.isFree ? 'text-emerald-700 dark:text-emerald-400' : 'text-foreground',
+                    'text-base font-bold tabular-nums',
+                    isFreeCheckout ? 'text-emerald-700 dark:text-emerald-400' : 'text-foreground',
                   )}
                 >
-                  {isCryptoSelected
-                    ? 'Network fee (BEP20)'
-                    : currentFee.isFree
-                      ? 'Gratis'
-                      : currentMethod.fee_idr > 0
-                        ? `+ ${formatIDR(currentMethod.fee_idr)}`
-                        : 'Ditanggung pembeli'}
+                  {summaryTotalLabel}
                 </span>
-              </div>
-              {!isCryptoSelected && fxRate && fxRate > 0 ? (
-                <div className="flex justify-between gap-2 text-muted-foreground">
-                  <span>Kurs estimasi</span>
-                  <span className="tabular-nums">1 USD ≈ {formatIDR(Math.round(fxRate))}</span>
-                </div>
-              ) : null}
-              <div className="flex items-baseline justify-between gap-2 border-t border-border pt-2.5">
-                <span className="text-[12.5px] font-bold text-foreground">Total Pembayaran</span>
-                <span className="text-lg font-bold tabular-nums text-foreground">{summaryTotalLabel}</span>
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-2.5">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-              Transaksi terenkripsi dan diverifikasi otomatis. Paket langsung aktif begitu pembayaran masuk.
-            </p>
-          </div>
-
-          {prorationDiscount > 0 && (
-            <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-800 dark:text-emerald-300">
-              Upgrade aktif langsung hari ini untuk 30 hari penuh.
-            </p>
-          )}
           {scheduleNotice && <Alert>{scheduleNotice}</Alert>}
 
-          {/* Bilah aksi tetap */}
+          {/* Tombol konfirmasi sticky */}
           <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-20 -mx-4 mt-1 border-t border-border bg-card/95 px-4 py-3 backdrop-blur-xl">
             {requiresScheduleDowngrade ? (
-              <div className="space-y-2">
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  Paket aktif berjalan hingga akhir periode. Ganti ke paket lebih rendah dijadwalkan di akhir periode
-                  dengan harga penuh tanpa voucher.
-                </p>
-                <Button
-                  className="h-10 w-full text-xs font-semibold"
-                  size="sm"
-                  disabled={isSchedulingDowngrade || !onScheduleDowngrade}
-                  onClick={onScheduleDowngrade}
-                >
-                  {isSchedulingDowngrade ? 'Menjadwalkan…' : 'Jadwalkan Ganti Paket'}
-                </Button>
-              </div>
+              <Button
+                className="w-full text-xs font-semibold"
+                size="sm"
+                disabled={isSchedulingDowngrade}
+                onClick={onScheduleDowngrade}
+              >
+                {isSchedulingDowngrade ? 'Menjadwalkan...' : 'Jadwalkan Ganti Paket'}
+              </Button>
             ) : (
-              <div className="flex items-center gap-3">
-                <div className="min-w-0">
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Total Bayar</p>
-                  <p className="text-base font-bold tabular-nums text-foreground">
-                    {isFreeCheckout ? '$0' : summaryTotalLabel}
-                  </p>
-                </div>
-                <Button
-                  className="ml-auto h-10 flex-1 gap-1.5 text-xs font-semibold"
-                  size="sm"
-                  disabled={isSubmitting || Boolean(couponEligibility && !couponEligibility.eligible)}
-                  onClick={onSubmit}
-                >
-                  {isSubmitting
-                    ? isFreeCheckout
-                      ? 'Mengaktifkan…'
-                      : 'Memproses…'
-                    : isFreeCheckout
-                      ? 'Aktifkan Paket Gratis'
-                      : 'Bayar Sekarang'}
-                </Button>
-              </div>
+              <Button
+                className="w-full text-xs font-semibold"
+                size="sm"
+                disabled={isSubmitting || couponIneligible || couponStatus === 'checking'}
+                onClick={onSubmit}
+              >
+                {isSubmitting
+                  ? isFreeCheckout
+                    ? 'Mengaktifkan Paket...'
+                    : 'Memproses...'
+                  : isFreeCheckout
+                    ? 'Aktifkan Paket Gratis'
+                    : 'Lanjut ke Pembayaran'}
+              </Button>
             )}
-            <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
-              Dengan melanjutkan, Anda menyetujui Ketentuan Layanan ILA Platform.
-            </p>
           </div>
         </>
       )}
 
       {mode === 'pending' && invoice && (
         <>
-          {/* Banner menunggu */}
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5">
             <div className="flex items-start gap-2.5">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-amber-500/40 bg-background/70 text-amber-700 dark:text-amber-400">
@@ -558,7 +620,7 @@ export function CheckoutMobileView({
               <div className="min-w-0 flex-1">
                 <p className="text-[12.5px] font-bold text-amber-800 dark:text-amber-300">Menunggu Pembayaran</p>
                 <p className="mt-0.5 text-[11px] leading-relaxed text-amber-800/80 dark:text-amber-300/80">
-                  Halaman ini memeriksa status otomatis setiap 5 detik.
+                  Status diperbarui otomatis setiap 5 detik.
                 </p>
                 <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-background/70 px-2 py-1">
                   <Clock className="h-3 w-3 text-amber-700 dark:text-amber-400" />
@@ -571,35 +633,29 @@ export function CheckoutMobileView({
             </div>
           </div>
 
-          {/* Nominal */}
           <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-xs">
             <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-              Total Yang Harus Dibayar
+              Total Tagihan
             </p>
             <p className="mt-1 text-2xl font-bold tracking-tight tabular-nums text-foreground">
               {invoiceDisplayTotal}
             </p>
             {isCryptoInvoice ? (
-              <p className="mt-1 text-[10.5px] text-muted-foreground">USDT (BEP20) · OxaPay Hosted Invoice</p>
+              <p className="mt-1 text-[10.5px] text-muted-foreground">USDT BEP20 · OxaPay</p>
             ) : invoice.fee_idr > 0 ? (
               <p className="mt-1 text-[10.5px] text-muted-foreground tabular-nums">
                 Paket {formatIDR(invoice.total_idr)} + Biaya layanan {formatIDR(invoice.fee_idr)}
               </p>
             ) : null}
-            <p className="mt-1 text-[10.5px] leading-relaxed text-muted-foreground">
-              Nomor invoice <span className="font-mono font-semibold text-foreground">{invoice.number}</span>
+            <p className="mt-1 text-[10.5px] text-muted-foreground">
+              Invoice <span className="font-mono font-semibold text-foreground">{invoice.number}</span>
             </p>
           </div>
 
-          {/* Instrumen pembayaran asli (QRIS / VA / E-Wallet) */}
           <div className="rounded-2xl border border-border bg-card p-3.5 shadow-xs">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <PaymentChannelBadge
-                  code={invoice.payment_method ?? invoiceMethod.code}
-                  active
-                  className="h-8 w-10 text-[10px]"
-                />
+              <div className="flex items-center gap-2.5">
+                <PaymentChannelBadge code={invoice.payment_method ?? invoiceMethod.code} active />
                 <p className="text-[12px] font-semibold text-foreground">{invoiceMethod.name}</p>
               </div>
               <span className="rounded-md border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -611,7 +667,7 @@ export function CheckoutMobileView({
               <div className="mt-3 flex flex-col items-center rounded-xl border border-border bg-secondary/30 p-4">
                 <QrisCanvas value={invoice.qr_string} invoiceNumber={invoice.number} size={216} />
                 <p className="mt-2.5 text-center text-[10.5px] leading-relaxed text-muted-foreground">
-                  Pindai kode QRIS di atas dengan ShopeePay, DANA, GoPay, OVO, atau aplikasi m-banking Anda.
+                  Pindai QRIS dengan e-wallet atau aplikasi m-banking Anda.
                 </p>
               </div>
             ) : invoice.va_number ? (
@@ -619,8 +675,8 @@ export function CheckoutMobileView({
                 <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                   Nomor Virtual Account
                 </p>
-                <div className="mt-1 flex items-center justify-between gap-2">
-                  <p className="truncate font-mono text-[15px] font-bold tracking-wide text-foreground">
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <p className="break-all font-mono text-sm font-bold tracking-wide text-foreground">
                     {invoice.va_number}
                   </p>
                   <Button
@@ -633,19 +689,15 @@ export function CheckoutMobileView({
                     {copied ? 'Tersalin' : 'Salin'}
                   </Button>
                 </div>
-                <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
-                  Pastikan nominal transfer sama persis hingga digit terakhir agar verifikasi berjalan otomatis.
-                </p>
               </div>
             ) : invoice.payment_url ? (
               <div className="mt-3 space-y-2.5 rounded-xl border border-border bg-secondary/30 p-3.5 text-center">
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  Otorisasi {invoiceMethod.name} dilakukan melalui halaman resmi aplikasi pembayaran. Setelah
-                  selesai, kembali ke halaman ini.
+                  Selesaikan pembayaran pada halaman resmi, lalu kembali ke tab ini.
                 </p>
                 <Button size="sm" className="w-full gap-1.5 text-xs font-semibold" asChild>
                   <a href={invoice.payment_url} target="_blank" rel="noopener noreferrer">
-                    Lanjutkan ke {invoiceMethod.name}
+                    {isCryptoInvoice ? 'Bayar via OxaPay' : `Lanjutkan ke ${invoiceMethod.name}`}
                     <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 </Button>
@@ -653,12 +705,11 @@ export function CheckoutMobileView({
             ) : (
               <div className="mt-3 rounded-xl border border-border bg-secondary/30 p-3 text-[11px] text-muted-foreground">
                 Tagihan <span className="font-mono font-semibold text-foreground">{invoice.number}</span> siap
-                diproses. Hubungi admin bila memerlukan konfirmasi manual.
+                diproses.
               </div>
             )}
           </div>
 
-          {/* Panduan */}
           <div className="rounded-2xl border border-border bg-card p-3.5 shadow-xs">
             <p className="text-[12px] font-bold tracking-tight text-foreground">Panduan Pembayaran</p>
             <ol className="mt-2.5 space-y-2.5">
@@ -673,7 +724,6 @@ export function CheckoutMobileView({
             </ol>
           </div>
 
-          {/* Aksi tetap */}
           <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-20 -mx-4 mt-1 border-t border-border bg-card/95 px-4 py-3 backdrop-blur-xl">
             <div className="flex items-center gap-2">
               {invoice.va_number ? (
@@ -707,7 +757,7 @@ export function CheckoutMobileView({
                 ) : (
                   <BadgeCheck className="h-3.5 w-3.5" />
                 )}
-                {isCheckingStatus ? 'Memeriksa…' : 'Cek Status'}
+                {isCheckingStatus ? 'Memeriksa...' : 'Cek Status'}
               </Button>
             </div>
             <p className="mt-1.5 text-center text-[10px] text-muted-foreground">
@@ -739,7 +789,7 @@ export function CheckoutMobileView({
               Buat Tagihan Baru
             </Button>
             <Button size="sm" variant="outline" className="w-full text-xs font-semibold" onClick={onOpenInvoices}>
-              Lihat Riwayat Tagihan
+              Riwayat Tagihan
             </Button>
           </div>
         </div>
@@ -747,16 +797,22 @@ export function CheckoutMobileView({
 
       {mode === 'receipt' && invoice && (
         <>
-          {/* Lencana sukses */}
           <div className="flex flex-col items-center rounded-2xl border border-border bg-card px-4 py-6 text-center shadow-xs">
             <span className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
               <CheckCircle2 className="h-9 w-9" strokeWidth={2.2} />
             </span>
-            <h2 className="mt-3 text-[17px] font-bold tracking-tight text-foreground">Pembayaran Berhasil</h2>
+            <h2 className="mt-3 text-[17px] font-bold tracking-tight text-foreground">
+              {isFreeInvoice ? 'Paket Berhasil Diaktifkan' : 'Pembayaran Berhasil'}
+            </h2>
             <p className="mt-1 max-w-[260px] text-[11.5px] leading-relaxed text-muted-foreground">
-              Terima kasih, pembayaran Anda telah kami terima dan paket langsung aktif.
+              Paket {planName} sudah aktif pada akun Anda selama 30 hari.
             </p>
-            <p className="mt-3 text-2xl font-bold tracking-tight tabular-nums text-foreground">
+            <p
+              className={cn(
+                'mt-3 text-2xl font-bold tracking-tight tabular-nums',
+                isFreeInvoice ? 'text-emerald-700 dark:text-emerald-400' : 'text-foreground',
+              )}
+            >
               {invoiceDisplayTotal}
             </p>
             <span className="mt-2 inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
@@ -765,7 +821,6 @@ export function CheckoutMobileView({
             </span>
           </div>
 
-          {/* Rincian transaksi */}
           <div className="rounded-2xl border border-border bg-card p-3.5 shadow-xs">
             <h2 className="text-[12.5px] font-bold tracking-tight text-foreground">Rincian Transaksi</h2>
             <dl className="mt-2.5 space-y-2 text-[11.5px]">
@@ -784,66 +839,83 @@ export function CheckoutMobileView({
                 </dd>
               </div>
               <div className="flex items-start justify-between gap-3">
-                <dt className="text-muted-foreground">Metode Pembayaran</dt>
-                <dd className="text-right font-medium text-foreground">{invoiceMethod.name}</dd>
+                <dt className="text-muted-foreground">Paket</dt>
+                <dd className="text-right font-medium text-foreground">Paket {planName}</dd>
               </div>
               <div className="flex items-start justify-between gap-3">
-                <dt className="text-muted-foreground">Tanggal &amp; Waktu</dt>
+                <dt className="text-muted-foreground">Metode</dt>
+                <dd className="text-right font-medium text-foreground">{methodDisplay}</dd>
+              </div>
+              {invoice.coupon_code && (
+                <div className="flex items-start justify-between gap-3">
+                  <dt className="text-muted-foreground">Kode Voucher</dt>
+                  <dd className="font-mono font-semibold text-foreground">{invoice.coupon_code.toUpperCase()}</dd>
+                </div>
+              )}
+              <div className="flex items-start justify-between gap-3">
+                <dt className="text-muted-foreground">Waktu</dt>
                 <dd className="text-right font-medium text-foreground">{paidAtLabel}</dd>
               </div>
             </dl>
             <div className="mt-3 rounded-xl border border-border bg-secondary/30 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11.5px] font-semibold text-foreground">{planName}</span>
-                <span className="text-[11.5px] tabular-nums text-muted-foreground">
-                  {formatUSD(invoice.total_usd_cents)}
-                </span>
-              </div>
-              <div className="mt-2 space-y-1.5 border-t border-border/70 pt-2 text-[11px]">
-                {!isCryptoInvoice && (
+              {!isFreeInvoice && !isCryptoInvoice && invoice.fee_idr > 0 && (
+                <div className="mb-2 space-y-1.5 border-b border-border/70 pb-2 text-[11px]">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Subtotal</span>
                     <span className="tabular-nums text-foreground">{formatIDR(invoice.total_idr)}</span>
                   </div>
-                )}
-                {!isCryptoInvoice && invoice.fee_idr > 0 && (
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Biaya layanan</span>
                     <span className="tabular-nums text-foreground">{formatIDR(invoice.fee_idr)}</span>
                   </div>
-                )}
-                <div className="flex items-baseline justify-between border-t border-border/70 pt-1.5">
-                  <span className="font-bold text-foreground">Total Dibayar</span>
-                  <span className="font-bold tabular-nums text-foreground">{invoiceDisplayTotal}</span>
                 </div>
+              )}
+              <div className="flex items-baseline justify-between text-xs">
+                <span className="font-bold text-foreground">Total Dibayar</span>
+                <span
+                  className={cn(
+                    'font-bold tabular-nums',
+                    isFreeInvoice ? 'text-emerald-700 dark:text-emerald-400' : 'text-foreground',
+                  )}
+                >
+                  {invoiceDisplayTotal}
+                </span>
               </div>
             </div>
           </div>
 
-          {/* Catatan bukti */}
           <div className="rounded-2xl border border-dashed border-border bg-card p-3.5">
             <div className="flex items-start gap-2">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-                Bukti pembayaran sah telah tercatat pada sistem ILA Platform dan dapat diunduh untuk keperluan
-                administrasi Anda.
+                Invoice resmi tercatat di sistem Rekavia dan dapat diunduh kapan saja dari Riwayat Tagihan.
               </p>
             </div>
           </div>
 
-          {/* Aksi */}
           <div className="flex flex-col gap-2">
-            <Button className="w-full text-xs font-semibold" size="sm" onClick={onOpenDashboard}>
+            <Button className="h-10 w-full text-xs font-semibold" size="sm" onClick={onOpenDashboard}>
               Buka Dashboard
             </Button>
-            <Button
-              variant="outline"
-              className="w-full gap-1.5 text-xs font-semibold"
-              size="sm"
-              onClick={() => downloadReceipt(invoice, planName, invoiceMethod.name, paidAtLabel)}
-            >
-              <Download className="h-3.5 w-3.5" />
-              Unduh Bukti
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                className="h-10 w-full gap-1.5 text-xs font-semibold"
+                size="sm"
+                onClick={() => downloadReceipt(invoice, planName, methodDisplay, paidAtLabel, customer)}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Invoice JPG
+              </Button>
+              <Button variant="outline" className="h-10 w-full gap-1.5 text-xs font-semibold" size="sm" asChild>
+                <Link to={`/langganan/invoice/${encodeURIComponent(invoice.number)}`}>
+                  <FileText className="h-3.5 w-3.5" />
+                  Detail Invoice
+                </Link>
+              </Button>
+            </div>
+            <Button variant="ghost" className="h-9 w-full text-xs text-muted-foreground" size="sm" onClick={onOpenInvoices}>
+              Lihat Riwayat Tagihan
             </Button>
           </div>
         </>

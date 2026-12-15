@@ -18,15 +18,27 @@ export const PLUS_TIERS: readonly Tier[] = ['plus', 'plus_3', 'plus_5', 'plus_10
 /** Paket berbayar yang tampil di etalase publik (Pioneer undangan privat, Ultimate legacy). */
 export const PUBLIC_PAID_TIERS: readonly Tier[] = ['basic', 'plus', 'plus_3', 'plus_5', 'plus_10']
 
-/** Label tampilan tunggal untuk semua tier. */
+/** Label tampilan bersih untuk antarmuka pengguna (semua varian Plus tampil sebagai "Plus"). */
 export const TIER_LABEL: Record<Tier, string> = {
   free: 'Free',
   basic: 'Basic',
-  plus: 'Plus (2 Akun)',
-  plus_3: 'Plus (3 Akun)',
-  plus_5: 'Plus (5 Akun)',
-  plus_10: 'Plus (10 Akun)',
-  ultimate: 'Ultimate (Legacy)',
+  plus: 'Plus',
+  plus_3: 'Plus',
+  plus_5: 'Plus',
+  plus_10: 'Plus',
+  ultimate: 'Ultimate',
+  pioneer: 'Pioneer',
+}
+
+/** Label rinci untuk panel admin agar varian kapasitas akun Plus tetap dapat dibedakan. */
+export const TIER_LABEL_ADMIN: Record<Tier, string> = {
+  free: 'Free',
+  basic: 'Basic',
+  plus: 'Plus · 2 akun',
+  plus_3: 'Plus · 3 akun',
+  plus_5: 'Plus · 5 akun',
+  plus_10: 'Plus · 10 akun',
+  ultimate: 'Ultimate · Legacy',
   pioneer: 'Pioneer',
 }
 
@@ -34,9 +46,9 @@ export const TIER_LABEL_UPPER: Record<Tier, string> = {
   free: 'FREE',
   basic: 'BASIC',
   plus: 'PLUS',
-  plus_3: 'PLUS 3',
-  plus_5: 'PLUS 5',
-  plus_10: 'PLUS 10',
+  plus_3: 'PLUS',
+  plus_5: 'PLUS',
+  plus_10: 'PLUS',
   ultimate: 'ULTIMATE',
   pioneer: 'PIONEER',
 }
@@ -92,6 +104,10 @@ export function tierRank(tier?: string | null): number {
 
 export function tierLabel(tier?: string | null): string {
   return TIER_LABEL[normalizeTier(tier)]
+}
+
+export function tierLabelAdmin(tier?: string | null): string {
+  return TIER_LABEL_ADMIN[normalizeTier(tier)]
 }
 
 /** Eksekusi otomatis tersedia mulai Basic ke atas (semua paket berbayar). */
@@ -192,7 +208,7 @@ export function tierBacktestDailyQuota(_tier?: string | null): number {
 }
 
 const PLUS_SUMMARY = (accounts: number) => ({
-  label: `Plus (${accounts} Akun)`,
+  label: 'Plus',
   badgeVariant: 'solid' as const,
   description: 'Semua pair terbuka, multi-akun, dan kuota AI lebih lega.',
   benefits: [

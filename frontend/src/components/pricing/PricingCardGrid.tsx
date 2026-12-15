@@ -1,7 +1,7 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
 import { ArrowRight, CalendarClock, Check } from 'lucide-react'
 import { formatIDR, formatUSD } from '@/features/admin/lib/format'
-import { isPlusTier, tierMaxAccounts, tierRank } from '@/lib/tier'
+import { isPlusTier, tierRank } from '@/lib/tier'
 import { cn } from '@/lib/utils'
 import { getPlanCardCopy } from '@/pages/public/lib/plan-benefits'
 import type { PublicPlan } from '@/types/admin'
@@ -153,7 +153,7 @@ export function PricingCardGrid({
           } else if (isCurrentExact) {
             ctaLabel = hasActivePaidSub
               ? 'Perpanjang paket'
-              : `Aktifkan ${key === 'plus' ? `Plus (${tierMaxAccounts(plan.code)} Akun)` : 'Basic'}`
+              : `Aktifkan ${key === 'plus' ? 'Plus' : 'Basic'}`
             ctaAction = hasActivePaidSub ? 'renew' : 'checkout'
           } else if (isScheduled) {
             ctaLabel = 'Terjadwal periode berikutnya'
@@ -162,17 +162,15 @@ export function PricingCardGrid({
             ctaLabel = 'Jadwalkan ganti paket'
             ctaAction = 'downgrade'
           } else if (hasActivePaidSub && targetRank > curRank) {
-            ctaLabel =
-              key === 'plus'
-                ? `Upgrade ke Plus (${tierMaxAccounts(plan.code)} Akun)`
-                : 'Upgrade ke Basic'
+            ctaLabel = key === 'plus' ? 'Upgrade ke Plus' : 'Upgrade ke Basic'
             ctaAction = 'upgrade'
           } else {
-            ctaLabel = hasPromoPrice && effectivePriceCents === 0
-              ? 'Klaim Gratis Bulan Pertama'
-              : key === 'plus'
-                ? `Pilih Plus (${tierMaxAccounts(plan.code)} Akun)`
-                : 'Pilih Basic'
+            ctaLabel =
+              hasPromoPrice && effectivePriceCents === 0
+                ? 'Klaim Gratis Bulan Pertama'
+                : key === 'plus'
+                  ? 'Pilih Plus'
+                  : 'Pilih Basic'
             ctaAction = 'checkout'
           }
         } else if (hasPromoPrice && effectivePriceCents === 0) {

@@ -29,7 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui'
-import { ALL_TIERS, tierLabel } from '@/lib/tier'
+import { ALL_TIERS, tierLabelAdmin } from '@/lib/tier'
 import type { AdminCreateUserPayload, AdminUserListItem } from '@/types/admin'
 import type { Tier } from '@/types/api'
 
@@ -187,7 +187,7 @@ export default function AdminUsersPage() {
             <option value="">Semua tier</option>
             {ALL_TIERS.map((t) => (
               <option key={t} value={t}>
-                {tierLabel(t)}
+                {tierLabelAdmin(t)}
               </option>
             ))}
           </Select>
@@ -312,7 +312,7 @@ export default function AdminUsersPage() {
                   </TableCell>
                   <TableCell>
                     <Badge variant={row.tier === 'free' ? 'outline' : 'default'}>
-                      {tierLabel(row.tier)}
+                      {tierLabelAdmin(row.tier)}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-xs">
@@ -468,7 +468,7 @@ function CreateCustomerModal({
           >
             {ALL_TIERS.map((t) => (
               <option key={t} value={t}>
-                {tierLabel(t)}
+                {tierLabelAdmin(t)}
                 {t === 'pioneer' ? ' (Undangan Khusus)' : ''}
               </option>
             ))}

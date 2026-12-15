@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { adminUserApi } from '@/lib/admin-api'
-import { ALL_TIERS, tierLabel } from '@/lib/tier'
+import { ALL_TIERS, tierLabelAdmin } from '@/lib/tier'
 import type { AdminUserDetail, UserActionPayload } from '@/types/admin'
 import type { Tier } from '@/types/api'
 import { Alert, Button, Input, Label, Modal, Select } from '@/components/ui'
@@ -51,7 +51,7 @@ export function ChangeTierModal({
         reason: reason.trim(),
       }),
     onSuccess: () => {
-      onSuccess(`Paket diubah ke ${tierLabel(tier)}.`)
+      onSuccess(`Paket diubah ke ${tierLabelAdmin(tier)}.`)
       onClose()
     },
     onError: (err) => {
@@ -90,7 +90,7 @@ export function ChangeTierModal({
           >
             {ALL_TIERS.map((t) => (
               <option key={t} value={t}>
-                {tierLabel(t)}
+                {tierLabelAdmin(t)}
                 {t === 'pioneer' ? ' (Undangan)' : ''}
               </option>
             ))}

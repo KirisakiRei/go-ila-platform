@@ -1,4 +1,5 @@
-import { formatIDR, formatUSD } from '@/features/admin/lib/format'
+import { formatIDR } from '@/features/admin/lib/format'
+import { downloadInvoiceJpg, type InvoiceCustomerInfo } from '@/pages/components/invoice-jpg'
 import type { TimePair } from '@/types/api'
 
 export type PaymentCategory = 'qris' | 'va' | 'ewallet' | 'crypto'
@@ -18,18 +19,25 @@ export type PaymentMethodOption = {
 export type CheckoutInvoiceState = {
   number: string
   plan_code?: string
+  billing_action?: string
   rail?: 'fiat' | 'crypto' | string
   payable_currency?: string
+  amount_usd_cents?: number
+  proration_usd_cents?: number
+  discount_usd_cents?: number
+  credit_usd_cents?: number
   total_usd_cents: number
   fx_rate?: number
   total_idr: number
   fee_idr: number
   status: string
+  coupon_code?: string
   payment_method?: string
   reference?: string
   payment_url?: string
   va_number?: string
   qr_string?: string
+  created_at?: TimePair
   expires_at?: TimePair
   paid_at?: TimePair | null
 }
@@ -38,9 +46,9 @@ export type CheckoutInvoiceState = {
 export const FALLBACK_PAYMENT_METHODS: PaymentMethodOption[] = [
   {
     code: 'SP',
-    name: 'QRIS (ShopeePay)',
+    name: 'QRIS',
     category: 'qris',
-    description: 'Scan dari semua e-wallet (DANA, ShopeePay, GoPay, OVO) & m-banking',
+    description: 'Scan lewat e-wallet atau m-banking',
     fee_idr: 0,
     fee_by_customer: false,
   },
@@ -48,15 +56,15 @@ export const FALLBACK_PAYMENT_METHODS: PaymentMethodOption[] = [
     code: 'BC',
     name: 'BCA Virtual Account',
     category: 'va',
-    description: 'Transfer otomatis via myBCA, BCA mobile, atau ATM BCA',
+    description: 'Transfer via myBCA, BCA mobile, atau ATM BCA',
     fee_idr: 0,
     fee_by_customer: true,
   },
   {
     code: 'BR',
-    name: 'BRI Virtual Account (BRIVA)',
+    name: 'BRI Virtual Account',
     category: 'va',
-    description: 'Transfer otomatis via BRImo atau ATM BRI',
+    description: 'Transfer via BRImo atau ATM BRI',
     fee_idr: 0,
     fee_by_customer: true,
   },
@@ -64,7 +72,7 @@ export const FALLBACK_PAYMENT_METHODS: PaymentMethodOption[] = [
     code: 'BV',
     name: 'BSI Virtual Account',
     category: 'va',
-    description: 'Transfer otomatis via BYOND / BSI Mobile atau ATM BSI',
+    description: 'Transfer via BYOND atau ATM BSI',
     fee_idr: 0,
     fee_by_customer: true,
   },
@@ -72,23 +80,23 @@ export const FALLBACK_PAYMENT_METHODS: PaymentMethodOption[] = [
     code: 'M2',
     name: 'Mandiri Virtual Account',
     category: 'va',
-    description: "Transfer otomatis via Livin' by Mandiri atau ATM Mandiri",
+    description: "Transfer via Livin' atau ATM Mandiri",
     fee_idr: 0,
     fee_by_customer: true,
   },
 ]
 
 export const PAYMENT_CATEGORIES: { id: PaymentCategory; label: string }[] = [
-  { id: 'qris', label: 'QRIS (Rupiah)' },
-  { id: 'va', label: 'Transfer Bank — Virtual Account (Rupiah)' },
-  { id: 'ewallet', label: 'E-Wallet (Rupiah)' },
-  { id: 'crypto', label: 'Crypto (USDT BEP20)' },
+  { id: 'qris', label: 'QRIS' },
+  { id: 'va', label: 'Virtual Account' },
+  { id: 'ewallet', label: 'E-Wallet' },
+  { id: 'crypto', label: 'Crypto · USDT' },
 ]
 
 export function getCategoryLabel(category: PaymentCategory): string {
   if (category === 'qris') return 'QRIS'
   if (category === 'ewallet') return 'E-Wallet'
-  if (category === 'crypto') return 'Crypto (USDT)'
+  if (category === 'crypto') return 'USDT BEP20'
   return 'Virtual Account'
 }
 
@@ -119,15 +127,15 @@ export function getChannelShortLabel(code?: string): string {
 
 export function formatFeeDisplay(method: PaymentMethodOption): { label: string; isFree: boolean } {
   if (method.category === 'crypto' || method.rail === 'crypto') {
-    return { label: 'Network fee (BEP20)', isFree: false }
+    return { label: 'Network fee', isFree: false }
   }
   if (!method.fee_by_customer) {
-    return { label: 'Gratis biaya layanan', isFree: true }
+    return { label: 'Gratis', isFree: true }
   }
   if (method.fee_idr > 0) {
-    return { label: `+ ${formatIDR(method.fee_idr)}`, isFree: false }
+    return { label: `+${formatIDR(method.fee_idr)}`, isFree: false }
   }
-  return { label: 'Biaya layanan pembeli', isFree: false }
+  return { label: 'Biaya bank', isFree: false }
 }
 
 /** Menghitung estimasi IDR bulat kelipatan Rp 500 dari sen USD & kurs USD->IDR. */
@@ -151,18 +159,18 @@ export function getPaymentSteps(methodCode?: string, category?: PaymentCategory)
   const code = (methodCode ?? '').toUpperCase()
   if (code === 'SP' || category === 'qris') {
     return [
-      "Buka aplikasi e-wallet atau m-banking yang mendukung QRIS (ShopeePay, DANA, GoPay, OVO, BCA mobile, BRImo, Livin', BYOND).",
-      'Pilih menu Scan / Bayar QRIS, lalu pindai kode QR di atas (atau unggah hasil unduhan QR).',
-      'Periksa nama merchant dan nominal pembayaran, lalu konfirmasi transaksi.',
-      'Halaman ini akan otomatis berubah menjadi Lunas begitu pembayaran diterima.',
+      "Buka e-wallet atau m-banking yang mendukung QRIS seperti DANA, ShopeePay, GoPay, OVO, BCA mobile, BRImo, atau Livin'.",
+      'Pilih menu Scan QRIS lalu pindai kode QR di atas, atau unggah gambar QR yang telah diunduh.',
+      'Periksa nama merchant dan nominal tagihan, lalu konfirmasi pembayaran.',
+      'Status invoice akan otomatis berubah menjadi Lunas begitu dana diterima.',
     ]
   }
   if (code === 'BC') {
     return [
-      'Buka aplikasi BCA mobile (m-BCA) atau myBCA.',
+      'Buka aplikasi BCA mobile atau myBCA.',
       'Pilih menu Transfer lalu pilih BCA Virtual Account.',
       'Masukkan nomor Virtual Account di atas dan periksa detail tagihan.',
-      'Masukkan PIN Anda untuk konfirmasi; paket aktif otomatis dalam hitungan detik.',
+      'Masukkan PIN untuk konfirmasi. Paket aktif otomatis setelah pembayaran terverifikasi.',
     ]
   }
   if (code === 'BR') {
@@ -170,13 +178,13 @@ export function getPaymentSteps(methodCode?: string, category?: PaymentCategory)
       'Buka aplikasi BRImo atau ATM BRI.',
       'Pilih menu BRIVA lalu masukkan nomor Virtual Account di atas.',
       'Pastikan nama tagihan dan nominal pembayaran sudah sesuai.',
-      'Konfirmasi dengan PIN BRImo Anda; status tagihan diperbarui otomatis.',
+      'Konfirmasi dengan PIN BRImo Anda. Status tagihan diperbarui otomatis.',
     ]
   }
   if (code === 'BV') {
     return [
-      'Buka aplikasi BYOND by BSI / BSI Mobile.',
-      'Pilih menu Bayar / Virtual Account, lalu masukkan nomor Virtual Account di atas.',
+      'Buka aplikasi BYOND by BSI atau BSI Mobile.',
+      'Pilih menu Bayar lalu Virtual Account, kemudian masukkan nomor di atas.',
       'Periksa nominal pembayaran dan konfirmasi dengan PIN Anda.',
       'Status pembayaran diperbarui otomatis begitu transfer berhasil.',
     ]
@@ -184,25 +192,25 @@ export function getPaymentSteps(methodCode?: string, category?: PaymentCategory)
   if (code === 'M2') {
     return [
       "Buka aplikasi Livin' by Mandiri atau ATM Mandiri.",
-      'Pilih menu Bayar / Multipayment lalu masukkan nomor Virtual Account di atas.',
+      'Pilih menu Bayar lalu Multipayment, kemudian masukkan nomor Virtual Account di atas.',
       'Pastikan detail tagihan dan nominal sudah sesuai, lalu konfirmasi transaksi.',
       'Paket akan aktif otomatis begitu konfirmasi diterima sistem.',
     ]
   }
   if (code === 'CRYPTO_USDT_BEP20' || code === 'USDT_BEP20' || code === 'USDT' || category === 'crypto') {
     return [
-      'Klik tombol "Bayar dengan Crypto (OxaPay)" untuk membuka halaman invoice resmi OxaPay.',
-      'Pilih aset USDT pada jaringan BNB Smart Chain (BEP20) dan kirim sesuai nominal yang tertera.',
-      'Tunggu konfirmasi jaringan blockchain (±15–60 detik); biaya jaringan ditanggung pengirim.',
-      'Setelah selesai, kembali ke halaman ini — paket Anda akan aktif otomatis begitu konfirmasi diterima.',
+      'Buka halaman pembayaran OxaPay lewat tombol di atas.',
+      'Pilih aset USDT pada jaringan BNB Smart Chain BEP20 dan kirim sesuai nominal.',
+      'Tunggu konfirmasi blockchain sekitar 15 sampai 60 detik. Biaya jaringan ditanggung pengirim.',
+      'Kembali ke halaman ini setelah selesai. Paket aktif otomatis setelah konfirmasi diterima.',
     ]
   }
   if (code === 'DA' || code === 'SA' || category === 'ewallet') {
     const appName = code === 'DA' ? 'DANA' : code === 'SA' ? 'ShopeePay' : 'e-wallet'
     return [
-      `Klik tombol "Lanjutkan ke ${appName}" untuk membuka halaman otorisasi pembayaran.`,
-      `Masuk ke akun ${appName} Anda, periksa nominal, dan masukkan PIN.`,
-      'Setelah selesai, kembali ke halaman ini — status tagihan akan otomatis berubah menjadi Lunas.',
+      `Klik tombol Lanjutkan ke ${appName} untuk membuka halaman otorisasi pembayaran.`,
+      `Masuk ke akun ${appName}, periksa nominal, lalu masukkan PIN.`,
+      'Kembali ke halaman ini setelah selesai. Status tagihan akan otomatis berubah menjadi Lunas.',
     ]
   }
   return [
@@ -212,43 +220,13 @@ export function getPaymentSteps(methodCode?: string, category?: PaymentCategory)
   ]
 }
 
-/** Mengunduh bukti pembayaran sederhana langsung di perangkat, tanpa endpoint tambahan. */
+/** Mengunduh invoice visual bergaya Stripe/Midtrans dalam format JPG. */
 export function downloadReceipt(
   invoice: CheckoutInvoiceState,
-  planName: string,
+  _planName: string,
   methodName: string,
-  paidAt?: string,
+  _paidAt?: string,
+  customer?: InvoiceCustomerInfo,
 ) {
-  const isCrypto = invoice.rail === 'crypto' || invoice.payable_currency === 'USD'
-  const grandTotalIDR = invoice.total_idr + (invoice.fee_idr ?? 0)
-  const amountLines = isCrypto
-    ? [`Total Dibayar    : ${formatUSD(invoice.total_usd_cents)} (USDT BEP20)`]
-    : [
-        `Harga Paket      : ${formatUSD(invoice.total_usd_cents)}`,
-        ...(invoice.fx_rate ? [`Kurs Snapshot    : 1 USD = ${formatIDR(Math.round(invoice.fx_rate))}`] : []),
-        `Subtotal Rupiah  : ${formatIDR(invoice.total_idr)}`,
-        ...(invoice.fee_idr > 0 ? [`Biaya Layanan    : ${formatIDR(invoice.fee_idr)}`] : []),
-        `Total Dibayar    : ${formatIDR(grandTotalIDR)}`,
-      ]
-  const lines = [
-    'ILA PLATFORM — BUKTI PEMBAYARAN',
-    '----------------------------------------',
-    `No. Invoice      : ${invoice.number}`,
-    `Paket            : ${planName}`,
-    `Metode Bayar     : ${methodName}`,
-    `Status           : LUNAS`,
-    `Tanggal          : ${paidAt ?? '-'}`,
-    ...amountLines,
-    '----------------------------------------',
-    'Bukti pembayaran sah dan tercatat pada sistem ILA Platform.',
-  ]
-  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `bukti-${invoice.number}.txt`
-  document.body.appendChild(anchor)
-  anchor.click()
-  document.body.removeChild(anchor)
-  URL.revokeObjectURL(url)
+  downloadInvoiceJpg(invoice, customer, methodName)
 }

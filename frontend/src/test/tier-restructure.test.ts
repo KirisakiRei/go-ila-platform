@@ -13,6 +13,7 @@ import {
   tierBacktestDailyQuota,
   tierDailyTradeWarnAt,
   tierLabel,
+  tierLabelAdmin,
   tierMaxAccounts,
   tierMaxDailyTrades,
   tierMaxSymbols,
@@ -107,7 +108,8 @@ describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
     expect(tierAIDailyQuota('pioneer')).toBe(100)
 
     expect(tierBacktestDailyQuota('plus')).toBe(0)
-    expect(tierLabel('plus_5')).toBe('Plus (5 Akun)')
+    expect(tierLabel('plus_5')).toBe('Plus')
+    expect(tierLabelAdmin('plus_5')).toBe('Plus · 5 akun')
   })
 
   it('formats Pricing v2 plan features into concise Indonesian ChatGPT x Claude copy', () => {

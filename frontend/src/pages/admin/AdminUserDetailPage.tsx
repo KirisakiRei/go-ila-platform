@@ -31,7 +31,7 @@ import { UserWatchlistTab } from '@/features/admin/user-detail/UserWatchlistTab'
 import { UserTradingHistoryTab } from '@/features/admin/user-detail/UserTradingHistoryTab'
 import { UserActivityTab } from '@/features/admin/user-detail/UserActivityTab'
 import { USER_STATUS_LABEL } from '@/features/admin/user-detail/formatters'
-import { tierLabel } from '@/lib/tier'
+import { tierLabelAdmin } from '@/lib/tier'
 import {
   Alert,
   Badge,
@@ -278,7 +278,7 @@ export default function AdminUserDetailPage() {
                   {USER_STATUS_LABEL[user.status] ?? user.status}
                 </StatusPill>
                 <Badge variant={user.tier === 'free' ? 'default' : 'solid'}>
-                  {tierLabel(user.tier)}
+                  {tierLabelAdmin(user.tier)}
                 </Badge>
                 {user.two_factor_enabled && <Badge variant="default">2FA aktif</Badge>}
                 {user.telegram_linked && <Badge variant="default">Telegram</Badge>}
@@ -425,7 +425,7 @@ export default function AdminUserDetailPage() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           label="Paket aktif"
-          value={tierLabel(user.tier)}
+          value={tierLabelAdmin(user.tier)}
           detail={
             user.subscription
               ? `Langganan s/d ${formatInvoice(user.subscription.period_end.wib)}`

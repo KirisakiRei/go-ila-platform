@@ -18,6 +18,8 @@ import SignalsPage from '@/pages/SignalsPage'
 import AccountsPage from '@/pages/AccountsPage'
 import AccountDetailPage from '@/pages/AccountDetailPage'
 import BillingPage from '@/pages/BillingPage'
+import BillingHistoryPage from '@/pages/BillingHistoryPage'
+import InvoiceDetailPage from '@/pages/InvoiceDetailPage'
 import CheckoutPage from '@/pages/CheckoutPage'
 import OnboardingPage from '@/pages/OnboardingPage'
 import SecuritySettingsPage from '@/pages/SecuritySettingsPage'
@@ -486,6 +488,30 @@ export function AppRoutes() {
               <HalamanNonPioneer>
                 <ShellPage>
                   <BillingPage />
+                </ShellPage>
+              </HalamanNonPioneer>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/langganan/riwayat"
+          element={
+            <RequireAuth>
+              <HalamanNonPioneer>
+                <ShellPage>
+                  <BillingHistoryPage />
+                </ShellPage>
+              </HalamanNonPioneer>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/langganan/invoice/:number"
+          element={
+            <RequireAuth>
+              <HalamanNonPioneer>
+                <ShellPage>
+                  <InvoiceDetailPage />
                 </ShellPage>
               </HalamanNonPioneer>
             </RequireAuth>

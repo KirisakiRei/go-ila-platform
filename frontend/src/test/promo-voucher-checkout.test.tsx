@@ -6,7 +6,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AdminCouponsPage from '@/pages/admin/AdminCouponsPage'
 import CheckoutPage from '@/pages/CheckoutPage'
+import BillingHistoryPage from '@/pages/BillingHistoryPage'
+import InvoiceDetailPage from '@/pages/InvoiceDetailPage'
 import { DiscordLinkCard } from '@/pages/components/DiscordLinkCard'
+import { resolveInvoiceMethodLabel } from '@/pages/components/invoice-jpg'
 import { adminCouponApi, publicPlanApi } from '@/lib/admin-api'
 import { discordLinkApi } from '@/lib/api'
 import * as httpMod from '@/lib/http'
@@ -217,10 +220,152 @@ describe('Plan 37 Frontend Flows', () => {
       '/langganan/bayar?paket=plus_3&voucher=JANUARIPLUS',
     )
 
-    expect((await screen.findAllByText('Aktivasi Tanpa Pembayaran ($0)')).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText('Aktivasi Gratis')).length).toBeGreaterThan(0)
     expect(screen.queryByText('Pilih Metode Pembayaran')).not.toBeInTheDocument()
     const freeButtons = screen.getAllByRole('button', { name: 'Aktifkan Paket Gratis' })
     expect(freeButtons[0]).toBeEnabled()
+  })
+
+  it('CheckoutPage menampilkan badge merah saat kupon tidak valid tanpa pernah memicu badge hijau palsu', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(publicPlanApi, 'listMine').mockResolvedValue(SAMPLE_PLANS)
+    vi.spyOn(httpMod, 'request').mockImplementation(async (path: string) => {
+      if (path.startsWith('/billing/quote') && path.includes('coupon_code=ASALAN99')) {
+        throw new Error('Kode kupon tidak valid atau telah habis.')
+      }
+      if (path.startsWith('/billing/quote')) {
+        return {
+          plan_code: 'plus_3',
+          plan_name: 'Plus (3 Akun)',
+          billing_action: 'new',
+          subtotal_usd_cents: 4500,
+          discount_usd_cents: 0,
+          credit_used_usd_cents: 0,
+          total_usd_cents: 4500,
+          can_checkout: true,
+        } satisfies PriceQuote
+      }
+      if (path.startsWith('/billing/payment-methods')) return []
+      return null
+    })
+
+    wrap(
+      <Routes>
+        <Route path="/langganan/bayar" element={<CheckoutPage />} />
+      </Routes>,
+      '/langganan/bayar?paket=plus_3',
+    )
+
+    const inputs = await screen.findAllByPlaceholderText('Masukkan kode promo')
+    await user.type(inputs[0]!, 'asalan99')
+    const applyBtns = screen.getAllByRole('button', { name: 'Terapkan' })
+    await user.click(applyBtns[0]!)
+
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts.some((el) => /Kode kupon tidak valid atau telah habis/i.test(el.textContent ?? ''))).toBe(true)
+    expect(screen.queryByText(/Voucher ASALAN99 diterapkan/i)).not.toBeInTheDocument()
+  })
+
+  it('Receipt $0 menampilkan Paket Berhasil Diaktifkan, metode Voucher Promo, dan tombol Unduh Invoice JPG', async () => {
+    vi.spyOn(publicPlanApi, 'listMine').mockResolvedValue(SAMPLE_PLANS)
+    vi.spyOn(httpMod, 'request').mockImplementation(async (path: string) => {
+      if (path === '/billing/invoices/ILA-2026-0777') {
+        return {
+          number: 'ILA-2026-0777',
+          plan_code: 'plus_3',
+          billing_action: 'new',
+          amount_usd_cents: 4500,
+          discount_usd_cents: 4500,
+          total_usd_cents: 0,
+          total_idr: 0,
+          fee_idr: 0,
+          status: 'paid',
+          coupon_code: 'JANUARIPLUS',
+          paid_at: { utc: '2026-12-15T10:00:00Z', wib: '15 Des 2026 17:00' },
+        }
+      }
+      return []
+    })
+
+    wrap(
+      <Routes>
+        <Route path="/langganan/bayar" element={<CheckoutPage />} />
+      </Routes>,
+      '/langganan/bayar?invoice=ILA-2026-0777',
+    )
+
+    expect((await screen.findAllByText('Paket Berhasil Diaktifkan')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Voucher Promo').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('$0 · Gratis').length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: /Invoice JPG/i }).length).toBeGreaterThan(0)
+    expect(resolveInvoiceMethodLabel({ total_usd_cents: 0, coupon_code: 'JANUARIPLUS' })).toBe('Voucher Promo')
+    expect(resolveInvoiceMethodLabel({ total_usd_cents: 0, credit_usd_cents: 500 })).toBe('Saldo Kredit')
+  })
+
+  it('BillingHistoryPage dan InvoiceDetailPage merender daftar tagihan dan detail invoice bergaya Stripe', async () => {
+    vi.spyOn(httpMod, 'request').mockImplementation(async (path: string) => {
+      if (path === '/billing/invoices') {
+        return [
+          {
+            id: 'inv-1',
+            number: 'ILA-2026-0888',
+            plan_code: 'plus_3',
+            billing_action: 'new',
+            amount_usd_cents: 4500,
+            discount_usd_cents: 4500,
+            total_usd_cents: 0,
+            total_idr: 0,
+            fee_idr: 0,
+            status: 'paid',
+            coupon_code: 'JANUARIPLUS',
+            created_at: { utc: '2026-12-15T09:00:00Z', wib: '15 Des 2026 16:00' },
+            paid_at: { utc: '2026-12-15T09:01:00Z', wib: '15 Des 2026 16:01' },
+          },
+        ]
+      }
+      if (path === '/billing/invoices/ILA-2026-0888') {
+        return {
+          id: 'inv-1',
+          number: 'ILA-2026-0888',
+          plan_code: 'plus_3',
+          billing_action: 'new',
+          amount_usd_cents: 4500,
+          discount_usd_cents: 4500,
+          total_usd_cents: 0,
+          total_idr: 0,
+          fee_idr: 0,
+          status: 'paid',
+          coupon_code: 'JANUARIPLUS',
+          created_at: { utc: '2026-12-15T09:00:00Z', wib: '15 Des 2026 16:00' },
+          paid_at: { utc: '2026-12-15T09:01:00Z', wib: '15 Des 2026 16:01' },
+        }
+      }
+      return null
+    })
+
+    const { unmount } = wrap(
+      <Routes>
+        <Route path="/langganan/riwayat" element={<BillingHistoryPage />} />
+      </Routes>,
+      '/langganan/riwayat',
+    )
+
+    expect((await screen.findAllByText('ILA-2026-0888')).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Paket Plus/i).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Plus \(3 Akun\)/i)).not.toBeInTheDocument()
+    unmount()
+
+    wrap(
+      <Routes>
+        <Route path="/langganan/invoice/:number" element={<InvoiceDetailPage />} />
+      </Routes>,
+      '/langganan/invoice/ILA-2026-0888',
+    )
+
+    expect(await screen.findByText('#ILA-2026-0888')).toBeInTheDocument()
+    expect(screen.getByText('REKAVIA')).toBeInTheDocument()
+    expect(screen.getByText('Paket ILA Plus')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Unduh Invoice JPG/i })).toBeInTheDocument()
   })
 
   it('DiscordLinkCard menampilkan status tertaut dan mendukung cek ulang keanggotaan', async () => {

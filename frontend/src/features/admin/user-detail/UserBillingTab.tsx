@@ -5,7 +5,7 @@ import { ExternalLink } from 'lucide-react'
 import { adminInvoiceApi } from '@/lib/admin-api'
 import { formatIDR, formatInvoice, formatUSD } from '@/features/admin/lib/format'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
-import { tierLabel } from '@/lib/tier'
+import { tierLabelAdmin } from '@/lib/tier'
 import type { AdminUserDetail, CreditSummary } from '@/types/admin'
 import {
   Badge,
@@ -81,7 +81,7 @@ export function UserBillingTab({
             )}
           </CardHeader>
           <CardContent className="grid gap-2.5 text-xs">
-            <Row label="Paket aktif" value={<Badge variant={user.tier === 'free' ? 'default' : 'solid'}>{tierLabel(user.tier)}</Badge>} />
+            <Row label="Paket aktif" value={<Badge variant={user.tier === 'free' ? 'default' : 'solid'}>{tierLabelAdmin(user.tier)}</Badge>} />
             <Row label="Sumber" value={tierSource} />
             <Row
               label="Mulai paket"

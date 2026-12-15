@@ -130,7 +130,7 @@ describe('PricingCardGrid (Plan 35)', () => {
 
     // Plus 5 > Plus -> Upgrade
     fireEvent.click(screen.getByRole('tab', { name: 'Plus 5 akun' }))
-    fireEvent.click(screen.getByRole('button', { name: /Upgrade ke Plus \(5 Akun\)/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Upgrade ke Plus/i }))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: 'plus_5' }), 'upgrade')
   })
 

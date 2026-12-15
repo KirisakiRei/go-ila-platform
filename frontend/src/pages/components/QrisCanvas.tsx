@@ -4,8 +4,41 @@ import { Download, QrCode } from 'lucide-react'
 import { Button, Skeleton } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { getChannelShortLabel } from '@/pages/components/checkout-payment'
+import bcaLogo from '@/assets/payments/bca.svg'
+import briLogo from '@/assets/payments/bri.svg'
+import bsiLogo from '@/assets/payments/bsi.svg'
+import mandiriLogo from '@/assets/payments/mandiri.svg'
+import qrisLogo from '@/assets/payments/qris.svg'
+import usdtLogo from '@/assets/payments/usdt.svg'
 
-/** Lencana singkat kanal bayar (QRIS / BCA / BRI / BSI / MDR / DANA / SPAY) agar langsung terbaca. */
+type ChannelLogoMeta = {
+  src: string
+  alt: string
+  imgClass: string
+}
+
+function getChannelLogo(code?: string): ChannelLogoMeta | null {
+  switch ((code ?? '').toUpperCase()) {
+    case 'SP':
+      return { src: qrisLogo, alt: 'QRIS', imgClass: 'h-4 w-auto max-w-[56px]' }
+    case 'BC':
+      return { src: bcaLogo, alt: 'BCA', imgClass: 'h-4 w-auto max-w-[58px]' }
+    case 'BR':
+      return { src: briLogo, alt: 'BRI', imgClass: 'h-4 w-auto max-w-[58px]' }
+    case 'BV':
+      return { src: bsiLogo, alt: 'BSI', imgClass: 'h-5 w-auto max-w-[54px]' }
+    case 'M2':
+      return { src: mandiriLogo, alt: 'Mandiri', imgClass: 'h-4 w-auto max-w-[64px]' }
+    case 'CRYPTO_USDT_BEP20':
+    case 'USDT_BEP20':
+    case 'USDT':
+      return { src: usdtLogo, alt: 'USDT', imgClass: 'h-5 w-5' }
+    default:
+      return null
+  }
+}
+
+/** Logo resmi kanal bayar dalam bingkai putih bersih agar tetap kontras di mode terang maupun gelap. */
 export function PaymentChannelBadge({
   code,
   active = false,
@@ -15,11 +48,34 @@ export function PaymentChannelBadge({
   active?: boolean
   className?: string
 }) {
+  const logo = getChannelLogo(code)
+  if (logo) {
+    return (
+      <span
+        className={cn(
+          'inline-flex h-9 min-w-[54px] shrink-0 items-center justify-center rounded-lg border bg-white px-2.5 transition-colors',
+          active
+            ? 'border-foreground/35 shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+            : 'border-zinc-200 dark:border-zinc-700/80',
+          className,
+        )}
+      >
+        <img
+          src={logo.src}
+          alt={logo.alt}
+          loading="lazy"
+          decoding="async"
+          className={cn('object-contain select-none', logo.imgClass)}
+        />
+      </span>
+    )
+  }
+
   const label = getChannelShortLabel(code)
   return (
     <span
       className={cn(
-        'flex h-9 w-11 shrink-0 items-center justify-center rounded-lg border font-mono text-[10.5px] font-bold tracking-tight transition-colors',
+        'flex h-9 min-w-[46px] shrink-0 items-center justify-center rounded-lg border px-2 font-mono text-[10.5px] font-bold tracking-tight transition-colors',
         active
           ? 'border-foreground bg-foreground text-background'
           : 'border-border bg-secondary/70 text-foreground',

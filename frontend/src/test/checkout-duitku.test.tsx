@@ -97,7 +97,7 @@ describe('CheckoutPage Duitku White-Label', () => {
 
     // Pastikan metode utama dan label biaya muncul.
     expect((await screen.findAllByText('QRIS (ShopeePay)')).length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Gratis biaya layanan').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Gratis').length).toBeGreaterThan(0)
     expect(screen.getAllByText('BCA Virtual Account').length).toBeGreaterThan(0)
     expect(screen.getAllByText('BSI Virtual Account').length).toBeGreaterThan(0)
     expect(screen.queryByText('DANA')).toBeNull()
@@ -213,7 +213,7 @@ describe('CheckoutPage Duitku White-Label', () => {
     fireEvent.click(screen.getByRole('button', { name: /Konfirmasi & Buat Tagihan/i }))
 
     await waitFor(() => {
-      const links = screen.getAllByRole('link', { name: /Bayar dengan Crypto \(OxaPay\)/i })
+      const links = screen.getAllByRole('link', { name: /Bayar via OxaPay/i })
       expect(links.length).toBeGreaterThan(0)
       expect(links[0]).toHaveAttribute('href', 'https://pay.oxapay.com/12345678')
     })
