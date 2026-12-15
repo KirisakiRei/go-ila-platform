@@ -1,4 +1,5 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Filter, LineChart, RotateCcw } from 'lucide-react'
 import {
   Alert,
@@ -77,6 +78,9 @@ const PERIODE = [
  * entry, level SL/TP broker, dan garis penghubung ke titik exit.
  */
 export default function PositionsPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const targetPositionId = searchParams.get('position')
+  const handledTargetRef = useRef<string | null>(null)
   const [tab, setTab] = useState<Tab>('aktif')
   const [hari, setHari] = useState(30)
   const [accountId, setAccountId] = useState('')
@@ -167,6 +171,38 @@ export default function PositionsPage() {
   const tampil = tab === 'aktif' ? aktif : riwayat
   const paginasiMobile = usePaginasiLokal(tampil, 10)
   const kosong = data && positions.length === 0
+
+  // Deep-link dari notifikasi atau kartu posisi terkini: pindah ke tab yang sesuai,
+  // buka accordion posisi tersebut, lalu gulir halus ke barisnya.
+  useEffect(() => {
+    if (!targetPositionId) {
+      handledTargetRef.current = null
+      return
+    }
+    if (handledTargetRef.current === targetPositionId) return
+    const matched = positions.find((pos) => pos.id === targetPositionId)
+    if (!matched) return
+
+    handledTargetRef.current = targetPositionId
+    const nextTab: Tab = matched.status === 'OPEN' ? 'aktif' : 'riwayat'
+    setTab(nextTab)
+    setExpandedId(matched.id)
+
+    const targetList = nextTab === 'aktif' ? aktif : riwayat
+    const idx = targetList.findIndex((pos) => pos.id === matched.id)
+    if (idx >= 0) {
+      paginasiMobile.setPage(Math.floor(idx / 10) + 1)
+    }
+
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('position')
+    setSearchParams(nextParams, { replace: true })
+
+    window.requestAnimationFrame(() => {
+      const el = document.querySelector(`[data-position-id="${CSS.escape(matched.id)}"]`)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+  }, [targetPositionId, positions, aktif, riwayat, paginasiMobile, searchParams, setSearchParams])
 
   return (
     <>
@@ -489,6 +525,7 @@ export default function PositionsPage() {
                 return (
                   <Fragment key={position.id}>
                     <TableRow
+                      data-position-id={position.id}
                       className={cn('cursor-pointer', expanded && 'bg-secondary/40')}
                       onClick={() => toggle(position.id)}
                     >
@@ -632,6 +669,7 @@ export default function PositionsPage() {
             return (
               <div
                 key={position.id}
+                data-position-id={position.id}
                 className="overflow-hidden rounded-xl border border-border bg-card"
               >
                 <button

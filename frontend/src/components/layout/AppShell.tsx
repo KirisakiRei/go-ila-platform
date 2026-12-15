@@ -5,23 +5,18 @@ import {
   BarChart3,
   BookOpen,
   Bug,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
-  HelpCircle,
-  Info,
   LayoutDashboard,
-  LogOut,
   MessageSquareText,
-  PanelLeftClose,
-  PanelLeftOpen,
   Radio,
   Settings,
   Sparkles,
   Wallet,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui'
 import { Logo } from '@/components/brand/Logo'
-import { useSignOut } from '@/features/auth/hooks/use-auth'
 import { UserBanners } from '@/components/layout/UserBanners'
 import { accountFlowApi } from '@/lib/auth-api'
 import { isNativeConnectorApp } from '@/lib/platform'
@@ -29,12 +24,12 @@ import { LegalReconsentGate } from '@/features/auth/components/LegalReconsentGat
 import { TourProvider, useTour } from '@/features/tour'
 import { UpdateNotesProvider } from '@/features/releases/UpdateNotesProvider'
 import { AppUpdateModal } from '@/features/releases/AppUpdateModal'
-import { useUpdateNotes } from '@/features/releases/updateNotesContext'
 import { MobileTopBar } from '@/components/layout/MobileTopBar'
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
 import { MobileMoreDrawer } from '@/components/layout/MobileMoreDrawer'
 import { ThemeIconButton } from '@/components/layout/ThemeToggle'
-import { LiveTierBadge } from '@/components/layout/LiveTierBadge'
+import { NotificationBell } from '@/components/layout/NotificationBell'
+import { UserProfileMenu } from '@/components/layout/UserProfileMenu'
 import { useApplyUserDashboardTheme } from '@/lib/theme'
 import type { User } from '@/types/api'
 
@@ -122,32 +117,8 @@ export function AppShell({ user, children }: AppShellProps) {
   )
 }
 
-function UpdateNotesHeaderButton() {
-  const { hasUnread, latestVersion, openNotes } = useUpdateNotes()
-  if (!latestVersion) return null
-  return (
-    <button
-      type="button"
-      onClick={openNotes}
-      title="Update Notes"
-      aria-label={`Buka Update Notes versi ${latestVersion}`}
-      className="relative inline-flex h-8 items-center gap-1.5 rounded-md border border-border/80 bg-card/60 px-2.5 font-mono text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span>v{latestVersion}</span>
-      {hasUnread && (
-        <span
-          aria-hidden="true"
-          className="h-1.5 w-1.5 rounded-full bg-emerald-500"
-        />
-      )}
-    </button>
-  )
-}
-
 function AppShellInner({ user, children }: AppShellProps) {
   useApplyUserDashboardTheme()
-  const signOut = useSignOut()
   const queryClient = useQueryClient()
   const { startTour } = useTour()
   const { pathname } = useLocation()
@@ -202,6 +173,10 @@ function AppShellInner({ user, children }: AppShellProps) {
       void queryClient.invalidateQueries({ queryKey: ['system', 'status'], refetchType: 'active' })
       void queryClient.invalidateQueries({ queryKey: ['positions'], refetchType: 'active' })
       void queryClient.invalidateQueries({ queryKey: ['signals'], refetchType: 'active' })
+      void queryClient.invalidateQueries({
+        queryKey: ['me', 'notifications', 'dismissed'],
+        refetchType: 'active',
+      })
     }
     const onVisibility = () => {
       if (document.visibilityState === 'visible') refreshLiveQueries()
@@ -226,6 +201,7 @@ function AppShellInner({ user, children }: AppShellProps) {
         void queryClient.invalidateQueries({ queryKey: ['signals'] })
         void queryClient.invalidateQueries({ queryKey: ['positions'] })
         void queryClient.invalidateQueries({ queryKey: ['journal'] })
+        void queryClient.invalidateQueries({ queryKey: ['me', 'notifications', 'dismissed'] })
       }
     }
     navigator.serviceWorker.addEventListener?.('message', onMessage)
@@ -261,51 +237,49 @@ function AppShellInner({ user, children }: AppShellProps) {
       {/* Sidebar tetap di kiri untuk layar Desktop (>= lg) — Fixed & tidak terikut scroll */}
       <aside
         className={cn(
-          'hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:h-screen lg:flex-col lg:border-r lg:border-border lg:bg-card transition-[width] duration-200 ease-in-out',
+          'hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:h-screen lg:flex-col lg:border-r lg:border-border lg:bg-card transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]',
           isCollapsed ? 'lg:w-[68px]' : 'lg:w-64',
         )}
       >
+        {/* Tombol panah bulat collapse / expand di tepi kanan sidebar */}
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          title={isCollapsed ? 'Perluas bilah navigasi' : 'Ciutkan bilah navigasi'}
+          aria-label={isCollapsed ? 'Perluas bilah navigasi' : 'Ciutkan bilah navigasi'}
+          className="absolute -right-3 top-4 z-40 flex h-6 w-6 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-secondary hover:text-foreground active:scale-[0.94] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {isCollapsed ? (
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+        </button>
+
         <div
           className={cn(
             'flex h-14 shrink-0 items-center border-b border-border px-3.5',
-            isCollapsed ? 'justify-center px-2' : 'justify-between',
+            isCollapsed ? 'justify-center px-2' : 'justify-start',
           )}
         >
           {isCollapsed ? (
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              className="group relative flex h-9 w-9 items-center justify-center rounded-lg border border-border/80 bg-background hover:bg-secondary text-muted-foreground hover:text-foreground transition-all shadow-xs"
-              title="Perluas bilah navigasi"
-              aria-label="Perluas bilah navigasi"
+            <NavLink
+              to="/dashboard"
+              aria-label="Ke Dashboard"
+              className="flex h-9 w-9 items-center justify-center rounded-lg transition-transform duration-150 active:scale-[0.97]"
             >
-              <Logo className="h-6 w-auto transition-all group-hover:opacity-20 group-hover:scale-90" />
-              <PanelLeftOpen className="absolute h-4 w-4 opacity-0 transition-all group-hover:opacity-100 text-foreground" />
-            </button>
+              <Logo className="h-6 w-auto" />
+            </NavLink>
           ) : (
-            <>
-              <div className="flex items-center gap-2.5 overflow-hidden">
-                <Logo className="h-7 w-auto shrink-0" />
-                <div className="flex items-baseline gap-1">
-                  <span className="text-sm font-bold tracking-tight">ILA</span>
-                  <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                    Platform
-                  </span>
-                </div>
+            <NavLink to="/dashboard" className="flex items-center gap-2.5 overflow-hidden">
+              <Logo className="h-7 w-auto shrink-0" />
+              <div className="flex items-baseline gap-1">
+                <span className="text-sm font-bold tracking-tight">ILA</span>
+                <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  Platform
+                </span>
               </div>
-              <div className="flex items-center gap-1.5">
-                <LiveTierBadge tier={user.tier} className="inline-flex text-[10px]" />
-                <button
-                  type="button"
-                  onClick={toggleSidebar}
-                  className="flex h-8 w-8 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                  title="Ciutkan bilah navigasi"
-                  aria-label="Ciutkan bilah navigasi"
-                >
-                  <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </>
+            </NavLink>
           )}
         </div>
 
@@ -351,41 +325,12 @@ function AppShellInner({ user, children }: AppShellProps) {
             </div>
           ))}
         </nav>
-
-        <div className="shrink-0 border-t border-border p-2.5">
-          {isCollapsed ? (
-            <div className="flex flex-col items-center gap-2">
-              <button
-                type="button"
-                onClick={signOut}
-                className="flex h-9 w-9 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                title={`Keluar (${user.name || user.email})`}
-                aria-label="Keluar dari akun"
-              >
-                <LogOut className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2.5 p-1">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate text-[12.5px] font-semibold">{user.name}</p>
-                  <p className="truncate text-[11px] text-muted-foreground">{user.email}</p>
-                </div>
-                <LiveTierBadge tier={user.tier} />
-              </div>
-              <Button variant="outline" size="sm" className="w-full text-xs" onClick={signOut}>
-                Keluar
-              </Button>
-            </div>
-          )}
-        </div>
       </aside>
 
       {/* Konten Utama Desktop (Diberi padding kiri sesuai lebar sidebar fixed) */}
       <div
         className={cn(
-          'flex min-w-0 flex-1 flex-col transition-[padding] duration-200 ease-in-out',
+          'flex min-w-0 flex-1 flex-col transition-[padding] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]',
           isCollapsed ? 'lg:pl-[68px]' : 'lg:pl-64',
         )}
       >
@@ -393,22 +338,9 @@ function AppShellInner({ user, children }: AppShellProps) {
         <div className="sticky top-0 z-20 hidden h-14 items-center justify-between gap-3 border-b border-border bg-background/95 backdrop-blur-xs px-6 lg:flex">
           <h2 className="truncate text-[13px] font-semibold">{title}</h2>
           <div className="flex items-center gap-2">
-            <span className="text-[12px] text-muted-foreground">{user.email}</span>
-            <LiveTierBadge tier={user.tier} />
-            <UpdateNotesHeaderButton />
-            <button
-              type="button"
-              onClick={startTour}
-              title="Panduan & Tour Interaktif"
-              aria-label="Mulai Panduan & Tour"
-              className="flex h-8 w-8 items-center justify-center rounded-md border border-border/80 bg-card/60 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <HelpCircle className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <NotificationBell />
             <ThemeIconButton className="border border-border/80 bg-card/60" />
-            <Button variant="ghost" size="sm" onClick={signOut}>
-              Keluar
-            </Button>
+            <UserProfileMenu user={user} onStartTour={startTour} />
           </div>
         </div>
 

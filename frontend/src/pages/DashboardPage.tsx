@@ -7,7 +7,6 @@ import {
   Card,
   CardContent,
   EmptyState,
-  PageHeader,
   Skeleton,
   StatusDot,
   TradeStatusGroup,
@@ -18,15 +17,11 @@ import { formatDateTime, formatMoney, formatR } from '@/lib/format'
 import { tierDailyTradeWarnAt } from '@/lib/tier'
 import { cn } from '@/lib/utils'
 import type { BrokerAccount } from '@/types/api'
-import { PageHeaderActions } from './components/PageHeaderActions'
 import { OnboardingCard, OnboardingModal } from '@/features/onboarding'
-import { DashboardGreetingBar } from './components/DashboardGreetingBar'
 import { DashboardOnboardingWidget } from './components/DashboardOnboardingWidget'
 import { POSISI_LIMIT_DASHBOARD } from '@/features/signals/lib/kondisi-pasar'
-import {
-  DashboardEngineStatusPills,
-  DashboardKpiStrip,
-} from '@/features/dashboard/components/DashboardKpiStrip'
+import { DashboardKpiStrip } from '@/features/dashboard/components/DashboardKpiStrip'
+import { LiveSessionClock } from '@/features/dashboard/components/LiveSessionClock'
 import { PerformanceCurveCard } from '@/features/dashboard/components/PerformanceCurveCard'
 import { RadarPriorityCard } from '@/features/dashboard/components/RadarPriorityCard'
 import { BrokerStatusCard } from '@/features/dashboard/components/BrokerStatusCard'
@@ -36,6 +31,14 @@ import {
   namaTimeCycle,
 } from '@/features/dashboard/lib/dashboard-metrics'
 export { POSISI_LIMIT_DASHBOARD }
+
+const WELCOME_SUBTITLES = [
+  'Siap trading untuk hari ini?',
+  'Tetap disiplin di rencana, biar sistem yang eksekusi.',
+  'Tunggu konfirmasi terbaik, jaga risiko tetap terukur.',
+  'Satu setup presisi lebih bernilai dari banyak entri terburu-buru.',
+  'Fokus pada proses dan manajemen risiko hari ini.',
+] as const
 
 function ActionableSignalBanner() {
   const reduceMotion = useReducedMotion()
@@ -148,7 +151,7 @@ function RecentPositionsCard({ accountId }: { accountId?: string }) {
               return (
                 <li key={position.id}>
                   <Link
-                    to="/posisi"
+                    to={`/posisi?position=${encodeURIComponent(position.id)}`}
                     className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs transition-colors duration-150 hover:bg-secondary/35 sm:gap-3 sm:px-3.5 sm:text-[12.5px]"
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
@@ -313,7 +316,11 @@ function DashboardAccountSelector({
 
 export default function DashboardPage() {
   const { user } = useAuthContext()
+  const reduceMotion = useReducedMotion()
   const [onboardingOpen, setOnboardingOpen] = useState(false)
+  const [welcomeSubtitle] = useState(
+    () => WELCOME_SUBTITLES[Math.floor(Math.random() * WELCOME_SUBTITLES.length)] ?? WELCOME_SUBTITLES[0],
+  )
   const { data: accounts } = useAccounts()
   const { data: systemStatus } = useSystemStatus()
   const [storedAccountId, setStoredAccountId] = useState<string>(() => {
@@ -349,26 +356,34 @@ export default function DashboardPage() {
   const selectedUsedTrades = selectedDaily?.total_trades ?? 0
   const selectedMaxTrades = selectedDaily?.max_trades ?? selectedAccount?.max_daily_trades ?? 5
   const showUltimateRiskWarning = warnAt > 0 && selectedUsedTrades >= warnAt
+  const welcomeName =
+    user?.name?.trim() || (user?.username ? `@${user.username}` : user?.email || 'Trader')
 
   return (
     <>
       <div className="flex flex-col gap-3.5 sm:gap-4 lg:gap-5">
-        {/* Header adaptif: greeting ringkas di mobile/tablet, PageHeader lengkap di desktop */}
-        <div className="lg:hidden">
-          <DashboardGreetingBar />
-        </div>
-        <div className="hidden lg:block">
-          <PageHeader
-            title="Dashboard"
-            description="Ringkasan performa, radar aktif, dan status broker"
-            actions={
-              <div className="flex flex-wrap items-center gap-2.5">
-                <DashboardEngineStatusPills />
-                <PageHeaderActions />
-              </div>
-            }
-          />
-        </div>
+        {/* Header Sapaan + Jam Realtime WIB <-> NY */}
+        <header className="flex flex-wrap items-center justify-between gap-3 pb-1">
+          <div className="min-w-0">
+            <motion.h1
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: EASE_OUT }}
+              className="truncate text-lg font-bold tracking-tight text-foreground sm:text-xl"
+            >
+              Selamat datang, {welcomeName}
+            </motion.h1>
+            <motion.p
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 5 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, delay: reduceMotion ? 0 : 0.05, ease: EASE_OUT }}
+              className="mt-0.5 text-xs text-muted-foreground sm:text-[13px]"
+            >
+              {welcomeSubtitle}
+            </motion.p>
+          </div>
+          <LiveSessionClock />
+        </header>
 
         {/* Dropdown Pemilih Akun Broker (Kiri Atas) */}
         {selectedAccount && (

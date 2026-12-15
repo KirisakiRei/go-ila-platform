@@ -303,6 +303,9 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// peluang terlewat) tidak dimiliki daftar posisi biasa.
 	journalRepo := repository.NewJournalRepository(db)
 	signalSnapshotRepo := repository.NewSignalSnapshotRepository(db)
+	notifDismissalRepo := repository.NewNotificationDismissalRepository(db)
+	notifDismissalService := service.NewNotificationDismissalService(notifDismissalRepo)
+	notifDismissalHandler := handler.NewNotificationDismissalHandler(notifDismissalService)
 	tradingService := service.NewTradingService(userRepo, signalRepo, positionRepo, runnerRepo).
 		WithJournal(journalRepo, signalReader{repo: signalRepo}).
 		WithTimeframeFilter(accountPairTimeframeRepo, accountRepo).
@@ -804,6 +807,9 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		me.GET("/me/sessions", sessionHandler.List)
 		me.DELETE("/me/sessions", sessionHandler.RevokeOthers)
 		me.DELETE("/me/sessions/:id", sessionHandler.Revoke)
+		// Sinkronisasi status baca/tutup notifikasi eksekusi posisi lintas perangkat.
+		me.GET("/me/notifications/dismissed", notifDismissalHandler.ListDismissed)
+		me.POST("/me/notifications/dismiss", notifDismissalHandler.Dismiss)
 		// Konfirmasi entry: token dari deep-link Telegram, wajib sesi login.
 		me.GET("/approve/:token", approveHandler.Preview)
 		me.POST("/approve/:token/confirm", approveHandler.Confirm)

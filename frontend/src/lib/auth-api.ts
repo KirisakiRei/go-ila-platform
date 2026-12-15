@@ -83,6 +83,16 @@ export const authApi = {
   },
 }
 
+/** Sinkronisasi status baca/tutup notifikasi eksekusi posisi lintas perangkat. */
+export const notificationApi = {
+  listDismissed: () => request<{ dismissed_keys: string[] }>('/me/notifications/dismissed'),
+  dismiss: (eventKeys: string[]) =>
+    request<{ dismissed_keys: string[] }>('/me/notifications/dismiss', {
+      method: 'POST',
+      body: { event_keys: eventKeys },
+    }),
+}
+
 /** Alur akun: onboarding dan banner langganan. */
 export const accountFlowApi = {
   onboarding: () => request<OnboardingState>('/me/onboarding'),
