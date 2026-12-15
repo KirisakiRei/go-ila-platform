@@ -317,4 +317,23 @@ describe('Position execution HTF/LTF', () => {
     expect(screen.getByText('Jejak eksekusi')).toBeInTheDocument()
     expect(screen.getAllByRole('group', { name: 'Zona waktu chart' })).toHaveLength(1)
   })
+
+  it('shows Sinyal vs Fill reference line and footer when signal_entry_price differs from open_price', () => {
+    render(
+      <PositionExecutionChart
+        position={{
+          ...position,
+          direction: 'SELL',
+          open_price: 3679.12,
+          signal_entry_price: 3682.45,
+          stop_loss: 3686.32,
+          take_profit: 3668.0,
+        }}
+      />,
+    )
+
+    expect(screen.getAllByText(/Sinyal 3\.?682[,.]45:dotted:#94a3b8/)).toHaveLength(2)
+    expect(screen.getAllByText(/Fill:dashed:/)).toHaveLength(2)
+    expect(screen.getAllByText(/Sinyal 3\.?682[,.]45 · Fill 3\.?679[,.]12/)).toHaveLength(2)
+  })
 })

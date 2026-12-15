@@ -365,9 +365,10 @@ export const discordLinkApi = {
 /** Deep-link konfirmasi entry dari bot Telegram. */
 export const approvalApi = {
   get: (token: string) => request<Approval>(`/approve/${encodeURIComponent(token)}`),
-  confirm: (token: string) =>
+  confirm: (token: string, brokerAccountID?: string) =>
     request<ApprovalResult>(`/approve/${encodeURIComponent(token)}/confirm`, {
       method: 'POST',
+      body: brokerAccountID ? { broker_account_id: brokerAccountID } : undefined,
     }),
   decline: (token: string) =>
     request<ApprovalResult>(`/approve/${encodeURIComponent(token)}/decline`, {
@@ -380,8 +381,9 @@ export const approvalApi = {
    * begitu tombol dan tautan Telegram melewati alur yang sama, termasuk
    * pemeriksaan ulang seluruh syarat trading saat benar-benar ditekan.
    */
-  issue: (signalID: string) =>
+  issue: (signalID: string, brokerAccountID?: string) =>
     request<ApprovalIssue>(`/approve/signals/${encodeURIComponent(signalID)}`, {
       method: 'POST',
+      body: brokerAccountID ? { broker_account_id: brokerAccountID } : undefined,
     }),
 }

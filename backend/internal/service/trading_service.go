@@ -364,6 +364,10 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 		view.HtfSweep = parseHtfSweep(signal.HtfSweepJSON)
 		view.Cisd = parseCISD(signal.CisdJSON)
 
+		eligibleIDs := eligibleAccountsForSignal(cycleFilters, signal)
+		if len(eligibleIDs) > 0 {
+			view.EligibleAccountIDs = eligibleIDs
+		}
 		if us != nil {
 			view.RejectReason = us.RejectReason
 			// Konfirmasi hanya bermakna bila user belum memutuskan apa pun.
@@ -375,10 +379,13 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 				view.Status = model.SignalStatusOpportunity
 			} else if us.Status == model.SignalStatusRejected {
 				// Pagar otomatis (kuota harian / posisi terbuka) tetap membuka
-				// tombol eksekusi manual selama sinyal belum kedaluwarsa.
+				// tombol eksekusi manual selama sinyal belum kedaluwarsa. Jika user
+				// punya akun aktif lain yang memantau sinyal ini, tombol juga tetap
+				// dibuka agar user bisa memilih akun sehat untuk eksekusi manual.
+				hasOtherEligible := hasOtherEligibleAccount(eligibleIDs, us.BrokerAccountID)
 				view.CanConfirm = signal.Status == model.SignalStatusReadyToEntry &&
-					runner.OverrideKuotaManual(runner.RejectReason(us.RejectReason)) &&
-					now.Before(signal.ExpiresAt)
+					now.Before(signal.ExpiresAt) &&
+					(runner.OverrideKuotaManual(runner.RejectReason(us.RejectReason)) || hasOtherEligible)
 			} else if us.Status == model.SignalStatusConsumed {
 				view.Status = model.SignalStatusConsumed
 			}
@@ -388,7 +395,7 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 			matchedPos == nil &&
 			signal.Status == model.SignalStatusReadyToEntry &&
 			now.Before(signal.ExpiresAt) &&
-			hasActiveAccountForSignal(cycleFilters, signal) {
+			len(eligibleIDs) > 0 {
 			view.CanConfirm = true
 		}
 
@@ -411,9 +418,10 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 }
 
 type activeCycleFilter struct {
-	biasFilter     string
-	htfTypeFilter  string
-	hasRealAccount bool
+	brokerAccountID string
+	biasFilter      string
+	htfTypeFilter   string
+	hasRealAccount  bool
 }
 
 func cycleFilterKey(symbol, strategy, htf, ltf string) string {
@@ -463,25 +471,46 @@ func (s *tradingService) loadActiveCycleFilters(ctx context.Context, userID stri
 		}
 		key := cycleFilterKey(row.Symbol, row.Strategy, row.Htf, row.Ltf)
 		out[key] = append(out[key], activeCycleFilter{
-			biasFilter:     row.BiasFilter,
-			htfTypeFilter:  row.HTFTypeFilter,
-			hasRealAccount: row.BrokerAccountID != "" && row.BrokerAccountID != userWatchScope,
+			brokerAccountID: row.BrokerAccountID,
+			biasFilter:      row.BiasFilter,
+			htfTypeFilter:   row.HTFTypeFilter,
+			hasRealAccount:  row.BrokerAccountID != "" && row.BrokerAccountID != userWatchScope,
 		})
 	}
 	return out
 }
 
-func hasActiveAccountForSignal(filters map[string][]activeCycleFilter, signal *model.Signal) bool {
+func eligibleAccountsForSignal(filters map[string][]activeCycleFilter, signal *model.Signal) []string {
 	if len(filters) == 0 || signal == nil || signal.Htf == "" || signal.Ltf == "" {
-		return false
+		return nil
 	}
 	list := filters[cycleFilterKey(signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf)]
+	var out []string
+	seen := make(map[string]bool)
 	for _, f := range list {
-		if f.hasRealAccount && model.MatchesCycleFilter(f.biasFilter, f.htfTypeFilter, signal.Direction, signal.HtfSweepJSON) {
+		if f.hasRealAccount && f.brokerAccountID != "" && !seen[f.brokerAccountID] &&
+			model.MatchesCycleFilter(f.biasFilter, f.htfTypeFilter, signal.Direction, signal.HtfSweepJSON) {
+			seen[f.brokerAccountID] = true
+			out = append(out, f.brokerAccountID)
+		}
+	}
+	return out
+}
+
+func hasOtherEligibleAccount(eligibleIDs []string, rejectedAccountID string) bool {
+	if len(eligibleIDs) == 0 {
+		return false
+	}
+	for _, id := range eligibleIDs {
+		if id != "" && id != rejectedAccountID {
 			return true
 		}
 	}
 	return false
+}
+
+func hasActiveAccountForSignal(filters map[string][]activeCycleFilter, signal *model.Signal) bool {
+	return len(eligibleAccountsForSignal(filters, signal)) > 0
 }
 
 func matchesActiveCycleFilters(filters map[string][]activeCycleFilter, signal *model.Signal) bool {

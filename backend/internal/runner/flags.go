@@ -45,14 +45,6 @@ func (s *Service) autoExecute(ctx context.Context) bool {
 	return s.opts.Flags.Bool(ctx, settings.KeyAutoExecute, s.opts.AutoExecute)
 }
 
-// dryRunForced menandai simulasi yang dipaksa seluruh platform.
-func (s *Service) dryRunForced(ctx context.Context) bool {
-	if s.opts.Flags == nil {
-		return s.opts.DryRunAll
-	}
-	return s.opts.Flags.Bool(ctx, settings.KeyDryRunAll, s.opts.DryRunAll)
-}
-
 // marketOpenRequired menandai pemeriksaan jam pasar.
 func (s *Service) marketOpenRequired(ctx context.Context) bool {
 	if s.opts.Flags == nil {

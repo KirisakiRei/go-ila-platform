@@ -22,7 +22,6 @@ const CacheTTL = 10 * time.Second
 // agar tidak ada flag liar yang tersimpan tanpa diketahui kode.
 const (
 	KeyAutoExecute    = "AUTO_EXECUTE"
-	KeyDryRunAll      = "DRY_RUN_ALL"
 	KeyMaxDailyTrades = "MAX_DAILY_TRADES"
 	KeyMaxDailyLosses = "MAX_DAILY_LOSSES"
 	KeyStopAfterWin   = "STOP_AFTER_WIN"
@@ -70,7 +69,6 @@ type Definition struct {
 // Catalog adalah daftar lengkap flag yang boleh diubah.
 var Catalog = []Definition{
 	{KeyAutoExecute, "Eksekusi otomatis", "Bila mati, seluruh eksekusi ditahan meski akun ber-mode auto.", KindBool, 0, 0, true},
-	{KeyDryRunAll, "Paksa simulasi", "Semua order menjadi simulasi. Aman untuk uji coba.", KindBool, 0, 0, true},
 	{KeyMaxDailyTrades, "Maksimal trade harian", "Batas jumlah entry per hari akuntansi (WIB).", KindInt, 1, 20, false},
 	{KeyMaxDailyLosses, "Maksimal kerugian harian", "Setelah batas ini tercapai, entry baru ditahan.", KindInt, 1, 20, false},
 	{KeyStopAfterWin, "Berhenti setelah menang", "Satu kemenangan mengakhiri hari perdagangan.", KindBool, 0, 0, false},

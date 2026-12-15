@@ -4,7 +4,6 @@ import { render, screen } from '@testing-library/react'
 import { JournalSummary } from '@/features/journal/components/JournalSummary'
 import { formatDateTime, formatNumber, formatPrice } from '@/lib/format'
 import { JournalSkippedList } from '@/features/journal/components/JournalSkippedList'
-import { SimulasiBadge } from '@/features/journal/components/SimulasiBadge'
 import type { JournalSkipped, JournalStats } from '@/types/api'
 
 vi.mock('@/features/charts/SkippedEvidenceChart', () => ({
@@ -64,24 +63,6 @@ describe('JournalSummary', () => {
     // Format mengikuti locale aplikasi (id-ID): "50,0%", bukan "50.0%".
     expect(screen.getByText(`${formatNumber(50, 1)}%`)).toBeInTheDocument()
     expect(screen.getByText('1 menang dari 2 ditutup')).toBeInTheDocument()
-  })
-
-  it('menandai jumlah posisi simulasi secara terpisah', () => {
-    render(<JournalSummary stats={statsDasar({ total_positions: 3, dry_run_positions: 2 })} />)
-
-    expect(screen.getByText('Termasuk simulasi')).toBeInTheDocument()
-  })
-})
-
-describe('SimulasiBadge', () => {
-  it('menjelaskan bahwa posisi simulasi bukan uang sungguhan', () => {
-    render(<SimulasiBadge />)
-
-    expect(screen.getByText('Simulasi')).toBeInTheDocument()
-    // Keterangan tersedia untuk pembaca layar, bukan hanya lewat tooltip.
-    expect(
-      screen.getByText(/tidak dikirim ke broker, hasilnya dihitung dari harga pasar/i),
-    ).toBeInTheDocument()
   })
 })
 

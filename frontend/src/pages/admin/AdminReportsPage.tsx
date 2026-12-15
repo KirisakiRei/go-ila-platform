@@ -201,7 +201,6 @@ export default function AdminReportsPage() {
             <StatGrid>
               <Stat label="Posisi dibuka" value={operations.data.positions_opened} />
               <Stat label="Posisi ditutup" value={operations.data.positions_closed} />
-              <Stat label="Simulasi (dry run)" value={operations.data.positions_dry_run} />
               <Stat label="Notifikasi terkirim" value={operations.data.notifications_sent} />
               <Stat label="Notifikasi gagal" value={operations.data.notifications_failed} />
             </StatGrid>

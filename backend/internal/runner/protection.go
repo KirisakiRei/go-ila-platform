@@ -65,11 +65,20 @@ func (s *Service) evaluateProtection(
 	if initialSL <= 0 {
 		initialSL = pos.StopLoss
 	}
-	riskDist := absDistance(pos.OpenPrice, initialSL)
-	if riskDist <= 0 {
+	// Trigger R mengikuti struktur sinyal CISD (SignalEntryPrice) agar selaras
+	// dengan level SL/TP ILA Platform; fallback ke OpenPrice untuk posisi lama.
+	refEntry := pos.SignalEntryPrice
+	if refEntry <= 0 {
+		refEntry = pos.OpenPrice
+	}
+	refRisk := absDistance(refEntry, initialSL)
+	if refRisk <= 0 {
+		refEntry = pos.OpenPrice
+		refRisk = absDistance(pos.OpenPrice, initialSL)
+	}
+	if refRisk <= 0 {
 		return false
 	}
-
 	price := live.CurrentPrice
 	if price <= 0 {
 		p, err := client.CurrentPrice(ctx, pos.Symbol)
@@ -78,8 +87,7 @@ func (s *Service) evaluateProtection(
 		}
 		price = p
 	}
-
-	currentR := runningR(pos.Direction, pos.OpenPrice, price, riskDist)
+	currentR := runningR(pos.Direction, refEntry, price, refRisk)
 	if currentR <= 0 {
 		return true
 	}
@@ -112,13 +120,29 @@ func (s *Service) evaluateProtection(
 		}
 		if targetIdx >= 0 {
 			rule := slRules[targetIdx]
-			targetSL := slPriceAtR(pos.Direction, pos.OpenPrice, riskDist, rule.MoveSLToR)
+			var targetSL float64
+			if rule.MoveSLToR <= 0 {
+				// Break Even wajib mengunci harga fill aktual broker, bukan entry sinyal.
+				targetSL = pos.OpenPrice
+			} else {
+				targetSL = slPriceAtR(pos.Direction, refEntry, refRisk, rule.MoveSLToR)
+				if strings.EqualFold(pos.Direction, "BUY") && targetSL < pos.OpenPrice {
+					targetSL = pos.OpenPrice
+				} else if strings.EqualFold(pos.Direction, "SELL") && targetSL > pos.OpenPrice {
+					targetSL = pos.OpenPrice
+				}
+			}
+			// Jangan geser SL melewati harga pasar saat ini (bisa terjadi bila fill telat
+			// sehingga harga menyentuh 1R struktur tapi belum di sisi profit fill broker).
+			priceOnProfitSide := (strings.EqualFold(pos.Direction, "BUY") && price > targetSL) ||
+				(strings.EqualFold(pos.Direction, "SELL") && price < targetSL)
 			cooldownKey := fmt.Sprintf("%s:sl:%d", pos.ID, targetIdx)
 			if targetIdx == 0 {
 				cooldownKey = pos.ID + ":be"
 			}
-
-			if slAlreadyAtOrBetterThan(pos.Direction, targetSL, live.StopLoss) {
+			if !priceOnProfitSide {
+				// Tunggu hingga harga melewati targetSL di sisi profit.
+			} else if slAlreadyAtOrBetterThan(pos.Direction, targetSL, live.StopLoss) {
 				pos.StopLoss = live.StopLoss
 				pos.SLRuleStepDone = targetIdx + 1
 				if pos.BreakevenMovedAt == nil {

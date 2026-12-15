@@ -54,15 +54,16 @@ func TestRehydrateTrackedPositionsAfterRestart(t *testing.T) {
 		tracked: make(map[string]*trackedPosition),
 	}
 	items := []dto.ConnectorTrackedPosition{{
-		Ticket:          "T-100",
-		Symbol:          "XAUUSD",
-		Side:            "BUY",
-		OpenPrice:       2650,
-		InitialSL:       2640,
-		InitialLots:     1.0,
-		CurrentLots:     0.5,
-		SLStepDone:      1,
-		PartialStepDone: 1,
+		Ticket:           "T-100",
+		Symbol:           "XAUUSD",
+		Side:             "BUY",
+		OpenPrice:        2650,
+		SignalEntryPrice: 2652,
+		InitialSL:        2640,
+		InitialLots:      1.0,
+		CurrentLots:      0.5,
+		SLStepDone:       1,
+		PartialStepDone:  1,
 		SLRules: []model.SLMoveRule{
 			{TriggerR: 1.0, MoveSLToR: 0},
 			{TriggerR: 2.0, MoveSLToR: 1.0},
@@ -77,7 +78,7 @@ func TestRehydrateTrackedPositionsAfterRestart(t *testing.T) {
 	if tp == nil {
 		t.Fatal("posisi T-100 seharusnya dipulihkan ke w.tracked")
 	}
-	if tp.slStepDone != 1 || tp.partialStepDone != 1 || tp.initialSL != 2640 || tp.initialLots != 1.0 {
+	if tp.slStepDone != 1 || tp.partialStepDone != 1 || tp.initialSL != 2640 || tp.initialLots != 1.0 || tp.entryRef != 2652 {
 		t.Fatalf("state rehydrate tidak sesuai: %+v", tp)
 	}
 

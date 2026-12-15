@@ -85,10 +85,11 @@ type SignalResponse struct {
 	// UpdatedAt adalah kapan baris sinyal terakhir diperbarui (mis. ringkasan
 	// dan masa berlaku disegarkan engine). UI memakainya untuk label "Update"
 	// agar tidak tampak macet pada waktu terbit pertama.
-	UpdatedAt  time.Time `json:"updated_at"`
-	ExpiresAt  time.Time `json:"expires_at"`
-	CanConfirm bool      `json:"can_confirm"`
-	Delayed    bool      `json:"delayed"`
+	UpdatedAt          time.Time `json:"updated_at"`
+	ExpiresAt          time.Time `json:"expires_at"`
+	CanConfirm         bool      `json:"can_confirm"`
+	EligibleAccountIDs []string  `json:"eligible_account_ids,omitempty"`
+	Delayed            bool      `json:"delayed"`
 
 	// Hasil akhir / progres setup untuk Histori Setup Sinyal.
 	// Bila setup dieksekusi oleh akun user, status posisi nyata disertakan;
@@ -124,6 +125,7 @@ type PositionResponse struct {
 	TicketNumber        string     `json:"ticket_number"`
 	LotSize             float64    `json:"lot_size"`
 	OpenPrice           float64    `json:"open_price"`
+	SignalEntryPrice    float64    `json:"signal_entry_price,omitempty"`
 	StopLoss            float64    `json:"stop_loss"`
 	InitialStopLoss     float64    `json:"initial_stop_loss,omitempty"`
 	TakeProfit          float64    `json:"take_profit"`

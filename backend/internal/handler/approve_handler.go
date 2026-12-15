@@ -21,16 +21,29 @@ func NewApproveHandler(approveService service.ApproveService) *ApproveHandler {
 	return &ApproveHandler{approveService: approveService}
 }
 
+type approveAccountBody struct {
+	BrokerAccountID string `json:"broker_account_id"`
+}
+
+func optionalAccountID(c *gin.Context) string {
+	var body approveAccountBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		return ""
+	}
+	return body.BrokerAccountID
+}
+
 // Issue menangani POST /api/v1/approve/signals/:signalID.
 //
 // Dipakai tombol "Eksekusi" di dashboard. Token yang diterbitkan dipakai lewat
-// endpoint yang sama dengan tautan Telegram, sehingga tombol dan deep-link tidak
-// pernah berbeda perilaku.
+// Confirm sehingga kedua jalur (dashboard dan Telegram) menjalankan pemeriksaan
+// yang sama.
 func (h *ApproveHandler) Issue(c *gin.Context) {
 	result, err := h.approveService.Issue(
 		c.Request.Context(),
 		middleware.CurrentUserID(c),
 		c.Param("signalID"),
+		optionalAccountID(c),
 	)
 	if err != nil {
 		c.Error(err)
@@ -61,6 +74,7 @@ func (h *ApproveHandler) Confirm(c *gin.Context) {
 		c.Request.Context(),
 		middleware.CurrentUserID(c),
 		c.Param("token"),
+		optionalAccountID(c),
 	)
 	if err != nil {
 		c.Error(err)

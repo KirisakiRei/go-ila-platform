@@ -416,17 +416,18 @@ func (s *connectorService) Heartbeat(
 				partialDone = 1
 			}
 			openTracked = append(openTracked, dto.ConnectorTrackedPosition{
-				Ticket:          pos.TicketNumber,
-				Symbol:          pos.Symbol,
-				Side:            strings.ToUpper(strings.TrimSpace(pos.Direction)),
-				OpenPrice:       pos.OpenPrice,
-				InitialSL:       initialSL,
-				InitialLots:     initialLots,
-				CurrentLots:     pos.LotSize,
-				SLStepDone:      slDone,
-				PartialStepDone: partialDone,
-				SLRules:         slRules,
-				PartialRules:    partialRules,
+				Ticket:           pos.TicketNumber,
+				Symbol:           pos.Symbol,
+				Side:             strings.ToUpper(strings.TrimSpace(pos.Direction)),
+				OpenPrice:        pos.OpenPrice,
+				SignalEntryPrice: pos.SignalEntryPrice,
+				InitialSL:        initialSL,
+				InitialLots:      initialLots,
+				CurrentLots:      pos.LotSize,
+				SLStepDone:       slDone,
+				PartialStepDone:  partialDone,
+				SLRules:          slRules,
+				PartialRules:     partialRules,
 			})
 		}
 	}
@@ -633,6 +634,7 @@ func (s *connectorService) ReportCommand(ctx context.Context, account *model.Bro
 		TicketNumber:          ticket,
 		LotSize:               lots,
 		OpenPrice:             openPrice,
+		SignalEntryPrice:      payload.EntryRef,
 		StopLoss:              sl,
 		TakeProfit:            tp,
 		InitialStopLoss:       sl,

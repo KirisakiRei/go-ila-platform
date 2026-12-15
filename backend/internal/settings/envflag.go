@@ -24,8 +24,6 @@ func EnvFromConfig(cfg *config.Config) func(key string) string {
 		switch key {
 		case KeyAutoExecute:
 			return strconv.FormatBool(cfg.AutoExecute)
-		case KeyDryRunAll:
-			return strconv.FormatBool(cfg.DryRunAll)
 		case KeyMaxDailyTrades:
 			return strconv.Itoa(cfg.MaxDailyTrades)
 		case KeyMaxDailyLosses:

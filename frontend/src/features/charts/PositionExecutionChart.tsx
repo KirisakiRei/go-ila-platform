@@ -2,7 +2,7 @@ import { useId, useMemo, useState, type ReactNode } from 'react'
 import { Button, Skeleton } from '@/components/ui'
 import { useMarketCandles, useSignalCandleSnapshot } from '@/lib/queries'
 import { formatMoney, formatNumber, formatPrice, formatR } from '@/lib/format'
-import { priceDigits } from '@/lib/pricePrecision'
+import { priceDigits, priceStep } from '@/lib/pricePrecision'
 import { cn } from '@/lib/utils'
 import type { Position } from '@/types/api'
 import { ChartTimezoneSwitcher } from './ChartTimezoneSwitcher'
@@ -46,6 +46,7 @@ const BAR_SECONDS: Record<string, number> = {
 const POSITION_LIMIT = 500
 const PARTIAL_LINE_COLOR = '#f59e0b'
 const MOVED_SL_LINE_COLOR = '#0ea5e9'
+const SIGNAL_ENTRY_LINE_COLOR = '#94a3b8'
 const POSITION_PROFIT_FILL = 'rgba(16, 185, 129, 0.14)'
 const POSITION_RISK_FILL = 'rgba(239, 68, 68, 0.14)'
 
@@ -317,6 +318,15 @@ function PositionTimeframeChart({
     return candles.find((c) => c.time === snapped)?.close ?? 0
   }, [position.partial_closed_at, position.partial_close_price, partialTime, candles, windowStart, lastBarEnd])
 
+  const signalEntry =
+    position.signal_entry_price && position.signal_entry_price > 0
+      ? position.signal_entry_price
+      : 0
+  const hasSignalFillDiff =
+    position.open_price > 0 &&
+    signalEntry > 0 &&
+    Math.abs(signalEntry - position.open_price) > priceStep(digits) * 2
+
   const { priceLines, markers, segments, zones } = useMemo(() => {
     const lines: PriceLineSpec[] = []
     const marks: ChartMarkerSpec[] = []
@@ -369,10 +379,20 @@ function PositionTimeframeChart({
       lines.push({
         price: position.open_price,
         color: theme.entry,
-        title: 'Entry',
+        title: hasSignalFillDiff ? 'Fill' : 'Entry',
         style: 'dashed',
         width: 1,
       })
+
+      if (hasSignalFillDiff) {
+        lines.push({
+          price: signalEntry,
+          color: SIGNAL_ENTRY_LINE_COLOR,
+          title: `Sinyal ${formatPrice(signalEntry, digits)}`,
+          style: 'dotted',
+          width: 1,
+        })
+      }
     }
 
     if (position.stop_loss > 0) {
@@ -521,6 +541,7 @@ function PositionTimeframeChart({
     position.id,
     position.direction,
     position.open_price,
+    position.signal_entry_price,
     position.stop_loss,
     position.initial_stop_loss,
     position.breakeven_moved_at,
@@ -597,7 +618,13 @@ function PositionTimeframeChart({
               {query.data.feed}.
             </span>
           )}
-          <span className="tabular">Entry {formatPrice(position.open_price, digits)}</span>
+          {hasSignalFillDiff ? (
+            <span className="tabular">
+              Sinyal {formatPrice(signalEntry, digits)} · Fill {formatPrice(position.open_price, digits)}
+            </span>
+          ) : (
+            <span className="tabular">Entry {formatPrice(position.open_price, digits)}</span>
+          )}
           {partialPrice > 0 && (
             <span className="tabular font-medium text-amber-600 dark:text-amber-400">
               Partial {formatPrice(partialPrice, digits)}

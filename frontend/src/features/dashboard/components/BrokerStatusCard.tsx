@@ -114,11 +114,6 @@ export function BrokerStatusCard({
                           Dipilih
                         </span>
                       )}
-                      {acc.is_dry_run && (
-                        <span className="rounded bg-secondary px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-muted-foreground">
-                          Demo
-                        </span>
-                      )}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                       <span>{brokerDisplayName(acc.broker_type)}</span>

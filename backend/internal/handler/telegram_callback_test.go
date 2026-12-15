@@ -67,17 +67,15 @@ func (f *fakeApprove) Resolve(context.Context, string, string) (*service.Approve
 	return nil, nil
 }
 
-func (f *fakeApprove) Confirm(context.Context, string, string) (*service.ApproveResult, error) {
+func (f *fakeApprove) Confirm(context.Context, string, string, ...string) (*service.ApproveResult, error) {
 	f.sudahDipanggil = true
 	return f.hasil, f.err
 }
-
 func (f *fakeApprove) Decline(context.Context, string, string) (*service.ApproveResult, error) {
 	f.sudahDipanggil = true
 	return &service.ApproveResult{Status: model.SignalStatusSkipped}, f.err
 }
-
-func (f *fakeApprove) Issue(context.Context, string, string) (*service.ApproveIssue, error) {
+func (f *fakeApprove) Issue(context.Context, string, string, ...string) (*service.ApproveIssue, error) {
 	return nil, nil
 }
 

@@ -122,17 +122,18 @@ const (
 // Posisi tidak pernah batal; hanya OPEN lalu CLOSED dengan alasan.
 type Position struct {
 	Base
-	UserID          string  `gorm:"type:varchar(36);index;not null" json:"user_id"`
-	BrokerAccountID string  `gorm:"type:varchar(36);index;not null" json:"broker_account_id"`
-	SourceSignalID  string  `gorm:"type:varchar(64);index" json:"source_signal_id"`
-	Symbol          string  `gorm:"type:varchar(20);index;not null" json:"symbol"`
-	StrategyVersion string  `gorm:"type:varchar(20)" json:"strategy_version"`
-	Direction       string  `gorm:"type:varchar(10);not null" json:"direction"`
-	TicketNumber    string  `gorm:"type:varchar(64);index" json:"ticket_number"`
-	LotSize         float64 `json:"lot_size"`
-	OpenPrice       float64 `json:"open_price"`
-	StopLoss        float64 `json:"stop_loss"`
-	TakeProfit      float64 `json:"take_profit"`
+	UserID           string  `gorm:"type:varchar(36);index;not null" json:"user_id"`
+	BrokerAccountID  string  `gorm:"type:varchar(36);index;not null" json:"broker_account_id"`
+	SourceSignalID   string  `gorm:"type:varchar(64);index" json:"source_signal_id"`
+	Symbol           string  `gorm:"type:varchar(20);index;not null" json:"symbol"`
+	StrategyVersion  string  `gorm:"type:varchar(20)" json:"strategy_version"`
+	Direction        string  `gorm:"type:varchar(10);not null" json:"direction"`
+	TicketNumber     string  `gorm:"type:varchar(64);index" json:"ticket_number"`
+	LotSize          float64 `json:"lot_size"`
+	OpenPrice        float64 `json:"open_price"`
+	SignalEntryPrice float64 `gorm:"not null;default:0" json:"signal_entry_price"`
+	StopLoss         float64 `json:"stop_loss"`
+	TakeProfit       float64 `json:"take_profit"`
 	// Snapshot awal saat posisi dibuka agar R & proteksi tetap akurat
 	// setelah Break Even menggeser SL atau Partial Close mengurangi lot.
 	InitialStopLoss       float64    `gorm:"not null;default:0" json:"initial_stop_loss"`

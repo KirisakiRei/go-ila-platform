@@ -528,7 +528,90 @@ func TestCanConfirmSaatBaruAktifkanCycleSetelahSinyalTerbit(t *testing.T) {
 		timeframes: tfRepo,
 		accounts:   accounts,
 	}
-	if gotAcc := appSvc.resolveAccountID(context.Background(), userIDTest, &sig); gotAcc != "acct-cent" {
+	if gotAcc := appSvc.resolveAccountID(context.Background(), userIDTest, &sig, ""); gotAcc != "acct-cent" {
 		t.Fatalf("resolveAccountID fallback = %q, ingin acct-cent", gotAcc)
+	}
+}
+
+func TestApproveService_MultiAccountSkipsRejectedAccountAndHonorsExplicit(t *testing.T) {
+	now := time.Now().UTC()
+	sig := model.Signal{
+		SignalID:        "sig-multi-acc",
+		Symbol:          "BTCUSDT",
+		StrategyVersion: "ila-2.0",
+		Htf:             "H1",
+		Ltf:             "M5",
+		Direction:       "BUY",
+		EntryPrice:      67000,
+		StopLoss:        66500,
+		TakeProfit:      68000,
+		RiskReward:      2.0,
+		Status:          "READY_TO_ENTRY",
+		PublishedAt:     now.Add(-time.Minute),
+		ExpiresAt:       now.Add(15 * time.Minute),
+	}
+	accounts := &fakeStrategyLister{
+		accounts: []model.BrokerAccount{
+			{Base: model.Base{ID: "acct-broken"}, UserID: userIDTest, BrokerType: "matchtrader", Mode: "auto", IsActive: true},
+			{Base: model.Base{ID: "acct-ok"}, UserID: userIDTest, BrokerType: "binance_futures", Mode: "manual", IsActive: true},
+		},
+	}
+	tfRepo := &fakeTimeframeRepo{
+		rows: []model.AccountPairTimeframe{
+			{BrokerAccountID: "acct-broken", UserID: userIDTest, Symbol: "BTCUSDT", Strategy: "ila-2.0", Htf: "H1", Ltf: "M5", IsWatch: true},
+			{BrokerAccountID: "acct-ok", UserID: userIDTest, Symbol: "BTCUSDT", Strategy: "ila-2.0", Htf: "H1", Ltf: "M5", IsWatch: true},
+		},
+	}
+	userSignals := &fakeUserSignalReader{
+		status: map[string]*model.UserSignal{
+			sig.SignalID: {
+				UserID:          userIDTest,
+				SignalID:        sig.SignalID,
+				BrokerAccountID: "acct-broken",
+				Status:          "REJECTED",
+				RejectReason:    "broker 401 unauthorized",
+			},
+		},
+	}
+
+	appSvc := &approveService{
+		users:      userSignals,
+		timeframes: tfRepo,
+		accounts:   accounts,
+		clock:      func() time.Time { return now },
+	}
+
+	// Tanpa explicit accountID, resolver otomatis melewati acct-broken yang REJECTED dan memilih acct-ok.
+	if got := appSvc.resolveAccountID(context.Background(), userIDTest, &sig, ""); got != "acct-ok" {
+		t.Fatalf("resolveAccountID = %q, ingin acct-ok (skip akun broken)", got)
+	}
+	// Explicit choice ke acct-ok selalu diprioritaskan.
+	if got := appSvc.resolveAccountID(context.Background(), userIDTest, &sig, "acct-ok"); got != "acct-ok" {
+		t.Fatalf("resolveAccountID explicit = %q, ingin acct-ok", got)
+	}
+	// blockedReason untuk acct-ok tidak boleh mewarisi penolakan milik acct-broken.
+	if reason := appSvc.blockedReason(context.Background(), userIDTest, &sig, "acct-ok"); reason != "" {
+		t.Fatalf("blockedReason untuk acct-ok seharusnya kosong, dapat %q", reason)
+	}
+
+	// TradingService juga harus mengisi EligibleAccountIDs dan tetap CanConfirm=true walau satu akun REJECTED.
+	users := newFakeUserRepo()
+	users.users["u1@contoh.id"] = newTestUser("pioneer")
+	tradingSvc := NewTradingService(
+		users,
+		&fakeSignalLister{signals: []model.Signal{sig}},
+		&fakePositionLister{},
+		userSignals,
+	).WithTimeframeFilter(tfRepo, accounts).Build()
+
+	list, err := tradingSvc.Signals(context.Background(), userIDTest, 10)
+	if err != nil {
+		t.Fatalf("Signals: %v", err)
+	}
+	if len(list) != 1 || !list[0].CanConfirm {
+		t.Fatalf("sinyal dengan akun eligible lain harus tetap CanConfirm=true, dapat %+v", list)
+	}
+	if len(list[0].EligibleAccountIDs) != 2 {
+		t.Fatalf("EligibleAccountIDs = %v, ingin 2 akun", list[0].EligibleAccountIDs)
 	}
 }

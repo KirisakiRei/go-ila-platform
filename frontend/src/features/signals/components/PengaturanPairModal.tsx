@@ -377,11 +377,6 @@ export function PengaturanPairModal({
                             {account.broker_type}
                           </span>
                         )}
-                        {account.is_dry_run && (
-                          <Badge variant="muted" className="text-[9.5px]">
-                            Simulasi
-                          </Badge>
-                        )}
                         {!account.is_active && (
                           <Badge variant="outline" className="text-[9.5px]">
                             Nonaktif

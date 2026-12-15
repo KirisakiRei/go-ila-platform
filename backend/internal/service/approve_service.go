@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"ila/backend/internal/model"
@@ -33,14 +34,15 @@ type ApproveService interface {
 	// Resolve menampilkan detail sinyal untuk halaman konfirmasi.
 	Resolve(ctx context.Context, userID, rawToken string) (*ApprovePreview, error)
 	// Confirm memakai token lalu meminta Runner mengeksekusi.
-	Confirm(ctx context.Context, userID, rawToken string) (*ApproveResult, error)
+	// Argumen opsional brokerAccountID menentukan akun target saat user memiliki lebih dari satu akun aktif.
+	Confirm(ctx context.Context, userID, rawToken string, brokerAccountID ...string) (*ApproveResult, error)
 	// Decline menandai sinyal dilewati user.
 	Decline(ctx context.Context, userID, rawToken string) (*ApproveResult, error)
 	// Issue menerbitkan token konfirmasi baru untuk tombol di dashboard.
 	//
 	// Tanpa ini, aksi konfirmasi hanya bisa dilakukan lewat tautan Telegram,
 	// padahal user yang melihat peluang di dashboard butuh tombol yang sama.
-	Issue(ctx context.Context, userID, signalID string) (*ApproveIssue, error)
+	Issue(ctx context.Context, userID, signalID string, brokerAccountID ...string) (*ApproveIssue, error)
 }
 
 // ApproveIssue adalah token baru beserta ringkasan kelayakannya.
@@ -164,11 +166,11 @@ func (s *approveService) Resolve(ctx context.Context, userID, rawToken string) (
 		TakeProfit:      signal.TakeProfit,
 		RiskReward:      signal.RiskReward,
 		ExpiresAt:       signal.ExpiresAt,
-		BrokerAccountID: s.resolveAccountID(ctx, userID, signal),
+		BrokerAccountID: s.resolveAccountID(ctx, userID, signal, ""),
 	}
 
-	// Alasan tombol nonaktif selalu ditampilkan, bukan dibiarkan kosong.
-	if reason := s.blockedReason(ctx, userID, signal); reason != "" {
+	// Alasan penolakan non-aktif selalu ditampilkan, bukan dibiarkan kosong.
+	if reason := s.blockedReason(ctx, userID, signal, preview.BrokerAccountID); reason != "" {
 		preview.CanConfirm = false
 		preview.BlockedReason = reason
 	} else {
@@ -178,17 +180,24 @@ func (s *approveService) Resolve(ctx context.Context, userID, rawToken string) (
 	return preview, nil
 }
 
-func (s *approveService) Confirm(ctx context.Context, userID, rawToken string) (*ApproveResult, error) {
+func (s *approveService) Confirm(ctx context.Context, userID, rawToken string, brokerAccountID ...string) (*ApproveResult, error) {
 	token, signal, err := s.validate(ctx, userID, rawToken)
 	if err != nil {
 		return nil, err
 	}
 
-	if reason := s.blockedReason(ctx, userID, signal); reason != "" {
+	preferred := firstNonBlank(brokerAccountID...)
+	if preferred != "" {
+		if err := s.verifyOwnedActiveAccount(ctx, userID, preferred); err != nil {
+			return nil, errors.Join(apperror.ErrConflict, err)
+		}
+	}
+
+	accountID := s.resolveAccountID(ctx, userID, signal, preferred)
+	if reason := s.blockedReason(ctx, userID, signal, accountID); reason != "" {
 		return nil, errors.Join(apperror.ErrConflict, errors.New(reason))
 	}
 
-	accountID := s.resolveAccountID(ctx, userID, signal)
 	if accountID == "" {
 		return nil, errors.Join(apperror.ErrConflict, errors.New("Akun broker belum terhubung atau kredensial tidak valid."))
 	}
@@ -253,13 +262,21 @@ func (s *approveService) Decline(ctx context.Context, userID, rawToken string) (
 // Token tidak diterbitkan bila syaratnya sudah pasti gugur (mis. sinyal
 // kedaluwarsa): membiarkan UI menampilkan tombol yang pasti gagal hanya
 // menyesatkan. Alasan penolakan dikembalikan agar bisa ditampilkan.
-func (s *approveService) Issue(ctx context.Context, userID, signalID string) (*ApproveIssue, error) {
+func (s *approveService) Issue(ctx context.Context, userID, signalID string, brokerAccountID ...string) (*ApproveIssue, error) {
 	signal, err := s.signals.FindSignal(ctx, signalID)
 	if err != nil {
 		return nil, err
 	}
 
-	if reason := s.blockedReason(ctx, userID, signal); reason != "" {
+	preferred := firstNonBlank(brokerAccountID...)
+	if preferred != "" {
+		if accErr := s.verifyOwnedActiveAccount(ctx, userID, preferred); accErr != nil {
+			return &ApproveIssue{CanConfirm: false, BlockedReason: accErr.Error()}, nil
+		}
+	}
+
+	targetAccountID := s.resolveAccountID(ctx, userID, signal, preferred)
+	if reason := s.blockedReason(ctx, userID, signal, targetAccountID); reason != "" {
 		return &ApproveIssue{CanConfirm: false, BlockedReason: reason}, nil
 	}
 
@@ -329,7 +346,7 @@ const maxManualTTLFactor = runner.MaxManualTTLFactor
 // jam berjalan, asalkan belum melewati batas keras. Kelayakan harga tetap
 // diperiksa Runner saat tombol benar-benar ditekan, dan pesan penolakannya
 // menyebut harga - bukan jam, yang tidak bisa dipakai memutuskan apa pun.
-func (s *approveService) blockedReason(ctx context.Context, userID string, signal *model.Signal) string {
+func (s *approveService) blockedReason(ctx context.Context, userID string, signal *model.Signal, targetAccountID string) string {
 	now := s.clock()
 
 	// Masa berlaku hanya menjadi penentu bila batas keras manual juga terlewat.
@@ -352,13 +369,19 @@ func (s *approveService) blockedReason(ctx context.Context, userID string, signa
 	if err != nil {
 		return ""
 	}
-
 	switch us.Status {
 	case model.SignalStatusConsumed:
+		if targetAccountID != "" && us.BrokerAccountID != "" && us.BrokerAccountID != targetAccountID {
+			return ""
+		}
 		return "Sinyal ini sudah dieksekusi sebelumnya."
 	case model.SignalStatusSkipped:
 		return "Sinyal ini sudah Anda lewati."
 	case model.SignalStatusRejected:
+		if targetAccountID != "" && us.BrokerAccountID != "" && us.BrokerAccountID != targetAccountID {
+			// Alasan penolakan tercatat untuk akun lain; jangan blokir eksekusi manual di akun target yang dipilih.
+			return ""
+		}
 		if runner.OverrideKuotaManual(runner.RejectReason(us.RejectReason)) {
 			// Pagar kuota harian dan posisi terbuka hanya menghentikan auto-entry;
 			// konfirmasi manual oleh pemilik akun tetap diperbolehkan.
@@ -413,16 +436,53 @@ func (s *approveService) recordAudit(ctx context.Context, userID, signalID, even
 	_ = s.audit.Record(ctx, entry)
 }
 
-func (s *approveService) resolveAccountID(ctx context.Context, userID string, signal *model.Signal) string {
-	if id := tokenBrokerAccount(ctx, s.users, userID, signal.SignalID); id != "" {
-		return id
+func (s *approveService) verifyOwnedActiveAccount(ctx context.Context, userID, accountID string) error {
+	if s.accounts == nil {
+		return nil
+	}
+	accounts, err := s.accounts.ListByUser(ctx, userID)
+	if err != nil {
+		return errors.New("Gagal memuat daftar akun broker.")
+	}
+	for _, acc := range accounts {
+		if acc.ID == accountID {
+			if !acc.IsActive || acc.IsFrozen {
+				return errors.New("Akun broker yang dipilih sedang nonaktif atau dibekukan.")
+			}
+			return nil
+		}
+	}
+	return errors.New("Akun broker tidak ditemukan.")
+}
+
+func firstNonBlank(vals ...string) string {
+	for _, v := range vals {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func (s *approveService) resolveAccountID(ctx context.Context, userID string, signal *model.Signal, preferredAccountID string) string {
+	if preferredAccountID != "" {
+		return preferredAccountID
+	}
+	var rejectedFailedAccount string
+	if us, err := s.users.FindUserSignal(ctx, userID, signal.SignalID); err == nil && us != nil && us.BrokerAccountID != "" {
+		isBrokenReject := us.Status == model.SignalStatusRejected &&
+			!runner.OverrideKuotaManual(runner.RejectReason(us.RejectReason))
+		if !isBrokenReject {
+			return us.BrokerAccountID
+		}
+		rejectedFailedAccount = us.BrokerAccountID
 	}
 	if s.timeframes == nil || s.accounts == nil || signal == nil || signal.Htf == "" || signal.Ltf == "" {
-		return ""
+		return rejectedFailedAccount
 	}
 	accounts, err := s.accounts.ListByUser(ctx, userID)
 	if err != nil || len(accounts) == 0 {
-		return ""
+		return rejectedFailedAccount
 	}
 	activeAccounts := make(map[string]bool, len(accounts))
 	for _, acc := range accounts {
@@ -431,16 +491,19 @@ func (s *approveService) resolveAccountID(ctx context.Context, userID string, si
 		}
 	}
 	if len(activeAccounts) == 0 {
-		return ""
+		return rejectedFailedAccount
 	}
 	rows, err := s.timeframes.ListByUser(ctx, userID)
 	if err != nil || len(rows) == 0 {
-		return ""
+		return rejectedFailedAccount
 	}
 	targetKey := cycleFilterKey(signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf)
 	var fallback string
 	for _, row := range rows {
 		if !row.IsWatch || !activeAccounts[row.BrokerAccountID] {
+			continue
+		}
+		if row.BrokerAccountID == rejectedFailedAccount {
 			continue
 		}
 		if cycleFilterKey(row.Symbol, row.Strategy, row.Htf, row.Ltf) != targetKey {
@@ -456,13 +519,8 @@ func (s *approveService) resolveAccountID(ctx context.Context, userID string, si
 			fallback = row.BrokerAccountID
 		}
 	}
-	return fallback
-}
-
-func tokenBrokerAccount(ctx context.Context, users UserSignalStore, userID, signalID string) string {
-	us, err := users.FindUserSignal(ctx, userID, signalID)
-	if err != nil {
-		return ""
+	if fallback != "" {
+		return fallback
 	}
-	return us.BrokerAccountID
+	return rejectedFailedAccount
 }

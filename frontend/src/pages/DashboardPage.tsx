@@ -180,11 +180,6 @@ function RecentPositionsCard({ accountId }: { accountId?: string }) {
                         partial={Boolean(position.partial_closed_at)}
                         compact
                       />
-                      {position.is_dry_run && (
-                        <span className="rounded border border-border px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
-                          Demo
-                        </span>
-                      )}
                     </div>
 
                     <span className="shrink-0 text-right font-mono tabular-nums">

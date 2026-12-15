@@ -93,17 +93,18 @@ type ConnectorAccountConfig struct {
 // pada balasan Heartbeat agar konektor memulihkan pemantauan Auto Move SL dan
 // Partial Close setelah restart (rehydrate).
 type ConnectorTrackedPosition struct {
-	Ticket          string                   `json:"ticket"`
-	Symbol          string                   `json:"symbol"`
-	Side            string                   `json:"side"`
-	OpenPrice       float64                  `json:"open_price"`
-	InitialSL       float64                  `json:"initial_sl"`
-	InitialLots     float64                  `json:"initial_lots"`
-	CurrentLots     float64                  `json:"current_lots"`
-	SLStepDone      int                      `json:"sl_step_done"`
-	PartialStepDone int                      `json:"partial_step_done"`
-	SLRules         []model.SLMoveRule       `json:"sl_rules,omitempty"`
-	PartialRules    []model.PartialCloseRule `json:"partial_rules,omitempty"`
+	Ticket           string                   `json:"ticket"`
+	Symbol           string                   `json:"symbol"`
+	Side             string                   `json:"side"`
+	OpenPrice        float64                  `json:"open_price"`
+	SignalEntryPrice float64                  `json:"signal_entry_price,omitempty"`
+	InitialSL        float64                  `json:"initial_sl"`
+	InitialLots      float64                  `json:"initial_lots"`
+	CurrentLots      float64                  `json:"current_lots"`
+	SLStepDone       int                      `json:"sl_step_done"`
+	PartialStepDone  int                      `json:"partial_step_done"`
+	SLRules          []model.SLMoveRule       `json:"sl_rules,omitempty"`
+	PartialRules     []model.PartialCloseRule `json:"partial_rules,omitempty"`
 }
 
 // ConnectorHeartbeatResponse adalah balasan heartbeat beserta konfigurasi akun terkini.

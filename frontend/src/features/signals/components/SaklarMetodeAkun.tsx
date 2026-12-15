@@ -72,11 +72,6 @@ export function SaklarMetodeAkun({ symbol }: { symbol: string }) {
                   <span className="truncate text-xs font-semibold text-foreground">
                     {account.label || 'Akun Broker'}
                   </span>
-                  {account.is_dry_run && (
-                    <Badge variant="muted" className="shrink-0 text-[9.5px]">
-                      Simulasi
-                    </Badge>
-                  )}
                   {!account.is_active && (
                     <Badge variant="outline" className="shrink-0 text-[9.5px]">
                       Nonaktif
@@ -153,11 +148,6 @@ export function SaklarMetodeAkun({ symbol }: { symbol: string }) {
               <td className="px-3.5 py-2.5">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-foreground">{account.label || 'Akun Broker'}</span>
-                  {account.is_dry_run && (
-                    <Badge variant="muted" className="text-[9.5px]">
-                      Simulasi
-                    </Badge>
-                  )}
                   {!account.is_active && (
                     <Badge variant="outline" className="text-[9.5px]">
                       Nonaktif

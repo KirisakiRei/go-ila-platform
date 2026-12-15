@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   Check,
@@ -10,11 +10,63 @@ import {
 import { Badge, Button, Card, CardContent } from '@/components/ui'
 import { formatDualDateTime, formatNumber } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
-import { useConfirmApproval, useDeclineApproval, useIssueApproval } from '@/lib/queries'
+import { useAccounts, useConfirmApproval, useDeclineApproval, useIssueApproval } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import type { Signal } from '@/types/api'
 import { getCycleBadge, getIla3Mtf } from '../lib/status'
 import { TimeframeBadge } from './TimeframeBadge'
+
+const CRYPTO_BASES = [
+  'BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'LTC', 'DOGE', 'ADA',
+  'AVAX', 'DOT', 'MATIC', 'LINK', 'TRX', 'SHIB', 'XBT',
+]
+
+const INDEX_SYMBOLS = [
+  'USTEC', 'NAS100', 'US100', 'NDX',
+  'US30', 'DOW30', 'DJ30',
+  'US500', 'SPX500', 'SP500',
+  'GER40', 'DE40', 'DAX40',
+  'UK100', 'JP225', 'HK50',
+]
+
+export function formatInstrumentDistance(
+  symbol: string,
+  entryPrice: number,
+  distance: number,
+  sign: '+' | '-',
+): string {
+  const clean = symbol.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  const absDist = Math.abs(distance)
+
+  const isCrypto =
+    clean.endsWith('USDT') ||
+    clean.endsWith('USDC') ||
+    clean.endsWith('BUSD') ||
+    CRYPTO_BASES.some((b) => clean.startsWith(b))
+  if (isCrypto) {
+    const distDigits = absDist >= 10 ? 2 : absDist >= 1 ? 3 : 4
+    const pct = entryPrice > 0 ? (absDist / entryPrice) * 100 : 0
+    return `${sign}$${formatNumber(absDist, distDigits)} (${formatNumber(pct, 2)}%)`
+  }
+
+  if (INDEX_SYMBOLS.some((idx) => clean.startsWith(idx))) {
+    return `${sign}${formatNumber(absDist, 1)} poin`
+  }
+
+  if (clean.includes('XAU') || clean.includes('GOLD')) {
+    return `${sign}${formatNumber(absDist * 10, 1)} pips`
+  }
+
+  if (clean.includes('XAG') || clean.includes('SILVER')) {
+    return `${sign}${formatNumber(absDist * 100, 1)} pips`
+  }
+
+  if (clean.includes('JPY')) {
+    return `${sign}${formatNumber(absDist * 100, 1)} pips`
+  }
+
+  return `${sign}${formatNumber(absDist * 10000, 1)} pips`
+}
 
 function sisaWaktu(expiresAt: string, sekarang: number) {
   const selesai = new Date(expiresAt).getTime()
@@ -96,6 +148,26 @@ function SingleCallEntryCard({
   const issue = useIssueApproval()
   const konfirmasi = useConfirmApproval()
   const tolak = useDeclineApproval()
+  const accountsQuery = useAccounts()
+
+  const eligibleAccounts = useMemo(() => {
+    const all = accountsQuery.data ?? []
+    const ids = signal.eligible_account_ids
+    if (ids && ids.length > 0) {
+      const idSet = new Set(ids)
+      return all.filter((acc) => acc.is_active && idSet.has(acc.id))
+    }
+    return []
+  }, [accountsQuery.data, signal.eligible_account_ids])
+
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('')
+  const effectiveAccountId = useMemo(() => {
+    if (eligibleAccounts.length === 0) return undefined
+    if (selectedAccountId && eligibleAccounts.some((a) => a.id === selectedAccountId)) {
+      return selectedAccountId
+    }
+    return eligibleAccounts[0]?.id
+  }, [eligibleAccounts, selectedAccountId])
 
   const [sekarang, setSekarang] = useState(() => Date.now())
   useEffect(() => {
@@ -114,20 +186,41 @@ function SingleCallEntryCard({
   const cycle = getCycleBadge(signal.strategy_version, signal.htf, signal.ltf)
   const digits = priceDigits(signal.symbol, signal.entry_price)
 
-  // Hitung selisih pip perkiraan
-  const pipsMultiplier = signal.symbol.toUpperCase().includes('XAU') ? 10 : 10000
-  const slPips = Math.abs(signal.entry_price - signal.stop_loss) * pipsMultiplier
-  const tpPips = Math.abs(signal.take_profit - signal.entry_price) * pipsMultiplier
+  // Hitung selisih jarak SL/TP sesuai karakter instrumen (crypto/index/metal/JPY/forex)
+  const slDistLabel = formatInstrumentDistance(
+    signal.symbol,
+    signal.entry_price,
+    Math.abs(signal.entry_price - signal.stop_loss),
+    '-',
+  )
+  const tpDistLabel = formatInstrumentDistance(
+    signal.symbol,
+    signal.entry_price,
+    Math.abs(signal.take_profit - signal.entry_price),
+    '+',
+  )
 
   const eksekusi = async () => {
-    const hasil = await issue.mutateAsync(signal.signal_id)
+    const hasil = await issue.mutateAsync(
+      effectiveAccountId
+        ? { signalID: signal.signal_id, brokerAccountID: effectiveAccountId }
+        : signal.signal_id,
+    )
     if (!hasil.can_confirm) return
-    await konfirmasi.mutateAsync(hasil.token)
+    await konfirmasi.mutateAsync(
+      effectiveAccountId
+        ? { token: hasil.token, brokerAccountID: effectiveAccountId }
+        : hasil.token,
+    )
     onSelesai?.()
   }
 
   const lewati = async () => {
-    const hasil = await issue.mutateAsync(signal.signal_id)
+    const hasil = await issue.mutateAsync(
+      effectiveAccountId
+        ? { signalID: signal.signal_id, brokerAccountID: effectiveAccountId }
+        : signal.signal_id,
+    )
     if (!hasil.token) return
     await tolak.mutateAsync(hasil.token)
     onSelesai?.()
@@ -224,7 +317,7 @@ function SingleCallEntryCard({
               {formatNumber(signal.stop_loss, digits)}
             </p>
             <p className="truncate text-[10.5px] text-muted-foreground sm:text-[11px]">
-              -{formatNumber(slPips, 1)} pips batas risiko
+              {slDistLabel} batas risiko
             </p>
           </div>
 
@@ -236,7 +329,7 @@ function SingleCallEntryCard({
               {formatNumber(signal.take_profit, digits)}
             </p>
             <p className="truncate text-[10.5px] text-muted-foreground sm:text-[11px]">
-              +{formatNumber(tpPips, 1)} pips target RR
+              {tpDistLabel} target RR
             </p>
           </div>
 
@@ -272,6 +365,22 @@ function SingleCallEntryCard({
           </div>
 
           <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row sm:items-center">
+            {eligibleAccounts.length > 1 && (
+              <select
+                aria-label="Pilih akun eksekusi"
+                value={effectiveAccountId ?? ''}
+                disabled={sibuk}
+                onChange={(e) => setSelectedAccountId(e.target.value)}
+                className="h-10 w-full rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-ring sm:h-8 sm:w-auto"
+              >
+                {eligibleAccounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.label} ({acc.mode === 'auto' ? 'Auto' : 'Manual'})
+                  </option>
+                ))}
+              </select>
+            )}
+
             <Button
               size="sm"
               variant="outline"

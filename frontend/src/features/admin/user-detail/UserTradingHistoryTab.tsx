@@ -39,7 +39,6 @@ export function UserTradingHistoryTab({
   const [view, setView] = useState<SubView>('positions')
   const [accountFilter, setAccountFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
-  const [modeFilter, setModeFilter] = useState<'all' | 'live' | 'dry'>('all')
 
   const accountLabelMap = useMemo(() => {
     const map = new Map<string, string>()
@@ -65,11 +64,9 @@ export function UserTradingHistoryTab({
     return (positions.data ?? []).filter((row) => {
       if (accountFilter && row.broker_account_id !== accountFilter) return false
       if (statusFilter && row.status.toLowerCase() !== statusFilter) return false
-      if (modeFilter === 'live' && row.is_dry_run) return false
-      if (modeFilter === 'dry' && !row.is_dry_run) return false
       return true
     })
-  }, [positions.data, accountFilter, statusFilter, modeFilter])
+  }, [positions.data, accountFilter, statusFilter])
 
   const filteredSignals = useMemo(() => {
     return (events.data?.signals ?? []).filter((row) => {
@@ -175,16 +172,6 @@ export function UserTradingHistoryTab({
                 <option value="open">Open</option>
                 <option value="closed">Closed</option>
               </Select>
-              <Select
-                aria-label="Filter mode posisi"
-                value={modeFilter}
-                onChange={(event) => setModeFilter(event.target.value as 'all' | 'live' | 'dry')}
-                className="h-8 w-32 text-xs"
-              >
-                <option value="all">Live & dry-run</option>
-                <option value="live">Live saja</option>
-                <option value="dry">Dry-run saja</option>
-              </Select>
               {can('trade.export') && (
                 <Button variant="outline" size="sm" asChild>
                   <a href={adminUserApi.positionsExportUrl(userID)} download>
@@ -227,7 +214,6 @@ export function UserTradingHistoryTab({
                       <div className="text-[11px] text-muted-foreground">
                         {row.strategy_version}
                         {row.htf && row.ltf ? ` · ${row.htf}/${row.ltf}` : ''}
-                        {row.is_dry_run ? ' · Dry-run' : ''}
                       </div>
                     </TableCell>
                     <TableCell className="text-xs">

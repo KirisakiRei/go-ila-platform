@@ -91,6 +91,7 @@ type trackedPosition struct {
 	symbol          string
 	side            string
 	openPrice       float64
+	entryRef        float64
 	initialSL       float64
 	lots            float64
 	initialLots     float64
@@ -457,6 +458,9 @@ func (w *accountWorker) rehydrateTrackedLocked(items []dto.ConnectorTrackedPosit
 			continue
 		}
 		if existing, ok := w.tracked[ticket]; ok {
+			if existing.entryRef <= 0 && item.SignalEntryPrice > 0 {
+				existing.entryRef = item.SignalEntryPrice
+			}
 			if item.SLStepDone > existing.slStepDone {
 				existing.slStepDone = item.SLStepDone
 			}
@@ -477,6 +481,7 @@ func (w *accountWorker) rehydrateTrackedLocked(items []dto.ConnectorTrackedPosit
 			symbol:          item.Symbol,
 			side:            strings.ToUpper(strings.TrimSpace(item.Side)),
 			openPrice:       item.OpenPrice,
+			entryRef:        item.SignalEntryPrice,
 			initialSL:       item.InitialSL,
 			lots:            curLots,
 			initialLots:     item.InitialLots,
@@ -681,6 +686,7 @@ func (w *accountWorker) handleCommand(ctx context.Context, cmd dto.ConnectorComm
 		symbol:       p.Symbol,
 		side:         strings.ToUpper(p.Side),
 		openPrice:    res.ExecutedPrice,
+		entryRef:     p.EntryRef,
 		initialSL:    p.StopLoss,
 		lots:         res.Lots,
 		initialLots:  res.Lots,
@@ -772,7 +778,15 @@ func (w *accountWorker) monitorOpenPositions(ctx context.Context) {
 			closedFound = true
 			continue
 		}
-		riskDist := math.Abs(tp.openPrice - tp.initialSL)
+		refEntry := tp.entryRef
+		if refEntry <= 0 {
+			refEntry = tp.openPrice
+		}
+		riskDist := math.Abs(refEntry - tp.initialSL)
+		if riskDist <= 0 {
+			refEntry = tp.openPrice
+			riskDist = math.Abs(tp.openPrice - tp.initialSL)
+		}
 		if riskDist <= 0 || live.CurrentPrice <= 0 {
 			continue
 		}
@@ -780,9 +794,8 @@ func (w *accountWorker) monitorOpenPositions(ctx context.Context) {
 		if tp.side == "SELL" {
 			dir = -1.0
 		}
-		curR := ((live.CurrentPrice - tp.openPrice) * dir) / riskDist
+		curR := ((live.CurrentPrice - refEntry) * dir) / riskDist
 
-		// Auto Break Even lokal
 		// Multi-step Auto Move SL lokal (lompat ke tahap tertinggi yang tercapai dalam 1 call).
 		if tp.slStepDone < len(tp.slRules) {
 			targetIdx := -1
@@ -793,32 +806,47 @@ func (w *accountWorker) monitorOpenPositions(ctx context.Context) {
 			}
 			if targetIdx >= 0 {
 				rule := tp.slRules[targetIdx]
-				targetSL := math.Round((tp.openPrice+dir*rule.MoveSLToR*riskDist)*1e5) / 1e5
+				var targetSL float64
+				if rule.MoveSLToR <= 0 {
+					// Break Even wajib mengunci harga fill aktual broker.
+					targetSL = math.Round(tp.openPrice*1e5) / 1e5
+				} else {
+					targetSL = math.Round((refEntry+dir*rule.MoveSLToR*riskDist)*1e5) / 1e5
+					if tp.side == "BUY" && targetSL < tp.openPrice {
+						targetSL = math.Round(tp.openPrice*1e5) / 1e5
+					} else if tp.side == "SELL" && targetSL > tp.openPrice {
+						targetSL = math.Round(tp.openPrice*1e5) / 1e5
+					}
+				}
+				priceOnProfitSide := (tp.side == "BUY" && live.CurrentPrice > targetSL) ||
+					(tp.side == "SELL" && live.CurrentPrice < targetSL)
 				alreadyProtected := live.StopLoss > 0 && ((tp.side == "BUY" && live.StopLoss >= targetSL-1e-6) || (tp.side == "SELL" && live.StopLoss <= targetSL+1e-6))
 				if alreadyProtected {
 					tp.slStepDone = targetIdx + 1
-				} else if mod, ok := client.(broker.PositionManager); ok {
-					curTP := live.TakeProfit
-					var tpPtr *float64
-					if curTP > 0 {
-						tpPtr = &curTP
-					}
-					if err := mod.ModifyPositionSLTP(ctx, broker.ModifySLTPRequest{
-						Ticket:     tp.ticket,
-						Symbol:     tp.symbol,
-						StopLoss:   &targetSL,
-						TakeProfit: tpPtr,
-					}); err == nil {
-						tp.slStepDone = targetIdx + 1
-						w.logs.Add("INFO", w.acc.Label, fmt.Sprintf("Auto Move SL tahap %d #%s SL -> %.5f (+%.2fR)", targetIdx+1, tp.ticket, targetSL, rule.MoveSLToR))
-						w.api.SendEvent(ctx, dto.ConnectorEventRequest{
-							EventKey:   fmt.Sprintf("%s:SL%d:%d", tp.ticket, targetIdx+1, time.Now().Unix()),
-							EventType:  model.ConnectorEventBreakeven,
+				} else if priceOnProfitSide {
+					if mod, ok := client.(broker.PositionManager); ok {
+						curTP := live.TakeProfit
+						var tpPtr *float64
+						if curTP > 0 {
+							tpPtr = &curTP
+						}
+						if err := mod.ModifyPositionSLTP(ctx, broker.ModifySLTPRequest{
 							Ticket:     tp.ticket,
 							Symbol:     tp.symbol,
-							StopLoss:   targetSL,
-							OccurredAt: time.Now().UTC().Unix(),
-						})
+							StopLoss:   &targetSL,
+							TakeProfit: tpPtr,
+						}); err == nil {
+							tp.slStepDone = targetIdx + 1
+							w.logs.Add("INFO", w.acc.Label, fmt.Sprintf("Auto Move SL tahap %d #%s SL -> %.5f (+%.2fR)", targetIdx+1, tp.ticket, targetSL, rule.MoveSLToR))
+							w.api.SendEvent(ctx, dto.ConnectorEventRequest{
+								EventKey:   fmt.Sprintf("%s:SL%d:%d", tp.ticket, targetIdx+1, time.Now().Unix()),
+								EventType:  model.ConnectorEventBreakeven,
+								Ticket:     tp.ticket,
+								Symbol:     tp.symbol,
+								StopLoss:   targetSL,
+								OccurredAt: time.Now().UTC().Unix(),
+							})
+						}
 					}
 				}
 			}

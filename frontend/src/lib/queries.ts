@@ -233,7 +233,12 @@ export function useRiskSimulation() {
 
 /** Menerbitkan token konfirmasi untuk tombol eksekusi di dashboard. */
 export function useIssueApproval() {
-  return useMutation({ mutationFn: (signalID: string) => approvalApi.issue(signalID) })
+  return useMutation({
+    mutationFn: (arg: string | { signalID: string; brokerAccountID?: string }) =>
+      typeof arg === 'string'
+        ? approvalApi.issue(arg)
+        : approvalApi.issue(arg.signalID, arg.brokerAccountID),
+  })
 }
 
 /**
@@ -245,7 +250,10 @@ export function useIssueApproval() {
 export function useConfirmApproval() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (token: string) => approvalApi.confirm(token),
+    mutationFn: (arg: string | { token: string; brokerAccountID?: string }) =>
+      typeof arg === 'string'
+        ? approvalApi.confirm(arg)
+        : approvalApi.confirm(arg.token, arg.brokerAccountID),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.signals(100) })
       void qc.invalidateQueries({ queryKey: queryKeys.positions(100) })

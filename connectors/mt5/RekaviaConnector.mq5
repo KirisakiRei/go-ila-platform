@@ -16,7 +16,7 @@
 input string InpConnectorToken          = "";                    // Connector Token dari rekavia.com/app/akun
 input string InpServerURL               = "https://rekavia.com"; // URL Server Rekavia
 input long   InpMagicNumber             = 0;                     // Magic Number unik akun (dari file .set)
-input int    InpMaxJitterMs             = 1500;                  // Jeda acak ringan (ms) anti-serempak (0..3000)
+input int    InpMaxJitterMs             = 300;                   // Jeda acak ringan (ms) anti-serempak (0..3000)
 input bool   InpAllowCustomPrefixSuffix = true;                  // Cocokkan suffix simbol broker otomatis (.r, .raw, GOLD, dll.)
 input bool   InpAutoLocalBridge         = true;                  // Otomatis lewat ILA Desktop Bridge (tanpa setting WebRequest)
 
@@ -30,6 +30,7 @@ struct TrackedPos
    string symbol;
    string side;
    double openPrice;
+   double entryRef;
    double initialSL;
    double initialLots;
    int    slRuleCount;
@@ -115,7 +116,8 @@ void TrackPosition(
    const double &pTrig[],
    const int    &pPct[],
    const int    slStepDone = 0,
-   const int    partialStepDone = 0
+   const int    partialStepDone = 0,
+   const double entryRef = 0.0
 )
 {
    for(int i = 0; i < MAX_TRACKED_POSITIONS; i++)
@@ -127,6 +129,7 @@ void TrackPosition(
          g_tracked[i].symbol           = symbol;
          g_tracked[i].side             = side;
          g_tracked[i].openPrice        = openPrice;
+         g_tracked[i].entryRef         = entryRef;
          g_tracked[i].initialSL        = sl;
          g_tracked[i].initialLots      = lots;
          g_tracked[i].slRuleCount      = MathMin(slCount, MAX_PROT_RULES);
@@ -238,8 +241,9 @@ void RehydrateTrackedFromHeartbeat(const string resp)
       double initLots = JsonGetDouble(posItems[idx], "initial_lots", 0.0);
       if(initLots <= 0.0)
          initLots = PositionGetDouble(POSITION_VOLUME);
+      double sigEntry = JsonGetDouble(posItems[idx], "signal_entry_price", 0.0);
 
-      TrackPosition(ticket, brokerSym, side, openPrice, initSL, initLots, slCount, slTrig, slMove, partialCount, pTrig, pPct, slStep, pStep);
+      TrackPosition(ticket, brokerSym, side, openPrice, initSL, initLots, slCount, slTrig, slMove, partialCount, pTrig, pPct, slStep, pStep, sigEntry);
       Print("[Rekavia] Memulihkan proteksi posisi #", ticket, " (", brokerSym, " SL=", slStep, "/", slCount, " Partial=", pStep, "/", partialCount, ")");
    }
 }
@@ -637,7 +641,7 @@ void HandleOpenCommand(const string cmdJSON)
       }
    }
 
-   TrackPosition(posTicket, brokerSym, side, fillPrice, normSL, lots, slCount, slTrig, slMove, partialCount, pTrig, pPct);
+   TrackPosition(posTicket, brokerSym, side, fillPrice, normSL, lots, slCount, slTrig, slMove, partialCount, pTrig, pPct, 0, 0, entryRef);
 
    string rep = StringFormat(
       "{\"status\":\"EXECUTED\",\"ticket\":\"%I64u\",\"executed_price\":%.5f,\"lots\":%.4f,\"stop_loss\":%.5f,\"take_profit\":%.5f,\"risk_percent\":%.2f,\"opened_at\":%I64d}",
@@ -679,7 +683,13 @@ void EvaluateLocalProtection()
          continue;
       }
 
-      double riskDist = MathAbs(g_tracked[i].openPrice - g_tracked[i].initialSL);
+      double refEntry = (g_tracked[i].entryRef > 0.0) ? g_tracked[i].entryRef : g_tracked[i].openPrice;
+      double riskDist = MathAbs(refEntry - g_tracked[i].initialSL);
+      if(riskDist <= 0.0)
+      {
+         refEntry = g_tracked[i].openPrice;
+         riskDist = MathAbs(g_tracked[i].openPrice - g_tracked[i].initialSL);
+      }
       if(riskDist <= 0.0)
          continue;
 
@@ -694,7 +704,7 @@ void EvaluateLocalProtection()
       if(curPrice <= 0.0)
          continue;
       double dir = (g_tracked[i].side == "BUY") ? 1.0 : -1.0;
-      double currentR = ((curPrice - g_tracked[i].openPrice) * dir) / riskDist;
+      double currentR = ((curPrice - refEntry) * dir) / riskDist;
 
       // 1. Multi-step Auto Move SL lokal (lompat ke tahap tertinggi yang tercapai)
       if(g_tracked[i].slStepDone < g_tracked[i].slRuleCount)
@@ -709,13 +719,28 @@ void EvaluateLocalProtection()
          {
             double tp = PositionGetDouble(POSITION_TP);
             double curSL = PositionGetDouble(POSITION_SL);
-            double newSL = NormalizeDouble(g_tracked[i].openPrice + dir * g_tracked[i].slMoveToR[targetIdx] * riskDist, digits);
+            double newSL = 0.0;
+            if(g_tracked[i].slMoveToR[targetIdx] <= 0.0)
+            {
+               // Break Even selalu mengunci harga fill aktual broker.
+               newSL = NormalizeDouble(g_tracked[i].openPrice, digits);
+            }
+            else
+            {
+               newSL = NormalizeDouble(refEntry + dir * g_tracked[i].slMoveToR[targetIdx] * riskDist, digits);
+               if(g_tracked[i].side == "BUY" && newSL < g_tracked[i].openPrice)
+                  newSL = NormalizeDouble(g_tracked[i].openPrice, digits);
+               else if(g_tracked[i].side == "SELL" && newSL > g_tracked[i].openPrice)
+                  newSL = NormalizeDouble(g_tracked[i].openPrice, digits);
+            }
+            bool priceOnProfitSide = (g_tracked[i].side == "BUY" && curPrice > newSL) ||
+                                     (g_tracked[i].side == "SELL" && curPrice < newSL);
             bool alreadyProtected = (curSL > 0.0) && ((g_tracked[i].side == "BUY" && curSL >= newSL - symPoint) || (g_tracked[i].side == "SELL" && curSL <= newSL + symPoint));
             if(alreadyProtected)
             {
                g_tracked[i].slStepDone = targetIdx + 1;
             }
-            else if(g_trade.PositionModify(g_tracked[i].ticket, newSL, tp))
+            else if(priceOnProfitSide && g_trade.PositionModify(g_tracked[i].ticket, newSL, tp))
             {
                g_tracked[i].slStepDone = targetIdx + 1;
                string ev = StringFormat(

@@ -201,6 +201,10 @@ func jurnalPositionsResponse(rows []model.Position, sources map[string]model.Sig
 		if cur == "" {
 			cur = "USD"
 		}
+		sigEntry := pos.SignalEntryPrice
+		if sigEntry <= 0 && source.EntryPrice > 0 {
+			sigEntry = source.EntryPrice
+		}
 		out = append(out, dto.PositionResponse{
 			SourceSignalID:      pos.SourceSignalID,
 			Htf:                 source.Htf,
@@ -214,6 +218,7 @@ func jurnalPositionsResponse(rows []model.Position, sources map[string]model.Sig
 			TicketNumber:        pos.TicketNumber,
 			LotSize:             pos.LotSize,
 			OpenPrice:           pos.OpenPrice,
+			SignalEntryPrice:    sigEntry,
 			StopLoss:            pos.StopLoss,
 			InitialStopLoss:     pos.InitialStopLoss,
 			TakeProfit:          pos.TakeProfit,

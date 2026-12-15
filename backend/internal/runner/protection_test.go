@@ -468,3 +468,63 @@ func TestProtectionBackfillsInitialRiskForLegacyOpenPosition(t *testing.T) {
 			p.StopLoss, p.InitialStopLoss, p.InitialLotSize)
 	}
 }
+
+func TestProtectionBEUsesSignalEntryRefAndLocksBrokerFillWithGuard(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	acct := &model.BrokerAccount{
+		Base:              model.Base{ID: "acct-sigref"},
+		UserID:            "user-1",
+		BrokerType:        "matchtrader",
+		Mode:              "auto",
+		IsActive:          true,
+		BreakevenEnabled:  true,
+		BreakevenTriggerR: 1.0,
+	}
+	pb := newProtectionBroker(acct.ID)
+	// Setup SELL CISD: SignalEntry=100, InitialSL=110 (risk=10 -> 1R struktur = 90).
+	// User fill telat di 92. Saat harga 89 (sudah <= 90 = 1R struktur, dan di sisi profit fill 92):
+	// BE wajib trigger walau dari fill 92 baru +0.3R, dan SL wajib terkunci di fill aktual 92 (bukan 100).
+	pb.live = []broker.PositionState{
+		{Ticket: "T-SIG", Symbol: "XAUUSD", Side: "SELL", Lots: 0.20, OpenPrice: 92, CurrentPrice: 89, StopLoss: 110, TakeProfit: 80},
+	}
+
+	svc, store := setupProtectionService(t, acct, pb, &now)
+	store.positions["p-sig"] = &model.Position{
+		Base: model.Base{ID: "p-sig"}, UserID: acct.UserID, BrokerAccountID: acct.ID,
+		Symbol: "XAUUSD", Direction: "SELL", TicketNumber: "T-SIG",
+		LotSize: 0.20, InitialLotSize: 0.20,
+		OpenPrice: 92, SignalEntryPrice: 100,
+		StopLoss: 110, InitialStopLoss: 110, TakeProfit: 80,
+		Status: model.PositionStatusOpen, OpenedAt: now.Add(-time.Minute),
+	}
+
+	svc.MonitorPositions(context.Background())
+
+	p := store.positions["p-sig"]
+	if p.StopLoss != 92 {
+		t.Fatalf("BE wajib mengunci fill aktual broker 92, dapat SL=%v", p.StopLoss)
+	}
+	if p.BreakevenMovedAt == nil {
+		t.Fatal("BreakevenMovedAt seharusnya terisi saat 1R struktur tercapai")
+	}
+
+	// Kasus guard: jika fill sangat telat (fill=88) sehingga harga 89 sudah tembus 1R struktur (90)
+	// namun belum di sisi profit fill 88 (89 > 88 untuk SELL), SL tidak boleh digeser melewati market!
+	pb2 := newProtectionBroker(acct.ID)
+	pb2.live = []broker.PositionState{
+		{Ticket: "T-LATE", Symbol: "XAUUSD", Side: "SELL", Lots: 0.20, OpenPrice: 88, CurrentPrice: 89, StopLoss: 110, TakeProfit: 80},
+	}
+	svc2, store2 := setupProtectionService(t, acct, pb2, &now)
+	store2.positions["p-late"] = &model.Position{
+		Base: model.Base{ID: "p-late"}, UserID: acct.UserID, BrokerAccountID: acct.ID,
+		Symbol: "XAUUSD", Direction: "SELL", TicketNumber: "T-LATE",
+		LotSize: 0.20, InitialLotSize: 0.20,
+		OpenPrice: 88, SignalEntryPrice: 100,
+		StopLoss: 110, InitialStopLoss: 110, TakeProfit: 80,
+		Status: model.PositionStatusOpen, OpenedAt: now.Add(-time.Minute),
+	}
+	svc2.MonitorPositions(context.Background())
+	if store2.positions["p-late"].StopLoss != 110 {
+		t.Fatalf("guard fill telat gagal: SL tidak boleh digeser saat harga belum di sisi profit fill, dapat %v", store2.positions["p-late"].StopLoss)
+	}
+}

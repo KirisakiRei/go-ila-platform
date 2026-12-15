@@ -33,7 +33,6 @@ import { PositionExecutionChart } from '@/features/charts/PositionExecutionChart
 import { resolveCycleShortName } from '@/features/signals/lib/signal-slots'
 import { JournalSummary } from '@/features/journal/components/JournalSummary'
 import { JournalSkippedList } from '@/features/journal/components/JournalSkippedList'
-import { SimulasiBadge } from '@/features/journal/components/SimulasiBadge'
 
 function formatAccountOption(account: BrokerAccount): string {
   const nama = account.label?.trim() || account.broker_type.toUpperCase()
@@ -570,7 +569,6 @@ export default function PositionsPage() {
                                 </span>
                               ) : null
                             })()}
-                            {position.is_dry_run && <SimulasiBadge />}
                           </span>
                           {!accountId &&
                             position.broker_account_id &&
@@ -706,7 +704,6 @@ export default function PositionsPage() {
                       <span className="font-mono text-[11px] text-muted-foreground">
                         {formatNumber(position.lot_size, 2)} lot
                       </span>
-                      {position.is_dry_run && <SimulasiBadge />}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <TradeStatusGroup

@@ -215,7 +215,6 @@ export function UserBrokersTab({
                         <Badge variant={acc.mode === 'auto' ? 'solid' : 'default'}>
                           {acc.mode === 'auto' ? 'Auto' : 'Manual'}
                         </Badge>
-                        {acc.is_dry_run && <Badge variant="default">Dry-run</Badge>}
                         {acc.is_prop_firm && <Badge variant="default">Prop firm</Badge>}
                         <StatusPill
                           tone={
@@ -425,7 +424,6 @@ export function UserBrokersTab({
                     : 'Nonaktif'
                 }
               />
-              <DrawerRow label="Mode dry-run" value={selectedAccount.is_dry_run ? 'Aktif' : 'Nonaktif'} />
               <DrawerRow label="Prop firm" value={selectedAccount.is_prop_firm ? 'Ya' : 'Tidak'} />
               {isCryptoBroker(selectedAccount.broker_type) && (
                 <>

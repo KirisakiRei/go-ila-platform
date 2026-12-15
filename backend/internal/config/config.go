@@ -93,7 +93,6 @@ type Config struct {
 	MaxDailyLosses    int
 	StopAfterWin      bool
 	AutoExecute       bool
-	DryRunAll         bool
 	// TimeframeSwitch mengaktifkan penyaringan pasangan timeframe per akun.
 	// Bawaannya NYALA mengikuti katalog pengaturan; bisa dimatikan lewat env
 	// untuk kembalikan perilaku lama tanpa deploy.
@@ -263,7 +262,6 @@ func Load(service string) (*Config, error) {
 		// Gate akses bawaan NYALA (fail-closed): platform sedang invite only.
 		InviteOnly:               envBool("INVITE_ONLY", true),
 		AutoExecute:              envBool("AUTO_EXECUTE", false),
-		DryRunAll:                envBool("DRY_RUN_ALL", false),
 		MasterKey:                env("MASTER_KEY", ""),
 		MasterKeyVersion:         envInt("MASTER_KEY_VERSION", 1),
 		MasterKeysLegacy:         env("MASTER_KEYS_LEGACY", ""),

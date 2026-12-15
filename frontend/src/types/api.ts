@@ -707,6 +707,8 @@ export type Signal = {
   expires_at: string
   can_confirm: boolean
   delayed: boolean
+  /** Daftar ID akun aktif milik user yang eligible untuk eksekusi sinyal ini. */
+  eligible_account_ids?: string[]
   /** Hasil evaluasi setup pasar (forward test) selaras dengan jurnal. */
   eval_status?: JournalEvalStatus
   eval_entry_at?: string | null
@@ -773,6 +775,8 @@ export type Position = {
   ticket_number: string
   lot_size: number
   open_price: number
+  /** Harga referensi entry dari candle konfirmasi CISD sinyal sumber (0 jika tidak tersedia). */
+  signal_entry_price?: number
   stop_loss: number
   initial_stop_loss?: number
   take_profit: number

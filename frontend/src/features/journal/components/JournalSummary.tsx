@@ -93,12 +93,6 @@ export function JournalSummary({ stats }: { stats: JournalStats }) {
             <dd className="tabular font-medium text-foreground">{stats.untracked}</dd>
           </div>
         )}
-        {stats.dry_run_positions > 0 && (
-          <div className="flex items-center gap-1.5">
-            <dt>Termasuk simulasi</dt>
-            <dd className="tabular font-medium text-foreground">{stats.dry_run_positions}</dd>
-          </div>
-        )}
       </dl>
     </div>
   )

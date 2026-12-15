@@ -91,9 +91,9 @@ const ClaimStaleAfter = 5 * time.Minute
 // maxAccountsPerUser membatasi akun yang boleh menerima order dari satu sinyal.
 const maxAccountsPerUser = 10
 
-// mustDryRun menentukan apakah eksekusi wajib disimulasikan.
-func (s *Service) mustDryRun(ctx context.Context, account *model.BrokerAccount) bool {
-	return account.IsDryRun || s.dryRunForced(ctx)
+// mustDryRun menentukan apakah eksekusi disimulasikan (hanya untuk unit test harness).
+func (s *Service) mustDryRun(_ context.Context, account *model.BrokerAccount) bool {
+	return account.IsDryRun
 }
 
 // Options mengatur perilaku Runner.
@@ -102,8 +102,6 @@ type Options struct {
 	Policy DailyPolicy
 	// SlippageGuard mematikan pemeriksaan penyimpangan harga bila false.
 	SlippageGuard bool
-	// DryRunAll memaksa semua eksekusi menjadi simulasi.
-	DryRunAll bool
 	// AutoExecute menentukan apakah user boleh dieksekusi tanpa konfirmasi
 	// bila akunnya ber-mode auto.
 	AutoExecute bool
@@ -1443,14 +1441,26 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 		return RejectNone, err
 	}
 
-	// Posisi terbuka dihitung per akun: satu akun tidak boleh membuka posisi baru
-	// bila akun itu sendiri masih memiliki posisi terbuka. Akun lain milik user
-	// yang sama (pada tier Plus) berhak mengeksekusi sinyal secara independen.
+	// Posisi terbuka dihitung per akun + per pair + per cycle agar posisi yang
+	// masih berjalan di pair/cycle lain (mis. XAUUSD Monthly) tidak menahan
+	// sinyal di pair/cycle berbeda (mis. BTCUSDT 90M atau XAUUSD Micro).
+	sigSym := strings.ToUpper(strings.TrimSpace(signal.Symbol))
+	sigHtf := repository.CanonTimeframe(signal.Htf)
+	sigLtf := repository.CanonTimeframe(signal.Ltf)
 	openCount := 0
 	for _, p := range openPositions {
-		if p.BrokerAccountID == "" || p.BrokerAccountID == account.ID {
-			openCount++
+		if p.BrokerAccountID != "" && p.BrokerAccountID != account.ID {
+			continue
 		}
+		if sigSym != "" && p.Symbol != "" && !strings.EqualFold(strings.TrimSpace(p.Symbol), sigSym) {
+			continue
+		}
+		if sigHtf != "" && sigLtf != "" && p.Htf != "" && p.Ltf != "" {
+			if repository.CanonTimeframe(p.Htf) != sigHtf || repository.CanonTimeframe(p.Ltf) != sigLtf {
+				continue
+			}
+		}
+		openCount++
 	}
 
 	daily := DailyStatus{
@@ -1905,6 +1915,7 @@ func (s *Service) executeBrokerOrder(
 		Htf:                   repository.CanonTimeframe(signal.Htf),
 		Ltf:                   repository.CanonTimeframe(signal.Ltf),
 		Direction:             signal.Direction,
+		SignalEntryPrice:      signal.EntryPrice,
 		StopLoss:              signal.StopLoss,
 		TakeProfit:            effectiveTP,
 		InitialStopLoss:       signal.StopLoss,

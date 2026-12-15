@@ -20,7 +20,6 @@ import (
 func TestKatalogPunyaNilaiEnv(t *testing.T) {
 	cfg := &config.Config{
 		AutoExecute:     true,
-		DryRunAll:       true,
 		MaxDailyTrades:  3,
 		MaxDailyLosses:  2,
 		StopAfterWin:    true,
@@ -45,7 +44,7 @@ func TestNilaiEnvMengikutiKonfigurasi(t *testing.T) {
 		nama string
 		cfg  *config.Config
 	}{
-		{"semua nyala", &config.Config{AutoExecute: true, DryRunAll: true, TimeframeSwitch: true, PairSwitch: true}},
+		{"semua nyala", &config.Config{AutoExecute: true, TimeframeSwitch: true, PairSwitch: true}},
 		{"semua mati", &config.Config{}},
 		{"otomatis nyala saja", &config.Config{AutoExecute: true}},
 	}
@@ -56,9 +55,6 @@ func TestNilaiEnvMengikutiKonfigurasi(t *testing.T) {
 
 			if got, want := baca(KeyAutoExecute), boolText(k.cfg.AutoExecute); got != want {
 				t.Errorf("AUTO_EXECUTE = %q, ingin %q", got, want)
-			}
-			if got, want := baca(KeyDryRunAll), boolText(k.cfg.DryRunAll); got != want {
-				t.Errorf("DRY_RUN_ALL = %q, ingin %q", got, want)
 			}
 			if got, want := baca(KeyTimeframeSwitch), boolText(k.cfg.TimeframeSwitch); got != want {
 				t.Errorf("TIMEFRAME_SWITCH_ENABLED = %q, ingin %q", got, want)

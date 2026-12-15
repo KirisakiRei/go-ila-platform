@@ -191,10 +191,6 @@ func main() {
 
 	// --- Broker ---------------------------------------------------------------
 	registry := broker.NewRegistry()
-	// Simulasi tersedia untuk semua akun dry-run dan seluruh tier.
-	registry.Register("paper", func(accountID, brokerType string) (broker.Client, error) {
-		return broker.NewPaperClient(accountID, brokerType), nil
-	})
 	// Eksekusi nyata lewat access token akun, tanpa menyimpan password.
 	registry.Register("matchtrader", func(accountID, _ string) (broker.Client, error) {
 		return matchtrader.New(accountID), nil
@@ -228,7 +224,6 @@ func main() {
 			MaxLosses:    cfg.MaxDailyLosses,
 		}.Clamp(),
 		SlippageGuard:   false,
-		DryRunAll:       cfg.DryRunAll,
 		AutoExecute:     cfg.AutoExecute,
 		MarketOpenCheck: true,
 		// Entry baru ditahan bila dokumen wajib belum disetujui.
@@ -282,7 +277,7 @@ func main() {
 			os.Exit(1)
 		}
 		svc.WithKeyring(keyring)
-	} else if !cfg.DryRunAll {
+	} else {
 		logger.Warn("MASTER_KEY belum diset; kredensial broker tidak bisa dibuka")
 	}
 
@@ -292,7 +287,6 @@ func main() {
 		"daily_tz", cfg.DailyTimezone,
 		"max_daily_trades", opts.Policy.MaxTrades,
 		"auto_execute", opts.AutoExecute,
-		"dry_run_all", opts.DryRunAll,
 	)
 
 	// Rekonsiliasi jalan sebelum sinyal baru diterima, agar selisih posisi
@@ -328,7 +322,6 @@ func main() {
 		ticker := time.NewTicker(runner.MonitorInterval)
 		defer ticker.Stop()
 		for {
-			svc.MonitorDryRunPositions(ctx)
 			svc.MonitorSignalEvaluations(ctx)
 			discordNotifier.MaybeSendOutcomeUpdates(ctx)
 			discordNotifier.MaybeSendDailyRecap(ctx)

@@ -69,7 +69,6 @@ export function UserOverviewTab({
                       <Badge variant={acc.mode === 'auto' ? 'solid' : 'default'}>
                         {acc.mode === 'auto' ? 'Auto' : 'Manual'}
                       </Badge>
-                      {acc.is_dry_run && <Badge variant="default">Dry-run</Badge>}
                       {acc.is_frozen && <StatusPill tone="solid">Beku</StatusPill>}
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
