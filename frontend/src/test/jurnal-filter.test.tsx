@@ -171,10 +171,10 @@ describe('Filter jurnal eksekusi', () => {
     await pengguna.selectOptions(screen.getByLabelText(/per halaman/i), '50')
     await pengguna.click(await screen.findByRole('button', { name: 'Halaman berikutnya' }))
     await waitFor(() => expect(journal.mock.lastCall?.[0].skippedPage).toBe(2))
-    await pengguna.selectOptions(screen.getByLabelText('Status simulasi'), 'PENDING')
+    await pengguna.selectOptions(screen.getByLabelText('Status'), 'RUNNING')
     await waitFor(() =>
       expect(journal.mock.lastCall?.[0]).toMatchObject({
-        evalStatus: 'PENDING',
+        evalStatus: 'RUNNING',
         skippedPage: 1,
         skippedLimit: 50,
         strategy: 'ila-3.0',
@@ -183,18 +183,18 @@ describe('Filter jurnal eksekusi', () => {
     )
     expect(screen.getByRole('tab', { name: /Tidak Tereksekusi/i })).toHaveTextContent('7')
     expect(
-      screen.getByText('Simulasi hasil sinyal yang tidak menjadi transaksi akun. Bukan PnL akun.'),
+      screen.getByText('Sinyal entry yang tidak dieksekusi oleh akun. Tidak memengaruhi PnL akun.'),
     ).toBeInTheDocument()
     await pengguna.click(screen.getByRole('tab', { name: /Posisi Aktif/i }))
     await pengguna.click(screen.getByRole('tab', { name: /Tidak Tereksekusi/i }))
-    expect(screen.getByLabelText('Status simulasi')).toHaveValue('PENDING')
-    for (const status of ['RUNNING', 'TP', 'SL', 'NO_ENTRY', 'UNKNOWN', '']) {
-      await pengguna.selectOptions(screen.getByLabelText('Status simulasi'), status)
+    expect(screen.getByLabelText('Status')).toHaveValue('RUNNING')
+    for (const status of ['TP', 'SL', 'RUNNING', '']) {
+      await pengguna.selectOptions(screen.getByLabelText('Status'), status)
       await waitFor(() => expect(journal.mock.lastCall?.[0].evalStatus).toBe(status))
     }
-    await pengguna.selectOptions(screen.getByLabelText('Status simulasi'), 'TP')
+    await pengguna.selectOptions(screen.getByLabelText('Status'), 'TP')
     await pengguna.click(screen.getByRole('button', { name: /Reset filter/i }))
-    expect(screen.getByLabelText('Status simulasi')).toHaveValue('')
+    expect(screen.getByLabelText('Status')).toHaveValue('')
   })
 
   it('query key membedakan status dan API mengirim eval_status, blank tanpa filter', async () => {

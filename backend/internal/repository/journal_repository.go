@@ -226,28 +226,16 @@ func (r *journalRepository) SaveSignalEval(ctx context.Context, userID, signalID
 	return nil
 }
 
-// skipStatuses adalah status user_signal yang bukan posisi.
+// skipStatuses adalah status user_signal untuk setup entry yang tidak menjadi posisi.
 //
-// CONSUMED sengaja tidak termasuk: sinyal itu sudah menjadi posisi, sehingga
-// menampilkannya lagi di daftar "tidak tereksekusi" akan menghitung dua kali.
-//
-// Status radar (WAIT_*) ikut disertakan. Sebelumnya baris ini terlewat sehingga
-// sinyal yang paling sering muncul di radar — justru yang tidak pernah
-// dieksekusi — tidak pernah tercatat di jurnal dan tidak pernah dinilai.
+// CONSUMED dikecualikan karena sudah menjadi posisi; status tahap radar (WAIT_*)
+// juga dikecualikan karena belum memiliki level entry/SL/TP.
 var skipStatuses = []string{
 	model.SignalStatusRejected,
 	model.SignalStatusSkipped,
 	model.SignalStatusExpired,
 	model.SignalStatusOpportunity,
 	model.SignalStatusReadyToEntry,
-	model.SignalStatusWaitHTFSweep,
-	model.SignalStatusWaitHTFCandleClose,
-	model.SignalStatusWaitLTFCISD,
-	"WAIT_ILA3_HTF_KEY_LEVEL",
-	"WAIT_ILA3_MTF_REVERSAL",
-	"WAIT_ILA3_LTF_CISD_1",
-	"WAIT_ILA3_MTF_FVG_RETR",
-	"WAIT_ILA3_LTF_CISD_2",
 }
 
 // ListSkipped membaca sinyal yang tidak berakhir sebagai posisi.
@@ -307,7 +295,8 @@ func (r *journalRepository) skippedQuery(ctx context.Context, userID string, fil
 		Joins("JOIN signal ON signal.signal_id = user_signal.signal_id").
 		Where("user_signal.user_id = ?", userID).
 		Where("user_signal.status IN ?", skipStatuses).
-		Where("user_signal.position_id = ?", "")
+		Where("user_signal.position_id = ?", "").
+		Where("signal.entry_price > 0 AND signal.stop_loss > 0 AND signal.take_profit > 0")
 	if filter.SkippedID != "" {
 		query = query.Where("user_signal.id = ?", filter.SkippedID)
 	}
@@ -326,9 +315,14 @@ func (r *journalRepository) skippedQuery(ctx context.Context, userID string, fil
 	if filter.Symbol != "" {
 		query = query.Where("signal.symbol = ?", filter.Symbol)
 	}
-	if filter.EvalStatus == model.EvalPending {
+	switch filter.EvalStatus {
+	case "":
+		query = query.Where("COALESCE(user_signal.eval_status, '') IN ?", []string{"", model.EvalPending, model.EvalRunning, model.EvalTP, model.EvalSL})
+	case model.EvalRunning:
+		query = query.Where("COALESCE(user_signal.eval_status, '') IN ?", []string{"", model.EvalPending, model.EvalRunning})
+	case model.EvalPending:
 		query = query.Where("COALESCE(user_signal.eval_status, '') IN ?", []string{"", model.EvalPending})
-	} else if filter.EvalStatus != "" {
+	default:
 		query = query.Where("user_signal.eval_status = ?", filter.EvalStatus)
 	}
 	query = nonexecutedEval(query).Where("signal.deleted_at IS NULL OR COALESCE(user_signal.eval_snapshot, '') <> ''").Where(canonicalEvalSQL)

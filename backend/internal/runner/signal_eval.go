@@ -143,6 +143,8 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 				return fClosed, true
 			}
 
+			htfCache := make(map[string][]market.Candle)
+			htfFailed := make(map[string]bool)
 			for _, job := range groups[key] {
 				in := evalprice.InputDariSinyal(&job.Signal)
 				in.ResumeEntryAt = job.UserSignal.EvalEntryAt
@@ -156,11 +158,13 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 				ev := &model.UserSignalEval{Status: out.Status, EntryAt: out.EntryAt, At: out.At, Price: out.Price, RLower: out.RLower, Note: out.Note, CheckedAt: out.CheckedAt, Evidence: out.Evidence}
 				if err := s.opts.Evaluations.Save(ctx, job, ev); err != nil {
 					s.logger.Warn("save signal evaluation", "signal_id", job.Signal.SignalID, "error", err)
+					continue
+				}
+				if isTerminalSnapshotStatus(ev.Status) {
+					s.recordSignalCandleSnapshot(ctx, &job.Signal, ev, closed, htfCache, htfFailed)
 				}
 			}
 			if hasGlobalEval {
-				htfCache := make(map[string][]market.Candle)
-				htfFailed := make(map[string]bool)
 				for _, gjob := range globalGroups[key] {
 					in := evalprice.InputDariSinyal(&gjob.Signal)
 					in.ResumeEntryAt = gjob.Signal.SetupEntryAt

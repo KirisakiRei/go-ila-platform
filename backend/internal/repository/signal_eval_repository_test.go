@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"gorm.io/driver/postgres"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"gorm.io/driver/postgres"
 
 	"ila/backend/internal/model"
 
@@ -326,16 +327,29 @@ func TestJournalEvalStatusFilterListCountAndCanonical(t *testing.T) {
 	if err := db.Model(&nullRow).Update("eval_status", nil).Error; err != nil {
 		t.Fatal(err)
 	}
+	// Tahap radar (WAIT_*) dan sinyal tanpa level entry/SL/TP tidak boleh muncul di daftar tidak tereksekusi.
+	waitRow := seedEval(t, db, "wait-cisd", now)
+	if err := db.Model(&model.Signal{}).Where("signal_id = ?", waitRow.SignalID).Updates(map[string]any{"symbol": "wait-cisd", "entry_price": 0, "stop_loss": 0, "take_profit": 0}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&waitRow).Update("status", model.SignalStatusWaitLTFCISD).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err := NewSignalEvalRepository(db).Claim(ctx, now, 100); err != nil {
 		t.Fatal(err)
 	}
 	repo := NewJournalRepository(db)
 	for _, status := range statuses {
 		want := 1
-		if status == "" {
-			want = 8
-		}
-		if status == model.EvalPending {
+		switch status {
+		case "":
+			// Hanya 3 kategori aktif (Sedang Berjalan: ""/PENDING/null/RUNNING, TP, SL); NO_ENTRY & UNKNOWN dikecualikan.
+			want = 6
+		case model.EvalRunning:
+			// Sedang Berjalan mencakup ""/PENDING/null/RUNNING.
+			want = 4
+		case model.EvalPending:
 			want = 3
 		}
 		filter := JournalFilter{EvalStatus: status}

@@ -48,7 +48,7 @@ const TABS: { id: Tab; label: string; keterangan: string }[] = [
   {
     id: 'terlewat',
     label: 'Tidak Tereksekusi',
-    keterangan: 'Simulasi hasil sinyal yang tidak menjadi transaksi akun. Bukan PnL akun.',
+    keterangan: 'Sinyal entry yang tidak dieksekusi oleh akun. Tidak memengaruhi PnL akun.',
   },
 ]
 
@@ -448,7 +448,7 @@ export default function PositionsPage() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="journal-eval-status" className="text-xs font-medium">
-              Status simulasi
+              Status
             </label>
             <select
               id="journal-eval-status"
@@ -460,12 +460,9 @@ export default function PositionsPage() {
               className="h-9 rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">Semua status</option>
-              <option value="PENDING">Menunggu penilaian</option>
               <option value="RUNNING">Sedang berjalan</option>
-              <option value="TP">TP</option>
-              <option value="SL">SL</option>
-              <option value="NO_ENTRY">Tidak masuk</option>
-              <option value="UNKNOWN">Tidak dapat dipastikan</option>
+              <option value="TP">Take Profit</option>
+              <option value="SL">Stop Loss</option>
             </select>
             {isFetching && (
               <span role="status" className="text-xs text-muted-foreground">
