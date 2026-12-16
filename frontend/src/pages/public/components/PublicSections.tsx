@@ -100,7 +100,7 @@ export function SectionHeading({
         <p
           className={cn(
             'text-[11px] font-semibold uppercase tracking-[0.18em] tabular',
-            tone === 'dark' ? 'text-zinc-500' : 'text-[#a1a1aa]',
+            tone === 'dark' ? 'text-zinc-400' : 'text-[#71717a]',
           )}
         >
           {index}

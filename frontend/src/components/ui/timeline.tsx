@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowDown } from 'lucide-react'
 import {
   motion,
@@ -35,7 +35,7 @@ export const DEFAULT_ILA_MILESTONES: TimelineMilestone[] = [
     dateLabel: 'Oktober 2024',
     keywords: 'ERL, IRL & SMT',
     content:
-      'Fondasi baca likuiditas: sweep swing high/low (ERL), area FVG (IRL), dan divergensi SMT antar pair berkorelasi.',
+      'Fondasi pembacaan likuiditas: memetakan sweep swing high/low (ERL), area Fair Value Gap (IRL), dan divergensi SMT antar pair berkorelasi.',
     side: 'top',
   },
   {
@@ -44,7 +44,7 @@ export const DEFAULT_ILA_MILESTONES: TimelineMilestone[] = [
     dateLabel: 'Mei 2025',
     keywords: 'Time Cycle · C2 Sweep · CISD',
     content:
-      'Setup berbasis Time Cycle: tunggu C2 sweep di HTF, lalu turun ke LTF cari konfirmasi CISD — wajib closed candle dengan RR terukur.',
+      'Setup berbasis Time Cycle: menunggu C2 sweep di HTF, lalu turun ke LTF untuk konfirmasi CISD closed candle dengan rasio RR terukur.',
     side: 'bottom',
   },
   {
@@ -53,7 +53,7 @@ export const DEFAULT_ILA_MILESTONES: TimelineMilestone[] = [
     dateLabel: 'November 2025',
     keywords: 'ILA 2.0 + Filter SMT',
     content:
-      'Penyempurnaan ILA 2.0 dengan filter SMT buat nyaring fake sweep sebelum ambil trigger CISD di LTF.',
+      'Penyempurnaan ILA 2.0 dengan filter divergensi SMT untuk menyaring fake sweep sebelum mengambil trigger CISD di LTF.',
     side: 'top',
   },
   {
@@ -62,7 +62,7 @@ export const DEFAULT_ILA_MILESTONES: TimelineMilestone[] = [
     dateLabel: 'September 2026',
     keywords: 'Nested MTF & Quarterly Theory',
     content:
-      'Framework makro multi-timeframe: gabungin Quarterly Theory, nested entry LTF–HTF, dan target ekspansi Standard Deviation.',
+      'Kerangka makro multi-timeframe yang menggabungkan Quarterly Theory, nested entry LTF ke HTF, dan target ekspansi Standard Deviation.',
     side: 'bottom',
   },
 ]
@@ -297,20 +297,42 @@ function DesktopStoryline({
   reducedMotion: boolean
 }) {
   const sectionRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
+  const [maxShift, setMaxShift] = useState(520)
+
+  useEffect(() => {
+    const updateShift = () => {
+      if (!containerRef.current || !trackRef.current) return
+      const overflow = Math.max(0, trackRef.current.scrollWidth - containerRef.current.clientWidth)
+      setMaxShift(overflow)
+    }
+    updateShift()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateShift)
+      return () => window.removeEventListener('resize', updateShift)
+    }
+    const observer = new ResizeObserver(updateShift)
+    if (containerRef.current) observer.observe(containerRef.current)
+    if (trackRef.current) observer.observe(trackRef.current)
+    return () => observer.disconnect()
+  }, [items.length])
+
   const { scrollYProgress } = useScroll({
     target: sectionRef,
     offset: ['start start', 'end end'],
   })
 
-  // Track bergeser horizontal hanya sejauh yang dibutuhkan 4 milestone + logo.
-  const trackX = useTransform(scrollYProgress, [0.04, 0.94], ['0%', '-40%'])
+  // Track bergeser horizontal persis sebesar sisa lebar konten agar milestone terakhir selalu masuk penuh di layar.
+  const trackX = useTransform(scrollYProgress, [0.04, 0.94], [0, -maxShift])
   const railScaleX = useTransform(scrollYProgress, [0.02, 0.92], [0.02, 1])
 
   return (
-    <div ref={sectionRef} className="relative hidden h-[240vh] w-full md:block">
+    <div ref={sectionRef} className="relative hidden h-[190vh] w-full md:block">
       <div className="sticky top-0 flex h-screen w-full flex-col justify-center overflow-hidden pt-8">
-        <div className="mx-auto w-full max-w-6xl px-6">
+        <div ref={containerRef} className="mx-auto w-full max-w-6xl px-6">
           <motion.div
+            ref={trackRef}
             style={reducedMotion ? undefined : { x: trackX }}
             className="flex h-[430px] w-max items-center gap-12 will-change-transform lg:h-[460px]"
           >
@@ -481,11 +503,11 @@ function MobileStoryline({
  * beranimasi agar tetap proporsional dan nyaman digulir.
  */
 export default function Timeline({
-  eyebrow = 'Evolusi Metodologi',
-  headingPrimary = 'Dua tahun riset,',
-  headingSecondary = 'satu kerangka likuiditas.',
-  subtitle = 'Terus gulir — dari fondasi ERL–IRL & SMT sampai Nested Multi-Timeframe, setiap fase ILA berevolusi dari disiplin membaca likuiditas.',
-  periodLabel = '2024 — 2026',
+  eyebrow = 'Evolusi Strategi',
+  headingPrimary = 'Dua tahun pengembangan,',
+  headingSecondary = 'empat generasi strategi.',
+  subtitle = 'Perjalanan strategi ILA dari versi 1.0 sampai 3.0, terus disempurnakan agar makin tajam membaca pergerakan pasar.',
+  periodLabel = '2024 - 2026',
   items = DEFAULT_ILA_MILESTONES,
 }: TimelineProps) {
   const prefersReducedMotion = useReducedMotion() ?? false

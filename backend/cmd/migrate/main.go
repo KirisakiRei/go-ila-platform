@@ -23,6 +23,7 @@ import (
 func main() {
 	syncFiveTier := flag.Bool("sync-plans", false, "Selaraskan katalog 5 tier (harga, fitur, guard, is_public) ke database")
 	promotePioneer := flag.Bool("promote-pioneer", false, "Pindahkan seluruh pengguna non-admin aktif eksisting ke tier pioneer")
+	refreshPublicCopy := flag.Bool("refresh-public-copy", false, "Perbarui halaman publik & legal v1 bawaan sistem yang belum disunting admin")
 	flag.Parse()
 
 	_ = godotenv.Load()
@@ -229,9 +230,10 @@ func main() {
 		os.Exit(1)
 	}
 
+	legalRepo := repository.NewLegalRepository(db)
 	// Dokumen legal versi 1 diterbitkan hanya bila slug itu belum punya versi
 	// sama sekali, sehingga perubahan isi oleh admin tidak tertimpa.
-	seeded, err := repository.NewLegalRepository(db).SeedInitialDrafts(ctx, legal.Drafts(), time.Now().UTC())
+	seeded, err := legalRepo.SeedInitialDrafts(ctx, legal.Drafts(), time.Now().UTC())
 	if err != nil {
 		logger.Error("dokumen legal awal gagal disiapkan", "error", err.Error())
 		os.Exit(1)
@@ -245,12 +247,36 @@ func main() {
 		os.Exit(1)
 	}
 
+	legalRefreshed := 0
+	pagesRefreshed := 0
+	if *refreshPublicCopy {
+		legalRefreshed, err = legalRepo.RefreshSystemDrafts(ctx, legal.Drafts(), time.Now().UTC())
+		if err != nil {
+			logger.Error("pembaruan dokumen legal sistem gagal", "error", err.Error())
+			os.Exit(1)
+		}
+		pagesRefreshed, err = repository.RefreshSystemPages(ctx, db, pagecontent.Seeds(), time.Now().UTC())
+		if err != nil {
+			logger.Error("pembaruan halaman publik sistem gagal", "error", err.Error())
+			os.Exit(1)
+		}
+	}
+
+	faqsSeeded, err := repository.SeedFAQs(ctx, db, pagecontent.DefaultFAQs(), time.Now().UTC())
+	if err != nil {
+		logger.Error("faq awal gagal disiapkan", "error", err.Error())
+		os.Exit(1)
+	}
+
 	logger.Info("migrasi selesai",
 		"tables", len(models),
 		"support_dipindah", moved,
 		"admin_dilengkapi", filled,
 		"dokumen_legal_diterbitkan", seeded,
+		"dokumen_legal_diperbarui", legalRefreshed,
 		"halaman_disiapkan", pagesSeeded,
+		"halaman_diperbarui", pagesRefreshed,
+		"faq_disiapkan", faqsSeeded,
 		"pair_disiapkan", pairsSeeded,
 		"saklar_metode_disalin", saklarDisalin,
 		"kolom_strategy_dihapus", kolomDihapus,

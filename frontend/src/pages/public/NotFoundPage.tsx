@@ -18,7 +18,7 @@ import explorer from '@/assets/404-explorer.png'
  */
 export default function NotFoundPage() {
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col items-center px-4 pb-16 pt-6 text-center sm:px-6 sm:pt-8">
+    <section className="mx-auto flex w-full max-w-6xl flex-col items-center px-4 pb-16 pt-6 text-center sm:px-6 sm:pt-8">
       <img
         src={explorer}
         alt="Jam pasir berkarakter detektif sedang memeriksa peta dengan kaca pembesar"
@@ -42,6 +42,6 @@ export default function NotFoundPage() {
       >
         Kembali ke beranda
       </Link>
-    </main>
+    </section>
   )
 }

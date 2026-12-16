@@ -151,11 +151,11 @@ function LegalHubPage() {
             {page.data?.eyebrow || 'Legal Center'}
           </p>
           <h1 className="mt-3 text-3xl font-semibold leading-[1.1] tracking-tight sm:text-[2.6rem]">
-            {page.data?.title || 'Ketentuan yang berlaku, ditulis untuk dibaca.'}
+            {page.data?.title || 'Dokumen Legal & Kebijakan Layanan.'}
           </h1>
           <p className="mt-4 text-[15px] leading-relaxed text-[#52525b]">
             {page.data?.lead ||
-              'Dokumen di bawah ini mengatur hubungan Anda dengan Imaginary Liquidity. Semuanya terbuka tanpa perlu masuk, dan setiap versi baru diterbitkan dengan tanggal berlaku yang jelas.'}
+              'Seluruh syarat penggunaan, kebijakan privasi, pengungkapan risiko trading, kebijakan pengembalian dana, dan aturan penggunaan wajar Imaginary Liquidity tersedia terbuka di sini.'}
           </p>
         </header>
 
@@ -232,12 +232,12 @@ function LegalHubPage() {
             sering muncul, pusat bantuan menjawab banyak hal lebih cepat.
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
-            <a
-              href="/bantuan"
+            <Link
+              to="/bantuan"
               className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800"
             >
               Pusat Bantuan
-            </a>
+            </Link>
             <a
               href="mailto:dukungan@rekavia.com"
               className="inline-flex items-center justify-center rounded-lg border border-zinc-300 px-4 py-2.5 text-[13px] font-medium text-[#09090b] transition-colors hover:bg-zinc-100"
@@ -298,7 +298,7 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
       <div
         className={cn(
           'sticky z-20 border-b border-zinc-200/80 bg-[#f5f5f7]/95 backdrop-blur-md',
-          isAppPanel ? 'top-0' : 'top-14',
+          isAppPanel ? 'top-0' : 'top-16',
         )}
       >
         <div className="mx-auto w-full max-w-6xl px-4 pt-4 pb-0 sm:px-6">
@@ -342,7 +342,7 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
         <div className="lg:grid lg:grid-cols-12 lg:gap-12">
           {/* Daftar isi: menempel di kiri pada layar lebar. */}
           <aside className="hidden lg:col-span-3 lg:block">
-            <div className="sticky top-40">
+            <div className="sticky top-44">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#71717a]">
                 Daftar isi
               </p>
@@ -372,9 +372,9 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
             </div>
           </aside>
 
-          {/* Area baca: scrollable dengan overscroll chaining ke halaman luar. */}
+          {/* Area baca: mengalir alami mengikuti gulir halaman agar nyaman dibaca dan ScrollSpy akurat. */}
           <div className="lg:col-span-9">
-            <div className="rounded-2xl border border-zinc-200 bg-white px-5 py-8 sm:px-10 sm:py-10 lg:max-h-[calc(100vh-12rem)] lg:overflow-y-auto lg:overscroll-auto">
+            <div className="rounded-2xl border border-zinc-200 bg-white px-5 py-8 sm:px-10 sm:py-10">
               <header className="border-b border-zinc-200 pb-6">
                 <h1 className="text-[26px] font-semibold leading-tight tracking-tight sm:text-[32px]">
                   {title}

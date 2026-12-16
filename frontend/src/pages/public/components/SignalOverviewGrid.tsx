@@ -79,8 +79,8 @@ export function SignalOverviewGrid() {
 
       <p className="text-[11px] text-[#71717a]">
         {data
-          ? `Diperbarui ${formatRelativeTime(data.generated_at)} · Khusus informasi arah pasar tanpa parameter eksekusi.`
-          : 'Khusus informasi arah pasar tanpa parameter eksekusi.'}
+          ? `Diperbarui ${formatRelativeTime(data.generated_at)} · Menampilkan arah pasar terkini. Parameter eksekusi lengkap tersedia di dashboard.`
+          : 'Menampilkan arah pasar terkini. Parameter eksekusi lengkap tersedia di dashboard.'}
       </p>
     </div>
   )

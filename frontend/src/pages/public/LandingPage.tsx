@@ -14,22 +14,22 @@ const CURVE_METRICS = [
   {
     value: '2 Strategi',
     label: 'ILA 2.0 & ILA 3.0',
-    posClass: 'left-[8%] top-[62.5%]',
+    posClass: 'left-[6%] top-[62.5%]',
   },
   {
-    value: '8 Pair',
-    label: 'Instrumen Likuid Utama',
-    posClass: 'left-[33%] top-[56.8%]',
+    value: 'Multi-Asset',
+    label: 'Forex, Emas, Indeks & Kripto',
+    posClass: 'left-[30%] top-[56.8%]',
   },
   {
     value: '2 Mode',
     label: 'Manual & Otomatis',
-    posClass: 'left-[58%] top-[44.2%]',
+    posClass: 'left-[54%] top-[44.2%]',
   },
   {
     value: '2 Zona',
-    label: 'Sesi NY & Batas WIB',
-    posClass: 'left-[83%] top-[24.5%]',
+    label: 'Sesi NY & Reset WIB',
+    posClass: 'left-[78%] top-[24.5%]',
   },
 ]
 
@@ -43,24 +43,24 @@ const LABEL_DELAY = [500, 800, 1100, 1400]
 
 const PILLARS = [
   {
-    kind: 'standard' as const,
+    accent: false,
     title: 'Mode Manual & Otomatis',
-    body: 'Setujui sinyal lewat satu ketukan di Telegram, atau aktifkan eksekusi otomatis sesuai batas risiko yang Anda tetapkan.',
+    body: 'Setujui sinyal sekali ketuk lewat dashboard atau Telegram, atau jalankan otomatis penuh lewat MT5 EA dan Desktop Connector.',
   },
   {
-    kind: 'accent' as const,
-    note: 'Setiap peluang disaring terhadap kuota harian, batas kerugian, dan jadwal sesi aktif akun Anda.',
-    anchor: 'Disiplin Aturan per Akun',
+    accent: true,
+    title: 'Disiplin Risiko per Akun',
+    body: 'Setiap sinyal disaring terhadap batas risiko per transaksi, kuota harian, batas kerugian harian, dan jadwal sesi aktif masing-masing akun.',
   },
   {
-    kind: 'standard' as const,
-    title: 'Pendekatan Berbasis Likuiditas',
-    body: 'Membaca liquidity sweep dan pergeseran struktur pasar, menunggu konfirmasi candle valid tanpa spekulasi.',
+    accent: false,
+    title: 'Setup Terkonfirmasi',
+    body: 'Setiap sinyal hanya keluar setelah candle konfirmasi ditutup, lengkap dengan harga Entry, SL, dan TP yang jelas.',
   },
   {
-    kind: 'accent' as const,
-    note: 'Akses dibuka bertahap lewat undangan dengan mode simulasi tersedia sebelum menghubungkan akun broker live.',
-    anchor: 'Akses Terkurasi & Simulasi',
+    accent: true,
+    title: 'Proteksi Posisi Otomatis',
+    body: 'Begitu posisi mulai profit, Auto Break Even langsung mengunci SL ke titik aman dan Trailing SL mengawal target Anda.',
   },
 ]
 
@@ -155,7 +155,8 @@ export default function LandingPage() {
             <div className="relative z-10 mt-12 flex flex-col justify-between gap-6 border-t border-white/15 pt-8 md:mt-16 md:flex-row md:items-end">
               <div className="max-w-xl">
                 <p className="text-[15px] leading-relaxed text-zinc-200">
-                  Sinyal sweep likuiditas dan eksekusi order, langsung di akun broker Anda.
+                  Platform yang membantu trading Anda berjalan otomatis, dari mencari setup valid
+                  sampai eksekusi langsung di akun broker Anda.
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-3">
@@ -184,11 +185,11 @@ export default function LandingPage() {
         >
           <div className="max-w-2xl space-y-5">
             <h2 className="text-3xl font-semibold leading-[1.12] tracking-tight text-[#09090b] sm:text-4xl lg:text-[2.75rem]">
-              Atur batas risikonya, sistem yang menagih disiplinnya.
+              Atur batas risikonya sekali. Biarkan sistem yang eksekusi dengan disiplin.
             </h2>
             <p className="max-w-lg text-[14px] leading-relaxed text-[#3f3f46]">
-              Setiap setup punya jejak: kapan terbit, kapan Anda setujui, di harga berapa masuk,
-              dan bagaimana posisi ditutup.
+              Tak ada lagi cerita telat entry atau lupa pasang SL. Setiap transaksi dieksekusi
+              sesuai aturan Anda dan langsung tercatat rapi di jurnal.
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-1">
               <a
@@ -214,7 +215,7 @@ export default function LandingPage() {
             {CURVE_METRICS.map((item, i) => (
               <div
                 key={item.value}
-                className={`absolute ${item.posClass} w-[20%] pl-4`}
+                className={`absolute ${item.posClass} w-[21%] pl-4`}
                 style={{
                   opacity: kurvaTerlihat ? 1 : 0,
                   transform: kurvaTerlihat ? 'translateY(0)' : 'translateY(8px)',
@@ -269,7 +270,7 @@ export default function LandingPage() {
               <span className="text-[#52525b]">diperbarui sepanjang sesi</span>
             </h2>
             <p className="text-[14px] leading-relaxed text-[#52525b]">
-              Pembacaan arah tren dari struktur likuiditas instrumen utama secara real-time.
+              Update arah tren instrumen utama secara real-time sepanjang sesi pasar.
             </p>
           </div>
 
@@ -307,7 +308,7 @@ export default function LandingPage() {
         {/* Transisi masuk: terang (#f5f5f7) -> obsidian (#050507) mulus senada Hero 1 -> 2 */}
         <div
           aria-hidden="true"
-          className="pointer-events-none h-56 w-full sm:h-80 lg:h-[420px]"
+          className="pointer-events-none h-24 w-full sm:h-32 lg:h-40"
           style={{
             background: [
               'linear-gradient(to bottom, #f5f5f7 0%, rgba(245, 245, 247, 0.92) 8%, rgba(245, 245, 247, 0.45) 20%, rgba(245, 245, 247, 0) 38%)',
@@ -327,13 +328,14 @@ export default function LandingPage() {
             <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
               <div className="lg:col-span-6">
                 <h2 className="text-3xl font-semibold leading-[1.12] tracking-tight sm:text-4xl">
-                  <span className="text-white">Eksekusi cepat,</span>{' '}
-                  <span className="text-zinc-400">keputusan tetap di tangan Anda.</span>
+                  <span className="text-white">Eksekusi dalam hitungan detik,</span>{' '}
+                  <span className="text-zinc-400">kendali tetap penuh di tangan Anda.</span>
                 </h2>
               </div>
               <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center lg:col-span-6">
                 <p className="max-w-sm text-[14px] leading-relaxed text-zinc-300">
-                  Pilih otomatis tanpa jeda, atau konfirmasi manual sekali ketuk.
+                  Jalankan otomatis penuh tanpa jeda, atau konfirmasi manual sekali ketuk lewat
+                  Telegram.
                 </p>
                 <Link
                   to="/fitur"
@@ -345,29 +347,21 @@ export default function LandingPage() {
             </div>
 
             <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {PILLARS.map((pillar) =>
-                pillar.kind === 'standard' ? (
-                  <div
-                    key={pillar.title}
-                    className="hover-lift flex min-h-[205px] flex-col justify-between rounded-2xl border border-white/10 bg-white/[0.04] p-6 hover:border-white/25"
-                  >
-                    <h3 className="text-[16px] font-semibold tracking-tight text-white">
-                      {pillar.title}
-                    </h3>
-                    <p className="mt-6 text-[13px] leading-relaxed text-zinc-400">{pillar.body}</p>
-                  </div>
-                ) : (
-                  <div
-                    key={pillar.anchor}
-                    className="hover-lift flex min-h-[205px] flex-col justify-between rounded-2xl border border-white/15 bg-white/[0.08] p-6 hover:border-white/30"
-                  >
-                    <p className="text-[13px] leading-relaxed text-zinc-300">{pillar.note}</p>
-                    <p className="mt-6 text-[16px] font-semibold tracking-tight text-white">
-                      {pillar.anchor}
-                    </p>
-                  </div>
-                ),
-              )}
+              {PILLARS.map((pillar) => (
+                <div
+                  key={pillar.title}
+                  className={
+                    pillar.accent
+                      ? 'hover-lift flex min-h-[205px] flex-col justify-between rounded-2xl border border-white/15 bg-white/[0.08] p-6 hover:border-white/30'
+                      : 'hover-lift flex min-h-[205px] flex-col justify-between rounded-2xl border border-white/10 bg-white/[0.04] p-6 hover:border-white/25'
+                  }
+                >
+                  <h3 className="text-[16px] font-semibold tracking-tight text-white">
+                    {pillar.title}
+                  </h3>
+                  <p className="mt-6 text-[13px] leading-relaxed text-zinc-300">{pillar.body}</p>
+                </div>
+              ))}
             </div>
           </div>
         </section>
@@ -382,7 +376,7 @@ export default function LandingPage() {
         {/* Transisi keluar: obsidian (#050507) -> terang (#f5f5f7) menyatu mulus ke footer */}
         <div
           aria-hidden="true"
-          className="pointer-events-none h-56 w-full sm:h-80 lg:h-[420px]"
+          className="pointer-events-none h-24 w-full sm:h-32 lg:h-40"
           style={{
             background: [
               'linear-gradient(to bottom, #050507 0%, rgba(5, 5, 7, 0.92) 8%, rgba(5, 5, 7, 0.45) 20%, rgba(5, 5, 7, 0) 38%)',

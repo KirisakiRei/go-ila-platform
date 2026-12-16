@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import {
   ArrowUpRight,
   Bell,
@@ -14,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { publicContentApi } from '@/lib/system-api'
 import { cn } from '@/lib/utils'
 import type { PageContent, PageItem, PageSection, PageSectionKind } from '@/types/system'
 import { MarkdownView } from '../legal/MarkdownView'
@@ -54,6 +57,12 @@ function IconFor({ name, className }: { name: string; className?: string }) {
  */
 export function PageRenderer({ page }: { page: PageContent }) {
   const [heroSection, ...rest] = page.sections
+  const status = useQuery({
+    queryKey: ['public', 'status'],
+    queryFn: publicContentApi.status,
+    staleTime: 30_000,
+  })
+  const inviteOnly = status.data ? status.data.invite_only !== false : true
 
   return (
     <div className="bg-[#f5f5f7]">
@@ -62,19 +71,28 @@ export function PageRenderer({ page }: { page: PageContent }) {
         title={page.title}
         description={page.lead}
         actions={
-          <>
-            <ActionLink href="/app/register">Buat Akun Gratis</ActionLink>
-            <ActionLink href="/harga" variant="secondary">
-              Lihat harga
-            </ActionLink>
-          </>
+          inviteOnly ? (
+            <>
+              <ActionLink href="/#ajukan-akses">Ajukan Akses</ActionLink>
+              <ActionLink href="/bantuan" variant="secondary">
+                Pusat Bantuan
+              </ActionLink>
+            </>
+          ) : (
+            <>
+              <ActionLink href="/app/register">Mulai Gratis</ActionLink>
+              <ActionLink href="/harga" variant="secondary">
+                Lihat Harga
+              </ActionLink>
+            </>
+          )
         }
         aside={<HeroAside page={page} />}
       />
 
       <div className="mx-auto w-full max-w-6xl px-4 pb-20 sm:px-6">
         {heroSection && (
-          <div className="-mt-6 sm:-mt-8">
+          <div className="pt-2">
             <SectionBlock section={heroSection} index={1} first />
           </div>
         )}
@@ -99,7 +117,7 @@ function HeroAside({ page }: { page: PageContent }) {
       aria-label="Isi halaman"
       className="rounded-2xl border border-zinc-200 bg-white/80 p-5 backdrop-blur-sm sm:p-6"
     >
-      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#a1a1aa]">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#71717a]">
         Di halaman ini
       </p>
       <ol className="mt-3 space-y-2">
@@ -109,7 +127,7 @@ function HeroAside({ page }: { page: PageContent }) {
               href={`#${section.key}`}
               className="group flex items-baseline gap-3 rounded-md py-1 text-[13.5px] text-[#3f3f46] transition-colors hover:text-[#09090b]"
             >
-              <span className="tabular text-[11px] text-[#a1a1aa]">
+              <span className="tabular text-[11px] font-medium text-[#71717a]">
                 {String(index + 1).padStart(2, '0')}
               </span>
               <span className="underline-offset-4 group-hover:underline">{section.title}</span>
@@ -121,15 +139,15 @@ function HeroAside({ page }: { page: PageContent }) {
   )
 }
 
-const SECTION_TONE: Record<PageSectionKind, 'light' | 'quiet' | 'dark'> = {
+const SECTION_TONE: Record<PageSectionKind, 'light' | 'open' | 'dark'> = {
   prose: 'light',
-  cards: 'quiet',
-  steps: 'light',
-  faq: 'quiet',
+  cards: 'open',
+  steps: 'open',
+  faq: 'light',
   table: 'light',
   callout: 'dark',
-  features: 'quiet',
-  stats: 'light',
+  features: 'open',
+  stats: 'open',
 }
 
 /** SectionBlock memilih bentuk render sesuai jenis bagian. */
@@ -149,11 +167,11 @@ function SectionBlock({
     <section
       id={section.key}
       className={cn(
-        'scroll-mt-24 rounded-2xl border p-5 sm:p-8',
-        !first && 'mt-10 sm:mt-12',
-        tone === 'dark' && 'border-[#09090b] bg-[#09090b] text-zinc-300',
-        tone === 'quiet' && 'border-zinc-200 bg-white',
-        tone === 'light' && 'border-zinc-200 bg-white',
+        'scroll-mt-24',
+        !first && 'mt-12 sm:mt-14',
+        tone === 'dark' && 'rounded-2xl border border-[#09090b] bg-[#09090b] p-6 text-zinc-300 sm:p-8',
+        tone === 'light' && 'rounded-2xl border border-zinc-200 bg-white p-6 sm:p-8',
+        tone === 'open' && 'border-t border-zinc-200/90 pt-10 sm:pt-12',
       )}
     >
       {section.title && (
@@ -180,7 +198,7 @@ function SectionBody({
   tone,
 }: {
   section: PageSection
-  tone: 'light' | 'quiet' | 'dark'
+  tone: 'light' | 'open' | 'dark'
 }) {
   const isDark = tone === 'dark'
 
@@ -197,13 +215,13 @@ function SectionBody({
 
     case 'stats':
       return (
-        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {section.items.map((item) => (
-            <div key={item.label} className="rounded-xl border border-zinc-200 bg-[#fafafa] p-4">
-              <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#a1a1aa]">
+            <div key={item.label} className="rounded-xl border border-zinc-200 bg-white p-5">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#71717a]">
                 {item.label}
               </dt>
-              <dd className="mt-2 text-[13.5px] leading-relaxed text-[#3f3f46]">{item.value}</dd>
+              <dd className="mt-2 text-[14px] leading-relaxed text-[#18181b]">{item.value}</dd>
             </div>
           ))}
         </dl>
@@ -211,17 +229,17 @@ function SectionBody({
 
     case 'steps':
       return (
-        <ol className="space-y-3">
+        <ol className="grid gap-4 sm:grid-cols-2">
           {section.items.map((item, index) => (
             <li
               key={`${section.key}-${item.label}`}
-              className="flex gap-4 rounded-xl border border-zinc-200 bg-[#fafafa] p-4 sm:p-5"
+              className="flex gap-4 rounded-xl border border-zinc-200 bg-white p-5"
             >
-              <span className="tabular shrink-0 text-[12px] font-semibold text-[#a1a1aa]">
+              <span className="tabular shrink-0 text-[12px] font-semibold text-[#71717a]">
                 {String(index + 1).padStart(2, '0')}
               </span>
               <div className="min-w-0">
-                <p className="text-[14px] font-semibold text-[#09090b]">{item.label}</p>
+                <p className="text-[14.5px] font-semibold text-[#09090b]">{item.label}</p>
                 <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#52525b]">{item.value}</p>
               </div>
             </li>
@@ -259,7 +277,7 @@ function SectionBody({
                 <span>{item.label}</span>
                 <span
                   aria-hidden="true"
-                  className="mt-0.5 shrink-0 text-[18px] leading-none text-[#a1a1aa] transition-transform group-open:rotate-45"
+                  className="mt-0.5 shrink-0 text-[18px] leading-none text-[#71717a] transition-transform group-open:rotate-45"
                 >
                   +
                 </span>
@@ -309,9 +327,9 @@ function ItemCard({ item, showNote }: { item: PageItem; showNote?: boolean }) {
       <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white">
         <IconFor name={item.icon} className="h-4 w-4 text-[#3f3f46]" />
       </span>
-      <p className="mt-3 flex items-center gap-1 text-[14px] font-semibold text-[#09090b]">
+      <p className="mt-3 flex items-center gap-1 text-[14.5px] font-semibold text-[#09090b]">
         {item.label}
-        {item.href && <ArrowUpRight className="h-3.5 w-3.5 text-[#a1a1aa]" aria-hidden="true" />}
+        {item.href && <ArrowUpRight className="h-3.5 w-3.5 text-[#71717a]" aria-hidden="true" />}
       </p>
       {item.value && (
         <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#52525b]">{item.value}</p>
@@ -380,21 +398,21 @@ function ItemTable({ items }: { items: PageItem[] }) {
   )
 }
 
-/** PageFooterNote menutup halaman dengan jalur bantuan, bukan ajakan membeli. */
+/** PageFooterNote menutup halaman dengan jalur bantuan. */
 function PageFooterNote() {
   return (
     <div className="border-t border-zinc-200 bg-white">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <p className="flex items-center gap-2 text-[13px] text-[#52525b]">
-          <HelpCircle className="h-4 w-4 text-[#a1a1aa]" aria-hidden="true" />
-          Ada yang belum jelas? Tim dukungan membalas pada hari kerja.
+          <HelpCircle className="h-4 w-4 text-[#71717a]" aria-hidden="true" />
+          Masih ada pertanyaan? Cek panduan lengkap atau hubungi tim dukungan pada hari kerja.
         </p>
-        <a
-          href="/bantuan"
-          className="text-[13px] font-medium text-[#09090b] underline underline-offset-4"
+        <Link
+          to="/bantuan"
+          className="text-[13px] font-medium text-[#09090b] underline underline-offset-4 hover:text-[#52525b]"
         >
           Pusat Bantuan
-        </a>
+        </Link>
       </div>
     </div>
   )

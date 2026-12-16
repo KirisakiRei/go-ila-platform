@@ -121,11 +121,11 @@ describe('LandingPage & PublicLayout', () => {
     expect(hrefs).toContain('/legal/fair_use')
     expect(hrefs).toContain('/app/login')
 
-    // Urutan section utama: Storyline -> Pantauan Pasar -> Eksekusi cepat -> Ajukan Akses.
+    // Urutan section utama: Storyline -> Pantauan Pasar -> Eksekusi -> Ajukan Akses.
     const html = container.innerHTML
     const posStoryline = html.indexOf('id="evolusi-ila"')
     const posPantauan = html.indexOf('Pantauan Pasar')
-    const posEksekusi = html.indexOf('Eksekusi cepat,')
+    const posEksekusi = html.indexOf('Eksekusi dalam hitungan detik,')
     const posAjukan = html.indexOf('id="ajukan-akses"')
     expect(posStoryline).toBeGreaterThan(-1)
     expect(posPantauan).toBeGreaterThan(posStoryline)

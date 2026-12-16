@@ -91,8 +91,8 @@ export default function HelpTimezonePage() {
         {/* Kalimat inti: harus muncul apa adanya (plans/25 §2.2). */}
         <blockquote className="mt-8 rounded-2xl border border-[#09090b]/85 bg-[#09090b] p-6 text-[15px] leading-relaxed text-white sm:p-7">
           <p className="font-medium">
-            “Jam trading mengikuti New York. Hitungan hari Anda mengikuti WIB. Keduanya menunjuk ke
-            waktu yang sama — hanya nama harinya berbeda.”
+            "Jam trading mengikuti New York. Hitungan hari Anda mengikuti WIB. Keduanya menunjuk ke
+            waktu yang sama, hanya nama harinya yang berbeda."
           </p>
         </blockquote>
 
@@ -103,11 +103,11 @@ export default function HelpTimezonePage() {
             </p>
             <p className="mt-1.5 text-[15px] font-semibold">Jam pasar</p>
             <p className="mt-2 text-[13px] leading-relaxed text-[#52525b]">
-              Penilaian setup dan sesi pasar mengikuti jam New York, karena di sanalah likuiditas
-              utama bergerak.
+              Penilaian setup, Time Cycle, dan jadwal sesi pasar mengikuti jam New York karena
+              likuiditas utama bergerak pada acuan tersebut.
             </p>
             {data?.time_pair?.ny && (
-              <p className="mt-3 text-[12px] text-[#a1a1aa] tabular">
+              <p className="mt-3 text-[12px] font-medium text-[#52525b] tabular">
                 Saat ini {data.time_pair.ny} NY
               </p>
             )}
@@ -118,11 +118,11 @@ export default function HelpTimezonePage() {
             </p>
             <p className="mt-1.5 text-[15px] font-semibold">Siklus Harian (WIB)</p>
             <p className="mt-2 text-[13px] leading-relaxed text-[#52525b]">
-              Reset kuota harian, jumlah transaksi, dan batas risiko dihitung berdasarkan tanggal
-              WIB.
+              Reset kuota transaksi harian dan batas kerugian harian akun dihitung berdasarkan
+              tanggal WIB (reset pukul 00.00 WIB).
             </p>
             {data?.time_pair?.wib && (
-              <p className="mt-3 text-[12px] text-[#a1a1aa] tabular">
+              <p className="mt-3 text-[12px] font-medium text-[#52525b] tabular">
                 Saat ini {data.time_pair.wib} WIB
               </p>
             )}

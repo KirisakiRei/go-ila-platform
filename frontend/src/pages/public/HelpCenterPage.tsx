@@ -28,28 +28,28 @@ const TOPICS = [
     slug: 'memulai',
     title: 'Memulai',
     icon: BookOpen,
-    summary: 'Alur dari pendaftaran sampai sinyal pertama, termasuk masa simulasi.',
-    keywords: ['daftar', 'registrasi', 'mulai', 'simulasi', 'trial', 'uji coba'],
+    summary: 'Langkah cepat dari aktivasi akun hingga menerima dan mengeksekusi sinyal pertama.',
+    keywords: ['daftar', 'registrasi', 'mulai', 'aktivasi', 'undangan', 'onboarding'],
     steps: [
       {
-        title: 'Buat akun',
-        body: 'Daftar dengan alamat email aktif. Persetujuan dokumen dasar diminta pada langkah ini dan dicatat beserta nomor versinya.',
+        title: 'Aktifkan akun Anda',
+        body: 'Daftar menggunakan alamat email aktif atau melalui tautan undangan resmi. Persetujuan dokumen dasar dicatat otomatis beserta nomor versinya.',
       },
       {
-        title: 'Kenali mode simulasi',
-        body: 'Selama tujuh hari, fitur setara paket tertinggi aktif dalam mode simulasi. Tidak ada eksekusi dana riil dan tidak ada data pembayaran yang diminta.',
-      },
-      {
-        title: 'Tentukan aturan risiko',
-        body: 'Tetapkan persentase risiko per transaksi, batas jumlah transaksi harian, dan apakah sistem berhenti setelah mencapai target harian.',
+        title: 'Atur profil risiko & pair pantauan',
+        body: 'Tentukan persentase risiko per transaksi, batas transaksi harian, batas kerugian harian, serta daftar pair dan Time Cycle yang ingin dipantau.',
       },
       {
         title: 'Hubungkan akun broker',
-        body: 'Gunakan kredensial akses dari aplikasi broker Anda. Sebelum akun live dihubungkan, Anda akan diminta menyetujui Disclaimer Risiko Trading.',
+        body: 'Pasang Konektor Lokal kami (MT5 EA, Desktop Windows, atau Android) atau gunakan koneksi API broker yang didukung. Sebelum akun live terhubung, Anda akan diminta menyetujui Disclaimer Risiko Trading.',
       },
       {
-        title: 'Terima notifikasi',
-        body: 'Aktifkan Telegram agar permintaan persetujuan sampai tanpa perlu membuka dashboard. Sinyal juga selalu tersedia di dashboard akun Anda.',
+        title: 'Aktifkan notifikasi Telegram',
+        body: 'Tautkan Telegram dari pengaturan akun agar notifikasi sinyal dan tombol persetujuan manual langsung masuk ke perangkat Anda secara real-time.',
+      },
+      {
+        title: 'Pantau radar & evaluasi jurnal',
+        body: 'Gunakan halaman Sinyal untuk memantau progres struktur pasar dan halaman Jurnal Eksekusi untuk meninjau hasil posisi serta sinyal yang tidak tereksekusi.',
       },
     ],
   },
@@ -57,49 +57,49 @@ const TOPICS = [
     slug: 'strategi',
     title: 'Strategi & sinyal',
     icon: Layers,
-    summary: 'Apa yang diukur, kapan sinyal dikirim, dan mengapa sebagian hari kosong.',
-    keywords: ['ila', 'sinyal', 'strategi', 'setup', 'entry', 'no signal'],
+    summary: 'Cara kerja ILA 2.0 dan ILA 3.0, syarat konfirmasi CISD, serta penyaringan sinyal.',
+    keywords: ['ila', 'sinyal', 'strategi', 'setup', 'entry', 'cisd', 'sweep', 'no signal'],
     steps: [
       {
-        title: 'Dua generasi strategi',
-        body: 'ILA 2.0 menjalankan pembacaan struktur pasar dan tersedia pada seluruh paket. ILA 3.0 disiapkan sebagai proses terpisah dan dibuka bertahap untuk paket tertinggi, dengan aturan risiko yang sama.',
+        title: 'Dua generasi metodologi ILA',
+        body: 'ILA 2.0 memetakan Time Cycle dengan konfirmasi liquidity sweep di HTF dan validasi CISD closed candle di LTF. ILA 3.0 mengembangkan kerangka tersebut ke Nested Multi-Timeframe dan Quarterly Theory dengan target ekspansi Standard Deviation.',
       },
       {
-        title: 'Kapan sinyal muncul',
-        body: 'Sinyal dikirim ketika kondisi yang ditetapkan terpenuhi pada instrumen yang Anda pantau. Tidak semua hari menghasilkan setup, dan itu wajar.',
+        title: 'Kapan sinyal entry diterbitkan',
+        body: 'Sinyal hanya terbit ketika seluruh syarat struktur terpenuhi setelah candle konfirmasi ditutup, lengkap dengan harga Entry, Stop Loss (SL), Take Profit (TP), dan rasio Risk-to-Reward (RR). Hari tanpa setup valid adalah hal yang normal.',
       },
       {
-        title: 'Mengapa sebuah sinyal tidak diteruskan',
-        body: 'Kuota harian habis, batas kerugian tercapai, sesi pasar tidak aktif, atau dokumen wajib belum disetujui. Alasan penolakan tercatat dan dapat Anda periksa.',
+        title: 'Mengapa sinyal tertentu tidak tereksekusi',
+        body: 'Sinyal akan dilewati jika kuota transaksi harian habis, batas kerugian harian tercapai, pair dan cycle yang sama masih memiliki posisi terbuka, sesi pasar di luar jadwal aktif, atau konektor lokal sedang offline. Setiap alasan tercatat jelas di Jurnal Eksekusi.',
       },
       {
-        title: 'Dua jam yang berbeda peran',
-        body: 'Penilaian setup mengikuti jam pasar New York, sedangkan perhitungan kuota harian mengikuti tanggal WIB. Penjelasan lengkapnya ada pada topik sesi pasar & zona waktu.',
+        title: 'Peran dua zona waktu (New York & WIB)',
+        body: 'Pembacaan sesi pasar dan Time Cycle mengacu pada jam New York, sedangkan reset kuota transaksi dan batas risiko harian mengikuti tanggal WIB. Rincian lengkap tersedia di topik Sesi pasar & zona waktu.',
       },
     ],
   },
   {
     slug: 'akun-broker',
-    title: 'Akun broker',
+    title: 'Akun broker & konektor',
     icon: ShieldCheck,
-    summary: 'Cara menghubungkan akun, bagaimana kredensial disimpan, dan batasannya.',
-    keywords: ['broker', 'connect', 'token', 'kredensial', 'mt5', 'aman'],
+    summary: 'Cara menghubungkan MetaTrader 5 lewat Konektor Lokal maupun API broker.',
+    keywords: ['broker', 'connect', 'token', 'kredensial', 'mt5', 'ea', 'desktop', 'android', 'aman'],
     steps: [
       {
-        title: 'Dapatkan kredensial dari broker',
-        body: 'Buat kredensial akses melalui aplikasi atau portal broker Anda. Gunakan kredensial khusus untuk layanan ini, bukan kata sandi akun utama Anda.',
+        title: 'Pilih jalur koneksi yang sesuai',
+        body: 'Untuk akun MetaTrader 5, Anda dapat menggunakan Konektor Lokal kami yang tersedia untuk MT5 EA, aplikasi Desktop Windows (dengan sinkronisasi EA otomatis), dan Android. Untuk broker berbasis API, cukup masukkan kredensial API pada halaman Akun.',
       },
       {
-        title: 'Hubungkan melalui dashboard',
-        body: 'Masukkan kredensial pada halaman akun. Sistem menguji koneksi sebelum akun diaktifkan untuk pemantauan.',
+        title: 'Pasang dan tautkan akun dari dashboard',
+        body: 'Ikuti panduan pemasangan di halaman Akun Broker pada dashboard. Begitu konektor aktif, status koneksi dan ekuitas akun langsung tersinkronisasi secara real-time.',
       },
       {
-        title: 'Kredensial disimpan terenkripsi',
-        body: 'Setelah tersimpan, kredensial tidak dapat ditampilkan kembali kepada siapa pun, termasuk administrator. Kredensial hanya dipakai untuk mengirim permintaan ke broker atas nama Anda.',
+        title: 'Atur proteksi posisi otomatis',
+        body: 'Aktifkan Auto Break Even dan Trailing SL per akun. Progres RR dihitung berdasarkan struktur sinyal CISD, sementara penguncian Break Even selalu memakai harga fill aktual di broker Anda.',
       },
       {
-        title: 'Cabut kapan saja',
-        body: 'Putus akun dari dashboard bila Anda tidak lagi menggunakannya. Kredensial dihapus dan pemantauan untuk akun tersebut dihentikan.',
+        title: 'Keamanan kredensial & kendali putus koneksi',
+        body: 'Kredensial disimpan terenkripsi dan tidak pernah ditampilkan kembali setelah tersimpan. Anda dapat menjeda eksekusi atau memutus koneksi akun kapan saja langsung dari dashboard.',
       },
     ],
   },
@@ -107,24 +107,24 @@ const TOPICS = [
     slug: 'tagihan',
     title: 'Tagihan & langganan',
     icon: CreditCard,
-    summary: 'Periode tagihan, perpanjangan, kupon, dan penghentian langganan.',
-    keywords: ['harga', 'bayar', 'invoice', 'refund', 'kupon', 'langganan'],
+    summary: 'Siklus tagihan bulanan, perpindahan paket, voucher promo, dan kebijakan refund.',
+    keywords: ['harga', 'bayar', 'invoice', 'refund', 'kupon', 'voucher', 'langganan'],
     steps: [
       {
-        title: 'Periode bulanan',
-        body: 'Langganan ditagihkan per periode bulanan sesuai paket yang aktif. Rincian tagihan dan status pembayaran tersedia di dashboard.',
+        title: 'Siklus bulanan & invoice',
+        body: 'Langganan berbayar berlaku per periode bulanan sesuai paket aktif. Rincian invoice dan status pembayaran tersedia di halaman Langganan pada dashboard.',
       },
       {
-        title: 'Masa tenggang',
-        body: 'Setelah periode berakhir, akses terbatas masih diberikan dalam waktu singkat, termasuk kemampuan memantau posisi yang sedang berjalan.',
+        title: 'Upgrade & penghentian perpanjangan',
+        body: 'Anda dapat menaikkan paket kapan saja sesuai kebutuhan jumlah akun broker, atau menghentikan perpanjangan agar akses aktif tetap berjalan sampai akhir periode yang sudah dibayar.',
       },
       {
-        title: 'Kupon dan kredit',
-        body: 'Kupon dan kredit, bila Anda memilikinya, dipotongkan pada tagihan berikutnya. Nilai akhir yang dibayarkan tercantum pada tagihan.',
+        title: 'Voucher promo & kredit',
+        body: 'Voucher promo atau kredit akun akan langsung memotong nominal tagihan saat checkout. Total akhir yang harus dibayar selalu tampil jelas sebelum Anda mengonfirmasi pembayaran.',
       },
       {
-        title: 'Pengembalian dana',
-        body: 'Ketentuan pengembalian dana bergantung pada tingkat penggunaan dalam periode berjalan. Rinciannya tersedia di Kebijakan Pengembalian Dana.',
+        title: 'Ketentuan pengembalian dana',
+        body: 'Pengembalian dana hanya berlaku untuk kendala teknis dari sisi platform (misalnya akun broker tidak dapat dihubungkan akibat error sistem kami) sebelum layanan digunakan, dan tidak mencakup hasil trading. Baca rinciannya di Kebijakan Pengembalian Dana.',
       },
     ],
   },
@@ -132,24 +132,24 @@ const TOPICS = [
     slug: 'keamanan',
     title: 'Keamanan akun',
     icon: ShieldCheck,
-    summary: 'Autentikasi dua faktor, sesi, dan langkah bila ada akses mencurigakan.',
+    summary: 'Autentikasi dua faktor (2FA), pengelolaan sesi perangkat, dan langkah darurat.',
     keywords: ['2fa', 'keamanan', 'sesi', 'password', 'logout', 'hack'],
     steps: [
       {
-        title: 'Aktifkan autentikasi dua faktor',
-        body: 'Gunakan aplikasi authenticator dan simpan kode cadangan di tempat yang aman. Kode cadangan hanya ditampilkan sekali.',
+        title: 'Aktifkan autentikasi dua faktor (2FA)',
+        body: 'Gunakan aplikasi authenticator di ponsel Anda dan simpan kode cadangan di tempat aman. Kode cadangan hanya ditampilkan satu kali saat aktivasi.',
       },
       {
-        title: 'Kelola sesi aktif',
-        body: 'Dashboard menampilkan daftar sesi yang sedang aktif. Akhiri sesi yang tidak Anda kenali, lalu ubah kata sandi.',
+        title: 'Pantau sesi perangkat aktif',
+        body: 'Halaman Keamanan di dashboard menampilkan daftar perangkat yang sedang masuk. Anda dapat mencabut sesi yang tidak dikenali kapan saja.',
       },
       {
-        title: 'Keluar otomatis',
-        body: 'Sesi berakhir otomatis setelah tidak ada aktivitas dalam jangka waktu tertentu. Anda perlu masuk kembali untuk melanjutkan.',
+        title: 'Batas sesi otomatis',
+        body: 'Sesi dashboard akan berakhir otomatis setelah tidak ada aktivitas dalam rentang waktu tertentu demi menjaga keamanan akun Anda.',
       },
       {
-        title: 'Bila mencurigai akses tidak sah',
-        body: 'Ubah kata sandi, akhiri seluruh sesi, lalu hubungi dukungan. Sebutkan waktu kejadian agar penelusuran dapat dipersempit.',
+        title: 'Langkah cepat jika curiga akses tidak sah',
+        body: 'Segera ganti kata sandi, akhiri seluruh sesi aktif, putus koneksi akun broker sementara bila perlu, lalu hubungi dukungan@rekavia.com dengan mencantumkan waktu kejadian.',
       },
     ],
   },
@@ -158,7 +158,7 @@ const TOPICS = [
 const TOPIC_TITLES: Record<string, string> = {
   memulai: 'Memulai',
   strategi: 'Strategi & sinyal',
-  'akun-broker': 'Akun broker',
+  'akun-broker': 'Akun broker & konektor',
   tagihan: 'Tagihan & langganan',
   keamanan: 'Keamanan akun',
   'zona-waktu': 'Sesi pasar & zona waktu',
@@ -196,13 +196,12 @@ function HelpHubPage() {
               Pusat Bantuan
             </p>
             <h1 className="mt-4 text-[2rem] font-semibold leading-[1.08] tracking-tight sm:text-[2.9rem]">
-              Jawaban yang bisa
-              <span className="block text-[#a1a1aa]">Anda temukan sendiri.</span>
+              Butuh panduan?
+              <span className="block text-[#52525b]">Semua langkahnya ada di sini.</span>
             </h1>
             <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-[#52525b]">
-              Kami menyusun penjelasan untuk pertanyaan yang paling sering muncul, dari
-              menghubungkan akun broker sampai membaca tagihan. Bila belum terjawab, dukungan siap
-              membantu.
+              Cari panduan mulai dari aktivasi akun, pasang konektor MT5, atur risiko, sampai cara
+              baca zona waktu. Masih bingung? Tim dukungan kami siap bantu.
             </p>
           </div>
 
@@ -212,7 +211,7 @@ function HelpHubPage() {
             </label>
             <div className="relative">
               <Search
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#a1a1aa]"
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717a]"
                 aria-hidden="true"
               />
               <input
@@ -220,8 +219,8 @@ function HelpHubPage() {
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Cari topik, misalnya jam atau broker"
-                className="w-full rounded-xl border border-zinc-300 bg-white py-3 pl-10 pr-4 text-[14px] text-[#09090b] outline-none transition-colors placeholder:text-[#a1a1aa] focus:border-[#09090b]"
+                placeholder="Cari topik, misalnya MT5, CISD, atau zona waktu"
+                className="w-full rounded-xl border border-zinc-300 bg-white py-3 pl-10 pr-4 text-[14px] text-[#09090b] outline-none transition-colors placeholder:text-[#71717a] focus:border-[#09090b]"
               />
             </div>
           </div>
@@ -425,7 +424,7 @@ function FaqSection({ query }: { query: string }) {
                     </span>
                     <span
                       aria-hidden="true"
-                      className="mt-0.5 shrink-0 text-[16px] leading-none text-[#a1a1aa] transition-transform group-open:rotate-45"
+                      className="mt-0.5 shrink-0 text-[16px] leading-none text-[#71717a] transition-transform group-open:rotate-45"
                     >
                       +
                     </span>

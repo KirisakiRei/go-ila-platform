@@ -47,6 +47,8 @@ export type PricingCardGridProps = {
   onPlusVariantChange?: (code: Tier) => void
   /** Varian Plus terpilih awal (opsional). */
   initialPlusCode?: Tier
+  /** Mode undangan aktif di situs publik: CTA publik diarahkan ke formulir pengajuan akses. */
+  inviteOnly?: boolean
 }
 
 export function PricingCardGrid({
@@ -59,6 +61,7 @@ export function PricingCardGrid({
   onSelectPlan,
   onPlusVariantChange,
   initialPlusCode,
+  inviteOnly = false,
 }: PricingCardGridProps) {
   const planByCode = useMemo(() => {
     const map = new Map<string, PublicPlan>()
@@ -387,15 +390,17 @@ export function PricingCardGrid({
               {mode === 'public' ? (
                 <a
                   href={
-                    plan.price_usd_cents === 0
-                      ? '/app/register'
-                      : hasPromoPrice && activePromo
-                        ? `/app/register?paket=${encodeURIComponent(plan.code)}&voucher=${encodeURIComponent(activePromo.code)}`
-                        : `/app/register?paket=${encodeURIComponent(plan.code)}`
+                    inviteOnly
+                      ? '/#ajukan-akses'
+                      : plan.price_usd_cents === 0
+                        ? '/app/register'
+                        : hasPromoPrice && activePromo
+                          ? `/app/register?paket=${encodeURIComponent(plan.code)}&voucher=${encodeURIComponent(activePromo.code)}`
+                          : `/app/register?paket=${encodeURIComponent(plan.code)}`
                   }
                   className={ctaClass}
                 >
-                  <span>{ctaLabel}</span>
+                  <span>{inviteOnly ? 'Ajukan Akses' : ctaLabel}</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </a>
               ) : mode === 'preview' ? (

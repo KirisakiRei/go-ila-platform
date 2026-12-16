@@ -153,12 +153,12 @@ export function InviteRequestSection({
                 Akses Undangan
               </p>
               <h2 className="text-3xl font-semibold leading-[1.12] tracking-tight sm:text-4xl">
-                <span className="text-white">Bergabung lewat</span>{' '}
-                <span className="text-zinc-400">undangan terbatas.</span>
+                <span className="text-white">Akses dibuka terbatas</span>{' '}
+                <span className="text-zinc-400">lewat undangan.</span>
               </h2>
               <p className="max-w-md text-[14px] leading-relaxed text-zinc-300">
-                Pendaftaran mandiri ditutup. Ajukan akses di sini — tanpa kata sandi atau data
-                broker.
+                Ajukan akses sekarang untuk masuk antrean gelombang berikutnya. Cukup isi nama dan
+                email, tanpa kata sandi atau data broker.
               </p>
             </div>
 
@@ -173,12 +173,12 @@ export function InviteRequestSection({
               </a>
             </div>
 
-            <p className="max-w-md pt-2 text-[12px] leading-relaxed text-zinc-500">
-              Perdagangan mata uang dan derivatif memiliki risiko kerugian tinggi. Alat bantu
-              analisis, bukan nasihat keuangan.{' '}
+            <p className="max-w-md pt-2 text-[12px] leading-relaxed text-zinc-400">
+              Perdagangan mata uang dan derivatif memiliki risiko kerugian tinggi. Imaginary
+              Liquidity adalah perangkat analisis dan eksekusi trading, bukan nasihat keuangan.{' '}
               <Link
                 to="/legal/risk"
-                className="text-zinc-300 underline underline-offset-4 transition-colors hover:text-white"
+                className="text-zinc-200 underline underline-offset-4 transition-colors hover:text-white"
               >
                 Disclaimer Risiko
               </Link>

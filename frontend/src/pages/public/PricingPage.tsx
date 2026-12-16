@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { PricingCardGrid } from '@/components/pricing/PricingCardGrid'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatUSD } from '@/features/admin/lib/format'
 import { publicPlanApi } from '@/lib/admin-api'
+import { publicContentApi } from '@/lib/system-api'
 import { isPlusTier, tierMaxAccounts } from '@/lib/tier'
 import type { PublicPlan } from '@/types/admin'
 import type { Tier } from '@/types/api'
@@ -55,7 +57,7 @@ const COMPARISON: ComparisonRow[] = [
     },
   },
   {
-    label: 'Koneksi lokal (MT5 EA, Desktop, Android)',
+    label: 'Konektor lokal (MT5 EA, Desktop Windows & Android)',
     value: (plan) => (plan.features?.local_connector === 'true' ? 'Termasuk' : 'Tidak termasuk'),
   },
   {
@@ -87,6 +89,12 @@ export default function PricingPage() {
     queryKey: ['public', 'plans'],
     queryFn: publicPlanApi.list,
   })
+  const statusQuery = useQuery({
+    queryKey: ['public', 'status'],
+    queryFn: publicContentApi.status,
+    staleTime: 30_000,
+  })
+  const inviteOnly = statusQuery.data ? statusQuery.data.invite_only !== false : false
   const page = usePageContent('harga')
 
   const [selectedPlusCode, setSelectedPlusCode] = useState<Tier>('plus')
@@ -165,18 +173,27 @@ export default function PricingPage() {
         description={page.data.lead}
         actions={
           <>
-            <a
-              href="/app/register"
-              className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-5 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800"
-            >
-              Mulai Gratis
-            </a>
-            <a
-              href="/legal/refund"
+            {inviteOnly ? (
+              <Link
+                to="/#ajukan-akses"
+                className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-5 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800"
+              >
+                Ajukan Akses
+              </Link>
+            ) : (
+              <a
+                href="/app/register"
+                className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-5 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800"
+              >
+                Mulai Gratis
+              </a>
+            )}
+            <Link
+              to="/legal/refund"
               className="inline-flex items-center justify-center rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-[13px] font-medium text-[#09090b] transition-colors hover:bg-zinc-100"
             >
-              Kebijakan pengembalian dana
-            </a>
+              Kebijakan Pengembalian Dana
+            </Link>
           </>
         }
       />
@@ -215,6 +232,7 @@ export default function PricingPage() {
           <PricingCardGrid
             plans={plans}
             mode="public"
+            inviteOnly={inviteOnly}
             initialPlusCode={selectedPlusCode}
             onPlusVariantChange={setSelectedPlusCode}
           />
@@ -231,7 +249,7 @@ export default function PricingPage() {
               </h2>
               <p className="max-w-sm text-[13px] leading-relaxed text-[#52525b]">
                 {comparisonSection?.lead ||
-                  'Nilai pada tabel dibaca langsung dari katalog aktif dan selalu berlaku sesuai tanggal penagihan.'}
+                  'Pilih kapasitas akun broker, cakupan pair, dan kuota fitur yang paling sesuai dengan gaya trading Anda.'}
               </p>
             </div>
 
@@ -300,13 +318,13 @@ export default function PricingPage() {
             </p>
             <p className="mt-2 max-w-3xl whitespace-pre-line text-[13px] leading-relaxed text-[#52525b]">
               {noteSection?.body ||
-                'Langganan memberi Anda akses ke alat bantu analisis dan eksekusi, bukan jaminan hasil. Hasil trading bergantung pada kondisi pasar dan keputusan Anda sendiri; modal dapat berkurang sebagian atau seluruhnya.'}{' '}
-              <a
-                href="/legal/risk"
+                'Langganan memberikan akses ke perangkat analisis, konektor eksekusi, dan jurnal trading. Hasil trading sepenuhnya bergantung pada kondisi pasar serta manajemen risiko yang Anda terapkan.'}{' '}
+              <Link
+                to="/legal/risk"
                 className="font-medium text-[#09090b] underline underline-offset-2"
               >
                 Baca Disclaimer Risiko Trading
-              </a>
+              </Link>
               .
             </p>
           </div>
@@ -329,12 +347,12 @@ function PricingFaq({ section }: { section: PageSection }) {
             {section.lead && (
               <p className="mt-3 text-[13px] leading-relaxed text-[#52525b]">{section.lead}</p>
             )}
-            <a
-              href="/bantuan"
+            <Link
+              to="/bantuan"
               className="mt-5 inline-flex items-center justify-center rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-[13px] font-medium text-[#09090b] transition-colors hover:bg-zinc-100"
             >
-              Buka pusat bantuan
-            </a>
+              Buka Pusat Bantuan
+            </Link>
           </div>
 
           <div className="lg:col-span-8">

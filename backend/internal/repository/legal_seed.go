@@ -67,3 +67,27 @@ func (r *legalRepository) SeedInitialDrafts(ctx context.Context, drafts []legal.
 
 	return seeded, nil
 }
+
+// RefreshSystemDrafts memperbarui isi dokumen legal versi 1 buatan sistem
+// (created_by = 'system') tanpa mengubah nomor versi atau require_reaccept,
+// sehingga eksekusi user aktif tidak terganggu.
+func (r *legalRepository) RefreshSystemDrafts(ctx context.Context, drafts []legal.Draft, at time.Time) (int, error) {
+	updated := 0
+	for _, draft := range drafts {
+		res := r.db.WithContext(ctx).
+			Model(&model.LegalDocument{}).
+			Where("slug = ? AND version = 1 AND created_by = ?", draft.Slug, "system").
+			Updates(map[string]any{
+				"title":      draft.Title,
+				"body_md":    draft.BodyMD,
+				"updated_at": at,
+			})
+		if res.Error != nil {
+			return updated, fmt.Errorf("memperbarui dokumen %s: %w", draft.Slug, res.Error)
+		}
+		if res.RowsAffected > 0 {
+			updated++
+		}
+	}
+	return updated, nil
+}

@@ -462,7 +462,7 @@ export function PublicLayout() {
       {tampilkanFooter && (
         <footer
           className={cn(
-            'relative z-0 flex flex-col justify-between bg-[#f5f5f7] text-[#09090b] lg:min-h-[82vh]',
+            'relative z-0 flex flex-col justify-between bg-[#f5f5f7] text-[#09090b]',
             !isHome && 'border-t border-zinc-200/80',
           )}
         >

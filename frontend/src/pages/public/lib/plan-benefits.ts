@@ -67,7 +67,7 @@ export function getPlanCardCopy(plan: PublicPlan): PlanCardCopy {
         },
         { label: 'Sinyal entry penuh di semua cycle tanpa kuota harian', included: true },
         { label: 'Eksekusi otomatis & manual', included: true },
-        { label: 'Koneksi lokal MT5 EA, Desktop Windows, dan Android', included: true },
+        { label: 'Konektor lokal (MT5 EA, Desktop Windows & Android)', included: true },
         { label: `Asisten ILA AI hingga ${aiQuota} pertanyaan per hari`, included: true },
       ],
     }
@@ -133,7 +133,7 @@ export function formatPlanBenefits(plan: PublicPlan): PlanBenefit[] {
     })
   }
   if (f.local_connector === 'true') {
-    benefits.push({ label: 'Koneksi lokal MT5 EA, Desktop Windows, dan Android', included: true })
+    benefits.push({ label: 'Konektor lokal (MT5 EA, Desktop Windows & Android)', included: true })
   }
   const aiQuota = Number(f.ai_daily_quota ?? 0)
   if (aiQuota > 0) {

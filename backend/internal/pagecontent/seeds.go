@@ -1,83 +1,140 @@
 package pagecontent
 
+// FaqSeed adalah satu entri pertanyaan umum awal untuk Pusat Bantuan.
+type FaqSeed struct {
+	Category string
+	Question string
+	AnswerMD string
+}
+
 // Seeds mengembalikan isi awal setiap halaman publik.
 func Seeds() []Seed {
 	return []Seed{features(), pricing(), about(), help(), legal()}
 }
 
+// DefaultFAQs mengembalikan daftar pertanyaan umum awal untuk Pusat Bantuan.
+func DefaultFAQs() []FaqSeed {
+	return []FaqSeed{
+		{
+			Category: "Akun & Akses",
+			Question: "Bagaimana cara mendapatkan akses ke Imaginary Liquidity?",
+			AnswerMD: "Saat pendaftaran bertahap aktif, Anda dapat mengajukan akses melalui formulir di beranda tanpa perlu memasukkan kata sandi atau kredensial broker. Tautan undangan dikirim ke email Anda begitu permohonan disetujui.",
+		},
+		{
+			Category: "Akun & Akses",
+			Question: "Apakah dana trading saya disimpan di Imaginary Liquidity?",
+			AnswerMD: "Tidak. Dana tetap berada sepenuhnya di akun broker atas nama Anda. Imaginary Liquidity berfungsi sebagai lapisan analisis sinyal dan eksekusi order sesuai izin yang Anda aktifkan.",
+		},
+		{
+			Category: "Sinyal & Strategi",
+			Question: "Apa perbedaan utama ILA 2.0 dan ILA 3.0?",
+			AnswerMD: "ILA 2.0 memetakan Time Cycle dengan konfirmasi sweep HTF dan validasi CISD di LTF pada berbagai horizon waktu, mulai dari Micro hingga Monthly. ILA 3.0 mengembangkan kerangka tersebut ke struktur Nested Multi-Timeframe dan Quarterly Theory dengan target ekspansi Standard Deviation.",
+		},
+		{
+			Category: "Sinyal & Strategi",
+			Question: "Mengapa tidak setiap hari muncul sinyal entry?",
+			AnswerMD: "Sinyal hanya diterbitkan ketika struktur pasar memenuhi seluruh syarat validasi, termasuk konfirmasi candle close. Pada kondisi pasar yang tidak valid atau sepi likuiditas, sistem sengaja menahan sinyal agar Anda tidak dipaksa masuk pasar.",
+		},
+		{
+			Category: "Konektor & Eksekusi",
+			Question: "Bagaimana cara menghubungkan akun MetaTrader 5 (MT5)?",
+			AnswerMD: "Anda cukup menggunakan Konektor Lokal kami yang tersedia untuk MT5 EA, Desktop Windows, dan Android. Setelah terpasang, eksekusi order, Auto Break Even, dan Trailing SL berjalan langsung di akun MT5 Anda sesuai aturan risiko yang sudah diatur di dashboard.",
+		},
+		{
+			Category: "Konektor & Eksekusi",
+			Question: "Apa bedanya mode eksekusi Manual dan Otomatis?",
+			AnswerMD: "Pada mode Manual, setiap sinyal yang masuk membutuhkan konfirmasi sekali ketuk dari Anda di dashboard atau Telegram sebelum order dibuka. Pada mode Otomatis, order langsung dieksekusi begitu sinyal valid terbit, selama masih berada di dalam batas risiko harian dan jadwal sesi aktif akun Anda.",
+		},
+		{
+			Category: "Konektor & Eksekusi",
+			Question: "Bagaimana cara kerja Auto Break Even dan Trailing SL?",
+			AnswerMD: "Perhitungan progres Risk-to-Reward (RR) mengacu pada struktur sinyal CISD, sementara level penguncian Break Even selalu menggunakan harga fill aktual di broker Anda. Sistem hanya memindahkan SL ke area aman saat harga sudah bergerak di sisi profit.",
+		},
+		{
+			Category: "Risiko & Waktu",
+			Question: "Mengapa dashboard menampilkan jam New York dan WIB sekaligus?",
+			AnswerMD: "Pembacaan sesi pasar dan Time Cycle mengikuti jam New York karena likuiditas utama bergerak di sana. Sementara itu, reset kuota transaksi dan batas kerugian harian Anda mengikuti tanggal WIB (reset pukul 00.00 WIB).",
+		},
+		{
+			Category: "Tagihan & Kebijakan",
+			Question: "Bagaimana ketentuan pengembalian dana (refund)?",
+			AnswerMD: "Pengembalian dana berlaku apabila akun broker Anda tidak dapat terhubung atau layanan langganan gagal berjalan akibat kendala teknis dari sisi platform, termasuk gangguan layanan dari sisi kami lebih dari 48 jam berturut-turut. Pengembalian dana tidak berlaku setelah akun terhubung dan layanan digunakan, dan tidak mencakup hasil trading. Rincian lengkap tersedia di Kebijakan Pengembalian Dana.",
+		},
+		{
+			Category: "Tagihan & Kebijakan",
+			Question: "Apakah biaya komisi atau spread broker sudah termasuk dalam langganan?",
+			AnswerMD: "Belum. Spread, komisi, dan swap ditetapkan langsung oleh broker yang Anda gunakan dan terpisah dari biaya langganan Imaginary Liquidity.",
+		},
+	}
+}
+
 func features() Seed {
 	return Seed{
 		Slug:            "fitur",
-		Eyebrow:         "Fitur",
-		Title:           "Yang dikerjakan sistem, dan yang tidak.",
-		Lead:            "Imaginary Liquidity membaca kondisi likuiditas pasar, menyusun rencana eksekusi, lalu mengirimkannya ke akun broker Anda. Halaman ini menjelaskan setiap bagian pekerjaan itu beserta batasannya, supaya Anda tahu persis di mana peran sistem berhenti dan peran Anda mulai.",
-		MetaTitle:       "Fitur — Imaginary Liquidity",
-		MetaDescription: "Alur kerja, kemampuan, dan batasan Imaginary Liquidity: analisis likuiditas, rencana eksekusi, dan kendali akun broker.",
+		Eyebrow:         "Fitur Platform",
+		Title:           "Tak perlu mantau chart seharian untuk menangkap setup valid.",
+		Lead:            "Biarkan sistem mencari peluang di pasar dan mengeksekusinya langsung di akun MT5 Anda, lengkap dengan Entry, SL, TP, dan proteksi otomatis.",
+		MetaTitle:       "Fitur Platform | Imaginary Liquidity",
+		MetaDescription: "Platform trading otomatis dengan radar multi-timeframe, konektor MT5 EA, Auto Break Even, Trailing SL, dan jurnal eksekusi lengkap.",
 		Sections: []Section{
 			{
 				Key:   "alur",
 				Kind:  KindSteps,
-				Title: "Empat langkah dari data pasar sampai akun Anda",
-				Lead:  "Setiap langkah punya keluaran yang bisa diperiksa. Tidak ada tahap yang berjalan tanpa jejak.",
+				Title: "Cara kerja dari sinyal sampai posisi terbuka",
+				Lead:  "Seluruh alur berjalan cepat dalam hitungan detik begitu candle konfirmasi ditutup.",
 				Items: []Item{
 					{
-						Label: "Pemantauan pasar",
-						Value: "Sistem mengamati instrumen yang termasuk dalam paket Anda dan menandai area likuiditas yang terbentuk dari perilaku harga sebelumnya.",
+						Label: "Pantau pasar otomatis",
+						Value: "Sistem memindai instrumen Forex, Emas, Indeks, dan Kripto secara kontinu sepanjang sesi untuk menangkap peluang sweep di timeframe besar (HTF).",
 					},
 					{
-						Label: "Penyusunan rencana",
-						Value: "Dari area yang tertandai, sistem menyusun rencana: titik masuk, batas kerugian, dan sasaran. Rencana selalu memuat ketiganya, bukan hanya arah.",
+						Label: "Konfirmasi & hitung risiko",
+						Value: "Setelah konfirmasi CISD closed candle terbentuk di LTF, sistem langsung menyusun rencana lengkap: harga Entry, Stop Loss (SL), Take Profit (TP), dan rasio Risk-to-Reward (RR).",
 					},
 					{
-						Label: "Penyampaian sinyal",
-						Value: "Rencana dikirim ke panel dan kanal notifikasi Anda. Pada paket dengan jeda, sinyal tayang lebih dulu di mode simulasi sebelum dapat dieksekusi.",
+						Label: "Eksekusi manual atau otomatis",
+						Value: "Sinyal langsung masuk ke dashboard dan Telegram Anda. Pilih konfirmasi sekali ketuk, atau jalankan otomatis penuh lewat Konektor Lokal (MT5 EA, Desktop Windows, dan Android) sesuai lot risiko tiap akun.",
 					},
 					{
-						Label: "Eksekusi di akun Anda",
-						Value: "Eksekusi berjalan di akun broker Anda sendiri. Anda tetap pemegang akun, dan sistem hanya mengirim perintah sesuai kewenangan yang Anda berikan.",
+						Label: "Proteksi posisi & jurnal otomatis",
+						Value: "Begitu order terbuka di broker, Auto Break Even dan Trailing SL langsung mengawal posisi. Semua transaksi tersimpan rapi di Jurnal Eksekusi lengkap dengan chart perbandingan harga sinyal dan fill broker.",
 					},
 				},
 			},
 			{
 				Key:   "kemampuan",
 				Kind:  KindFeatures,
-				Title: "Kemampuan utama",
-				Lead:  "Daftar ini menjelaskan apa yang sistem lakukan beserta batasnya. Batasan ditulis apa adanya, bukan sebagai catatan kaki.",
+				Title: "Fitur lengkap untuk trading yang lebih rapi",
+				Lead:  "Semua alat yang Anda butuhkan untuk eksekusi cepat, menjaga risiko, dan mengevaluasi performa akun.",
 				Items: []Item{
 					{
-						Label: "Pemetaan likuiditas",
-						Value: "Menandai area di mana harga sebelumnya berbalik atau tertahan, lalu memakai area itu sebagai acuan rencana.",
-						Note:  "Area yang terbentuk dari data lampau tidak menjamin harga akan berbalik di sana pada kesempatan berikutnya.",
+						Label: "Radar Multi-Timeframe (Micro hingga Monthly)",
+						Value: "Pantau peluang dari scalping M15/M1, intraday H1/M5 dan H4/M15, hingga swing D1/H1 dan Weekly/H4 dalam satu tampilan radar yang rapi.",
 						Icon:  "layers",
 					},
 					{
-						Label: "Rencana dengan batas kerugian",
-						Value: "Setiap rencana membawa batas kerugian dan sasaran sejak awal, sehingga risiko satu posisi sudah ditentukan sebelum posisi dibuka.",
-						Note:  "Batas kerugian dapat terlampaui saat pasar melompati harga (gap) atau likuiditas menipis.",
+						Label: "Konektor Lokal MT5 EA, Desktop & Android",
+						Value: "Hubungkan akun MetaTrader 5 langsung dari perangkat Anda dengan latensi rendah, status koneksi real-time, dan pembaruan EA otomatis.",
+						Icon:  "plug",
+					},
+					{
+						Label: "Auto Break Even & Trailing SL",
+						Value: "Geser SL otomatis ke harga fill saat target RR tercapai, lalu kawal profit lewat trailing bertahap sesuai profil manajemen posisi Anda.",
 						Icon:  "shield",
 					},
 					{
-						Label: "Notifikasi yang dapat ditindaklanjuti",
-						Value: "Sinyal dikirim lewat panel dan kanal yang Anda hubungkan, lengkap dengan konteks dan perintah yang dapat dijalankan atau diabaikan.",
-						Note:  "Keterlambatan pengiriman kanal pihak ketiga berada di luar kendali kami.",
-						Icon:  "bell",
-					},
-					{
-						Label: "Kendali atas eksekusi",
-						Value: "Paket dengan otomasi penuh dapat mengeksekusi sendiri; paket lain menunggu konfirmasi Anda untuk setiap sinyal.",
-						Note:  "Kewenangan eksekusi harus Anda berikan sendiri; sistem tidak pernah mendapatkannya secara diam-diam.",
+						Label: "Mode Manual & Otomatis per Akun",
+						Value: "Bebas atur gaya berbeda di tiap akun broker: aktifkan eksekusi otomatis penuh di satu akun, atau gunakan persetujuan sekali ketuk lewat Telegram dan dashboard.",
 						Icon:  "zap",
 					},
 					{
-						Label: "Pembatasan risiko per akun",
-						Value: "Jumlah akun, instrumen, dan pola eksekusi dibatasi sesuai paket agar risiko tidak menumpuk tanpa disadari.",
-						Note:  "Pembatasan ini mengatur sistem, bukan membatasi kerugian yang dapat timbul dari keputusan Anda sendiri.",
+						Label: "Kontrol Risiko & Jadwal Sesi",
+						Value: "Atur risiko per transaksi, batas transaksi harian, batas kerugian harian, hingga jam sesi London dan New York secara terpisah untuk setiap akun.",
 						Icon:  "gauge",
 					},
 					{
-						Label: "Catatan aktivitas",
-						Value: "Setiap sinyal, konfirmasi, dan eksekusi tercatat sehingga dapat Anda tinjau kembali bersama hasilnya.",
-						Note:  "Catatan aktivitas adalah alat pemeriksaan, bukan laporan kinerja atau bukti keuntungan.",
+						Label: "Jurnal Eksekusi & Chart Bukti Harga",
+						Value: "Evaluasi setiap posisi yang berjalan maupun sinyal yang terlewat lewat chart candlestick, garis sinyal vs fill, serta riwayat hasil yang jelas.",
 						Icon:  "history",
 					},
 				},
@@ -85,20 +142,19 @@ func features() Seed {
 			{
 				Key:   "pengaman",
 				Kind:  KindProse,
-				Title: "Pengaman yang berjalan bersamaan",
-				Lead:  "Pengaman bertugas menahan, bukan menambah. Ia bekerja tanpa perlu Anda aktifkan.",
-				Body: `- **Persetujuan bertahap.** Dokumen risiko baru diminta ketika Anda menghubungkan akun broker nyata, saat risikonya benar-benar mulai berjalan.
-- **Penahanan saat pemeliharaan.** Selama mode pemeliharaan aktif, eksekusi dan pembayaran ditahan sampai persetujuan Anda diperbarui.
-- **Pemisahan kewenangan.** Perubahan pada akun, pembayaran, dan pengaturan internal dicatat di jejak audit yang tidak dapat dihapus dari panel.
-- **Batas eksekusi per akun.** Bila satu akun dibatasi atau dibekukan, sinyal untuk akun itu tidak dieksekusi.`,
+				Title: "Kendali akun tetap 100% di tangan Anda",
+				Lead:  "Semua otomasi berjalan mengikuti pagar aturan yang Anda tentukan sendiri.",
+				Body: `Setiap akun broker yang Anda hubungkan berjalan dengan aturan independen. Sistem menjaga agar tidak ada posisi ganda di pair dan cycle yang sama, berhenti membuka order baru begitu batas kerugian atau kuota harian tercapai, dan hanya aktif pada sesi pasar yang Anda izinkan.
+
+Dana trading Anda tetap berada sepenuhnya di broker atas nama Anda. Kapan saja Anda ingin menjeda sistem, mengubah profil risiko, atau memutus koneksi akun, semuanya bisa dilakukan langsung dari dashboard.`,
 			},
 			{
 				Key:   "batasan",
 				Kind:  KindCallout,
-				Title: "Yang tidak dilakukan sistem",
-				Body: `Imaginary Liquidity tidak menjamin hasil, tidak menampilkan proyeksi keuntungan, dan tidak mengelola dana Anda. Dana tetap berada di akun broker atas nama Anda. Sistem juga tidak menggantikan penilaian Anda: sinyal adalah usulan yang dapat diabaikan, dan keputusan akhir selalu berada di tangan Anda.
+				Title: "Transparansi risiko",
+				Body: `Imaginary Liquidity adalah perangkat lunak analisis dan otomasi eksekusi trading, bukan layanan pengelola dana maupun penasihat keuangan. Perdagangan Forex, komoditas, indeks, dan kripto dengan leverage memiliki risiko kerugian tinggi yang dapat melebihi modal awal.
 
-Perdagangan dengan leverage dapat menimbulkan kerugian melebihi ekspektasi Anda. Baca bagian risiko sebelum menghubungkan akun nyata.`,
+Pelajari rincian risiko pada halaman Disclaimer Risiko Trading sebelum menghubungkan akun broker live.`,
 			},
 			{
 				Key:   "faq",
@@ -106,16 +162,20 @@ Perdagangan dengan leverage dapat menimbulkan kerugian melebihi ekspektasi Anda.
 				Title: "Pertanyaan yang sering diajukan",
 				Items: []Item{
 					{
-						Label: "Apakah sistem memegang dana saya?",
-						Value: "Tidak. Dana tetap berada di akun broker Anda. Sistem hanya mengirim perintah eksekusi sesuai kewenangan yang Anda berikan.",
+						Label: "Apakah Imaginary Liquidity memegang atau mengelola dana saya?",
+						Value: "Tidak. Dana tetap berada di akun broker atas nama Anda. Platform hanya mengirimkan analisis sinyal dan perintah order sesuai aturan yang Anda aktifkan.",
 					},
 					{
-						Label: "Apakah saya bisa memakai akun yang sudah ada?",
-						Value: "Bisa. Anda menghubungkan akun broker yang sudah Anda miliki, tanpa memindahkan dana ke tempat lain.",
+						Label: "Apakah saya bisa memakai akun broker MT5 yang sudah ada?",
+						Value: "Bisa. Anda cukup memasang Konektor Lokal kami (MT5 EA, Desktop Windows, atau Android) pada akun MT5 yang sudah Anda miliki tanpa perlu memindahkan dana.",
 					},
 					{
-						Label: "Apa yang terjadi bila sinyal terlewat?",
-						Value: "Sinyal yang tidak dieksekusi tidak menghasilkan posisi. Tidak ada pengejaran harga otomatis, karena keputusan itu tetap milik Anda.",
+						Label: "Apakah saya bisa mengatur lot dan batas rugi berbeda di tiap akun?",
+						Value: "Bisa. Setiap akun memiliki pengaturan risiko per transaksi, batas harian, pilihan pair, mode Manual/Otomatis, serta aturan Auto Break Even dan Trailing SL secara terpisah.",
+					},
+					{
+						Label: "Apa yang terjadi jika koneksi perangkat sedang offline saat sinyal muncul?",
+						Value: "Order tidak akan dibuka secara paksa atau mengejar harga terlambat. Sinyal yang tidak tereksekusi tetap tercatat di tab Tidak Tereksekusi pada Jurnal lengkap dengan status pergerakan harganya untuk bahan evaluasi.",
 					},
 				},
 			},
@@ -126,47 +186,47 @@ Perdagangan dengan leverage dapat menimbulkan kerugian melebihi ekspektasi Anda.
 func pricing() Seed {
 	return Seed{
 		Slug:            "harga",
-		Eyebrow:         "Harga",
-		Title:           "Harga yang jelas, tanpa biaya tersembunyi.",
-		Lead:            "Setiap paket menampilkan manfaat dan batasannya. Biaya yang tampil adalah biaya yang Anda bayar; tidak ada potongan tambahan di luar yang tercantum.",
-		MetaTitle:       "Harga — Imaginary Liquidity",
-		MetaDescription: "Paket langganan Imaginary Liquidity beserta manfaat, batasan, dan kebijakan pengembalian dana.",
+		Eyebrow:         "Paket & Harga",
+		Title:           "Mulai gratis, upgrade saat Anda siap jalan otomatis.",
+		Lead:            "Pantau radar sinyal tanpa biaya di paket Free, lalu aktifkan eksekusi otomatis hingga multi-akun kapan pun Anda butuh.",
+		MetaTitle:       "Paket & Harga | Imaginary Liquidity",
+		MetaDescription: "Bandingkan paket Free, Basic, dan Plus Imaginary Liquidity untuk pantauan sinyal gratis, eksekusi otomatis multi-akun, dan Asisten ILA AI.",
 		Sections: []Section{
 			{
 				Key:   "perbandingan",
 				Kind:  KindTable,
-				Title: "Perbandingan paket",
-				Lead:  "Tabel ini disusun dari konfigurasi paket yang sama dengan yang dipakai sistem saat mengeksekusi.",
+				Title: "Bandingkan isi tiap paket",
+				Lead:  "Pilih kapasitas akun broker, jumlah pair, dan kuota fitur yang paling cocok dengan gaya trading Anda.",
 			},
 			{
 				Key:   "faq",
 				Kind:  KindFaq,
-				Title: "Pertanyaan seputar pembayaran",
-				Lead:  "Ketentuan pengembalian dana berlaku penuh pada semua paket dan dijelaskan lebih lanjut di halaman kebijakan.",
+				Title: "Pertanyaan seputar langganan",
+				Lead:  "Informasi mengenai siklus tagihan, perpindahan paket, dan ketentuan pengembalian dana.",
 				Items: []Item{
 					{
-						Label: "Kapan tagihan berikutnya ditarik?",
-						Value: "Langganan berlaku satu bulan dan diperpanjang pada tanggal yang sama. Anda menerima pemberitahuan sebelum perpanjangan berjalan.",
+						Label: "Bagaimana siklus penagihan langganan bekerja?",
+						Value: "Langganan ditagihkan per bulan sesuai paket yang Anda pilih. Anda dapat memantau tanggal jatuh tempo dan riwayat invoice langsung dari halaman Langganan di dashboard.",
 					},
 					{
-						Label: "Bisakah saya berhenti kapan saja?",
-						Value: "Bisa. Paket aktif sampai akhir periode yang sudah dibayar, lalu akun kembali ke paket gratis tanpa penghentian layanan mendadak.",
+						Label: "Bisakah saya upgrade, downgrade, atau berhenti kapan saja?",
+						Value: "Bisa. Anda dapat menaikkan paket kapan saja sesuai kebutuhan akun broker, atau menghentikan perpanjangan agar paket aktif tetap berjalan sampai akhir periode yang sudah dibayar.",
 					},
 					{
-						Label: "Apakah ada masa percobaan?",
-						Value: "Ada. Paket gratis dapat dipakai tanpa biaya dan tanpa batas waktu, dengan batasan jumlah akun dan instrumen yang lebih sempit.",
+						Label: "Apakah tersedia paket gratis sebelum berlangganan?",
+						Value: "Ya. Paket Free dapat digunakan tanpa batas waktu untuk memantau radar setup dan menerima sinyal entry harian sebelum Anda memutuskan beralih ke paket berbayar.",
 					},
 					{
-						Label: "Apakah biaya broker terpisah?",
-						Value: "Ya. Komisi, spread, dan biaya swap ditetapkan oleh broker Anda dan tidak termasuk dalam biaya langganan.",
+						Label: "Apakah biaya komisi atau spread broker sudah termasuk?",
+						Value: "Belum. Spread, komisi, dan swap ditetapkan langsung oleh broker Anda dan terpisah dari biaya langganan platform.",
 					},
 				},
 			},
 			{
 				Key:   "catatan",
 				Kind:  KindCallout,
-				Title: "Catatan sebelum memilih",
-				Body:  `Biaya langganan tidak sebanding dengan hasil trading, dan tidak ada paket yang menjamin keuntungan. Pilih paket berdasarkan seberapa banyak kendali yang ingin Anda pegang, bukan berdasarkan target keuntungan.`,
+				Title: "Catatan risiko",
+				Body:  `Langganan memberikan akses ke perangkat analisis, konektor eksekusi, dan jurnal trading. Hasil trading sepenuhnya bergantung pada kondisi pasar serta manajemen risiko yang Anda terapkan.`,
 			},
 		},
 	}
@@ -175,40 +235,40 @@ func pricing() Seed {
 func about() Seed {
 	return Seed{
 		Slug:            "tentang",
-		Eyebrow:         "Tentang",
-		Title:           "Membaca pasar dengan lebih tenang.",
-		Lead:            "Imaginary Liquidity dibangun untuk satu alasan sederhana: keputusan trading yang tenang lebih mungkin dipertahankan daripada keputusan yang terburu-buru. Kami bukan pialang, bukan penasihat keuangan, dan tidak mengelola dana siapa pun.",
-		MetaTitle:       "Tentang — Imaginary Liquidity",
-		MetaDescription: "Prinsip kerja Imaginary Liquidity, apa yang kami bangun, dan hal-hal yang sengaja tidak kami janjikan.",
+		Eyebrow:         "Tentang Kami",
+		Title:           "Dibuat agar trading Anda lebih disiplin, tanpa drama emosi.",
+		Lead:            "Banyak trader punya strategi bagus, tapi sering goyah saat eksekusi. Imaginary Liquidity membantu Anda menjalankan rencana trading secara otomatis dan konsisten, tanpa harus menempel di layar seharian.",
+		MetaTitle:       "Tentang Kami | Imaginary Liquidity",
+		MetaDescription: "Kenali alasan Imaginary Liquidity dibangun dan bagaimana platform ini membantu trader mengeksekusi strategi secara otomatis dan disiplin.",
 		Sections: []Section{
 			{
 				Key:   "ringkas",
 				Kind:  KindStats,
-				Title: "Ringkas",
+				Title: "Sekilas platform",
 				Items: []Item{
-					{Label: "Peran kami", Value: "Alat bantu analisis dan eksekusi, bukan pengelola dana."},
-					{Label: "Akun Anda", Value: "Tetap di broker Anda sendiri, atas nama Anda."},
-					{Label: "Panduan waktu", Value: "Jam pasar mengikuti New York; hitungan hari Anda mengikuti WIB."},
+					{Label: "Fokus utama", Value: "Radar sinyal otomatis, konektor MT5, dan proteksi posisi."},
+					{Label: "Kepemilikan dana", Value: "100% tetap berada di akun broker atas nama Anda."},
+					{Label: "Acuan waktu", Value: "Sesi pasar New York dengan reset kuota harian WIB."},
 				},
 			},
 			{
 				Key:   "bangun",
 				Kind:  KindCards,
-				Title: "Apa yang kami bangun",
+				Title: "Yang kami bangun untuk trader",
 				Items: []Item{
 					{
-						Label: "Alat yang menjelaskan dirinya",
-						Value: "Setiap sinyal membawa alasan dan batas risikonya. Alat yang tidak bisa menjelaskan mengapa ia mengambil tindakan sulit dipertanggungjawabkan.",
+						Label: "Aturan entry yang jelas",
+						Value: "Setiap sinyal hadir bersama titik Entry, Stop Loss, Take Profit, dan rasio RR yang jelas berdasarkan candle close.",
 						Icon:  "layers",
 					},
 					{
-						Label: "Kendali yang tetap di tangan Anda",
-						Value: "Kewenangan eksekusi diberikan oleh Anda, dan dapat dicabut kapan saja tanpa menutup akun.",
+						Label: "Akun tetap di kendali Anda",
+						Value: "Anda pegang kendali penuh atas profil risiko, mode Manual atau Otomatis, serta koneksi akun broker kapan saja.",
 						Icon:  "shield",
 					},
 					{
-						Label: "Catatan yang dapat diperiksa",
-						Value: "Aktivitas tercatat dan dapat ditinjau, sehingga penilaian atas kinerja bertumpu pada data, bukan ingatan.",
+						Label: "Evaluasi berbasis data asli",
+						Value: "Seluruh riwayat transaksi dan sinyal terlewat tersimpan lengkap bersama chart harga agar evaluasi performa lebih objektif.",
 						Icon:  "history",
 					},
 				},
@@ -216,22 +276,18 @@ func about() Seed {
 			{
 				Key:   "prinsip",
 				Kind:  KindProse,
-				Title: "Prinsip yang kami pegang",
-				Body: `**Tidak menjanjikan hasil.** Keuntungan tidak bisa dijanjikan oleh siapa pun. Yang bisa kami kerjakan adalah membuat prosesnya lebih tertata dan lebih mudah diperiksa.
+				Title: "Standar kerja kami",
+				Body: `Kami membangun perangkat lunak untuk trader yang ingin eksekusinya lebih rapi. Fokus kami adalah kecepatan pengiriman sinyal, kejelasan aturan setup, dan perlindungan posisi otomatis di akun broker Anda.
 
-**Menjelaskan batasan.** Setiap kemampuan di situs ini ditulis bersama batasannya. Kami memilih pengguna yang memahami risikonya daripada pengguna yang tertarik pada janji.
-
-**Data Anda bukan komoditas.** Data akun dipakai untuk menjalankan layanan dan memenuhi kewajiban hukum, bukan untuk dijual atau dipakai menargetkan iklan.
-
-**Perubahan yang tercatat.** Perubahan pada isi kebijakan, harga, dan konfigurasi akun dicatat agar dapat ditelusuri kembali.`,
+Privasi dan keamanan data pengguna menjadi prioritas utama. Informasi akun dan kredensial broker Anda digunakan semata-mata untuk menjalankan layanan yang Anda aktifkan, tanpa pernah diperjualbelikan ke pihak ketiga.`,
 			},
 			{
 				Key:   "tidak",
 				Kind:  KindCallout,
-				Title: "Yang tidak kami janjikan",
-				Body: `Kami tidak menjanjikan keuntungan, tidak menampilkan proyeksi hasil, dan tidak memberi rekomendasi beli atau jual atas instrumen tertentu. Kami juga tidak menjanjikan bahwa setiap sinyal akan menguntungkan — sebagian sinyal memang berakhir dengan kerugian, dan itu bagian dari cara kerja trading yang jujur diakui.
+				Title: "Posisi kami sebagai penyedia teknologi",
+				Body: `Imaginary Liquidity adalah penyedia perangkat lunak analisis dan eksekusi trading, bukan pialang, bukan pengelola dana, dan bukan penasihat keuangan. Kami tidak menjanjikan keuntungan pasti karena setiap aktivitas trading memiliki risiko kerugian pasar.
 
-Bila ada pihak yang menjanjikan keuntungan atas nama kami, itu bukan pernyataan resmi kami.`,
+Apabila ada pihak luar yang menjanjikan profit tetap atas nama Imaginary Liquidity, pernyataan tersebut tidak mewakili kami.`,
 			},
 		},
 	}
@@ -241,50 +297,50 @@ func help() Seed {
 	return Seed{
 		Slug:            "bantuan",
 		Eyebrow:         "Pusat Bantuan",
-		Title:           "Panduan yang bisa diikuti langkah demi langkah.",
-		Lead:            "Mulai dari menyiapkan akun, menghubungkan broker, sampai membaca tagihan. Bila ada yang belum terjawab, tim dukungan membalas pada hari kerja.",
-		MetaTitle:       "Pusat Bantuan — Imaginary Liquidity",
-		MetaDescription: "Panduan memulai, mengatur strategi, menghubungkan akun broker, tagihan, dan keamanan akun Imaginary Liquidity.",
+		Title:           "Butuh panduan? Semua langkahnya ada di sini.",
+		Lead:            "Cari panduan mulai dari aktivasi akun, pasang konektor MT5, atur risiko, sampai cara baca zona waktu. Masih bingung? Tim dukungan kami siap bantu.",
+		MetaTitle:       "Pusat Bantuan | Imaginary Liquidity",
+		MetaDescription: "Panduan langkah demi langkah penggunaan Imaginary Liquidity: aktivasi akun, strategi ILA, konektor MT5, tagihan, keamanan, dan zona waktu.",
 		Sections: []Section{
 			{
 				Key:   "topik",
 				Kind:  KindCards,
 				Title: "Topik panduan",
-				Lead:  "Pilih topik yang paling dekat dengan pertanyaan Anda.",
+				Lead:  "Pilih topik yang sesuai dengan kebutuhan Anda.",
 				Items: []Item{
 					{
 						Label: "Memulai",
-						Value: "Membuat akun, menyelesaikan verifikasi surel, dan mengenali tampilan utama panel.",
+						Value: "Aktivasi akun, pengaturan risiko awal, dan menghubungkan notifikasi Telegram.",
 						Icon:  "book",
 						Href:  "/bantuan/memulai",
 					},
 					{
-						Label: "Strategi",
-						Value: "Memilih instrumen yang dipantau, membaca sinyal, dan meninjau hasil eksekusi.",
+						Label: "Strategi & Sinyal",
+						Value: "Cara kerja ILA 2.0 & 3.0, Time Cycle, konfirmasi CISD, dan alasan sinyal disaring.",
 						Icon:  "layers",
 						Href:  "/bantuan/strategi",
 					},
 					{
-						Label: "Akun broker",
-						Value: "Menghubungkan akun yang sudah ada, mengatur kewenangan eksekusi, dan membukanya kembali.",
+						Label: "Akun Broker & Konektor",
+						Value: "Menghubungkan akun MT5 lewat EA, Desktop Windows, Android, maupun API broker.",
 						Icon:  "plug",
 						Href:  "/bantuan/akun-broker",
 					},
 					{
-						Label: "Tagihan",
-						Value: "Membaca invoice, memahami perpanjangan, dan mengajukan pengembalian dana.",
+						Label: "Tagihan & Langganan",
+						Value: "Siklus pembayaran bulanan, upgrade paket, promo voucher, dan ketentuan refund.",
 						Icon:  "card",
 						Href:  "/bantuan/tagihan",
 					},
 					{
-						Label: "Keamanan",
-						Value: "Mengaktifkan autentikasi dua faktor, mengelola sesi perangkat, dan kode pemulihan.",
+						Label: "Keamanan Akun",
+						Value: "Autentikasi dua faktor (2FA), pengelolaan sesi aktif, dan pengamanan akun.",
 						Icon:  "shield",
 						Href:  "/bantuan/keamanan",
 					},
 					{
-						Label: "Zona waktu",
-						Value: "Memahami mengapa jam pasar mengikuti New York sementara hitungan hari Anda mengikuti WIB.",
+						Label: "Sesi Pasar & Zona Waktu",
+						Value: "Memahami peran jam New York untuk sesi pasar dan WIB untuk reset kuota harian.",
 						Icon:  "clock",
 						Href:  "/bantuan/zona-waktu",
 					},
@@ -293,10 +349,10 @@ func help() Seed {
 			{
 				Key:   "kontak",
 				Kind:  KindProse,
-				Title: "Bila panduan belum menjawab",
-				Body: `Kirim pertanyaan Anda ke **dukungan@rekavia.com**. Sertakan alamat surel akun dan, bila menyangkut transaksi, nomor invoice agar kami dapat menelusuri tanpa meminta data tambahan.
+				Title: "Masih butuh bantuan langsung?",
+				Body: `Hubungi tim dukungan kami melalui email ke **dukungan@rekavia.com**. Sertakan alamat email akun dan nomor invoice (jika terkait tagihan) agar tim kami dapat langsung menelusuri kendala Anda.
 
-Kami membalas pada hari kerja. Untuk kejadian yang berdampak pada eksekusi, tuliskan "URGENT" pada judul surel.`,
+Tim dukungan beroperasi pada hari kerja. Untuk kendala teknis yang memengaruhi eksekusi, cantumkan kata "URGENT" pada subjek email.`,
 			},
 		},
 	}
@@ -305,23 +361,23 @@ Kami membalas pada hari kerja. Untuk kejadian yang berdampak pada eksekusi, tuli
 func legal() Seed {
 	return Seed{
 		Slug:            "legal",
-		Eyebrow:         "Legal",
-		Title:           "Dokumen yang mengatur hubungan kita.",
-		Lead:            "Seluruh dokumen resmi Imaginary Liquidity dikumpulkan di satu tempat. Setiap dokumen bernomor agar dapat dirujuk, dicetak, dan ditautkan langsung ke bagian tertentu.",
-		MetaTitle:       "Dokumen Legal — Imaginary Liquidity",
-		MetaDescription: "Kebijakan privasi, syarat layanan, disclaimer risiko, kebijakan pengembalian dana, dan penggunaan wajar Imaginary Liquidity.",
+		Eyebrow:         "Legal Center",
+		Title:           "Dokumen Legal & Kebijakan Layanan.",
+		Lead:            "Seluruh syarat penggunaan, kebijakan privasi, pengungkapan risiko trading, kebijakan pengembalian dana, dan aturan penggunaan wajar Imaginary Liquidity tersedia terbuka di sini.",
+		MetaTitle:       "Legal Center | Imaginary Liquidity",
+		MetaDescription: "Syarat & Ketentuan, Kebijakan Privasi, Disclaimer Risiko Trading, Kebijakan Pengembalian Dana, dan Kebijakan Penggunaan Wajar Imaginary Liquidity.",
 		Sections: []Section{
 			{
 				Key:   "kapan",
 				Kind:  KindTable,
-				Title: "Kapan persetujuan diminta",
-				Lead:  "Dokumen tidak diminta sekaligus. Persetujuan mengikuti kewajiban yang relevan saat itu.",
+				Title: "Ringkasan dokumen",
+				Lead:  "Setiap dokumen mencantumkan nomor versi dan tanggal berlaku secara transparan.",
 			},
 			{
 				Key:   "catatan",
 				Kind:  KindCallout,
-				Title: "Versi yang berlaku",
-				Body:  `Dokumen yang tampil di sini adalah versi yang sedang berlaku beserta tanggal berlakunya. Versi lama tetap tersimpan, sehingga persetujuan yang pernah Anda berikan dapat ditelusuri kembali.`,
+				Title: "Pembaruan dokumen",
+				Body:  `Versi yang tampil di halaman ini adalah versi resmi yang sedang berlaku. Apabila terdapat pembaruan material, kami mencantumkan versi baru beserta tanggal efektifnya.`,
 			},
 		},
 	}

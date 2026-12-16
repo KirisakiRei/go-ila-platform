@@ -35,6 +35,8 @@ type LegalRepository interface {
 
 	// SeedInitialDrafts menerbitkan versi 1 dokumen yang belum pernah ada.
 	SeedInitialDrafts(ctx context.Context, drafts []legal.Draft, at time.Time) (int, error)
+	// RefreshSystemDrafts menyinkronkan isi versi 1 bawaan sistem tanpa memicu re-accept.
+	RefreshSystemDrafts(ctx context.Context, drafts []legal.Draft, at time.Time) (int, error)
 }
 
 type legalRepository struct {
