@@ -5,6 +5,7 @@ import { ArrowRight, CheckCircle2, Loader2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '@/lib/api-error'
 import { inviteRequestApi } from '@/lib/invite-api'
+import { pickLang, usePublicLang } from '@/lib/public-lang'
 import { TurnstileWidget } from '@/components/security/TurnstileWidget'
 import { SocialLinksRow } from './SocialLinksRow'
 import type { SocialLinks } from '@/types/system'
@@ -65,6 +66,7 @@ export function InviteRequestSection({
   socialLinks,
   turnstileSiteKey,
 }: InviteRequestSectionProps) {
+  const [lang] = usePublicLang()
   const prefersReducedMotion = useReducedMotion() ?? false
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -81,7 +83,7 @@ export function InviteRequestSection({
 
   function lockAsSubmitted(cleanName: string, cleanEmail: string) {
     const record: SubmittedRecord = {
-      name: cleanName || 'Anda',
+      name: cleanName || pickLang(lang, 'there', 'Anda'),
       email: cleanEmail,
       submittedAt: Date.now(),
     }
@@ -115,7 +117,11 @@ export function InviteRequestSection({
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : 'Permohonan belum berhasil dikirim. Silakan coba lagi sebentar lagi.',
+          : pickLang(
+              lang,
+              'Request could not be submitted. Please try again shortly.',
+              'Permohonan belum berhasil dikirim. Silakan coba lagi sebentar lagi.',
+            ),
       )
     },
   })
@@ -125,15 +131,25 @@ export function InviteRequestSection({
     if (submittedRecord || submitMutation.isPending) return
     setErrorMessage(null)
     if (name.trim().length < 2) {
-      setErrorMessage('Nama minimal 2 karakter.')
+      setErrorMessage(
+        pickLang(lang, 'Name must be at least 2 characters.', 'Nama minimal 2 karakter.'),
+      )
       return
     }
     if (!email.trim().includes('@')) {
-      setErrorMessage('Masukkan alamat email yang valid.')
+      setErrorMessage(
+        pickLang(lang, 'Please enter a valid email address.', 'Masukkan alamat email yang valid.'),
+      )
       return
     }
     if (cleanSiteKey && !turnstileToken) {
-      setErrorMessage('Selesaikan verifikasi keamanan sebelum mengirim permohonan.')
+      setErrorMessage(
+        pickLang(
+          lang,
+          'Please complete the security verification before submitting.',
+          'Selesaikan verifikasi keamanan sebelum mengirim permohonan.',
+        ),
+      )
       return
     }
     submitMutation.mutate()
@@ -150,15 +166,20 @@ export function InviteRequestSection({
           <div className="flex flex-col justify-between space-y-6 lg:col-span-5">
             <div className="space-y-3">
               <p className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-zinc-400">
-                Akses Undangan
+                {pickLang(lang, 'Invite Access', 'Akses Undangan')}
               </p>
-              <h2 className="text-3xl font-semibold leading-[1.12] tracking-tight sm:text-4xl">
-                <span className="text-white">Akses dibuka terbatas</span>{' '}
-                <span className="text-zinc-400">lewat undangan.</span>
+              <h2 className="text-balance text-3xl font-semibold leading-[1.12] tracking-tight sm:text-4xl">
+                <span className="text-white">
+                  {pickLang(lang, 'Invite-only access.', 'Akses terbatas')}
+                </span>{' '}
+                {lang === 'id' && <span className="text-zinc-400">lewat undangan.</span>}
               </h2>
               <p className="max-w-md text-[14px] leading-relaxed text-zinc-300">
-                Ajukan akses sekarang untuk masuk antrean gelombang berikutnya. Cukup isi nama dan
-                email, tanpa kata sandi atau data broker.
+                {pickLang(
+                  lang,
+                  'Request access to join the next onboarding wave. Only your name and email are required, no password or broker details.',
+                  'Ajukan akses sekarang untuk masuk antrean gelombang berikutnya. Cukup isi nama dan email, tanpa kata sandi atau data broker.',
+                )}
               </p>
             </div>
 
@@ -169,18 +190,21 @@ export function InviteRequestSection({
                 href="/app/login"
                 className="inline-flex items-center gap-1.5 text-[13px] font-medium text-white underline underline-offset-4 transition-colors hover:text-zinc-300"
               >
-                Sudah punya akun? Masuk
+                {pickLang(lang, 'Already have an account? Sign in', 'Sudah punya akun? Masuk')}
               </a>
             </div>
 
             <p className="max-w-md pt-2 text-[12px] leading-relaxed text-zinc-400">
-              Perdagangan mata uang dan derivatif memiliki risiko kerugian tinggi. Imaginary
-              Liquidity adalah perangkat analisis dan eksekusi trading, bukan nasihat keuangan.{' '}
+              {pickLang(
+                lang,
+                'Trading forex and derivatives carries a high risk of loss. Imaginary Liquidity is trading analysis and execution software, not financial advice.',
+                'Perdagangan mata uang dan derivatif memiliki risiko kerugian tinggi. Imaginary Liquidity adalah perangkat analisis dan eksekusi trading, bukan nasihat keuangan.',
+              )}{' '}
               <Link
                 to="/legal/risk"
                 className="text-zinc-200 underline underline-offset-4 transition-colors hover:text-white"
               >
-                Disclaimer Risiko
+                {pickLang(lang, 'Risk Disclaimer', 'Disclaimer Risiko')}
               </Link>
             </p>
           </div>
@@ -200,16 +224,29 @@ export function InviteRequestSection({
                   </div>
                   <div className="space-y-1.5">
                     <h3 className="text-lg font-semibold tracking-tight text-white">
-                      Permohonan akses diterima
+                      {pickLang(lang, 'Access request received', 'Permohonan akses diterima')}
                     </h3>
                     <p className="text-[13px] leading-relaxed text-zinc-300">
-                      Terima kasih, <strong className="text-white">{submittedRecord.name}</strong>.
-                      Permohonan untuk{' '}
-                      <span className="break-all font-mono text-zinc-200">
-                        {submittedRecord.email}
-                      </span>{' '}
-                      sudah masuk antrean tinjauan. Tautan undangan akan dikirim ke email Anda bila
-                      disetujui.
+                      {lang === 'en' ? (
+                        <>
+                          Thank you, <strong className="text-white">{submittedRecord.name}</strong>.
+                          Your request for{' '}
+                          <span className="break-all font-mono text-zinc-200">
+                            {submittedRecord.email}
+                          </span>{' '}
+                          is now in the review queue. We will email your invite link once approved.
+                        </>
+                      ) : (
+                        <>
+                          Terima kasih, <strong className="text-white">{submittedRecord.name}</strong>
+                          . Permohonan untuk{' '}
+                          <span className="break-all font-mono text-zinc-200">
+                            {submittedRecord.email}
+                          </span>{' '}
+                          sudah masuk antrean tinjauan. Tautan undangan akan dikirim ke email Anda
+                          bila disetujui.
+                        </>
+                      )}
                     </p>
                   </div>
                   <button
@@ -218,7 +255,7 @@ export function InviteRequestSection({
                     className="inline-flex w-full cursor-default items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/10 px-4 py-2 text-[13px] font-medium text-zinc-200 sm:w-auto"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5 text-white" aria-hidden="true" />
-                    Sudah Diajukan
+                    {pickLang(lang, 'Request Submitted', 'Sudah Diajukan')}
                   </button>
                 </motion.div>
               ) : (
@@ -240,7 +277,8 @@ export function InviteRequestSection({
                         htmlFor="invite-req-name"
                         className="block text-[12px] font-medium text-zinc-200"
                       >
-                        Nama / Panggilan <span className="text-zinc-500">*</span>
+                        {pickLang(lang, 'Name', 'Nama / Panggilan')}{' '}
+                        <span className="text-zinc-500">*</span>
                       </label>
                       <input
                         id="invite-req-name"
@@ -249,7 +287,7 @@ export function InviteRequestSection({
                         maxLength={100}
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="Nama Anda"
+                        placeholder={pickLang(lang, 'Your name', 'Nama Anda')}
                         className="w-full rounded-lg border border-white/15 bg-black/40 px-3.5 py-2.5 text-[13px] text-white placeholder:text-zinc-500 transition-colors focus:border-white/40 focus:outline-none"
                       />
                     </div>
@@ -268,7 +306,7 @@ export function InviteRequestSection({
                         maxLength={150}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="nama@email.com"
+                        placeholder={pickLang(lang, 'you@email.com', 'nama@email.com')}
                         className="w-full rounded-lg border border-white/15 bg-black/40 px-3.5 py-2.5 text-[13px] text-white placeholder:text-zinc-500 transition-colors focus:border-white/40 focus:outline-none"
                       />
                     </div>
@@ -279,7 +317,10 @@ export function InviteRequestSection({
                       htmlFor="invite-req-contact"
                       className="block text-[12px] font-medium text-zinc-200"
                     >
-                      Telegram / Discord <span className="text-zinc-500">(opsional)</span>
+                      Telegram / Discord{' '}
+                      <span className="text-zinc-500">
+                        {pickLang(lang, '(optional)', '(opsional)')}
+                      </span>
                     </label>
                     <input
                       id="invite-req-contact"
@@ -297,7 +338,10 @@ export function InviteRequestSection({
                       htmlFor="invite-req-note"
                       className="block text-[12px] font-medium text-zinc-200"
                     >
-                      Catatan singkat <span className="text-zinc-500">(opsional)</span>
+                      {pickLang(lang, 'Short note', 'Catatan singkat')}{' '}
+                      <span className="text-zinc-500">
+                        {pickLang(lang, '(optional)', '(opsional)')}
+                      </span>
                     </label>
                     <textarea
                       id="invite-req-note"
@@ -305,7 +349,11 @@ export function InviteRequestSection({
                       maxLength={500}
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
-                      placeholder="Pair fokus atau gaya trading Anda"
+                      placeholder={pickLang(
+                        lang,
+                        'Preferred pairs or trading style',
+                        'Pair fokus atau gaya trading Anda',
+                      )}
                       className="w-full resize-none rounded-lg border border-white/15 bg-black/40 px-3.5 py-2.5 text-[13px] text-white placeholder:text-zinc-500 transition-colors focus:border-white/40 focus:outline-none"
                     />
                   </div>
@@ -337,11 +385,11 @@ export function InviteRequestSection({
                       {submitMutation.isPending ? (
                         <>
                           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                          Mengirim…
+                          {pickLang(lang, 'Submitting…', 'Mengirim…')}
                         </>
                       ) : (
                         <>
-                          Ajukan Bergabung
+                          {pickLang(lang, 'Request Access', 'Ajukan Bergabung')}
                           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                         </>
                       )}

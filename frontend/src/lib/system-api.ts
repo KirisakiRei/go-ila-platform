@@ -85,11 +85,13 @@ export const adminCmsApi = {
 
 /** Konten publik: dibaca halaman bantuan dan dashboard tanpa sesi. */
 export const publicContentApi = {
-  faq: () => request<FaqItem[]>('/faq'),
+  faq: (lang?: 'en' | 'id') =>
+    request<FaqItem[]>(lang === 'en' ? '/faq?lang=en' : '/faq'),
   announcements: () => request<AnnouncementItem[]>('/announcements'),
   status: () => request<PublicStatus>('/status'),
   /** Isi halaman publik dikelola admin; halaman menampilkan keadaan kosong bila belum ada. */
-  page: (slug: string) => request<PageContent>(`/pages/${slug}`),
+  page: (slug: string, lang?: 'en' | 'id') =>
+    request<PageContent>(lang === 'en' ? `/pages/${slug}?lang=en` : `/pages/${slug}`),
   /**
    * Ringkasan arah sinyal terakhir untuk halaman depan.
    *

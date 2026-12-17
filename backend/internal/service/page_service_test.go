@@ -201,6 +201,29 @@ func TestJenisBagianTidakDikenalDitolak(t *testing.T) {
 	}
 }
 
+func TestPublicByLangMenghormatiTerbitDanMengembalikanEN(t *testing.T) {
+	store := newMemPageStore()
+	seedPage(store, "fitur", true)
+	seedPage(store, "tentang", false)
+	svc := service.NewPageService(store)
+
+	enPage, err := svc.PublicByLang(context.Background(), "fitur", "en")
+	if err != nil {
+		t.Fatalf("PublicByLang(fitur, en) gagal: %v", err)
+	}
+	if enPage.Title != "Trade your plan, not your screen" {
+		t.Fatalf("judul EN tidak sesuai: %q", enPage.Title)
+	}
+	if len(enPage.Sections) == 0 {
+		t.Fatal("section EN tidak boleh kosong")
+	}
+
+	// Halaman draft tetap ditolak walau diminta dalam bahasa Inggris.
+	if _, err := svc.PublicByLang(context.Background(), "tentang", "en"); err == nil {
+		t.Fatal("halaman draft tidak boleh terbuka saat lang=en")
+	}
+}
+
 func TestButirTanpaJudulDitolak(t *testing.T) {
 	store := newMemPageStore()
 	seedPage(store, "fitur", true)

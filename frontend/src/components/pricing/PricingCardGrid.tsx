@@ -2,6 +2,7 @@ import { useMemo, useState, type KeyboardEvent } from 'react'
 import { ArrowRight, CalendarClock, Check } from 'lucide-react'
 import { formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { isPlusTier, tierRank } from '@/lib/tier'
+import { pickLang, type PublicLang } from '@/lib/public-lang'
 import { cn } from '@/lib/utils'
 import { getPlanCardCopy } from '@/pages/public/lib/plan-benefits'
 import type { PublicPlan } from '@/types/admin'
@@ -49,6 +50,8 @@ export type PricingCardGridProps = {
   initialPlusCode?: Tier
   /** Mode undangan aktif di situs publik: CTA publik diarahkan ke formulir pengajuan akses. */
   inviteOnly?: boolean
+  /** Bahasa tampilan kartu (default 'id' agar halaman Billing/Admin internal tetap konsisten). */
+  lang?: PublicLang
 }
 
 export function PricingCardGrid({
@@ -62,6 +65,7 @@ export function PricingCardGrid({
   onPlusVariantChange,
   initialPlusCode,
   inviteOnly = false,
+  lang = 'id',
 }: PricingCardGridProps) {
   const planByCode = useMemo(() => {
     const map = new Map<string, PublicPlan>()
@@ -123,7 +127,7 @@ export function PricingCardGrid({
   return (
     <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-3 lg:gap-6">
       {cards.map(({ key, plan, highlight }) => {
-        const copy = getPlanCardCopy(plan)
+        const copy = getPlanCardCopy(plan, lang)
         // Promo voucher hanya ditampilkan pada mode publik atau user billing dengan paket Free.
         const activePromo = mode === 'billing' && currentTier !== 'free' ? undefined : plan.active_promo
         const hasPromoPrice =
@@ -178,14 +182,14 @@ export function PricingCardGrid({
           } else {
             ctaLabel =
               hasPromoPrice && effectivePriceCents === 0
-                ? 'Klaim Gratis Bulan Pertama'
+                ? pickLang(lang, 'Claim 1st Month Free', 'Klaim Gratis Bulan Pertama')
                 : key === 'plus'
-                  ? 'Pilih Plus'
-                  : 'Pilih Basic'
+                  ? pickLang(lang, 'Choose Plus', 'Pilih Plus')
+                  : pickLang(lang, 'Choose Basic', 'Pilih Basic')
             ctaAction = 'checkout'
           }
         } else if (hasPromoPrice && effectivePriceCents === 0) {
-          ctaLabel = 'Klaim Gratis Bulan Pertama'
+          ctaLabel = pickLang(lang, 'Claim 1st Month Free', 'Klaim Gratis Bulan Pertama')
         }
 
         const articleClass = isPublicTone
@@ -254,10 +258,12 @@ export function PricingCardGrid({
 
               {key === 'plus' && availablePlusOptions.length > 1 ? (
                 <div className="flex items-center gap-1.5">
-                  <span className={cn('text-[11px] font-medium', mutedTextClass)}>Akun</span>
+                  <span className={cn('text-[11px] font-medium', mutedTextClass)}>
+                    {pickLang(lang, 'Accounts', 'Akun')}
+                  </span>
                   <div
                     role="tablist"
-                    aria-label="Pilih jumlah akun paket Plus"
+                    aria-label={pickLang(lang, 'Select Plus account limit', 'Pilih jumlah akun paket Plus')}
                     className={cn(
                       'inline-flex items-center rounded-lg p-0.5',
                       isPublicTone && highlight
@@ -273,7 +279,9 @@ export function PricingCardGrid({
                           type="button"
                           role="tab"
                           aria-selected={active}
-                          aria-label={`Plus ${opt.accounts} akun`}
+                          aria-label={
+                            lang === 'en' ? `Plus ${opt.accounts} accounts` : `Plus ${opt.accounts} akun`
+                          }
                           onClick={() => handleSelectPlusVariant(opt.code)}
                           onKeyDown={(e) => handlePlusTabKeyDown(e, idx)}
                           className={cn(
@@ -328,18 +336,15 @@ export function PricingCardGrid({
                       )}
                     >
                       {activePromo.badge ||
-                        (effectivePriceCents === 0 ? 'Promo Gratis Bulan ke-1' : 'Promo Aktif')}
+                        (effectivePriceCents === 0
+                          ? pickLang(lang, '1st Month Free Promo', 'Promo Gratis Bulan ke-1')
+                          : pickLang(lang, 'Active Promo', 'Promo Aktif'))}
                     </span>
                   </>
-                ) : showCompareAt ? (
+                ) : showCompareAt && plan.compare_at_usd_cents ? (
                   <>
-                    <span
-                      className={cn(
-                        'text-[13px] font-medium line-through tabular-nums',
-                        mutedTextClass,
-                      )}
-                    >
-                      {formatUSD(plan.compare_at_usd_cents ?? 0)}
+                    <span className={cn('text-[13px] line-through tabular-nums', mutedTextClass)}>
+                      {formatUSD(plan.compare_at_usd_cents)}
                     </span>
                     <span
                       className={cn(
@@ -349,11 +354,11 @@ export function PricingCardGrid({
                           : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
                       )}
                     >
-                      Hemat {discountPct}%
+                      {pickLang(lang, `Save ${discountPct}%`, `Hemat ${discountPct}%`)}
                     </span>
                   </>
                 ) : (
-                  <span className="sr-only">Harga standar</span>
+                  <span className="sr-only">{pickLang(lang, 'Standard price', 'Harga standar')}</span>
                 )}
               </div>
 
@@ -363,25 +368,35 @@ export function PricingCardGrid({
                 </span>
                 <span className={cn('text-[13px]', mutedTextClass)}>
                   {plan.price_usd_cents === 0
-                    ? '/ selamanya'
+                    ? pickLang(lang, '/ forever', '/ selamanya')
                     : hasPromoPrice
-                      ? '/ bulan pertama'
-                      : '/ bulan'}
+                      ? pickLang(lang, '/ first month', '/ bulan pertama')
+                      : pickLang(lang, '/ month', '/ bulan')}
                 </span>
               </div>
 
               <p className={cn('mt-1.5 min-h-[18px] text-[12px] tabular-nums', mutedTextClass)}>
                 {plan.price_usd_cents === 0
-                  ? 'Tanpa kartu kredit'
+                  ? pickLang(lang, 'No credit card required', 'Tanpa kartu kredit')
                   : hasPromoPrice && activePromo
-                    ? `Bulan berikutnya ${formatUSD(plan.price_usd_cents)}/bln${
-                        activePromo.max_redemptions > 0
-                          ? ` · Sisa ${activePromo.remaining_quota} slot`
-                          : ''
-                      }`
+                    ? lang === 'en'
+                      ? `Then ${formatUSD(plan.price_usd_cents)}/mo${
+                          activePromo.max_redemptions > 0
+                            ? ` · ${activePromo.remaining_quota} slots left`
+                            : ''
+                        }`
+                      : `Bulan berikutnya ${formatUSD(plan.price_usd_cents)}/bln${
+                          activePromo.max_redemptions > 0
+                            ? ` · Sisa ${activePromo.remaining_quota} slot`
+                            : ''
+                        }`
                     : plan.estimated_idr
-                      ? `≈ ${formatIDR(plan.estimated_idr)} / bulan`
-                      : 'Ditagih bulanan'}
+                      ? pickLang(
+                          lang,
+                          `≈ ${formatIDR(plan.estimated_idr)} / month`,
+                          `≈ ${formatIDR(plan.estimated_idr)} / bulan`,
+                        )
+                      : pickLang(lang, 'Billed monthly', 'Ditagih bulanan')}
               </p>
             </div>
 
@@ -400,7 +415,9 @@ export function PricingCardGrid({
                   }
                   className={ctaClass}
                 >
-                  <span>{inviteOnly ? 'Ajukan Akses' : ctaLabel}</span>
+                  <span>
+                    {inviteOnly ? pickLang(lang, 'Request Access', 'Ajukan Akses') : ctaLabel}
+                  </span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </a>
               ) : mode === 'preview' ? (
@@ -434,7 +451,11 @@ export function PricingCardGrid({
                   : mode === 'billing' && ctaAction === 'downgrade'
                     ? 'Berlaku setelah periode aktif berakhir'
                     : hasPromoPrice && activePromo?.require_discord_link
-                      ? 'Syarat promo: email terverifikasi dan akun Discord tertaut'
+                      ? pickLang(
+                          lang,
+                          'Promo terms: verified email & linked Discord account',
+                          'Syarat promo: email terverifikasi dan akun Discord tertaut',
+                        )
                       : (copy.microCopy ?? '')}
               </p>
             </div>

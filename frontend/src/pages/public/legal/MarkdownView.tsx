@@ -24,12 +24,27 @@ const CALLOUT_CONFIG: Record<
   },
 }
 
+const CALLOUT_LABEL_EN: Record<CalloutTone, string> = {
+  penting: 'Important',
+  perhatian: 'Notice',
+  catatan: 'Note',
+}
+
 /**
  * MarkdownView merender blok dokumen dengan gaya editorial: judul pasal yang
  * bisa ditautkan, blok peringatan, dan tabel klasifikasi yang mudah dipindai.
  */
-export function MarkdownView({ source, className }: { source: string; className?: string }) {
+export function MarkdownView({
+  source,
+  className,
+  lang = 'id',
+}: {
+  source: string
+  className?: string
+  lang?: 'id' | 'en'
+}) {
   const blocks = parseMarkdown(source)
+  const calloutLabels = lang === 'en' ? CALLOUT_LABEL_EN : CALLOUT_LABEL
 
   return (
     <div className={cn('text-[15px] leading-[1.8] text-[#3f3f46]', className)}>
@@ -109,10 +124,11 @@ export function MarkdownView({ source, className }: { source: string; className?
           case 'callout': {
             const config = CALLOUT_CONFIG[block.tone]
             const Icon = config.icon
+            const toneLabel = calloutLabels[block.tone]
             return (
               <aside
                 key={key}
-                aria-label={CALLOUT_LABEL[block.tone]}
+                aria-label={toneLabel}
                 /* `p-4.5 sm:p-5.5` yang lama tidak pernah dihasilkan compiler
                    Tailwind (skala spacing proyek berhenti di 4), sehingga blok
                    ini tampil tanpa padding sama sekali dan isinya menempel ke
@@ -131,10 +147,12 @@ export function MarkdownView({ source, className }: { source: string; className?
                       config.label,
                     )}
                   >
-                    {CALLOUT_LABEL[block.tone]}
+                    {toneLabel}
                   </p>
                 </div>
-                {block.title && block.title !== CALLOUT_LABEL[block.tone] && (
+                {block.title &&
+                  block.title !== CALLOUT_LABEL[block.tone] &&
+                  block.title !== toneLabel && (
                   <p className="mt-2 text-[14.5px] font-semibold">
                     {renderInlineBlock(block.title, `${key}-judul`)}
                   </p>

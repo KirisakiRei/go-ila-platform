@@ -144,26 +144,31 @@ export function formatDate(value: string | null | undefined): string {
  * Waktu yang belum lewat (selisih negatif, mis. jam server sedikit di depan)
  * diperlakukan sebagai "baru saja", bukan tanggal masa depan.
  */
-export function formatRelativeTime(value: string | null | undefined, now?: Date): string {
+export function formatRelativeTime(
+  value: string | null | undefined,
+  now?: Date,
+  lang: 'id' | 'en' = 'id',
+): string {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
 
   const acuan = now ?? new Date()
   const detik = Math.floor((acuan.getTime() - date.getTime()) / 1000)
-  if (detik < 60) return 'baru saja'
+  if (detik < 60) return lang === 'en' ? 'just now' : 'baru saja'
 
   const menit = Math.floor(detik / 60)
-  if (menit < 60) return `${menit} menit lalu`
+  if (menit < 60) return lang === 'en' ? `${menit}m ago` : `${menit} menit lalu`
 
   const jam = Math.floor(menit / 60)
-  if (jam < 24) return `${jam} jam lalu`
+  if (jam < 24) return lang === 'en' ? `${jam}h ago` : `${jam} jam lalu`
 
   const hari = Math.floor(jam / 24)
-  if (hari < 30) return `${hari} hari lalu`
+  if (hari < 30) return lang === 'en' ? `${hari}d ago` : `${hari} hari lalu`
 
   const bulan = Math.floor(hari / 30)
-  if (bulan < 12) return `${bulan} bulan lalu`
+  if (bulan < 12) return lang === 'en' ? `${bulan}mo ago` : `${bulan} bulan lalu`
 
-  return `${Math.floor(bulan / 12)} tahun lalu`
+  const tahun = Math.floor(bulan / 12)
+  return lang === 'en' ? `${tahun}y ago` : `${tahun} tahun lalu`
 }

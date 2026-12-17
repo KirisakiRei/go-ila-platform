@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import LandingPage from '@/pages/public/LandingPage'
 import { PublicLayout } from '@/pages/public/PublicLayout'
 import { inviteRequestApi } from '@/lib/invite-api'
+import { PUBLIC_LANG_STORAGE_KEY, setPublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
 import type { PublicStatus } from '@/types/system'
 
@@ -66,10 +67,11 @@ function renderPublicLanding() {
 describe('LandingPage & PublicLayout', () => {
   afterEach(() => {
     window.localStorage.clear()
+    setPublicLang('en')
     vi.restoreAllMocks()
   })
 
-  it('menampilkan susunan beranda baru, storyline ILA, form undangan, sosmed, dan menyembunyikan harga/trial', async () => {
+  it('menampilkan susunan beranda baru dalam EN default, toggle ke ID, storyline ILA, form undangan, sosmed, dan menyembunyikan harga/trial', async () => {
     vi.spyOn(publicContentApi, 'status').mockResolvedValue(makePublicStatus('normal'))
     vi.spyOn(publicContentApi, 'signalPreview').mockResolvedValue(EMPTY_SIGNAL_PREVIEW)
 
@@ -92,11 +94,11 @@ describe('LandingPage & PublicLayout', () => {
     expect(screen.queryByText(/Cakupan pantauan dan/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/Mulai Trial 7 Hari/i)).not.toBeInTheDocument()
 
-    // Disclaimer risiko tetap hadir dan tidak ada janji keuntungan.
+    // Disclaimer risiko tetap hadir (default EN) dan tidak ada janji keuntungan.
     expect(
-      screen.getByText(/Perdagangan mata uang dan derivatif memiliki risiko kerugian tinggi/i),
+      screen.getByText(/Trading forex and derivatives carries a high risk of loss/i),
     ).toBeInTheDocument()
-    expect(screen.queryByText(/profit pasti/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/guaranteed profit/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/win rate/i)).not.toBeInTheDocument()
 
     // Tautan sosmed dari status publik tampil.
@@ -121,16 +123,33 @@ describe('LandingPage & PublicLayout', () => {
     expect(hrefs).toContain('/legal/fair_use')
     expect(hrefs).toContain('/app/login')
 
-    // Urutan section utama: Storyline -> Pantauan Pasar -> Eksekusi -> Ajukan Akses.
+    // Urutan section utama: Storyline -> Market Watch -> Execution -> Request Access.
     const html = container.innerHTML
     const posStoryline = html.indexOf('id="evolusi-ila"')
-    const posPantauan = html.indexOf('Pantauan Pasar')
-    const posEksekusi = html.indexOf('Eksekusi dalam hitungan detik,')
+    const posPantauan = html.indexOf('Market Watch')
+    const posEksekusi = html.indexOf('Fast execution.')
     const posAjukan = html.indexOf('id="ajukan-akses"')
     expect(posStoryline).toBeGreaterThan(-1)
     expect(posPantauan).toBeGreaterThan(posStoryline)
     expect(posEksekusi).toBeGreaterThan(posPantauan)
     expect(posAjukan).toBeGreaterThan(posEksekusi)
+
+    // Toggle ke ID lewat navbar langsung mengubah copy dan menyimpan ke localStorage.
+    const toIdBtn = screen.getAllByRole('button', { name: /Ubah bahasa ke Bahasa Indonesia/i })[0]
+    expect(toIdBtn).toBeDefined()
+    fireEvent.click(toIdBtn!)
+    expect(window.localStorage.getItem(PUBLIC_LANG_STORAGE_KEY)).toBe('id')
+    expect(document.documentElement.lang).toBe('id')
+    expect(
+      screen.getByText(/Perdagangan mata uang dan derivatif memiliki risiko kerugian tinggi/i),
+    ).toBeInTheDocument()
+
+    // Kembalikan ke EN
+    const toEnBtn = screen.getAllByRole('button', { name: /Switch language to English/i })[0]
+    expect(toEnBtn).toBeDefined()
+    fireEvent.click(toEnBtn!)
+    expect(window.localStorage.getItem(PUBLIC_LANG_STORAGE_KEY)).toBe('en')
+    expect(document.documentElement.lang).toBe('en')
 
     // Header pada posisi atas landing page menyatu transparan tanpa border bawah
     // dengan logo mode gelap tampil, lalu cross-fade ke logo terang saat di-scroll.
@@ -194,7 +213,7 @@ describe('LandingPage & PublicLayout', () => {
 
     renderPublicLanding()
 
-    fireEvent.change(screen.getByLabelText(/Nama \/ Panggilan/i), {
+    fireEvent.change(screen.getByLabelText(/^Name/i), {
       target: { value: 'Ryan Trader' },
     })
     fireEvent.change(screen.getByLabelText(/^Email/i), {
@@ -203,10 +222,10 @@ describe('LandingPage & PublicLayout', () => {
     fireEvent.change(screen.getByLabelText(/Telegram \/ Discord/i), {
       target: { value: '@ryantrader' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /Ajukan Bergabung/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Request Access/i }))
 
-    expect(await screen.findByText(/Permohonan akses diterima/i)).toBeInTheDocument()
-    const lockedButton = screen.getByRole('button', { name: /Sudah Diajukan/i })
+    expect(await screen.findByText(/Access request received/i)).toBeInTheDocument()
+    const lockedButton = screen.getByRole('button', { name: /Request Submitted/i })
     expect(lockedButton).toBeDisabled()
     expect(submitSpy).toHaveBeenCalledWith({
       name: 'Ryan Trader',
@@ -216,9 +235,9 @@ describe('LandingPage & PublicLayout', () => {
       website: '',
     })
 
-    // Muat ulang komponen: status "Sudah Diajukan" tetap terkunci dari localStorage.
+    // Muat ulang komponen: status "Request Submitted" tetap terkunci dari localStorage.
     const { unmount } = renderPublicLanding()
-    expect(screen.getAllByRole('button', { name: /Sudah Diajukan/i })[0]).toBeDisabled()
+    expect(screen.getAllByRole('button', { name: /Request Submitted/i })[0]).toBeDisabled()
     unmount()
   })
 

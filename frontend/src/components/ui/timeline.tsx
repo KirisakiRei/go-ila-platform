@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown } from 'lucide-react'
+import { pickLang, usePublicLang } from '@/lib/public-lang'
 import {
   motion,
   useReducedMotion,
@@ -27,6 +28,45 @@ export type TimelineProps = {
 }
 
 const EASE_OUT_STRONG = [0.23, 1, 0.32, 1] as const
+
+export const DEFAULT_ILA_MILESTONES_EN: TimelineMilestone[] = [
+  {
+    id: 'ila-1-0',
+    version: 'ILA 1.0',
+    dateLabel: 'October 2024',
+    keywords: 'ERL, IRL & SMT',
+    content:
+      'Foundational liquidity framework mapping swing high/low sweeps (ERL), Fair Value Gaps (IRL), and SMT divergence across correlated pairs.',
+    side: 'top',
+  },
+  {
+    id: 'ila-2-0',
+    version: 'ILA 2.0',
+    dateLabel: 'May 2025',
+    keywords: 'Time Cycle · C2 Sweep · CISD',
+    content:
+      'Time Cycle-based setups waiting for an HTF C2 sweep, then dropping to LTF for closed-candle CISD confirmation with defined RR targets.',
+    side: 'bottom',
+  },
+  {
+    id: 'ila-2-1',
+    version: 'ILA 2.1',
+    dateLabel: 'November 2025',
+    keywords: 'ILA 2.0 + SMT Filter',
+    content:
+      'Refined ILA 2.0 with SMT divergence filtering to screen out false sweeps before triggering an LTF CISD entry.',
+    side: 'top',
+  },
+  {
+    id: 'ila-3-0',
+    version: 'ILA 3.0',
+    dateLabel: 'September 2026',
+    keywords: 'Nested MTF & Quarterly Theory',
+    content:
+      'Macro multi-timeframe architecture combining Quarterly Theory, nested LTF-to-HTF entries, and Standard Deviation expansion targets.',
+    side: 'bottom',
+  },
+]
 
 export const DEFAULT_ILA_MILESTONES: TimelineMilestone[] = [
   {
@@ -503,50 +543,65 @@ function MobileStoryline({
  * beranimasi agar tetap proporsional dan nyaman digulir.
  */
 export default function Timeline({
-  eyebrow = 'Evolusi Strategi',
-  headingPrimary = 'Dua tahun pengembangan,',
-  headingSecondary = 'empat generasi strategi.',
-  subtitle = 'Perjalanan strategi ILA dari versi 1.0 sampai 3.0, terus disempurnakan agar makin tajam membaca pergerakan pasar.',
+  eyebrow,
+  headingPrimary,
+  headingSecondary,
+  subtitle,
   periodLabel = '2024 - 2026',
-  items = DEFAULT_ILA_MILESTONES,
+  items,
 }: TimelineProps) {
-  const prefersReducedMotion = useReducedMotion() ?? false
+  const [lang] = usePublicLang()
+  const resolvedEyebrow = eyebrow ?? pickLang(lang, 'Strategy Evolution', 'Evolusi Strategi')
+  const resolvedPrimary =
+    headingPrimary ?? pickLang(lang, 'Two years of research.', 'Dua tahun riset.')
+  const resolvedSecondary =
+    headingSecondary ?? pickLang(lang, 'Four generations.', 'Empat generasi ILA.')
+  const resolvedSubtitle =
+    subtitle ??
+    pickLang(
+      lang,
+      'From ILA 1.0 to 3.0, continuously refined to read market structure with higher precision.',
+      'Perjalanan strategi ILA dari versi 1.0 sampai 3.0, terus disempurnakan agar makin tajam membaca pergerakan pasar.',
+    )
+  const resolvedItems =
+    items ?? (lang === 'en' ? DEFAULT_ILA_MILESTONES_EN : DEFAULT_ILA_MILESTONES)
+  const reducedMotion = useReducedMotion() ?? false
 
   return (
     <section
       id="evolusi-ila"
-      aria-label="Storyline evolusi metode ILA"
+      aria-label={pickLang(lang, 'ILA methodology evolution storyline', 'Storyline evolusi metode ILA')}
       className="relative w-full border-t border-zinc-200/80 bg-[#f5f5f7] text-[#09090b]"
     >
-      {/* Hero pembuka rata tengah sebelum track storyline */}
+      {/* Judul pembuka storyline di atas rel */}
       <div className="mx-auto flex min-h-[54vh] max-w-4xl flex-col items-center justify-center gap-4 px-4 py-20 text-center sm:min-h-[64vh] sm:px-6 sm:py-28">
         <p className="font-mono text-[11px] font-medium uppercase tracking-[0.28em] text-[#52525b]">
-          {eyebrow}
+          {resolvedEyebrow}
         </p>
-        <h2 className="max-w-[18ch] text-4xl font-semibold leading-[1.08] tracking-tight sm:text-6xl">
-          <span className="text-[#09090b]">{headingPrimary}</span>{' '}
-          <span className="text-[#52525b]">{headingSecondary}</span>
+        <h2 className="max-w-[18ch] text-balance text-4xl font-semibold leading-[1.08] tracking-tight sm:text-6xl">
+          <span className="text-[#09090b]">{resolvedPrimary}</span>{' '}
+          <span className="text-[#52525b]">{resolvedSecondary}</span>
         </h2>
-        <p className="max-w-md text-[14px] leading-relaxed text-[#52525b]">{subtitle}</p>
+        <p className="max-w-md text-[14px] leading-relaxed text-[#52525b]">{resolvedSubtitle}</p>
         <ArrowDown
           aria-hidden="true"
-          className={
-            prefersReducedMotion
-              ? 'mt-3 h-4 w-4 text-[#52525b]'
-              : 'mt-3 h-4 w-4 animate-bounce text-[#52525b]'
-          }
+          className="mt-2 h-4 w-4 text-[#71717a]"
+          strokeWidth={1.75}
         />
       </div>
 
+      {/* Desktop: sticky horizontal scroll storyline */}
       <DesktopStoryline
+        items={resolvedItems}
         periodLabel={periodLabel}
-        items={items}
-        reducedMotion={prefersReducedMotion}
+        reducedMotion={reducedMotion}
       />
+
+      {/* Mobile: vertical storyline */}
       <MobileStoryline
+        items={resolvedItems}
         periodLabel={periodLabel}
-        items={items}
-        reducedMotion={prefersReducedMotion}
+        reducedMotion={reducedMotion}
       />
     </section>
   )

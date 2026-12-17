@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import RegisterPage from '@/pages/RegisterPage'
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
+import { setPublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
 import type { PublicStatus } from '@/types/system'
 
@@ -40,6 +41,7 @@ function bungkus(ui: React.ReactNode) {
 
 describe('Mode undangan di UI', () => {
   afterEach(() => {
+    setPublicLang('en')
     vi.restoreAllMocks()
   })
 
@@ -48,11 +50,11 @@ describe('Mode undangan di UI', () => {
 
     bungkus(<RegisterPage />)
 
-    expect(await screen.findByText(/Akses lewat undangan/i)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Masuk ke akun/i })).toHaveAttribute('href', '/login')
+    expect(await screen.findByText(/Invite-only access/i)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Sign in to account/i })).toHaveAttribute('href', '/login')
     // Formulir pendaftaran tidak boleh ada sama sekali.
-    expect(screen.queryByLabelText('Nama lengkap')).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Daftar' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Create account' })).not.toBeInTheDocument()
   })
 
   it('halaman daftar kembali menampilkan formulir saat pendaftaran dibuka', async () => {
@@ -60,10 +62,10 @@ describe('Mode undangan di UI', () => {
 
     bungkus(<RegisterPage />)
 
-    // Formulir pendaftaran 2 langkah: judul "Buat akun" dan kolom email langkah pertama tampil.
-    expect(await screen.findByRole('heading', { name: 'Buat akun' })).toBeInTheDocument()
+    // Formulir pendaftaran 2 langkah: judul "Create account" dan kolom email langkah pertama tampil.
+    expect(await screen.findByRole('heading', { name: 'Create account' })).toBeInTheDocument()
     expect(screen.getByLabelText('Email')).toBeInTheDocument()
-    expect(screen.queryByText(/Akses lewat undangan/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Invite-only access/i)).not.toBeInTheDocument()
   })
 
   it('navigasi bawah mengganti tab Billing menjadi Broker saat invite only', () => {
@@ -84,6 +86,6 @@ describe('Mode undangan di UI', () => {
 
     bungkus(<RegisterPage />)
 
-    expect(await screen.findByText(/Akses lewat undangan/i)).toBeInTheDocument()
+    expect(await screen.findByText(/Invite-only access/i)).toBeInTheDocument()
   })
 })

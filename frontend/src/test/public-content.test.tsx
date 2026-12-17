@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { ScrollToTop } from '@/app/ScrollToTop'
 import FeaturesPage from '@/pages/public/FeaturesPage'
+import LegalCenterPage from '@/pages/public/legal/LegalCenterPage'
+import { setPublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
 import type { PageContent } from '@/types/system'
 
@@ -68,6 +70,7 @@ function renderWithProviders(ui: ReactNode, initial = '/fitur') {
 
 describe('Halaman publik berbasis konten server', () => {
   afterEach(() => {
+    setPublicLang('en')
     vi.restoreAllMocks()
   })
 
@@ -97,7 +100,30 @@ describe('Halaman publik berbasis konten server', () => {
 
     renderWithProviders(<FeaturesPage />)
 
-    expect(await screen.findByText(/Isi halaman ini sedang disiapkan/i)).toBeInTheDocument()
+    expect(await screen.findByText(/This page is currently being prepared/i)).toBeInTheDocument()
+  })
+
+  it('merender dokumen legal versi EN dengan governing-language notice lalu beralih ke ID', async () => {
+    renderWithProviders(<LegalCenterPage />, '/legal/refund')
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Refund Policy' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/This English translation is provided for convenience/i),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Platform Errors Only, Never Trading Outcomes/i)).toBeInTheDocument()
+
+    act(() => {
+      setPublicLang('id')
+    })
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Kebijakan Pengembalian Dana' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(/This English translation is provided for convenience/i),
+    ).not.toBeInTheDocument()
   })
 
   it('tidak memuat kalimat jaminan hasil', async () => {

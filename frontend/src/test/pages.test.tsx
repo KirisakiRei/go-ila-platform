@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider } from '@/features/auth/AuthProvider'
 import { authApi } from '@/lib/auth-api'
+import { setPublicLang } from '@/lib/public-lang'
 import LoginPage from '@/pages/LoginPage'
 import { RegisterForm } from '@/features/auth/components/RegisterForm'
 
@@ -26,29 +27,36 @@ function renderWithProviders(ui: ReactNode) {
 
 describe('LoginPage', () => {
   afterEach(() => {
+    window.localStorage.clear()
+    setPublicLang('en')
     vi.restoreAllMocks()
   })
 
-  it('menampilkan formulir masuk sesuai tata letak baru tanpa tombol Telegram', async () => {
+  it('menampilkan formulir masuk sesuai tata letak baru dalam EN default dan bisa toggle ke ID', async () => {
     const user = userEvent.setup()
     renderWithProviders(<LoginPage />)
 
-    expect(screen.getByRole('heading', { name: 'Masuk ke akun' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Username atau Email')).toBeInTheDocument()
-    const passwordInput = screen.getByLabelText('Kata Sandi')
+    expect(screen.getByRole('heading', { name: 'Sign in to your account' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Username or Email')).toBeInTheDocument()
+    const passwordInput = screen.getByLabelText('Password')
     expect(passwordInput).toHaveAttribute('type', 'password')
-    const rememberBox = screen.getByRole('checkbox', { name: /Ingat perangkat ini/i })
+    const rememberBox = screen.getByRole('checkbox', { name: /Remember this device/i })
     expect(rememberBox).toBeChecked()
-    expect(screen.getByRole('button', { name: /Masuk ke Dashboard/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Sign in to Dashboard/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Telegram/i })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Tampilkan kata sandi' }))
+    await user.click(screen.getByRole('button', { name: 'Show password' }))
     expect(passwordInput).toHaveAttribute('type', 'text')
-    await user.click(screen.getByRole('button', { name: 'Sembunyikan kata sandi' }))
+    await user.click(screen.getByRole('button', { name: 'Hide password' }))
     expect(passwordInput).toHaveAttribute('type', 'password')
+
+    // Toggle bahasa di header AuthLayout langsung mengubah seluruh label form ke ID.
+    await user.click(screen.getByRole('button', { name: /Ubah bahasa ke Bahasa Indonesia/i }))
+    expect(screen.getByRole('heading', { name: 'Masuk ke akun' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Username atau Email')).toBeInTheDocument()
   })
 
-  it('mengirim remember_me sesuai centang Ingat perangkat ini', async () => {
+  it('mengirim remember_me sesuai centang Remember this device', async () => {
     const user = userEvent.setup()
     const loginSpy = vi.spyOn(authApi, 'login').mockResolvedValue({
       step: 'complete',
@@ -69,10 +77,10 @@ describe('LoginPage', () => {
     })
 
     renderWithProviders(<LoginPage />)
-    await user.type(screen.getByLabelText('Username atau Email'), 'ryan@example.com')
-    await user.type(screen.getByLabelText('Kata Sandi'), 'password-aman-123')
-    await user.click(screen.getByRole('checkbox', { name: /Ingat perangkat ini/i }))
-    await user.click(screen.getByRole('button', { name: /Masuk ke Dashboard/i }))
+    await user.type(screen.getByLabelText('Username or Email'), 'ryan@example.com')
+    await user.type(screen.getByLabelText('Password'), 'password-aman-123')
+    await user.click(screen.getByRole('checkbox', { name: /Remember this device/i }))
+    await user.click(screen.getByRole('button', { name: /Sign in to Dashboard/i }))
 
     await waitFor(() => {
       expect(loginSpy).toHaveBeenCalledWith({
@@ -86,6 +94,8 @@ describe('LoginPage', () => {
 
 describe('RegisterForm', () => {
   afterEach(() => {
+    window.localStorage.clear()
+    setPublicLang('en')
     vi.restoreAllMocks()
   })
 
@@ -123,36 +133,38 @@ describe('RegisterForm', () => {
 
     // Step 1A: Email
     await user.type(screen.getByLabelText('Email'), 'budi@example.com')
-    await user.click(screen.getByRole('button', { name: /Kirim Kode OTP/i }))
+    await user.click(screen.getByRole('button', { name: /Send Verification Code/i }))
     await waitFor(() => {
       expect(requestSpy).toHaveBeenCalledWith({ email: 'budi@example.com' })
     })
 
     // Step 1B: 6-digit OTP auto-verifies
-    const firstDigit = await screen.findByLabelText('Digit 1 dari 6')
+    const firstDigit = await screen.findByLabelText('Digit 1 of 6')
     await user.type(firstDigit, '123456')
     await waitFor(() => {
       expect(verifySpy).toHaveBeenCalledWith('budi@example.com', '123456')
     })
 
-    // Step 2: Username + Password checklist + Konfirmasi
+    // Step 2: Username + Password checklist + Confirm
     const usernameInput = await screen.findByLabelText('Username')
-    expect(screen.queryByLabelText('Nama lengkap')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Full name')).not.toBeInTheDocument()
 
     await user.type(usernameInput, 'budi_trader')
-    await user.type(screen.getByLabelText('Kata sandi'), 'lemahaja')
-    await user.type(screen.getByLabelText('Konfirmasi kata sandi'), 'lemahaja')
+    await user.type(screen.getByLabelText('Password'), 'lemahaja')
+    await user.type(screen.getByLabelText('Confirm password'), 'lemahaja')
     await user.click(screen.getByRole('checkbox'))
-    await user.click(screen.getByRole('button', { name: /Buat Akun/i }))
+    await user.click(screen.getByRole('button', { name: /Create Account/i }))
 
-    expect(await screen.findByText(/Perlu huruf besar, angka, dan simbol/i)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/Needs an uppercase letter, a number, and a symbol/i),
+    ).toBeInTheDocument()
     expect(registerSpy).not.toHaveBeenCalled()
 
-    await user.clear(screen.getByLabelText('Kata sandi'))
-    await user.clear(screen.getByLabelText('Konfirmasi kata sandi'))
-    await user.type(screen.getByLabelText('Kata sandi'), 'Kuat123!')
-    await user.type(screen.getByLabelText('Konfirmasi kata sandi'), 'Kuat123!')
-    await user.click(screen.getByRole('button', { name: /Buat Akun/i }))
+    await user.clear(screen.getByLabelText('Password'))
+    await user.clear(screen.getByLabelText('Confirm password'))
+    await user.type(screen.getByLabelText('Password'), 'Kuat123!')
+    await user.type(screen.getByLabelText('Confirm password'), 'Kuat123!')
+    await user.click(screen.getByRole('button', { name: /Create Account/i }))
 
     await waitFor(() => {
       expect(registerSpy).toHaveBeenCalledWith({

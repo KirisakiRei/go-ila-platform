@@ -54,7 +54,7 @@ export function PublicHero({
             >
               {eyebrow}
             </p>
-            <h1 className="mt-4 text-[2rem] font-semibold leading-[1.08] tracking-tight sm:text-[2.9rem] lg:text-[3.2rem]">
+            <h1 className="mt-4 text-balance text-[2rem] font-semibold leading-[1.08] tracking-tight sm:text-[2.5rem] lg:text-[2.75rem]">
               {title}
             </h1>
             <p

@@ -1,9 +1,9 @@
+import type { PublicLang } from '@/lib/public-lang'
+
 /**
  * Nama halaman publik untuk keadaan kosong.
- *
- * Hanya nama yang tinggal di sini; seluruh isi halaman berasal dari server.
  */
-const TITLES: Record<string, string> = {
+const TITLES_ID: Record<string, string> = {
   fitur: 'Fitur',
   harga: 'Harga',
   tentang: 'Tentang',
@@ -11,7 +11,16 @@ const TITLES: Record<string, string> = {
   legal: 'Dokumen Legal',
 }
 
-/** pageTitle mengembalikan nama halaman, atau judul umum bila tidak dikenal. */
-export function pageTitle(slug: string): string {
-  return TITLES[slug] ?? 'Halaman'
+const TITLES_EN: Record<string, string> = {
+  fitur: 'Features',
+  harga: 'Pricing',
+  tentang: 'About',
+  bantuan: 'Help Center',
+  legal: 'Legal Center',
+}
+
+/** pageTitle mengembalikan nama halaman sesuai bahasa aktif. */
+export function pageTitle(slug: string, lang: PublicLang = 'en'): string {
+  const table = lang === 'en' ? TITLES_EN : TITLES_ID
+  return table[slug] ?? (lang === 'en' ? 'Page' : 'Halaman')
 }

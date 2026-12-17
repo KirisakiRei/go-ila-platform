@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SignalOverviewGrid } from '@/pages/public/components/SignalOverviewGrid'
 import { SignalOverviewCard } from '@/pages/public/components/SignalOverviewCards'
+import { setPublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
 import type { PublicSignalPreview } from '@/types/public-signal'
 
@@ -64,6 +65,7 @@ const previewDenganSinyal: PublicSignalPreview = {
 
 describe('Kartu ringkasan pantauan pasar', () => {
   afterEach(() => {
+    setPublicLang('en')
     vi.restoreAllMocks()
   })
 
@@ -76,9 +78,9 @@ describe('Kartu ringkasan pantauan pasar', () => {
     expect(screen.getByText('USTEC')).toBeInTheDocument()
 
     // Arah ditulis dalam bahasa pembaca, bukan kode BULLISH.
-    expect(screen.getByText('Kecenderungan naik')).toBeInTheDocument()
+    expect(screen.getByText('Bullish bias')).toBeInTheDocument()
     expect(screen.getByText('Timeframe H4 / M15')).toBeInTheDocument()
-    expect(screen.getByText('Sinyal Aktif')).toBeInTheDocument()
+    expect(screen.getByText('Active Signal')).toBeInTheDocument()
   })
 
   it('tidak menampilkan harga masuk, batas kerugian, atau target', async () => {
@@ -101,9 +103,9 @@ describe('Kartu ringkasan pantauan pasar', () => {
     renderGrid()
 
     await screen.findByText('USTEC')
-    // Katalog menyimpan USTEC, pembaca mengenalnya sebagai Indeks Teknologi AS.
-    expect(screen.getByText(/Indeks Teknologi AS/)).toBeInTheDocument()
-    expect(screen.getByText(/Logam & Komoditas/)).toBeInTheDocument()
+    // Katalog menyimpan USTEC, pembaca mengenalnya sebagai US Tech Index.
+    expect(screen.getByText(/US Tech Index/)).toBeInTheDocument()
+    expect(screen.getByText(/Metals & Commodities/)).toBeInTheDocument()
   })
 
   it('menampilkan keadaan dipantau saat belum ada sinyal', async () => {
@@ -119,12 +121,12 @@ describe('Kartu ringkasan pantauan pasar', () => {
     renderGrid()
 
     await waitFor(() => {
-      expect(screen.getAllByText('Sedang dipantau')).toHaveLength(3)
+      expect(screen.getAllByText('Monitoring structure')).toHaveLength(3)
     })
     // Tiga kartu tetap tampil — halaman tidak boleh terlihat rusak.
     expect(screen.getByText('XAUUSD')).toBeInTheDocument()
     expect(screen.getByText('NAS100')).toBeInTheDocument()
-    expect(screen.getAllByText('Dipantau')).toHaveLength(3)
+    expect(screen.getAllByText('Watching')).toHaveLength(3)
   })
 
   it('tidak menampilkan pesan teknis saat permintaan gagal', async () => {
@@ -137,7 +139,7 @@ describe('Kartu ringkasan pantauan pasar', () => {
     expect(await screen.findByText('XAUUSD')).toBeInTheDocument()
     expect(screen.queryByText(/Network Error/)).not.toBeInTheDocument()
     expect(screen.queryByText(/500/)).not.toBeInTheDocument()
-    expect(screen.getAllByText('Sedang dipantau')).toHaveLength(3)
+    expect(screen.getAllByText('Monitoring structure')).toHaveLength(3)
   })
 
   it('menandai pasar tutup tanpa menyembunyikan kartu', () => {
@@ -145,15 +147,15 @@ describe('Kartu ringkasan pantauan pasar', () => {
       <SignalOverviewCard
         item={{ symbol: 'EURUSD', display_name: '', category: 'forex', has_signal: false }}
         marketOpen={false}
-        marketLabel="Pasar tutup"
+        marketLabel="Market closed"
         now={ACUAN}
       />,
     )
 
     // Tertulis dua kali: sebagai penanda keadaan di kepala kartu dan sebagai
     // keterangan jadwal di kaki kartu. Keduanya memang disengaja.
-    expect(screen.getAllByText('Pasar tutup').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText('Sedang dipantau')).toBeInTheDocument()
+    expect(screen.getAllByText('Market closed').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText('Monitoring structure')).toBeInTheDocument()
   })
 
   it('menulis arah turun untuk sinyal BEARISH', () => {
@@ -173,12 +175,12 @@ describe('Kartu ringkasan pantauan pasar', () => {
           },
         }}
         marketOpen
-        marketLabel="Pasar buka"
+        marketLabel="Market open"
         now={ACUAN}
       />,
     )
 
-    expect(screen.getByText('Kecenderungan turun')).toBeInTheDocument()
-    expect(screen.getByText('Diperbarui')).toBeInTheDocument()
+    expect(screen.getByText('Bearish bias')).toBeInTheDocument()
+    expect(screen.getByText('Updated')).toBeInTheDocument()
   })
 })

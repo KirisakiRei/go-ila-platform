@@ -1,12 +1,16 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"ila/backend/internal/authz"
 	"ila/backend/internal/dto"
+	"ila/backend/internal/pagecontent"
 	"ila/backend/internal/service"
 	"ila/backend/pkg/httpx"
 )
@@ -50,8 +54,26 @@ func (h *CMSHandler) PublicRegister(g *gin.RouterGroup) {
 	g.GET("/announcements", h.PublicAnnouncements)
 }
 
-// PublicFaq menangani GET /api/v1/faq.
+// PublicFaq menangani GET /api/v1/faq (mendukung opsional ?lang=en).
 func (h *CMSHandler) PublicFaq(c *gin.Context) {
+	if strings.EqualFold(strings.TrimSpace(c.Query("lang")), "en") {
+		seeds := pagecontent.DefaultFAQsEN()
+		items := make([]dto.FaqItem, 0, len(seeds))
+		now := time.Now().UTC()
+		for i, s := range seeds {
+			items = append(items, dto.FaqItem{
+				ID:        fmt.Sprintf("en-faq-%d", i+1),
+				Category:  s.Category,
+				Question:  s.Question,
+				AnswerMD:  s.AnswerMD,
+				SortOrder: i + 1,
+				IsActive:  true,
+				UpdatedAt: now,
+			})
+		}
+		httpx.OK(c, "FAQ list", items)
+		return
+	}
 	h.replyList(c, false)
 }
 

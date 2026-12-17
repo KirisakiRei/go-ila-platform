@@ -396,6 +396,395 @@ export const LEGAL_DOCUMENTS: Record<LegalSlug, LegalDocumentContent> = {
 /** Urutan tampil pada pengelompokan hub dan tab sub-navigasi dokumen. */
 export const LEGAL_ORDER: LegalSlug[] = ['privacy', 'tos', 'risk', 'refund', 'fair_use']
 
+export const LEGAL_GROUPS_EN: { key: LegalDocumentContent['group']; label: string; note: string }[] = [
+  {
+    key: 'Perjanjian',
+    label: 'Agreements',
+    note: 'The legal foundation of your use of the service. Accepted at sign-up and before connecting a broker account.',
+  },
+  {
+    key: 'Kebijakan',
+    label: 'Policies',
+    note: 'Terms governing personal data, subscription refunds, and fair usage limits.',
+  },
+]
+
+const PRIVACY_EN = `
+This policy explains what data Imaginary Liquidity collects when you use our website, dashboard, and connectors, how we use it, how long we retain it, and your rights regarding that data.
+
+| Operator | Service | Privacy Contact |
+|---|---|---|
+| Imaginary Liquidity, Indonesia (rekavia.com) | Liquidity analysis & trade execution automation platform | dukungan@rekavia.com |
+
+## 1. Scope
+
+This policy applies to Imaginary Liquidity's website, account dashboard, notification channels, and Local Connectors (MT5 EA, Windows Desktop, and Android). It does not cover data processing by third-party brokers where you hold funds; please review your broker's own privacy policy.
+
+## 2. Data We Collect
+
+We collect only the data necessary to operate the Service, secure your account, and fulfill legal obligations.
+
+| Category | Examples | Purpose |
+|---|---|---|
+| Account identity | Name, username, email address | Account creation, authentication, and service communications |
+| Account security | Encrypted authentication data, 2FA settings | Protecting your account from unauthorized access |
+| Broker & connector links | Encrypted connection credentials, MT5 account identifier, local connector status & version | Executing orders and position protection at your instruction |
+| Trading activity & journal | Signals received, order records, positions, and outcomes | Providing the Execution Journal and history for your review |
+| Billing | Invoice number, amount, payment status, payment reference | Invoicing and accounting/tax compliance |
+| Support & AI interactions | Support messages and prompts you send to the ILA AI Assistant | Resolving technical issues and providing assistance |
+
+> [!catatan] Payment Data Security
+> Your payment card details or bank account credentials are processed directly by authorized payment providers and are never stored on our servers.
+
+## 3. Data We Do Not Collect
+
+We do not request or store credit/debit card numbers, national ID or passport numbers, biometric data, device contacts or personal files, or your trading account funds.
+
+## 4. How We Use Data
+
+Your data is used to:
+
+1. Authenticate access and safeguard account security.
+2. Deliver signal alerts via the dashboard and Telegram.
+3. Relay order instructions and position protection rules to your broker account through the connector you enable.
+4. Compile your Execution Journal and account activity history.
+5. Process subscriptions, invoices, and refund requests.
+6. Prevent misuse of the service and maintain system stability.
+
+We do not sell your personal data and do not use it for third-party targeted advertising.
+
+## 5. Data Protection
+
+Passwords and sensitive credentials are stored using secure cryptographic hashing and encryption standards. Once broker credentials are saved, they are never displayed again to other users or staff, and are used strictly to execute instructions on the account you linked. Internal access is role-restricted and all administrative actions are logged.
+
+## 6. Third-Party Service Providers
+
+To operate the Service, limited data is passed to supporting partners strictly for their respective functions:
+
+| Party | Data Shared | Purpose |
+|---|---|---|
+| Your Broker | Order instructions and position management parameters | Executing trades on your broker account |
+| Payment Providers | Invoice number, amount, and email | Processing subscription payments and refunds |
+| Telegram | Chat ID and signal alert content | Delivering notifications you enabled |
+| Infrastructure & AI Providers | Encrypted operational data or AI query prompts | Server hosting, data backups, and AI Assistant features |
+
+## 7. Data Retention
+
+| Data Type | Retention Period | Reason |
+|---|---|---|
+| Invoices and payment records | 10 years | Accounting and tax regulations |
+| Signal history and position journal | 1 year, then may be summarized | User review and dispute resolution |
+| Security and technical activity logs | 30 days | Security monitoring and system stability |
+| Broker connection credentials | While the broker account stays linked | Deleted as soon as you disconnect the broker account |
+| Legal document acceptance records | While the account is active and summarized thereafter | Proof of the document versions you accepted |
+
+## 8. Your Personal Data Rights
+
+You may submit requests regarding your personal data through the dashboard or by emailing dukungan@rekavia.com:
+
+1. View and update your account profile directly in dashboard settings.
+2. Request a copy of the personal data stored on your account.
+3. Stop Telegram notifications at any time via account settings or bot commands.
+4. Request account deletion; personal data will be deleted accordingly, except transaction records legally required under tax regulations.
+
+## 9. Changes to This Privacy Policy
+
+We may update this policy from time to time with a new version number and effective date. For material changes affecting personal data processing, we will notify you via the dashboard or your registered email.
+
+## 10. Contact
+
+Questions, access requests, or concerns regarding personal data may be sent to dukungan@rekavia.com.
+`
+
+const TOS_EN = `
+These terms govern the legal relationship between you as a user and Imaginary Liquidity as the service operator. Please read this document carefully before creating an account, connecting a broker account, or using our service.
+
+| Operator | Service | Official Contact |
+|---|---|---|
+| Imaginary Liquidity, Indonesia (rekavia.com) | Liquidity analysis & trade execution automation platform | dukungan@rekavia.com |
+
+## 1. Definitions
+
+1. **Service** means the web-based software platform and local connectors (MT5 EA, Windows Desktop, and Android) providing technical analysis based on the Imaginary Liquidity methodology, signal alerts, execution journaling, and order execution features according to your configuration.
+2. **Signal** means information indicating that specific technical criteria have been met on an instrument, accompanied by planned Entry, Stop Loss (SL), Take Profit (TP), and Risk-to-Reward (RR) levels.
+3. **Broker Account** means your trading account held with a third-party broker that you connect to the Service yourself.
+4. **Subscription** means the right to access and use the Service for a specific billing period according to your active plan.
+5. **Operator** means Imaginary Liquidity, Indonesia as the provider of the Service.
+
+## 2. Scope of Service
+
+The Service provides market structure readings, signal notifications, execution journaling, and on eligible plans, manual or automated order execution alongside position management (such as Auto Break Even and Trailing SL) based on the risk rules you configure.
+
+> [!penting] Role of the Operator
+> Imaginary Liquidity does not act as a broker, does not provide custody services, does not hold or manage your funds, and does not act as a financial advisor. Your trading funds remain solely in the Broker Account under your name.
+
+## 3. Not Financial Advice
+
+All signals, analyses, charts, and ILA AI Assistant responses are provided strictly as rule-based technical analysis tools. Nothing in the Service constitutes personalized investment advice or accounts for your individual financial circumstances. Every decision to open, modify, or close a position is solely your responsibility.
+
+## 4. Trading Risk
+
+Leveraged trading in Forex, commodities, indices, and crypto assets carries a high risk of loss that may exceed your initial capital. Detailed risk disclosures are set out in the Trading Risk Disclaimer, which forms an integral part of these Terms of Service.
+
+## 5. User Obligations
+
+While using the Service, you represent and warrant that:
+
+1. Any Broker Account you connect belongs to you or you hold valid written authorization to operate it.
+2. All account details and connection credentials you provide are accurate and lawful.
+3. You safeguard the confidentiality of your password, two-factor authentication (2FA) codes, backup codes, and local connector tokens.
+4. You comply with applicable laws and your broker's terms in your jurisdiction.
+5. You understand how your plan, risk profile, and Manual or Automated execution modes operate before enabling them.
+
+> [!perhatian] Third-Party Broker Accounts
+> Connecting a Broker Account belonging to someone else without valid authorization is a severe violation and may result in immediate account termination without refund.
+
+## 6. Prohibited Conduct
+
+Users are prohibited from:
+
+1. Redistributing, forwarding to public groups or channels, or reselling Signals without written permission from the Operator.
+2. Sharing a single Subscription account among multiple individuals.
+3. Creating multiple accounts to abuse the Free plan, invite links, or promotional vouchers.
+4. Submitting fraudulent payment proofs or abusing payment disputes.
+5. Placing unreasonable load on system infrastructure or attempting unauthorized access to other users' data.
+6. Using the Service for any unlawful activity.
+
+## 7. Fees, Billing, and Refunds
+
+Subscription fees follow the plan pricing displayed at checkout. Broker spreads, commissions, and swap fees are entirely separate from Subscription fees. Refund eligibility is governed specifically by our Refund Policy.
+
+## 8. Account Suspension and Termination
+
+The Operator reserves the right to suspend or block an account if a violation of these Terms of Service, the Fair Use Policy, system abuse, or unpaid billing obligations is identified.
+
+> [!catatan] Notice & Appeal
+> Every suspension or termination includes the reason sent to your registered email. You may submit an appeal to dukungan@rekavia.com for review.
+
+## 9. Limitation of Liability
+
+To the maximum extent permitted by applicable law, the Operator is not liable for financial or non-financial losses arising from your trading decisions, market volatility, slippage, spread widening, third-party broker disruptions, or failures of your local device or internet connection.
+
+Scheduled maintenance or technical disruptions may temporarily pause new order dispatches, while existing open positions remain under your broker's custody and management.
+
+## 10. Intellectual Property
+
+All software, methodologies, user interfaces, connectors, and documentation within the Service are protected by intellectual property laws. A Subscription grants you a limited, non-exclusive, non-transferable license for personal use during your active billing period.
+
+## 11. Amendments
+
+The Operator may update these Terms of Service from time to time. Each revision is published as a new version with a clear effective date. Where changes materially affect your rights or obligations, you will be asked to accept the latest version to continue using the relevant features.
+
+## 12. Cancellation
+
+You may disable Subscription renewal at any time via the dashboard. Paid plan access remains active until the end of your paid billing period.
+
+## 13. Governing Law and Dispute Resolution
+
+These Terms of Service are governed by the laws of the Republic of Indonesia. Any dispute shall first be settled amicably in good faith. If no resolution is reached, disputes shall be resolved through the applicable legal channels in the Republic of Indonesia.
+
+## 14. Contact
+
+Questions regarding these Terms of Service may be emailed to dukungan@rekavia.com.
+`
+
+const RISK_EN = `
+This document outlines the principal risks inherent in trading financial instruments and using Imaginary Liquidity software. Please understand every risk below before connecting a live broker account.
+
+> [!penting] Primary Risk Warning
+> Leveraged trading in Forex, commodities, indices, and crypto assets carries a high risk of loss that may exceed your initial capital. Imaginary Liquidity is an analytical and execution-assistance software tool, not a guarantee of profit and not financial advice. Past performance does not guarantee future results.
+
+## 1. Market Risk and Volatility
+
+Financial instrument prices can move rapidly due to economic releases, central bank decisions, geopolitical events, and shifts in liquidity. Sharp price movements or market gaps can breach planned Stop Loss (SL) or target levels.
+
+## 2. No Guarantee of Profit
+
+The Imaginary Liquidity (ILA) methodology operates on objective technical rules, but no trading strategy guarantees profits under all market conditions. Some days will produce no valid setup, and valid setups can still hit Stop Loss even when every rule is followed accurately.
+
+## 3. Technical, Connectivity, and Third-Party Risks
+
+While we work to keep the system reliable, software and networks remain subject to potential disruptions, including:
+
+1. Delayed or incomplete market data feeds from upstream providers.
+2. Internet outages, server latency, or scheduled system maintenance.
+3. Third-party broker server issues, order rejections, or account restrictions.
+4. For Local Connector users (MT5 EA, Windows Desktop, or Android), execution and local protection depend on the stability of your device, MetaTrader 5 terminal, and local internet connection.
+
+## 4. Slippage and Execution Price Differences
+
+Your actual fill price at the broker may differ from the price at signal issuance due to slippage, spread widening, thin liquidity, or broker execution speed. The Operator does not guarantee that orders will fill at the exact signal price.
+
+## 5. Full Responsibility for Open Positions
+
+Every open position in your broker account is solely your responsibility. You are advised to monitor your account regularly directly inside your broker app or MetaTrader 5 terminal, especially around high-impact news or after modifying risk settings.
+
+## 6. Monitoring Scope Limits
+
+The Service monitors only the instruments, timeframes, and session schedules enabled under your active plan and settings. Price action on pairs outside your watchlist or outside active sessions is not processed by the system.
+
+## 7. Capital Management
+
+Trade only with capital you can afford to lose. Never use borrowed money, essential living funds, or emergency reserves for leveraged trading.
+
+## 8. User Access Security
+
+Execution security relies on keeping your password, 2FA, and connector tokens confidential. Change your password immediately, revoke active sessions, and email dukungan@rekavia.com if you suspect unauthorized access.
+
+## 9. Limitation of Liability
+
+To the extent permitted by applicable law, Imaginary Liquidity, Indonesia is not liable for trading losses, missed profit opportunities, or indirect damages arising from your use of the Service.
+
+## 10. Acknowledgment
+
+By accepting this document, you confirm that you understand trading involves the risk of capital loss, the Service does not guarantee profit, technical issues and execution price differences can occur, and all trading decisions remain entirely your responsibility.
+
+Questions regarding this document may be sent to dukungan@rekavia.com.
+`
+
+const REFUND_EN = `
+This policy sets out the eligibility criteria and procedure for subscription refunds on paid Imaginary Liquidity plans. Please review these terms before completing payment.
+
+| Operator | Refund Basis | Official Contact |
+|---|---|---|
+| Imaginary Liquidity, Indonesia (rekavia.com) | Platform-side technical errors only | dukungan@rekavia.com |
+
+## 1. Core Refund Principle
+
+Imaginary Liquidity offers a Free plan so you can inspect the radar interface and signal workflow before subscribing to a paid plan.
+
+Refunds are issued strictly when a technical failure originates from the Imaginary Liquidity platform itself, and are never based on trading outcomes.
+
+> [!penting] Platform Errors Only, Never Trading Outcomes
+> Once your broker account has successfully connected to the platform and the service or signal execution has run, payments are strictly non-refundable under any circumstances—including trading losses, slippage, or drawdown.
+
+## 2. Eligible and Non-Eligible Scenarios
+
+| Scenario | Refund Status |
+|---|---|
+| Broker account cannot connect or paid features fail to operate due to a platform-side technical error (verified with support) within 7 days of payment, with zero executions run | Eligible for a full (100%) refund |
+| Complete Imaginary Liquidity server outage lasting more than 48 consecutive hours | Reviewed for a pro-rata refund or subscription extension by mutual agreement |
+| Broker account has already connected successfully and/or the service or execution has been used | Non-refundable |
+| Trading losses, hitting Stop Loss, fill price differences/slippage, or change of personal preference | Non-refundable |
+| Issues originating from a third-party broker, user's local device being powered off/offline, or user risk configuration mistakes | Non-refundable |
+| Account suspended or terminated due to violations of the Terms of Service or Fair Use Policy | Non-refundable |
+
+## 3. How to Request a Refund
+
+1. Email **dukungan@rekavia.com** from the email address registered on your account.
+2. Include your invoice number, payment date, and a description with screenshots of the technical issue encountered.
+3. Our support team will perform technical verification with you to confirm whether the issue originates from the platform.
+4. A decision is provided within 7 business days after verification concludes. If approved, funds are returned to your original payment method subject to payment provider processing times.
+
+## 4. Additional Terms
+
+1. Refund amounts are calculated based on the net amount you actually paid after any voucher or account credit deductions.
+2. You may turn off subscription renewal at any time in the dashboard before the next billing cycle begins. Stopping renewal halts future charges and does not automatically trigger a refund for the current active period.
+
+## 5. Contact
+
+Refund requests or questions regarding this Refund Policy may be sent to dukungan@rekavia.com.
+`
+
+const FAIR_USE_EN = `
+This policy establishes fair usage boundaries to protect service quality, signal distribution speed, and fairness for all Imaginary Liquidity subscribers.
+
+| Operator | Scope | Official Contact |
+|---|---|---|
+| Imaginary Liquidity, Indonesia (rekavia.com) | All accounts & service plans | dukungan@rekavia.com |
+
+## 1. Fair Use Principle
+
+Every account and subscription is strictly personal to a single user. Signals, analyses, and connector access you receive are intended solely for your own trading accounts and may not be redistributed to third parties.
+
+## 2. Prohibited Activities
+
+| Activity | Examples | Enforcement |
+|---|---|---|
+| Signal redistribution | Forwarding signals to groups, public channels, mass copy-trading, or reselling signals without written permission | Permanent ban |
+| Account sharing | Sharing one subscription account across multiple individuals | Written warning, followed by ban if repeated |
+| Multi-account abuse | Creating multiple accounts to bypass Free plan limits, invite rules, or promo vouchers | Termination of related accounts |
+| Unauthorized broker accounts | Connecting someone else's broker account without valid written authorization | Immediate ban |
+| Payment manipulation | Submitting forged payment proofs or abusing payment chargebacks | Account ban and investigation |
+| Infrastructure abuse | Excessive automated API requests, scraping, or disrupting server stability | Access throttling up to ban |
+| Unauthorized access | Attempting to read, modify, or extract other users' data | Permanent ban and legal reporting |
+
+## 3. Violation Tiers and Actions
+
+| Severity | Examples | Action |
+|---|---|---|
+| Moderate | Indications of account sharing across multiple users | Written warning and active session revocation |
+| Severe | Systematic signal redistribution or multi-account abuse | Account ban |
+| Critical | Operating another person's broker account without permission, payment fraud, or hacking attempts | Permanent ban and potential legal action |
+
+> [!perhatian] Consequences of Termination
+> Accounts banned for policy violations are not eligible for refunds under the Refund Policy. Any open positions on your broker account remain under your broker's control.
+
+## 4. Enforcement Process and Appeals
+
+Every enforcement action is based on logged system evidence and accompanied by a reason sent to your registered email. If you believe an action was taken in error, you may submit an appeal with supporting details to dukungan@rekavia.com for review.
+
+## 5. Contact
+
+Questions regarding this Fair Use Policy may be sent to dukungan@rekavia.com.
+`
+
+const DOCUMENTS_EN: Record<LegalSlug, Omit<LegalDocumentContent, 'slug' | 'body'>> = {
+  privacy: {
+    title: 'Privacy Policy',
+    summary:
+      'What data we collect, how it is used, retention timelines, and your rights over personal data.',
+    group: 'Kebijakan',
+    featured: true,
+  },
+  tos: {
+    title: 'Terms of Service',
+    summary:
+      'Platform usage rules, scope of service, user responsibilities, and limitation of liability.',
+    group: 'Perjanjian',
+    featured: true,
+  },
+  risk: {
+    title: 'Trading Risk Disclaimer',
+    summary: 'Market volatility, slippage, connectivity risks, and full responsibility for open positions.',
+    group: 'Perjanjian',
+    featured: true,
+  },
+  refund: {
+    title: 'Refund Policy',
+    summary: 'Refund eligibility strictly for platform technical errors, trading-loss exclusions, and request steps.',
+    group: 'Kebijakan',
+  },
+  fair_use: {
+    title: 'Fair Use Policy',
+    summary: 'Personal usage boundaries, prohibition on signal redistribution, and violation handling.',
+    group: 'Kebijakan',
+  },
+}
+
+export const LEGAL_DOCUMENTS_EN: Record<LegalSlug, LegalDocumentContent> = {
+  privacy: { slug: 'privacy', body: PRIVACY_EN.trim(), ...DOCUMENTS_EN.privacy },
+  tos: { slug: 'tos', body: TOS_EN.trim(), ...DOCUMENTS_EN.tos },
+  risk: { slug: 'risk', body: RISK_EN.trim(), ...DOCUMENTS_EN.risk },
+  refund: { slug: 'refund', body: REFUND_EN.trim(), ...DOCUMENTS_EN.refund },
+  fair_use: { slug: 'fair_use', body: FAIR_USE_EN.trim(), ...DOCUMENTS_EN.fair_use },
+}
+
+export function getLegalDocuments(lang: 'id' | 'en'): Record<LegalSlug, LegalDocumentContent> {
+  return lang === 'en' ? LEGAL_DOCUMENTS_EN : LEGAL_DOCUMENTS
+}
+
+export function getLegalGroups(lang: 'id' | 'en') {
+  return lang === 'en' ? LEGAL_GROUPS_EN : LEGAL_GROUPS
+}
+
+export function legalGroupLabel(group: LegalDocumentContent['group'], lang: 'id' | 'en'): string {
+  if (lang === 'en') {
+    return group === 'Perjanjian' ? 'Agreements' : 'Policies'
+  }
+  return group
+}
+
 /** isLegalSlug mempersempit segmen URL menjadi slug yang dikenal. */
 export function isLegalSlug(value: string | undefined): value is LegalSlug {
   return value !== undefined && value in LEGAL_DOCUMENTS

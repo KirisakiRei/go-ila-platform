@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { publicContentApi } from '@/lib/system-api'
 import { formatRelativeTime } from '@/lib/format'
+import { pickLang, usePublicLang } from '@/lib/public-lang'
 import { SignalOverviewCard, SignalOverviewCardSkeleton } from './SignalOverviewCards'
 import { useInView } from './use-in-view'
 
@@ -20,6 +21,7 @@ const SYMBOL_DIPANTAU = ['XAUUSD', 'EURUSD', 'NAS100'] as const
 const GRID = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3'
 
 export function SignalOverviewGrid() {
+  const [lang] = usePublicLang()
   const [gridRef, gridTerlihat] = useInView<HTMLDivElement>()
   const preview = useQuery({
     queryKey: ['public', 'signal-preview'],
@@ -32,7 +34,11 @@ export function SignalOverviewGrid() {
 
   if (preview.isLoading) {
     return (
-      <div className={GRID} aria-busy="true" aria-label="Memuat ringkasan pantauan pasar">
+      <div
+        className={GRID}
+        aria-busy="true"
+        aria-label={pickLang(lang, 'Loading market watch overview', 'Memuat ringkasan pantauan pasar')}
+      >
         {SYMBOL_DIPANTAU.map((symbol) => (
           <SignalOverviewCardSkeleton key={symbol} />
         ))}
@@ -44,7 +50,14 @@ export function SignalOverviewGrid() {
   // tiga instrumen yang dipantau, hanya tanpa keterangan waktu.
   const data = preview.data
   const marketOpen = data?.market.open ?? false
-  const marketLabel = data?.market.label ?? 'Jadwal pasar belum tersedia'
+  const rawMarketLabel = data?.market.label
+  const marketLabel = rawMarketLabel
+    ? lang === 'en'
+      ? marketOpen
+        ? 'Market open'
+        : 'Market closed'
+      : rawMarketLabel
+    : pickLang(lang, 'Market schedule unavailable', 'Jadwal pasar belum tersedia')
 
   const items =
     data?.items && data.items.length > 0
@@ -79,8 +92,16 @@ export function SignalOverviewGrid() {
 
       <p className="text-[11px] text-[#71717a]">
         {data
-          ? `Diperbarui ${formatRelativeTime(data.generated_at)} · Menampilkan arah pasar terkini. Parameter eksekusi lengkap tersedia di dashboard.`
-          : 'Menampilkan arah pasar terkini. Parameter eksekusi lengkap tersedia di dashboard.'}
+          ? pickLang(
+              lang,
+              `Updated ${formatRelativeTime(data.generated_at, undefined, 'en')} · Showing live market bias. Full execution details are available in the dashboard.`,
+              `Diperbarui ${formatRelativeTime(data.generated_at, undefined, 'id')} · Menampilkan arah pasar terkini. Parameter eksekusi lengkap tersedia di dashboard.`,
+            )
+          : pickLang(
+              lang,
+              'Showing live market bias. Full execution details are available in the dashboard.',
+              'Menampilkan arah pasar terkini. Parameter eksekusi lengkap tersedia di dashboard.',
+            )}
       </p>
     </div>
   )

@@ -72,7 +72,7 @@ func features() Seed {
 	return Seed{
 		Slug:            "fitur",
 		Eyebrow:         "Fitur Platform",
-		Title:           "Tak perlu mantau chart seharian untuk menangkap setup valid.",
+		Title:           "Trading otomatis, tanpa jaga layar",
 		Lead:            "Biarkan sistem mencari peluang di pasar dan mengeksekusinya langsung di akun MT5 Anda, lengkap dengan Entry, SL, TP, dan proteksi otomatis.",
 		MetaTitle:       "Fitur Platform | Imaginary Liquidity",
 		MetaDescription: "Platform trading otomatis dengan radar multi-timeframe, konektor MT5 EA, Auto Break Even, Trailing SL, dan jurnal eksekusi lengkap.",
@@ -80,7 +80,7 @@ func features() Seed {
 			{
 				Key:   "alur",
 				Kind:  KindSteps,
-				Title: "Cara kerja dari sinyal sampai posisi terbuka",
+				Title: "Dari sinyal hingga eksekusi",
 				Lead:  "Seluruh alur berjalan cepat dalam hitungan detik begitu candle konfirmasi ditutup.",
 				Items: []Item{
 					{
@@ -104,7 +104,7 @@ func features() Seed {
 			{
 				Key:   "kemampuan",
 				Kind:  KindFeatures,
-				Title: "Fitur lengkap untuk trading yang lebih rapi",
+				Title: "Fitur utama platform",
 				Lead:  "Semua alat yang Anda butuhkan untuk eksekusi cepat, menjaga risiko, dan mengevaluasi performa akun.",
 				Items: []Item{
 					{
@@ -142,7 +142,7 @@ func features() Seed {
 			{
 				Key:   "pengaman",
 				Kind:  KindProse,
-				Title: "Kendali akun tetap 100% di tangan Anda",
+				Title: "Kendali penuh di akun Anda",
 				Lead:  "Semua otomasi berjalan mengikuti pagar aturan yang Anda tentukan sendiri.",
 				Body: `Setiap akun broker yang Anda hubungkan berjalan dengan aturan independen. Sistem menjaga agar tidak ada posisi ganda di pair dan cycle yang sama, berhenti membuka order baru begitu batas kerugian atau kuota harian tercapai, dan hanya aktif pada sesi pasar yang Anda izinkan.
 
@@ -187,7 +187,7 @@ func pricing() Seed {
 	return Seed{
 		Slug:            "harga",
 		Eyebrow:         "Paket & Harga",
-		Title:           "Mulai gratis, upgrade saat Anda siap jalan otomatis.",
+		Title:           "Mulai gratis. Upgrade kapan siap",
 		Lead:            "Pantau radar sinyal tanpa biaya di paket Free, lalu aktifkan eksekusi otomatis hingga multi-akun kapan pun Anda butuh.",
 		MetaTitle:       "Paket & Harga | Imaginary Liquidity",
 		MetaDescription: "Bandingkan paket Free, Basic, dan Plus Imaginary Liquidity untuk pantauan sinyal gratis, eksekusi otomatis multi-akun, dan Asisten ILA AI.",
@@ -236,7 +236,7 @@ func about() Seed {
 	return Seed{
 		Slug:            "tentang",
 		Eyebrow:         "Tentang Kami",
-		Title:           "Dibuat agar trading Anda lebih disiplin, tanpa drama emosi.",
+		Title:           "Trading disiplin, tanpa emosi",
 		Lead:            "Banyak trader punya strategi bagus, tapi sering goyah saat eksekusi. Imaginary Liquidity membantu Anda menjalankan rencana trading secara otomatis dan konsisten, tanpa harus menempel di layar seharian.",
 		MetaTitle:       "Tentang Kami | Imaginary Liquidity",
 		MetaDescription: "Kenali alasan Imaginary Liquidity dibangun dan bagaimana platform ini membantu trader mengeksekusi strategi secara otomatis dan disiplin.",
@@ -254,7 +254,7 @@ func about() Seed {
 			{
 				Key:   "bangun",
 				Kind:  KindCards,
-				Title: "Yang kami bangun untuk trader",
+				Title: "Yang kami bangun",
 				Items: []Item{
 					{
 						Label: "Aturan entry yang jelas",
@@ -284,7 +284,7 @@ Privasi dan keamanan data pengguna menjadi prioritas utama. Informasi akun dan k
 			{
 				Key:   "tidak",
 				Kind:  KindCallout,
-				Title: "Posisi kami sebagai penyedia teknologi",
+				Title: "Posisi kami",
 				Body: `Imaginary Liquidity adalah penyedia perangkat lunak analisis dan eksekusi trading, bukan pialang, bukan pengelola dana, dan bukan penasihat keuangan. Kami tidak menjanjikan keuntungan pasti karena setiap aktivitas trading memiliki risiko kerugian pasar.
 
 Apabila ada pihak luar yang menjanjikan profit tetap atas nama Imaginary Liquidity, pernyataan tersebut tidak mewakili kami.`,
@@ -297,7 +297,7 @@ func help() Seed {
 	return Seed{
 		Slug:            "bantuan",
 		Eyebrow:         "Pusat Bantuan",
-		Title:           "Butuh panduan? Semua langkahnya ada di sini.",
+		Title:           "Panduan & dukungan platform",
 		Lead:            "Cari panduan mulai dari aktivasi akun, pasang konektor MT5, atur risiko, sampai cara baca zona waktu. Masih bingung? Tim dukungan kami siap bantu.",
 		MetaTitle:       "Pusat Bantuan | Imaginary Liquidity",
 		MetaDescription: "Panduan langkah demi langkah penggunaan Imaginary Liquidity: aktivasi akun, strategi ILA, konektor MT5, tagihan, keamanan, dan zona waktu.",
@@ -362,7 +362,7 @@ func legal() Seed {
 	return Seed{
 		Slug:            "legal",
 		Eyebrow:         "Legal Center",
-		Title:           "Dokumen Legal & Kebijakan Layanan.",
+		Title:           "Kebijakan & ketentuan layanan",
 		Lead:            "Seluruh syarat penggunaan, kebijakan privasi, pengungkapan risiko trading, kebijakan pengembalian dana, dan aturan penggunaan wajar Imaginary Liquidity tersedia terbuka di sini.",
 		MetaTitle:       "Legal Center | Imaginary Liquidity",
 		MetaDescription: "Syarat & Ketentuan, Kebijakan Privasi, Disclaimer Risiko Trading, Kebijakan Pengembalian Dana, dan Kebijakan Penggunaan Wajar Imaginary Liquidity.",

@@ -1,14 +1,14 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowRight, Eye, EyeOff } from 'lucide-react'
 import { Alert, Button, Input, Label } from '@/components/ui'
-import { ApiError } from '@/lib/api-error'
+import { type PublicLang, usePublicLang } from '@/lib/public-lang'
 import { useInviteOnly } from '@/lib/use-invite-only'
 import { LOGOUT_REASON_KEY } from '../AuthProvider'
 import { useSignIn, useVerifyTwoFactor } from '../hooks/use-auth'
-import { loginSchema, type LoginFormValues } from '../schemas'
+import { createLoginSchema, describeAuthError, type LoginFormValues } from '../schemas'
 
 const AUTH_INPUT_CLASS =
   'h-11 rounded-lg border-zinc-200 bg-zinc-50/80 px-3.5 text-base sm:text-sm placeholder:text-muted-foreground/60 dark:border-white/[0.1] dark:bg-[#141417]'
@@ -17,11 +17,13 @@ const AUTH_PRIMARY_BUTTON_CLASS =
   'press h-11 w-full rounded-lg bg-[#09090b] text-sm font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-[#09090b] dark:hover:bg-zinc-200'
 
 export function LoginForm() {
+  const [lang] = usePublicLang()
+  const isEN = lang === 'en'
   const signIn = useSignIn()
   const verify = useVerifyTwoFactor()
   const inviteOnly = useInviteOnly()
   const [formError, setFormError] = useState('')
-  const [logoutNotice] = useState(readLogoutNotice)
+  const [logoutReason] = useState(readLogoutReason)
   const [showPassword, setShowPassword] = useState(false)
   // Tantangan 2FA dipegang di sini: selama belum diverifikasi, belum ada sesi.
   const [challenge, setChallenge] = useState<{
@@ -29,14 +31,17 @@ export function LoginForm() {
     code: string
     rememberMe: boolean
   } | null>(null)
+  const resolver = useMemo(() => zodResolver(createLoginSchema(lang)), [lang])
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm<LoginFormValues>({
-    resolver: zodResolver(loginSchema),
+    resolver,
     defaultValues: { identifier: '', password: '', rememberMe: true },
   })
+
+  const logoutNotice = formatLogoutNotice(logoutReason, lang)
 
   const onSubmit = handleSubmit((values) => {
     setFormError('')
@@ -56,7 +61,7 @@ export function LoginForm() {
             })
           }
         },
-        onError: (error) => setFormError(describeError(error)),
+        onError: (error) => setFormError(describeAuthError(error, lang)),
       },
     )
   })
@@ -67,7 +72,7 @@ export function LoginForm() {
     setFormError('')
     verify.mutate(
       { challengeId: challenge.id, code: challenge.code, rememberMe: challenge.rememberMe },
-      { onError: (error) => setFormError(describeError(error)) },
+      { onError: (error) => setFormError(describeAuthError(error, lang)) },
     )
   }
 
@@ -76,16 +81,18 @@ export function LoginForm() {
       <form className="flex flex-col gap-4 sm:gap-5" onSubmit={onSubmitCode} noValidate>
         <header className="flex flex-col gap-1 sm:gap-1.5">
           <h1 className="text-[24px] font-bold leading-tight tracking-tight text-foreground sm:text-[28px]">
-            Verifikasi dua langkah
+            {isEN ? 'Two-factor verification' : 'Verifikasi dua langkah'}
           </h1>
           <p className="text-[13px] leading-relaxed text-muted-foreground sm:text-[13.5px]">
-            Masukkan kode 6 digit dari aplikasi authenticator, atau salah satu kode pemulihan Anda.
+            {isEN
+              ? 'Enter the 6-digit code from your authenticator app, or one of your recovery codes.'
+              : 'Masukkan kode 6 digit dari aplikasi authenticator, atau salah satu kode pemulihan Anda.'}
           </p>
         </header>
 
         <div className="flex flex-col gap-2">
           <Label htmlFor="otp" className="text-[13px] font-medium text-foreground">
-            Kode verifikasi
+            {isEN ? 'Verification code' : 'Kode verifikasi'}
           </Label>
           <Input
             id="otp"
@@ -108,7 +115,7 @@ export function LoginForm() {
           isLoading={verify.isPending}
           disabled={!challenge.code}
         >
-          <span>Verifikasi</span>
+          <span>{isEN ? 'Verify' : 'Verifikasi'}</span>
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Button>
 
@@ -120,7 +127,7 @@ export function LoginForm() {
             setFormError('')
           }}
         >
-          Kembali ke halaman masuk
+          {isEN ? 'Back to sign in' : 'Kembali ke halaman masuk'}
         </button>
       </form>
     )
@@ -130,12 +137,16 @@ export function LoginForm() {
     <form className="flex flex-col gap-4 sm:gap-5" onSubmit={onSubmit} noValidate>
       <header className="flex flex-col gap-1 sm:gap-1.5">
         <h1 className="text-[24px] font-bold leading-tight tracking-tight text-foreground sm:text-[28px]">
-          Masuk ke akun
+          {isEN ? 'Sign in to your account' : 'Masuk ke akun'}
         </h1>
         <p className="text-[13px] leading-relaxed text-muted-foreground sm:text-[13.5px]">
           {inviteOnly
-            ? 'Gunakan username atau email terdaftar dari undangan akses Anda.'
-            : 'Masuk dengan username atau email akun Anda.'}
+            ? isEN
+              ? 'Use the username or email registered with your access invite.'
+              : 'Gunakan username atau email terdaftar dari undangan akses Anda.'
+            : isEN
+              ? 'Sign in with your account username or email.'
+              : 'Masuk dengan username atau email akun Anda.'}
         </p>
       </header>
 
@@ -143,7 +154,7 @@ export function LoginForm() {
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="identifier" className="text-[13px] font-medium text-foreground">
-          Username atau Email
+          {isEN ? 'Username or Email' : 'Username atau Email'}
         </Label>
         <Input
           id="identifier"
@@ -152,7 +163,7 @@ export function LoginForm() {
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          placeholder="username atau nama@email.com"
+          placeholder={isEN ? 'username or you@email.com' : 'username atau nama@email.com'}
           className={AUTH_INPUT_CLASS}
           hasError={Boolean(errors.identifier)}
           aria-describedby={errors.identifier ? 'identifier-error' : undefined}
@@ -168,13 +179,13 @@ export function LoginForm() {
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor="password" className="text-[13px] font-medium text-foreground">
-            Kata Sandi
+            {isEN ? 'Password' : 'Kata Sandi'}
           </Label>
           <Link
             to="/lupa-sandi"
             className="text-[12.5px] text-muted-foreground transition-colors hover:text-foreground"
           >
-            Lupa kata sandi?
+            {isEN ? 'Forgot password?' : 'Lupa kata sandi?'}
           </Link>
         </div>
         <div className="relative">
@@ -191,7 +202,15 @@ export function LoginForm() {
           <button
             type="button"
             onClick={() => setShowPassword((prev) => !prev)}
-            aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+            aria-label={
+              showPassword
+                ? isEN
+                  ? 'Hide password'
+                  : 'Sembunyikan kata sandi'
+                : isEN
+                  ? 'Show password'
+                  : 'Tampilkan kata sandi'
+            }
             className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {showPassword ? (
@@ -214,46 +233,48 @@ export function LoginForm() {
           className="h-4 w-4 rounded border-border accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           {...register('rememberMe')}
         />
-        <span>Ingat perangkat ini (tetap masuk 30 hari)</span>
+        <span>
+          {isEN
+            ? 'Remember this device (stay signed in for 30 days)'
+            : 'Ingat perangkat ini (tetap masuk 30 hari)'}
+        </span>
       </label>
 
       {formError && <Alert>{formError}</Alert>}
 
       <Button type="submit" className={`mt-1 ${AUTH_PRIMARY_BUTTON_CLASS}`} isLoading={signIn.isPending}>
-        <span>Masuk ke Dashboard</span>
+        <span>{isEN ? 'Sign in to Dashboard' : 'Masuk ke Dashboard'}</span>
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </Button>
     </form>
   )
 }
 
-/** Menerjemahkan kegagalan API menjadi pesan yang bisa dibaca pengguna. */
-function describeError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.isNetworkProblem) {
-      return 'Server tidak dapat dihubungi. Coba beberapa saat lagi.'
-    }
-    return error.message
-  }
-  return 'Terjadi kesalahan tak terduga.'
-}
-
 /**
- * readLogoutNotice menjelaskan kenapa pengguna harus masuk lagi. Alasan yang
- * berbeda mencegah kebingungan "kok tiba-tiba keluar?" (plans/23 §6).
+ * readLogoutReason membaca alasan keluar dari sessionStorage sekali saja.
  */
-function readLogoutNotice(): string {
+function readLogoutReason(): string {
   const reason = sessionStorage.getItem(LOGOUT_REASON_KEY)
   if (!reason) return ''
-
   sessionStorage.removeItem(LOGOUT_REASON_KEY)
+  return reason
+}
 
+function formatLogoutNotice(reason: string, lang: PublicLang): string {
+  if (!reason) return ''
+  const isEN = lang === 'en'
   switch (reason) {
     case 'idle':
-      return 'Anda keluar karena tidak ada aktivitas. Silakan masuk lagi.'
+      return isEN
+        ? 'You were signed out due to inactivity. Please sign in again.'
+        : 'Anda keluar karena tidak ada aktivitas. Silakan masuk lagi.'
     case 'expired':
-      return 'Sesi Anda berakhir. Silakan masuk lagi.'
+      return isEN
+        ? 'Your session has expired. Please sign in again.'
+        : 'Sesi Anda berakhir. Silakan masuk lagi.'
     default:
-      return 'Anda telah keluar. Silakan masuk lagi.'
+      return isEN
+        ? 'You have been signed out. Please sign in again.'
+        : 'Anda telah keluar. Silakan masuk lagi.'
   }
 }

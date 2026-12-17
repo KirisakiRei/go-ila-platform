@@ -4,34 +4,37 @@ import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion
 import { ArrowRight } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import Timeline from '@/components/ui/timeline'
+import { pickLang, usePublicLang, type PublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
 import { HeroTradingGeometry, MetricsCurveSvg } from './components/LandingArtwork'
 import { InviteRequestSection } from './components/InviteRequestSection'
 import { SignalOverviewGrid } from './components/SignalOverviewGrid'
 import { useInView } from './components/use-in-view'
 
-const CURVE_METRICS = [
-  {
-    value: '2 Strategi',
-    label: 'ILA 2.0 & ILA 3.0',
-    posClass: 'left-[6%] top-[62.5%]',
-  },
-  {
-    value: 'Multi-Asset',
-    label: 'Forex, Emas, Indeks & Kripto',
-    posClass: 'left-[30%] top-[56.8%]',
-  },
-  {
-    value: '2 Mode',
-    label: 'Manual & Otomatis',
-    posClass: 'left-[54%] top-[44.2%]',
-  },
-  {
-    value: '2 Zona',
-    label: 'Sesi NY & Reset WIB',
-    posClass: 'left-[78%] top-[24.5%]',
-  },
-]
+function getCurveMetrics(lang: PublicLang) {
+  return [
+    {
+      value: pickLang(lang, '2 Strategies', '2 Strategi'),
+      label: 'ILA 2.0 & ILA 3.0',
+      posClass: 'left-[6%] top-[62.5%]',
+    },
+    {
+      value: 'Multi-Asset',
+      label: pickLang(lang, 'Forex, Gold, Indices & Crypto', 'Forex, Emas, Indeks & Kripto'),
+      posClass: 'left-[30%] top-[56.8%]',
+    },
+    {
+      value: pickLang(lang, '2 Modes', '2 Mode'),
+      label: pickLang(lang, 'Manual & Automated', 'Manual & Otomatis'),
+      posClass: 'left-[54%] top-[44.2%]',
+    },
+    {
+      value: pickLang(lang, '2 Zones', '2 Zona'),
+      label: pickLang(lang, 'NY Sessions & WIB Reset', 'Sesi NY & Reset WIB'),
+      posClass: 'left-[78%] top-[24.5%]',
+    },
+  ]
+}
 
 /**
  * Jeda kemunculan label metrik, dihitung dari saat kurva mulai menggambar.
@@ -41,28 +44,54 @@ const CURVE_METRICS = [
  */
 const LABEL_DELAY = [500, 800, 1100, 1400]
 
-const PILLARS = [
-  {
-    accent: false,
-    title: 'Mode Manual & Otomatis',
-    body: 'Setujui sinyal sekali ketuk lewat dashboard atau Telegram, atau jalankan otomatis penuh lewat MT5 EA dan Desktop Connector.',
-  },
-  {
-    accent: true,
-    title: 'Disiplin Risiko per Akun',
-    body: 'Setiap sinyal disaring terhadap batas risiko per transaksi, kuota harian, batas kerugian harian, dan jadwal sesi aktif masing-masing akun.',
-  },
-  {
-    accent: false,
-    title: 'Setup Terkonfirmasi',
-    body: 'Setiap sinyal hanya keluar setelah candle konfirmasi ditutup, lengkap dengan harga Entry, SL, dan TP yang jelas.',
-  },
-  {
-    accent: true,
-    title: 'Proteksi Posisi Otomatis',
-    body: 'Begitu posisi mulai profit, Auto Break Even langsung mengunci SL ke titik aman dan Trailing SL mengawal target Anda.',
-  },
-]
+function getPillars(lang: PublicLang) {
+  if (lang === 'en') {
+    return [
+      {
+        accent: false,
+        title: 'Manual & Auto Modes',
+        body: 'Approve setups with one tap via dashboard or Telegram, or run full automation through our MT5 EA and Desktop Connector.',
+      },
+      {
+        accent: true,
+        title: 'Per-Account Risk Rules',
+        body: 'Every signal is checked against your per-trade risk, daily trade cap, daily loss limit, and active session window per account.',
+      },
+      {
+        accent: false,
+        title: 'Confirmed Setups Only',
+        body: 'Signals publish only after candle close confirmation, complete with explicit Entry, Stop Loss, and Take Profit levels.',
+      },
+      {
+        accent: true,
+        title: 'Automated Position Protection',
+        body: 'Once a trade moves into profit, Auto Break Even secures your stop loss and Trailing SL protects upside automatically.',
+      },
+    ]
+  }
+  return [
+    {
+      accent: false,
+      title: 'Mode Manual & Otomatis',
+      body: 'Setujui sinyal sekali ketuk lewat dashboard atau Telegram, atau jalankan otomatis penuh lewat MT5 EA dan Desktop Connector.',
+    },
+    {
+      accent: true,
+      title: 'Disiplin Risiko per Akun',
+      body: 'Setiap sinyal disaring terhadap batas risiko per transaksi, kuota harian, batas kerugian harian, dan jadwal sesi aktif masing-masing akun.',
+    },
+    {
+      accent: false,
+      title: 'Setup Terkonfirmasi',
+      body: 'Setiap sinyal hanya keluar setelah candle konfirmasi ditutup, lengkap dengan harga Entry, SL, dan TP yang jelas.',
+    },
+    {
+      accent: true,
+      title: 'Proteksi Posisi Otomatis',
+      body: 'Begitu posisi mulai profit, Auto Break Even langsung mengunci SL ke titik aman dan Trailing SL mengawal target Anda.',
+    },
+  ]
+}
 
 /**
  * LandingPage adalah beranda situs publik Imaginary Liquidity (rekavia.com).
@@ -76,7 +105,10 @@ const PILLARS = [
  *  6. Form Pengajuan Akses Undangan (`#ajukan-akses`) + Disclaimer Risiko
  */
 export default function LandingPage() {
+  const [lang] = usePublicLang()
   const { hash } = useLocation()
+  const curveMetrics = getCurveMetrics(lang)
+  const pillars = getPillars(lang)
   const prefersReducedMotion = useReducedMotion() ?? false
   const heroRef = useRef<HTMLElement>(null)
   const { scrollYProgress: heroScroll } = useScroll({
@@ -155,8 +187,11 @@ export default function LandingPage() {
             <div className="relative z-10 mt-12 flex flex-col justify-between gap-6 border-t border-white/15 pt-8 md:mt-16 md:flex-row md:items-end">
               <div className="max-w-xl">
                 <p className="text-[15px] leading-relaxed text-zinc-200">
-                  Platform yang membantu trading Anda berjalan otomatis, dari mencari setup valid
-                  sampai eksekusi langsung di akun broker Anda.
+                  {pickLang(
+                    lang,
+                    'Automated signal radar and direct execution straight to your broker account.',
+                    'Radar sinyal dan eksekusi otomatis langsung ke akun broker Anda.',
+                  )}
                 </p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-3">
@@ -164,14 +199,14 @@ export default function LandingPage() {
                   href="#ajukan-akses"
                   className="inline-flex items-center justify-center gap-2 rounded-lg bg-white px-5 py-2.5 text-[13px] font-semibold text-[#09090b] shadow-lg shadow-black/30 press hover:bg-zinc-200"
                 >
-                  Ajukan Akses
+                  {pickLang(lang, 'Request Access', 'Ajukan Akses')}
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
                 <Link
                   to="/fitur"
                   className="inline-flex items-center justify-center rounded-lg border border-white/25 bg-black/35 px-4 py-2.5 text-[13px] font-medium text-white press hover:bg-white/10"
                 >
-                  Pelajari Cara Kerja
+                  {pickLang(lang, 'How It Works', 'Pelajari Cara Kerja')}
                 </Link>
               </div>
             </div>
@@ -184,25 +219,32 @@ export default function LandingPage() {
           className="relative z-10 mx-auto w-full max-w-6xl scroll-mt-20 px-4 pb-20 pt-12 sm:px-6 sm:pb-24 sm:pt-16"
         >
           <div className="max-w-2xl space-y-5">
-            <h2 className="text-3xl font-semibold leading-[1.12] tracking-tight text-[#09090b] sm:text-4xl lg:text-[2.75rem]">
-              Atur batas risikonya sekali. Biarkan sistem yang eksekusi dengan disiplin.
+            <h2 className="text-balance text-3xl font-semibold leading-[1.12] tracking-tight text-[#09090b] sm:text-4xl lg:text-[2.75rem]">
+              {pickLang(
+                lang,
+                'Set your risk once. Let the system execute.',
+                'Atur risiko sekali. Biar sistem eksekusi.',
+              )}
             </h2>
             <p className="max-w-lg text-[14px] leading-relaxed text-[#3f3f46]">
-              Tak ada lagi cerita telat entry atau lupa pasang SL. Setiap transaksi dieksekusi
-              sesuai aturan Anda dan langsung tercatat rapi di jurnal.
+              {pickLang(
+                lang,
+                'No missed entries or forgotten stop losses. Every order executes to your rules and logs cleanly in your journal.',
+                'Tak ada lagi telat entry atau lupa pasang SL. Setiap transaksi dieksekusi sesuai aturan Anda dan tercatat rapi di jurnal.',
+              )}
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-1">
               <a
                 href="#ajukan-akses"
                 className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-5 py-2.5 text-[13px] font-medium text-white press hover:bg-[#27272a]"
               >
-                Ajukan Akses
+                {pickLang(lang, 'Request Access', 'Ajukan Akses')}
               </a>
               <Link
                 to="/bantuan/zona-waktu"
                 className="text-[13px] font-medium text-[#18181b] underline underline-offset-4 hover:text-[#52525b]"
               >
-                Cara kerja dua zona waktu
+                {pickLang(lang, 'How two timezones work', 'Cara kerja dua zona waktu')}
               </Link>
             </div>
           </div>
@@ -212,9 +254,9 @@ export default function LandingPage() {
               pengunjung menyaksikan kurvanya tergambar, bukan menemukannya sudah jadi. */}
           <div ref={kurvaRef} className="relative -mt-6 hidden md:block">
             <MetricsCurveSvg className="h-auto w-full" active={kurvaTerlihat} />
-            {CURVE_METRICS.map((item, i) => (
+            {curveMetrics.map((item, i) => (
               <div
-                key={item.value}
+                key={item.posClass}
                 className={`absolute ${item.posClass} w-[21%] pl-4`}
                 style={{
                   opacity: kurvaTerlihat ? 1 : 0,
@@ -235,9 +277,9 @@ export default function LandingPage() {
           {/* Layout metrik bersih tanpa card untuk layar kecil.
               Di layar kecil tidak ada kurva, jadi yang bergiliran hanya angkanya. */}
           <div ref={metrikRef} className="mt-10 grid grid-cols-2 gap-x-6 gap-y-8 md:hidden">
-            {CURVE_METRICS.map((item, i) => (
+            {curveMetrics.map((item, i) => (
               <div
-                key={item.value}
+                key={item.posClass}
                 className="border-l border-zinc-300 pl-3.5"
                 style={{
                   opacity: metrikTerlihat ? 1 : 0,
@@ -263,14 +305,22 @@ export default function LandingPage() {
         <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
           <div className="max-w-2xl space-y-3">
             <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#52525b]">
-              Pantauan Pasar
+              {pickLang(lang, 'Market Watch', 'Pantauan Pasar')}
             </p>
-            <h2 className="text-3xl font-semibold leading-[1.12] tracking-tight sm:text-4xl">
-              <span className="text-[#09090b]">Arah pasar terkini,</span>{' '}
-              <span className="text-[#52525b]">diperbarui sepanjang sesi</span>
+            <h2 className="text-balance text-3xl font-semibold leading-[1.12] tracking-tight sm:text-4xl">
+              <span className="text-[#09090b]">
+                {pickLang(lang, 'Live market bias,', 'Arah pasar terkini,')}
+              </span>{' '}
+              <span className="text-[#52525b]">
+                {pickLang(lang, 'every session.', 'real-time tiap sesi.')}
+              </span>
             </h2>
             <p className="text-[14px] leading-relaxed text-[#52525b]">
-              Update arah tren instrumen utama secara real-time sepanjang sesi pasar.
+              {pickLang(
+                lang,
+                'Real-time directional updates across major instruments throughout active sessions.',
+                'Update arah tren instrumen utama secara real-time sepanjang sesi pasar.',
+              )}
             </p>
           </div>
 
@@ -280,20 +330,24 @@ export default function LandingPage() {
 
           <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-zinc-200 pt-6">
             <p className="text-[13px] text-[#71717a]">
-              Angka entry, SL, dan TP masuk ke dashboard begitu sinyal Anda terima.
+              {pickLang(
+                lang,
+                'Exact trade levels arrive in your dashboard the moment a setup confirms.',
+                'Parameter eksekusi lengkap masuk ke dashboard begitu setup terkonfirmasi.',
+              )}
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <a
                 href="#ajukan-akses"
                 className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-4 py-2 text-[13px] font-medium text-white press hover:bg-[#27272a]"
               >
-                Ajukan Akses
+                {pickLang(lang, 'Request Access', 'Ajukan Akses')}
               </a>
               <Link
                 to="/fitur"
                 className="text-[13px] font-medium text-[#18181b] underline underline-offset-4 hover:text-[#52525b]"
               >
-                Pelajari Fitur
+                {pickLang(lang, 'Explore Features', 'Pelajari Fitur')}
               </Link>
             </div>
           </div>
@@ -322,32 +376,39 @@ export default function LandingPage() {
 
         {/* Pembungkus zona gelap Hero 5 & 6 agar navbar otomatis beralih gelap saat melewatinya */}
         <div id="dark-cta-band">
-          {/* 5. PILAR KEPUTUSAN ("Eksekusi cepat, keputusan tetap di tangan Anda.") */}
+          {/* 5. PILAR KEPUTUSAN */}
           <section className="relative z-10 pb-8 pt-2 sm:pb-12 sm:pt-6">
           <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
             <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
               <div className="lg:col-span-6">
-                <h2 className="text-3xl font-semibold leading-[1.12] tracking-tight sm:text-4xl">
-                  <span className="text-white">Eksekusi dalam hitungan detik,</span>{' '}
-                  <span className="text-zinc-400">kendali tetap penuh di tangan Anda.</span>
+                <h2 className="text-balance text-3xl font-semibold leading-[1.12] tracking-tight sm:text-4xl">
+                  <span className="text-white">
+                    {pickLang(lang, 'Fast execution.', 'Eksekusi cepat.')}
+                  </span>{' '}
+                  <span className="text-zinc-400">
+                    {pickLang(lang, 'Full control.', 'Kendali penuh.')}
+                  </span>
                 </h2>
               </div>
               <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center lg:col-span-6">
                 <p className="max-w-sm text-[14px] leading-relaxed text-zinc-300">
-                  Jalankan otomatis penuh tanpa jeda, atau konfirmasi manual sekali ketuk lewat
-                  Telegram.
+                  {pickLang(
+                    lang,
+                    'Run full automation without delay, or approve manually in one tap via Telegram.',
+                    'Jalankan otomatis penuh tanpa jeda, atau konfirmasi manual sekali ketuk lewat Telegram.',
+                  )}
                 </p>
                 <Link
                   to="/fitur"
                   className="inline-flex shrink-0 items-center justify-center rounded-lg bg-white px-4 py-2.5 text-[13px] font-semibold text-[#09090b] press hover:bg-zinc-200"
                 >
-                  Pelajari Fitur
+                  {pickLang(lang, 'Explore Features', 'Pelajari Fitur')}
                 </Link>
               </div>
             </div>
 
             <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {PILLARS.map((pillar) => (
+              {pillars.map((pillar) => (
                 <div
                   key={pillar.title}
                   className={

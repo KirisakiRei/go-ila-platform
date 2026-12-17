@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router-dom'
 import { ArrowUpRight, FileText, ShieldAlert } from 'lucide-react'
 import { request } from '@/lib/http'
+import { type PublicLang, usePublicLang } from '@/lib/public-lang'
 import { cn } from '@/lib/utils'
 import { MarkdownView } from './MarkdownView'
 import { outlineFromBlocks, parseMarkdown } from './markdown-parse'
@@ -10,9 +11,11 @@ import { useScrollSpy } from './use-scroll-spy'
 import { usePageContent } from '../lib/use-page-content'
 import {
   LEGAL_DOCUMENTS,
-  LEGAL_GROUPS,
   LEGAL_ORDER,
+  getLegalDocuments,
+  getLegalGroups,
   isLegalSlug,
+  legalGroupLabel,
   type LegalSlug,
 } from './documents'
 
@@ -30,11 +33,11 @@ type LegalDocResponse = {
 type LegalListing = Pick<LegalDocResponse, 'slug' | 'version' | 'title' | 'effective_at'>[]
 
 /** formatEffective mengubah tanggal berlaku menjadi bentuk yang dibaca manusia. */
-function formatEffective(value?: string): string | null {
+function formatEffective(value: string | undefined, lang: PublicLang): string | null {
   if (!value) return null
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return null
-  return new Intl.DateTimeFormat('id-ID', {
+  return new Intl.DateTimeFormat(lang === 'en' ? 'en-US' : 'id-ID', {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -52,21 +55,23 @@ function formatEffective(value?: string): string | null {
  */
 export default function LegalCenterPage() {
   const { pathname } = useLocation()
+  const [lang] = usePublicLang()
   const slug = pathname.split('/')[2]
   const active: LegalSlug | null = isLegalSlug(slug) ? slug : null
 
-  if (!active) return <LegalHubPage />
-  return <LegalDocumentPage slug={active} />
+  if (!active) return <LegalHubPage lang={lang} />
+  return <LegalDocumentPage slug={active} lang={lang} />
 }
 
 /** Breadcrumb dipakai hub dan dokumen agar posisi pengguna selalu jelas. */
-function Breadcrumb({ current }: { current?: string }) {
+function Breadcrumb({ current, lang }: { current?: string; lang: PublicLang }) {
+  const isEN = lang === 'en'
   return (
-    <nav aria-label="Jejak navigasi" className="text-[12px] text-[#71717a]">
+    <nav aria-label={isEN ? 'Breadcrumb' : 'Jejak navigasi'} className="text-[12px] text-[#71717a]">
       <ol className="flex flex-wrap items-center gap-1.5">
         <li>
           <Link to="/" className="transition-colors hover:text-[#09090b]">
-            Beranda
+            {isEN ? 'Home' : 'Beranda'}
           </Link>
         </li>
         <li aria-hidden="true">/</li>
@@ -91,10 +96,13 @@ function Breadcrumb({ current }: { current?: string }) {
 }
 
 /** LegalHubPage menampilkan seluruh dokumen sebagai satu portal terpadu. */
-function LegalHubPage() {
+function LegalHubPage({ lang }: { lang: PublicLang }) {
+  const isEN = lang === 'en'
   const page = usePageContent('legal')
   const queryClient = useQueryClient()
   const heading = page.data?.sections.find((section) => section.kind === 'table')
+  const docs = getLegalDocuments(lang)
+  const groups = getLegalGroups(lang)
 
   // Listing dokumen awal langsung disiapkan dari katalog lokal agar hub terbuka
   // dalam 0ms tanpa loading spinner, sementara sinkronisasi server jalan di background.
@@ -144,24 +152,27 @@ function LegalHubPage() {
   return (
     <div className="bg-[#f5f5f7] text-[#09090b]">
       <div className="mx-auto w-full max-w-6xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14 sm:pb-28">
-        <Breadcrumb />
+        <Breadcrumb lang={lang} />
 
         <header className="mt-8 max-w-2xl">
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#71717a]">
             {page.data?.eyebrow || 'Legal Center'}
           </p>
-          <h1 className="mt-3 text-3xl font-semibold leading-[1.1] tracking-tight sm:text-[2.6rem]">
-            {page.data?.title || 'Dokumen Legal & Kebijakan Layanan.'}
+          <h1 className="mt-3 text-balance text-3xl font-semibold leading-[1.1] tracking-tight sm:text-[2.6rem]">
+            {page.data?.title ||
+              (isEN ? 'Legal & Service Policies.' : 'Dokumen Legal & Kebijakan Layanan.')}
           </h1>
           <p className="mt-4 text-[15px] leading-relaxed text-[#52525b]">
             {page.data?.lead ||
-              'Seluruh syarat penggunaan, kebijakan privasi, pengungkapan risiko trading, kebijakan pengembalian dana, dan aturan penggunaan wajar Imaginary Liquidity tersedia terbuka di sini.'}
+              (isEN
+                ? 'All terms of service, privacy policy, trading risk disclosures, refund terms, and fair use rules for Imaginary Liquidity are openly available here.'
+                : 'Seluruh syarat penggunaan, kebijakan privasi, pengungkapan risiko trading, kebijakan pengembalian dana, dan aturan penggunaan wajar Imaginary Liquidity tersedia terbuka di sini.')}
           </p>
         </header>
 
         <div className="mt-14 space-y-12">
-          {LEGAL_GROUPS.map((group) => {
-            const items = LEGAL_ORDER.map((key) => LEGAL_DOCUMENTS[key]).filter(
+          {groups.map((group) => {
+            const items = LEGAL_ORDER.map((key) => docs[key]).filter(
               (doc) => doc.group === group.key,
             )
 
@@ -199,19 +210,19 @@ function LegalHubPage() {
                           </span>
                           {doc.featured && (
                             <span className="rounded-full border border-zinc-300 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.1em] text-[#52525b]">
-                              Utama
+                              {isEN ? 'Core' : 'Utama'}
                             </span>
                           )}
                         </div>
                         <h3 className="mt-4 text-[16px] font-semibold tracking-tight">
-                          {titleBySlug.get(`/legal/${doc.slug}`) ?? doc.title}
+                          {isEN ? doc.title : (titleBySlug.get(`/legal/${doc.slug}`) ?? doc.title)}
                         </h3>
                         <p className="mt-2 text-[13px] leading-relaxed text-[#52525b]">
                           {summaryBySlug.get(`/legal/${doc.slug}`) ?? doc.summary}
                         </p>
                       </div>
                       <span className="mt-6 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#3f3f46]">
-                        Baca dokumen
+                        {isEN ? 'Read document' : 'Baca dokumen'}
                         <ArrowUpRight
                           className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
                           aria-hidden="true"
@@ -226,17 +237,20 @@ function LegalHubPage() {
         </div>
 
         <div className="mt-16 rounded-2xl border border-zinc-200 bg-white p-6 sm:p-8">
-          <h2 className="text-[15px] font-semibold tracking-tight">Ada yang perlu ditanyakan?</h2>
+          <h2 className="text-[15px] font-semibold tracking-tight">
+            {isEN ? 'Have a question?' : 'Ada yang perlu ditanyakan?'}
+          </h2>
           <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-[#52525b]">
-            Jika ada bagian yang belum jelas, sampaikan melalui dukungan. Untuk pertanyaan yang
-            sering muncul, pusat bantuan menjawab banyak hal lebih cepat.
+            {isEN
+              ? 'If any clause is unclear, reach out to our support team. For common operational questions, the Help Center covers most answers faster.'
+              : 'Jika ada bagian yang belum jelas, sampaikan melalui dukungan. Untuk pertanyaan yang sering muncul, pusat bantuan menjawab banyak hal lebih cepat.'}
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <Link
               to="/bantuan"
               className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800"
             >
-              Pusat Bantuan
+              {isEN ? 'Help Center' : 'Pusat Bantuan'}
             </Link>
             <a
               href="mailto:dukungan@rekavia.com"
@@ -256,8 +270,11 @@ function LegalHubPage() {
  * di kiri dan area baca di kanan. Di layar kecil daftar isi berubah menjadi
  * deretan tautan di atas dokumen.
  */
-function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
-  const fallback = LEGAL_DOCUMENTS[slug]
+function LegalDocumentPage({ slug, lang }: { slug: LegalSlug; lang: PublicLang }) {
+  const isEN = lang === 'en'
+  const docs = getLegalDocuments(lang)
+  const fallback = docs[slug]
+  const idFallback = LEGAL_DOCUMENTS[slug]
 
   // Dokumen publik boleh dibaca tanpa sesi (plans/09 §10). Menggunakan initialData
   // dari naskah lokal agar dokumen langsung terbuka seketika (0ms) tanpa loading delay.
@@ -267,8 +284,8 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
     initialData: () => ({
       slug,
       version: 1,
-      title: fallback.title,
-      body_md: fallback.body,
+      title: idFallback.title,
+      body_md: idFallback.body,
       require_reaccept: false,
       published: true,
       effective_at: undefined,
@@ -277,9 +294,15 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
     staleTime: 30 * 60_000,
   })
 
+  // Versi DB saat ini tersimpan dalam bahasa Indonesia; mode EN memakai terjemahan
+  // tersinkronisasi sambil tetap menampilkan nomor versi & tanggal berlaku dari server.
   const remoteBody = remote.data?.published ? remote.data.body_md : undefined
-  const body = remoteBody && remoteBody.trim() !== '' ? remoteBody : fallback.body
-  const title = remote.data?.title || fallback.title
+  const body = isEN
+    ? fallback.body
+    : remoteBody && remoteBody.trim() !== ''
+      ? remoteBody
+      : fallback.body
+  const title = isEN ? fallback.title : remote.data?.title || fallback.title
   const version = remote.data?.version
 
   const blocks = useMemo(() => parseMarkdown(body), [body])
@@ -302,13 +325,16 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
         )}
       >
         <div className="mx-auto w-full max-w-6xl px-4 pt-4 pb-0 sm:px-6">
-          <Breadcrumb current={title} />
+          <Breadcrumb current={title} lang={lang} />
 
           {/* Tab sub-navigasi: seluruh dokumen legal dalam satu portal terpadu. */}
-          <nav aria-label="Dokumen legal" className="mt-3 -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <nav
+            aria-label={isEN ? 'Legal documents' : 'Dokumen legal'}
+            className="mt-3 -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+          >
             <div className="flex w-max min-w-full gap-1">
               {LEGAL_ORDER.map((key) => {
-                const doc = LEGAL_DOCUMENTS[key]
+                const doc = docs[key]
                 const isActive = key === slug
                 return (
                   <Link
@@ -344,9 +370,12 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
           <aside className="hidden lg:col-span-3 lg:block">
             <div className="sticky top-44">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#71717a]">
-                Daftar isi
+                {isEN ? 'Contents' : 'Daftar isi'}
               </p>
-              <nav aria-label="Daftar isi dokumen" className="mt-4">
+              <nav
+                aria-label={isEN ? 'Document table of contents' : 'Daftar isi dokumen'}
+                className="mt-4"
+              >
                 <ul className="space-y-0.5 border-l border-zinc-300/80">
                   {outline.map((item) => {
                     const isActive = item.id === activeId
@@ -376,7 +405,7 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
           <div className="lg:col-span-9">
             <div className="rounded-2xl border border-zinc-200 bg-white px-5 py-8 sm:px-10 sm:py-10">
               <header className="border-b border-zinc-200 pb-6">
-                <h1 className="text-[26px] font-semibold leading-tight tracking-tight sm:text-[32px]">
+                <h1 className="text-balance text-[26px] font-semibold leading-tight tracking-tight sm:text-[32px]">
                   {title}
                 </h1>
                 <p className="mt-3 text-[13px] leading-relaxed text-[#52525b]">
@@ -384,18 +413,21 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
                 </p>
                 <dl className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-[12px] text-[#71717a]">
                   <div className="flex items-center gap-1.5">
-                    <dt className="font-medium text-[#3f3f46]">Versi</dt>
+                    <dt className="font-medium text-[#3f3f46]">{isEN ? 'Version' : 'Versi'}</dt>
                     <dd className="tabular">{version ?? 1}</dd>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <dt className="font-medium text-[#3f3f46]">Berlaku sejak</dt>
+                    <dt className="font-medium text-[#3f3f46]">
+                      {isEN ? 'Effective' : 'Berlaku sejak'}
+                    </dt>
                     <dd>
-                      {formatEffective(remote.data?.effective_at) ?? 'Mengikuti versi terbit'}
+                      {formatEffective(remote.data?.effective_at, lang) ??
+                        (isEN ? 'Per published version' : 'Mengikuti versi terbit')}
                     </dd>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <dt className="font-medium text-[#3f3f46]">Grup</dt>
-                    <dd>{fallback.group}</dd>
+                    <dt className="font-medium text-[#3f3f46]">{isEN ? 'Category' : 'Grup'}</dt>
+                    <dd>{legalGroupLabel(fallback.group, lang)}</dd>
                   </div>
                   {remote.isLoading && (
                     <div className="flex items-center gap-1.5" aria-live="polite">
@@ -403,17 +435,24 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
                         className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#a1a1aa]"
                         aria-hidden="true"
                       />
-                      <span>Memuat versi terbaru…</span>
+                      <span>{isEN ? 'Loading latest version…' : 'Memuat versi terbaru…'}</span>
                     </div>
                   )}
                 </dl>
               </header>
 
+              {isEN && (
+                <p className="mt-5 rounded-xl border border-zinc-200 bg-[#fafafa] px-4 py-2.5 text-[12.5px] leading-relaxed text-[#52525b]">
+                  This English translation is provided for convenience. In the event of any
+                  discrepancy, the Indonesian version governs.
+                </p>
+              )}
+
               {/* Di layar kecil, daftar isi tampil sebagai boks ringkas di atas teks. */}
               {outline.length > 0 && (
                 <details className="mt-6 rounded-xl border border-zinc-200 bg-[#fafafa] px-4 py-3 lg:hidden">
                   <summary className="cursor-pointer text-[13px] font-semibold text-[#09090b]">
-                    Daftar isi dokumen
+                    {isEN ? 'Document contents' : 'Daftar isi dokumen'}
                   </summary>
                   <ol className="mt-3 space-y-1.5 text-[13px] text-[#52525b]">
                     {outline.map((item) => (
@@ -427,25 +466,27 @@ function LegalDocumentPage({ slug }: { slug: LegalSlug }) {
                 </details>
               )}
 
-              <MarkdownView source={body} className="mt-8" />
+              <MarkdownView source={body} lang={lang} className="mt-8" />
             </div>
 
             <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
               <p className="text-[13px] leading-relaxed text-[#52525b]">
-                Butuh bantuan memahami bagian tertentu? Hubungi dukungan dan sebutkan nomor pasal.
+                {isEN
+                  ? 'Need clarification on a specific clause? Email support and include the section number.'
+                  : 'Butuh bantuan memahami bagian tertentu? Hubungi dukungan dan sebutkan nomor pasal.'}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Link
                   to="/legal"
                   className="inline-flex items-center justify-center rounded-lg border border-zinc-300 px-3.5 py-2 text-[12px] font-medium text-[#09090b] transition-colors hover:bg-zinc-100"
                 >
-                  Semua dokumen
+                  {isEN ? 'All documents' : 'Semua dokumen'}
                 </Link>
                 <a
                   href="mailto:dukungan@rekavia.com"
                   className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-3.5 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-zinc-800"
                 >
-                  Hubungi dukungan
+                  {isEN ? 'Contact support' : 'Hubungi dukungan'}
                 </a>
               </div>
             </div>

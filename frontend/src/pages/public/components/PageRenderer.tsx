@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   ArrowUpRight,
+  BarChart3,
   Bell,
   BookOpen,
   Clock,
@@ -12,11 +13,13 @@ import {
   Layers,
   Plug,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Zap,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { publicContentApi } from '@/lib/system-api'
+import { pickLang, usePublicLang } from '@/lib/public-lang'
 import { cn } from '@/lib/utils'
 import type { PageContent, PageItem, PageSection, PageSectionKind } from '@/types/system'
 import { MarkdownView } from '../legal/MarkdownView'
@@ -34,6 +37,8 @@ const ICONS: Record<string, LucideIcon> = {
   bell: Bell,
   zap: Zap,
   gauge: Gauge,
+  sliders: SlidersHorizontal,
+  chart: BarChart3,
   history: History,
   book: BookOpen,
   plug: Plug,
@@ -56,6 +61,7 @@ function IconFor({ name, className }: { name: string; className?: string }) {
  * yang tersimpan.
  */
 export function PageRenderer({ page }: { page: PageContent }) {
+  const [lang] = usePublicLang()
   const [heroSection, ...rest] = page.sections
   const status = useQuery({
     queryKey: ['public', 'status'],
@@ -73,16 +79,20 @@ export function PageRenderer({ page }: { page: PageContent }) {
         actions={
           inviteOnly ? (
             <>
-              <ActionLink href="/#ajukan-akses">Ajukan Akses</ActionLink>
+              <ActionLink href="/#ajukan-akses">
+                {pickLang(lang, 'Request Access', 'Ajukan Akses')}
+              </ActionLink>
               <ActionLink href="/bantuan" variant="secondary">
-                Pusat Bantuan
+                {pickLang(lang, 'Help Center', 'Pusat Bantuan')}
               </ActionLink>
             </>
           ) : (
             <>
-              <ActionLink href="/app/register">Mulai Gratis</ActionLink>
+              <ActionLink href="/app/register">
+                {pickLang(lang, 'Start Free', 'Mulai Gratis')}
+              </ActionLink>
               <ActionLink href="/harga" variant="secondary">
-                Lihat Harga
+                {pickLang(lang, 'View Pricing', 'Lihat Harga')}
               </ActionLink>
             </>
           )
@@ -108,20 +118,20 @@ export function PageRenderer({ page }: { page: PageContent }) {
 
 /** HeroAside meringkas isi halaman: jumlah bagian dan waktu pembaruan. */
 function HeroAside({ page }: { page: PageContent }) {
-  const headings = page.sections.filter((section) => section.title).slice(0, 4)
-
-  if (headings.length === 0) return null
+  const [lang] = usePublicLang()
+  const navSections = page.sections.filter((section) => section.title)
+  if (navSections.length === 0) return null
 
   return (
     <nav
-      aria-label="Isi halaman"
+      aria-label={pickLang(lang, 'On this page', 'Isi halaman')}
       className="rounded-2xl border border-zinc-200 bg-white/80 p-5 backdrop-blur-sm sm:p-6"
     >
       <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#71717a]">
-        Di halaman ini
+        {pickLang(lang, 'On this page', 'Di halaman ini')}
       </p>
       <ol className="mt-3 space-y-2">
-        {headings.map((section, index) => (
+        {navSections.map((section, index) => (
           <li key={section.key}>
             <a
               href={`#${section.key}`}
@@ -400,18 +410,23 @@ function ItemTable({ items }: { items: PageItem[] }) {
 
 /** PageFooterNote menutup halaman dengan jalur bantuan. */
 function PageFooterNote() {
+  const [lang] = usePublicLang()
   return (
     <div className="border-t border-zinc-200 bg-white">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <p className="flex items-center gap-2 text-[13px] text-[#52525b]">
           <HelpCircle className="h-4 w-4 text-[#71717a]" aria-hidden="true" />
-          Masih ada pertanyaan? Cek panduan lengkap atau hubungi tim dukungan pada hari kerja.
+          {pickLang(
+            lang,
+            'Still have questions? Browse the guides or contact our support team on business days.',
+            'Masih ada pertanyaan? Cek panduan lengkap atau hubungi tim dukungan pada hari kerja.',
+          )}
         </p>
         <Link
           to="/bantuan"
           className="text-[13px] font-medium text-[#09090b] underline underline-offset-4 hover:text-[#52525b]"
         >
-          Pusat Bantuan
+          {pickLang(lang, 'Help Center', 'Pusat Bantuan')}
         </Link>
       </div>
     </div>
@@ -420,6 +435,7 @@ function PageFooterNote() {
 
 /** PageEmpty dipakai saat isi halaman belum disiapkan admin. */
 export function PageEmpty({ title }: { title: string }) {
+  const [lang] = usePublicLang()
   return (
     <div className="bg-[#f5f5f7]">
       <div className="mx-auto w-full max-w-3xl px-4 py-24 text-center sm:px-6">
@@ -427,13 +443,16 @@ export function PageEmpty({ title }: { title: string }) {
           {title}
         </h1>
         <p className="mx-auto mt-3 max-w-md text-[14px] leading-relaxed text-[#52525b]">
-          Isi halaman ini sedang disiapkan. Sementara itu, Anda dapat memulai dari pusat bantuan
-          atau menghubungi tim dukungan.
+          {pickLang(
+            lang,
+            'This page is currently being prepared. In the meantime, visit the Help Center or reach out to support.',
+            'Isi halaman ini sedang disiapkan. Sementara itu, Anda dapat memulai dari pusat bantuan atau menghubungi tim dukungan.',
+          )}
         </p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <ActionLink href="/bantuan">Pusat Bantuan</ActionLink>
+          <ActionLink href="/bantuan">{pickLang(lang, 'Help Center', 'Pusat Bantuan')}</ActionLink>
           <ActionLink href="/" variant="secondary">
-            Kembali ke beranda
+            {pickLang(lang, 'Back to Home', 'Kembali ke beranda')}
           </ActionLink>
         </div>
       </div>

@@ -5,6 +5,7 @@ import { PricingCardGrid } from '@/components/pricing/PricingCardGrid'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatUSD } from '@/features/admin/lib/format'
 import { publicPlanApi } from '@/lib/admin-api'
+import { pickLang, usePublicLang, type PublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
 import { isPlusTier, tierMaxAccounts } from '@/lib/tier'
 import type { PublicPlan } from '@/types/admin'
@@ -21,60 +22,97 @@ type ComparisonRow = {
   value: (plan: PublicPlan) => string
 }
 
-const COMPARISON: ComparisonRow[] = [
-  {
-    label: 'Akun broker aktif',
-    value: (plan) => {
-      const limit = Number(plan.features?.account_limit ?? tierMaxAccounts(plan.code))
-      if (limit <= 0) return 'Tanpa akun broker'
-      return limit === 1 ? '1 akun' : `${limit} akun`
+function getComparisonRows(lang: PublicLang): ComparisonRow[] {
+  const en = lang === 'en'
+  return [
+    {
+      label: en ? 'Active broker accounts' : 'Akun broker aktif',
+      value: (plan) => {
+        const limit = Number(plan.features?.account_limit ?? tierMaxAccounts(plan.code))
+        if (limit <= 0) return en ? 'No broker account' : 'Tanpa akun broker'
+        return en ? `${limit} ${limit === 1 ? 'account' : 'accounts'}` : `${limit} akun`
+      },
     },
-  },
-  {
-    label: 'Pair ILA 2.0',
-    value: (plan) => {
-      const symbols = Number(plan.features?.max_symbols ?? 0)
-      if (symbols < 0) return 'Semua pair (tanpa batas)'
-      if (symbols === 1) return '1 pair'
-      return symbols > 0 ? `Hingga ${symbols} pair` : '—'
+    {
+      label: en ? 'ILA 2.0 pairs' : 'Pair ILA 2.0',
+      value: (plan) => {
+        const symbols = Number(plan.features?.max_symbols ?? 0)
+        if (symbols < 0) return en ? 'All pairs (unlimited)' : 'Semua pair (tanpa batas)'
+        if (symbols === 1) return '1 pair'
+        return symbols > 0 ? (en ? `Up to ${symbols} pairs` : `Hingga ${symbols} pair`) : '—'
+      },
     },
-  },
-  {
-    label: 'Kuota sinyal entry',
-    value: (plan) => {
-      const cap = Number(plan.features?.max_daily_signals_per_cycle ?? -1)
-      if (cap > 0) return `${cap} sinyal / cycle / hari`
-      return 'Penuh di semua cycle'
+    {
+      label: en ? 'Entry signal quota' : 'Kuota sinyal entry',
+      value: (plan) => {
+        const cap = Number(plan.features?.max_daily_signals_per_cycle ?? -1)
+        if (cap > 0) return en ? `${cap} signals / cycle / day` : `${cap} sinyal / cycle / hari`
+        return en ? 'Unlimited across all cycles' : 'Penuh di semua cycle'
+      },
     },
-  },
-  {
-    label: 'Eksekusi & batas transaksi',
-    value: (plan) => {
-      if (plan.code === 'free') return 'Mode pantau saja'
-      const maxDaily = Number(plan.features?.max_daily_trades ?? -1)
-      const mode = plan.features?.auto_execute === 'true' ? 'Otomatis & Manual' : 'Manual'
-      return maxDaily < 0 ? `${mode} · tanpa batas harian` : `${mode} · maks. ${maxDaily}/hari`
+    {
+      label: en ? 'Execution & trade limit' : 'Eksekusi & batas transaksi',
+      value: (plan) => {
+        if (plan.code === 'free') return en ? 'Monitor only' : 'Mode pantau saja'
+        const maxDaily = Number(plan.features?.max_daily_trades ?? -1)
+        const mode =
+          plan.features?.auto_execute === 'true'
+            ? en
+              ? 'Auto & Manual'
+              : 'Otomatis & Manual'
+            : 'Manual'
+        return maxDaily < 0
+          ? en
+            ? `${mode} · unlimited daily`
+            : `${mode} · tanpa batas harian`
+          : en
+            ? `${mode} · max ${maxDaily}/day`
+            : `${mode} · maks. ${maxDaily}/hari`
+      },
     },
-  },
-  {
-    label: 'Konektor lokal (MT5 EA, Desktop Windows & Android)',
-    value: (plan) => (plan.features?.local_connector === 'true' ? 'Termasuk' : 'Tidak termasuk'),
-  },
-  {
-    label: 'Strategi ILA 3.0',
-    value: (plan) => {
-      if (!isPlusTier(plan.code) && plan.code !== 'pioneer') return 'Tidak termasuk'
-      return plan.ila3_coming_soon ? 'Akses awal saat rilis' : 'Semua pair (tanpa batas)'
+    {
+      label: en
+        ? 'Local connectors (MT5 EA, Windows Desktop & Android)'
+        : 'Konektor lokal (MT5 EA, Desktop Windows & Android)',
+      value: (plan) =>
+        plan.features?.local_connector === 'true'
+          ? en
+            ? 'Included'
+            : 'Termasuk'
+          : en
+            ? 'Not included'
+            : 'Tidak termasuk',
     },
-  },
-  {
-    label: 'Asisten ILA AI',
-    value: (plan) => {
-      const q = Number(plan.features?.ai_daily_quota ?? 0)
-      return q > 0 ? `${q} pertanyaan / hari` : 'Tidak termasuk'
+    {
+      label: en ? 'ILA 3.0 strategy' : 'Strategi ILA 3.0',
+      value: (plan) => {
+        if (!isPlusTier(plan.code) && plan.code !== 'pioneer') {
+          return en ? 'Not included' : 'Tidak termasuk'
+        }
+        return plan.ila3_coming_soon
+          ? en
+            ? 'Early access on launch'
+            : 'Akses awal saat rilis'
+          : en
+            ? 'All pairs (unlimited)'
+            : 'Semua pair (tanpa batas)'
+      },
     },
-  },
-]
+    {
+      label: en ? 'ILA AI Assistant' : 'Asisten ILA AI',
+      value: (plan) => {
+        const q = Number(plan.features?.ai_daily_quota ?? 0)
+        return q > 0
+          ? en
+            ? `${q} prompts / day`
+            : `${q} pertanyaan / hari`
+          : en
+            ? 'Not included'
+            : 'Tidak termasuk'
+      },
+    },
+  ]
+}
 
 /**
  * PricingPage menampilkan katalog paket dari basis data.
@@ -85,6 +123,8 @@ const COMPARISON: ComparisonRow[] = [
  * dikelola admin, sehingga kalimat pembuka dapat disunting tanpa deploy.
  */
 export default function PricingPage() {
+  const [lang] = usePublicLang()
+  const comparisonRows = useMemo(() => getComparisonRows(lang), [lang])
   const plansQuery = useQuery({
     queryKey: ['public', 'plans'],
     queryFn: publicPlanApi.list,
@@ -163,7 +203,7 @@ export default function PricingPage() {
     )
   }
 
-  if (!page.data) return <PageEmpty title={pageTitle('harga')} />
+  if (!page.data) return <PageEmpty title={pageTitle('harga', lang)} />
 
   return (
     <div className="bg-[#f5f5f7] text-[#09090b]">
@@ -178,21 +218,21 @@ export default function PricingPage() {
                 to="/#ajukan-akses"
                 className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-5 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800"
               >
-                Ajukan Akses
+                {pickLang(lang, 'Request Access', 'Ajukan Akses')}
               </Link>
             ) : (
               <a
                 href="/app/register"
                 className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-5 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800"
               >
-                Mulai Gratis
+                {pickLang(lang, 'Start Free', 'Mulai Gratis')}
               </a>
             )}
             <Link
               to="/legal/refund"
               className="inline-flex items-center justify-center rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-[13px] font-medium text-[#09090b] transition-colors hover:bg-zinc-100"
             >
-              Kebijakan Pengembalian Dana
+              {pickLang(lang, 'Refund Policy', 'Kebijakan Pengembalian Dana')}
             </Link>
           </>
         }
@@ -226,13 +266,18 @@ export default function PricingPage() {
           </div>
         ) : plans.length === 0 ? (
           <p className="rounded-2xl border border-zinc-200 bg-white p-6 text-[13px] text-[#52525b]">
-            Katalog paket belum tersedia saat ini. Silakan periksa kembali sebentar lagi.
+            {pickLang(
+              lang,
+              'Plan catalog is currently unavailable. Please check back shortly.',
+              'Katalog paket belum tersedia saat ini. Silakan periksa kembali sebentar lagi.',
+            )}
           </p>
         ) : (
           <PricingCardGrid
             plans={plans}
             mode="public"
             inviteOnly={inviteOnly}
+            lang={lang}
             initialPlusCode={selectedPlusCode}
             onPlusVariantChange={setSelectedPlusCode}
           />
@@ -245,11 +290,15 @@ export default function PricingPage() {
           <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <h2 className="text-[24px] font-semibold leading-tight tracking-tight sm:text-[28px]">
-                {comparisonSection?.title ?? 'Perbandingan paket'}
+                {comparisonSection?.title ?? pickLang(lang, 'Compare plans', 'Perbandingan paket')}
               </h2>
               <p className="max-w-sm text-[13px] leading-relaxed text-[#52525b]">
                 {comparisonSection?.lead ||
-                  'Pilih kapasitas akun broker, cakupan pair, dan kuota fitur yang paling sesuai dengan gaya trading Anda.'}
+                  pickLang(
+                    lang,
+                    'Pick the broker account limit, pair coverage, and automation tier that fits your trading style.',
+                    'Pilih kapasitas akun broker, cakupan pair, dan kuota fitur yang paling sesuai dengan gaya trading Anda.',
+                  )}
               </p>
             </div>
 
@@ -261,7 +310,7 @@ export default function PricingPage() {
                       scope="col"
                       className="border-b border-zinc-200 px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#3f3f46]"
                     >
-                      Kapabilitas
+                      {pickLang(lang, 'Capability', 'Kapabilitas')}
                     </th>
                     {comparisonPlans.map((plan) => (
                       <th
@@ -271,14 +320,16 @@ export default function PricingPage() {
                       >
                         {plan.name}
                         <span className="tabular mt-0.5 block text-[11px] font-normal text-[#71717a]">
-                          {plan.price_usd_cents === 0 ? 'Gratis' : `${formatUSD(plan.price_usd_cents)} / bulan`}
+                          {plan.price_usd_cents === 0
+                            ? pickLang(lang, 'Free', 'Gratis')
+                            : `${formatUSD(plan.price_usd_cents)} ${pickLang(lang, '/ month', '/ bulan')}`}
                         </span>
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {COMPARISON.map((row) => (
+                  {comparisonRows.map((row) => (
                     <tr key={row.label} className="even:bg-[#fafafa]">
                       <th
                         scope="row"
@@ -300,30 +351,38 @@ export default function PricingPage() {
               </table>
             </div>
             <p className="mt-3 text-[12px] text-[#71717a]">
-              Mulai dari paket Gratis untuk memantau sinyal, atau klaim promo voucher saat tersedia.
+              {pickLang(
+                lang,
+                'Start on Free to monitor signals, or apply a promo voucher when available.',
+                'Mulai dari paket Gratis untuk memantau sinyal, atau klaim promo voucher saat tersedia.',
+              )}
             </p>
           </div>
         </section>
       )}
 
       {/* FAQ pembayaran dari CMS. */}
-      {faqSection && <PricingFaq section={faqSection} />}
+      {faqSection && <PricingFaq section={faqSection} lang={lang} />}
 
       {/* Disclaimer risiko: wajib tampil di halaman harga. */}
       <section className="border-t border-zinc-200/80 bg-white">
         <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
           <div className="rounded-2xl border border-zinc-300 bg-[#fafafa] p-6">
             <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#09090b]">
-              {noteSection?.title || 'Disclaimer risiko'}
+              {noteSection?.title || pickLang(lang, 'Risk disclaimer', 'Disclaimer risiko')}
             </p>
             <p className="mt-2 max-w-3xl whitespace-pre-line text-[13px] leading-relaxed text-[#52525b]">
               {noteSection?.body ||
-                'Langganan memberikan akses ke perangkat analisis, konektor eksekusi, dan jurnal trading. Hasil trading sepenuhnya bergantung pada kondisi pasar serta manajemen risiko yang Anda terapkan.'}{' '}
+                pickLang(
+                  lang,
+                  'A subscription provides access to analysis tools, execution connectors, and trading journals. Trading results depend entirely on market conditions and the risk management you apply.',
+                  'Langganan memberikan akses ke perangkat analisis, konektor eksekusi, dan jurnal trading. Hasil trading sepenuhnya bergantung pada kondisi pasar serta manajemen risiko yang Anda terapkan.',
+                )}{' '}
               <Link
                 to="/legal/risk"
                 className="font-medium text-[#09090b] underline underline-offset-2"
               >
-                Baca Disclaimer Risiko Trading
+                {pickLang(lang, 'Read Trading Risk Disclaimer', 'Baca Disclaimer Risiko Trading')}
               </Link>
               .
             </p>
@@ -335,7 +394,7 @@ export default function PricingPage() {
 }
 
 /** PricingFaq merender tanya-jawab pembayaran dari isi halaman. */
-function PricingFaq({ section }: { section: PageSection }) {
+function PricingFaq({ section, lang }: { section: PageSection; lang: PublicLang }) {
   return (
     <section className="border-t border-zinc-200/80">
       <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
@@ -351,7 +410,7 @@ function PricingFaq({ section }: { section: PageSection }) {
               to="/bantuan"
               className="mt-5 inline-flex items-center justify-center rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-[13px] font-medium text-[#09090b] transition-colors hover:bg-zinc-100"
             >
-              Buka Pusat Bantuan
+              {pickLang(lang, 'Open Help Center', 'Buka Pusat Bantuan')}
             </Link>
           </div>
 

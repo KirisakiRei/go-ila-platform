@@ -3,9 +3,11 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
+	"ila/backend/internal/pagecontent"
 	"ila/backend/internal/repository"
 	"ila/backend/pkg/apperror"
 )
@@ -25,6 +27,7 @@ type PageStore interface {
 // isi lama yang tidak lagi diakui admin.
 type PageService interface {
 	Public(ctx context.Context, slug string) (*dto.PageResponse, error)
+	PublicByLang(ctx context.Context, slug, lang string) (*dto.PageResponse, error)
 	Admin(ctx context.Context, slug string) (*dto.PageResponse, error)
 	All(ctx context.Context) ([]dto.PageResponse, error)
 	Replace(ctx context.Context, actor AdminActor, slug string, req dto.PageUpdateRequest) (*dto.PageResponse, error)
@@ -40,7 +43,12 @@ func NewPageService(store PageStore) PageService {
 }
 
 func (s *pageService) Public(ctx context.Context, slug string) (*dto.PageResponse, error) {
-	bundle, err := s.store.Find(ctx, strings.TrimSpace(slug))
+	return s.PublicByLang(ctx, slug, "")
+}
+
+func (s *pageService) PublicByLang(ctx context.Context, slug, lang string) (*dto.PageResponse, error) {
+	cleanSlug := strings.TrimSpace(slug)
+	bundle, err := s.store.Find(ctx, cleanSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -49,8 +57,54 @@ func (s *pageService) Public(ctx context.Context, slug string) (*dto.PageRespons
 	if !bundle.Page.IsPublished {
 		return nil, apperror.ErrNotFound
 	}
+	if strings.EqualFold(strings.TrimSpace(lang), "en") {
+		if seed, ok := pagecontent.SeedENBySlug(cleanSlug); ok {
+			out := seedToPageResponse(seed, bundle.Page.UpdatedAt)
+			return &out, nil
+		}
+	}
 	out := toPageResponse(*bundle, true)
 	return &out, nil
+}
+
+func seedToPageResponse(seed pagecontent.Seed, updatedAt time.Time) dto.PageResponse {
+	sections := make([]dto.PageSectionResponse, 0, len(seed.Sections))
+	for i, sec := range seed.Sections {
+		items := make([]dto.PageItemResponse, 0, len(sec.Items))
+		for j, item := range sec.Items {
+			items = append(items, dto.PageItemResponse{
+				Label:     item.Label,
+				Value:     item.Value,
+				Note:      item.Note,
+				Icon:      item.Icon,
+				Href:      item.Href,
+				SortOrder: j + 1,
+			})
+		}
+		sections = append(sections, dto.PageSectionResponse{
+			Key:         sec.Key,
+			Kind:        sec.Kind,
+			Eyebrow:     sec.Eyebrow,
+			Title:       sec.Title,
+			Lead:        sec.Lead,
+			Body:        sec.Body,
+			Layout:      sec.Layout,
+			SortOrder:   i + 1,
+			IsPublished: true,
+			Items:       items,
+		})
+	}
+	return dto.PageResponse{
+		Slug:            seed.Slug,
+		Eyebrow:         seed.Eyebrow,
+		Title:           seed.Title,
+		Lead:            seed.Lead,
+		MetaTitle:       seed.MetaTitle,
+		MetaDescription: seed.MetaDescription,
+		IsPublished:     true,
+		UpdatedAt:       updatedAt,
+		Sections:        sections,
+	}
 }
 
 func (s *pageService) Admin(ctx context.Context, slug string) (*dto.PageResponse, error) {

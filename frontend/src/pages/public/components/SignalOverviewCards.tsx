@@ -1,6 +1,7 @@
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatRelativeTime } from '@/lib/format'
+import { pickLang, usePublicLang, type PublicLang } from '@/lib/public-lang'
 import type { PublicSignalPreviewItem } from '@/types/public-signal'
 
 /**
@@ -18,20 +19,33 @@ import type { PublicSignalPreviewItem } from '@/types/public-signal'
  *    saat data mulai masuk.
  */
 
-/** Label kategori dalam bahasa pembaca, bukan kode internal. */
-const CATEGORY_LABEL: Record<string, string> = {
+const CATEGORY_LABEL_ID: Record<string, string> = {
   forex: 'Forex',
   indices: 'Indeks',
   commodity: 'Logam & Komoditas',
   crypto: 'Kripto',
 }
 
+const CATEGORY_LABEL_EN: Record<string, string> = {
+  forex: 'Forex',
+  indices: 'Indices',
+  commodity: 'Metals & Commodities',
+  crypto: 'Crypto',
+}
+
 /** Nama instrumen yang dikenal pembaca, dengan simbol sebagai cadangan. */
-const INSTRUMENT_NAME: Record<string, string> = {
+const INSTRUMENT_NAME_ID: Record<string, string> = {
   XAUUSD: 'Emas vs Dolar AS',
   EURUSD: 'Euro vs Dolar AS',
   NAS100: 'Indeks Teknologi AS',
   USTEC: 'Indeks Teknologi AS',
+}
+
+const INSTRUMENT_NAME_EN: Record<string, string> = {
+  XAUUSD: 'Gold vs US Dollar',
+  EURUSD: 'Euro vs US Dollar',
+  NAS100: 'US Tech Index',
+  USTEC: 'US Tech Index',
 }
 
 type Arah = 'bullish' | 'bearish' | 'unknown'
@@ -46,7 +60,8 @@ function arahDari(direction: string | undefined): Arah {
 const ARAH_TAMPILAN: Record<
   Arah,
   {
-    label: string
+    labelEn: string
+    labelId: string
     icon: typeof ArrowUpRight
     cardBorder: string
     bgClass: string
@@ -56,7 +71,8 @@ const ARAH_TAMPILAN: Record<
   }
 > = {
   bullish: {
-    label: 'Kecenderungan naik',
+    labelEn: 'Bullish bias',
+    labelId: 'Kecenderungan naik',
     icon: ArrowUpRight,
     cardBorder: 'border-emerald-300 hover:border-emerald-400',
     bgClass: 'bg-emerald-50/40',
@@ -65,7 +81,8 @@ const ARAH_TAMPILAN: Record<
     iconClass: 'text-emerald-600',
   },
   bearish: {
-    label: 'Kecenderungan turun',
+    labelEn: 'Bearish bias',
+    labelId: 'Kecenderungan turun',
     icon: ArrowDownRight,
     cardBorder: 'border-rose-300 hover:border-rose-400',
     bgClass: 'bg-rose-50/40',
@@ -74,7 +91,8 @@ const ARAH_TAMPILAN: Record<
     iconClass: 'text-rose-600',
   },
   unknown: {
-    label: 'Belum ada arah',
+    labelEn: 'No active bias',
+    labelId: 'Belum ada arah',
     icon: Minus,
     cardBorder: 'border-zinc-200 hover:border-zinc-300',
     bgClass: 'bg-white',
@@ -99,10 +117,12 @@ function StatusTag({
   hasSignal,
   marketOpen,
   badgeClass,
+  lang,
 }: {
   hasSignal: boolean
   marketOpen: boolean
   badgeClass: string
+  lang: PublicLang
 }) {
   const gaya = !marketOpen
     ? 'border-zinc-200 bg-transparent text-[#71717a]'
@@ -110,7 +130,11 @@ function StatusTag({
       ? badgeClass
       : 'border-zinc-300 bg-transparent text-[#3f3f46]'
 
-  const teks = !marketOpen ? 'Pasar tutup' : hasSignal ? 'Sinyal Aktif' : 'Dipantau'
+  const teks = !marketOpen
+    ? pickLang(lang, 'Market closed', 'Pasar tutup')
+    : hasSignal
+      ? pickLang(lang, 'Active Signal', 'Sinyal Aktif')
+      : pickLang(lang, 'Watching', 'Dipantau')
 
   // Titik hidup hanya berdenyut saat pasar benar-benar sedang dipantau. Saat
   // pasar tutup atau sinyal sudah terkunci, titik berhenti bergerak supaya
@@ -148,8 +172,11 @@ export function SignalOverviewCard({
   marketLabel: string
   now?: Date
 }) {
-  const nama = INSTRUMENT_NAME[item.symbol] ?? item.display_name ?? item.symbol
-  const kategori = CATEGORY_LABEL[item.category] ?? item.display_name ?? ''
+  const [lang] = usePublicLang()
+  const instrumentMap = lang === 'en' ? INSTRUMENT_NAME_EN : INSTRUMENT_NAME_ID
+  const categoryMap = lang === 'en' ? CATEGORY_LABEL_EN : CATEGORY_LABEL_ID
+  const nama = instrumentMap[item.symbol] ?? item.display_name ?? item.symbol
+  const kategori = categoryMap[item.category] ?? item.display_name ?? ''
 
   const sinyal = item.has_signal ? item.signal : undefined
   const arah = arahDari(sinyal?.direction)
@@ -159,7 +186,7 @@ export function SignalOverviewCard({
   // Rentang waktu hanya ditulis bila kedua sisi tersedia; setengah informasi
   // ("H4 /") lebih membingungkan daripada tidak menampilkannya sama sekali.
   const rentang = sinyal?.htf && sinyal?.ltf ? `${sinyal.htf} / ${sinyal.ltf}` : null
-  const umur = sinyal ? formatRelativeTime(sinyal.published_at, now) : null
+  const umur = sinyal ? formatRelativeTime(sinyal.published_at, now, lang) : null
 
   return (
     <article
@@ -184,6 +211,7 @@ export function SignalOverviewCard({
           hasSignal={Boolean(sinyal)}
           marketOpen={marketOpen}
           badgeClass={tampilan.badgeClass}
+          lang={lang}
         />
       </header>
 
@@ -203,20 +231,26 @@ export function SignalOverviewCard({
                   tampilan.textClass,
                 )}
               >
-                {tampilan.label}
+                {pickLang(lang, tampilan.labelEn, tampilan.labelId)}
               </p>
             </div>
             <p className="mt-1.5 text-[12px] leading-relaxed text-[#52525b]">
-              {rentang ? `Timeframe ${rentang}` : 'Timeframe belum tersedia'}
+              {rentang
+                ? `Timeframe ${rentang}`
+                : pickLang(lang, 'Timeframe unavailable', 'Timeframe belum tersedia')}
             </p>
           </>
         ) : (
           <>
             <p className="text-[15px] font-semibold leading-tight tracking-tight text-[#09090b]">
-              Sedang dipantau
+              {pickLang(lang, 'Monitoring structure', 'Sedang dipantau')}
             </p>
             <p className="mt-1.5 text-[12px] leading-relaxed text-[#52525b]">
-              Belum ada arah terkunci. Kartu ini berubah begitu struktur terkonfirmasi.
+              {pickLang(
+                lang,
+                'No locked bias yet. Updates automatically once market structure confirms.',
+                'Belum ada arah terkunci. Kartu ini berubah begitu struktur terkonfirmasi.',
+              )}
             </p>
           </>
         )}
@@ -225,11 +259,14 @@ export function SignalOverviewCard({
       {/* Kaki: waktu dan keadaan pasar. */}
       <footer className="mt-5 space-y-1.5 border-t border-zinc-200/60 pt-4">
         {umur ? (
-          <MetaRow label="Diperbarui" value={umur} />
+          <MetaRow label={pickLang(lang, 'Updated', 'Diperbarui')} value={umur} />
         ) : (
-          <MetaRow label="Status" value="Menunggu konfirmasi" />
+          <MetaRow
+            label="Status"
+            value={pickLang(lang, 'Waiting confirmation', 'Menunggu konfirmasi')}
+          />
         )}
-        <MetaRow label="Pasar" value={marketLabel} />
+        <MetaRow label={pickLang(lang, 'Market', 'Pasar')} value={marketLabel} />
       </footer>
     </article>
   )

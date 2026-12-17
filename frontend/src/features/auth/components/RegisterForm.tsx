@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ClipboardEvent,
@@ -14,8 +15,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowRight, Check, CheckCircle2, Eye, EyeOff, Mail } from 'lucide-react'
 import { Alert, Button, Input, Label } from '@/components/ui'
 import { TurnstileWidget } from '@/components/security/TurnstileWidget'
+import { type PublicLang, usePublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
-import { ApiError } from '@/lib/api-error'
 import { cn } from '@/lib/utils'
 import {
   resolveSafeNextPath,
@@ -24,10 +25,11 @@ import {
   useVerifyRegisterOTP,
 } from '../hooks/use-auth'
 import {
-  REGISTER_STEPS,
+  createRegisterEmailSchema,
+  createRegisterSchema,
+  describeAuthError,
   evaluatePasswordRules,
-  registerEmailSchema,
-  registerSchema,
+  getRegisterSteps,
   type RegisterFormValues,
 } from '../schemas'
 
@@ -51,6 +53,8 @@ export function RegisterForm({
   inviteCode?: string
   nextPath?: string
 } = {}) {
+  const [lang] = usePublicLang()
+  const isEN = lang === 'en'
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const requestOTP = useRequestRegisterOTP()
@@ -80,13 +84,14 @@ export function RegisterForm({
 
   const otpInputRefs = useRef<Array<HTMLInputElement | null>>([])
 
+  const resolver = useMemo(() => zodResolver(createRegisterSchema(lang)), [lang])
   const {
     register,
     handleSubmit,
     control,
     formState: { errors },
   } = useForm<RegisterFormValues>({
-    resolver: zodResolver(registerSchema),
+    resolver,
     mode: 'onTouched',
     defaultValues: {
       username: '',
@@ -97,7 +102,7 @@ export function RegisterForm({
   })
 
   const passwordValue = useWatch({ control, name: 'password' }) ?? ''
-  const passwordRules = evaluatePasswordRules(passwordValue)
+  const passwordRules = evaluatePasswordRules(passwordValue, lang)
 
   useEffect(() => {
     if (resendCooldown <= 0) return
@@ -121,15 +126,22 @@ export function RegisterForm({
     setFormError('')
     setOtpNotice('')
 
-    const parsed = registerEmailSchema.safeParse({ email })
+    const parsed = createRegisterEmailSchema(lang).safeParse({ email })
     if (!parsed.success) {
-      setEmailError(parsed.error.issues[0]?.message || 'Format email tidak sah')
+      setEmailError(
+        parsed.error.issues[0]?.message ||
+          (isEN ? 'Invalid email format' : 'Format email tidak sah'),
+      )
       return
     }
     setEmailError('')
 
     if (turnstileSiteKey && !turnstileToken) {
-      setFormError('Selesaikan verifikasi keamanan terlebih dahulu.')
+      setFormError(
+        isEN
+          ? 'Please complete the security verification first.'
+          : 'Selesaikan verifikasi keamanan terlebih dahulu.',
+      )
       return
     }
 
@@ -152,7 +164,7 @@ export function RegisterForm({
           }
         },
         onError: (error) => {
-          setFormError(describeError(error))
+          setFormError(describeAuthError(error, lang))
           if (turnstileSiteKey) {
             setTurnstileResetKey((n) => n + 1)
             setTurnstileToken('')
@@ -167,7 +179,11 @@ export function RegisterForm({
     setFormError('')
     setOtpNotice('')
     if (turnstileSiteKey && !turnstileToken) {
-      setFormError('Selesaikan verifikasi keamanan untuk mengirim ulang kode.')
+      setFormError(
+        isEN
+          ? 'Please complete the security verification to resend the code.'
+          : 'Selesaikan verifikasi keamanan untuk mengirim ulang kode.',
+      )
       return
     }
     requestOTP.mutate(
@@ -180,7 +196,11 @@ export function RegisterForm({
         onSuccess: (res) => {
           setOtpDigits(Array(OTP_LENGTH).fill(''))
           setResendCooldown(res.resend_after_seconds || 60)
-          setOtpNotice('Kode OTP baru telah dikirim ke email Anda.')
+          setOtpNotice(
+            isEN
+              ? 'A new verification code has been sent to your email.'
+              : 'Kode OTP baru telah dikirim ke email Anda.',
+          )
           otpInputRefs.current[0]?.focus()
           if (turnstileSiteKey) {
             setTurnstileResetKey((n) => n + 1)
@@ -188,7 +208,7 @@ export function RegisterForm({
           }
         },
         onError: (error) => {
-          setFormError(describeError(error))
+          setFormError(describeAuthError(error, lang))
           if (turnstileSiteKey) {
             setTurnstileResetKey((n) => n + 1)
             setTurnstileToken('')
@@ -210,7 +230,7 @@ export function RegisterForm({
           setPhase('account')
         },
         onError: (error) => {
-          setFormError(describeError(error))
+          setFormError(describeAuthError(error, lang))
           setOtpDigits(Array(OTP_LENGTH).fill(''))
           window.setTimeout(() => otpInputRefs.current[0]?.focus(), 20)
         },
@@ -310,7 +330,7 @@ export function RegisterForm({
           }
         },
         onError: (error) => {
-          setFormError(describeError(error))
+          setFormError(describeAuthError(error, lang))
         },
       },
     )
@@ -320,16 +340,25 @@ export function RegisterForm({
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-1">
         <h1 className="text-[24px] font-bold leading-tight tracking-tight text-foreground sm:text-[28px]">
-          Buat akun
+          {isEN ? 'Create account' : 'Buat akun'}
         </h1>
         <p className="text-[13px] leading-relaxed text-muted-foreground sm:text-[13.5px]">
-          {phase === 'email' && 'Masukkan email untuk menerima kode verifikasi.'}
-          {phase === 'otp' && 'Masukkan 6 digit kode verifikasi yang dikirim ke email Anda.'}
-          {phase === 'account' && 'Pilih username unik dan kata sandi untuk akun Anda.'}
+          {phase === 'email' &&
+            (isEN
+              ? 'Enter your email address to receive a verification code.'
+              : 'Masukkan email untuk menerima kode verifikasi.')}
+          {phase === 'otp' &&
+            (isEN
+              ? 'Enter the 6-digit verification code sent to your email.'
+              : 'Masukkan 6 digit kode verifikasi yang dikirim ke email Anda.')}
+          {phase === 'account' &&
+            (isEN
+              ? 'Choose a unique username and strong password for your account.'
+              : 'Pilih username unik dan kata sandi untuk akun Anda.')}
         </p>
       </header>
 
-      <StepIndicator steps={REGISTER_STEPS} current={stepIndex} />
+      <StepIndicator steps={getRegisterSteps(lang)} current={stepIndex} lang={lang} />
 
       {phase === 'email' && (
         <form className="flex flex-col gap-4" onSubmit={submitEmailStep} noValidate>
@@ -343,7 +372,7 @@ export function RegisterForm({
                 type="email"
                 autoComplete="email"
                 autoFocus
-                placeholder="nama@email.com"
+                placeholder={isEN ? 'you@email.com' : 'nama@email.com'}
                 value={email}
                 onChange={(event) => {
                   setEmail(event.target.value)
@@ -371,7 +400,7 @@ export function RegisterForm({
             className={AUTH_PRIMARY_BUTTON_CLASS}
             isLoading={requestOTP.isPending}
           >
-            <span>Kirim Kode OTP</span>
+            <span>{isEN ? 'Send Verification Code' : 'Kirim Kode OTP'}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Button>
         </form>
@@ -401,17 +430,17 @@ export function RegisterForm({
               }}
               className="shrink-0 text-xs font-medium text-muted-foreground underline underline-offset-4 transition-colors hover:text-foreground"
             >
-              Ganti
+              {isEN ? 'Change' : 'Ganti'}
             </button>
           </div>
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="otp-0" className="text-[13px] font-medium text-foreground">
-              Kode verifikasi 6 digit
+              {isEN ? '6-digit verification code' : 'Kode verifikasi 6 digit'}
             </Label>
             <div
               role="group"
-              aria-label="Kode OTP 6 digit"
+              aria-label={isEN ? '6-digit OTP code' : 'Kode OTP 6 digit'}
               className="grid grid-cols-6 gap-2"
             >
               {otpDigits.map((digit, index) => (
@@ -426,7 +455,11 @@ export function RegisterForm({
                   pattern="[0-9]*"
                   autoComplete={index === 0 ? 'one-time-code' : 'off'}
                   maxLength={OTP_LENGTH}
-                  aria-label={`Digit ${index + 1} dari ${OTP_LENGTH}`}
+                  aria-label={
+                    isEN
+                      ? `Digit ${index + 1} of ${OTP_LENGTH}`
+                      : `Digit ${index + 1} dari ${OTP_LENGTH}`
+                  }
                   value={digit}
                   onChange={(event) => handleOtpChange(index, event.target.value)}
                   onKeyDown={(event) => handleOtpKeyDown(index, event)}
@@ -444,7 +477,9 @@ export function RegisterForm({
               ))}
             </div>
             <p className="text-[11.5px] text-muted-foreground">
-              Berlaku 10 menit. Periksa folder Spam bila belum masuk.
+              {isEN
+                ? 'Valid for 10 minutes. Check your Spam folder if you do not see it.'
+                : 'Berlaku 10 menit. Periksa folder Spam bila belum masuk.'}
             </p>
           </div>
 
@@ -465,14 +500,16 @@ export function RegisterForm({
             isLoading={verifyOTP.isPending}
             disabled={otpCode.length !== OTP_LENGTH}
           >
-            <span>Verifikasi</span>
+            <span>{isEN ? 'Verify' : 'Verifikasi'}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Button>
 
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Belum menerima kode?</span>
+            <span>{isEN ? "Didn't receive a code?" : 'Belum menerima kode?'}</span>
             {resendCooldown > 0 ? (
-              <span className="font-mono tabular-nums">Kirim ulang ({resendCooldown} dtk)</span>
+              <span className="font-mono tabular-nums">
+                {isEN ? `Resend (${resendCooldown}s)` : `Kirim ulang (${resendCooldown} dtk)`}
+              </span>
             ) : (
               <button
                 type="button"
@@ -480,7 +517,13 @@ export function RegisterForm({
                 onClick={handleResendOTP}
                 className="font-medium text-foreground underline underline-offset-4 transition-opacity hover:opacity-80 disabled:opacity-50"
               >
-                {requestOTP.isPending ? 'Mengirim...' : 'Kirim ulang kode'}
+                {requestOTP.isPending
+                  ? isEN
+                    ? 'Sending...'
+                    : 'Mengirim...'
+                  : isEN
+                    ? 'Resend code'
+                    : 'Kirim ulang kode'}
               </button>
             )}
           </div>
@@ -498,14 +541,18 @@ export function RegisterForm({
               <span className="truncate text-[13px] font-medium text-foreground">{email}</span>
             </div>
             <span className="shrink-0 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-              Terverifikasi
+              {isEN ? 'Verified' : 'Terverifikasi'}
             </span>
           </div>
 
           <Field
             id="username"
             label="Username"
-            hint="Huruf kecil, angka, titik, garis bawah, atau strip (3–32 karakter)"
+            hint={
+              isEN
+                ? 'Lowercase letters, numbers, dots, underscores, or hyphens (3–32 characters)'
+                : 'Huruf kecil, angka, titik, garis bawah, atau strip (3–32 karakter)'
+            }
             error={errors.username?.message}
             input={
               <Input
@@ -516,7 +563,7 @@ export function RegisterForm({
                 autoCorrect="off"
                 spellCheck={false}
                 autoFocus
-                placeholder="ryan_trader"
+                placeholder="alex_trader"
                 hasError={Boolean(errors.username)}
                 className={AUTH_INPUT_CLASS}
                 {...register('username')}
@@ -527,7 +574,7 @@ export function RegisterForm({
           <div className="flex flex-col gap-2">
             <Field
               id="password"
-              label="Kata sandi"
+              label={isEN ? 'Password' : 'Kata sandi'}
               error={errors.password?.message}
               input={
                 <div className="relative">
@@ -535,7 +582,7 @@ export function RegisterForm({
                     id="password"
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
-                    placeholder="Buat kata sandi kuat"
+                    placeholder={isEN ? 'Create a strong password' : 'Buat kata sandi kuat'}
                     hasError={Boolean(errors.password)}
                     className={cn(AUTH_INPUT_CLASS, 'pr-10')}
                     {...register('password')}
@@ -543,7 +590,15 @@ export function RegisterForm({
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                    aria-label={
+                      showPassword
+                        ? isEN
+                          ? 'Hide password'
+                          : 'Sembunyikan kata sandi'
+                        : isEN
+                          ? 'Show password'
+                          : 'Tampilkan kata sandi'
+                    }
                     className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
                   >
                     {showPassword ? (
@@ -561,12 +616,13 @@ export function RegisterForm({
               hasUpper={passwordRules.hasUpper}
               hasDigit={passwordRules.hasDigit}
               hasSymbol={passwordRules.hasSymbol}
+              lang={lang}
             />
           </div>
 
           <Field
             id="confirmPassword"
-            label="Konfirmasi kata sandi"
+            label={isEN ? 'Confirm password' : 'Konfirmasi kata sandi'}
             error={errors.confirmPassword?.message}
             input={
               <div className="relative">
@@ -574,7 +630,7 @@ export function RegisterForm({
                   id="confirmPassword"
                   type={showConfirmPassword ? 'text' : 'password'}
                   autoComplete="new-password"
-                  placeholder="Ulangi kata sandi"
+                  placeholder={isEN ? 'Re-enter password' : 'Ulangi kata sandi'}
                   hasError={Boolean(errors.confirmPassword)}
                   className={cn(AUTH_INPUT_CLASS, 'pr-10')}
                   {...register('confirmPassword')}
@@ -584,8 +640,12 @@ export function RegisterForm({
                   onClick={() => setShowConfirmPassword((prev) => !prev)}
                   aria-label={
                     showConfirmPassword
-                      ? 'Sembunyikan konfirmasi kata sandi'
-                      : 'Tampilkan konfirmasi kata sandi'
+                      ? isEN
+                        ? 'Hide password confirmation'
+                        : 'Sembunyikan konfirmasi kata sandi'
+                      : isEN
+                        ? 'Show password confirmation'
+                        : 'Tampilkan konfirmasi kata sandi'
                   }
                   className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
                 >
@@ -606,21 +666,45 @@ export function RegisterForm({
                 className="mt-0.5 rounded border-input accent-foreground"
                 {...register('acceptTerms')}
               />
-              <span>
-                Saya menyetujui{' '}
-                <Link to="/legal/tos" className="text-foreground underline underline-offset-2">
-                  Syarat Layanan
-                </Link>
-                ,{' '}
-                <Link to="/legal/privacy" className="text-foreground underline underline-offset-2">
-                  Kebijakan Privasi
-                </Link>
-                , dan{' '}
-                <Link to="/legal/fair_use" className="text-foreground underline underline-offset-2">
-                  Kebijakan Penggunaan Wajar
-                </Link>
-                .
-              </span>
+              {isEN ? (
+                <span>
+                  I agree to the{' '}
+                  <Link to="/legal/tos" className="text-foreground underline underline-offset-2">
+                    Terms of Service
+                  </Link>
+                  ,{' '}
+                  <Link to="/legal/privacy" className="text-foreground underline underline-offset-2">
+                    Privacy Policy
+                  </Link>
+                  , and{' '}
+                  <Link
+                    to="/legal/fair_use"
+                    className="text-foreground underline underline-offset-2"
+                  >
+                    Fair Use Policy
+                  </Link>
+                  .
+                </span>
+              ) : (
+                <span>
+                  Saya menyetujui{' '}
+                  <Link to="/legal/tos" className="text-foreground underline underline-offset-2">
+                    Syarat Layanan
+                  </Link>
+                  ,{' '}
+                  <Link to="/legal/privacy" className="text-foreground underline underline-offset-2">
+                    Kebijakan Privasi
+                  </Link>
+                  , dan{' '}
+                  <Link
+                    to="/legal/fair_use"
+                    className="text-foreground underline underline-offset-2"
+                  >
+                    Kebijakan Penggunaan Wajar
+                  </Link>
+                  .
+                </span>
+              )}
             </label>
             {errors.acceptTerms && (
               <p className="text-xs text-destructive">{errors.acceptTerms.message}</p>
@@ -634,7 +718,7 @@ export function RegisterForm({
             className={AUTH_PRIMARY_BUTTON_CLASS}
             isLoading={signUp.isPending}
           >
-            <span>Buat Akun</span>
+            <span>{isEN ? 'Create Account' : 'Buat Akun'}</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Button>
         </form>
@@ -643,9 +727,20 @@ export function RegisterForm({
   )
 }
 
-function StepIndicator({ steps, current }: { steps: readonly string[]; current: number }) {
+function StepIndicator({
+  steps,
+  current,
+  lang,
+}: {
+  steps: readonly string[]
+  current: number
+  lang: PublicLang
+}) {
   return (
-    <ol className="grid grid-cols-2 gap-2" aria-label="Langkah pendaftaran">
+    <ol
+      className="grid grid-cols-2 gap-2"
+      aria-label={lang === 'en' ? 'Registration steps' : 'Langkah pendaftaran'}
+    >
       {steps.map((label, index) => {
         const done = index < current
         const active = index === current
@@ -695,22 +790,25 @@ function PasswordChecklist({
   hasUpper,
   hasDigit,
   hasSymbol,
+  lang,
 }: {
   minLength: boolean
   hasUpper: boolean
   hasDigit: boolean
   hasSymbol: boolean
+  lang: PublicLang
 }) {
+  const isEN = lang === 'en'
   const items = [
-    { key: 'len', label: 'Min. 8 karakter', met: minLength },
-    { key: 'upper', label: 'Huruf besar (A–Z)', met: hasUpper },
-    { key: 'digit', label: 'Angka (0–9)', met: hasDigit },
-    { key: 'symbol', label: 'Simbol (!@#$)', met: hasSymbol },
+    { key: 'len', label: isEN ? 'Min. 8 characters' : 'Min. 8 karakter', met: minLength },
+    { key: 'upper', label: isEN ? 'Uppercase (A–Z)' : 'Huruf besar (A–Z)', met: hasUpper },
+    { key: 'digit', label: isEN ? 'Number (0–9)' : 'Angka (0–9)', met: hasDigit },
+    { key: 'symbol', label: isEN ? 'Symbol (!@#$)' : 'Simbol (!@#$)', met: hasSymbol },
   ]
 
   return (
     <ul
-      aria-label="Syarat kata sandi"
+      aria-label={isEN ? 'Password requirements' : 'Syarat kata sandi'}
       className="grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-lg border border-border/80 bg-secondary/25 px-3 py-2.5"
     >
       {items.map((item) => (
@@ -767,14 +865,4 @@ function Field({
       ) : null}
     </div>
   )
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.isNetworkProblem) {
-      return 'Koneksi ke server terputus. Coba beberapa saat lagi.'
-    }
-    return error.message
-  }
-  return 'Terjadi kesalahan. Coba lagi.'
 }

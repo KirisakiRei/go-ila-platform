@@ -1,32 +1,35 @@
 import { Link } from 'react-router-dom'
 import { AuthLayout } from '@/features/auth/components/AuthLayout'
 import { LoginForm } from '@/features/auth/components/LoginForm'
+import { usePublicLang } from '@/lib/public-lang'
 import { useInviteOnly } from '@/lib/use-invite-only'
 
 export default function LoginPage() {
   const inviteOnly = useInviteOnly()
+  const [lang] = usePublicLang()
+  const isEN = lang === 'en'
 
   return (
     <AuthLayout
       footer={
         inviteOnly ? (
           <>
-            Belum punya akses undangan?{' '}
+            {isEN ? "Don't have an invite yet? " : 'Belum punya akses undangan? '}
             <a
               href="/#ajukan-akses"
               className="font-semibold text-foreground underline underline-offset-4 transition-opacity hover:opacity-80"
             >
-              Ajukan Akses
+              {isEN ? 'Request Access' : 'Ajukan Akses'}
             </a>
           </>
         ) : (
           <>
-            Belum punya akun?{' '}
+            {isEN ? "Don't have an account? " : 'Belum punya akun? '}
             <Link
               to="/register"
               className="font-semibold text-foreground underline underline-offset-4 transition-opacity hover:opacity-80"
             >
-              Daftar
+              {isEN ? 'Sign up' : 'Daftar'}
             </Link>
           </>
         )

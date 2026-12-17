@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
+import { LanguageToggle } from '@/components/public/LanguageToggle'
 import { isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
+import { usePublicLang } from '@/lib/public-lang'
 import { useApplyUserDashboardTheme } from '@/lib/theme'
 
 type CandleBar = {
@@ -239,6 +241,8 @@ function MobileBackdrop() {
  */
 export function AuthLayout({ children, footer }: { children: ReactNode; footer: ReactNode }) {
   useApplyUserDashboardTheme()
+  const [lang] = usePublicLang()
+  const isEN = lang === 'en'
   const nativeApp = isNativeConnectorApp()
   return (
     <div className="relative flex h-[100dvh] w-full justify-center overflow-hidden bg-white text-foreground dark:bg-[#0c0c0e] sm:bg-[#f6f6f7] dark:sm:bg-[#09090b]">
@@ -263,15 +267,18 @@ export function AuthLayout({ children, footer }: { children: ReactNode; footer: 
               </span>
             </a>
           )}
-          {!nativeApp && (
-            <a
-              href="/"
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md py-1 text-[12.5px] font-medium text-muted-foreground transition-colors hover:text-foreground sm:text-[13px]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              Beranda
-            </a>
-          )}
+          <div className="flex shrink-0 items-center gap-2.5">
+            <LanguageToggle tone="auth" />
+            {!nativeApp && (
+              <a
+                href="/"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-md py-1 text-[12.5px] font-medium text-muted-foreground transition-colors hover:text-foreground sm:text-[13px]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                {isEN ? 'Home' : 'Beranda'}
+              </a>
+            )}
+          </div>
         </header>
         <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-none px-5 py-5 sm:px-10 sm:py-8">
           <MobileBackdrop />
@@ -286,7 +293,7 @@ export function AuthLayout({ children, footer }: { children: ReactNode; footer: 
         </main>
         <footer className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-zinc-200/80 px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] text-[11px] text-muted-foreground dark:border-white/[0.08] sm:px-10 sm:py-5 sm:text-[11.5px]">
           <span>© {new Date().getFullYear()} Imaginary Liquidity</span>
-          <nav aria-label="Tautan legal" className="flex items-center gap-2">
+          <nav aria-label={isEN ? 'Legal links' : 'Tautan legal'} className="flex items-center gap-2">
             {nativeApp ? (
               <>
                 <button
@@ -294,7 +301,7 @@ export function AuthLayout({ children, footer }: { children: ReactNode; footer: 
                   onClick={() => openExternalSafe('/legal/privacy')}
                   className="transition-colors hover:text-foreground"
                 >
-                  Privasi
+                  {isEN ? 'Privacy' : 'Privasi'}
                 </button>
                 <span aria-hidden="true" className="text-muted-foreground/50">
                   ·
@@ -304,19 +311,19 @@ export function AuthLayout({ children, footer }: { children: ReactNode; footer: 
                   onClick={() => openExternalSafe('/legal/risk')}
                   className="transition-colors hover:text-foreground"
                 >
-                  Disclaimer Risiko
+                  {isEN ? 'Risk Disclaimer' : 'Disclaimer Risiko'}
                 </button>
               </>
             ) : (
               <>
                 <a href="/legal/privacy" className="transition-colors hover:text-foreground">
-                  Privasi
+                  {isEN ? 'Privacy' : 'Privasi'}
                 </a>
                 <span aria-hidden="true" className="text-muted-foreground/50">
                   ·
                 </span>
                 <a href="/legal/risk" className="transition-colors hover:text-foreground">
-                  Disclaimer Risiko
+                  {isEN ? 'Risk Disclaimer' : 'Disclaimer Risiko'}
                 </a>
               </>
             )}

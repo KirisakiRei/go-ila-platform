@@ -36,9 +36,9 @@ func (h *PageHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 	g.PUT("/pages/:slug", guard(http.MethodPut, "/pages/:slug", authz.CMSEdit), h.Replace)
 }
 
-// Public menangani GET /api/v1/pages/:slug.
+// Public menangani GET /api/v1/pages/:slug (mendukung opsional ?lang=en).
 func (h *PageHandler) Public(c *gin.Context) {
-	page, err := h.pages.Public(c.Request.Context(), c.Param("slug"))
+	page, err := h.pages.PublicByLang(c.Request.Context(), c.Param("slug"), c.Query("lang"))
 	if err != nil {
 		c.Error(err)
 		return

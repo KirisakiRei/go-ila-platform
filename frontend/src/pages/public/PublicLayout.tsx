@@ -3,7 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Menu, X } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { publicContentApi } from '@/lib/system-api'
+import { pickLang, usePublicLang } from '@/lib/public-lang'
 import { Logo } from '@/components/brand/Logo'
+import { LanguageToggle } from '@/components/public/LanguageToggle'
 import { SocialLinksRow } from '@/pages/public/components/SocialLinksRow'
 import { cn } from '@/lib/utils'
 
@@ -25,11 +27,11 @@ import { cn } from '@/lib/utils'
  */
 /** Navigasi utama situs publik, mengikuti alur evaluasi calon pengguna. */
 const NAV = [
-  { to: '/', label: 'Beranda' },
-  { to: '/harga', label: 'Harga' },
-  { to: '/fitur', label: 'Fitur' },
-  { to: '/bantuan', label: 'Bantuan' },
-  { to: '/tentang', label: 'Tentang' },
+  { to: '/', labelEn: 'Home', labelId: 'Beranda' },
+  { to: '/harga', labelEn: 'Pricing', labelId: 'Harga' },
+  { to: '/fitur', labelEn: 'Features', labelId: 'Fitur' },
+  { to: '/bantuan', labelEn: 'Help', labelId: 'Bantuan' },
+  { to: '/tentang', labelEn: 'About', labelId: 'Tentang' },
 ]
 
 type HeaderTheme = 'top' | 'hero-scrolled' | 'light'
@@ -174,6 +176,7 @@ function ruteDikenal(pathname: string): boolean {
 }
 
 export function PublicLayout() {
+  const [lang] = usePublicLang()
   const [open, setOpen] = useState(false)
   const { pathname } = useLocation()
   const isHome = pathname === '/'
@@ -289,7 +292,10 @@ export function PublicLayout() {
             </span>
           </Link>
 
-          <nav aria-label="Navigasi situs" className="hidden items-center gap-1 md:flex">
+          <nav
+            aria-label={pickLang(lang, 'Main navigation', 'Navigasi situs')}
+            className="hidden items-center gap-1 md:flex"
+          >
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
@@ -308,12 +314,13 @@ export function PublicLayout() {
                   )
                 }
               >
-                {item.label}
+                {pickLang(lang, item.labelEn, item.labelId)}
               </NavLink>
             ))}
           </nav>
 
           <div className="hidden items-center gap-3 md:flex">
+            <LanguageToggle tone={isLightHeader ? 'light' : 'dark'} />
             {/* Anchor biasa, bukan <Link>: panel pelanggan adalah bundel
                 terpisah di /app/*. Navigasi client-side akan mencari rute itu
                 di router publik dan berakhir di halaman tidak ditemukan. */}
@@ -326,7 +333,7 @@ export function PublicLayout() {
                   : 'text-white/85 hover:text-white',
               )}
             >
-              Masuk
+              {pickLang(lang, 'Sign In', 'Masuk')}
             </a>
             {inviteOnly ? (
               <Link
@@ -338,7 +345,7 @@ export function PublicLayout() {
                     : 'bg-white text-[#09090b] hover:bg-zinc-200',
                 )}
               >
-                Ajukan Akses
+                {pickLang(lang, 'Request Access', 'Ajukan Akses')}
               </Link>
             ) : (
               <a
@@ -350,30 +357,37 @@ export function PublicLayout() {
                     : 'bg-white text-[#09090b] hover:bg-zinc-200',
                 )}
               >
-                Mulai Sekarang
+                {pickLang(lang, 'Get Started', 'Mulai Sekarang')}
               </a>
             )}
           </div>
 
-          <button
-            type="button"
-            className={cn(
-              'rounded-md p-2 transition-colors md:hidden',
-              isLightHeader
-                ? 'text-zinc-700 hover:bg-zinc-100 hover:text-[#09090b]'
-                : 'text-white/85 hover:bg-white/10 hover:text-white',
-            )}
-            aria-label={open ? 'Tutup menu' : 'Buka menu'}
-            aria-expanded={open}
-            onClick={() => setOpen((value) => !value)}
-          >
-            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          <div className="flex items-center gap-2 md:hidden">
+            <LanguageToggle tone={isLightHeader ? 'light' : 'dark'} />
+            <button
+              type="button"
+              className={cn(
+                'rounded-md p-2 transition-colors',
+                isLightHeader
+                  ? 'text-zinc-700 hover:bg-zinc-100 hover:text-[#09090b]'
+                  : 'text-white/85 hover:bg-white/10 hover:text-white',
+              )}
+              aria-label={
+                open
+                  ? pickLang(lang, 'Close menu', 'Tutup menu')
+                  : pickLang(lang, 'Open menu', 'Buka menu')
+              }
+              aria-expanded={open}
+              onClick={() => setOpen((value) => !value)}
+            >
+              {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
         </div>
 
         {open && (
           <nav
-            aria-label="Navigasi seluler"
+            aria-label={pickLang(lang, 'Mobile navigation', 'Navigasi seluler')}
             className={cn(
               'flex flex-col gap-1 border-t px-4 py-4 md:hidden',
               isLightHeader
@@ -393,7 +407,7 @@ export function PublicLayout() {
                 )}
                 onClick={() => setOpen(false)}
               >
-                {item.label}
+                {pickLang(lang, item.labelEn, item.labelId)}
               </Link>
             ))}
             <div
@@ -412,7 +426,7 @@ export function PublicLayout() {
                 )}
                 onClick={() => setOpen(false)}
               >
-                Masuk
+                {pickLang(lang, 'Sign In', 'Masuk')}
               </a>
               {inviteOnly ? (
                 <Link
@@ -425,7 +439,7 @@ export function PublicLayout() {
                   )}
                   onClick={() => setOpen(false)}
                 >
-                  Ajukan Akses
+                  {pickLang(lang, 'Request Access', 'Ajukan Akses')}
                 </Link>
               ) : (
                 <a
@@ -438,7 +452,7 @@ export function PublicLayout() {
                   )}
                   onClick={() => setOpen(false)}
                 >
-                  Mulai Sekarang
+                  {pickLang(lang, 'Get Started', 'Mulai Sekarang')}
                 </a>
               )}
             </div>
@@ -489,29 +503,29 @@ export function PublicLayout() {
             <div className="mx-auto grid max-w-3xl grid-cols-2 gap-x-6 gap-y-9 text-center sm:grid-cols-3 sm:gap-x-12 lg:gap-x-16">
               <div className="space-y-3.5">
                 <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#71717a]">
-                  Produk
+                  {pickLang(lang, 'Product', 'Produk')}
                 </p>
                 <ul className="space-y-2.5 text-[13px] font-medium text-[#18181b]">
                   <li>
                     <Link to="/fitur" className="transition-colors hover:text-[#52525b]">
-                      Fitur Platform
+                      {pickLang(lang, 'Features', 'Fitur Platform')}
                     </Link>
                   </li>
                   {!inviteOnly && (
                     <li>
                       <Link to="/harga" className="transition-colors hover:text-[#52525b]">
-                        Paket &amp; Harga
+                        {pickLang(lang, 'Plans & Pricing', 'Paket & Harga')}
                       </Link>
                     </li>
                   )}
                   <li>
                     <Link to="/#cara-kerja" className="transition-colors hover:text-[#52525b]">
-                      Cara Kerja
+                      {pickLang(lang, 'How It Works', 'Cara Kerja')}
                     </Link>
                   </li>
                   <li>
                     <Link to="/bantuan/zona-waktu" className="transition-colors hover:text-[#52525b]">
-                      Sesi &amp; Zona Waktu
+                      {pickLang(lang, 'Sessions & Timezones', 'Sesi & Zona Waktu')}
                     </Link>
                   </li>
                 </ul>
@@ -525,27 +539,27 @@ export function PublicLayout() {
                   <li>
                     {inviteOnly ? (
                       <Link to="/#ajukan-akses" className="transition-colors hover:text-[#52525b]">
-                        Ajukan Akses
+                        {pickLang(lang, 'Request Access', 'Ajukan Akses')}
                       </Link>
                     ) : (
                       <a href="/app/register" className="transition-colors hover:text-[#52525b]">
-                        Mulai Sekarang
+                        {pickLang(lang, 'Get Started', 'Mulai Sekarang')}
                       </a>
                     )}
                   </li>
                   <li>
                     <a href="/app/login" className="transition-colors hover:text-[#52525b]">
-                      Masuk Dashboard
+                      {pickLang(lang, 'Dashboard Sign In', 'Masuk Dashboard')}
                     </a>
                   </li>
                   <li>
                     <Link to="/bantuan" className="transition-colors hover:text-[#52525b]">
-                      Pusat Bantuan
+                      {pickLang(lang, 'Help Center', 'Pusat Bantuan')}
                     </Link>
                   </li>
                   <li>
                     <Link to="/tentang" className="transition-colors hover:text-[#52525b]">
-                      Tentang Kami
+                      {pickLang(lang, 'About Us', 'Tentang Kami')}
                     </Link>
                   </li>
                 </ul>
@@ -553,32 +567,32 @@ export function PublicLayout() {
 
               <div className="col-span-2 space-y-3.5 sm:col-span-1">
                 <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#71717a]">
-                  Dokumen Legal
+                  {pickLang(lang, 'Legal', 'Dokumen Legal')}
                 </p>
                 <ul className="space-y-2.5 text-[13px] font-medium text-[#18181b]">
                   <li>
                     <Link to="/legal/tos" className="transition-colors hover:text-[#52525b]">
-                      Syarat &amp; Ketentuan
+                      {pickLang(lang, 'Terms of Service', 'Syarat & Ketentuan')}
                     </Link>
                   </li>
                   <li>
                     <Link to="/legal/privacy" className="transition-colors hover:text-[#52525b]">
-                      Kebijakan Privasi
+                      {pickLang(lang, 'Privacy Policy', 'Kebijakan Privasi')}
                     </Link>
                   </li>
                   <li>
                     <Link to="/legal/risk" className="transition-colors hover:text-[#52525b]">
-                      Disclaimer Risiko Trading
+                      {pickLang(lang, 'Trading Risk Disclaimer', 'Disclaimer Risiko Trading')}
                     </Link>
                   </li>
                   <li>
                     <Link to="/legal/refund" className="transition-colors hover:text-[#52525b]">
-                      Kebijakan Pengembalian Dana
+                      {pickLang(lang, 'Refund Policy', 'Kebijakan Pengembalian Dana')}
                     </Link>
                   </li>
                   <li>
                     <Link to="/legal/fair_use" className="transition-colors hover:text-[#52525b]">
-                      Kebijakan Penggunaan Wajar
+                      {pickLang(lang, 'Fair Use Policy', 'Kebijakan Penggunaan Wajar')}
                     </Link>
                   </li>
                 </ul>
