@@ -204,7 +204,7 @@ func (s *Service) evaluateDryRunPosition(ctx context.Context, pos *model.Positio
 		if c.Time < openedUnix {
 			continue
 		}
-		if !ExpectedOpen(time.Unix(c.Time, 0)) {
+		if !s.isCryptoSymbol(pos.Symbol) && !ExpectedOpen(time.Unix(c.Time, 0)) {
 			continue
 		}
 

@@ -74,39 +74,44 @@ flowchart TD
 
 ## 4. Evaluasi C2 closure pada IRL (SIBI/BISI)
 
-Bearish dan bullish adalah kebalikan. Evaluasi candle satu per satu setelah candle 3, dengan urutan ini.
+Bearish dan bullish adalah kebalikan. Evaluasi candle satu per satu setelah candle 3, dengan urutan ini. **Acuan selalu high/low 1 candle tepat sebelum candle yang dievaluasi.**
 
 ```mermaid
 flowchart TD
-    P["Acuan awal<br/>SIBI: high candle 3<br/>BISI: low candle 3"] --> S["Candle berikutnya"]
+    P["Acuan = high atau low candle tepat sebelumnya<br/>Candle pertama: SIBI = high candle 3, BISI = low candle 3"] --> S["Candle berikutnya"]
     S --> A{"Terbentuk FVG sejenis baru<br/>dengan candle ini sebagai candle 3?"}
     A -- "Ya" --> I1["FVG invalid, bukan iFVG<br/>C2 aktif gugur"]
     A -- "Tidak" --> B{"Close body di luar batas zona?<br/>SIBI: di atas batas atas<br/>BISI: di bawah batas bawah"}
     B -- "Ya" --> I2["iFVG<br/>C2 aktif gugur"]
-    B -- "Tidak" --> C{"Wick menyentuh atau melewati acuan?"}
-    C -- "Tidak" --> D["Diabaikan<br/>C2 aktif dan acuan tetap"]
+    B -- "Tidak" --> W{"C2 aktif adalah candle sebelumnya dan menjadi swing?<br/>SIBI: candle ini lebih rendah dari high C2<br/>BISI: candle ini lebih tinggi dari low C2"}
+    W -- "Ya" --> SW["C2 tetap, evaluasi beralih ke swing high atau low C2<br/>lihat diagram 5"]
+    W -- "Tidak" --> C{"Masuk area FVG dan wick menyentuh<br/>atau melewati acuan?"}
+    C -- "Tidak" --> D["Diabaikan<br/>C2 aktif tetap<br/>acuan berikutnya = high atau low candle ini"]
     C -- "Ya" --> E{"Close di sisi penolakan?<br/>SIBI: di bawah acuan<br/>BISI: di atas acuan"}
-    E -- "Ya" --> F["C2 closure<br/>C2 terbentuk atau berpindah<br/>acuan baru = high atau low candle ini"]
-    E -- "Tidak" --> G["Bukan C2<br/>C2 aktif gugur<br/>acuan bergeser ke high atau low candle ini"]
+    E -- "Ya" --> F["C2 closure<br/>C2 terbentuk atau berpindah<br/>acuan berikutnya = high atau low candle ini"]
+    E -- "Tidak" --> G["Bukan C2<br/>C2 aktif gugur<br/>acuan berikutnya = high atau low candle ini"]
 ```
 
 ---
 
 ## 5. Evaluasi C2 closure pada ERL (swing high/low)
 
-Swing low adalah sisi bullish, swing high adalah kebalikannya. Evaluasi dimulai dari candle setelah candle kanan pembentuk swing.
+Swing low adalah sisi bullish, swing high adalah kebalikannya. Evaluasi dimulai dari candle setelah candle kanan pembentuk swing. **Acuan selalu high/low 1 candle tepat sebelum candle yang dievaluasi.**
 
 ```mermaid
 flowchart TD
-    P["Acuan awal = level swing"] --> S["Candle berikutnya<br/>setelah candle kanan pembentuk swing"]
+    P["Acuan = low atau high candle tepat sebelumnya<br/>Candle pertama: candle kanan pembentuk swing"] --> S["Candle berikutnya<br/>setelah candle kanan pembentuk swing"]
     S --> A{"Terbentuk swing sejenis baru<br/>dengan candle ini sebagai candle kanan?"}
-    A -- "Ya" --> I1["Swing invalid, bukan FTM<br/>C2 aktif gugur"]
+    A -- "Ya" --> A2{"Candle tengah swing baru<br/>adalah C2 aktif?"}
+    A2 -- "Ya" --> N["C2 aktif tetap<br/>evaluasi beralih ke swing baru"]
+    A2 -- "Tidak" --> I1["Swing invalid, bukan FTM<br/>C2 aktif gugur"]
     A -- "Tidak" --> B{"Close body di luar level swing?<br/>Swing low: di bawah level<br/>Swing high: di atas level"}
     B -- "Ya" --> I2["FTM<br/>C2 aktif gugur"]
-    B -- "Tidak" --> C{"Wick menyentuh atau melewati acuan?"}
-    C -- "Tidak" --> D["Diabaikan<br/>C2 aktif tetap"]
+    B -- "Tidak" --> C{"Wick menyentuh atau melewati<br/>level swing dan acuan?"}
+    C -- "Tidak" --> D["Diabaikan<br/>C2 aktif tetap<br/>acuan berikutnya = low atau high candle ini"]
     C -- "Ya" --> E{"Close di sisi penolakan?<br/>Swing low: di atas acuan<br/>Swing high: di bawah acuan"}
-    E -- "Ya" --> F["C2 closure<br/>C2 terbentuk atau berpindah<br/>acuan baru = low atau high candle ini"]
+    E -- "Ya" --> F["C2 closure<br/>C2 terbentuk atau berpindah<br/>acuan berikutnya = low atau high candle ini"]
+    E -- "Tidak" --> G["Bukan C2<br/>swing masih valid, C2 aktif tetap<br/>acuan berikutnya = low atau high candle ini"]
 ```
 
 ---
@@ -118,11 +123,11 @@ Bullish CISD (+CISD) adalah kebalikannya: swing low, rangkaian candle bearish, o
 ```mermaid
 flowchart TD
     A["LTF: swing high terbaru<br/>key level wajib ERL"] --> B{"Status swing high"}
-    B -- "Valid dan terkena wick" --> K1["Kondisi 1"]
+    B -- "Valid dan terkena wick" --> K1["CISD model 1"]
     B -- "FTM" --> C{"Ada iFVG terbaru<br/>di rangkaian candle bullish?"}
-    C -- "Ya" --> K2["Kondisi 2"]
+    C -- "Ya" --> K2["CISD model 2"]
     C -- "Tidak" --> D{"Swing low terbaru FTM<br/>close body di bawahnya?"}
-    D -- "Ya" --> K3["Kondisi 3<br/>CISD dan swing low FTM<br/>wajib keduanya"]
+    D -- "Ya" --> K3["CISD model 3<br/>CISD dan swing low FTM<br/>wajib keduanya"]
     D -- "Tidak" --> X["Tidak berlaku"]
     K1 --> L["Level CISD =<br/>open candle bullish pertama<br/>dalam rangkaian"]
     K2 --> L

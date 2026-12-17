@@ -6,10 +6,10 @@ Folder ini adalah **salinan** aturan trading ILA 2.0. Sumbernya:
 |---|---|
 | Repo asal | `go-trade` (engine live, VPS 1) |
 | Path asal | `pkg/ila` dan `pkg/indicators` |
-| Commit SHA | `550aee3e0da496c4957a442f1dbee268e7c39b79` |
-| Tanggal commit | 2026-11-24 |
-| Judul commit | fix(ila): izinkan jeda retrace minor di bawah SL sebelum break CISD sesuai draft cisd.md, bump 2.1.2 |
-| Disalin pada | 2026-11-24 |
+| Commit SHA | `e0a44ebbc1b9fa76b16de58420e9359e7d1e6250` |
+| Tanggal commit | 2026-12-17 |
+| Judul commit | feat(ila): update C2 ERL/IRL rules to New ILA 2.0 v2.2.0 and fix 24/7 candle close schedule |
+| Disalin pada | 2026-12-17 |
 
 ## Mengapa disalin, bukan diimpor
 

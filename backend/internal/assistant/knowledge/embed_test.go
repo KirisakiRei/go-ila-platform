@@ -29,6 +29,16 @@ func TestBaseSystemPromptLoadsAllFiles(t *testing.T) {
 			t.Fatalf("dokumen %s tidak termuat di BaseSystemPrompt", marker)
 		}
 	}
+	for _, s := range []string{
+		"1 candle tepat sebelum candle yang sedang dievaluasi",
+		"C2 Aktif Menjadi Swing High",
+		"Swing Low yang Berasal dari C2 pada BISI",
+		"CISD model 1",
+	} {
+		if !strings.Contains(prompt, s) {
+			t.Fatalf("BaseSystemPrompt kehilangan aturan C2/diagram terbaru: %q", s)
+		}
+	}
 }
 
 func TestDiscordSystemPromptLoadsPublicKnowledgeWithoutPrivateTools(t *testing.T) {
@@ -44,6 +54,10 @@ func TestDiscordSystemPromptLoadsPublicKnowledgeWithoutPrivateTools(t *testing.T
 		"get_supported_pairs",
 		"Time Cycle",
 		"90M",
+		"1 candle tepat sebelum candle yang sedang dievaluasi",
+		"C2 Aktif Menjadi Swing High",
+		"Swing Low yang Berasal dari C2 pada BISI",
+		"CISD model 1",
 	}
 	for _, s := range mustContain {
 		if !strings.Contains(prompt, s) {

@@ -635,7 +635,7 @@ func (s *Service) prosesSinyalMasuk(ctx context.Context, signal *model.Signal) {
 	// masa berlaku 5-15 menit, lalu dinilai TP/SL memakai candle di luar sesi.
 	// Baris seperti itu tidak bisa dieksekusi siapa pun dan hanya mengotori
 	// jurnal, jadi dibuang di gerbang ini sebelum ada yang tersimpan.
-	if !ExpectedOpen(signal.PublishedAt) {
+	if !s.isCryptoSymbol(signal.Symbol) && !ExpectedOpen(signal.PublishedAt) {
 		s.logger.Info("sinyal terbit saat pasar tutup, diabaikan",
 			"evt", "signal.skip.closed",
 			"signal_id", signal.SignalID,

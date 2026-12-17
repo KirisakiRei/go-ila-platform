@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	enginev1 "ila/backend/gen/engine/v1"
 	"ila/backend/internal/broker"
 	"ila/backend/internal/model"
@@ -43,6 +45,34 @@ func TestPasarTutupDievaluasiUlang(t *testing.T) {
 	// Inilah yang membuat evaluasi ulang mungkin: sinyal globalnya tidak ditutup.
 	if got := store.signals["sig-XAUUSD"].Status; got == model.SignalStatusExpired {
 		t.Fatal("sinyal tidak boleh dianggap kedaluwarsa karena pasar tutup")
+	}
+}
+
+func TestCryptoSignalDiterimaSaatAkhirPekan(t *testing.T) {
+	sabtu := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+	store := newFakeStore()
+	pub := &fakePublisher{}
+	svc := runner.NewService(store, broker.NewRegistry(), pub, discardLogger(), runner.Options{
+		Policy:          runner.DefaultDailyPolicy(),
+		MarketOpenCheck: true,
+		Settings:        ila3General(),
+		Clock:           func() time.Time { return sabtu },
+	})
+
+	fxSig := readySignal("XAUUSD", time.Hour)
+	fxSig.PublishedAt = timestamppb.New(sabtu)
+	fxSig.ExpiresAt = timestamppb.New(sabtu.Add(time.Hour))
+	svc.HandleSignal(context.Background(), fxSig)
+	if _, ok := store.signals[fxSig.SignalId]; ok {
+		t.Fatal("sinyal forex pada Sabtu seharusnya diabaikan")
+	}
+
+	btcSig := readySignal("BTCUSD", time.Hour)
+	btcSig.PublishedAt = timestamppb.New(sabtu)
+	btcSig.ExpiresAt = timestamppb.New(sabtu.Add(time.Hour))
+	svc.HandleSignal(context.Background(), btcSig)
+	if _, ok := store.signals[btcSig.SignalId]; !ok {
+		t.Fatal("sinyal crypto 24/7 pada Sabtu harus tetap diterima")
 	}
 }
 

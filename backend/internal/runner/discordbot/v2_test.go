@@ -583,3 +583,23 @@ func TestShouldReattachLastChart(t *testing.T) {
 		t.Fatalf("pertanyaan Call #03 tidak boleh me-reattach chart lama")
 	}
 }
+
+func TestToIndicatorCandlesClosedAtWeekend(t *testing.T) {
+	// Candle H4 Jumat 17:00 UTC (tutup 21:00 UTC).
+	friOpen := time.Date(2026, 11, 13, 17, 0, 0, 0, time.UTC)
+	src := []market.Candle{
+		{Time: friOpen.Add(-4 * time.Hour).Unix(), Open: 1, High: 2, Low: 1, Close: 2},
+		{Time: friOpen.Unix(), Open: 2, High: 3, Low: 2, Close: 2.5},
+	}
+	runningNow := friOpen.Add(2 * time.Hour)
+	gotRunning := toIndicatorCandles(src, "H4", runningNow)
+	if !gotRunning[0].IsClosed || gotRunning[1].IsClosed {
+		t.Fatalf("saat bar berjalan: got IsClosed=[%v,%v], ingin [true,false]", gotRunning[0].IsClosed, gotRunning[1].IsClosed)
+	}
+
+	weekendNow := time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)
+	gotWeekend := toIndicatorCandles(src, "H4", weekendNow)
+	if !gotWeekend[0].IsClosed || !gotWeekend[1].IsClosed {
+		t.Fatalf("saat akhir pekan: got IsClosed=[%v,%v], ingin [true,true]", gotWeekend[0].IsClosed, gotWeekend[1].IsClosed)
+	}
+}

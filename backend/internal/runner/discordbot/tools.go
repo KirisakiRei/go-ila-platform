@@ -696,9 +696,10 @@ func (e *discordToolExecutor) toolEvaluateILA2Setup(ctx context.Context, rawArgs
 		return nil, cacheHit, fmt.Errorf("jumlah candle %s %s/%s belum cukup untuk evaluasi ILA 2.0", sym, htfCanon, ltfCanon)
 	}
 
+	now := e.now()
 	setup := e.evaluator.EvaluateILA(
-		toIndicatorCandles(htfCandles),
-		toIndicatorCandles(ltfCandles),
+		toIndicatorCandles(htfCandles, htfCanon, now),
+		toIndicatorCandles(ltfCandles, ltfCanon, now),
 		htfCanon,
 		ltfCanon,
 		sym,
@@ -961,18 +962,35 @@ func selectCandleWindow(candles []market.Candle, around time.Time, hasAround boo
 	return candles[start:end]
 }
 
-func toIndicatorCandles(src []market.Candle) []indicators.Candle {
+func candleCloseTime(open time.Time, canonTF string) time.Time {
+	switch strings.ToUpper(strings.TrimSpace(canonTF)) {
+	case ila.TFMonthly:
+		return open.UTC().AddDate(0, 1, 0)
+	case ila.TFQuarterly:
+		return open.UTC().AddDate(0, 3, 0)
+	default:
+		return open.UTC().Add(timeframeDuration(canonTF))
+	}
+}
+
+func toIndicatorCandles(src []market.Candle, canonTF string, now time.Time) []indicators.Candle {
 	out := make([]indicators.Candle, len(src))
 	lastIdx := len(src) - 1
+	nowUTC := now.UTC()
 	for i, c := range src {
+		ts := time.Unix(c.Time, 0).UTC()
+		isClosed := i < lastIdx
+		if !isClosed {
+			isClosed = !nowUTC.Before(candleCloseTime(ts, canonTF))
+		}
 		out[i] = indicators.Candle{
-			Timestamp: time.Unix(c.Time, 0).UTC(),
+			Timestamp: ts,
 			Open:      c.Open,
 			High:      c.High,
 			Low:       c.Low,
 			Close:     c.Close,
 			Volume:    c.Volume,
-			IsClosed:  i < lastIdx,
+			IsClosed:  isClosed,
 		}
 	}
 	return out
