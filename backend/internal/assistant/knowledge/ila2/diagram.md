@@ -27,7 +27,9 @@ flowchart TD
     F -- "Tidak" --> X["Setup tidak berlaku"]
     F -- "Ya" --> G["Arah setup<br/>C2 di swing high atau SIBI = bearish, cari -CISD<br/>C2 di swing low atau BISI = bullish, cari +CISD"]
     G --> H["LTF: cari CISD selama C3 berjalan<br/>key level wajib ERL"]
-    H --> I{"CISD terkonfirmasi<br/>sebelum C3 close?"}
+    H --> H2{"High C2 (bearish) atau low C2 (bullish)<br/>tersentuh selama C3?"}
+    H2 -- "Ya" --> Y["Setup batal<br/>CISD sesudahnya tidak dipakai"]
+    H2 -- "Tidak" --> I{"CISD terkonfirmasi<br/>sebelum C3 close?"}
     I -- "Tidak" --> J["Setup invalid"]
     I -- "Ya" --> K["Entry di close candle<br/>yang menembus level CISD"]
     K --> L["Stop loss: swing yang terbentuk<br/>saat harga menyapu ERL"]

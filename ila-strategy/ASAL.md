@@ -6,10 +6,10 @@ Folder ini adalah **salinan** aturan trading ILA 2.0. Sumbernya:
 |---|---|
 | Repo asal | `go-trade` (engine live, VPS 1) |
 | Path asal | `pkg/ila` dan `pkg/indicators` |
-| Commit SHA | `e0a44ebbc1b9fa76b16de58420e9359e7d1e6250` |
-| Tanggal commit | 2026-12-17 |
-| Judul commit | feat(ila): update C2 ERL/IRL rules to New ILA 2.0 v2.2.0 and fix 24/7 candle close schedule |
-| Disalin pada | 2026-12-17 |
+| Commit SHA | `e5316afed399bf666838b536c5980e27d01017f6` |
+| Tanggal commit | 2026-12-18 |
+| Judul commit | feat(ila): invalidate C3 when C2 high/low touched and use CISD model 1/2/3 labels (v2.3.0) |
+| Disalin pada | 2026-12-18 |
 
 ## Mengapa disalin, bukan diimpor
 

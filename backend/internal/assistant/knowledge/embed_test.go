@@ -34,6 +34,8 @@ func TestBaseSystemPromptLoadsAllFiles(t *testing.T) {
 		"C2 Aktif Menjadi Swing High",
 		"Swing Low yang Berasal dari C2 pada BISI",
 		"CISD model 1",
+		"High C2 (bearish) atau low C2 (bullish) tidak boleh tersentuh",
+		"CISD yang terbentuk setelah itu tidak dipakai",
 	} {
 		if !strings.Contains(prompt, s) {
 			t.Fatalf("BaseSystemPrompt kehilangan aturan C2/diagram terbaru: %q", s)
@@ -58,6 +60,8 @@ func TestDiscordSystemPromptLoadsPublicKnowledgeWithoutPrivateTools(t *testing.T
 		"C2 Aktif Menjadi Swing High",
 		"Swing Low yang Berasal dari C2 pada BISI",
 		"CISD model 1",
+		"High C2 (bearish) atau low C2 (bullish) tidak boleh tersentuh",
+		"CISD yang terbentuk setelah itu tidak dipakai",
 	}
 	for _, s := range mustContain {
 		if !strings.Contains(prompt, s) {

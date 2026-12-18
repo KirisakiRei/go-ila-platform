@@ -95,7 +95,7 @@ describe('buildIla2Timeline', () => {
     expect(waitWick.htf.state).toBe('done')
     expect(waitWick.htf.headline).toMatch(/C2 valid — close candle/i)
     expect(waitWick.ltf.erlStatus).toMatch(/menunggu wick/i)
-    expect(waitWick.ltf.cisdStatus).toMatch(/Kondisi 1/i)
+    expect(waitWick.ltf.cisdStatus).toMatch(/Model 1/i)
 
     const waitIfvg = buildIla2Timeline(
       makeIla2Signal({
@@ -113,7 +113,7 @@ describe('buildIla2Timeline', () => {
       }),
     )
     expect(waitIfvg.ltf.erlStatus).toMatch(/FTM terbentuk — menunggu iFVG/i)
-    expect(waitIfvg.ltf.cisdStatus).toMatch(/Kondisi 2/i)
+    expect(waitIfvg.ltf.cisdStatus).toMatch(/Model 2/i)
 
     const waitSwl = buildIla2Timeline(
       makeIla2Signal({
@@ -131,10 +131,10 @@ describe('buildIla2Timeline', () => {
       }),
     )
     expect(waitSwl.ltf.erlStatus).toMatch(/menunggu SWL\/SWH FTM/i)
-    expect(waitSwl.ltf.cisdStatus).toMatch(/Kondisi 3/i)
+    expect(waitSwl.ltf.cisdStatus).toMatch(/Model 3/i)
   })
 
-  it('menangani READY_TO_ENTRY (Kondisi 1/2/3) dan INVALIDATED', () => {
+  it('menangani READY_TO_ENTRY (Model 1/2/3) dan INVALIDATED', () => {
     const ready = buildIla2Timeline(
       makeIla2Signal({
         status: 'READY_TO_ENTRY',
@@ -166,15 +166,43 @@ describe('buildIla2Timeline', () => {
     )
     expect(ready.completedSteps).toBe(3)
     expect(ready.ltf.erlStatus).toMatch(/FTM terbentuk.*iFVG/i)
-    expect(ready.ltf.cisdStatus).toMatch(/-CISD Kondisi 2/i)
+    expect(ready.ltf.cisdStatus).toMatch(/-CISD Model 2/i)
     expect(ready.entry.confirmed).toBe(true)
     expect(ready.entry.headline).toBe('Entry terkonfirmasi')
+
+    const readyModelLabel = buildIla2Timeline(
+      makeIla2Signal({
+        status: 'READY_TO_ENTRY',
+        direction: 'SELL',
+        entry_price: 2648.5,
+        stop_loss: 2658.5,
+        take_profit: 2628.5,
+        cisd: {
+          detected: true,
+          direction: 'SELL',
+          cisd_level: 2650.0,
+          extreme_sl: 2658.5,
+          entry_price: 2648.5,
+          details:
+            '-CISD terkonfirmasi (CISD model 1): close 2648.50 menembus level CISD (open) 2650.00 pada 18 Nov 09:30 NY; key level swing high 2655.00; SL 2658.50',
+        },
+      }),
+    )
+    expect(readyModelLabel.ltf.cisdStatus).toMatch(/-CISD Model 1/i)
 
     const inv = buildIla2Timeline(makeIla2Signal({ status: 'INVALIDATED' }))
     expect(inv.htf.state).toBe('invalid')
     expect(inv.ltf.state).toBe('invalid')
     expect(inv.entry.state).toBe('invalid')
     expect(inv.entry.confirmed).toBe(false)
+
+    const invTouch = buildIla2Timeline(
+      makeIla2Signal({
+        status: 'INVALIDATED',
+        summary: '🛑 High C2 (2658.00) tersentuh selama C3 H4 berjalan, setup batal.',
+      }),
+    )
+    expect(invTouch.ltf.erlStatus).toMatch(/High\/Low C2 tersentuh/i)
   })
 
   it('menghasilkan sub-step HTF/LTF dan membersihkan log mirror +CISD', () => {
@@ -250,7 +278,7 @@ describe('SignalDetail & TimeframeRadarMatrix — New ILA 2.0 Time Cycle', () =>
     expect(screen.getByText('HTF (H4)')).toBeInTheDocument()
     expect(screen.getByText('LTF (M15)')).toBeInTheDocument()
     expect(screen.getByText(/Swept ERL LTF valid terkena wick/i)).toBeInTheDocument()
-    expect(screen.getByText(/-CISD Kondisi 1/i)).toBeInTheDocument()
+    expect(screen.getByText(/-CISD Model 1/i)).toBeInTheDocument()
     expect(screen.getByText('Entry terkonfirmasi')).toBeInTheDocument()
     expect(screen.getByText('2648,50')).toBeInTheDocument()
     expect(screen.getByText('2658,50')).toBeInTheDocument()
@@ -633,13 +661,13 @@ describe('Ila2FlowGuide', () => {
     fireEvent.click(screen.getByRole('button', { name: /ERL \(Swing High \/ Low\)/i }))
     expect(screen.getByRole('img', { name: /Ilustrasi HTF C2 Closure pada ERL Swing High/i })).toBeInTheDocument()
 
-    // Step 3: LTF CISD Kondisi 1, 2, 3
+    // Step 3: LTF CISD Model 1, 2, 3
     fireEvent.click(screen.getByRole('button', { name: /Lanjut/i }))
-    expect(screen.getByRole('img', { name: /Kondisi 1/i })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Kondisi 2/i }))
-    expect(screen.getByRole('img', { name: /Kondisi 2/i })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Kondisi 3/i }))
-    expect(screen.getByRole('img', { name: /Kondisi 3/i })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /Model 1/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Model 2/i }))
+    expect(screen.getByRole('img', { name: /Model 2/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Model 3/i }))
+    expect(screen.getByRole('img', { name: /Model 3/i })).toBeInTheDocument()
 
     // Step 4: Entry, SL, TP 1:2
     fireEvent.click(screen.getByRole('button', { name: /Lanjut/i }))
@@ -647,16 +675,16 @@ describe('Ila2FlowGuide', () => {
     expect(screen.getByText(/Target tetap RR 1 : 2/i)).toBeInTheDocument()
   })
 
-  it('mode bullish menampilkan +CISD dan Kondisi 3 memakai high bearish pertama', () => {
+  it('mode bullish menampilkan +CISD dan Model 3 memakai high bearish pertama', () => {
     render(<Ila2FlowGuide />)
 
     fireEvent.click(screen.getByRole('button', { name: /Bullish · Buy \(\+CISD\)/i }))
     expect(screen.getByRole('img', { name: /Ilustrasi Time Cycle/i })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: /LTF \(CISD\)/i }))
-    expect(screen.getByRole('button', { name: /Kondisi 3 · FTM \+ SWH/i })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Kondisi 3/i }))
-    expect(screen.getByRole('img', { name: /LTF \+CISD Kondisi 3/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Model 3 · FTM \+ SWH/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Model 3/i }))
+    expect(screen.getByRole('img', { name: /LTF \+CISD Model 3/i })).toBeInTheDocument()
     expect(screen.getByText(/high candle bearish pertama/i)).toBeInTheDocument()
     expect(screen.queryByText(/low candle bullish pertama/i)).not.toBeInTheDocument()
   })

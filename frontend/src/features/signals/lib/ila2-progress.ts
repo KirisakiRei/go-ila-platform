@@ -216,7 +216,7 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
     )
   }
 
-  // --- 2. LTF (ERL LTF & CISD Kondisi 1 / 2 / 3) ---
+  // --- 2. LTF (ERL LTF & CISD Model 1 / 2 / 3) ---
   const cisdLabel = cisdName(signal.direction, cisdDetails)
   const keyLevelLtf = extractMatch(cisdDetails, /key level\s+((?:swing high|swing low)\s+[\d.,]+)/i)
   const breakTime =
@@ -238,27 +238,33 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
     ltfState = 'invalid'
     erlSubState = 'invalid'
     cisdSubState = 'invalid'
-    erlStatus = 'Setup dibatalkan — C3 HTF sudah close'
-    cisdStatus = 'Tidak ada konfirmasi CISD dalam masa C3'
+    const invalidText = `${signal.summary ?? ''} ${signal.next_action ?? ''}`
+    if (/(?:high|low)\s+c2.*tersentuh/i.test(invalidText)) {
+      erlStatus = 'Setup batal — High/Low C2 tersentuh selama C3'
+      cisdStatus = 'CISD setelah sentuhan tidak dipakai'
+    } else {
+      erlStatus = 'Setup dibatalkan — C3 HTF sudah close'
+      cisdStatus = 'Tidak ada konfirmasi CISD dalam masa C3'
+    }
   } else if (isEntryConfirmed) {
     ltfState = 'done'
     erlSubState = 'done'
     cisdSubState = 'done'
-    if (/KONDISI_1/i.test(cisdDetails)) {
+    if (/KONDISI_1|model\s*1\b/i.test(cisdDetails)) {
       erlStatus = keyLevelLtf
         ? `Swept ERL LTF valid terkena wick (${keyLevelLtf})`
         : 'Swept ERL LTF valid terkena wick'
-      cisdStatus = `${cisdLabel} Kondisi 1 (ERL valid + wick)${breakTime ? ` · close ${breakTime}` : ''}`
-    } else if (/KONDISI_2/i.test(cisdDetails)) {
+      cisdStatus = `${cisdLabel} Model 1 (ERL valid + wick)${breakTime ? ` · close ${breakTime}` : ''}`
+    } else if (/KONDISI_2|model\s*2\b/i.test(cisdDetails)) {
       erlStatus = keyLevelLtf
         ? `ERL LTF FTM terbentuk (${keyLevelLtf}) — terkonfirmasi iFVG`
         : 'ERL LTF FTM terbentuk — terkonfirmasi iFVG'
-      cisdStatus = `${cisdLabel} Kondisi 2 (FTM + iFVG)${breakTime ? ` · close ${breakTime}` : ''}`
-    } else if (/KONDISI_3/i.test(cisdDetails)) {
+      cisdStatus = `${cisdLabel} Model 2 (FTM + iFVG)${breakTime ? ` · close ${breakTime}` : ''}`
+    } else if (/KONDISI_3|model\s*3\b/i.test(cisdDetails)) {
       erlStatus = keyLevelLtf
         ? `ERL LTF FTM terbentuk (${keyLevelLtf}) — terkonfirmasi SWL/SWH FTM`
         : 'ERL LTF FTM terbentuk — terkonfirmasi SWL/SWH FTM'
-      cisdStatus = `${cisdLabel} Kondisi 3 (FTM + SWL/SWH FTM)${breakTime ? ` · close ${breakTime}` : ''}`
+      cisdStatus = `${cisdLabel} Model 3 (FTM + SWL/SWH FTM)${breakTime ? ` · close ${breakTime}` : ''}`
     } else {
       erlStatus = keyLevelLtf ? `ERL LTF terkonfirmasi (${keyLevelLtf})` : 'ERL LTF terkonfirmasi'
       cisdStatus = `${cisdLabel} terkonfirmasi${breakTime ? ` · close ${breakTime}` : ''}`
@@ -292,24 +298,24 @@ export function buildIla2Timeline(signal: Signal): Ila2Timeline {
       erlSubState = 'active'
       erlStatus = 'ERL LTF valid — menunggu wick menyentuh level'
       cisdSubState = waitBodyBreak ? 'active' : 'done'
-      cisdStatus = `Menunggu ${cisdLabel} Kondisi 1 (ERL valid + wick)`
+      cisdStatus = `Menunggu ${cisdLabel} Model 1 (ERL valid + wick)`
     } else if (/belum iFVG/i.test(cisdDetails)) {
       erlSubState = 'active'
       erlStatus = 'FTM terbentuk — menunggu iFVG terkonfirmasi'
       cisdSubState = waitBodyBreak ? 'active' : 'done'
-      cisdStatus = `Menunggu ${cisdLabel} Kondisi 2 (FTM + iFVG)`
+      cisdStatus = `Menunggu ${cisdLabel} Model 2 (FTM + iFVG)`
     } else if (/SW[LH]\s*FTM terpenuhi/i.test(cisdDetails)) {
       erlSubState = 'done'
       erlStatus = isBullishDir
-        ? 'SWH FTM terpenuhi (Kondisi 3)'
-        : 'SWL FTM terpenuhi (Kondisi 3)'
+        ? 'SWH FTM terpenuhi (Model 3)'
+        : 'SWL FTM terpenuhi (Model 3)'
       cisdSubState = 'active'
       cisdStatus = `Menunggu close body ${cisdLabel} menembus level CISD`
     } else if (/menunggu SW[LH]\s*FTM|tanpa iFVG/i.test(cisdDetails)) {
       erlSubState = 'active'
       erlStatus = 'FTM terbentuk (tanpa iFVG) — menunggu SWL/SWH FTM'
       cisdSubState = waitBodyBreak ? 'active' : 'done'
-      cisdStatus = `Menunggu ${cisdLabel} Kondisi 3 (FTM + SWL/SWH FTM)`
+      cisdStatus = `Menunggu ${cisdLabel} Model 3 (FTM + SWL/SWH FTM)`
     } else if (/belum ada swing/i.test(cisdDetails)) {
       erlSubState = 'active'
       erlStatus = isBullishDir

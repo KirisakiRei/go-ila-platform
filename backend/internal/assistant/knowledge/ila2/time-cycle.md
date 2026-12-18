@@ -60,7 +60,7 @@ Pasangan HTF > LTF di tabel ini sama dengan tabel pasangan timeframe di `alur-en
 1. **Pilih time cycle** yang mau dipakai.
 2. **Tentukan HTF dan LTF** dari tabel.
 3. **HTF:** tunggu key level HTF (ERL atau IRL) mendapat **C2 closure**. C2 closure harus terjadi **di dalam cycle** yang dipilih.
-4. **C3 (HTF):** C3 juga harus **di dalam cycle**. Selama C3 berjalan (open sampai close), cari entry di LTF. Jika tidak ada setup di C3, setup **invalid**.
+4. **C3 (HTF):** C3 juga harus **di dalam cycle**. Selama C3 berjalan (open sampai close), cari entry di LTF. Jika tidak ada setup di C3, setup **invalid**. **High C2 (bearish) atau low C2 (bullish) tidak boleh tersentuh** selama C3, jika tersentuh setup batal.
 5. **LTF:** cari **CISD** (lihat `cisd.md`), lalu entry, stop loss, dan target sesuai `alur-entry.md`.
 
 ## Contoh
@@ -80,6 +80,7 @@ Pasangan HTF > LTF di tabel ini sama dengan tabel pasangan timeframe di `alur-en
 - Penamaan C2, C3, C4, dan seterusnya hanya untuk **HTF**, dan dihitung dari C2 aktif.
 - **C2 closure dan C3 wajib di dalam cycle** yang dipilih.
 - Entry LTF hanya dicari **selama C3 berjalan** (open sampai close). Jika tidak ada setup di C3, setup **invalid**.
+- **High C2 (bearish) atau low C2 (bullish) tidak boleh tersentuh** selama C3 berjalan. Jika tersentuh, setup langsung batal.
 - Setup yang sudah berjalan saat cycle berakhir **dibiarkan saja**.
 - **90M cycle berdurasi 6 jam** dan **Micro cycle berdurasi 90 menit**. Jangan menyamakan nama dengan durasinya.
 - Waktu memakai **NY time**, dan **semua putaran cycle dimulai jam 18:00 NY** (hari trading mulai jam 18:00 NY).

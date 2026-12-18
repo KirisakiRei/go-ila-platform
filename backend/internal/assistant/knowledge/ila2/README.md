@@ -18,7 +18,7 @@ Kumpulan dokumen ini mendefinisikan satu metode membaca chart candlestick: **key
 | **2** | `key-level-erl.md` | **ERL**: swing high dan swing low, pembentukan, invalidasi, **FTM** | Tidak ada |
 | **3** | `c2-closure-irl.md` | **C2 closure** pada SIBI/BISI (C2 bisa berpindah atau gugur) | 1 |
 | **4** | `c2-closure-erl.md` | **C2 closure** pada swing high/low | 2 |
-| **5** | `cisd.md` | **-CISD dan +CISD** di LTF, tiga kondisi key level ERL | 2 (dan 1 untuk iFVG) |
+| **5** | `cisd.md` | **-CISD dan +CISD** di LTF, tiga model CISD (model 1, 2, dan 3) dengan key level ERL | 2 (dan 1 untuk iFVG) |
 | **6** | `time-cycle.md` | **Time cycle**: penentu HTF dan LTF, jam mulai dan akhir tiap cycle | Tidak ada, tetapi dipakai oleh 7 |
 | **7** | `alur-entry.md` | **Alur lengkap** dari HTF ke entry, stop loss, dan target | 1 sampai 6 |
 
@@ -40,7 +40,7 @@ time-cycle.md ──────────────────────
 **Alur setup singkat:**
 1. **Time cycle** menentukan HTF dan LTF.
 2. Di **HTF**, key level (ERL atau IRL) yang valid mendapat **C2 closure** di dalam cycle.
-3. **C3** (candle HTF berikutnya, di dalam cycle): selama C3 berjalan, cari **CISD** di LTF dengan key level ERL.
+3. **C3** (candle HTF berikutnya, di dalam cycle): selama C3 berjalan, cari **CISD** di LTF dengan key level ERL. Jika high C2 (bearish) atau low C2 (bullish) tersentuh, setup batal.
 4. **Entry** di close candle yang menembus level CISD, **stop loss** di swing yang terbentuk saat harga menyapu ERL, **target** RR 1:2.
 
 ---
@@ -57,6 +57,7 @@ time-cycle.md ──────────────────────
 | **C2 closure** | Penolakan di key level HTF: wick menyentuh, close kembali di sisi semula |
 | **C3** | Candle HTF tepat setelah C2 aktif, tempat entry LTF dicari |
 | **CISD** | Change in State of Delivery, konfirmasi entry di LTF |
+| **CISD model 1 / 2 / 3** | Tiga cara memenuhi syarat key level ERL: swing valid dan terkena (1), swing FTM dengan iFVG (2), swing FTM tanpa iFVG yang dikonfirmasi swing berlawanan FTM (3) |
 | **HTF / LTF** | High / low timeframe, ditentukan oleh time cycle |
 
 Definisi lengkap ada di masing-masing dokumen.
@@ -70,6 +71,7 @@ Definisi lengkap ada di masing-masing dokumen.
 - Hanya key level **sejenis yang paling baru** yang bisa valid. Yang lama langsung invalid, dan itu **bukan** iFVG atau FTM.
 - Invalid bersifat **permanen**.
 - C2, C3, C4, dan seterusnya **hanya untuk HTF**. Di LTF, key level yang dipakai **wajib ERL**.
+- **High C2 (bearish) atau low C2 (bullish) tidak boleh tersentuh** selama C3 berjalan. Jika tersentuh, setup langsung batal.
 
 ---
 

@@ -449,7 +449,7 @@ function HtfErlSvg({ dir }: { dir: Direction }) {
 function LtfCisdSvg({ kind, dir }: { kind: CisdKind; dir: Direction }) {
   const sell = dir === 'bearish'
   const kondisi =
-    kind === 'k1' ? 'Kondisi 1' : kind === 'k2' ? 'Kondisi 2' : 'Kondisi 3'
+    kind === 'k1' ? 'Model 1' : kind === 'k2' ? 'Model 2' : 'Model 3'
   return (
     <svg
       viewBox="0 0 600 235"
@@ -532,7 +532,7 @@ function LtfCisdSvg({ kind, dir }: { kind: CisdKind; dir: Direction }) {
                 Close tembus CISD
               </text>
               <text x="444" y="185" className="fill-muted-foreground text-[9.5px]">
-                -CISD Kondisi 1 Valid
+                -CISD Model 1 Valid
               </text>
             </>
           )}
@@ -573,7 +573,7 @@ function LtfCisdSvg({ kind, dir }: { kind: CisdKind; dir: Direction }) {
                 iFVG + Close tembus CISD
               </text>
               <text x="442" y="193" className="fill-muted-foreground text-[9.5px]">
-                -CISD Kondisi 2 Valid
+                -CISD Model 2 Valid
               </text>
             </>
           )}
@@ -606,7 +606,7 @@ function LtfCisdSvg({ kind, dir }: { kind: CisdKind; dir: Direction }) {
                 SWL FTM + Tembus CISD
               </text>
               <text x="444" y="201" className="fill-muted-foreground text-[9.5px]">
-                -CISD Kondisi 3 Valid
+                -CISD Model 3 Valid
               </text>
             </>
           )}
@@ -637,7 +637,7 @@ function LtfCisdSvg({ kind, dir }: { kind: CisdKind; dir: Direction }) {
                 Close tembus CISD
               </text>
               <text x="444" y="77" className="fill-muted-foreground text-[9.5px]">
-                +CISD Kondisi 1 Valid
+                +CISD Model 1 Valid
               </text>
             </>
           )}
@@ -678,7 +678,7 @@ function LtfCisdSvg({ kind, dir }: { kind: CisdKind; dir: Direction }) {
                 iFVG + Close tembus CISD
               </text>
               <text x="442" y="67" className="fill-muted-foreground text-[9.5px]">
-                +CISD Kondisi 2 Valid
+                +CISD Model 2 Valid
               </text>
             </>
           )}
@@ -711,7 +711,7 @@ function LtfCisdSvg({ kind, dir }: { kind: CisdKind; dir: Direction }) {
                 SWH FTM + Tembus CISD
               </text>
               <text x="444" y="57" className="fill-muted-foreground text-[9.5px]">
-                +CISD Kondisi 3 Valid
+                +CISD Model 3 Valid
               </text>
             </>
           )}
@@ -1018,7 +1018,11 @@ export function Ila2FlowGuide() {
             )}
             <li>
               • Setelah C2 valid close, sistem memantau LTF selama candle{' '}
-              <strong className="text-foreground">C3</strong> berjalan. Bila C3 close tanpa setup →
+              <strong className="text-foreground">C3</strong> berjalan.{' '}
+              <strong className="text-foreground">
+                {sell ? 'High C2' : 'Low C2'} tidak boleh tersentuh
+              </strong>{' '}
+              selama C3 — bila tersentuh setup langsung batal, dan bila C3 close tanpa setup →
               invalid.
             </li>
           </ul>
@@ -1033,9 +1037,9 @@ export function Ila2FlowGuide() {
             <div className="inline-flex flex-wrap rounded-lg border border-border bg-secondary/40 p-0.5">
               {(
                 [
-                  { id: 'k1', label: 'Kondisi 1 · ERL Valid' },
-                  { id: 'k2', label: 'Kondisi 2 · FTM + iFVG' },
-                  { id: 'k3', label: sell ? 'Kondisi 3 · FTM + SWL' : 'Kondisi 3 · FTM + SWH' },
+                  { id: 'k1', label: 'Model 1 · ERL Valid' },
+                  { id: 'k2', label: 'Model 2 · FTM + iFVG' },
+                  { id: 'k3', label: sell ? 'Model 3 · FTM + SWL' : 'Model 3 · FTM + SWH' },
                 ] as const
               ).map((opt) => (
                 <button
@@ -1058,7 +1062,7 @@ export function Ila2FlowGuide() {
           <p className="text-xs leading-relaxed text-muted-foreground">
             {cisdKind === 'k1' && (
               <>
-                <strong className="text-foreground">Kondisi 1 (ERL Valid + Wick):</strong>{' '}
+                <strong className="text-foreground">Model 1 (ERL Valid + Wick):</strong>{' '}
                 {sell
                   ? 'puncak rangkaian menyapu Swing High LTF dengan wick (tanpa FTM)'
                   : 'dasar rangkaian menyapu Swing Low LTF dengan wick (tanpa FTM)'}
@@ -1069,7 +1073,7 @@ export function Ila2FlowGuide() {
             )}
             {cisdKind === 'k2' && (
               <>
-                <strong className="text-foreground">Kondisi 2 (FTM + iFVG):</strong> ERL LTF sudah
+                <strong className="text-foreground">Model 2 (FTM + iFVG):</strong> ERL LTF sudah
                 FTM (body close lewat), tetapi ada FVG di dalam rangkaian (
                 {sell ? 'BISI' : 'SIBI'}) yang berubah menjadi{' '}
                 <strong className="text-foreground">iFVG</strong> dan close menembus Level CISD
@@ -1078,7 +1082,7 @@ export function Ila2FlowGuide() {
             )}
             {cisdKind === 'k3' && (
               <>
-                <strong className="text-foreground">Kondisi 3 (FTM + {sell ? 'SWL' : 'SWH'} FTM):</strong>{' '}
+                <strong className="text-foreground">Model 3 (FTM + {sell ? 'SWL' : 'SWH'} FTM):</strong>{' '}
                 ERL LTF sudah FTM{' '}
                 {sell ? (
                   <>
