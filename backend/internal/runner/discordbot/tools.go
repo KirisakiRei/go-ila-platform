@@ -592,6 +592,7 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 		Total   int
 		TP      int
 		SL      int
+		NoEntry int
 		Running int
 		NetR    float64
 		PairSet map[string]struct{}
@@ -602,6 +603,7 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 		Total   int
 		TP      int
 		SL      int
+		NoEntry int
 		Running int
 		NetR    float64
 	}
@@ -609,12 +611,13 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 	dailyMap := make(map[string]*dailyAgg)
 	pairMap := make(map[string]*pairAgg)
 	var (
-		totalCalls int
-		tpCount    int
-		slCount    int
-		runCount   int
-		netR       float64
-		matched    []repository.DiscordBroadcastView
+		totalCalls   int
+		tpCount      int
+		slCount      int
+		noEntryCount int
+		runCount     int
+		netR         float64
+		matched      []repository.DiscordBroadcastView
 	)
 
 	for _, row := range rows {
@@ -625,16 +628,16 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 		totalCalls++
 
 		st := normalizeEvalStatus(row.EvalStatus, row.OutcomeStatus)
-		rVal := 0.0
+		rVal := resolveRecapOutcomeR(st, row.EvalRLower, row.RiskReward)
 		switch st {
-		case "TP":
+		case model.EvalTP:
 			tpCount++
-			rVal = row.EvalRLower
 			netR += rVal
-		case "SL":
+		case model.EvalSL:
 			slCount++
-			rVal = row.EvalRLower
 			netR += rVal
+		case model.EvalNoEntry:
+			noEntryCount++
 		default:
 			runCount++
 		}
@@ -650,12 +653,14 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 		}
 		da.Total++
 		switch st {
-		case "TP":
+		case model.EvalTP:
 			da.TP++
 			da.NetR += rVal
-		case "SL":
+		case model.EvalSL:
 			da.SL++
 			da.NetR += rVal
+		case model.EvalNoEntry:
+			da.NoEntry++
 		default:
 			da.Running++
 		}
@@ -674,12 +679,14 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 		}
 		pa.Total++
 		switch st {
-		case "TP":
+		case model.EvalTP:
 			pa.TP++
 			pa.NetR += rVal
-		case "SL":
+		case model.EvalSL:
 			pa.SL++
 			pa.NetR += rVal
+		case model.EvalNoEntry:
+			pa.NoEntry++
 		default:
 			pa.Running++
 		}
@@ -694,7 +701,7 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 	for _, d := range dailyDates {
 		da := dailyMap[d]
 		sort.Strings(da.Pairs)
-		dailyBreakdown = append(dailyBreakdown, map[string]any{
+		item := map[string]any{
 			"date":    da.Date,
 			"total":   da.Total,
 			"tp":      da.TP,
@@ -702,7 +709,11 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 			"running": da.Running,
 			"net_r":   math.Round(da.NetR*100) / 100,
 			"pairs":   da.Pairs,
-		})
+		}
+		if da.NoEntry > 0 {
+			item["no_entry"] = da.NoEntry
+		}
+		dailyBreakdown = append(dailyBreakdown, item)
 	}
 
 	pairList := make([]*pairAgg, 0, len(pairMap))
@@ -722,7 +733,7 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 		if pClosed > 0 {
 			pWR = math.Round(float64(pa.TP)/float64(pClosed)*1000) / 10
 		}
-		pairBreakdown = append(pairBreakdown, map[string]any{
+		item := map[string]any{
 			"symbol":      pa.Symbol,
 			"total":       pa.Total,
 			"tp":          pa.TP,
@@ -730,7 +741,11 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 			"running":     pa.Running,
 			"winrate_pct": pWR,
 			"net_r":       math.Round(pa.NetR*100) / 100,
-		})
+		}
+		if pa.NoEntry > 0 {
+			item["no_entry"] = pa.NoEntry
+		}
+		pairBreakdown = append(pairBreakdown, item)
 	}
 
 	closed := tpCount + slCount
@@ -753,6 +768,7 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 			"closed":      closed,
 			"tp":          tpCount,
 			"sl":          slCount,
+			"no_entry":    noEntryCount,
 			"running":     runCount,
 			"winrate_pct": winrate,
 			"net_r":       math.Round(netR*100) / 100,
@@ -778,6 +794,7 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 		calls := make([]map[string]any, 0, len(slice))
 		for _, row := range slice {
 			st := normalizeEvalStatus(row.EvalStatus, row.OutcomeStatus)
+			rVal := resolveRecapOutcomeR(st, row.EvalRLower, row.RiskReward)
 			callLabel := "Call"
 			if row.DailySeq > 0 {
 				callLabel = fmt.Sprintf("Call #%02d", row.DailySeq)
@@ -795,7 +812,7 @@ func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs s
 				"tp":         row.TakeProfit,
 				"rr":         row.RiskReward,
 				"status":     st,
-				"outcome_r":  math.Round(row.EvalRLower*100) / 100,
+				"outcome_r":  math.Round(rVal*100) / 100,
 			})
 		}
 		out["calls"] = calls
@@ -1233,6 +1250,26 @@ func normalizeEvalStatus(evalStatus, outcomeStatus string) string {
 		return "RUNNING"
 	}
 	return s
+}
+
+func resolveRecapOutcomeR(status string, evalRLower, riskReward float64) float64 {
+	switch status {
+	case model.EvalTP:
+		if evalRLower > 0 {
+			return evalRLower
+		}
+		if riskReward > 0 {
+			return riskReward
+		}
+		return 2.0
+	case model.EvalSL:
+		if evalRLower < 0 {
+			return evalRLower
+		}
+		return -1.0
+	default:
+		return 0
+	}
 }
 
 // formatCycleLabel memetakan HTF ke label Time Cycle resmi ILA 2.0 secara deterministik.
