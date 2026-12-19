@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -25,7 +26,10 @@ const (
 	discordHistoricalFetchCap = 600
 	candleCacheTTL            = 45 * time.Second
 	signalsCacheTTL           = 20 * time.Second
+	recapCacheTTL             = 30 * time.Second
 	pairsCacheTTL             = 5 * time.Minute
+	recapMaxRangeDays         = 93
+	recapMaxDetailCalls       = 30
 )
 
 // CandleFetcher mengambil riwayat candle pasar dari feed TradingView / bursa.
@@ -42,12 +46,20 @@ type SignalDetailLookup interface {
 	FindSignalBySignalID(ctx context.Context, signalID string) (*model.Signal, error)
 }
 
+// SignalRecapRangeLookup adalah ekstensi opsional SignalLookup untuk mengambil seluruh
+// sinyal Discord pada rentang tanggal trading inklusif (startDateWIB..endDateWIB) dari DB.
+type SignalRecapRangeLookup interface {
+	SignalLookup
+	ListForRecapDateRange(ctx context.Context, startDateWIB, endDateWIB string) ([]repository.DiscordBroadcastView, error)
+}
+
 type discordToolExecutor struct {
 	signals      SignalLookup
 	candles      CandleFetcher
 	pairs        PairCatalog
 	candleCache  *boundedTTLCache[[]market.Candle]
 	signalsCache *boundedTTLCache[[]repository.DiscordBroadcastView]
+	recapCache   *boundedTTLCache[[]repository.DiscordBroadcastView]
 	pairsCache   *boundedTTLCache[[]model.TradingPair]
 	evaluator    *ila.Evaluator
 	wib          *time.Location
@@ -67,6 +79,7 @@ func newDiscordToolExecutor(signals SignalLookup, candles CandleFetcher, pairs P
 		pairs:        pairs,
 		candleCache:  newBoundedTTLCache[[]market.Candle](candleCacheTTL, 64, 7*time.Second, now),
 		signalsCache: newBoundedTTLCache[[]repository.DiscordBroadcastView](signalsCacheTTL, 8, 5*time.Second, now),
+		recapCache:   newBoundedTTLCache[[]repository.DiscordBroadcastView](recapCacheTTL, 16, 6*time.Second, now),
 		pairsCache:   newBoundedTTLCache[[]model.TradingPair](pairsCacheTTL, 2, 5*time.Second, now),
 		evaluator:    ila.NewEvaluator(),
 		wib:          wib,
@@ -74,15 +87,35 @@ func newDiscordToolExecutor(signals SignalLookup, candles CandleFetcher, pairs P
 	}
 }
 
-// discordToolDefinitions mengembalikan 5 tool read-only publik dengan urutan deterministik
+// discordToolDefinitions mengembalikan 6 tool read-only publik dengan urutan deterministik
 // agar blok system + tools ramah prompt prefix caching.
 func discordToolDefinitions() []assistant.ToolDefinition {
 	return []assistant.ToolDefinition{
 		{
 			Type: "function",
 			Function: assistant.ToolFunctionSchema{
+				Name:        "get_signals_recap",
+				Description: "Rekap performa resmi sinyal #ila-signals (total call, TP, SL, Running, winrate %, total Net R, breakdown per tanggal & per pair, serta opsional daftar call) dalam 1 kali panggil untuk periode harian, mingguan, bulanan, atau rentang tanggal custom. WAJIB digunakan untuk semua pertanyaan performa/rekap harian, minggu ini, minggu lalu, bulan ini, bulan lalu, atau detail rekap.",
+				Parameters: json.RawMessage(`{
+					"type": "object",
+					"properties": {
+						"period": {"type": "string", "enum": ["daily", "weekly", "monthly", "custom"], "description": "Jenis periode rekap (default weekly bila kosong)."},
+						"offset": {"type": "integer", "description": "Geser periode: 0 = periode berjalan (hari ini/minggu ini/bulan ini), -1 = kemarin/minggu lalu/bulan lalu (batas -12..0)."},
+						"date": {"type": "string", "description": "Tanggal acuan opsional format YYYY-MM-DD (untuk daily atau memilih minggu/bulan tertentu)."},
+						"month": {"type": "string", "description": "Filter bulan tertentu format YYYY-MM, mis. 2026-12 (otomatis mode monthly)."},
+						"date_from": {"type": "string", "description": "Tanggal awal inklusif format YYYY-MM-DD (mode custom, maks rentang 93 hari)."},
+						"date_to": {"type": "string", "description": "Tanggal akhir inklusif format YYYY-MM-DD (mode custom)."},
+						"symbol": {"type": "string", "description": "Filter simbol pair opsional, mis. XAUUSD, BTCUSDT, EURUSD."},
+						"include_details": {"type": "boolean", "description": "Set true hanya bila user meminta rincian daftar call (maks 30 call terbaru di periode tersebut). Default false."}
+					}
+				}`),
+			},
+		},
+		{
+			Type: "function",
+			Function: assistant.ToolFunctionSchema{
 				Name:        "get_channel_signals",
-				Description: "Membaca daftar call terbaru di #ila-signals beserta label Time Cycle resmi, statistik TP/SL/Running, dan total R.",
+				Description: "Membaca daftar call terbaru di #ila-signals (maks 15 call terakhir) beserta label Time Cycle resmi. Untuk rekap/performa harian, mingguan, atau bulanan, gunakan get_signals_recap (jangan memanggil get_channel_signals berulang per tanggal).",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
@@ -178,6 +211,8 @@ func (e *discordToolExecutor) Execute(ctx context.Context, name, rawArgs string)
 	)
 
 	switch strings.TrimSpace(name) {
+	case "get_signals_recap":
+		out, cacheHit, err = e.toolGetSignalsRecap(toolCtx, rawArgs)
 	case "get_channel_signals":
 		out, cacheHit, err = e.toolGetChannelSignals(toolCtx, rawArgs)
 	case "get_signal_detail":
@@ -221,6 +256,34 @@ func (e *discordToolExecutor) loadRecentSignals(ctx context.Context) ([]reposito
 	return e.signalsCache.GetOrLoad(ctx, "recent|50", func(lctx context.Context) ([]repository.DiscordBroadcastView, error) {
 		return e.signals.ListRecent(lctx, 50)
 	})
+}
+
+func (e *discordToolExecutor) loadSignalsByDateRange(ctx context.Context, startDate, endDate string) ([]repository.DiscordBroadcastView, bool, string, error) {
+	if e.signals == nil {
+		return nil, false, "", fmt.Errorf("sumber data sinyal #ila-signals tidak tersedia")
+	}
+	if rangeRepo, ok := e.signals.(SignalRecapRangeLookup); ok {
+		key := fmt.Sprintf("range|%s|%s", startDate, endDate)
+		rows, hit, err := e.recapCache.GetOrLoad(ctx, key, func(lctx context.Context) ([]repository.DiscordBroadcastView, error) {
+			return rangeRepo.ListForRecapDateRange(lctx, startDate, endDate)
+		})
+		return rows, hit, "db_range", err
+	}
+	// Fallback aman bila SignalLookup hanya mengimplementasikan ListRecent (mis. test lama).
+	recent, hit, err := e.loadRecentSignals(ctx)
+	if err != nil {
+		return nil, hit, "recent_fallback", err
+	}
+	filtered := make([]repository.DiscordBroadcastView, 0, len(recent))
+	for _, r := range recent {
+		if r.SentDate >= startDate && r.SentDate <= endDate {
+			filtered = append(filtered, r)
+		}
+	}
+	sort.Slice(filtered, func(i, j int) bool {
+		return filtered[i].SentAt.Before(filtered[j].SentAt)
+	})
+	return filtered, hit, "recent_fallback", nil
 }
 
 func (e *discordToolExecutor) loadSupportedPairs(ctx context.Context) ([]model.TradingPair, bool, error) {
@@ -405,6 +468,344 @@ func (e *discordToolExecutor) toolGetChannelSignals(ctx context.Context, rawArgs
 		},
 		"calls": items,
 	}, cacheHit, nil
+}
+
+type recapRangeArgs struct {
+	Period         string `json:"period"`
+	Offset         int    `json:"offset"`
+	Date           string `json:"date"`
+	Month          string `json:"month"`
+	DateFrom       string `json:"date_from"`
+	DateTo         string `json:"date_to"`
+	Symbol         string `json:"symbol"`
+	IncludeDetails bool   `json:"include_details"`
+}
+
+func resolveRecapDateRange(now time.Time, args recapRangeArgs) (period, startDate, endDate string, clamped bool) {
+	todayStr := timezone.TradingDayKey(now)
+	todayDate, err := time.Parse("2006-01-02", todayStr)
+	if err != nil {
+		todayDate = now.In(timezone.WIB)
+		todayStr = todayDate.Format("2006-01-02")
+	}
+
+	offset := args.Offset
+	if offset < -12 {
+		offset = -12
+	}
+	if offset > 0 {
+		offset = 0
+	}
+
+	rawPeriod := strings.ToLower(strings.TrimSpace(args.Period))
+	rawFrom := strings.TrimSpace(args.DateFrom)
+	rawTo := strings.TrimSpace(args.DateTo)
+	rawMonth := strings.TrimSpace(args.Month)
+	rawDate := strings.TrimSpace(args.Date)
+
+	if rawFrom != "" || rawTo != "" || rawPeriod == "custom" {
+		startT, errFrom := time.Parse("2006-01-02", rawFrom)
+		endT, errTo := time.Parse("2006-01-02", rawTo)
+		switch {
+		case errFrom == nil && errTo == nil:
+		case errFrom == nil:
+			endT = startT
+		case errTo == nil:
+			startT = endT
+		default:
+			startT = todayDate.AddDate(0, 0, -6)
+			endT = todayDate
+		}
+		if startT.After(endT) {
+			startT, endT = endT, startT
+		}
+		if int(endT.Sub(startT).Hours()/24)+1 > recapMaxRangeDays {
+			startT = endT.AddDate(0, 0, -(recapMaxRangeDays - 1))
+			clamped = true
+		}
+		return "custom", startT.Format("2006-01-02"), endT.Format("2006-01-02"), clamped
+	}
+
+	if rawMonth != "" {
+		if mT, errM := time.Parse("2006-01", rawMonth); errM == nil {
+			first := time.Date(mT.Year(), mT.Month(), 1, 0, 0, 0, 0, time.UTC)
+			last := first.AddDate(0, 1, -1)
+			return "monthly", first.Format("2006-01-02"), last.Format("2006-01-02"), false
+		}
+	}
+
+	if rawPeriod == "" {
+		if rawDate != "" {
+			rawPeriod = "daily"
+		} else {
+			rawPeriod = "weekly"
+		}
+	}
+
+	anchor := todayDate
+	if parsedDate, errD := time.Parse("2006-01-02", rawDate); errD == nil {
+		anchor = parsedDate
+	}
+
+	switch rawPeriod {
+	case "daily":
+		target := anchor
+		if rawDate == "" && offset != 0 {
+			target = todayDate.AddDate(0, 0, offset)
+		}
+		d := target.Format("2006-01-02")
+		return "daily", d, d, false
+	case "monthly":
+		baseMonth := time.Date(anchor.Year(), anchor.Month(), 1, 0, 0, 0, 0, time.UTC)
+		if rawDate == "" && offset != 0 {
+			baseMonth = baseMonth.AddDate(0, offset, 0)
+		}
+		last := baseMonth.AddDate(0, 1, -1)
+		return "monthly", baseMonth.Format("2006-01-02"), last.Format("2006-01-02"), false
+	default:
+		target := anchor
+		if rawDate == "" && offset != 0 {
+			target = todayDate.AddDate(0, 0, offset*7)
+		}
+		daysSinceMonday := (int(target.Weekday()) + 6) % 7
+		monday := target.AddDate(0, 0, -daysSinceMonday)
+		sunday := monday.AddDate(0, 0, 6)
+		return "weekly", monday.Format("2006-01-02"), sunday.Format("2006-01-02"), false
+	}
+}
+
+func (e *discordToolExecutor) toolGetSignalsRecap(ctx context.Context, rawArgs string) (any, bool, error) {
+	var args recapRangeArgs
+	_ = json.Unmarshal([]byte(rawArgs), &args)
+
+	now := e.now()
+	period, startDate, endDate, clamped := resolveRecapDateRange(now, args)
+	rows, cacheHit, source, err := e.loadSignalsByDateRange(ctx, startDate, endDate)
+	if err != nil {
+		return nil, cacheHit, err
+	}
+
+	symFilter := strings.ToUpper(strings.TrimSpace(args.Symbol))
+
+	type dailyAgg struct {
+		Date    string
+		Total   int
+		TP      int
+		SL      int
+		Running int
+		NetR    float64
+		PairSet map[string]struct{}
+		Pairs   []string
+	}
+	type pairAgg struct {
+		Symbol  string
+		Total   int
+		TP      int
+		SL      int
+		Running int
+		NetR    float64
+	}
+
+	dailyMap := make(map[string]*dailyAgg)
+	pairMap := make(map[string]*pairAgg)
+	var (
+		totalCalls int
+		tpCount    int
+		slCount    int
+		runCount   int
+		netR       float64
+		matched    []repository.DiscordBroadcastView
+	)
+
+	for _, row := range rows {
+		if symFilter != "" && !strings.Contains(strings.ToUpper(row.Symbol), symFilter) {
+			continue
+		}
+		matched = append(matched, row)
+		totalCalls++
+
+		st := normalizeEvalStatus(row.EvalStatus, row.OutcomeStatus)
+		rVal := 0.0
+		switch st {
+		case "TP":
+			tpCount++
+			rVal = row.EvalRLower
+			netR += rVal
+		case "SL":
+			slCount++
+			rVal = row.EvalRLower
+			netR += rVal
+		default:
+			runCount++
+		}
+
+		dKey := row.SentDate
+		if dKey == "" {
+			dKey = timezone.TradingDayKey(row.SentAt)
+		}
+		da, ok := dailyMap[dKey]
+		if !ok {
+			da = &dailyAgg{Date: dKey, PairSet: make(map[string]struct{})}
+			dailyMap[dKey] = da
+		}
+		da.Total++
+		switch st {
+		case "TP":
+			da.TP++
+			da.NetR += rVal
+		case "SL":
+			da.SL++
+			da.NetR += rVal
+		default:
+			da.Running++
+		}
+		sym := strings.ToUpper(strings.TrimSpace(row.Symbol))
+		if sym != "" {
+			if _, seen := da.PairSet[sym]; !seen {
+				da.PairSet[sym] = struct{}{}
+				da.Pairs = append(da.Pairs, sym)
+			}
+		}
+
+		pa, ok := pairMap[sym]
+		if !ok {
+			pa = &pairAgg{Symbol: sym}
+			pairMap[sym] = pa
+		}
+		pa.Total++
+		switch st {
+		case "TP":
+			pa.TP++
+			pa.NetR += rVal
+		case "SL":
+			pa.SL++
+			pa.NetR += rVal
+		default:
+			pa.Running++
+		}
+	}
+
+	dailyDates := make([]string, 0, len(dailyMap))
+	for d := range dailyMap {
+		dailyDates = append(dailyDates, d)
+	}
+	sort.Strings(dailyDates)
+	dailyBreakdown := make([]map[string]any, 0, len(dailyDates))
+	for _, d := range dailyDates {
+		da := dailyMap[d]
+		sort.Strings(da.Pairs)
+		dailyBreakdown = append(dailyBreakdown, map[string]any{
+			"date":    da.Date,
+			"total":   da.Total,
+			"tp":      da.TP,
+			"sl":      da.SL,
+			"running": da.Running,
+			"net_r":   math.Round(da.NetR*100) / 100,
+			"pairs":   da.Pairs,
+		})
+	}
+
+	pairList := make([]*pairAgg, 0, len(pairMap))
+	for _, pa := range pairMap {
+		pairList = append(pairList, pa)
+	}
+	sort.Slice(pairList, func(i, j int) bool {
+		if pairList[i].Total != pairList[j].Total {
+			return pairList[i].Total > pairList[j].Total
+		}
+		return pairList[i].Symbol < pairList[j].Symbol
+	})
+	pairBreakdown := make([]map[string]any, 0, len(pairList))
+	for _, pa := range pairList {
+		pClosed := pa.TP + pa.SL
+		pWR := 0.0
+		if pClosed > 0 {
+			pWR = math.Round(float64(pa.TP)/float64(pClosed)*1000) / 10
+		}
+		pairBreakdown = append(pairBreakdown, map[string]any{
+			"symbol":      pa.Symbol,
+			"total":       pa.Total,
+			"tp":          pa.TP,
+			"sl":          pa.SL,
+			"running":     pa.Running,
+			"winrate_pct": pWR,
+			"net_r":       math.Round(pa.NetR*100) / 100,
+		})
+	}
+
+	closed := tpCount + slCount
+	winrate := 0.0
+	if closed > 0 {
+		winrate = math.Round(float64(tpCount)/float64(closed)*1000) / 10
+	}
+
+	out := map[string]any{
+		"ok":          true,
+		"period":      period,
+		"date_from":   startDate,
+		"date_to":     endDate,
+		"today_wib":   timezone.TradingDayKey(now),
+		"date_basis":  "trading_day_ny_1800_reset",
+		"source":      source,
+		"active_days": len(dailyBreakdown),
+		"summary": map[string]any{
+			"total_calls": totalCalls,
+			"closed":      closed,
+			"tp":          tpCount,
+			"sl":          slCount,
+			"running":     runCount,
+			"winrate_pct": winrate,
+			"net_r":       math.Round(netR*100) / 100,
+		},
+		"daily_breakdown": dailyBreakdown,
+		"pair_breakdown":  pairBreakdown,
+	}
+	if clamped {
+		out["range_clamped_max_days"] = recapMaxRangeDays
+	}
+	if symFilter != "" {
+		out["symbol_filter"] = symFilter
+	}
+
+	if args.IncludeDetails {
+		detailsTruncated := false
+		slice := matched
+		if len(slice) > recapMaxDetailCalls {
+			// Ambil 30 call terbaru pada periode tersebut.
+			slice = slice[len(slice)-recapMaxDetailCalls:]
+			detailsTruncated = true
+		}
+		calls := make([]map[string]any, 0, len(slice))
+		for _, row := range slice {
+			st := normalizeEvalStatus(row.EvalStatus, row.OutcomeStatus)
+			callLabel := "Call"
+			if row.DailySeq > 0 {
+				callLabel = fmt.Sprintf("Call #%02d", row.DailySeq)
+			}
+			calls = append(calls, map[string]any{
+				"call":       callLabel,
+				"signal_id":  row.SignalID,
+				"date_wib":   row.SentDate,
+				"time_wib":   row.SentAt.In(e.wib).Format("2006-01-02 15:04 WIB"),
+				"symbol":     row.Symbol,
+				"direction":  strings.ToUpper(row.Direction),
+				"time_cycle": formatCycleLabel(row.Htf, row.Ltf),
+				"entry":      row.EntryPrice,
+				"sl":         row.StopLoss,
+				"tp":         row.TakeProfit,
+				"rr":         row.RiskReward,
+				"status":     st,
+				"outcome_r":  math.Round(row.EvalRLower*100) / 100,
+			})
+		}
+		out["calls"] = calls
+		if detailsTruncated {
+			out["details_truncated"] = true
+			out["details_limit"] = recapMaxDetailCalls
+		}
+	}
+
+	return out, cacheHit, nil
 }
 
 func (e *discordToolExecutor) toolGetSignalDetail(ctx context.Context, rawArgs string) (any, bool, error) {

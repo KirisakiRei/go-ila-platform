@@ -373,7 +373,7 @@ func (r *DiscordRepository) ListForRecapDateRange(ctx context.Context, startDate
 		Table("discord_broadcast AS db").
 		Select(`db.id, db.signal_id, db.symbol, db.feed_source, db.strategy_version,
 			db.htf, db.ltf, db.direction, db.entry_price, db.stop_loss, db.take_profit,
-			db.risk_reward, db.sent_date, db.sent_at,
+			db.risk_reward, db.daily_seq, db.outcome_status, db.sent_date, db.sent_at,
 			COALESCE(s.setup_eval_status, '') AS eval_status,
 			COALESCE(s.setup_eval_r_lower, 0) AS eval_r_lower`).
 		Joins("LEFT JOIN signal AS s ON s.signal_id = db.signal_id").

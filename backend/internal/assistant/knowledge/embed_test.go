@@ -49,6 +49,7 @@ func TestDiscordSystemPromptLoadsPublicKnowledgeWithoutPrivateTools(t *testing.T
 		t.Fatalf("DiscordSystemPrompt error: %v", err)
 	}
 	mustContain := []string{
+		"get_signals_recap",
 		"get_channel_signals",
 		"get_signal_detail",
 		"fetch_chart_candles",

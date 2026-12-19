@@ -1,19 +1,24 @@
 # SKILLS.md — Panduan Pemakaian Tool & Routing Konteks Discord
 
 ## 1. Daftar Tool & Kapan Wajib Dipanggil
-1. **`get_channel_signals`**
-   - Wajib dipanggil saat user menanyakan daftar call `#ila-signals`, call hari ini, rekap TP/SL/Running, atau perbandingan beberapa call.
+1. **`get_signals_recap`** *(PRIORITAS UTAMA UNTUK REKAP & PERFORMA)*
+   - **WAJIB dipanggil (cukup 1× panggil!)** saat user menanyakan performa atau rekap sinyal harian (*"hari ini gimana?"*, *"kemarin gimana?"*), mingguan (*"performa minggu ini?"*, *"bad week ya?"*, *"minggu lalu"*), bulanan (*"rekap bulan ini"*, *"bulan lalu"*), atau rentang tanggal tertentu.
+   - Tool ini langsung mengembalikan `summary` (total call, TP, SL, Running, winrate %, Net R), `daily_breakdown` per hari, dan `pair_breakdown` per pair dalam sekali panggil.
+   - Set `include_details: true` **hanya** jika user meminta rincian daftar call harian/mingguan.
+   - **DILARANG** memanggil `get_channel_signals` berkali-kali per tanggal untuk menghitung rekap — gunakan `get_signals_recap` saja.
+2. **`get_channel_signals`**
+   - Panggil saat user hanya ingin melihat daftar cepat call terbaru di `#ila-signals` tanpa konteks rekap periode.
    - Gunakan `time_cycle` dari hasil tool sebagai acuan nama cycle; jangan mengarang sendiri.
-2. **`get_signal_detail`**
+3. **`get_signal_detail`**
    - Wajib dipanggil saat user meminta bedah/analisa call spesifik (mis. "bedah Call #03", "kenapa Call #02 SL?").
    - Membaca data resmi engine (`Summary`, `HtfSweep`, `Cisd`, entry/SL/TP/R:R, waktu WIB & NY).
-3. **`fetch_chart_candles`**
+4. **`fetch_chart_candles`**
    - Wajib dipanggil saat user meminta melihat/menganalisa candle penyebab SL/TP, kondisi harga terbaru, atau verifikasi chart tertentu.
    - **PERINGATAN KRITIS TIMEFRAME:** TradingView menulis `3M` untuk 3 bulan (Quarterly) dan `1M` untuk 1 bulan (Monthly). Di parameter tool, **WAJIB pakai `Q` untuk Quarterly (3M) dan `MN` untuk Monthly (1M)**. Jangan pernah mengisi `3M` atau `1M` saat maksudnya bulan/kuartal (karena itu akan terbaca menit).
-4. **`evaluate_ila2_setup`**
+5. **`evaluate_ila2_setup`**
    - Wajib dipanggil saat user bertanya *"XAUUSD H4 sekarang ada setup ILA nggak?"*, *"valid entry nggak?"*, atau saat memverifikasi screenshot chart user yang pair dan timeframe-nya terbaca jelas.
    - Hasil tool ini berasal langsung dari evaluator matematis New ILA 2.0 (HTF Key Level IRL/ERL, C2 Closure, jendela C3 dalam cycle NY, dan CISD LTF). Jadikan verdict-nya sebagai kebenaran utama.
-5. **`get_supported_pairs`**
+6. **`get_supported_pairs`**
    - Panggil saat user bertanya pair apa saja yang didukung ILA Platform atau saat butuh memastikan simbol & feed resmi suatu pair sebelum menarik candle.
 
 ## 2. Alur Wajib Vision (Gambar Murni vs Chart Historis vs Chart Live)
