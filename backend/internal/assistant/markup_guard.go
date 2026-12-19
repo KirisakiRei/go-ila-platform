@@ -474,7 +474,7 @@ func (f *streamMarkupFilter) drainBlock() error {
 		return nil
 	}
 
-	lower := strings.ToLower(f.blockBuf)
+	lower := asciiLower(f.blockBuf)
 	bestIdx := -1
 	bestLen := 0
 	for _, ct := range f.closeTags {
@@ -531,7 +531,9 @@ func (f *streamMarkupFilter) drainNormal() error {
 		}
 
 		// Sekarang f.pending dimulai dari '<', '＜', atau '｜'.
-		lower := strings.ToLower(f.pending)
+		// Pakai asciiLower (bukan strings.ToLower) agar potongan byte UTF-8 partial
+		// dari karakter fullwidth '｜' tidak diubah menjadi U+FFFD.
+		lower := asciiLower(f.pending)
 
 		// 1. Cek pembuka DSML dalam segala variasi spasi/bracket -> langsung telan sampai EOF.
 		if matchDSMLStreamStart(lower) {
@@ -709,6 +711,26 @@ func isPossibleDSMLStreamPrefix(lower string) bool {
 
 func trimLeadingASCIIInlineSpace(s string) string {
 	return strings.TrimLeft(s, " \t")
+}
+
+func asciiLower(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			if b.Len() == 0 {
+				b.Grow(len(s))
+				b.WriteString(s[:i])
+			}
+			b.WriteByte(c + ('a' - 'A'))
+		} else if b.Len() > 0 {
+			b.WriteByte(c)
+		}
+	}
+	if b.Len() == 0 {
+		return s
+	}
+	return b.String()
 }
 
 func matchLeakedSpec(lower string) (streamBlockSpec, bool) {

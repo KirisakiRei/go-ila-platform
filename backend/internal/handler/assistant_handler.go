@@ -172,6 +172,13 @@ func sanitizeAssistantError(err error) string {
 	if errors.Is(err, service.ErrAssistantEmptyResponse) {
 		return "Maaf, ILA AI sedang sedikit gangguan saat menyusun jawaban tadi. Kuota harian Anda tidak terpotong — silakan kirim ulang pertanyaan Anda."
 	}
+	msg := err.Error()
+	for _, sentinel := range []error{apperror.ErrForbidden, apperror.ErrTooManyRequests, apperror.ErrBadRequest} {
+		prefix := sentinel.Error() + ": "
+		if strings.HasPrefix(msg, prefix) {
+			return strings.TrimPrefix(msg, prefix)
+		}
+	}
 	if assistant.IsTimeoutError(err) {
 		return "Respons ILA AI melebihi batas waktu. Silakan coba lagi sebentar atau perpendek pertanyaan Anda."
 	}
@@ -183,13 +190,6 @@ func sanitizeAssistantError(err error) string {
 	}
 	if assistant.IsUpstreamTransportError(err) {
 		return "Layanan AI sedang sibuk atau mengalami gangguan sementara. Silakan coba lagi sebentar."
-	}
-	msg := err.Error()
-	for _, sentinel := range []error{apperror.ErrForbidden, apperror.ErrTooManyRequests, apperror.ErrBadRequest} {
-		prefix := sentinel.Error() + ": "
-		if strings.HasPrefix(msg, prefix) {
-			return strings.TrimPrefix(msg, prefix)
-		}
 	}
 	return "Terjadi gangguan sementara pada ILA AI. Silakan coba lagi sebentar."
 }
