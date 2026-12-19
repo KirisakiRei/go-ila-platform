@@ -14,7 +14,7 @@ export const assistantApi = {
   compactSession: () =>
     request<AssistantSession>('/assistant/compact', {
       method: 'POST',
-      timeoutMs: 45_000,
+      timeoutMs: 95_000,
     }),
 }
 
@@ -52,14 +52,19 @@ export async function streamAssistantChat({
   })
 
   if (!response.ok) {
-    let msg = 'Gagal menghubungi ILA AI.'
-    let code = 'ASSISTANT_ERROR'
+    let msg =
+      response.status === 504
+        ? 'Respons ILA AI melebihi batas waktu. Silakan coba lagi sebentar.'
+        : response.status === 502 || response.status === 503
+          ? 'Layanan ILA AI sedang mengalami gangguan sementara. Silakan coba lagi sebentar.'
+          : 'Gagal menghubungi ILA AI.'
+    let code = response.status === 504 ? 'ASSISTANT_TIMEOUT' : 'ASSISTANT_ERROR'
     try {
       const payload = (await response.json()) as { message?: string; error?: string }
       if (payload?.message) msg = payload.message
       if (payload?.error) code = payload.error
     } catch {
-      // Abaikan kegagalan parsing JSON error non-standar.
+      // Abaikan kegagalan parsing JSON error non-standar (mis. halaman HTML 502/504 proxy).
     }
     throw new ApiError(msg, response.status, code)
   }
@@ -71,6 +76,7 @@ export async function streamAssistantChat({
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  let sawTerminal = false
 
   const dispatchBlock = (block: string) => {
     const lines = block.split(/\r?\n/)
@@ -93,6 +99,9 @@ export async function streamAssistantChat({
       if (!parsed.type && eventName) {
         ;(parsed as { type: string }).type = eventName
       }
+      if (parsed.type === 'done' || parsed.type === 'error') {
+        sawTerminal = true
+      }
       onEvent(parsed)
     } catch {
       // Abaikan frame JSON tak lengkap.
@@ -114,6 +123,13 @@ export async function streamAssistantChat({
     }
     if (buffer.trim()) {
       dispatchBlock(buffer)
+    }
+    if (!sawTerminal && !signal?.aborted) {
+      throw new ApiError(
+        'Koneksi ke ILA AI terputus sebelum jawaban selesai. Silakan coba kirim ulang.',
+        504,
+        'STREAM_INTERRUPTED',
+      )
     }
   } finally {
     reader.releaseLock()

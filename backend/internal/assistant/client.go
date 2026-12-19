@@ -39,6 +39,8 @@ type ChatResult struct {
 	ToolCalls    []ToolCall
 	FinishReason string
 	Usage        TokenUsage
+	MarkupLeaked bool
+	LeakedSample string
 }
 
 // LLMClient mendefinisikan kontrak panggilan model OpenAI-compatible.
@@ -218,11 +220,14 @@ func (c *openAIClient) Complete(ctx context.Context, req ChatRequest) (*ChatResu
 	}
 
 	ch := parsed.Choices[0]
+	cleaned, leaked, sample := SanitizeModelText(ch.Message.Content)
 	return &ChatResult{
-		Content:      ch.Message.Content,
+		Content:      cleaned,
 		ToolCalls:    ch.Message.ToolCalls,
 		FinishReason: ch.FinishReason,
 		Usage:        usage,
+		MarkupLeaked: leaked,
+		LeakedSample: sample,
 	}, nil
 }
 
@@ -287,15 +292,18 @@ func (c *openAIClient) Stream(ctx context.Context, req ChatRequest, onDelta func
 			return nil, errors.New("respons LLM fallback tidak memiliki choices")
 		}
 		ch := parsed.Choices[0]
-		if ch.Message.Content != "" && onDelta != nil {
-			if err := onDelta(ch.Message.Content); err != nil {
+		cleaned, leaked, sample := SanitizeModelText(ch.Message.Content)
+		if cleaned != "" && onDelta != nil {
+			if err := onDelta(cleaned); err != nil {
 				return nil, err
 			}
 		}
 		return &ChatResult{
-			Content:      ch.Message.Content,
+			Content:      cleaned,
 			ToolCalls:    ch.Message.ToolCalls,
 			FinishReason: ch.FinishReason,
+			MarkupLeaked: leaked,
+			LeakedSample: sample,
 		}, nil
 	}
 
@@ -319,6 +327,13 @@ func parseSSEStream(r io.Reader, onDelta func(text string) error) (*ChatResult, 
 	var contentBuf strings.Builder
 	var finishReason string
 	toolMap := make(map[int]*ToolCall)
+	filter := newStreamMarkupFilter(func(clean string) error {
+		contentBuf.WriteString(clean)
+		if onDelta != nil {
+			return onDelta(clean)
+		}
+		return nil
+	})
 
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -364,11 +379,8 @@ func parseSSEStream(r io.Reader, onDelta func(text string) error) (*ChatResult, 
 			finishReason = ch.FinishReason
 		}
 		if ch.Delta.Content != "" {
-			contentBuf.WriteString(ch.Delta.Content)
-			if onDelta != nil {
-				if err := onDelta(ch.Delta.Content); err != nil {
-					return nil, err
-				}
+			if err := filter.Write(ch.Delta.Content); err != nil {
+				return nil, err
 			}
 		}
 		for _, tc := range ch.Delta.ToolCalls {
@@ -394,6 +406,9 @@ func parseSSEStream(r io.Reader, onDelta func(text string) error) (*ChatResult, 
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("membaca stream LLM: %w", err)
 	}
+	if err := filter.Flush(); err != nil {
+		return nil, err
+	}
 
 	var toolCalls []ToolCall
 	if len(toolMap) > 0 {
@@ -412,10 +427,19 @@ func parseSSEStream(r io.Reader, onDelta func(text string) error) (*ChatResult, 
 		}
 	}
 
+	cleaned, postLeaked, postSample := SanitizeModelText(contentBuf.String())
+	leaked := filter.Leaked() || postLeaked
+	sample := filter.LeakedSample()
+	if sample == "" {
+		sample = postSample
+	}
+
 	return &ChatResult{
-		Content:      contentBuf.String(),
+		Content:      cleaned,
 		ToolCalls:    toolCalls,
 		FinishReason: finishReason,
+		MarkupLeaked: leaked,
+		LeakedSample: sample,
 	}, nil
 }
 

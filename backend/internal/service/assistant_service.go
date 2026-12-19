@@ -21,6 +21,10 @@ import (
 
 const maxAssistantToolRounds = 5
 
+// ErrAssistantEmptyResponse menandakan LLM gagal menghasilkan teks jawaban bersih
+// (mis. kehabisan token karena reasoning atau output hanya berisi markup DSML/thinking).
+var ErrAssistantEmptyResponse = errors.New("jawaban asisten kosong setelah pemulihan")
+
 // AssistantMessageView adalah format satu pesan chat untuk frontend.
 type AssistantMessageView struct {
 	ID        string                   `json:"id"`
@@ -417,6 +421,7 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 		}
 
 		streamStarted := false
+		roundStart := s.deps.Clock()
 		res, err := s.deps.LLM.Stream(ctx, assistant.ChatRequest{
 			Model:       s.deps.Model,
 			Messages:    llmMessages,
@@ -441,13 +446,146 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 			return emit(assistant.StreamEvent{Type: "delta", Text: delta})
 		})
 		if err != nil {
+			s.deps.Logger.Warn("panggilan LLM asisten gagal",
+				"evt", "assistant.llm_error",
+				"user_id", userID,
+				"session_id", sess.ID,
+				"round", round+1,
+				"model", s.deps.Model,
+				"timeout", assistant.IsTimeoutError(err),
+				"dur_ms", s.deps.Clock().Sub(roundStart).Milliseconds(),
+				"error", err.Error(),
+			)
 			return err
 		}
 
+		cleanedContent, extraLeak, extraSample := assistant.SanitizeModelText(res.Content)
+		markupLeaked := res.MarkupLeaked || extraLeak
+		leakedSample := res.LeakedSample
+		if leakedSample == "" {
+			leakedSample = extraSample
+		}
+
+		s.deps.Logger.Info("putaran LLM asisten selesai",
+			"evt", "assistant.llm_round",
+			"user_id", userID,
+			"session_id", sess.ID,
+			"round", round+1,
+			"model", s.deps.Model,
+			"finish_reason", res.FinishReason,
+			"in_tok", res.Usage.InputTokens,
+			"cached_in_tok", res.Usage.CachedInputTokens,
+			"reason_tok", res.Usage.ReasoningTokens,
+			"text_tok", res.Usage.TextTokens,
+			"tool_calls", len(res.ToolCalls),
+			"markup_leaked", markupLeaked,
+			"empty_retry", false,
+			"dur_ms", s.deps.Clock().Sub(roundStart).Milliseconds(),
+		)
+		if markupLeaked {
+			s.deps.Logger.Warn("kebocoran markup DSML/thinking disaring pada asisten",
+				"evt", "assistant.markup_leaked",
+				"user_id", userID,
+				"session_id", sess.ID,
+				"round", round+1,
+				"finish_reason", res.FinishReason,
+				"sample", leakedSample,
+			)
+		}
+
 		if len(res.ToolCalls) == 0 {
-			finalAssistantContent = strings.TrimSpace(res.Content)
+			finalAssistantContent = strings.TrimSpace(cleanedContent)
 			if finalAssistantContent == "" {
-				finalAssistantContent = "Maaf, saya belum menerima jawaban yang lengkap. Silakan ulangi pertanyaan Anda."
+				// Recovery 1x darurat saat reasoning menghabiskan max_tokens atau seluruh
+				// output ternyata markup DSML/thinking yang dibersihkan.
+				_ = emit(assistant.StreamEvent{
+					Type:  "status",
+					Stage: "thinking",
+					Label: "Menyusun ulang jawaban...",
+				})
+				retryMsgs := append([]assistant.ChatMessage(nil), llmMessages...)
+				retryMsgs = append(retryMsgs, assistant.ChatMessage{
+					Role:    "user",
+					Content: "[CATATAN_SISTEM: Langsung berikan jawaban akhir yang ringkas dan jelas dalam bahasa Indonesia berdasarkan data yang sudah ada. Jangan memanggil tool dan jangan menulis tag internal apa pun.]",
+				})
+				retryStart := s.deps.Clock()
+				retryStreamed := false
+				retryRes, retryErr := s.deps.LLM.Stream(ctx, assistant.ChatRequest{
+					Model:       s.deps.Model,
+					Messages:    retryMsgs,
+					Temperature: &temp,
+					MaxTokens:   4096,
+					SessionID:   sess.ID,
+				}, func(delta string) error {
+					if delta == "" {
+						return nil
+					}
+					if !retryStreamed {
+						retryStreamed = true
+						if err := emit(assistant.StreamEvent{
+							Type:  "status",
+							Stage: "streaming",
+							Label: "Menyusun jawaban...",
+						}); err != nil {
+							return err
+						}
+					}
+					return emit(assistant.StreamEvent{Type: "delta", Text: delta})
+				})
+				if retryErr != nil {
+					s.deps.Logger.Warn("recovery empty-reply asisten gagal",
+						"evt", "assistant.llm_round",
+						"user_id", userID,
+						"session_id", sess.ID,
+						"round", round+1,
+						"model", s.deps.Model,
+						"empty_retry", true,
+						"timeout", assistant.IsTimeoutError(retryErr),
+						"dur_ms", s.deps.Clock().Sub(retryStart).Milliseconds(),
+						"error", retryErr.Error(),
+					)
+					return retryErr
+				}
+				retryClean, retryExtraLeak, retryExtraSample := assistant.SanitizeModelText(retryRes.Content)
+				retryLeaked := retryRes.MarkupLeaked || retryExtraLeak
+				retrySample := retryRes.LeakedSample
+				if retrySample == "" {
+					retrySample = retryExtraSample
+				}
+				s.deps.Logger.Info("recovery empty-reply asisten selesai",
+					"evt", "assistant.llm_round",
+					"user_id", userID,
+					"session_id", sess.ID,
+					"round", round+1,
+					"model", s.deps.Model,
+					"finish_reason", retryRes.FinishReason,
+					"in_tok", retryRes.Usage.InputTokens,
+					"cached_in_tok", retryRes.Usage.CachedInputTokens,
+					"reason_tok", retryRes.Usage.ReasoningTokens,
+					"text_tok", retryRes.Usage.TextTokens,
+					"tool_calls", len(retryRes.ToolCalls),
+					"markup_leaked", retryLeaked,
+					"empty_retry", true,
+					"dur_ms", s.deps.Clock().Sub(retryStart).Milliseconds(),
+				)
+				if retryLeaked {
+					s.deps.Logger.Warn("kebocoran markup DSML/thinking tetap muncul saat recovery asisten",
+						"evt", "assistant.markup_leaked",
+						"user_id", userID,
+						"session_id", sess.ID,
+						"round", round+1,
+						"sample", retrySample,
+					)
+				}
+				finalAssistantContent = strings.TrimSpace(retryClean)
+				if finalAssistantContent == "" {
+					// Kembalikan error agar kuota harian user di-refund dan riwayat tidak tercemar.
+					return ErrAssistantEmptyResponse
+				}
+				if !retryStreamed {
+					_ = emit(assistant.StreamEvent{Type: "delta", Text: finalAssistantContent})
+				}
+			} else if !streamStarted {
 				_ = emit(assistant.StreamEvent{Type: "delta", Text: finalAssistantContent})
 			}
 			usedJSON, _ := json.Marshal(usedTools)
@@ -463,16 +601,18 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 			break
 		}
 
+		// Kosongkan Content pada pesan assistant tool-call agar sisa teks/markup
+		// ronde sebelumnya tidak memancing kebocoran DSML pada putaran berikutnya.
 		tcJSON, _ := json.Marshal(res.ToolCalls)
 		pending = append(pending, model.AIMessage{
 			Role:          "assistant",
-			Content:       res.Content,
+			Content:       "",
 			ToolCallsJSON: string(tcJSON),
 			CreatedAt:     s.deps.Clock(),
 		})
 		llmMessages = append(llmMessages, assistant.ChatMessage{
 			Role:      "assistant",
-			Content:   res.Content,
+			Content:   "",
 			ToolCalls: res.ToolCalls,
 		})
 

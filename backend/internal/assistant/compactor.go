@@ -181,7 +181,7 @@ Kembalikan HANYA JSON valid tanpa teks tambahan:
 	res, err := llm.Complete(ctx, ChatRequest{
 		Model:       modelName,
 		Temperature: &temp,
-		MaxTokens:   1200,
+		MaxTokens:   2400,
 		Messages: []ChatMessage{
 			{Role: "system", Content: sysPrompt},
 			{Role: "user", Content: userPrompt},
@@ -191,10 +191,13 @@ Kembalikan HANYA JSON valid tanpa teks tambahan:
 		return CompactionOutcome{}, err
 	}
 
-	out, ok := parseCompactionJSON(res.Content)
+	sanitized, _, _ := SanitizeModelText(res.Content)
+	out, ok := parseCompactionJSON(sanitized)
 	if !ok {
-		fallback := strings.TrimSpace(res.Content)
-		if fallback == "" {
+		fallback := strings.TrimSpace(sanitized)
+		// Jangan simpan JSON terpotong mentah ke rolling_summary bila output
+		// terputus di tengah jalan (mis. finish_reason=length).
+		if fallback == "" || looksLikeTruncatedJSON(fallback) {
 			fallback = prevSummary
 		}
 		return CompactionOutcome{
@@ -238,6 +241,16 @@ func trimForCompact(s string, max int) string {
 		return s
 	}
 	return s[:max] + "..."
+}
+
+func looksLikeTruncatedJSON(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	trimmed = strings.TrimPrefix(trimmed, "```json")
+	trimmed = strings.TrimPrefix(trimmed, "```")
+	trimmed = strings.TrimSpace(trimmed)
+	return strings.HasPrefix(trimmed, "{") ||
+		strings.Contains(trimmed, `"rolling_summary"`) ||
+		strings.Contains(trimmed, `"user_memory"`)
 }
 
 func nonEmptyOr(s, fallback string) string {

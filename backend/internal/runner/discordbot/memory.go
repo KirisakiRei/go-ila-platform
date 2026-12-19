@@ -348,7 +348,7 @@ Kembalikan HANYA JSON valid tanpa markdown:
 	res, err := llm.Complete(ctx, assistant.ChatRequest{
 		Model:       modelName,
 		Temperature: &temp,
-		MaxTokens:   900,
+		MaxTokens:   1600,
 		Messages: []assistant.ChatMessage{
 			{Role: "system", Content: sysPrompt},
 			{Role: "user", Content: userPrompt},
@@ -358,10 +358,12 @@ Kembalikan HANYA JSON valid tanpa markdown:
 		return discordCompactionOutcome{}, err
 	}
 
-	out, ok := parseDiscordCompactionJSON(res.Content)
+	sanitized, _, _ := assistant.SanitizeModelText(res.Content)
+	out, ok := parseDiscordCompactionJSON(sanitized)
 	if !ok {
-		fallback := strings.TrimSpace(res.Content)
-		if fallback == "" {
+		fallback := strings.TrimSpace(sanitized)
+		trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(fallback, "```json"), "```"))
+		if fallback == "" || strings.HasPrefix(trimmed, "{") || strings.Contains(trimmed, `"rolling_summary"`) {
 			fallback = job.PrevSummary
 		}
 		return discordCompactionOutcome{

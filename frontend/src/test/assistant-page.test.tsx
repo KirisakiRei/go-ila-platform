@@ -249,4 +249,29 @@ describe('Halaman ILA AI (/asisten)', () => {
     expect(screen.getByText('XAUUSD (M15) — Setup SELL')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /tampilkan chart/i })).toBeInTheDocument()
   })
+
+  it('melempar ApiError STREAM_INTERRUPTED bila SSE terputus tanpa event done/error', async () => {
+    const encoder = new TextEncoder()
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode('event: status\ndata: {"type":"status","stage":"thinking","label":"Sedang berpikir..."}\n\n'),
+        )
+        controller.close()
+      },
+    })
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(stream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    )
+
+    await expect(
+      assistantApiModule.streamAssistantChat({
+        message: 'tes timeout',
+        onEvent: () => {},
+      }),
+    ).rejects.toThrow(/terputus sebelum jawaban selesai/i)
+  })
 })

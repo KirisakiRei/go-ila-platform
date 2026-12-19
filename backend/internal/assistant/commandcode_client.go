@@ -489,6 +489,14 @@ func parseCommandCodeNDJSON(r io.Reader, onDelta func(text string) error) (*Chat
 	var usage TokenUsage
 	hasContent := false
 	streamedToCaller := false
+	filter := newStreamMarkupFilter(func(clean string) error {
+		contentBuf.WriteString(clean)
+		if onDelta != nil {
+			streamedToCaller = true
+			return onDelta(clean)
+		}
+		return nil
+	})
 
 	toolOrder := make([]string, 0)
 	toolMap := make(map[string]*ToolCall)
@@ -535,12 +543,8 @@ func parseCommandCodeNDJSON(r io.Reader, onDelta func(text string) error) (*Chat
 				continue
 			}
 			hasContent = true
-			contentBuf.WriteString(text)
-			if onDelta != nil {
-				streamedToCaller = true
-				if err := onDelta(text); err != nil {
-					return nil, streamedToCaller, err
-				}
+			if err := filter.Write(text); err != nil {
+				return nil, streamedToCaller, err
 			}
 
 		case "reasoning-delta":
@@ -605,6 +609,9 @@ func parseCommandCodeNDJSON(r io.Reader, onDelta func(text string) error) (*Chat
 	if err := scanner.Err(); err != nil {
 		return nil, streamedToCaller, fmt.Errorf("membaca stream commandcode: %w", err)
 	}
+	if err := filter.Flush(); err != nil {
+		return nil, streamedToCaller, err
+	}
 
 	var toolCalls []ToolCall
 	if len(toolOrder) > 0 {
@@ -621,11 +628,20 @@ func parseCommandCodeNDJSON(r io.Reader, onDelta func(text string) error) (*Chat
 		}
 	}
 
+	cleaned, postLeaked, postSample := SanitizeModelText(contentBuf.String())
+	leaked := filter.Leaked() || postLeaked
+	sample := filter.LeakedSample()
+	if sample == "" {
+		sample = postSample
+	}
+
 	return &ChatResult{
-		Content:      contentBuf.String(),
+		Content:      cleaned,
 		ToolCalls:    toolCalls,
 		FinishReason: finishReason,
 		Usage:        usage,
+		MarkupLeaked: leaked,
+		LeakedSample: sample,
 	}, streamedToCaller, nil
 }
 

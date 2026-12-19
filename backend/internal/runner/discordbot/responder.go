@@ -443,10 +443,12 @@ func (r *Responder) HandleMessage(ctx context.Context, botUserID string, msg Inc
 			"channel_id", msg.ChannelID,
 			"msg_id", msg.ID,
 			"author", msg.AuthorUsername,
+			"timeout", assistant.IsTimeoutError(callErr),
+			"rate_limited", assistant.IsRateLimitError(callErr),
 			"error", callErr.Error(),
 			"total_ms", r.now().Sub(startedAt).Milliseconds(),
 		)
-		_ = r.discord.SendChannelReply(ctx, msg.ChannelID, msg.ID, "Waduh lagi agak ngadat bentar nih bro, coba mention lagi beberapa detik lagi ya.")
+		_ = r.discord.SendChannelReply(ctx, msg.ChannelID, msg.ID, friendlyDiscordAIError(callErr))
 		return
 	}
 
@@ -454,7 +456,7 @@ func (r *Responder) HandleMessage(ctx context.Context, botUserID string, msg Inc
 	fallbackEmpty := false
 	if finalReply == "" {
 		fallbackEmpty = true
-		finalReply = "Bentar bro, aku belum nangkep penuh maksudnya. Boleh diulang dikit pertanyaannya?"
+		finalReply = "Bentar bro, jawabannya sempat kepotong di sisi AI. Boleh mention ulang pertanyaannya sebentar lagi?"
 	}
 
 	if err := r.discord.SendChannelReply(ctx, msg.ChannelID, msg.ID, finalReply); err != nil {
@@ -535,7 +537,7 @@ func (r *Responder) runToolLoop(
 	}
 
 	var toolsUsed []string
-	var lastRes *assistant.ChatResult
+	var lastCleaned string
 	rounds := 0
 
 	for round := 0; round < maxDiscordToolRounds; round++ {
@@ -561,7 +563,14 @@ func (r *Responder) runToolLoop(
 		if err != nil {
 			return "", rounds, toolsUsed, err
 		}
-		lastRes = res
+
+		cleanedContent, extraLeak, extraSample := assistant.SanitizeModelText(res.Content)
+		roundLeaked := res.MarkupLeaked || extraLeak
+		leakedSample := res.LeakedSample
+		if leakedSample == "" {
+			leakedSample = extraSample
+		}
+		lastCleaned = strings.TrimSpace(cleanedContent)
 
 		r.logger.Info("putaran LLM discord ai selesai",
 			"evt", "discord.ai.llm_round",
@@ -574,16 +583,27 @@ func (r *Responder) runToolLoop(
 			"reason_tok", res.Usage.ReasoningTokens,
 			"text_tok", res.Usage.TextTokens,
 			"tool_calls", len(res.ToolCalls),
+			"markup_leaked", roundLeaked,
 			"empty_retry", false,
 			"dur_ms", r.now().Sub(roundStart).Milliseconds(),
 		)
+		if roundLeaked {
+			r.logger.Warn("kebocoran markup DSML/thinking disaring pada discord ai",
+				"evt", "discord.ai.markup_leaked",
+				"req_id", reqID,
+				"round", rounds,
+				"finish_reason", res.FinishReason,
+				"sample", leakedSample,
+			)
+		}
 
 		if len(res.ToolCalls) == 0 {
-			content := strings.TrimSpace(res.Content)
-			if content == "" && res.FinishReason == "length" {
-				// Recovery 1x darurat saat reasoning memakan seluruh max_tokens.
+			content := lastCleaned
+			if content == "" && (res.FinishReason == "length" || roundLeaked) {
+				// Recovery 1x darurat saat reasoning memakan seluruh max_tokens atau
+				// seluruh output ternyata markup DSML/thinking yang dibuang.
 				retryMsgs := append([]assistant.ChatMessage(nil), messages...)
-				const brevityHint = "Langsung berikan jawaban ringkas maksimal 6 baris tanpa penjelasan panjang."
+				const brevityHint = "Langsung berikan jawaban ringkas maksimal 6 baris tanpa memanggil tool dan tanpa tag internal apa pun."
 				if n := len(retryMsgs); n > 0 && retryMsgs[n-1].Role == "user" {
 					lastMsg := retryMsgs[n-1]
 					lastMsg.Content = strings.TrimSpace(lastMsg.Content + "\n\n[CATATAN_FORMAT: " + brevityHint + "]")
@@ -609,10 +629,20 @@ func (r *Responder) runToolLoop(
 						"round", rounds,
 						"model", r.modelName,
 						"empty_retry", true,
+						"timeout", assistant.IsTimeoutError(retryErr),
 						"error", retryErr.Error(),
 						"dur_ms", r.now().Sub(retryStart).Milliseconds(),
 					)
+					if assistant.IsTimeoutError(retryErr) {
+						return "", rounds, toolsUsed, retryErr
+					}
 				} else if retryRes != nil {
+					retryClean, retryExtraLeak, retryExtraSample := assistant.SanitizeModelText(retryRes.Content)
+					retryLeaked := retryRes.MarkupLeaked || retryExtraLeak
+					retrySample := retryRes.LeakedSample
+					if retrySample == "" {
+						retrySample = retryExtraSample
+					}
 					r.logger.Info("recovery empty-reply discord ai selesai",
 						"evt", "discord.ai.llm_round",
 						"req_id", reqID,
@@ -624,10 +654,19 @@ func (r *Responder) runToolLoop(
 						"reason_tok", retryRes.Usage.ReasoningTokens,
 						"text_tok", retryRes.Usage.TextTokens,
 						"tool_calls", len(retryRes.ToolCalls),
+						"markup_leaked", retryLeaked,
 						"empty_retry", true,
 						"dur_ms", r.now().Sub(retryStart).Milliseconds(),
 					)
-					content = strings.TrimSpace(retryRes.Content)
+					if retryLeaked {
+						r.logger.Warn("kebocoran markup DSML/thinking tetap muncul saat recovery discord ai",
+							"evt", "discord.ai.markup_leaked",
+							"req_id", reqID,
+							"round", rounds,
+							"sample", retrySample,
+						)
+					}
+					content = strings.TrimSpace(retryClean)
 				}
 			}
 			return content, rounds, toolsUsed, nil
@@ -638,9 +677,11 @@ func (r *Responder) runToolLoop(
 		if len(tcs) > maxToolCallsPerRound {
 			tcs = tcs[:maxToolCallsPerRound]
 		}
+		// Kosongkan Content pada pesan assistant tool-call agar sisa teks/markup
+		// ronde sebelumnya tidak memancing kebocoran DSML di putaran berikutnya.
 		messages = append(messages, assistant.ChatMessage{
 			Role:      "assistant",
-			Content:   res.Content,
+			Content:   "",
 			ToolCalls: tcs,
 		})
 
@@ -674,10 +715,7 @@ func (r *Responder) runToolLoop(
 		}
 	}
 
-	if lastRes != nil {
-		return strings.TrimSpace(lastRes.Content), rounds, toolsUsed, nil
-	}
-	return "", rounds, toolsUsed, nil
+	return lastCleaned, rounds, toolsUsed, nil
 }
 
 func (r *Responder) runLegacyComplete(
@@ -1198,8 +1236,20 @@ var (
 	reTrailingMetaLine  = regexp.MustCompile(`(?im)\n+\s*(?:\*{0,2}(?:skip|skipped|dilewati|yang dilewati|yang tidak dicek|yang nggak dicek|belum dicek|catatan cek|risiko|risk)\*{0,2}\s*:|(?:nggak|gak|ga|tidak)\s+(?:ada yang\s+)?(?:dicek|ngecek)\b)[^\n]{0,350}$`)
 )
 
+func friendlyDiscordAIError(err error) string {
+	switch {
+	case assistant.IsTimeoutError(err):
+		return "Waduh responnya kelamaan nih bro (timeout), coba mention ulang sebentar lagi ya."
+	case assistant.IsRateLimitError(err):
+		return "Layanan AI lagi padat banget nih bro, coba mention lagi beberapa detik lagi ya."
+	default:
+		return "Waduh lagi agak ngadat bentar nih bro, coba mention lagi beberapa detik lagi ya."
+	}
+}
+
 func sanitizeReply(text string) string {
-	s := strings.TrimSpace(text)
+	s, _, _ := assistant.SanitizeModelText(text)
+	s = strings.TrimSpace(s)
 	if s == "" {
 		return ""
 	}

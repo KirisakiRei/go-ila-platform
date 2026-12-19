@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -167,5 +168,104 @@ func TestAssistantService_ToolCallStreamAndIdleCompact(t *testing.T) {
 	}
 	if view.CompactedBeforeSeq == 0 {
 		t.Fatalf("CompactedBeforeSeq harus > 0")
+	}
+}
+
+func TestAssistantService_RecoversFromLeakedDSMLAndClearsToolCallContent(t *testing.T) {
+	ctx := context.Background()
+	db := openAssistantSvcTestDB(t)
+	repo := repository.NewAssistantRepository(db)
+
+	now := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	var seenToolHistoryContent string
+	llm := &stubAssistantLLM{
+		streamFn: func(round int, req assistant.ChatRequest, onDelta func(string) error) (*assistant.ChatResult, error) {
+			switch round {
+			case 1:
+				// Ronde tool-call dengan teks/DSML kotor: tidak boleh diteruskan ke history.
+				return &assistant.ChatResult{
+					Content: `<｜DSML｜function_calls><｜DSML｜invoke name="subscribe_pair"></｜DSML｜invoke></｜DSML｜function_calls>`,
+					ToolCalls: []assistant.ToolCall{{
+						ID:       "tc_dsml",
+						Type:     "function",
+						Function: assistant.ToolCallFunction{Name: "subscribe_pair", Arguments: `{"symbol":"XAUUSD"}`},
+					}},
+					MarkupLeaked: true,
+				}, nil
+			case 2:
+				for _, m := range req.Messages {
+					if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+						seenToolHistoryContent = m.Content
+					}
+				}
+				// Ronde 2 hanya bocor DSML -> setelah sanitasi kosong -> wajib picu recovery retry.
+				return &assistant.ChatResult{
+					Content:      "<｜DSML｜function_calls><｜DSML｜invoke name=\"get_signals\"></｜DSML｜invoke></｜DSML｜function_calls>",
+					FinishReason: "stop",
+					MarkupLeaked: true,
+				}, nil
+			default:
+				// Recovery retry berhasil menghasilkan jawaban bersih.
+				_ = onDelta("XAUUSD sudah dipantau.")
+				return &assistant.ChatResult{
+					Content:      "XAUUSD sudah dipantau.",
+					FinishReason: "stop",
+				}, nil
+			}
+		},
+	}
+
+	svc := NewAssistantService(AssistantServiceDeps{
+		Enabled: true,
+		Model:   "deepseek/deepseek-v4.1-flash",
+		Repo:    repo,
+		LLM:     llm,
+		Tools:   assistant.ToolDeps{Accounts: &stubAssistantAccounts{}},
+		Clock:   func() time.Time { return now },
+	})
+
+	var streamed strings.Builder
+	if err := svc.ChatStream(ctx, "user-dsml", "Pantau XAUUSD", func(ev assistant.StreamEvent) error {
+		if ev.Type == "delta" {
+			streamed.WriteString(ev.Text)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("ChatStream harus pulih lewat recovery retry, dapat error: %v", err)
+	}
+	if seenToolHistoryContent != "" {
+		t.Fatalf("Content pada pesan assistant tool-call harus dikosongkan, dapat: %q", seenToolHistoryContent)
+	}
+	if streamed.String() != "XAUUSD sudah dipantau." {
+		t.Fatalf("stream output tidak sesuai: %q", streamed.String())
+	}
+}
+
+func TestAssistantService_ReturnsEmptyErrorWhenRecoveryStillLeaks(t *testing.T) {
+	ctx := context.Background()
+	db := openAssistantSvcTestDB(t)
+	repo := repository.NewAssistantRepository(db)
+
+	llm := &stubAssistantLLM{
+		streamFn: func(_ int, _ assistant.ChatRequest, _ func(string) error) (*assistant.ChatResult, error) {
+			return &assistant.ChatResult{
+				Content:      "<think>masih mikir sampai habis token",
+				FinishReason: "length",
+				MarkupLeaked: true,
+			}, nil
+		},
+	}
+
+	svc := NewAssistantService(AssistantServiceDeps{
+		Enabled: true,
+		Model:   "deepseek/deepseek-v4.1-flash",
+		Repo:    repo,
+		LLM:     llm,
+		Clock:   func() time.Time { return time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC) },
+	})
+
+	err := svc.ChatStream(ctx, "user-empty", "Cek setup", func(assistant.StreamEvent) error { return nil })
+	if !errors.Is(err, ErrAssistantEmptyResponse) {
+		t.Fatalf("diharapkan ErrAssistantEmptyResponse, dapat: %v", err)
 	}
 }

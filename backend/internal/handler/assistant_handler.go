@@ -67,8 +67,25 @@ func (h *AssistantHandler) Compact(c *gin.Context) {
 		httpx.Error(c, http.StatusServiceUnavailable, "ASSISTANT_UNAVAILABLE", "ILA AI belum diaktifkan.", nil)
 		return
 	}
+	rc := http.NewResponseController(c.Writer)
+	// Perpanjang deadline melebihi WriteTimeout server HTTP (30s) karena
+	// proses compaction memanggil LLM reasoning yang bisa memakan > 30 detik.
+	_ = rc.SetWriteDeadline(time.Now().Add(95 * time.Second))
+
 	res, err := h.svc.CompactSession(c.Request.Context(), middleware.CurrentUserID(c))
 	if err != nil {
+		if assistant.IsTimeoutError(err) {
+			httpx.Error(c, http.StatusGatewayTimeout, "ASSISTANT_TIMEOUT", sanitizeAssistantError(err), nil)
+			return
+		}
+		if assistant.IsRateLimitError(err) {
+			httpx.Error(c, http.StatusTooManyRequests, "ASSISTANT_RATE_LIMITED", sanitizeAssistantError(err), nil)
+			return
+		}
+		if assistant.IsUpstreamAuthOrBillingError(err) || assistant.IsUpstreamTransportError(err) {
+			httpx.Error(c, http.StatusBadGateway, "ASSISTANT_UPSTREAM_ERROR", sanitizeAssistantError(err), nil)
+			return
+		}
 		c.Error(err)
 		return
 	}
@@ -128,10 +145,17 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 			return
 		}
 		code := "ASSISTANT_ERROR"
-		if errors.Is(err, apperror.ErrForbidden) {
+		switch {
+		case errors.Is(err, apperror.ErrForbidden):
 			code = "FORBIDDEN"
-		} else if errors.Is(err, apperror.ErrTooManyRequests) {
+		case errors.Is(err, apperror.ErrTooManyRequests):
 			code = "TOO_MANY_REQUESTS"
+		case errors.Is(err, service.ErrAssistantEmptyResponse):
+			code = "ASSISTANT_EMPTY"
+		case assistant.IsTimeoutError(err):
+			code = "ASSISTANT_TIMEOUT"
+		case assistant.IsRateLimitError(err):
+			code = "ASSISTANT_RATE_LIMITED"
 		}
 		_ = writeEvent(assistant.StreamEvent{
 			Type:    "error",
@@ -142,18 +166,30 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 }
 
 func sanitizeAssistantError(err error) string {
-	msg := err.Error()
-	if strings.Contains(strings.ToLower(msg), "bearer ") {
-		return "Terjadi gangguan koneksi ke layanan AI."
+	if err == nil {
+		return "Terjadi gangguan sementara pada ILA AI. Silakan coba lagi sebentar."
 	}
-	if strings.Contains(msg, "upstream LLM status") {
+	if errors.Is(err, service.ErrAssistantEmptyResponse) {
+		return "Maaf, ILA AI belum dapat menyusun jawaban yang bersih kali ini. Kuota harian Anda tidak terpotong — silakan kirim ulang pertanyaan Anda."
+	}
+	if assistant.IsTimeoutError(err) {
+		return "Respons ILA AI melebihi batas waktu. Silakan coba lagi sebentar atau perpendek pertanyaan Anda."
+	}
+	if assistant.IsRateLimitError(err) {
+		return "Layanan AI sedang sangat sibuk. Silakan coba lagi beberapa saat lagi."
+	}
+	if assistant.IsUpstreamAuthOrBillingError(err) {
+		return "Terjadi gangguan koneksi ke layanan AI. Silakan coba lagi sebentar."
+	}
+	if assistant.IsUpstreamTransportError(err) {
 		return "Layanan AI sedang sibuk atau mengalami gangguan sementara. Silakan coba lagi sebentar."
 	}
+	msg := err.Error()
 	for _, sentinel := range []error{apperror.ErrForbidden, apperror.ErrTooManyRequests, apperror.ErrBadRequest} {
 		prefix := sentinel.Error() + ": "
 		if strings.HasPrefix(msg, prefix) {
 			return strings.TrimPrefix(msg, prefix)
 		}
 	}
-	return msg
+	return "Terjadi gangguan sementara pada ILA AI. Silakan coba lagi sebentar."
 }

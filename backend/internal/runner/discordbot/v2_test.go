@@ -603,3 +603,105 @@ func TestToIndicatorCandlesClosedAtWeekend(t *testing.T) {
 		t.Fatalf("saat akhir pekan: got IsClosed=[%v,%v], ingin [true,true]", gotWeekend[0].IsClosed, gotWeekend[1].IsClosed)
 	}
 }
+
+func TestResponderV2_StripsLeakedDSMLRecoversAndHandlesTimeout(t *testing.T) {
+	t.Run("DSML leak in tool and final round triggers recovery", func(t *testing.T) {
+		api := newRecordingDiscordAPI()
+		var callCount atomic.Int32
+		var toolHistoryContent string
+		llm := &scriptableToolLLM{
+			completeFn: func(ctx context.Context, req assistant.ChatRequest) (*assistant.ChatResult, error) {
+				n := callCount.Add(1)
+				switch n {
+				case 1:
+					return &assistant.ChatResult{
+						FinishReason: "tool_calls",
+						Content:      `<｜DSML｜function_calls><｜DSML｜invoke name="get_channel_signals"></｜DSML｜invoke></｜DSML｜function_calls>`,
+						ToolCalls: []assistant.ToolCall{{
+							ID:       "tc_1",
+							Type:     "function",
+							Function: assistant.ToolCallFunction{Name: "get_channel_signals", Arguments: `{"limit":5}`},
+						}},
+						MarkupLeaked: true,
+					}, nil
+				case 2:
+					for _, m := range req.Messages {
+						if m.Role == "assistant" && len(m.ToolCalls) > 0 {
+							toolHistoryContent = m.Content
+						}
+					}
+					// Bocor DSML murni di ronde final -> harus memicu recovery retry 1x.
+					return &assistant.ChatResult{
+						FinishReason: "stop",
+						Content:      `<｜DSML｜function_calls><｜DSML｜invoke name="evaluate_ila2_setup"><｜DSML｜parameter name="symbol">XAUUSD</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜function_calls>`,
+						MarkupLeaked: true,
+					}, nil
+				default:
+					return &assistant.ChatResult{
+						FinishReason: "stop",
+						Content:      "<think>ringkas aja</think>Belum ada setup valid di XAUUSD bro.",
+						MarkupLeaked: true,
+					}, nil
+				}
+			},
+		}
+
+		r, err := NewResponder(api, &fakeSignalDetailRepo{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), Config{
+			AllowedChannels: []string{"ch-1"},
+			ToolLLM:         llm,
+			Model:           "deepseek/deepseek-v4.1-flash",
+		})
+		if err != nil {
+			t.Fatalf("NewResponder error: %v", err)
+		}
+
+		r.HandleMessage(context.Background(), "bot-1", IncomingMessage{
+			ID:             "m-dsml",
+			ChannelID:      "ch-1",
+			AuthorID:       "u-1",
+			AuthorUsername: "trader",
+			Content:        "<@bot-1> cek xau",
+			Mentions:       []string{"bot-1"},
+		})
+
+		if toolHistoryContent != "" {
+			t.Fatalf("Content pada pesan assistant tool-call harus kosong, dapat: %q", toolHistoryContent)
+		}
+		reply := api.repliesByID["m-dsml"]
+		if strings.Contains(reply, "DSML") || strings.Contains(reply, "think") {
+			t.Fatalf("balasan Discord masih bocor markup: %q", reply)
+		}
+		if reply != "Belum ada setup valid di XAUUSD bro." {
+			t.Fatalf("balasan tidak sesuai: %q", reply)
+		}
+	})
+
+	t.Run("Timeout returns friendly timeout message", func(t *testing.T) {
+		api := newRecordingDiscordAPI()
+		llm := &scriptableToolLLM{
+			completeFn: func(ctx context.Context, req assistant.ChatRequest) (*assistant.ChatResult, error) {
+				return nil, fmt.Errorf("menghubungi commandcode: %w", context.DeadlineExceeded)
+			},
+		}
+		r, err := NewResponder(api, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), Config{
+			AllowedChannels: []string{"ch-1"},
+			ToolLLM:         llm,
+			Model:           "deepseek/deepseek-v4.1-flash",
+		})
+		if err != nil {
+			t.Fatalf("NewResponder error: %v", err)
+		}
+		r.HandleMessage(context.Background(), "bot-1", IncomingMessage{
+			ID:             "m-timeout",
+			ChannelID:      "ch-1",
+			AuthorID:       "u-2",
+			AuthorUsername: "trader2",
+			Content:        "<@bot-1> halo",
+			Mentions:       []string{"bot-1"},
+		})
+		reply := api.repliesByID["m-timeout"]
+		if !strings.Contains(strings.ToLower(reply), "timeout") {
+			t.Fatalf("diharapkan pesan timeout ramah, dapat: %q", reply)
+		}
+	})
+}

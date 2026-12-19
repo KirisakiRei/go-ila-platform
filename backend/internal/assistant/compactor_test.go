@@ -103,3 +103,18 @@ func TestSummarizeSession_ParsesJSONWithFence(t *testing.T) {
 		t.Fatalf("hasil compaction salah: %+v", out)
 	}
 }
+
+func TestSummarizeSession_TruncatedJSONFallsBackToPreviousSummary(t *testing.T) {
+	llm := &fakeCompactLLM{
+		reply: `<think>ringkas</think>{"rolling_summary":"18 Des 00:45 WIB: terpotong di tengah jalan`,
+	}
+	out, err := SummarizeSession(context.Background(), llm, "m1", "Ringkasan lama aman", "- Pair XAUUSD", []model.AIMessage{
+		{Role: "user", Content: "cek", CreatedAt: time.Now()},
+	})
+	if err != nil {
+		t.Fatalf("SummarizeSession error: %v", err)
+	}
+	if out.RollingSummary != "Ringkasan lama aman" {
+		t.Fatalf("JSON terpotong tidak boleh menimpa rolling_summary lama, dapat: %q", out.RollingSummary)
+	}
+}
