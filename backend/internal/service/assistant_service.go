@@ -414,17 +414,23 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 			return ctx.Err()
 		}
 
-		// Pada putaran terakhir, matikan tool agar LLM wajib menutup dengan jawaban teks.
+		// Pada putaran terakhir, matikan tool dan flatten hasil tool sebelumnya menjadi
+		// teks biasa agar DeepSeek tidak memuntahkan markup DSML mentah ke stream.
 		roundTools := toolsSchema
+		reqMsgs := llmMessages
 		if round == maxAssistantToolRounds-1 {
 			roundTools = nil
+			reqMsgs = assistant.FlattenToolContextForFinalRound(
+				llmMessages,
+				"Semua data tool di atas sudah final. Langsung berikan jawaban akhir yang ringkas dan jelas dalam bahasa Indonesia berdasarkan data tersebut. Dilarang memanggil tool dan dilarang menulis tag internal apa pun.",
+			)
 		}
 
 		streamStarted := false
 		roundStart := s.deps.Clock()
 		res, err := s.deps.LLM.Stream(ctx, assistant.ChatRequest{
 			Model:       s.deps.Model,
-			Messages:    llmMessages,
+			Messages:    reqMsgs,
 			Tools:       roundTools,
 			Temperature: &temp,
 			MaxTokens:   2048,
@@ -460,7 +466,8 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 		}
 
 		cleanedContent, extraLeak, extraSample := assistant.SanitizeModelText(res.Content)
-		markupLeaked := res.MarkupLeaked || extraLeak
+		dsmlLeaked := res.DSMLLeaked || assistant.ContainsDSMLMarkup(res.Content)
+		markupLeaked := res.MarkupLeaked || extraLeak || dsmlLeaked
 		leakedSample := res.LeakedSample
 		if leakedSample == "" {
 			leakedSample = extraSample
@@ -479,6 +486,7 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 			"text_tok", res.Usage.TextTokens,
 			"tool_calls", len(res.ToolCalls),
 			"markup_leaked", markupLeaked,
+			"dsml_leaked", dsmlLeaked,
 			"empty_retry", false,
 			"dur_ms", s.deps.Clock().Sub(roundStart).Milliseconds(),
 		)
@@ -489,25 +497,34 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 				"session_id", sess.ID,
 				"round", round+1,
 				"finish_reason", res.FinishReason,
+				"dsml_leaked", dsmlLeaked,
 				"sample", leakedSample,
 			)
 		}
 
 		if len(res.ToolCalls) == 0 {
 			finalAssistantContent = strings.TrimSpace(cleanedContent)
+			if dsmlLeaked {
+				if streamStarted {
+					// Sebagian delta sudah terlanjur dikirim ke browser sebelum DSML muncul:
+					// hard-reject langsung agar UI membersihkan draft & kuota di-refund.
+					return ErrAssistantEmptyResponse
+				}
+				// Belum ada delta yang terkirim ke browser: buang total output & paksa 1x recovery.
+				finalAssistantContent = ""
+			}
 			if finalAssistantContent == "" {
-				// Recovery 1x darurat saat reasoning menghabiskan max_tokens atau seluruh
-				// output ternyata markup DSML/thinking yang dibersihkan.
+				// Recovery 1x darurat dengan konteks tool yang sudah di-flatten (tanpa tools
+				// maupun blok tool-call mentah) agar DeepSeek menutup dengan teks bersih.
 				_ = emit(assistant.StreamEvent{
 					Type:  "status",
 					Stage: "thinking",
 					Label: "Menyusun ulang jawaban...",
 				})
-				retryMsgs := append([]assistant.ChatMessage(nil), llmMessages...)
-				retryMsgs = append(retryMsgs, assistant.ChatMessage{
-					Role:    "user",
-					Content: "[CATATAN_SISTEM: Langsung berikan jawaban akhir yang ringkas dan jelas dalam bahasa Indonesia berdasarkan data yang sudah ada. Jangan memanggil tool dan jangan menulis tag internal apa pun.]",
-				})
+				retryMsgs := assistant.FlattenToolContextForFinalRound(
+					llmMessages,
+					"Langsung berikan jawaban akhir yang ringkas dan jelas dalam bahasa Indonesia berdasarkan data yang sudah ada. Dilarang memanggil tool dan dilarang menulis tag internal apa pun.",
+				)
 				retryStart := s.deps.Clock()
 				retryStreamed := false
 				retryRes, retryErr := s.deps.LLM.Stream(ctx, assistant.ChatRequest{
@@ -547,7 +564,8 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 					return retryErr
 				}
 				retryClean, retryExtraLeak, retryExtraSample := assistant.SanitizeModelText(retryRes.Content)
-				retryLeaked := retryRes.MarkupLeaked || retryExtraLeak
+				retryDSML := retryRes.DSMLLeaked || assistant.ContainsDSMLMarkup(retryRes.Content)
+				retryLeaked := retryRes.MarkupLeaked || retryExtraLeak || retryDSML
 				retrySample := retryRes.LeakedSample
 				if retrySample == "" {
 					retrySample = retryExtraSample
@@ -565,6 +583,7 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 					"text_tok", retryRes.Usage.TextTokens,
 					"tool_calls", len(retryRes.ToolCalls),
 					"markup_leaked", retryLeaked,
+					"dsml_leaked", retryDSML,
 					"empty_retry", true,
 					"dur_ms", s.deps.Clock().Sub(retryStart).Milliseconds(),
 				)
@@ -574,8 +593,13 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 						"user_id", userID,
 						"session_id", sess.ID,
 						"round", round+1,
+						"dsml_leaked", retryDSML,
 						"sample", retrySample,
 					)
+				}
+				if retryDSML {
+					// Tetap hard-reject bila recovery masih bocor DSML agar kuota di-refund.
+					return ErrAssistantEmptyResponse
 				}
 				finalAssistantContent = strings.TrimSpace(retryClean)
 				if finalAssistantContent == "" {
@@ -674,6 +698,10 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 		}); err != nil {
 			return err
 		}
+	}
+
+	if strings.TrimSpace(finalAssistantContent) == "" {
+		return ErrAssistantEmptyResponse
 	}
 
 	saved, err := s.deps.Repo.AppendMessages(ctx, sess.ID, userID, s.deps.Clock(), pending)

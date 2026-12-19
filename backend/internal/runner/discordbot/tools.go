@@ -88,7 +88,7 @@ func discordToolDefinitions() []assistant.ToolDefinition {
 					"properties": {
 						"status": {"type": "string", "enum": ["ALL", "TP", "SL", "RUNNING"], "description": "Filter status evaluasi call (default ALL)"},
 						"symbol": {"type": "string", "description": "Filter simbol pair opsional, mis. XAUUSD, BTCUSDT, EURUSD"},
-						"date_wib": {"type": "string", "description": "Filter tanggal WIB opsional format YYYY-MM-DD"},
+						"date_wib": {"type": "string", "description": "Filter tanggal trading (YYYY-MM-DD) opsional; rujuk available_dates dari hasil tool bila ingin cek hari lain"},
 						"limit": {"type": "integer", "description": "Maksimal baris hasil (default 10, maks 15)"}
 					}
 				}`),
@@ -316,8 +316,10 @@ func (e *discordToolExecutor) toolGetChannelSignals(ctx context.Context, rawArgs
 
 	now := e.now()
 	todayWIB := timezone.TradingDayKey(now)
+	items := make([]map[string]any, 0, limit)
+	availableDates := make([]string, 0, 15)
+	seenDates := make(map[string]struct{}, 15)
 	var (
-		items    []map[string]any
 		tpCount  int
 		slCount  int
 		runCount int
@@ -326,6 +328,12 @@ func (e *discordToolExecutor) toolGetChannelSignals(ctx context.Context, rawArgs
 	)
 
 	for _, row := range rows {
+		if row.SentDate != "" {
+			if _, seen := seenDates[row.SentDate]; !seen && len(availableDates) < 15 {
+				seenDates[row.SentDate] = struct{}{}
+				availableDates = append(availableDates, row.SentDate)
+			}
+		}
 		if row.SentDate == todayWIB {
 			todayCnt++
 		}
@@ -381,11 +389,14 @@ func (e *discordToolExecutor) toolGetChannelSignals(ctx context.Context, rawArgs
 	}
 
 	return map[string]any{
-		"ok":            true,
-		"today_wib":     todayWIB,
-		"today_ny":      now.In(timezone.NY).Format("2006-01-02 15:04 NY"),
-		"today_calls":   todayCnt,
-		"matched_total": tpCount + slCount + runCount,
+		"ok":              true,
+		"today_wib":       todayWIB,
+		"today_ny":        now.In(timezone.NY).Format("2006-01-02 15:04 NY"),
+		"date_basis":      "trading_day_ny_1800_reset",
+		"today_calls":     todayCnt,
+		"total_loaded":    len(rows),
+		"available_dates": availableDates,
+		"matched_total":   tpCount + slCount + runCount,
 		"summary": map[string]any{
 			"tp":      tpCount,
 			"sl":      slCount,

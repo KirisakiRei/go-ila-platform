@@ -296,6 +296,9 @@ export default function AssistantPage() {
               break
             }
             case 'error':
+              accText = ''
+              setStreamContent('')
+              setActiveToolLabel(null)
               setChatError(ev.message || 'Terjadi gangguan pada ILA AI.')
               break
           }

@@ -170,7 +170,7 @@ func sanitizeAssistantError(err error) string {
 		return "Terjadi gangguan sementara pada ILA AI. Silakan coba lagi sebentar."
 	}
 	if errors.Is(err, service.ErrAssistantEmptyResponse) {
-		return "Maaf, ILA AI belum dapat menyusun jawaban yang bersih kali ini. Kuota harian Anda tidak terpotong — silakan kirim ulang pertanyaan Anda."
+		return "Maaf, ILA AI sedang sedikit gangguan saat menyusun jawaban tadi. Kuota harian Anda tidak terpotong — silakan kirim ulang pertanyaan Anda."
 	}
 	if assistant.IsTimeoutError(err) {
 		return "Respons ILA AI melebihi batas waktu. Silakan coba lagi sebentar atau perpendek pertanyaan Anda."

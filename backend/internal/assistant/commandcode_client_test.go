@@ -300,36 +300,62 @@ func TestCommandCodeClient_CustomVersionOverride(t *testing.T) {
 }
 
 func TestCommandCodeClient_StripsLeakedDSMLAndThinkingFromStream(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		fmt.Fprintln(w, `{"type":"text-delta","delta":"<think>cek dulu"}`)
-		fmt.Fprintln(w, `{"type":"text-delta","delta":"</think>Halo "}`)
-		fmt.Fprintln(w, `{"type":"text-delta","delta":"<｜DSML｜function_calls><｜DSML｜invoke name=\"get_signals\">"}`)
-		fmt.Fprintln(w, `{"type":"text-delta","delta":"<｜DSML｜parameter name=\"symbol\">XAUUSD</｜DSML｜parameter>"}`)
-		fmt.Fprintln(w, `{"type":"text-delta","delta":"</｜DSML｜invoke></｜DSML｜function_calls>XAUUSD valid."}`)
-		fmt.Fprintln(w, `{"type":"finish","finishReason":"stop"}`)
-	}))
-	defer srv.Close()
+	t.Run("think block stripped inline without marking DSMLLeaked", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprintln(w, `{"type":"text-delta","delta":"<think>cek dulu"}`)
+			fmt.Fprintln(w, `{"type":"text-delta","delta":"</think>Halo XAUUSD valid."}`)
+			fmt.Fprintln(w, `{"type":"finish","finishReason":"stop"}`)
+		}))
+		defer srv.Close()
 
-	cc := NewCommandCodeClient(ClientConfig{BaseURL: srv.URL, APIKey: "user_dsml"})
-	var streamed strings.Builder
-	res, err := cc.Stream(context.Background(), ChatRequest{
-		Model:    "deepseek/deepseek-v4.1-flash",
-		Messages: []ChatMessage{{Role: "user", Content: "cek xau"}},
-	}, func(delta string) error {
-		streamed.WriteString(delta)
-		return nil
+		cc := NewCommandCodeClient(ClientConfig{BaseURL: srv.URL, APIKey: "user_think"})
+		var streamed strings.Builder
+		res, err := cc.Stream(context.Background(), ChatRequest{
+			Model:    "deepseek/deepseek-v4.1-flash",
+			Messages: []ChatMessage{{Role: "user", Content: "cek xau"}},
+		}, func(delta string) error {
+			streamed.WriteString(delta)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("Stream error: %v", err)
+		}
+		if !res.MarkupLeaked || res.DSMLLeaked {
+			t.Fatalf("expected MarkupLeaked=true & DSMLLeaked=false, got markup=%v dsml=%v", res.MarkupLeaked, res.DSMLLeaked)
+		}
+		if res.Content != "Halo XAUUSD valid." || streamed.String() != "Halo XAUUSD valid." {
+			t.Fatalf("content=%q streamed=%q want %q", res.Content, streamed.String(), "Halo XAUUSD valid.")
+		}
 	})
-	if err != nil {
-		t.Fatalf("Stream error: %v", err)
-	}
-	if !res.MarkupLeaked {
-		t.Fatalf("expected MarkupLeaked=true")
-	}
-	if strings.Contains(streamed.String(), "DSML") || strings.Contains(streamed.String(), "think") {
-		t.Fatalf("markup bocor ke stream callback: %q", streamed.String())
-	}
-	if res.Content != "Halo XAUUSD valid." {
-		t.Fatalf("Content=%q want %q", res.Content, "Halo XAUUSD valid.")
-	}
+
+	t.Run("DSML markup swallows remainder until EOF and sets DSMLLeaked", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprintln(w, `{"type":"text-delta","delta":"<｜DSML｜ calls> <｜DSML｜ invoke<｜DSML｜ invoke name=\"get_channel_signals\">"}`)
+			fmt.Fprintln(w, `{"type":"text-delta","delta":" <｜DSML｜ parameter<｜DSML｜ parameter name=\"date_wib\" string=\"true\">2026</｜DSML｜ parameter>"}`)
+			fmt.Fprintln(w, `{"type":"text-delta","delta":" <｜DSML｜ parameter name=\"limit\" string=\"false\">15</｜DSML｜ parameter></｜DSML｜ invoke></｜DSML｜ calls>"}`)
+			fmt.Fprintln(w, `{"type":"finish","finishReason":"stop"}`)
+		}))
+		defer srv.Close()
+
+		cc := NewCommandCodeClient(ClientConfig{BaseURL: srv.URL, APIKey: "user_dsml"})
+		var streamed strings.Builder
+		res, err := cc.Stream(context.Background(), ChatRequest{
+			Model:    "deepseek/deepseek-v4.1-flash",
+			Messages: []ChatMessage{{Role: "user", Content: "cek sinyal"}},
+		}, func(delta string) error {
+			streamed.WriteString(delta)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("Stream error: %v", err)
+		}
+		if !res.MarkupLeaked || !res.DSMLLeaked {
+			t.Fatalf("expected MarkupLeaked=true & DSMLLeaked=true, got markup=%v dsml=%v", res.MarkupLeaked, res.DSMLLeaked)
+		}
+		if res.Content != "" || streamed.String() != "" {
+			t.Fatalf("tidak boleh ada potongan parameter DSML yang lolos, content=%q streamed=%q", res.Content, streamed.String())
+		}
+	})
 }

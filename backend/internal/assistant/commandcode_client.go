@@ -628,8 +628,11 @@ func parseCommandCodeNDJSON(r io.Reader, onDelta func(text string) error) (*Chat
 		}
 	}
 
-	cleaned, postLeaked, postSample := SanitizeModelText(contentBuf.String())
-	leaked := filter.Leaked() || postLeaked
+	rawBuf := contentBuf.String()
+	postDSML := ContainsDSMLMarkup(rawBuf)
+	cleaned, postLeaked, postSample := SanitizeModelText(rawBuf)
+	dsmlLeaked := filter.DSMLLeaked() || postDSML
+	leaked := filter.Leaked() || postLeaked || dsmlLeaked
 	sample := filter.LeakedSample()
 	if sample == "" {
 		sample = postSample
@@ -641,6 +644,7 @@ func parseCommandCodeNDJSON(r io.Reader, onDelta func(text string) error) (*Chat
 		FinishReason: finishReason,
 		Usage:        usage,
 		MarkupLeaked: leaked,
+		DSMLLeaked:   dsmlLeaked,
 		LeakedSample: sample,
 	}, streamedToCaller, nil
 }

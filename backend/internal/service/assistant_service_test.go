@@ -269,3 +269,70 @@ func TestAssistantService_ReturnsEmptyErrorWhenRecoveryStillLeaks(t *testing.T) 
 		t.Fatalf("diharapkan ErrAssistantEmptyResponse, dapat: %v", err)
 	}
 }
+
+func TestAssistantService_HardRejectsDSMLEvenWithResidualTextAndFlattensRetry(t *testing.T) {
+	ctx := context.Background()
+	db := openAssistantSvcTestDB(t)
+	repo := repository.NewAssistantRepository(db)
+
+	var retryHadToolMsg bool
+	var retryHadFlattenedData bool
+	llm := &stubAssistantLLM{
+		streamFn: func(round int, req assistant.ChatRequest, _ func(string) error) (*assistant.ChatResult, error) {
+			switch round {
+			case 1:
+				return &assistant.ChatResult{
+					ToolCalls: []assistant.ToolCall{{
+						ID:       "tc_1",
+						Type:     "function",
+						Function: assistant.ToolCallFunction{Name: "subscribe_pair", Arguments: `{"symbol":"XAUUSD"}`},
+					}},
+				}, nil
+			case 2:
+				// DSML bocor dengan teks sisa pendek ("2026 15") -> wajib hard-reject & masuk recovery.
+				return &assistant.ChatResult{
+					Content:      "2026 15",
+					FinishReason: "stop",
+					MarkupLeaked: true,
+					DSMLLeaked:   true,
+				}, nil
+			default:
+				for _, m := range req.Messages {
+					if m.Role == "tool" || len(m.ToolCalls) > 0 {
+						retryHadToolMsg = true
+					}
+					if m.Role == "user" && strings.Contains(m.Content, "[DATA_TOOL_FINAL_SUDAH_LENGKAP]") {
+						retryHadFlattenedData = true
+					}
+				}
+				// Recovery masih DSML -> wajib return ErrAssistantEmptyResponse agar kuota di-refund.
+				return &assistant.ChatResult{
+					Content:      "masih sampah",
+					FinishReason: "stop",
+					MarkupLeaked: true,
+					DSMLLeaked:   true,
+				}, nil
+			}
+		},
+	}
+
+	svc := NewAssistantService(AssistantServiceDeps{
+		Enabled: true,
+		Model:   "deepseek/deepseek-v4.1-flash",
+		Repo:    repo,
+		LLM:     llm,
+		Tools:   assistant.ToolDeps{Accounts: &stubAssistantAccounts{}},
+		Clock:   func() time.Time { return time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC) },
+	})
+
+	err := svc.ChatStream(ctx, "user-dsml-hard", "Pantau XAUUSD", func(assistant.StreamEvent) error { return nil })
+	if !errors.Is(err, ErrAssistantEmptyResponse) {
+		t.Fatalf("diharapkan ErrAssistantEmptyResponse saat DSML tetap bocor, dapat: %v", err)
+	}
+	if retryHadToolMsg {
+		t.Fatalf("recovery retry tidak boleh masih membawa blok tool/ToolCalls mentah")
+	}
+	if !retryHadFlattenedData {
+		t.Fatalf("recovery retry harus berisi [DATA_TOOL_FINAL_SUDAH_LENGKAP]")
+	}
+}

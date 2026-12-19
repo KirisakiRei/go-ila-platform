@@ -40,6 +40,7 @@ type ChatResult struct {
 	FinishReason string
 	Usage        TokenUsage
 	MarkupLeaked bool
+	DSMLLeaked   bool
 	LeakedSample string
 }
 
@@ -220,13 +221,15 @@ func (c *openAIClient) Complete(ctx context.Context, req ChatRequest) (*ChatResu
 	}
 
 	ch := parsed.Choices[0]
+	dsmlLeaked := ContainsDSMLMarkup(ch.Message.Content)
 	cleaned, leaked, sample := SanitizeModelText(ch.Message.Content)
 	return &ChatResult{
 		Content:      cleaned,
 		ToolCalls:    ch.Message.ToolCalls,
 		FinishReason: ch.FinishReason,
 		Usage:        usage,
-		MarkupLeaked: leaked,
+		MarkupLeaked: leaked || dsmlLeaked,
+		DSMLLeaked:   dsmlLeaked,
 		LeakedSample: sample,
 	}, nil
 }
@@ -427,8 +430,11 @@ func parseSSEStream(r io.Reader, onDelta func(text string) error) (*ChatResult, 
 		}
 	}
 
-	cleaned, postLeaked, postSample := SanitizeModelText(contentBuf.String())
-	leaked := filter.Leaked() || postLeaked
+	rawBuf := contentBuf.String()
+	postDSML := ContainsDSMLMarkup(rawBuf)
+	cleaned, postLeaked, postSample := SanitizeModelText(rawBuf)
+	dsmlLeaked := filter.DSMLLeaked() || postDSML
+	leaked := filter.Leaked() || postLeaked || dsmlLeaked
 	sample := filter.LeakedSample()
 	if sample == "" {
 		sample = postSample
@@ -439,6 +445,7 @@ func parseSSEStream(r io.Reader, onDelta func(text string) error) (*ChatResult, 
 		ToolCalls:    toolCalls,
 		FinishReason: finishReason,
 		MarkupLeaked: leaked,
+		DSMLLeaked:   dsmlLeaked,
 		LeakedSample: sample,
 	}, nil
 }

@@ -676,6 +676,101 @@ func TestResponderV2_StripsLeakedDSMLRecoversAndHandlesTimeout(t *testing.T) {
 		}
 	})
 
+	t.Run("Final round flattens tool history and hard-rejects DSML even with residual text", func(t *testing.T) {
+		api := newRecordingDiscordAPI()
+		var callCount atomic.Int32
+		var finalRoundHasToolMsg bool
+		var finalRoundHasFlattenedData bool
+		var finalRoundToolsCount int
+		llm := &scriptableToolLLM{
+			completeFn: func(ctx context.Context, req assistant.ChatRequest) (*assistant.ChatResult, error) {
+				n := callCount.Add(1)
+				switch n {
+				case 1:
+					return &assistant.ChatResult{
+						FinishReason: "tool_calls",
+						ToolCalls: []assistant.ToolCall{{
+							ID:       "tc_1",
+							Type:     "function",
+							Function: assistant.ToolCallFunction{Name: "get_channel_signals", Arguments: `{"limit":15}`},
+						}},
+					}, nil
+				case 2:
+					return &assistant.ChatResult{
+						FinishReason: "tool_calls",
+						ToolCalls: []assistant.ToolCall{{
+							ID:       "tc_2",
+							Type:     "function",
+							Function: assistant.ToolCallFunction{Name: "get_channel_signals", Arguments: `{"date_wib":"2026-12-15","limit":15}`},
+						}},
+					}, nil
+				case 3:
+					// Putaran terakhir (round 3): tools harus nil dan pesan sudah di-flatten tanpa tool/tool_calls.
+					finalRoundToolsCount = len(req.Tools)
+					for _, m := range req.Messages {
+						if m.Role == "tool" || len(m.ToolCalls) > 0 {
+							finalRoundHasToolMsg = true
+						}
+						if m.Role == "user" && strings.Contains(m.Content, "[DATA_TOOL_FINAL_SUDAH_LENGKAP]") && strings.Contains(m.Content, "available_dates") {
+							finalRoundHasFlattenedData = true
+						}
+					}
+					// Simulasikan DSML bocor dengan sisa teks pendek "2026 15" (insiden 19 Des).
+					return &assistant.ChatResult{
+						FinishReason: "stop",
+						Content:      "2026 15",
+						MarkupLeaked: true,
+						DSMLLeaked:   true,
+						LeakedSample: `<｜DSML｜ calls> <｜DSML｜ parameter name="date_wib">2026</｜DSML｜ parameter>`,
+					}, nil
+				default:
+					// Recovery retry pun masih bocor DSML -> harus hard-reject ke pesan ramah ngadat.
+					return &assistant.ChatResult{
+						FinishReason: "stop",
+						Content:      "sisa sampah",
+						MarkupLeaked: true,
+						DSMLLeaked:   true,
+					}, nil
+				}
+			},
+		}
+
+		r, err := NewResponder(api, &fakeSignalDetailRepo{}, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), Config{
+			AllowedChannels: []string{"ch-1"},
+			ToolLLM:         llm,
+			Model:           "deepseek/deepseek-v4.1-flash",
+		})
+		if err != nil {
+			t.Fatalf("NewResponder error: %v", err)
+		}
+
+		r.HandleMessage(context.Background(), "bot-1", IncomingMessage{
+			ID:             "m-dsml-hardreject",
+			ChannelID:      "ch-1",
+			AuthorID:       "u-3",
+			AuthorUsername: "sikepalabiru",
+			Content:        "<@bot-1> rekap sinyal minggu ini",
+			Mentions:       []string{"bot-1"},
+		})
+
+		if finalRoundToolsCount != 0 {
+			t.Fatalf("Tools di round terakhir harus 0, dapat: %d", finalRoundToolsCount)
+		}
+		if finalRoundHasToolMsg {
+			t.Fatalf("round terakhir tidak boleh masih mengirim role=tool / ToolCalls mentah")
+		}
+		if !finalRoundHasFlattenedData {
+			t.Fatalf("round terakhir harus berisi [DATA_TOOL_FINAL_SUDAH_LENGKAP] beserta available_dates")
+		}
+		reply := api.repliesByID["m-dsml-hardreject"]
+		if strings.Contains(reply, "2026 15") || strings.Contains(reply, "sisa sampah") {
+			t.Fatalf("sisa teks DSML tidak boleh lolos ke Discord, dapat: %q", reply)
+		}
+		if !strings.Contains(strings.ToLower(reply), "ngadat") {
+			t.Fatalf("diharapkan pesan fallback ramah saat DSML gagal recovery, dapat: %q", reply)
+		}
+	})
+
 	t.Run("Timeout returns friendly timeout message", func(t *testing.T) {
 		api := newRecordingDiscordAPI()
 		llm := &scriptableToolLLM{

@@ -456,7 +456,7 @@ func (r *Responder) HandleMessage(ctx context.Context, botUserID string, msg Inc
 	fallbackEmpty := false
 	if finalReply == "" {
 		fallbackEmpty = true
-		finalReply = "Bentar bro, jawabannya sempat kepotong di sisi AI. Boleh mention ulang pertanyaannya sebentar lagi?"
+		finalReply = "Maaf bro, sistem ILA AI lagi sedikit ngadat pas nyusun jawaban tadi. Boleh mention ulang pertanyaannya sebentar lagi ya!"
 	}
 
 	if err := r.discord.SendChannelReply(ctx, msg.ChannelID, msg.ID, finalReply); err != nil {
@@ -547,14 +547,19 @@ func (r *Responder) runToolLoop(
 		rounds = round + 1
 
 		roundTools := r.toolDefs
+		reqMsgs := messages
 		if round == maxDiscordToolRounds-1 {
 			roundTools = nil
+			reqMsgs = assistant.FlattenToolContextForFinalRound(
+				messages,
+				"Semua data tool di atas sudah final. Langsung berikan jawaban ringkas dan jelas untuk user dalam bahasa Indonesia berdasarkan data tersebut. Dilarang memanggil tool lagi dan dilarang menulis tag internal apa pun.",
+			)
 		}
 
 		roundStart := r.now()
 		res, err := r.toolLLM.Complete(ctx, assistant.ChatRequest{
 			Model:       r.modelName,
-			Messages:    messages,
+			Messages:    reqMsgs,
 			Tools:       roundTools,
 			Temperature: &temp,
 			MaxTokens:   maxTok,
@@ -565,7 +570,8 @@ func (r *Responder) runToolLoop(
 		}
 
 		cleanedContent, extraLeak, extraSample := assistant.SanitizeModelText(res.Content)
-		roundLeaked := res.MarkupLeaked || extraLeak
+		roundDSML := res.DSMLLeaked || assistant.ContainsDSMLMarkup(res.Content)
+		roundLeaked := res.MarkupLeaked || extraLeak || roundDSML
 		leakedSample := res.LeakedSample
 		if leakedSample == "" {
 			leakedSample = extraSample
@@ -584,6 +590,7 @@ func (r *Responder) runToolLoop(
 			"text_tok", res.Usage.TextTokens,
 			"tool_calls", len(res.ToolCalls),
 			"markup_leaked", roundLeaked,
+			"dsml_leaked", roundDSML,
 			"empty_retry", false,
 			"dur_ms", r.now().Sub(roundStart).Milliseconds(),
 		)
@@ -593,27 +600,25 @@ func (r *Responder) runToolLoop(
 				"req_id", reqID,
 				"round", rounds,
 				"finish_reason", res.FinishReason,
+				"dsml_leaked", roundDSML,
 				"sample", leakedSample,
 			)
 		}
 
 		if len(res.ToolCalls) == 0 {
 			content := lastCleaned
+			if roundDSML {
+				// Hard-reject: bila protokol DSML bocor di respons akhir, buang total
+				// seluruh output putaran ini agar potongan parameter tidak pernah terkirim.
+				content = ""
+			}
 			if content == "" && (res.FinishReason == "length" || roundLeaked) {
-				// Recovery 1x darurat saat reasoning memakan seluruh max_tokens atau
-				// seluruh output ternyata markup DSML/thinking yang dibuang.
-				retryMsgs := append([]assistant.ChatMessage(nil), messages...)
-				const brevityHint = "Langsung berikan jawaban ringkas maksimal 6 baris tanpa memanggil tool dan tanpa tag internal apa pun."
-				if n := len(retryMsgs); n > 0 && retryMsgs[n-1].Role == "user" {
-					lastMsg := retryMsgs[n-1]
-					lastMsg.Content = strings.TrimSpace(lastMsg.Content + "\n\n[CATATAN_FORMAT: " + brevityHint + "]")
-					retryMsgs[n-1] = lastMsg
-				} else {
-					retryMsgs = append(retryMsgs, assistant.ChatMessage{
-						Role:    "user",
-						Content: brevityHint,
-					})
-				}
+				// Recovery 1x darurat dengan konteks tool yang sudah di-flatten (tanpa tools
+				// maupun blok tool-call mentah) agar DeepSeek menutup dengan teks bersih.
+				retryMsgs := assistant.FlattenToolContextForFinalRound(
+					messages,
+					"Langsung berikan jawaban ringkas maksimal 6 baris dalam bahasa Indonesia berdasarkan data yang sudah ada. Dilarang memanggil tool dan dilarang menulis tag internal apa pun.",
+				)
 				retryStart := r.now()
 				retryRes, retryErr := r.toolLLM.Complete(ctx, assistant.ChatRequest{
 					Model:       r.modelName,
@@ -638,7 +643,8 @@ func (r *Responder) runToolLoop(
 					}
 				} else if retryRes != nil {
 					retryClean, retryExtraLeak, retryExtraSample := assistant.SanitizeModelText(retryRes.Content)
-					retryLeaked := retryRes.MarkupLeaked || retryExtraLeak
+					retryDSML := retryRes.DSMLLeaked || assistant.ContainsDSMLMarkup(retryRes.Content)
+					retryLeaked := retryRes.MarkupLeaked || retryExtraLeak || retryDSML
 					retrySample := retryRes.LeakedSample
 					if retrySample == "" {
 						retrySample = retryExtraSample
@@ -655,6 +661,7 @@ func (r *Responder) runToolLoop(
 						"text_tok", retryRes.Usage.TextTokens,
 						"tool_calls", len(retryRes.ToolCalls),
 						"markup_leaked", retryLeaked,
+						"dsml_leaked", retryDSML,
 						"empty_retry", true,
 						"dur_ms", r.now().Sub(retryStart).Milliseconds(),
 					)
@@ -663,10 +670,16 @@ func (r *Responder) runToolLoop(
 							"evt", "discord.ai.markup_leaked",
 							"req_id", reqID,
 							"round", rounds,
+							"dsml_leaked", retryDSML,
 							"sample", retrySample,
 						)
 					}
-					content = strings.TrimSpace(retryClean)
+					if retryDSML {
+						// Tetap hard-reject bila recovery masih bocor DSML -> jatuh ke fallback ramah.
+						content = ""
+					} else {
+						content = strings.TrimSpace(retryClean)
+					}
 				}
 			}
 			return content, rounds, toolsUsed, nil
@@ -715,7 +728,7 @@ func (r *Responder) runToolLoop(
 		}
 	}
 
-	return lastCleaned, rounds, toolsUsed, nil
+	return "", rounds, toolsUsed, nil
 }
 
 func (r *Responder) runLegacyComplete(
