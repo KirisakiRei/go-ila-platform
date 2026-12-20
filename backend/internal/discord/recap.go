@@ -364,8 +364,12 @@ func BuildPeriodicRecapEmbed(period RecapPeriodWindow, stats RecapStats) Embed {
 		lines := make([]string, 0, len(stats.SubPeriods)+1)
 		lines = append(lines, subHeading)
 		for _, b := range stats.SubPeriods {
-			lines = append(lines, fmt.Sprintf("• **%s** — %d call (%d TP, %d SL) · `%s`",
-				b.Label, b.Total, b.TP, b.SL, formatSignedR(b.NetR)))
+			detail := fmt.Sprintf("%d TP, %d SL", b.TP, b.SL)
+			if b.Running > 0 {
+				detail += fmt.Sprintf(", %d Running", b.Running)
+			}
+			lines = append(lines, fmt.Sprintf("• **%s** — %d call (%s) · `%s`",
+				b.Label, b.Total, detail, formatSignedR(b.NetR)))
 		}
 		sections = append(sections, strings.Join(lines, "\n"))
 	}
@@ -378,8 +382,12 @@ func BuildPeriodicRecapEmbed(period RecapPeriodWindow, stats RecapStats) Embed {
 		lines := make([]string, 0, limit+1)
 		lines = append(lines, "🔥 **Performa Pair**")
 		for _, b := range stats.BySymbol[:limit] {
-			lines = append(lines, fmt.Sprintf("• **%s** — %d TP / %d SL · `%s`",
-				b.Label, b.TP, b.SL, formatSignedR(b.NetR)))
+			detail := fmt.Sprintf("%d TP / %d SL", b.TP, b.SL)
+			if b.Running > 0 {
+				detail += fmt.Sprintf(" / %d Running", b.Running)
+			}
+			lines = append(lines, fmt.Sprintf("• **%s** — %s · `%s`",
+				b.Label, detail, formatSignedR(b.NetR)))
 		}
 		sections = append(sections, strings.Join(lines, "\n"))
 	}
@@ -392,8 +400,12 @@ func BuildPeriodicRecapEmbed(period RecapPeriodWindow, stats RecapStats) Embed {
 		lines := make([]string, 0, limit+1)
 		lines = append(lines, "⏱️ **Performa Time Cycle**")
 		for _, b := range stats.ByCycle[:limit] {
-			lines = append(lines, fmt.Sprintf("• **%s** — %d TP / %d SL · `%s`",
-				b.Label, b.TP, b.SL, formatSignedR(b.NetR)))
+			detail := fmt.Sprintf("%d TP / %d SL", b.TP, b.SL)
+			if b.Running > 0 {
+				detail += fmt.Sprintf(" / %d Running", b.Running)
+			}
+			lines = append(lines, fmt.Sprintf("• **%s** — %s · `%s`",
+				b.Label, detail, formatSignedR(b.NetR)))
 		}
 		sections = append(sections, strings.Join(lines, "\n"))
 	}

@@ -100,4 +100,9 @@ func TestComputeRecapStatsAndPeriodicEmbed(t *testing.T) {
 	if !strings.Contains(embed.Description, "Rincian Harian") || !strings.Contains(embed.Description, "Performa Pair") {
 		t.Fatalf("deskripsi embed kurang: %s", embed.Description)
 	}
+	if !strings.Contains(embed.Description, "0 TP, 0 SL, 1 Running") ||
+		!strings.Contains(embed.Description, "2 TP / 0 SL / 1 Running") ||
+		!strings.Contains(embed.Description, "0 TP / 2 SL / 1 Running") {
+		t.Fatalf("embed harus menampilkan jumlah Running pada rincian harian, pair, dan cycle: %s", embed.Description)
+	}
 }
