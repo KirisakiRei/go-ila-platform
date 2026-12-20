@@ -121,6 +121,35 @@ func (f *fakeStore) ListForRecapDateRange(_ context.Context, startDateWIB, endDa
 	}
 	return out, nil
 }
+func (f *fakeStore) ListCarryOverClosedInRange(_ context.Context, startDateWIB, endDateWIB string) ([]repository.DiscordBroadcastView, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []repository.DiscordBroadcastView
+	for d, rows := range f.recapRows {
+		if d >= startDateWIB {
+			continue
+		}
+		for _, r := range rows {
+			st := strings.ToUpper(strings.TrimSpace(r.EvalStatus))
+			if st != model.EvalTP && st != model.EvalSL {
+				continue
+			}
+			var closedAt time.Time
+			if r.EvalAt != nil && !r.EvalAt.IsZero() {
+				closedAt = *r.EvalAt
+			} else if r.OutcomeNotifiedAt != nil && !r.OutcomeNotifiedAt.IsZero() {
+				closedAt = *r.OutcomeNotifiedAt
+			} else {
+				continue
+			}
+			closedDay := discord.TradingDateKey(closedAt)
+			if closedDay >= startDateWIB && closedDay <= endDateWIB {
+				out = append(out, r)
+			}
+		}
+	}
+	return out, nil
+}
 func (f *fakeStore) HasRecapLog(_ context.Context, periodType, periodKey string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -733,5 +762,70 @@ func TestNotifierAutoRefreshOpenDailyWeeklyMonthlyRecapsAndLongSwing(t *testing.
 		if emb.Footer == nil || !strings.Contains(emb.Footer.Text, "Diperbarui ") {
 			t.Fatalf("embed %s harus memiliki stamp pembaruan di footer: %+v", msgID, emb.Footer)
 		}
+	}
+}
+
+func TestNotifierRecapsIncludeCarryOverWithoutDoubleCounting(t *testing.T) {
+	cfg := discord.SignalConfig{
+		Enabled:       true,
+		WebhookURLEnc: "plain:https://discord.com/api/webhooks/1/tok",
+		RecapEnabled:  true,
+		RecapHourWIB:  6,
+	}
+	store := newFakeStore(cfg)
+	closedTue := time.Date(2026, 12, 22, 14, 0, 0, 0, discord.WIBLocation)
+
+	// Sinyal minggu lalu (14 Des W51, Call #03 W/H4 #1) baru TP hari Selasa 22 Des (W52).
+	store.recapRows["2026-12-14"] = []repository.DiscordBroadcastView{
+		{
+			ID: "bc-carry", SignalID: "sig-carry", Symbol: "XAUUSD", Direction: "SELL",
+			Htf: "W", Ltf: "H4", RiskReward: 2, DailySeq: 3, CycleSeq: 1,
+			GuildID: "999", ChannelID: "888", MessageID: "777",
+			SentDate: "2026-12-14", EvalStatus: model.EvalTP, EvalRLower: 2, EvalAt: &closedTue,
+		},
+	}
+	// Sinyal baru minggu W52 (Selasa 22 Des): 1 SL.
+	store.recapRows["2026-12-22"] = []repository.DiscordBroadcastView{
+		{
+			ID: "bc-w52", SignalID: "sig-w52", Symbol: "XAUUSD", Direction: "BUY",
+			Htf: "H4", Ltf: "M15", RiskReward: 2, DailySeq: 1, CycleSeq: 1,
+			SentDate: "2026-12-22", EvalStatus: model.EvalSL, EvalRLower: -1,
+		},
+	}
+
+	sender := &fakeSender{}
+	n := New(store, sender, nil, nil)
+	defer n.Close()
+
+	// 1. Rabu 23 Des 06:10 WIB -> kirim Rekap Harian 22 Des beserta carry-over 14 Des.
+	n.clock = func() time.Time { return time.Date(2026, 12, 23, 6, 10, 0, 0, discord.WIBLocation) }
+	n.MaybeSendDailyRecap(context.Background())
+	if len(sender.embeds) != 1 {
+		t.Fatalf("diharapkan 1 embed harian, dapat %d", len(sender.embeds))
+	}
+	daily := sender.embeds[0]
+	if !strings.Contains(daily.Description, "📌 **Update Sinyal Hari Sebelumnya**") ||
+		!strings.Contains(daily.Description, "[Call #03](https://discord.com/channels/999/888/777)") ||
+		!strings.Contains(daily.Description, "Entry 14 Des · `W/H4` #1") {
+		t.Fatalf("rekap harian 22 Des tidak memuat carry-over yang benar:\n%s", daily.Description)
+	}
+	if rec := store.recapLogs["daily|2026-12-22"]; rec.TotalSignals != 1 || rec.TPCount != 0 || rec.SLCount != 1 || rec.NetR != -1 {
+		t.Fatalf("arsip harian 22 Des tidak boleh dobel hitung carry-over: %+v", rec)
+	}
+
+	// 2. Sabtu 26 Des 06:10 WIB -> kirim Rekap Mingguan W52 beserta carry-over 14 Des + Tutup Sel 22 Des.
+	store.settings[discord.SettingKeyLastRecapDate] = "2026-12-25"
+	n.clock = func() time.Time { return time.Date(2026, 12, 26, 6, 10, 0, 0, discord.WIBLocation) }
+	n.MaybeSendDailyRecap(context.Background())
+	if len(sender.embeds) != 2 {
+		t.Fatalf("diharapkan total 2 embed (daily + weekly W52), dapat %d", len(sender.embeds))
+	}
+	weekly := sender.embeds[1]
+	if !strings.Contains(weekly.Description, "📌 **Update Sinyal Minggu Sebelumnya**") ||
+		!strings.Contains(weekly.Description, "Entry 14 Des · `W/H4` #1 · Tutup Sel 22 Des") {
+		t.Fatalf("rekap mingguan W52 tidak memuat carry-over yang benar:\n%s", weekly.Description)
+	}
+	if rec := store.recapLogs["weekly|2026-W52"]; rec.TotalSignals != 1 || rec.TPCount != 0 || rec.SLCount != 1 || rec.NetR != -1 {
+		t.Fatalf("arsip W52 tidak boleh dobel hitung carry-over: %+v", rec)
 	}
 }

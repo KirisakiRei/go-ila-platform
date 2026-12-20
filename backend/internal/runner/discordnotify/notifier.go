@@ -76,6 +76,12 @@ type openRecapRefreshStore interface {
 	UpdateRecapLog(ctx context.Context, rec *model.DiscordRecapLog) error
 }
 
+// carryOverRecapStore adalah ekstensi opsional Store untuk mengambil sinyal
+// periode sebelumnya yang baru tutup TP/SL pada rentang rekap berjalan.
+type carryOverRecapStore interface {
+	ListCarryOverClosedInRange(ctx context.Context, startDateWIB, endDateWIB string) ([]repository.DiscordBroadcastView, error)
+}
+
 const (
 	outcomeAlertLookbackDays = 90
 	openRecapRefreshInterval = 5 * time.Minute
@@ -592,10 +598,11 @@ func (n *Notifier) MaybeSendDailyRecap(ctx context.Context) {
 				n.logger.Warn("gagal mengambil data rekap discord", "evt", "discord.rekap.query.gagal", "error", qErr.Error())
 			} else {
 				items := toRecapItems(rows)
+				carryOvers := n.loadCarryOvers(ctx, webhookURL, targetDate, targetDate)
 				msgID := ""
 				sendOK := true
-				if len(items) > 0 {
-					embed := discord.BuildRecapEmbed(targetDate, items)
+				if len(items) > 0 || len(carryOvers) > 0 {
+					embed := discord.BuildRecapEmbed(targetDate, items, carryOvers...)
 					sentID, sendErr := n.sender.SendEmbed(ctx, webhookURL, embed)
 					if sendErr != nil {
 						sendOK = false
@@ -604,7 +611,7 @@ func (n *Notifier) MaybeSendDailyRecap(ctx context.Context) {
 					} else {
 						msgID = sentID
 						n.logger.Info("rekap harian terkirim ke discord",
-							"evt", "discord.rekap.ok", "date_wib", targetDate, "signals", len(items))
+							"evt", "discord.rekap.ok", "date_wib", targetDate, "signals", len(items), "carry_overs", len(carryOvers))
 					}
 				}
 				if sendOK {
@@ -676,10 +683,12 @@ func (n *Notifier) maybeRefreshOpenRecaps(
 		}
 
 		if hasExt && strings.TrimSpace(logRow.MessageID) != "" && len(items) > 0 {
+			carryOvers := n.loadCarryOvers(ctx, webhookURL, logRow.StartDate, logRow.EndDate)
 			var embed discord.Embed
 			if logRow.PeriodType == model.RecapPeriodDaily {
-				embed = discord.BuildRecapEmbed(logRow.StartDate, items)
+				embed = discord.BuildRecapEmbed(logRow.StartDate, items, carryOvers...)
 			} else {
+				stats.CarryOvers = carryOvers
 				embed = discord.BuildPeriodicRecapEmbed(win, stats)
 			}
 			embed = discord.StampRecapEmbedUpdated(embed, now)
@@ -759,9 +768,11 @@ func (n *Notifier) maybeSendPeriodicRecaps(
 			continue
 		}
 		items := toRecapItems(rows)
+		carryOvers := n.loadCarryOvers(ctx, webhookURL, win.StartDate, win.EndDate)
 		stats := discord.ComputeRecapStats(win, items)
+		stats.CarryOvers = carryOvers
 		msgID := ""
-		if len(items) > 0 {
+		if len(items) > 0 || len(carryOvers) > 0 {
 			embed := discord.BuildPeriodicRecapEmbed(win, stats)
 			sentID, sendErr := n.sender.SendEmbed(ctx, webhookURL, embed)
 			if sendErr != nil {
@@ -774,7 +785,7 @@ func (n *Notifier) maybeSendPeriodicRecaps(
 			n.logger.Info("rekap periodik terkirim ke discord",
 				"evt", "discord.rekap.periodik.ok",
 				"period_type", win.PeriodType, "period_key", win.PeriodKey,
-				"signals", stats.TotalSignals, "net_r", stats.NetR)
+				"signals", stats.TotalSignals, "carry_overs", len(carryOvers), "net_r", stats.NetR)
 		}
 		if recErr := pStore.RecordRecapLog(ctx, buildRecapLogRecord(win, stats, msgID, now)); recErr != nil {
 			n.logger.Warn("gagal menyimpan arsip rekap periodik discord",
@@ -782,6 +793,66 @@ func (n *Notifier) maybeSendPeriodicRecaps(
 				"period_type", win.PeriodType, "period_key", win.PeriodKey, "error", recErr.Error())
 		}
 	}
+}
+
+func (n *Notifier) loadCarryOvers(ctx context.Context, webhookURL, startDateWIB, endDateWIB string) []discord.RecapCarryOver {
+	cStore, ok := n.store.(carryOverRecapStore)
+	if !ok {
+		return nil
+	}
+	rows, err := cStore.ListCarryOverClosedInRange(ctx, startDateWIB, endDateWIB)
+	if err != nil {
+		n.logger.Warn("gagal mengambil data carry-over rekap discord",
+			"evt", "discord.rekap.carryover.gagal",
+			"start_date", startDateWIB, "end_date", endDateWIB, "error", err.Error())
+		return nil
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	var fallbackMeta discord.WebhookMeta
+	metaLoaded := false
+	out := make([]discord.RecapCarryOver, 0, len(rows))
+	for _, r := range rows {
+		guildID := strings.TrimSpace(r.GuildID)
+		channelID := strings.TrimSpace(r.ChannelID)
+		msgID := strings.TrimSpace(r.MessageID)
+		if msgID != "" && (guildID == "" || channelID == "") {
+			if !metaLoaded {
+				fallbackMeta = n.webhookMeta(ctx, webhookURL)
+				metaLoaded = true
+			}
+			if guildID == "" {
+				guildID = fallbackMeta.GuildID
+			}
+			if channelID == "" {
+				channelID = fallbackMeta.ChannelID
+			}
+		}
+		var closedAt time.Time
+		if r.EvalAt != nil && !r.EvalAt.IsZero() {
+			closedAt = *r.EvalAt
+		} else if r.OutcomeNotifiedAt != nil && !r.OutcomeNotifiedAt.IsZero() {
+			closedAt = *r.OutcomeNotifiedAt
+		}
+		out = append(out, discord.RecapCarryOver{
+			Symbol:     r.Symbol,
+			Direction:  r.Direction,
+			Htf:        r.Htf,
+			Ltf:        r.Ltf,
+			RiskReward: r.RiskReward,
+			EvalStatus: r.EvalStatus,
+			EvalRLower: r.EvalRLower,
+			SentDate:   r.SentDate,
+			ClosedAt:   closedAt,
+			DailySeq:   r.DailySeq,
+			CycleSeq:   r.CycleSeq,
+			GuildID:    guildID,
+			ChannelID:  channelID,
+			MessageID:  msgID,
+		})
+	}
+	return out
 }
 
 func toRecapItems(rows []repository.DiscordBroadcastView) []discord.RecapItem {

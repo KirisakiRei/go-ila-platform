@@ -926,7 +926,7 @@ func formatDurationShort(d time.Duration) string {
 }
 
 // BuildRecapEmbed menyusun embed rekap harian berdasarkan hasil evaluasi sinyal.
-func BuildRecapEmbed(dateWIB string, items []RecapItem) Embed {
+func BuildRecapEmbed(dateWIB string, items []RecapItem, carryOvers ...RecapCarryOver) Embed {
 	var tpCount, slCount, runningCount, noEntryCount int
 	var netR float64
 
@@ -1002,9 +1002,18 @@ func BuildRecapEmbed(dateWIB string, items []RecapItem) Embed {
 	}
 	fields = append(fields, EmbedField{Name: "Net R", Value: "**`" + netStr + "`**", Inline: true})
 
+	desc := strings.Join(lines, "\n")
+	if carrySec := formatCarryOverSection(model.RecapPeriodDaily, carryOvers); carrySec != "" {
+		if desc == "" {
+			desc = "*Tidak ada sinyal baru hari ini.*\n\n" + carrySec
+		} else {
+			desc += "\n\n" + carrySec
+		}
+	}
+
 	return Embed{
 		Title:       "📊 Rekap Harian · " + formatIndoDate(dateWIB),
-		Description: strings.Join(lines, "\n"),
+		Description: desc,
 		Color:       color,
 		Fields:      fields,
 		Footer: &EmbedFooter{

@@ -386,6 +386,60 @@ func (r *DiscordRepository) ListForRecapDateRange(ctx context.Context, startDate
 	return rows, nil
 }
 
+// ListCarryOverClosedInRange mengambil sinyal dari periode sebelum startDateWIB
+// yang baru selesai TP/SL pada rentang hari trading startDateWIB..endDateWIB.
+func (r *DiscordRepository) ListCarryOverClosedInRange(ctx context.Context, startDateWIB, endDateWIB string) ([]DiscordBroadcastView, error) {
+	startKey := strings.TrimSpace(startDateWIB)
+	endKey := strings.TrimSpace(endDateWIB)
+	startT, errS := time.Parse("2006-01-02", startKey)
+	endT, errE := time.Parse("2006-01-02", endKey)
+	if errS != nil || errE != nil {
+		return nil, fmt.Errorf("rentang tanggal carry-over tidak valid: %s..%s", startDateWIB, endDateWIB)
+	}
+	// Rentang UTC longgar (-24j .. +48j) untuk menjaring semua batas hari trading NY (18:00 NY),
+	// lalu disaring tepat memakai discord.TradingDateKey agar konsisten dengan sent_date.
+	utcLo := startT.UTC().Add(-24 * time.Hour)
+	utcHi := endT.UTC().Add(48 * time.Hour)
+
+	var candidates []DiscordBroadcastView
+	err := r.db.WithContext(ctx).
+		Table("discord_broadcast AS db").
+		Select(`db.id, db.signal_id, db.symbol, db.feed_source, db.strategy_version,
+			db.htf, db.ltf, db.direction, db.entry_price, db.stop_loss, db.take_profit,
+			db.risk_reward, db.daily_seq, db.cycle_seq, db.cycle_limit,
+			db.message_id, db.channel_id, db.guild_id, db.outcome_status, db.outcome_notified_at,
+			db.sent_date, db.sent_at,
+			COALESCE(NULLIF(s.setup_eval_status, ''), db.outcome_status, '') AS eval_status,
+			COALESCE(s.setup_eval_r_lower, 0) AS eval_r_lower,
+			s.setup_eval_at AS eval_at`).
+		Joins("LEFT JOIN signal AS s ON s.signal_id = db.signal_id").
+		Where("db.sent_date < ?", startKey).
+		Where("UPPER(COALESCE(NULLIF(s.setup_eval_status, ''), db.outcome_status, '')) IN ?", []string{model.EvalTP, model.EvalSL}).
+		Where("COALESCE(s.setup_eval_at, db.outcome_notified_at) >= ? AND COALESCE(s.setup_eval_at, db.outcome_notified_at) < ?", utcLo, utcHi).
+		Order("COALESCE(s.setup_eval_at, db.outcome_notified_at) ASC, db.sent_at ASC").
+		Scan(&candidates).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca carry-over rekap discord %s..%s: %w", startKey, endKey, err)
+	}
+
+	out := make([]DiscordBroadcastView, 0, len(candidates))
+	for _, row := range candidates {
+		var closedAt time.Time
+		if row.EvalAt != nil && !row.EvalAt.IsZero() {
+			closedAt = *row.EvalAt
+		} else if row.OutcomeNotifiedAt != nil && !row.OutcomeNotifiedAt.IsZero() {
+			closedAt = *row.OutcomeNotifiedAt
+		} else {
+			continue
+		}
+		closedDay := discord.TradingDateKey(closedAt)
+		if closedDay >= startKey && closedDay <= endKey {
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
 // HasRecapLog memeriksa apakah arsip rekap untuk (periodType, periodKey) sudah tercatat.
 func (r *DiscordRepository) HasRecapLog(ctx context.Context, periodType, periodKey string) (bool, error) {
 	var count int64

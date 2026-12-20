@@ -31,21 +31,41 @@ type RecapBucket struct {
 	NetR    float64 `json:"net_r"`
 }
 
+// RecapCarryOver merepresentasikan sinyal periode sebelumnya yang baru tutup
+// TP/SL pada periode rekap aktif (informatif saja, tidak ikut dijumlahkan).
+type RecapCarryOver struct {
+	Symbol     string
+	Direction  string
+	Htf        string
+	Ltf        string
+	RiskReward float64
+	EvalStatus string
+	EvalRLower float64
+	SentDate   string
+	ClosedAt   time.Time
+	DailySeq   int
+	CycleSeq   int
+	GuildID    string
+	ChannelID  string
+	MessageID  string
+}
+
 // RecapStats memuat seluruh metrik agregat hasil evaluasi sinyal pada satu periode.
 type RecapStats struct {
-	TotalSignals  int           `json:"total_signals"`
-	TPCount       int           `json:"tp_count"`
-	SLCount       int           `json:"sl_count"`
-	RunningCount  int           `json:"running_count"`
-	NoEntryCount  int           `json:"no_entry_count"`
-	WinRate       float64       `json:"win_rate"`
-	NetR          float64       `json:"net_r"`
-	MaxWinStreak  int           `json:"max_win_streak"`
-	MaxLossStreak int           `json:"max_loss_streak"`
-	MaxDrawdownR  float64       `json:"max_drawdown_r"`
-	SubPeriods    []RecapBucket `json:"sub_periods,omitempty"`
-	BySymbol      []RecapBucket `json:"by_symbol,omitempty"`
-	ByCycle       []RecapBucket `json:"by_cycle,omitempty"`
+	TotalSignals  int              `json:"total_signals"`
+	TPCount       int              `json:"tp_count"`
+	SLCount       int              `json:"sl_count"`
+	RunningCount  int              `json:"running_count"`
+	NoEntryCount  int              `json:"no_entry_count"`
+	WinRate       float64          `json:"win_rate"`
+	NetR          float64          `json:"net_r"`
+	MaxWinStreak  int              `json:"max_win_streak"`
+	MaxLossStreak int              `json:"max_loss_streak"`
+	MaxDrawdownR  float64          `json:"max_drawdown_r"`
+	SubPeriods    []RecapBucket    `json:"sub_periods,omitempty"`
+	BySymbol      []RecapBucket    `json:"by_symbol,omitempty"`
+	ByCycle       []RecapBucket    `json:"by_cycle,omitempty"`
+	CarryOvers    []RecapCarryOver `json:"-"`
 }
 
 var (
@@ -410,6 +430,10 @@ func BuildPeriodicRecapEmbed(period RecapPeriodWindow, stats RecapStats) Embed {
 		sections = append(sections, strings.Join(lines, "\n"))
 	}
 
+	if carrySec := formatCarryOverSection(period.PeriodType, stats.CarryOvers); carrySec != "" {
+		sections = append(sections, carrySec)
+	}
+
 	ddText := "`0.0R`"
 	if stats.MaxDrawdownR > 0.001 {
 		ddText = fmt.Sprintf("`-%.1fR`", stats.MaxDrawdownR)
@@ -451,6 +475,119 @@ func periodicRecapLabels(period RecapPeriodWindow) (title, subHeading, footer st
 	default:
 		return "📊 Rekap · " + period.Label, "", "Rekap sinyal"
 	}
+}
+
+const maxCarryOverLines = 8
+
+func carryOverHeading(periodType string) string {
+	switch periodType {
+	case model.RecapPeriodDaily:
+		return "📌 **Update Sinyal Hari Sebelumnya**"
+	case model.RecapPeriodWeekly:
+		return "📌 **Update Sinyal Minggu Sebelumnya**"
+	case model.RecapPeriodMonthly:
+		return "📌 **Update Sinyal Bulan Sebelumnya**"
+	case model.RecapPeriodQuarterly:
+		return "📌 **Update Sinyal Kuartal Sebelumnya**"
+	case model.RecapPeriodYearly:
+		return "📌 **Update Sinyal Tahun Sebelumnya**"
+	default:
+		return "📌 **Update Sinyal Periode Sebelumnya**"
+	}
+}
+
+func formatCarryOverSection(periodType string, items []RecapCarryOver) string {
+	if len(items) == 0 {
+		return ""
+	}
+	includeCloseDate := periodType != model.RecapPeriodDaily
+	lines := make([]string, 0, min(len(items), maxCarryOverLines)+2)
+	rendered := 0
+	hidden := 0
+	for _, co := range items {
+		status := strings.ToUpper(strings.TrimSpace(co.EvalStatus))
+		var icon, statusText string
+		switch status {
+		case model.EvalTP:
+			r := co.EvalRLower
+			if r <= 0 {
+				r = co.RiskReward
+			}
+			if r <= 0 {
+				r = 2.0
+			}
+			icon = "✅"
+			statusText = fmt.Sprintf("**TP `%s`**", formatSignedR(r))
+		case model.EvalSL:
+			r := co.EvalRLower
+			if r >= 0 {
+				r = -1.0
+			}
+			icon = "❌"
+			statusText = fmt.Sprintf("**SL `%s`**", formatSignedR(r))
+		default:
+			continue
+		}
+		if rendered >= maxCarryOverLines {
+			hidden++
+			continue
+		}
+		rendered++
+
+		parts := make([]string, 0, 4)
+		link := MessageJumpURL(co.GuildID, co.ChannelID, co.MessageID)
+		if co.DailySeq > 0 {
+			lbl := fmt.Sprintf("Call #%02d", co.DailySeq)
+			if link != "" {
+				parts = append(parts, fmt.Sprintf("[%s](%s)", lbl, link))
+			} else {
+				parts = append(parts, lbl)
+			}
+		} else if link != "" {
+			parts = append(parts, fmt.Sprintf("[Lihat Sinyal](%s)", link))
+		}
+		if entryDate := formatIndoDateShort(co.SentDate); entryDate != "" {
+			parts = append(parts, "Entry "+entryDate)
+		}
+		if cyc := CanonicalCycle(co.Htf, co.Ltf); cyc != "" {
+			if co.CycleSeq > 0 {
+				parts = append(parts, fmt.Sprintf("`%s` #%d", cyc, co.CycleSeq))
+			} else {
+				parts = append(parts, "`"+cyc+"`")
+			}
+		}
+		if includeCloseDate && !co.ClosedAt.IsZero() {
+			wib := co.ClosedAt.In(WIBLocation)
+			parts = append(parts, fmt.Sprintf("Tutup %s %02d %s",
+				indoDayShort[wib.Weekday()], wib.Day(), indoMonthShort[wib.Month()]))
+		}
+
+		line := fmt.Sprintf("• %s **%s** `%s` — %s",
+			icon,
+			strings.ToUpper(strings.TrimSpace(co.Symbol)),
+			strings.ToUpper(strings.TrimSpace(co.Direction)),
+			statusText,
+		)
+		if len(parts) > 0 {
+			line += " · " + strings.Join(parts, " · ")
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	if hidden > 0 {
+		lines = append(lines, fmt.Sprintf("*...dan %d sinyal lainnya.*", hidden))
+	}
+	return carryOverHeading(periodType) + "\n" + strings.Join(lines, "\n")
+}
+
+func formatIndoDateShort(dateStr string) string {
+	t, err := time.Parse("2006-01-02", strings.TrimSpace(dateStr))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%02d %s", t.Day(), indoMonthShort[t.Month()])
 }
 
 func recapSubPeriodBucket(periodType, sentDate string) (string, string) {

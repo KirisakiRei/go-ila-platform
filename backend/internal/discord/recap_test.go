@@ -106,3 +106,98 @@ func TestComputeRecapStatsAndPeriodicEmbed(t *testing.T) {
 		t.Fatalf("embed harus menampilkan jumlah Running pada rincian harian, pair, dan cycle: %s", embed.Description)
 	}
 }
+
+func TestRecapCarryOverFormattingDailyAndPeriodic(t *testing.T) {
+	closedTue := time.Date(2026, 12, 22, 14, 30, 0, 0, WIBLocation)
+	carry := []RecapCarryOver{
+		{
+			Symbol:     "XAUUSD",
+			Direction:  "SELL",
+			Htf:        "W",
+			Ltf:        "H4",
+			RiskReward: 2.0,
+			EvalStatus: model.EvalTP,
+			EvalRLower: 2.0,
+			SentDate:   "2026-12-14",
+			ClosedAt:   closedTue,
+			DailySeq:   3,
+			CycleSeq:   1,
+			GuildID:    "111",
+			ChannelID:  "222",
+			MessageID:  "333",
+		},
+		{
+			Symbol:     "BTCUSDT",
+			Direction:  "BUY",
+			Htf:        "D",
+			Ltf:        "H1",
+			RiskReward: 2.0,
+			EvalStatus: model.EvalSL,
+			EvalRLower: -1.0,
+			SentDate:   "2026-12-18",
+			ClosedAt:   closedTue,
+			DailySeq:   0,
+			CycleSeq:   0,
+		},
+	}
+
+	// 1. Rekap mingguan: menampilkan heading mingguan, link Call #03, Entry, Cycle #1, dan tanggal Tutup.
+	win := RecapPeriodWindow{
+		PeriodType: model.RecapPeriodWeekly,
+		PeriodKey:  "2026-W52",
+		Label:      "W52 (21–26 Des 2026)",
+		StartDate:  "2026-12-21",
+		EndDate:    "2026-12-26",
+	}
+	items := []RecapItem{
+		{Symbol: "XAUUSD", Direction: "BUY", Htf: "H4", Ltf: "M15", RiskReward: 2, EvalStatus: model.EvalTP, EvalRLower: 2, SentDate: "2026-12-22"},
+	}
+	stats := ComputeRecapStats(win, items)
+	stats.CarryOvers = carry
+	weeklyEmbed := BuildPeriodicRecapEmbed(win, stats)
+
+	wantWeekly := []string{
+		"📌 **Update Sinyal Minggu Sebelumnya**",
+		"• ✅ **XAUUSD** `SELL` — **TP `+2.0R`** · [Call #03](https://discord.com/channels/111/222/333) · Entry 14 Des · `W/H4` #1 · Tutup Sel 22 Des",
+		"• ❌ **BTCUSDT** `BUY` — **SL `-1.0R`** · Entry 18 Des · `D/H1` · Tutup Sel 22 Des",
+	}
+	for _, w := range wantWeekly {
+		if !strings.Contains(weeklyEmbed.Description, w) {
+			t.Fatalf("weekly carry-over kurang %q\ndeskripsi:\n%s", w, weeklyEmbed.Description)
+		}
+	}
+	// Pastikan metrik W52 tidak terpengaruh carry-over (tetap 1 total, 1 TP / 0 SL, +2.0R).
+	if stats.TotalSignals != 1 || stats.TPCount != 1 || stats.SLCount != 0 || stats.NetR != 2.0 {
+		t.Fatalf("carry-over tidak boleh ikut dijumlahkan ke stats W52: %+v", stats)
+	}
+
+	// 2. Rekap harian: heading harian, tanpa bagian Tutup (karena sudah di hari itu).
+	dailyEmbed := BuildRecapEmbed("2026-12-22", items, carry...)
+	if !strings.Contains(dailyEmbed.Description, "📌 **Update Sinyal Hari Sebelumnya**") {
+		t.Fatalf("daily carry-over heading salah:\n%s", dailyEmbed.Description)
+	}
+	wantDailyLine := "• ✅ **XAUUSD** `SELL` — **TP `+2.0R`** · [Call #03](https://discord.com/channels/111/222/333) · Entry 14 Des · `W/H4` #1"
+	if !strings.Contains(dailyEmbed.Description, wantDailyLine) {
+		t.Fatalf("daily carry-over line salah, ingin %q\ndeskripsi:\n%s", wantDailyLine, dailyEmbed.Description)
+	}
+	if strings.Contains(dailyEmbed.Description, "Tutup Sel 22 Des") {
+		t.Fatalf("daily carry-over tidak perlu mengulang tanggal tutup:\n%s", dailyEmbed.Description)
+	}
+
+	// 3. Hari tanpa sinyal baru tetapi ada carry-over tutup tetap rapi.
+	quietEmbed := BuildRecapEmbed("2026-12-22", nil, carry[0])
+	if !strings.Contains(quietEmbed.Description, "Tidak ada sinyal baru hari ini") ||
+		!strings.Contains(quietEmbed.Description, wantDailyLine) {
+		t.Fatalf("daily quiet carry-over salah:\n%s", quietEmbed.Description)
+	}
+
+	// 4. Pembatasan maks 8 baris carry-over agar embed tetap aman di bawah limit Discord.
+	many := make([]RecapCarryOver, 10)
+	for i := range many {
+		many[i] = carry[0]
+	}
+	sec := formatCarryOverSection(model.RecapPeriodMonthly, many)
+	if !strings.Contains(sec, "📌 **Update Sinyal Bulan Sebelumnya**") || !strings.Contains(sec, "*...dan 2 sinyal lainnya.*") {
+		t.Fatalf("truncation carry-over salah:\n%s", sec)
+	}
+}
