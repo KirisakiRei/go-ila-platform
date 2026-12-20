@@ -3,6 +3,8 @@ package discordnotify
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -135,6 +137,34 @@ func (f *fakeStore) RecordRecapLog(_ context.Context, rec *model.DiscordRecapLog
 	return nil
 }
 
+func (f *fakeStore) ListOpenRecapLogs(_ context.Context, since time.Time, _ int) ([]model.DiscordRecapLog, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []model.DiscordRecapLog
+	for _, rec := range f.recapLogs {
+		if rec.RunningCount > 0 && !rec.SentAt.Before(since) {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) UpdateRecapLog(_ context.Context, rec *model.DiscordRecapLog) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	key := rec.PeriodType + "|" + rec.PeriodKey
+	prev := f.recapLogs[key]
+	updated := *rec
+	if updated.MessageID == "" {
+		updated.MessageID = prev.MessageID
+	}
+	if updated.SentAt.IsZero() {
+		updated.SentAt = prev.SentAt
+	}
+	f.recapLogs[key] = updated
+	return nil
+}
+
 func (f *fakeStore) ListPendingOutcomeAlerts(_ context.Context, since time.Time, _ int) ([]repository.DiscordBroadcastView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -162,6 +192,7 @@ type fakeSender struct {
 	embeds      []discord.Embed
 	editedIDs   []string
 	editedEmbed []discord.Embed
+	editErrByID map[string]error
 	meta        discord.WebhookMeta
 }
 
@@ -185,6 +216,9 @@ func (s *fakeSender) SendEmbedWithMeta(_ context.Context, _ string, embed discor
 func (s *fakeSender) EditEmbed(_ context.Context, _, messageID string, embed discord.Embed) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err, ok := s.editErrByID[messageID]; ok {
+		return err
+	}
 	s.editedIDs = append(s.editedIDs, messageID)
 	s.editedEmbed = append(s.editedEmbed, embed)
 	return nil
@@ -578,6 +612,126 @@ func TestNotifierPeriodicRecapsAndIdempotency(t *testing.T) {
 		}
 		if rec.TotalSignals != 2 || rec.TPCount != 1 || rec.SLCount != 1 || rec.NetR != 1 {
 			t.Fatalf("snapshot arsip %s salah: %+v", key, rec)
+		}
+	}
+}
+
+func TestNotifierAutoRefreshOpenDailyWeeklyMonthlyRecapsAndLongSwing(t *testing.T) {
+	cfg := discord.SignalConfig{
+		Enabled:       true,
+		WebhookURLEnc: "plain:https://discord.com/api/webhooks/1/tok",
+		RecapEnabled:  true,
+		RecapHourWIB:  6,
+	}
+	store := newFakeStore(cfg)
+	// Simulasi 14 Des Call #03 (W/H4) yang baru TP 14 hari kemudian (> 7 hari lookback lama).
+	sentAt := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 12, 28, 8, 0, 0, 0, time.UTC)
+
+	store.recapRows["2026-12-14"] = []repository.DiscordBroadcastView{
+		{ID: "bc-1", SignalID: "sig-1", Symbol: "XAUUSD", Direction: "BUY", Htf: "M15", Ltf: "M1", RiskReward: 2, SentDate: "2026-12-14", EvalStatus: model.EvalTP, EvalRLower: 2},
+		{ID: "bc-2", SignalID: "sig-2", Symbol: "XAUUSD", Direction: "BUY", Htf: "M15", Ltf: "M1", RiskReward: 2, SentDate: "2026-12-14", EvalStatus: model.EvalSL, EvalRLower: -1},
+		{ID: "bc-3", SignalID: "sig-3", Symbol: "XAUUSD", Direction: "SELL", Htf: "W", Ltf: "H4", RiskReward: 2, SentDate: "2026-12-14", EvalStatus: model.EvalRunning},
+	}
+	store.recapLogs["daily|2026-12-14"] = model.DiscordRecapLog{
+		PeriodType: model.RecapPeriodDaily, PeriodKey: "2026-12-14",
+		StartDate: "2026-12-14", EndDate: "2026-12-14",
+		TotalSignals: 3, TPCount: 1, SLCount: 1, RunningCount: 1, NetR: 1,
+		MessageID: "msg-daily-14", SentAt: sentAt.Add(11 * time.Hour),
+	}
+	store.recapLogs["weekly|2026-W51"] = model.DiscordRecapLog{
+		PeriodType: model.RecapPeriodWeekly, PeriodKey: "2026-W51",
+		StartDate: "2026-12-14", EndDate: "2026-12-19",
+		TotalSignals: 3, TPCount: 1, SLCount: 1, RunningCount: 1, NetR: 1,
+		MessageID: "msg-weekly-51", SentAt: sentAt.Add(5 * 24 * time.Hour),
+	}
+	store.recapLogs["monthly|2026-12"] = model.DiscordRecapLog{
+		PeriodType: model.RecapPeriodMonthly, PeriodKey: "2026-12",
+		StartDate: "2026-12-01", EndDate: "2026-12-31",
+		TotalSignals: 3, TPCount: 1, SLCount: 1, RunningCount: 1, NetR: 1,
+		MessageID: "msg-monthly-12", SentAt: sentAt.Add(10 * 24 * time.Hour),
+	}
+	// Juga taruh satu rekap dengan pesan Discord yang sudah dihapus (HTTP 404) agar DB tetap sinkron.
+	store.recapRows["2026-12-15"] = []repository.DiscordBroadcastView{
+		{ID: "bc-4", SignalID: "sig-4", Symbol: "XAUUSD", Direction: "SELL", Htf: "H4", Ltf: "M15", RiskReward: 2, SentDate: "2026-12-15", EvalStatus: model.EvalTP, EvalRLower: 2},
+	}
+	store.recapLogs["daily|2026-12-15"] = model.DiscordRecapLog{
+		PeriodType: model.RecapPeriodDaily, PeriodKey: "2026-12-15",
+		StartDate: "2026-12-15", EndDate: "2026-12-15",
+		TotalSignals: 1, TPCount: 0, SLCount: 0, RunningCount: 1, NetR: 0,
+		MessageID: "msg-deleted-404", SentAt: sentAt.Add(35 * time.Hour),
+	}
+
+	sender := &fakeSender{
+		editErrByID: map[string]error{"msg-deleted-404": errors.New("HTTP 404 Unknown Message")},
+	}
+	n := New(store, sender, nil, nil)
+	defer n.Close()
+	n.clock = func() time.Time { return now }
+	// Tandai daily today sudah terkirim agar tidak memicu send harian baru.
+	store.settings[discord.SettingKeyLastRecapDate] = discord.RecapTargetDate(now, 6)
+
+	// 1. Saat Call #03 masih RUNNING -> daily/weekly/monthly 14 Des tidak di-edit;
+	//    hanya 2026-12-15 (yg sudah TP) yang coba di-edit lalu sinkron ke DB walau 404.
+	n.MaybeSendDailyRecap(context.Background())
+	if store.recapLogs["daily|2026-12-15"].TPCount != 1 || store.recapLogs["daily|2026-12-15"].RunningCount != 0 {
+		t.Fatalf("arsip 2026-12-15 harus tetap tersinkron walau pesan 404: %+v", store.recapLogs["daily|2026-12-15"])
+	}
+	if store.recapLogs["weekly|2026-W51"].RunningCount != 1 {
+		t.Fatalf("weekly 2026-W51 belum boleh berubah saat Call #03 masih RUNNING")
+	}
+
+	// 2. Call #03 akhirnya hit TP setelah 14 hari!
+	store.recapRows["2026-12-14"][2].EvalStatus = model.EvalTP
+	store.recapRows["2026-12-14"][2].EvalRLower = 2.0
+	store.pendingOut = []repository.DiscordBroadcastView{{
+		ID:         "bc-3",
+		SignalID:   "sig-3",
+		Symbol:     "XAUUSD",
+		MessageID:  "msg-sig-3",
+		ChannelID:  "ch-1",
+		SentAt:     sentAt, // 14 hari lalu!
+		EvalStatus: model.EvalTP,
+		EvalRLower: 2.0,
+	}}
+	// Reset throttle via MaybeSendOutcomeUpdates (pakai outcomeAlertEnabled=true agar proses tanpa bot token)
+	cfg.OutcomeAlertEnabled = true
+	rawOn, _ := json.Marshal(cfg)
+	store.settings[discord.SettingKeyConfig] = string(rawOn)
+	n.cachedExp = time.Time{}
+
+	n.MaybeSendOutcomeUpdates(context.Background())
+	if store.notifiedIDs["bc-3"] != model.EvalTP {
+		t.Fatalf("swing >7 hari (14 hari) wajib tetap terdeteksi outcome TP, dapat %q", store.notifiedIDs["bc-3"])
+	}
+
+	// 3. Tick rekap langsung berjalan tanpa menunggu 5 menit karena di-trigger outcome!
+	n.MaybeSendDailyRecap(context.Background())
+
+	for _, key := range []string{"daily|2026-12-14", "weekly|2026-W51", "monthly|2026-12"} {
+		rec := store.recapLogs[key]
+		if rec.RunningCount != 0 {
+			t.Fatalf("%s harus punya RunningCount=0 setelah Call #03 TP: %+v", key, rec)
+		}
+	}
+	if store.recapLogs["daily|2026-12-14"].TPCount != 2 || store.recapLogs["daily|2026-12-14"].NetR != 3 {
+		t.Fatalf("daily 2026-12-14 harus 2 TP / +3R: %+v", store.recapLogs["daily|2026-12-14"])
+	}
+	if store.recapLogs["weekly|2026-W51"].TPCount != 3 || store.recapLogs["weekly|2026-W51"].NetR != 5 {
+		t.Fatalf("weekly 2026-W51 harus 3 TP / +5R (termasuk 15 Des): %+v", store.recapLogs["weekly|2026-W51"])
+	}
+
+	editedSet := map[string]discord.Embed{}
+	for i, id := range sender.editedIDs {
+		editedSet[id] = sender.editedEmbed[i]
+	}
+	for _, msgID := range []string{"msg-daily-14", "msg-weekly-51", "msg-monthly-12"} {
+		emb, ok := editedSet[msgID]
+		if !ok {
+			t.Fatalf("pesan rekap %s wajib di-edit in-place via EditEmbed, edited=%v", msgID, sender.editedIDs)
+		}
+		if emb.Footer == nil || !strings.Contains(emb.Footer.Text, "Diperbarui ") {
+			t.Fatalf("embed %s harus memiliki stamp pembaruan di footer: %+v", msgID, emb.Footer)
 		}
 	}
 }

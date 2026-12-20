@@ -419,6 +419,54 @@ func (r *DiscordRepository) RecordRecapLog(ctx context.Context, rec *model.Disco
 	return nil
 }
 
+// ListOpenRecapLogs mengambil arsip rekap (harian/mingguan/bulanan/quarterly/tahunan)
+// yang masih memiliki call berstatus Running agar dapat diperbarui otomatis saat
+// call tersebut selesai TP/SL.
+func (r *DiscordRepository) ListOpenRecapLogs(ctx context.Context, since time.Time, limit int) ([]model.DiscordRecapLog, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	var rows []model.DiscordRecapLog
+	err := r.db.WithContext(ctx).Model(&model.DiscordRecapLog{}).
+		Where("running_count > 0 AND sent_at >= ?", since).
+		Order("sent_at ASC").
+		Limit(limit).
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca arsip rekap discord terbuka: %w", err)
+	}
+	return rows, nil
+}
+
+// UpdateRecapLog memperbarui metrik hasil pada arsip rekap yang sudah tercatat.
+func (r *DiscordRepository) UpdateRecapLog(ctx context.Context, rec *model.DiscordRecapLog) error {
+	if rec == nil {
+		return fmt.Errorf("arsip rekap nil")
+	}
+	if strings.TrimSpace(rec.BreakdownJSON) == "" {
+		rec.BreakdownJSON = "{}"
+	}
+	err := r.db.WithContext(ctx).Model(&model.DiscordRecapLog{}).
+		Where("period_type = ? AND period_key = ?", strings.TrimSpace(rec.PeriodType), strings.TrimSpace(rec.PeriodKey)).
+		Updates(map[string]any{
+			"total_signals":   rec.TotalSignals,
+			"tp_count":        rec.TPCount,
+			"sl_count":        rec.SLCount,
+			"running_count":   rec.RunningCount,
+			"no_entry_count":  rec.NoEntryCount,
+			"win_rate":        rec.WinRate,
+			"net_r":           rec.NetR,
+			"max_win_streak":  rec.MaxWinStreak,
+			"max_loss_streak": rec.MaxLossStreak,
+			"max_drawdown_r":  rec.MaxDrawdownR,
+			"breakdown_json":  rec.BreakdownJSON,
+		}).Error
+	if err != nil {
+		return fmt.Errorf("memperbarui arsip rekap discord %s/%s: %w", rec.PeriodType, rec.PeriodKey, err)
+	}
+	return nil
+}
+
 // ListRecapLogs mengambil arsip rekap terbaru dengan batas aman (default 12, maks 50).
 func (r *DiscordRepository) ListRecapLogs(ctx context.Context, periodType string, limit int) ([]model.DiscordRecapLog, error) {
 	if limit <= 0 {

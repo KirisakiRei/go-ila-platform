@@ -71,6 +71,61 @@ func DailyRecapWindow(dateWIB string) RecapPeriodWindow {
 	}
 }
 
+// RecapWindowFromLog merekonstruksi descriptor RecapPeriodWindow dari baris
+// arsip discord_recap_log agar embed yang diperbarui memakai judul & rentang
+// yang konsisten dengan kiriman awalnya.
+func RecapWindowFromLog(rec model.DiscordRecapLog) RecapPeriodWindow {
+	win := RecapPeriodWindow{
+		PeriodType: strings.TrimSpace(rec.PeriodType),
+		PeriodKey:  strings.TrimSpace(rec.PeriodKey),
+		StartDate:  strings.TrimSpace(rec.StartDate),
+		EndDate:    strings.TrimSpace(rec.EndDate),
+		Label:      strings.TrimSpace(rec.PeriodKey),
+	}
+	startT, errS := time.Parse("2006-01-02", win.StartDate)
+	endT, errE := time.Parse("2006-01-02", win.EndDate)
+	switch win.PeriodType {
+	case model.RecapPeriodDaily:
+		win.Label = formatIndoDate(win.StartDate)
+	case model.RecapPeriodWeekly:
+		if errS == nil && errE == nil {
+			_, isoWeek := startT.ISOWeek()
+			win.Label = fmt.Sprintf("W%02d (%s)", isoWeek, formatIndoDateRange(startT, endT))
+		}
+	case model.RecapPeriodMonthly:
+		if errS == nil {
+			win.Label = fmt.Sprintf("%s %d", indoMonthFull[startT.Month()], startT.Year())
+		}
+	case model.RecapPeriodQuarterly:
+		if errS == nil && errE == nil {
+			qNum := (int(startT.Month())-1)/3 + 1
+			win.Label = fmt.Sprintf("Q%d %d (%s–%s)",
+				qNum, startT.Year(), indoMonthShort[startT.Month()], indoMonthShort[endT.Month()])
+		}
+	case model.RecapPeriodYearly:
+		if errS == nil {
+			win.Label = fmt.Sprintf("%d", startT.Year())
+		}
+	}
+	return win
+}
+
+// StampRecapEmbedUpdated menambahkan penanda waktu pembaruan otomatis di footer embed rekap.
+func StampRecapEmbedUpdated(embed Embed, at time.Time) Embed {
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	wib := at.In(WIBLocation)
+	stamp := fmt.Sprintf("Diperbarui %02d %s %02d:%02d WIB", wib.Day(), indoMonthShort[wib.Month()], wib.Hour(), wib.Minute())
+	if embed.Footer == nil {
+		embed.Footer = &EmbedFooter{Text: "ILA Platform · " + stamp}
+	} else if !strings.Contains(embed.Footer.Text, "Diperbarui ") {
+		embed.Footer.Text = strings.TrimSpace(embed.Footer.Text) + " · " + stamp
+	}
+	embed.Timestamp = at.UTC().Format(time.RFC3339)
+	return embed
+}
+
 // DuePeriodicRecapWindows menentukan periode rekap mingguan, bulanan, quarterly,
 // dan tahunan yang jatuh tempo pada waktu WIB saat ini:
 //   - Mingguan (forex): tiap Sabtu jam >= recapHourWIB merekap Senin–Sabtu (termasuk

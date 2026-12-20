@@ -3,6 +3,7 @@ package discordnotify
 import (
 	"context"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +68,19 @@ type periodicRecapStore interface {
 	RecordRecapLog(ctx context.Context, rec *model.DiscordRecapLog) error
 }
 
+// openRecapRefreshStore adalah ekstensi opsional periodicRecapStore untuk
+// memperbarui pesan rekap yang sebelumnya masih memuat call berstatus Running.
+type openRecapRefreshStore interface {
+	periodicRecapStore
+	ListOpenRecapLogs(ctx context.Context, since time.Time, limit int) ([]model.DiscordRecapLog, error)
+	UpdateRecapLog(ctx context.Context, rec *model.DiscordRecapLog) error
+}
+
+const (
+	outcomeAlertLookbackDays = 90
+	openRecapRefreshInterval = 5 * time.Minute
+)
+
 // Notifier menyiarkan sinyal READY ke Discord secara asinkron dan mengirim
 // alert hasil TP/SL serta rekap harian sesuai jadwal WIB tanpa mengganggu order broker.
 type Notifier struct {
@@ -77,11 +91,12 @@ type Notifier struct {
 	clock         func() time.Time
 	candleFetcher CandleFetcher
 
-	mu            sync.RWMutex
-	cachedCfg     discord.SignalConfig
-	cachedExp     time.Time
-	cachedMetaURL string
-	cachedMeta    discord.WebhookMeta
+	mu               sync.RWMutex
+	cachedCfg        discord.SignalConfig
+	cachedExp        time.Time
+	cachedMetaURL    string
+	cachedMeta       discord.WebhookMeta
+	lastRecapRefresh time.Time
 
 	queue chan *model.Signal
 	wg    sync.WaitGroup
@@ -426,7 +441,7 @@ func (n *Notifier) MaybeSendOutcomeUpdates(ctx context.Context) {
 	}
 
 	now := n.clock()
-	rows, err := n.store.ListPendingOutcomeAlerts(ctx, now.AddDate(0, 0, -7), 20)
+	rows, err := n.store.ListPendingOutcomeAlerts(ctx, now.AddDate(0, 0, -outcomeAlertLookbackDays), 20)
 	if err != nil {
 		n.logger.Warn("gagal memeriksa hasil TP/SL discord",
 			"evt", "discord.outcome.query.gagal", "error", err.Error())
@@ -541,6 +556,11 @@ func (n *Notifier) MaybeSendOutcomeUpdates(ctx context.Context) {
 				"evt", "discord.outcome.catat.gagal", "signal_id", r.SignalID, "error", err.Error())
 			continue
 		}
+		// Paksa pengecekan refresh rekap terbuka pada tick ini agar pesan rekap
+		// harian/mingguan/bulanan langsung diperbarui setelah call selesai TP/SL.
+		n.mu.Lock()
+		n.lastRecapRefresh = time.Time{}
+		n.mu.Unlock()
 		n.logger.Info("hasil sinyal TP/SL diproses ke discord",
 			"evt", "discord.outcome.ok", "signal_id", r.SignalID, "symbol", r.Symbol, "status", status,
 			"outcome_embed", cfg.OutcomeAlertEnabled, "reacted", canReact)
@@ -608,6 +628,108 @@ func (n *Notifier) MaybeSendDailyRecap(ctx context.Context) {
 	if hasPeriodic {
 		n.maybeSendPeriodicRecaps(ctx, pStore, cfg, webhookURL, now)
 	}
+	if rStore, hasRefresh := n.store.(openRecapRefreshStore); hasRefresh {
+		n.maybeRefreshOpenRecaps(ctx, rStore, webhookURL, now)
+	}
+}
+
+func (n *Notifier) maybeRefreshOpenRecaps(
+	ctx context.Context,
+	rStore openRecapRefreshStore,
+	webhookURL string,
+	now time.Time,
+) {
+	n.mu.RLock()
+	last := n.lastRecapRefresh
+	n.mu.RUnlock()
+	if !last.IsZero() && now.Sub(last) < openRecapRefreshInterval {
+		return
+	}
+	n.mu.Lock()
+	n.lastRecapRefresh = now
+	n.mu.Unlock()
+
+	openLogs, err := rStore.ListOpenRecapLogs(ctx, now.AddDate(0, 0, -outcomeAlertLookbackDays), 20)
+	if err != nil {
+		n.logger.Warn("gagal mengambil arsip rekap discord terbuka",
+			"evt", "discord.rekap.refresh.query.gagal", "error", err.Error())
+		return
+	}
+	if len(openLogs) == 0 {
+		return
+	}
+
+	ext, hasExt := n.sender.(extendedSender)
+	for _, logRow := range openLogs {
+		rows, qErr := rStore.ListForRecapDateRange(ctx, logRow.StartDate, logRow.EndDate)
+		if qErr != nil {
+			n.logger.Warn("gagal menghitung ulang rekap discord terbuka",
+				"evt", "discord.rekap.refresh.data.gagal",
+				"period_type", logRow.PeriodType, "period_key", logRow.PeriodKey, "error", qErr.Error())
+			continue
+		}
+		items := toRecapItems(rows)
+		win := discord.RecapWindowFromLog(logRow)
+		stats := discord.ComputeRecapStats(win, items)
+		if !recapStatsChanged(logRow, stats) {
+			continue
+		}
+
+		if hasExt && strings.TrimSpace(logRow.MessageID) != "" && len(items) > 0 {
+			var embed discord.Embed
+			if logRow.PeriodType == model.RecapPeriodDaily {
+				embed = discord.BuildRecapEmbed(logRow.StartDate, items)
+			} else {
+				embed = discord.BuildPeriodicRecapEmbed(win, stats)
+			}
+			embed = discord.StampRecapEmbedUpdated(embed, now)
+			if editErr := ext.EditEmbed(ctx, webhookURL, logRow.MessageID, embed); editErr != nil {
+				// Bila pesan sudah dihapus / webhook berbeda (404/403), tetap sinkronkan DB
+				// agar tidak berputar retry permanen. Error jaringan/5xx tetap ditunda ke tick berikutnya.
+				if !isPermanentDiscordEditError(editErr) {
+					n.logger.Warn("gagal memperbarui pesan rekap discord",
+						"evt", "discord.rekap.refresh.edit.gagal",
+						"period_type", logRow.PeriodType, "period_key", logRow.PeriodKey,
+						"message_id", logRow.MessageID, "error", editErr.Error())
+					continue
+				}
+				n.logger.Warn("pesan rekap discord lama tidak dapat diedit; tetap menyinkronkan arsip DB",
+					"evt", "discord.rekap.refresh.edit.permanen",
+					"period_type", logRow.PeriodType, "period_key", logRow.PeriodKey,
+					"message_id", logRow.MessageID, "error", editErr.Error())
+			}
+		}
+
+		updated := buildRecapLogRecord(win, stats, logRow.MessageID, logRow.SentAt)
+		if updErr := rStore.UpdateRecapLog(ctx, updated); updErr != nil {
+			n.logger.Warn("gagal memperbarui arsip rekap discord di DB",
+				"evt", "discord.rekap.refresh.simpan.gagal",
+				"period_type", logRow.PeriodType, "period_key", logRow.PeriodKey, "error", updErr.Error())
+			continue
+		}
+		n.logger.Info("rekap discord terbuka diperbarui otomatis",
+			"evt", "discord.rekap.refresh.ok",
+			"period_type", logRow.PeriodType, "period_key", logRow.PeriodKey,
+			"message_id", logRow.MessageID,
+			"tp", stats.TPCount, "sl", stats.SLCount, "running", stats.RunningCount, "net_r", stats.NetR)
+	}
+}
+
+func recapStatsChanged(old model.DiscordRecapLog, cur discord.RecapStats) bool {
+	return old.TotalSignals != cur.TotalSignals ||
+		old.TPCount != cur.TPCount ||
+		old.SLCount != cur.SLCount ||
+		old.RunningCount != cur.RunningCount ||
+		old.NoEntryCount != cur.NoEntryCount ||
+		math.Abs(old.NetR-cur.NetR) > 0.005
+}
+
+func isPermanentDiscordEditError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "HTTP 404") || strings.Contains(msg, "HTTP 403") || strings.Contains(msg, "HTTP 401")
 }
 
 func (n *Notifier) maybeSendPeriodicRecaps(

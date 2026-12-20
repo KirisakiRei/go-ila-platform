@@ -366,6 +366,22 @@ func parseBars(raw map[string]any) ([]Candle, bool) {
 	return out, true
 }
 
+// IsAlwaysOpenMarket melaporkan apakah instrumen diperdagangkan 24/7 (kripto)
+// sehingga evaluasi harga tidak boleh terhenti oleh jadwal tutup akhir pekan forex.
+func IsAlwaysOpenMarket(symbol, feed string) bool {
+	switch strings.ToUpper(strings.TrimSpace(feed)) {
+	case "BINANCE", "BINANCE_FUTURES", "BYBIT", "OKX", "COINBASE", "BITGET", "KRAKEN":
+		return true
+	}
+	sym := strings.ToUpper(strings.TrimSpace(symbol))
+	if idx := strings.LastIndex(sym, ":"); idx >= 0 {
+		sym = sym[idx+1:]
+	}
+	sym = strings.TrimSuffix(sym, ".P")
+	sym = strings.ReplaceAll(sym, "/", "")
+	return isCryptoSymbol(sym)
+}
+
 func isCryptoSymbol(sym string) bool {
 	if len(sym) > 4 && strings.HasSuffix(sym, "USDT") {
 		return true

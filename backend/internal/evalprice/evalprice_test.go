@@ -212,3 +212,84 @@ func TestAllowFeedGapsToleratesRolloverAndShortZeroTickGaps(t *testing.T) {
 		t.Fatalf("AllowFeedGaps must tolerate short missing bars and resolve TP, got %+v ok=%v", out, ok)
 	}
 }
+
+func TestCryptoAlwaysOpenEvaluatesWeekendTPAndPublishes(t *testing.T) {
+	// Kasus nyata ETHUSDT BUY 4H/5M terbit Kamis, tembus TP Sabtu 00:30 UTC (saat forex tutup).
+	pub := time.Date(2026, 12, 17, 4, 0, 2, 0, time.UTC)
+	friClose := time.Date(2026, 12, 18, 22, 0, 0, 0, time.UTC)
+	satTP := time.Date(2026, 12, 19, 0, 30, 0, 0, time.UTC)
+
+	sig := &model.Signal{
+		Symbol:      "ETHUSDT",
+		FeedSource:  "BINANCE_FUTURES",
+		Direction:   "BUY",
+		EntryPrice:  1377.87,
+		StopLoss:    1303.73,
+		TakeProfit:  1563.22,
+		RiskReward:  2.5,
+		PublishedAt: pub,
+		ExpiresAt:   pub.Add(time.Hour),
+	}
+	in := InputDariSinyal(sig)
+	if !in.AlwaysOpen {
+		t.Fatal("BINANCE_FUTURES ETHUSDT wajib AlwaysOpen=true")
+	}
+	in.ResumeEntryAt = &pub
+	in.ResumeAfter = &friClose
+	in.CandleSeconds = 300
+	in.AllowFeedGaps = true
+
+	// Simulasikan candle Sabtu setiap 30 menit (gap < 90m) sampai menyentuh TP di 00:30 UTC.
+	candles := []market.Candle{
+		lilin(friClose.Unix(), 1550, 1520),
+		lilin(friClose.Add(time.Hour).Unix(), 1558, 1540),
+		lilin(friClose.Add(2*time.Hour).Unix(), 1561, 1548),
+		lilin(satTP.Unix(), 1565.59, 1555),
+	}
+	out, ok := FromCandles(in, candles)
+	if !ok || out.Status != model.EvalTP || out.At == nil || !out.At.Equal(satTP) {
+		t.Fatalf("kripto harus deteksi TP di akhir pekan, dapat %+v ok=%v", out, ok)
+	}
+
+	// Sinyal kripto baru yang terbit pada hari Sabtu tidak boleh dicap UNKNOWN di luar sesi pasar.
+	satPub := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	satSig := &model.Signal{
+		Symbol:      "BTCUSD",
+		FeedSource:  "BINANCE",
+		Direction:   "SELL",
+		EntryPrice:  47200,
+		StopLoss:    47400,
+		TakeProfit:  46800,
+		RiskReward:  2,
+		PublishedAt: satPub,
+		ExpiresAt:   satPub.Add(time.Hour),
+	}
+	inSat := InputDariSinyal(satSig)
+	inSat.CandleSeconds = 60
+	outSat, okSat := FromCandles(inSat, []market.Candle{lilin(satPub.Unix(), 47250, 47100)})
+	if !okSat || outSat.Status != model.EvalRunning {
+		t.Fatalf("sinyal kripto Sabtu harus RUNNING bukan UNKNOWN, dapat %+v ok=%v", outSat, okSat)
+	}
+
+	// Forex tetap tunduk pada jadwal tutup akhir pekan.
+	fxSig := &model.Signal{
+		Symbol:      "XAUUSD",
+		FeedSource:  "FOREXCOM",
+		Direction:   "SELL",
+		EntryPrice:  3680,
+		StopLoss:    3747,
+		TakeProfit:  3547,
+		RiskReward:  2,
+		PublishedAt: satPub,
+		ExpiresAt:   satPub.Add(time.Hour),
+	}
+	inFx := InputDariSinyal(fxSig)
+	if inFx.AlwaysOpen {
+		t.Fatal("FOREXCOM XAUUSD tidak boleh AlwaysOpen")
+	}
+	inFx.CandleSeconds = 60
+	outFx, okFx := FromCandles(inFx, []market.Candle{lilin(satPub.Unix(), 3690, 3500)})
+	if !okFx || outFx.Status != model.EvalUnknown {
+		t.Fatalf("forex akhir pekan tetap harus UNKNOWN, dapat %+v ok=%v", outFx, okFx)
+	}
+}

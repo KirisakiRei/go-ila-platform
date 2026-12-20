@@ -44,6 +44,11 @@ type Input struct {
 	ResumeAfter   *time.Time
 	CandleSeconds int64
 	AllowFeedGaps bool
+	AlwaysOpen    bool
+}
+
+func marketOpen(in Input, t time.Time) bool {
+	return in.AlwaysOpen || timezone.MarketExpectedOpen(t)
 }
 
 const (
@@ -65,6 +70,7 @@ func InputDariSinyal(s *model.Signal) Input {
 		RiskReward:  s.RiskReward,
 		PublishedAt: s.PublishedAt,
 		ExpiresAt:   s.ExpiresAt,
+		AlwaysOpen:  market.IsAlwaysOpenMarket(s.Symbol, s.FeedSource),
 	}
 }
 
@@ -94,7 +100,7 @@ func FromCandles(in Input, candles []market.Candle) (Outcome, bool) {
 		}
 		// Candle di luar jam pasar tidak boleh menilai apa pun: pergerakan di
 		// sana hanya sisa penutupan dan spread lebar.
-		if !timezone.MarketExpectedOpen(time.Unix(c.Time, 0)) {
+		if !marketOpen(in, time.Unix(c.Time, 0)) {
 			continue
 		}
 		if !touched {
@@ -205,7 +211,7 @@ func forwardTest(in Input, candles []market.Candle) (Outcome, bool) {
 	if in.ResumeEntryAt != nil && in.ResumeAfter == nil {
 		return unknown("Simulasi lama tidak memiliki checkpoint harga; hasil tidak dapat diteruskan memakai aturan entry saat publikasi.")
 	}
-	if !timezone.MarketExpectedOpen(*out.EntryAt) {
+	if !marketOpen(in, *out.EntryAt) {
 		return unknown("Sinyal terbit di luar sesi pasar; entry simulasi tidak dapat diverifikasi.")
 	}
 	bars := append([]market.Candle(nil), candles...)
@@ -219,7 +225,7 @@ func forwardTest(in Input, candles []market.Candle) (Outcome, bool) {
 		if end <= cursor {
 			continue
 		}
-		if !timezone.MarketExpectedOpen(time.Unix(c.Time, 0)) {
+		if !marketOpen(in, time.Unix(c.Time, 0)) {
 			continue
 		}
 		if c.Time < cursor {
@@ -249,7 +255,7 @@ func forwardTest(in Input, candles []market.Candle) (Outcome, bool) {
 			// (daily CME rollover / quiet M1 zero-tick bars).
 			var openMissingSeconds int64
 			for missing := cursor; missing < c.Time; missing += in.CandleSeconds {
-				if timezone.MarketExpectedOpen(time.Unix(missing, 0)) {
+				if marketOpen(in, time.Unix(missing, 0)) {
 					if !in.AllowFeedGaps {
 						return unknown("Data candle tidak mencakup seluruh periode pemantauan; TP/SL lebih dahulu tidak dapat dipastikan.")
 					}
