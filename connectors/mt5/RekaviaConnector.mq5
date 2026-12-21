@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.25"
+#property version   "1.26"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -437,6 +437,8 @@ void HandleOpenCommand(const string cmdJSON)
    StringToUpper(side);
    string riskMode = JsonGetString(payload, "risk_mode", "percent");
    double riskPct = JsonGetDouble(payload, "risk_percent", 0.5);
+   string riskBasis = JsonGetString(payload, "risk_basis", "dynamic");
+   double riskBaseEquity = JsonGetDouble(payload, "risk_base_equity", 0.0);
    double fixedLot = JsonGetDouble(payload, "fixed_lot", 0.01);
    double entryRef = JsonGetDouble(payload, "entry_ref", 0.0);
    double sl = JsonGetDouble(payload, "stop_loss", 0.0);
@@ -589,7 +591,7 @@ void HandleOpenCommand(const string cmdJSON)
    }
 
    // 5. Hitung lot presisi & kirim order (Comment KOSONG agar bebas jejak bot).
-   double lots = CalculateOrderLots(brokerSym, riskMode, riskPct, fixedLot, execPrice, sl);
+   double lots = CalculateOrderLots(brokerSym, riskMode, riskPct, fixedLot, execPrice, sl, riskBasis, riskBaseEquity);
    double normSL = sl > 0.0 ? NormalizeDouble(sl, digits) : 0.0;
    double normTP = tp > 0.0 ? NormalizeDouble(tp, digits) : 0.0;
 

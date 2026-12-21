@@ -465,6 +465,10 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 	if err != nil {
 		return nil, err
 	}
+	riskBasis, riskBaseEquity, err := resolveRiskBasis(req.RiskBasis, req.RiskBaseEquity)
+	if err != nil {
+		return nil, err
+	}
 
 	tierMaxDaily := s.tierMaxDailyTrades(ctx, tier)
 	maxDailyTrades := req.MaxDailyTrades
@@ -523,6 +527,8 @@ func (s *accountService) Create(ctx context.Context, userID string, req dto.Crea
 		Mode:                 mode,
 		RiskMode:             riskMode,
 		RiskPercent:          riskPercent,
+		RiskBasis:            riskBasis,
+		RiskBaseEquity:       riskBaseEquity,
 		LotSize:              lotSize,
 		MaxDailyTrades:       maxDailyTrades,
 		MaxWinStop:           &maxWinStop,
@@ -653,6 +659,23 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 		}
 		account.RiskMode = riskMode
 		account.LotSize = lotSize
+	}
+
+	if req.RiskBasis != nil || req.RiskBaseEquity != nil {
+		basisDiminta := account.EffectiveRiskBasis()
+		if req.RiskBasis != nil {
+			basisDiminta = *req.RiskBasis
+		}
+		baseEqDiminta := account.RiskBaseEquity
+		if req.RiskBaseEquity != nil {
+			baseEqDiminta = *req.RiskBaseEquity
+		}
+		riskBasis, riskBaseEquity, basisErr := resolveRiskBasis(basisDiminta, baseEqDiminta)
+		if basisErr != nil {
+			return nil, basisErr
+		}
+		account.RiskBasis = riskBasis
+		account.RiskBaseEquity = riskBaseEquity
 	}
 
 	if model.IsCryptoBrokerType(account.BrokerType) {
@@ -1377,6 +1400,8 @@ func (s *accountService) toResponse(ctx context.Context, account *model.BrokerAc
 		Mode:                 account.Mode,
 		RiskMode:             account.RiskMode,
 		RiskPercent:          account.RiskPercent,
+		RiskBasis:            account.EffectiveRiskBasis(),
+		RiskBaseEquity:       account.RiskBaseEquity,
 		LotSize:              account.LotSize,
 		MaxDailyTrades:       maxDailyTrades,
 		MaxWinStop:           account.EffectiveMaxWinStop(),
@@ -1441,6 +1466,24 @@ func (s *accountService) recordStrategyAudit(ctx context.Context, userID, strate
 		Metadata: fmt.Sprintf(`{"strategy":%q}`, strategy),
 	}
 	_ = s.audit.Record(ctx, entry)
+}
+
+// resolveRiskBasis menormalkan dan memvalidasi acuan risiko persen ("dynamic" / "initial_equity").
+func resolveRiskBasis(basis string, baseEquity float64) (string, float64, error) {
+	b := strings.ToLower(strings.TrimSpace(basis))
+	if b == "" {
+		b = model.RiskBasisDynamic
+	}
+	if b != model.RiskBasisDynamic && b != model.RiskBasisInitialEquity {
+		return "", 0, fmt.Errorf("%w: acuan risiko harus dynamic atau initial_equity", apperror.ErrBadRequest)
+	}
+	if math.IsNaN(baseEquity) || math.IsInf(baseEquity, 0) || baseEquity < 0 {
+		return "", 0, fmt.Errorf("%w: angka equity awal tidak valid", apperror.ErrBadRequest)
+	}
+	if b == model.RiskBasisInitialEquity && baseEquity <= 0 {
+		return "", 0, fmt.Errorf("%w: equity awal wajib lebih besar dari 0 saat acuan Equity Awal dipilih", apperror.ErrBadRequest)
+	}
+	return b, math.Round(baseEquity*100) / 100, nil
 }
 
 // validateCredential memastikan bentuk kredensial sesuai platform.

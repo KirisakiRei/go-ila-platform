@@ -34,6 +34,8 @@ type connectorOpenPayload struct {
 	StrategyVersion       string                     `json:"strategy_version"`
 	RiskMode              string                     `json:"risk_mode"`
 	RiskPercent           float64                    `json:"risk_percent"`
+	RiskBasis             string                     `json:"risk_basis,omitempty"`
+	RiskBaseEquity        float64                    `json:"risk_base_equity,omitempty"`
 	FixedLot              float64                    `json:"fixed_lot"`
 	EntryRef              float64                    `json:"entry_ref"`
 	StopLoss              float64                    `json:"stop_loss"`
@@ -154,6 +156,8 @@ func (s *Service) dispatchConnectorOpen(
 		StrategyVersion:       signal.StrategyVersion,
 		RiskMode:              account.RiskMode,
 		RiskPercent:           account.RiskPercent,
+		RiskBasis:             account.EffectiveRiskBasis(),
+		RiskBaseEquity:        account.RiskBaseEquity,
 		FixedLot:              account.LotSize,
 		EntryRef:              signal.EntryPrice,
 		StopLoss:              signal.StopLoss,

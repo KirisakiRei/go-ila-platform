@@ -135,4 +135,30 @@ describe('NotificationBell', () => {
       expect(screen.getByTestId('posisi-page')).toBeInTheDocument()
     })
   })
+
+  it('opens mobile sheet presentation in a portal modal, locks body scroll, and closes cleanly', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: 0 } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/dashboard']}>
+          <NotificationBell presentation="sheet" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const trigger = await screen.findByRole('button', { name: /Notifikasi \(1 belum dibaca\)/ })
+    fireEvent.click(trigger)
+
+    const dialog = await screen.findByRole('dialog', { name: /Daftar notifikasi posisi/i })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(document.body.style.overflow).toBe('hidden')
+    expect(screen.getByText('Take Profit tercapai')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Tutup notifikasi$/i }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /Daftar notifikasi posisi/i })).not.toBeInTheDocument()
+      expect(document.body.style.overflow).toBe('')
+    })
+  })
 })

@@ -15,6 +15,11 @@ const (
 	// RiskModeLot memakai ukuran lot tetap yang dipilih user.
 	RiskModeLot = "lot"
 
+	// RiskBasisDynamic menghitung risiko % dari ekuitas berjalan saat entry dibuka.
+	RiskBasisDynamic = "dynamic"
+	// RiskBasisInitialEquity mengunci acuan risiko % ke angka ekuitas awal pilihan user.
+	RiskBasisInitialEquity = "initial_equity"
+
 	// Bawaan dan batas proteksi posisi otomatis per akun broker.
 	DefaultBreakevenTriggerR    = 1.0
 	DefaultPartialClosePercent  = 50
@@ -88,6 +93,8 @@ type BrokerAccount struct {
 	Mode              string  `gorm:"type:varchar(10);not null;default:manual" json:"mode"`
 	RiskMode          string  `gorm:"type:varchar(20);not null;default=percent" json:"risk_mode"`
 	RiskPercent       float64 `gorm:"not null;default:0.5" json:"risk_percent"`
+	RiskBasis         string  `gorm:"type:varchar(20);not null;default:dynamic" json:"risk_basis"`
+	RiskBaseEquity    float64 `gorm:"not null;default:0" json:"risk_base_equity"`
 	// LotSize dipakai saat RiskMode=lot. Nilainya tetap disimpan walau mode
 	// sedang persen, supaya user bisa berpindah mode tanpa kehilangan angka.
 	LotSize float64 `gorm:"type:numeric(10,2);not null;default:0.01" json:"lot_size"`
@@ -130,6 +137,24 @@ type BrokerAccount struct {
 	// Konfigurasi Crypto Perpetual Futures (diabaikan untuk broker Forex/CFD).
 	DefaultLeverage int    `gorm:"not null;default:5" json:"default_leverage"`
 	MarginMode      string `gorm:"type:varchar(16);not null;default:isolated" json:"margin_mode"`
+}
+
+// EffectiveRiskBasis mengembalikan acuan risiko yang tervalidasi ("dynamic" atau "initial_equity").
+func (a BrokerAccount) EffectiveRiskBasis() string {
+	if strings.EqualFold(strings.TrimSpace(a.RiskBasis), RiskBasisInitialEquity) {
+		return RiskBasisInitialEquity
+	}
+	return RiskBasisDynamic
+}
+
+// EffectiveRiskEquity mengembalikan ekuitas yang dipakai sebagai dasar perhitungan risiko %.
+// Bila RiskBasis=initial_equity dengan RiskBaseEquity > 0, angka tetap tersebut dipakai;
+// selain itu mengikuti liveEquity aktual.
+func (a BrokerAccount) EffectiveRiskEquity(liveEquity float64) float64 {
+	if a.EffectiveRiskBasis() == RiskBasisInitialEquity && a.RiskBaseEquity > 0 {
+		return a.RiskBaseEquity
+	}
+	return liveEquity
 }
 
 // IsCryptoBrokerType mengembalikan true bila brokerType adalah bursa Crypto Perpetual Futures.

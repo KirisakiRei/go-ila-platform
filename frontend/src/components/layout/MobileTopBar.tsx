@@ -32,9 +32,9 @@ export function MobileTopBar({ user, onOpenMenu, onStartTour }: MobileTopBarProp
         </Link>
       </div>
 
-      {/* Kanan: Notifikasi + Tema + Menu Profil Dropdown */}
+      {/* Kanan: Notifikasi (Bottom Sheet) + Tema + Menu Profil Dropdown */}
       <div className="flex items-center gap-1.5">
-        <NotificationBell className="h-8 w-8 border-border/70 bg-background/60" />
+        <NotificationBell presentation="sheet" className="h-8 w-8 border-border/70 bg-background/60" />
         <ThemeIconButton className="h-8 w-8 border border-border/70 bg-background/60" />
         <UserProfileMenu user={user} onStartTour={onStartTour} compact />
       </div>

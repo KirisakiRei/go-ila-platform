@@ -33,6 +33,8 @@ type CreateMT5AccountRequest struct {
 	Mode           string  `json:"mode" binding:"omitempty,oneof=manual auto"`
 	RiskMode       string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
 	RiskPercent    float64 `json:"risk_percent"`
+	RiskBasis      string  `json:"risk_basis" binding:"omitempty,oneof=dynamic initial_equity"`
+	RiskBaseEquity float64 `json:"risk_base_equity"`
 	LotSize        float64 `json:"lot_size"`
 	MaxDailyTrades int     `json:"max_daily_trades"`
 	MaxWinStop     *int    `json:"max_win_stop"`
@@ -74,6 +76,8 @@ type ConnectorAccountConfig struct {
 	Mode                 string                   `json:"mode"`
 	RiskMode             string                   `json:"risk_mode"`
 	RiskPercent          float64                  `json:"risk_percent"`
+	RiskBasis            string                   `json:"risk_basis"`
+	RiskBaseEquity       float64                  `json:"risk_base_equity"`
 	LotSize              float64                  `json:"lot_size"`
 	MaxDailyTrades       int                      `json:"max_daily_trades"`
 	MagicNumber          int64                    `json:"magic_number"`
@@ -134,6 +138,8 @@ type ConnectorOpenPayload struct {
 	StrategyVersion       string                     `json:"strategy_version"`
 	RiskMode              string                     `json:"risk_mode"`
 	RiskPercent           float64                    `json:"risk_percent"`
+	RiskBasis             string                     `json:"risk_basis,omitempty"`
+	RiskBaseEquity        float64                    `json:"risk_base_equity,omitempty"`
 	FixedLot              float64                    `json:"fixed_lot"`
 	EntryRef              float64                    `json:"entry_ref"`
 	StopLoss              float64                    `json:"stop_loss"`

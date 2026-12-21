@@ -35,22 +35,32 @@ double ClampVolume(const string symbol, double lots)
    return NormalizeDouble(lots, digits);
 }
 
-// Hitung ukuran lot dari risk_mode ("percent" / "lot") dan jarak SL aktual.
+// Hitung ukuran lot dari risk_mode ("percent" / "lot"), risk_basis ("dynamic" / "initial_equity"), dan jarak SL aktual.
 double CalculateOrderLots(
    const string symbol,
    const string riskMode,
    const double riskPercent,
    const double fixedLot,
    const double entryPrice,
-   const double stopLoss
+   const double stopLoss,
+   const string riskBasis = "dynamic",
+   const double riskBaseEquity = 0.0
 )
 {
    if(riskMode == "lot" && fixedLot > 0.0)
       return ClampVolume(symbol, fixedLot);
 
-   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
-   if(equity <= 0.0)
-      equity = AccountInfoDouble(ACCOUNT_BALANCE);
+   double equity = 0.0;
+   if(riskBasis == "initial_equity" && riskBaseEquity > 0.0)
+   {
+      equity = riskBaseEquity;
+   }
+   else
+   {
+      equity = AccountInfoDouble(ACCOUNT_EQUITY);
+      if(equity <= 0.0)
+         equity = AccountInfoDouble(ACCOUNT_BALANCE);
+   }
    double riskAmount = equity * (riskPercent / 100.0);
    double slDist = MathAbs(entryPrice - stopLoss);
    double tickSize = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_SIZE);

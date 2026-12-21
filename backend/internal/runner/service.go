@@ -2118,15 +2118,15 @@ func (s *Service) calculateLot(ctx context.Context, user *model.User, account *m
 	// Nilai cadangan dipakai juga untuk simulasi: satu sumber supaya angka di
 	// lot dan di R tidak pernah berbeda.
 	spec := broker.SymbolSpec{ValuePerLot: s.valuePerLotRunner(signal.Symbol), MinLot: 0.01, MaxLot: 100, LotStep: 0.01}
-	equity := 10_000.0 // asumsi simulasi saat akun nyata tidak bisa dibaca
-	freeMargin := equity
+	equity := account.EffectiveRiskEquity(10_000.0) // asumsi simulasi saat akun nyata tidak bisa dibaca
+	freeMargin := 10_000.0
 
 	if !dryRun {
 		snapshot, err := s.accountSnapshot(ctx, account)
 		if err != nil {
 			return LotCalculation{}, fmt.Errorf("membaca akun: %w", err)
 		}
-		equity = snapshot.Equity
+		equity = account.EffectiveRiskEquity(snapshot.Equity)
 		freeMargin = snapshot.FreeMargin
 
 		client, err := s.client(ctx, account)

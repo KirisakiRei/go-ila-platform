@@ -86,6 +86,7 @@ import type {
   MarginMode,
   PairItem,
   PartialCloseRule,
+  RiskBasis,
   RiskMode,
   SLMoveRule,
 } from '@/types/api'
@@ -759,6 +760,22 @@ function TabRiskSettings({
   const [riskMode, setRiskMode] = useState<RiskMode>(isCrypto ? 'percent' : (account.risk_mode ?? 'percent'))
   const [riskPercentInput, setRiskPercentInput] = useState(() => String(account.risk_percent))
   const riskPercent = riskPercentInput.trim() === '' ? Number.NaN : Number(riskPercentInput)
+  const initialRiskBasis: RiskBasis =
+    account.risk_basis === 'initial_equity' ? 'initial_equity' : 'dynamic'
+  const initialRiskBaseEquity = Number(account.risk_base_equity ?? 0)
+  const accountCurrency = account.currency || (isCrypto ? 'USDT' : 'USD')
+  const suggestedBaseEquity =
+    account.balance > 0 ? account.balance : account.equity > 0 ? account.equity : 0
+  const [riskBasis, setRiskBasis] = useState<RiskBasis>(initialRiskBasis)
+  const [riskBaseEquityInput, setRiskBaseEquityInput] = useState(() =>
+    initialRiskBaseEquity > 0
+      ? String(Number(initialRiskBaseEquity.toFixed(2)))
+      : suggestedBaseEquity > 0
+        ? String(Number(suggestedBaseEquity.toFixed(2)))
+        : '',
+  )
+  const parsedBaseEquity =
+    riskBaseEquityInput.trim() === '' ? Number.NaN : Number(riskBaseEquityInput)
   const [lotSize, setLotSize] = useState(account.lot_size ?? 0.01)
   const initialLeverage = Math.min(50, Math.max(1, Math.round(account.default_leverage ?? 5)))
   const initialMarginMode: MarginMode = account.margin_mode === 'cross' ? 'cross' : 'isolated'
@@ -794,18 +811,31 @@ function TabRiskSettings({
       parsedLeverage <= 50)
 
   // Risiko di atas 1% tetap disimpan, tetapi wajib dikonfirmasi lebih dulu.
-  const risikoAgresif = riskMode === 'percent' && riskPercent > 1
+  const isPercentMode = isCrypto || riskMode === 'percent'
+  const risikoAgresif = isPercentMode && riskPercent > 1
   const risikoTidakSah =
-    riskMode === 'percent' && (!Number.isFinite(riskPercent) || riskPercent < 0.1 || riskPercent > 5)
+    isPercentMode && (!Number.isFinite(riskPercent) || riskPercent < 0.1 || riskPercent > 5)
+  const baseEquityTidakSah =
+    isPercentMode &&
+    riskBasis === 'initial_equity' &&
+    (!Number.isFinite(parsedBaseEquity) || parsedBaseEquity <= 0)
   const lotTidakSah =
     !isCrypto && riskMode === 'lot' && (!Number.isFinite(lotSize) || lotSize < 0.01 || lotSize > 10)
   const dailyTradesTidakSah = !maxDailyTradesValid
 
+  const normalizedBaseEquity =
+    Number.isFinite(parsedBaseEquity) && parsedBaseEquity > 0
+      ? Math.round(parsedBaseEquity * 100) / 100
+      : 0
   const isDirty =
     label.trim() !== account.label ||
     mode !== account.mode ||
     (!isCrypto && riskMode !== (account.risk_mode ?? 'percent')) ||
     Number(riskPercent) !== account.risk_percent ||
+    (isPercentMode && riskBasis !== initialRiskBasis) ||
+    (isPercentMode &&
+      riskBasis === 'initial_equity' &&
+      normalizedBaseEquity !== Math.round(initialRiskBaseEquity * 100) / 100) ||
     (!isCrypto && Number(lotSize) !== (account.lot_size ?? 0.01)) ||
     (isCrypto && (parsedLeverage !== initialLeverage || marginMode !== initialMarginMode)) ||
     parsedMaxDailyTrades !== (initialMaxDaily === -1 ? -1 : Math.min(tierDailyCap, initialMaxDaily)) ||
@@ -832,6 +862,15 @@ function TabRiskSettings({
           mode: autoAllowed ? mode : 'manual',
           risk_mode: isCrypto ? 'percent' : riskMode,
           risk_percent: Number(riskPercent),
+          ...(isPercentMode
+            ? {
+                risk_basis: riskBasis,
+                risk_base_equity:
+                  riskBasis === 'initial_equity'
+                    ? normalizedBaseEquity
+                    : initialRiskBaseEquity,
+              }
+            : {}),
           lot_size: Number(lotSize),
           ...(isCrypto
             ? {
@@ -867,6 +906,10 @@ function TabRiskSettings({
       setNotice({ kind: 'error', text: 'Batas risiko harus antara 0,10% sampai 5,00%.' })
       return
     }
+    if (baseEquityTidakSah) {
+      setNotice({ kind: 'error', text: 'Equity awal harus lebih besar dari 0.' })
+      return
+    }
     if (lotTidakSah) {
       setNotice({ kind: 'error', text: 'Ukuran lot harus 0,01 sampai 10,00.' })
       return
@@ -893,6 +936,7 @@ function TabRiskSettings({
     setMode('manual')
     setRiskMode('percent')
     setRiskPercentInput('0.5')
+    setRiskBasis('dynamic')
     setLotSize(0.01)
     setMaxDailyTradesInput('2')
     if (isCrypto) {
@@ -1076,6 +1120,68 @@ function TabRiskSettings({
                 </div>
               )}
             </div>
+
+            {isPercentMode && (
+              <div className="grid gap-4 border-t border-border/60 pt-4 sm:grid-cols-2 sm:items-start">
+                <div className="flex flex-col gap-1.5">
+                  <Label>Acuan Risiko</Label>
+                  <SegmentedToggle
+                    ariaLabel="Acuan Risiko"
+                    value={riskBasis}
+                    onChange={(next) => {
+                      setRiskBasis(next)
+                      if (
+                        next === 'initial_equity' &&
+                        riskBaseEquityInput.trim() === '' &&
+                        suggestedBaseEquity > 0
+                      ) {
+                        setRiskBaseEquityInput(String(Number(suggestedBaseEquity.toFixed(2))))
+                      }
+                    }}
+                    left={{ value: 'dynamic', label: 'Dinamis' }}
+                    right={{ value: 'initial_equity', label: 'Equity Awal' }}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {riskBasis === 'dynamic'
+                      ? 'Nominal risiko mengikuti equity saat ini — naik saat profit dan mengecil saat drawdown.'
+                      : 'Nominal risiko dikunci ke angka equity awal agar nilai 1R konsisten di setiap transaksi.'}
+                  </p>
+                </div>
+
+                {riskBasis === 'initial_equity' && (
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="risk-base-equity">Equity Awal</Label>
+                    <div className="relative">
+                      <Input
+                        id="risk-base-equity"
+                        type="number"
+                        inputMode="decimal"
+                        step="any"
+                        min="0.01"
+                        value={riskBaseEquityInput}
+                        onChange={(e) => setRiskBaseEquityInput(e.target.value)}
+                        placeholder={suggestedBaseEquity > 0 ? String(Number(suggestedBaseEquity.toFixed(2))) : '1000'}
+                        className="pr-14 tabular-nums"
+                      />
+                      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-medium text-muted-foreground">
+                        {accountCurrency}
+                      </span>
+                    </div>
+                    <p
+                      className={`text-[11px] ${
+                        baseEquityTidakSah ? 'text-destructive' : 'text-muted-foreground'
+                      }`}
+                    >
+                      {baseEquityTidakSah
+                        ? 'Masukkan nominal equity awal lebih besar dari 0.'
+                        : Number.isFinite(riskPercent) && riskPercent > 0 && normalizedBaseEquity > 0
+                          ? `Estimasi 1R tetap: ${formatMoney((normalizedBaseEquity * riskPercent) / 100, accountCurrency)} per transaksi.${account.broker_type === 'mt5' ? ' Pastikan EA MT5 versi 1.26+.' : ''}`
+                          : 'Bisa diubah kapan saja saat deposit atau penarikan dana.'}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
 
             {isCrypto && (
               <div className="grid gap-4 border-t border-border/60 pt-4 sm:grid-cols-2 sm:items-start">
@@ -1333,7 +1439,13 @@ function TabRiskSettings({
                     type="submit"
                     size="sm"
                     isLoading={update.isPending}
-                    disabled={risikoTidakSah || lotTidakSah || dailyTradesTidakSah || !leverageValid}
+                    disabled={
+                      risikoTidakSah ||
+                      baseEquityTidakSah ||
+                      lotTidakSah ||
+                      dailyTradesTidakSah ||
+                      !leverageValid
+                    }
                     className="shrink-0 gap-1.5"
                   >
                     <Save className="h-3.5 w-3.5" />
@@ -1357,7 +1469,11 @@ function TabRiskSettings({
         >
           <RiskSimulatorPanel
             accountId={account.id}
-            defaultEquity={account.equity}
+            defaultEquity={
+              isPercentMode && riskBasis === 'initial_equity' && normalizedBaseEquity > 0
+                ? normalizedBaseEquity
+                : account.equity
+            }
             riskMode={riskMode}
             riskPercent={Number(riskPercent)}
             lotSize={Number(lotSize)}

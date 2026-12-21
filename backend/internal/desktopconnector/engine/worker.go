@@ -727,7 +727,11 @@ func (w *accountWorker) computeLots(ctx context.Context, client broker.Client, p
 	if riskDist <= 0 {
 		return 0.01
 	}
-	riskAmount := snap.Equity * (p.RiskPercent / 100.0)
+	riskEquity := snap.Equity
+	if strings.EqualFold(strings.TrimSpace(p.RiskBasis), model.RiskBasisInitialEquity) && p.RiskBaseEquity > 0 {
+		riskEquity = p.RiskBaseEquity
+	}
+	riskAmount := riskEquity * (p.RiskPercent / 100.0)
 	raw := riskAmount / (riskDist * spec.ValuePerLot)
 	step := spec.LotStep
 	if step <= 0 {

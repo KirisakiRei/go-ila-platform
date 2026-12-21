@@ -149,6 +149,8 @@ export type CreateMT5AccountPayload = {
   mode?: AccountMode
   risk_mode?: RiskMode
   risk_percent?: number
+  risk_basis?: RiskBasis
+  risk_base_equity?: number
   lot_size?: number
   max_daily_trades?: number
   is_prop_firm?: boolean
@@ -186,6 +188,9 @@ export type ConnectorBootstrapResult = {
 
 /** Mode risiko per akun: persentase ekuitas atau ukuran lot tetap. */
 export type RiskMode = 'percent' | 'lot'
+
+/** Acuan ekuitas saat mode risiko persen: dinamis (ekuitas berjalan) atau equity awal tetap. */
+export type RiskBasis = 'dynamic' | 'initial_equity'
 
 /** Permintaan simulasi risiko ke server. */
 export type RiskSimRequest = {
@@ -258,6 +263,8 @@ export type BrokerAccount = {
   mode: AccountMode
   risk_mode: RiskMode
   risk_percent: number
+  risk_basis?: RiskBasis
+  risk_base_equity?: number
   lot_size: number
   max_daily_trades?: number
   max_win_stop?: number
@@ -327,6 +334,8 @@ export type UpdateAccountPayload = {
   mode?: AccountMode
   risk_mode?: RiskMode
   risk_percent?: number
+  risk_basis?: RiskBasis
+  risk_base_equity?: number
   lot_size?: number
   max_daily_trades?: number
   max_win_stop?: number

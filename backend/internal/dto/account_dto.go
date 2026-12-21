@@ -9,11 +9,13 @@ import (
 // CreateAccountRequest mendaftarkan akun broker user.
 // Kredensial dikirim sekali, dienkripsi, lalu tidak pernah dikembalikan.
 type CreateAccountRequest struct {
-	BrokerType  string  `json:"broker_type" binding:"required,oneof=matchtrader ctrader binance_futures bybit_futures okx_futures"`
-	Label       string  `json:"label" binding:"max=60"`
-	Mode        string  `json:"mode" binding:"omitempty,oneof=manual auto"`
-	RiskMode    string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
-	RiskPercent float64 `json:"risk_percent"`
+	BrokerType     string  `json:"broker_type" binding:"required,oneof=matchtrader ctrader binance_futures bybit_futures okx_futures"`
+	Label          string  `json:"label" binding:"max=60"`
+	Mode           string  `json:"mode" binding:"omitempty,oneof=manual auto"`
+	RiskMode       string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
+	RiskPercent    float64 `json:"risk_percent"`
+	RiskBasis      string  `json:"risk_basis" binding:"omitempty,oneof=dynamic initial_equity"`
+	RiskBaseEquity float64 `json:"risk_base_equity"`
 	// LotSize dipakai bila RiskMode=lot. Kosong berarti bawaan 0.01.
 	LotSize float64 `json:"lot_size"`
 	// MaxDailyTrades adalah batas eksekusi harian per akun broker (default mengikuti tier).
@@ -38,10 +40,12 @@ type CreateAccountRequest struct {
 
 // UpdateAccountRequest mengubah pengaturan akun tanpa menyentuh kredensial.
 type UpdateAccountRequest struct {
-	Label       *string  `json:"label" binding:"omitempty,max=60"`
-	Mode        *string  `json:"mode" binding:"omitempty,oneof=manual auto"`
-	RiskMode    *string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
-	RiskPercent *float64 `json:"risk_percent"`
+	Label          *string  `json:"label" binding:"omitempty,max=60"`
+	Mode           *string  `json:"mode" binding:"omitempty,oneof=manual auto"`
+	RiskMode       *string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
+	RiskPercent    *float64 `json:"risk_percent"`
+	RiskBasis      *string  `json:"risk_basis" binding:"omitempty,oneof=dynamic initial_equity"`
+	RiskBaseEquity *float64 `json:"risk_base_equity"`
 	// LotSize dipakai bila RiskMode=lot.
 	LotSize        *float64 `json:"lot_size"`
 	MaxDailyTrades *int     `json:"max_daily_trades"`
@@ -82,6 +86,8 @@ type AccountResponse struct {
 	Mode                 string                   `json:"mode"`
 	RiskMode             string                   `json:"risk_mode"`
 	RiskPercent          float64                  `json:"risk_percent"`
+	RiskBasis            string                   `json:"risk_basis"`
+	RiskBaseEquity       float64                  `json:"risk_base_equity"`
 	LotSize              float64                  `json:"lot_size"`
 	MaxDailyTrades       int                      `json:"max_daily_trades"`
 	MaxWinStop           int                      `json:"max_win_stop"`

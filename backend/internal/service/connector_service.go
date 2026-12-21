@@ -441,6 +441,8 @@ func (s *connectorService) Heartbeat(
 			Mode:                 account.Mode,
 			RiskMode:             account.RiskMode,
 			RiskPercent:          account.RiskPercent,
+			RiskBasis:            account.EffectiveRiskBasis(),
+			RiskBaseEquity:       account.RiskBaseEquity,
 			LotSize:              account.LotSize,
 			MaxDailyTrades:       account.MaxDailyTrades,
 			MagicNumber:          account.ConnectorMagic,
@@ -958,6 +960,10 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 	if lotSize <= 0 {
 		lotSize = 0.01
 	}
+	riskBasis, riskBaseEquity, err := resolveRiskBasis(req.RiskBasis, req.RiskBaseEquity)
+	if err != nil {
+		return nil, err
+	}
 	tierMaxDaily := model.DefaultTierMaxDailyTrades(tier)
 	if s.features != nil {
 		raw := s.features.Feature(ctx, tier, model.FeatureMaxDailyTrades, fmt.Sprintf("%d", tierMaxDaily))
@@ -1018,6 +1024,8 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 		Mode:                 mode,
 		RiskMode:             riskMode,
 		RiskPercent:          riskPercent,
+		RiskBasis:            riskBasis,
+		RiskBaseEquity:       riskBaseEquity,
 		LotSize:              lotSize,
 		MaxDailyTrades:       maxDaily,
 		MaxWinStop:           &maxWinStop,
@@ -1058,6 +1066,8 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 			Mode:                 account.Mode,
 			RiskMode:             account.RiskMode,
 			RiskPercent:          account.RiskPercent,
+			RiskBasis:            account.EffectiveRiskBasis(),
+			RiskBaseEquity:       account.RiskBaseEquity,
 			LotSize:              account.LotSize,
 			MaxDailyTrades:       account.MaxDailyTrades,
 			BreakevenTriggerR:    account.BreakevenTriggerR,
