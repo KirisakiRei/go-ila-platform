@@ -48,6 +48,7 @@ function PublicRoutes() {
         <Route path="tentang" element={<AboutPage />} />
         <Route path="bantuan" element={<HelpCenterPage />} />
         <Route path="bantuan/:topik" element={<HelpCenterPage />} />
+        <Route path="bantuan/:topik/:subtopik" element={<HelpCenterPage />} />
         <Route path="legal" element={<LegalCenterPage />} />
         <Route path="legal/:slug" element={<LegalCenterPage />} />
 

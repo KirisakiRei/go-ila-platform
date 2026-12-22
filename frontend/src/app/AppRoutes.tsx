@@ -471,6 +471,16 @@ export function AppRoutes() {
             </RequireAuth>
           }
         />
+        <Route
+          path="/panduan/:topik/:subtopik"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <HelpPage />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
 
         <Route
           path="/laporkan-bug"

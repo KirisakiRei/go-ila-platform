@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
+import { BrokerLogoTile } from '@/features/accounts/components/BrokerLogo'
 import { type PublicLang, usePublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
 import { cn } from '@/lib/utils'
@@ -30,6 +31,13 @@ import {
   searchHelpTopics,
   type HelpTopic,
 } from './helpTopics'
+import {
+  findBrokerGuide,
+  getBrokerGroups,
+  getBrokerGuides,
+  searchBrokerGuides,
+  type BrokerSubGuide,
+} from './brokerGuides'
 import { HelpTimezoneView } from './HelpTimezoneView'
 
 type HelpSurface = 'public' | 'app'
@@ -51,10 +59,15 @@ export function HelpCenterView({
 
   const segments = pathname.split('/').filter(Boolean)
   const rawTopic = segments[1]
+  const rawSubTopic = segments[2]
   const resolvedSlug = resolveHelpSlug(rawTopic)
 
   if (resolvedSlug === 'zona-waktu') {
     return <HelpTimezoneView surface={surface} />
+  }
+
+  if (resolvedSlug === 'akun-broker' && rawSubTopic) {
+    return <BrokerSubGuideView subSlug={rawSubTopic} surface={surface} lang={lang} />
   }
 
   if (resolvedSlug) {
@@ -89,10 +102,16 @@ function HelpHubView({
   }, [hash])
   const basePath = surface === 'app' ? '/panduan' : '/bantuan'
   const topics = useMemo(() => getHelpTopics(lang), [lang])
+  const brokerGuides = useMemo(() => getBrokerGuides(lang), [lang])
   const categories = useMemo(() => getHelpCategories(lang), [lang])
   const quickStart = useMemo(() => getQuickStart(lang), [lang])
 
   const searchHits = useMemo(() => searchHelpTopics(topics, query), [topics, query])
+  const brokerSearchHits = useMemo(
+    () => searchBrokerGuides(brokerGuides, query),
+    [brokerGuides, query],
+  )
+  const totalSearchMatches = searchHits.length + brokerSearchHits.length
   const isSearching = query.trim() !== ''
   const quickStartTopic = topics.find((item) => item.slug === 'memulai')
 
@@ -164,11 +183,11 @@ function HelpHubView({
             <p aria-live="polite" className="mt-2 min-h-[18px] text-[12.5px] text-muted-foreground">
               {isSearching
                 ? isEN
-                  ? `Showing ${searchHits.length} matching ${searchHits.length === 1 ? 'guide' : 'guides'}`
-                  : `Menampilkan ${searchHits.length} panduan yang cocok`
+                  ? `Showing ${totalSearchMatches} matching ${totalSearchMatches === 1 ? 'guide' : 'guides'}`
+                  : `Menampilkan ${totalSearchMatches} panduan yang cocok`
                 : isEN
-                  ? `${topics.length} guides aligned with your dashboard`
-                  : `${topics.length} panduan lengkap sesuai menu dashboard`}
+                  ? `${topics.length} guides and ${brokerGuides.length} broker setup walkthroughs`
+                  : `${topics.length} panduan utama dan ${brokerGuides.length} panduan koneksi broker`}
             </p>
           </div>
         </header>
@@ -256,7 +275,7 @@ function HelpHubView({
               {isEN ? 'Matching guides' : 'Panduan yang cocok'}
             </h2>
 
-            {searchHits.length === 0 ? (
+            {totalSearchMatches === 0 ? (
               <div className="mt-4 rounded-xl border border-border bg-card p-5 text-[14px] text-muted-foreground">
                 {isEN
                   ? 'No guides matched that keyword. Try checking the FAQs below or reach out to support.'
@@ -264,6 +283,15 @@ function HelpHubView({
               </div>
             ) : (
               <div className="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+                {brokerSearchHits.map(({ guide, snippet }) => (
+                  <BrokerSearchRow
+                    key={`broker-${guide.slug}`}
+                    guide={guide}
+                    basePath={basePath}
+                    snippet={snippet}
+                    lang={lang}
+                  />
+                ))}
                 {searchHits.map(({ topic, snippet }) => (
                   <TopicListRow
                     key={topic.slug}
@@ -597,9 +625,9 @@ function HelpTopicView({
         'font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground'
 
       if (href.startsWith('/panduan/') || href.startsWith('/bantuan/')) {
-        const targetSlug = href.split('/')[2] ?? ''
+        const rewritten = href.replace(/^\/(panduan|bantuan)/, basePath)
         return (
-          <Link key={key} to={`${basePath}/${targetSlug}`} className={linkClass}>
+          <Link key={key} to={rewritten} className={linkClass}>
             {label}
           </Link>
         )
@@ -840,6 +868,11 @@ function HelpTopicView({
                 </details>
               )}
 
+              {/* Sub-tutorial khusus per broker pada halaman Akun Broker & Konektor */}
+              {topic.slug === 'akun-broker' && (
+                <BrokerDirectorySection basePath={basePath} lang={lang} />
+              )}
+
               <MarkdownView
                 source={topic.contentMd}
                 blocks={blocks}
@@ -918,6 +951,477 @@ function HelpTopicView({
                   </a>
                 </div>
               </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function BrokerSearchRow({
+  guide,
+  basePath,
+  snippet,
+  lang,
+}: {
+  guide: BrokerSubGuide
+  basePath: string
+  snippet: string | null
+  lang: PublicLang
+}) {
+  const isEN = lang === 'en'
+
+  return (
+    <Link
+      to={`${basePath}/akun-broker/${guide.slug}`}
+      className="group flex items-start gap-4 px-5 py-4 transition-colors hover:bg-secondary/45 sm:items-center"
+    >
+      <BrokerLogoTile brokerType={guide.brokerType} size="md" />
+
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h3 className="text-[15px] font-semibold text-foreground">
+            {isEN ? `Connect ${guide.name}` : `Koneksi ${guide.name}`}
+          </h3>
+          <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            {isEN ? 'Broker guide' : 'Panduan broker'}
+          </span>
+          <span className="inline-flex items-center gap-1 text-[12px] text-muted-foreground tabular">
+            <Clock className="h-3 w-3" aria-hidden="true" />
+            {isEN ? `${guide.readMinutes} min` : `${guide.readMinutes} menit`}
+          </span>
+        </div>
+        <p className="mt-1 max-w-[70ch] text-[13.5px] leading-relaxed text-muted-foreground">
+          {guide.summary}
+        </p>
+        {snippet && (
+          <p className="mt-2 rounded-lg bg-secondary/70 px-3 py-1.5 text-[12.5px] leading-relaxed text-foreground/85">
+            {snippet}
+          </p>
+        )}
+      </div>
+
+      <span className="mt-1 hidden shrink-0 items-center gap-1 text-[13px] font-medium text-muted-foreground transition-colors group-hover:text-foreground sm:mt-0 sm:inline-flex">
+        {isEN ? 'Read' : 'Baca'}
+        <ArrowRight
+          className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
+          aria-hidden="true"
+        />
+      </span>
+    </Link>
+  )
+}
+
+/** Daftar sub-tutorial broker dikelompokkan Forex/Gold/Indices dan Crypto Futures. */
+function BrokerDirectorySection({
+  basePath,
+  lang,
+}: {
+  basePath: string
+  lang: PublicLang
+}) {
+  const isEN = lang === 'en'
+  const groups = useMemo(() => getBrokerGroups(lang), [lang])
+  const guides = useMemo(() => getBrokerGuides(lang), [lang])
+
+  return (
+    <section
+      aria-labelledby="pilih-panduan-broker"
+      className="mt-8 space-y-6 border-b border-border pb-8"
+    >
+      <div>
+        <h2
+          id="pilih-panduan-broker"
+          className="text-[19px] font-semibold tracking-[-0.015em] text-foreground sm:text-[20px]"
+        >
+          {isEN ? 'Choose your broker setup guide' : 'Pilih panduan koneksi sesuai broker Anda'}
+        </h2>
+        <p className="mt-1.5 max-w-[68ch] text-[14px] leading-relaxed text-muted-foreground">
+          {isEN
+            ? 'Open the platform you trade on for exact step-by-step instructions from preparation to live verification.'
+            : 'Pilih platform broker yang Anda pakai untuk melihat panduan langkah demi langkah dari persiapan sampai status terhubung.'}
+        </p>
+      </div>
+
+      <div className="space-y-5">
+        {groups.map((group) => {
+          const items = guides.filter((item) => item.group === group.id)
+          if (items.length === 0) return null
+
+          return (
+            <div key={group.id}>
+              <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between">
+                <h3 className="text-[14px] font-semibold text-foreground">{group.title}</h3>
+                <p className="text-[12.5px] text-muted-foreground">{group.description}</p>
+              </div>
+              <div className="mt-2.5 divide-y divide-border overflow-hidden rounded-xl border border-border bg-secondary/20">
+                {items.map((guide) => (
+                  <Link
+                    key={guide.slug}
+                    to={`${basePath}/akun-broker/${guide.slug}`}
+                    className="group flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-secondary/60"
+                  >
+                    <BrokerLogoTile brokerType={guide.brokerType} size="md" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="text-[14.5px] font-semibold text-foreground">
+                          {guide.name}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[12px] text-muted-foreground tabular">
+                          <Clock className="h-3 w-3" aria-hidden="true" />
+                          {isEN ? `${guide.readMinutes} min` : `${guide.readMinutes} menit`}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">
+                        {guide.methodLabel}
+                      </p>
+                    </div>
+                    <span className="hidden shrink-0 items-center gap-1 text-[12.5px] font-medium text-muted-foreground transition-colors group-hover:text-foreground sm:inline-flex">
+                      {isEN ? 'Open guide' : 'Buka panduan'}
+                      <ArrowRight
+                        className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+/** Halaman detail sub-tutorial untuk satu broker tertentu (`/panduan/akun-broker/:broker`). */
+function BrokerSubGuideView({
+  subSlug,
+  surface,
+  lang,
+}: {
+  subSlug: string
+  surface: HelpSurface
+  lang: PublicLang
+}) {
+  const navigate = useNavigate()
+  const isEN = lang === 'en'
+  const basePath = surface === 'app' ? '/panduan' : '/bantuan'
+  const guides = useMemo(() => getBrokerGuides(lang), [lang])
+  const guide = useMemo(() => findBrokerGuide(lang, subSlug), [lang, subSlug])
+  const currentIndex = guide ? guides.findIndex((item) => item.slug === guide.slug) : -1
+  const prevGuide = currentIndex > 0 ? guides[currentIndex - 1] : null
+  const nextGuide =
+    currentIndex >= 0 && currentIndex < guides.length - 1 ? guides[currentIndex + 1] : null
+
+  const blocks = useMemo(() => (guide ? parseMarkdown(guide.contentMd) : []), [guide])
+  const outline = useMemo(() => outlineFromBlocks(blocks), [blocks])
+
+  if (!guide) return <HelpUnknownTopic surface={surface} lang={lang} />
+
+  return (
+    <div
+      className={cn(
+        surface === 'public' ? 'bg-secondary/40 text-foreground' : 'text-foreground',
+      )}
+    >
+      <div
+        className={cn(
+          'mx-auto w-full',
+          surface === 'public'
+            ? 'max-w-6xl px-4 pt-8 pb-20 sm:px-6 sm:pt-12 sm:pb-24'
+            : 'max-w-6xl pb-12',
+        )}
+      >
+        {/* Breadcrumb 3 tingkat & Switcher Mobile */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <nav
+            aria-label={isEN ? 'Breadcrumb' : 'Jejak navigasi'}
+            className="text-[13px] text-muted-foreground"
+          >
+            <ol className="flex flex-wrap items-center gap-1">
+              {surface === 'public' && (
+                <>
+                  <li>
+                    <Link
+                      to="/"
+                      className="inline-flex min-h-[36px] items-center rounded-md px-1.5 transition-colors hover:text-foreground"
+                    >
+                      {isEN ? 'Home' : 'Beranda'}
+                    </Link>
+                  </li>
+                  <li aria-hidden="true">/</li>
+                </>
+              )}
+              <li>
+                <Link
+                  to={basePath}
+                  className="inline-flex min-h-[36px] items-center rounded-md px-1.5 transition-colors hover:text-foreground"
+                >
+                  {isEN ? 'Help Center' : 'Pusat Bantuan'}
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li>
+                <Link
+                  to={`${basePath}/akun-broker`}
+                  className="inline-flex min-h-[36px] items-center rounded-md px-1.5 transition-colors hover:text-foreground"
+                >
+                  {isEN ? 'Broker Accounts & Connectors' : 'Akun Broker & Konektor'}
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li aria-current="page" className="px-1.5 font-medium text-foreground">
+                {guide.name}
+              </li>
+            </ol>
+          </nav>
+
+          <div className="lg:hidden">
+            <label htmlFor="pilih-broker-mobile" className="sr-only">
+              {isEN ? 'Switch broker guide' : 'Pilih panduan broker lain'}
+            </label>
+            <select
+              id="pilih-broker-mobile"
+              value={guide.slug}
+              onChange={(event) => {
+                const value = event.target.value
+                if (value === '__overview__') navigate(`${basePath}/akun-broker`)
+                else navigate(`${basePath}/akun-broker/${value}`)
+              }}
+              className="min-h-[42px] w-full rounded-xl border border-input bg-card px-3.5 py-2 text-[13.5px] font-medium text-foreground sm:w-auto"
+            >
+              <option value="__overview__">
+                {isEN ? '← All Broker Guides' : '← Ringkasan Akun Broker'}
+              </option>
+              {guides.map((item) => (
+                <option key={item.slug} value={item.slug}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="mt-6 grid gap-8 lg:grid-cols-12 lg:gap-10">
+          {/* Sidebar Desktop: Daftar Isi & Daftar 6 Broker */}
+          <aside className="hidden lg:col-span-3 lg:block">
+            <div className="sticky top-20 space-y-8">
+              <HelpToc outline={outline} lang={lang} />
+
+              <nav aria-label={isEN ? 'Broker connection guides' : 'Panduan koneksi per broker'}>
+                <p className="text-[12px] font-semibold text-foreground">
+                  {isEN ? 'Broker guides' : 'Panduan per broker'}
+                </p>
+                <ul className="mt-2.5 space-y-0.5">
+                  <li>
+                    <Link
+                      to={`${basePath}/akun-broker`}
+                      className="flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[13px] text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {isEN ? 'Broker overview' : 'Ringkasan Akun Broker'}
+                    </Link>
+                  </li>
+                  {guides.map((item) => {
+                    const active = item.slug === guide.slug
+                    return (
+                      <li key={item.slug}>
+                        <Link
+                          to={`${basePath}/akun-broker/${item.slug}`}
+                          aria-current={active ? 'page' : undefined}
+                          className={cn(
+                            'block rounded-lg px-2.5 py-2 text-[13px] leading-snug transition-colors',
+                            active
+                              ? 'bg-secondary font-semibold text-foreground'
+                              : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+                          )}
+                        >
+                          {item.name}
+                        </Link>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </nav>
+            </div>
+          </aside>
+
+          {/* Konten Sub-Tutorial Broker */}
+          <article className="lg:col-span-9">
+            <div className="rounded-2xl border border-border bg-card px-5 py-7 sm:px-9 sm:py-9">
+              <header className="border-b border-border pb-6">
+                <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/60 px-2.5 py-0.5 font-medium text-foreground tabular">
+                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                    {isEN ? `${guide.readMinutes} min read` : `Bacaan ${guide.readMinutes} menit`}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-0.5 text-muted-foreground">
+                    <Compass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {guide.menuPath}
+                  </span>
+                </div>
+
+                <div className="mt-4 flex items-center gap-3.5">
+                  <BrokerLogoTile brokerType={guide.brokerType} size="lg" />
+                  <h1 className="text-balance text-[24px] font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[30px]">
+                    {isEN ? `Connect ${guide.name}` : `Cara Menghubungkan ${guide.name}`}
+                  </h1>
+                </div>
+
+                <p className="mt-3 max-w-[68ch] text-[15px] leading-relaxed text-muted-foreground">
+                  {guide.summary}
+                </p>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {surface === 'app' ? (
+                    <Link
+                      to="/akun"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[13px] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+                    >
+                      {isEN ? 'Open Broker Accounts' : 'Buka Akun Broker'}
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <a
+                      href="/app/akun"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-3.5 py-2 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary"
+                    >
+                      {isEN ? 'Open Broker Accounts' : 'Buka Akun Broker'}
+                      <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
+              </header>
+
+              {/* Daftar Persiapan Awal */}
+              {guide.prerequisites.length > 0 && (
+                <div className="mt-6 max-w-[68ch] rounded-xl border border-border bg-secondary/40 p-4 sm:p-5">
+                  <p className="text-[13px] font-semibold text-foreground">
+                    {isEN ? 'Before you start' : 'Yang perlu disiapkan'}
+                  </p>
+                  <ul className="mt-2.5 space-y-2">
+                    {guide.prerequisites.map((item) => (
+                      <li
+                        key={item}
+                        className="flex items-start gap-2.5 text-[13.5px] leading-relaxed text-foreground/85"
+                      >
+                        <Check
+                          className="mt-1 h-3.5 w-3.5 shrink-0 text-foreground"
+                          aria-hidden="true"
+                        />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Daftar isi mobile */}
+              {outline.length > 0 && (
+                <details className="mt-5 rounded-xl border border-border bg-secondary/35 lg:hidden">
+                  <summary className="flex min-h-[46px] cursor-pointer list-none items-center justify-between px-4 py-3 text-[13.5px] font-semibold text-foreground">
+                    <span>{isEN ? 'Jump to step' : 'Lompat ke langkah'}</span>
+                    <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                  </summary>
+                  <ol className="divide-y divide-border/60 border-t border-border/60 px-2 py-1">
+                    {outline.map((item) => (
+                      <li key={item.id}>
+                        <a
+                          href={`#${item.id}`}
+                          className="flex min-h-[42px] items-center rounded-lg px-2.5 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                        >
+                          {item.label}
+                        </a>
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              )}
+
+              <MarkdownView
+                source={guide.contentMd}
+                blocks={blocks}
+                lang={lang}
+                tone="adaptive"
+                proseWidth="reading"
+                className="mt-8"
+              />
+
+              {/* Navigasi Broker Sebelumnya & Berikutnya */}
+              <nav
+                aria-label={isEN ? 'Adjacent broker guides' : 'Panduan broker sebelumnya dan berikutnya'}
+                className="mt-10 grid gap-3 border-t border-border pt-6 sm:grid-cols-2"
+              >
+                {prevGuide ? (
+                  <Link
+                    to={`${basePath}/akun-broker/${prevGuide.slug}`}
+                    className="group flex flex-col justify-between rounded-xl border border-border bg-secondary/30 p-4 transition-colors hover:border-foreground/40 hover:bg-secondary/60"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+                      <ArrowLeft
+                        className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                      {isEN ? 'Previous broker' : 'Broker sebelumnya'}
+                    </span>
+                    <span className="mt-1 text-[14.5px] font-semibold text-foreground">
+                      {prevGuide.name}
+                    </span>
+                  </Link>
+                ) : (
+                  <Link
+                    to={`${basePath}/akun-broker`}
+                    className="group flex flex-col justify-between rounded-xl border border-border bg-secondary/30 p-4 transition-colors hover:border-foreground/40 hover:bg-secondary/60"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+                      <ArrowLeft
+                        className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                      {isEN ? 'Back to overview' : 'Kembali ke ringkasan'}
+                    </span>
+                    <span className="mt-1 text-[14.5px] font-semibold text-foreground">
+                      {isEN ? 'Broker Accounts & Connectors' : 'Akun Broker & Konektor'}
+                    </span>
+                  </Link>
+                )}
+
+                {nextGuide ? (
+                  <Link
+                    to={`${basePath}/akun-broker/${nextGuide.slug}`}
+                    className="group flex flex-col justify-between rounded-xl border border-border bg-secondary/30 p-4 text-left transition-colors hover:border-foreground/40 hover:bg-secondary/60 sm:items-end sm:text-right"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+                      {isEN ? 'Next broker' : 'Broker berikutnya'}
+                      <ArrowRight
+                        className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </span>
+                    <span className="mt-1 text-[14.5px] font-semibold text-foreground">
+                      {nextGuide.name}
+                    </span>
+                  </Link>
+                ) : (
+                  <Link
+                    to={`${basePath}/risiko-proteksi`}
+                    className="group flex flex-col justify-between rounded-xl border border-border bg-secondary/30 p-4 text-left transition-colors hover:border-foreground/40 hover:bg-secondary/60 sm:items-end sm:text-right"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+                      {isEN ? 'Next step' : 'Langkah berikutnya'}
+                      <ArrowRight
+                        className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </span>
+                    <span className="mt-1 text-[14.5px] font-semibold text-foreground">
+                      {isEN ? 'Risk, Sizing, & Position Protection' : 'Risiko, Lot, & Proteksi Posisi'}
+                    </span>
+                  </Link>
+                )}
+              </nav>
             </div>
           </article>
         </div>

@@ -107,4 +107,72 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     expect(screen.queryByRole('link', { name: 'bahaya' })).toBeNull()
     expect(container.textContent).toContain('bahaya')
   })
+
+  it('menampilkan direktori 6 sub-tutorial broker di halaman Akun Broker & Konektor', () => {
+    renderWithRouter(<HelpCenterView surface="app" />, '/panduan/akun-broker')
+
+    expect(
+      screen.getByRole('heading', { level: 2, name: /Pilih panduan koneksi sesuai broker Anda/i }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /MetaTrader 5/i })).toHaveAttribute(
+      'href',
+      '/panduan/akun-broker/mt5',
+    )
+    expect(screen.getByRole('link', { name: /cTrader/i })).toHaveAttribute(
+      'href',
+      '/panduan/akun-broker/ctrader',
+    )
+    expect(screen.getByRole('link', { name: /Match-Trader/i })).toHaveAttribute(
+      'href',
+      '/panduan/akun-broker/matchtrader',
+    )
+    expect(screen.getByRole('link', { name: /Binance Futures/i })).toHaveAttribute(
+      'href',
+      '/panduan/akun-broker/binance-futures',
+    )
+    expect(screen.getByRole('link', { name: /Bybit Futures/i })).toHaveAttribute(
+      'href',
+      '/panduan/akun-broker/bybit-futures',
+    )
+    expect(screen.getByRole('link', { name: /OKX Futures/i })).toHaveAttribute(
+      'href',
+      '/panduan/akun-broker/okx-futures',
+    )
+  })
+
+  it('merender halaman sub-tutorial MT5 lengkap dengan breadcrumb 3 tingkat dan navigasi broker', () => {
+    renderWithRouter(<HelpCenterView surface="app" />, '/panduan/akun-broker/mt5')
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: /Cara Menghubungkan MetaTrader 5/i }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('https://rekavia.com').length).toBeGreaterThanOrEqual(1)
+
+    const breadcrumb = screen.getByRole('navigation', { name: /Jejak navigasi/i })
+    expect(
+      within(breadcrumb).getByRole('link', { name: /Akun Broker & Konektor/i }),
+    ).toHaveAttribute('href', '/panduan/akun-broker')
+
+    const adjacent = screen.getByRole('navigation', {
+      name: /Panduan broker sebelumnya dan berikutnya/i,
+    })
+    expect(within(adjacent).getByRole('link', { name: /cTrader/i })).toHaveAttribute(
+      'href',
+      '/panduan/akun-broker/ctrader',
+    )
+  })
+
+  it('menemukan sub-tutorial OKX Futures saat mencari kata Passphrase di hub', () => {
+    vi.spyOn(publicContentApi, 'faq').mockResolvedValue([])
+
+    renderWithRouter(<HelpCenterView surface="app" />, '/panduan')
+
+    const searchInput = screen.getByLabelText(/cari panduan dan pertanyaan umum/i)
+    fireEvent.change(searchInput, { target: { value: 'Passphrase' } })
+
+    expect(screen.getByRole('link', { name: /Koneksi OKX Futures/i })).toHaveAttribute(
+      'href',
+      '/panduan/akun-broker/okx-futures',
+    )
+  })
 })

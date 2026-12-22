@@ -256,16 +256,15 @@ Sinyal entry hanya terbit setelah candle konfirmasi benar-benar tertutup. Setiap
 
 ## 3. Bedanya Riwayat Setup Sinyal dan halaman Posisi & Eksekusi
 
-Ini adalah perbedaan yang paling penting dipahami agar tidak salah membaca status transaksi:
+Kedua halaman ini saling melengkapi dengan fokus informasi yang berbeda:
 
-| Aspek | Radar & Sinyal — Riwayat Setup | Posisi & Eksekusi |
+| Aspek | Radar & Sinyal | Posisi & Eksekusi |
 | --- | --- | --- |
-| **Sumber data** | Evaluasi murni dari mesin sinyal terhadap chart pasar. | Eksekusi aktual di akun broker milik Anda. |
-| **Pengaruh Break Even atau Partial** | Tidak terpengaruh. Status tetap **RUNNING** selama harga belum menyentuh TP atau SL asli setup. | Tercatat sesuai hasil nyata di broker, termasuk Break Even, Trailing SL, atau penutupan manual. |
-| **Kegunaan utama** | Menilai akurasi objektif strategi pada setiap pair dan Time Cycle. | Mengevaluasi hasil saldo, untung rugi bersih, dan disiplin eksekusi akun Anda. |
+| **Fokus informasi** | Perjalanan rencana sinyal berdasarkan pergerakan harga pasar. | Hasil transaksi aktual yang berjalan dan tertutup di akun broker Anda. |
+| **Kegunaan bagi Anda** | Memantau peluang terbaru dan melihat gambaran performa strategi pada tiap pair serta Time Cycle. | Meninjau perkembangan saldo, hasil untung rugi bersih, serta pengelolaan risiko akun Anda. |
 
-> [!penting] Kenapa di Radar masih RUNNING padahal posisi Anda sudah tertutup?
-> Jika Anda mengaktifkan Auto Break Even atau menutup transaksi lebih awal di broker, halaman **Posisi & Eksekusi** akan mencatat transaksi Anda selesai sesuai harga penutupan broker. Sementara itu, **Riwayat Setup Sinyal** di halaman **Radar & Sinyal** tetap melacak setup aslinya sampai harga menyentuh TP atau SL dari sinyal awal.
+> [!catatan] Wajar bila status kedua halaman tidak selalu sama
+> Setiap pengguna dapat mengatur manajemen posisi masing-masing di akun broker, misalnya mengaktifkan Auto Break Even, Trailing SL, atau menutup transaksi secara manual. Karena itu, **Posisi & Eksekusi** selalu mengikuti hasil akhir di broker Anda, sedangkan **Radar & Sinyal** tetap menyajikan catatan rencana sinyal secara utuh.
 
 ## 4. Tips memilih Time Cycle sesuai gaya trading
 
@@ -279,14 +278,14 @@ Ini adalah perbedaan yang paling penting dipahami agar tidak salah membaca statu
     title: 'Akun Broker & Konektor',
     icon: Wallet,
     readMinutes: 4,
-    summary: 'Langkah menghubungkan MetaTrader 5 lewat Konektor Lokal maupun broker API seperti cTrader, Match-Trader, dan Crypto.',
+    summary: 'Pilih panduan koneksi sesuai broker Anda, mulai dari MetaTrader 5, cTrader, dan Match-Trader hingga Binance, Bybit, dan OKX Futures.',
     menuPath: 'Trading → Akun Broker',
     appRoute: '/akun',
     appActionLabel: 'Buka Akun Broker',
     highlights: [
-      'Memilih jalur koneksi paling cocok untuk broker Anda',
-      'Cara kerja Konektor Lokal untuk MT5 EA, Windows Desktop, dan Android',
-      'Menjaga koneksi tetap online dan keamanan kredensial akun',
+      'Panduan langkah demi langkah terpisah untuk 6 platform broker yang didukung',
+      'Cara mengelola tab Pengaturan Pair, Risiko & Mode, dan Riwayat Order setelah terhubung',
+      'Keamanan kredensial terenkripsi serta kendali jeda dan putus koneksi',
     ],
     keywords: [
       'broker',
@@ -301,41 +300,27 @@ Ini adalah perbedaan yang paling penting dipahami agar tidak salah membaca statu
       'android',
       'ctrader',
       'match-trader',
+      'binance',
+      'bybit',
+      'okx',
       'crypto',
       'api',
       'token',
     ],
-    contentMd: `## 1. Pilih jalur koneksi sesuai platform broker
+    contentMd: `## 1. Pengaturan setelah akun berhasil terhubung
 
-Buka menu **Akun Broker** lalu klik **+ Hubungkan Akun**. Pilih platform broker Anda dari daftar yang tersedia:
+Begitu akun Anda terhubung, klik kartu akun di halaman **Akun Broker** untuk membuka pusat pengaturannya. Tersedia tiga tab utama:
 
-| Platform Broker | Jalur Koneksi | Keunggulan Utama |
-| --- | --- | --- |
-| **MetaTrader 5** | Konektor Lokal: MT5 EA, Desktop Windows, atau Android | Eksekusi langsung dari perangkat Anda, mendukung Auto Break Even dan Trailing SL secara real-time. |
-| **cTrader** | Otorisasi resmi cTrader | Tidak perlu memasang aplikasi tambahan di komputer, langsung tersambung lewat akun cTrader. |
-| **Match-Trader** | Access Token dari pengaturan akun broker | Koneksi langsung lewat API tanpa perlu membuka terminal terus-menerus. |
-| **Exchange Crypto** | API Key dan IP Whitelist server | Mendukung pengaturan margin Isolated atau Cross sesuai kebutuhan akun futures Anda. |
+- **Pengaturan Pair** untuk mencentang pair yang ingin dimainkan dan menyalakan saklar Pantau serta Eksekusi per Time Cycle.
+- **Risiko & Mode** untuk mengatur mode Manual atau Auto, ukuran risiko, batas transaksi harian, serta proteksi posisi.
+- **Riwayat Order** untuk meninjau daftar tiket transaksi dan status eksekusi pada akun tersebut.
 
-## 2. Menghubungkan MetaTrader 5 lewat Konektor Lokal
+## 2. Keamanan kredensial dan kendali penuh
 
-Untuk pengguna MetaTrader 5, tersedia tiga pilihan konektor yang bisa disesuaikan dengan perangkat Anda:
+Seluruh API Key, API Secret, Passphrase, dan Access Token disimpan dalam bentuk terenkripsi dan tidak pernah ditampilkan kembali setelah tersimpan. Anda selalu memegang kendali penuh untuk menjeda eksekusi atau memutus koneksi akun broker kapan saja langsung dari halaman **Akun Broker**.
 
-1. **Aplikasi Desktop Windows** — pilihan paling praktis untuk komputer atau VPS karena dapat menyinkronkan file EA MT5 secara otomatis.
-2. **MT5 Expert Advisor** — cocok bila Anda memasang EA langsung di terminal MetaTrader 5 pada VPS trading Anda.
-3. **Aplikasi Android** — memudahkan pemantauan dan konektor langsung dari ponsel. Pastikan pengecualian penghemat baterai diaktifkan agar konektor tidak tertidur di latar belakang.
-
-Begitu konektor aktif, status koneksi berubah menjadi **Online** dan saldo serta ekuitas akun Anda otomatis tersinkronisasi di dashboard.
-
-## 3. Pengaturan khusus di dalam Detail Akun
-
-Klik salah satu akun di halaman **Akun Broker** untuk membuka pusat pengaturannya. Di sana terdapat tiga tab utama:
-
-- **Pengaturan Pair** untuk mencentang pair aktif dan mengatur saklar Pantau serta Eksekusi per Time Cycle.
-- **Risiko & Mode** untuk mengatur mode Manual atau Auto, ukuran risiko, batas harian, serta proteksi posisi.
-- **Riwayat Order** untuk meninjau seluruh tiket transaksi dari akun tersebut.
-
-> [!perhatian] Keamanan kredensial dan kendali penuh di tangan Anda
-> Seluruh kredensial API disimpan terenkripsi dan tidak pernah ditampilkan kembali setelah tersimpan. Anda dapat menjeda eksekusi atau memutus koneksi akun kapan saja langsung dari halaman **Akun Broker**.`,
+> [!catatan] Belum yakin memilih mode Manual atau Auto?
+> Setelah broker tersambung, Anda bisa membaca panduan lengkap pengaturan lot dan proteksi di [Risiko, Lot, & Proteksi Posisi](/panduan/risiko-proteksi).`,
   },
   {
     slug: 'risiko-proteksi',
@@ -488,12 +473,12 @@ Buka menu **ILA AI** di sidebar saat Anda ingin menanyakan hal cepat tanpa perlu
     title: 'Solusi Kendala Umum',
     icon: Wrench,
     readMinutes: 4,
-    summary: 'Panduan cepat mengatasi status Radar vs Posisi yang berbeda, sinyal tidak tereksekusi, konektor offline, hingga notifikasi.',
+    summary: 'Panduan cepat mengatasi sinyal tidak tereksekusi, konektor offline, notifikasi Telegram, hingga perbedaan tampilan Radar dan Posisi.',
     menuPath: 'Akun → Laporkan Bug',
     appRoute: '/laporkan-bug',
     appActionLabel: 'Laporkan Kendala',
     highlights: [
-      'Penjelasan cepat saat Radar masih RUNNING tetapi posisi broker sudah tertutup',
+      'Alasan tampilan status di Radar & Sinyal bisa berbeda dengan halaman Posisi',
       'Daftar penyebab utama sinyal terbit namun tidak terbuka di broker',
       'Langkah pemulihan saat konektor MT5 atau notifikasi Telegram terhenti',
     ],
@@ -512,11 +497,11 @@ Buka menu **ILA AI** di sidebar saat Anda ingin menanyakan hal cepat tanpa perlu
       'break even',
       'bug',
     ],
-    contentMd: `## 1. Status di Radar masih RUNNING, tetapi di Posisi sudah SL atau BE
+    contentMd: `## 1. Status di Radar & Sinyal berbeda dengan halaman Posisi
 
-Ini **bukan error**. Halaman **Radar & Sinyal** menampilkan evaluasi objektif sinyal berdasarkan harga pasar terhadap SL dan TP asli setup. Sementara itu, halaman **Posisi & Eksekusi** mengikuti apa yang benar-benar terjadi di akun broker Anda.
+Hal ini wajar terjadi karena kedua halaman memiliki peran berbeda. **Radar & Sinyal** menampilkan perjalanan rencana sinyal sejak awal terbit, sedangkan **Posisi & Eksekusi** mencatat hasil transaksi nyata di akun broker Anda.
 
-Jika posisi Anda sudah tersentuh Auto Break Even, Trailing SL, atau ditutup manual di broker, maka di **Posisi & Eksekusi** transaksi tercatat selesai, sedangkan di **Radar & Sinyal** setup tetap berstatus **RUNNING** sampai harga pasar menyentuh TP atau SL asli dari sinyal.
+Bila Anda mengaktifkan fitur perlindungan seperti Auto Break Even, Trailing SL, atau menutup transaksi secara manual di broker, halaman **Posisi & Eksekusi** langsung menyesuaikan dengan hasil di akun Anda, sementara **Radar & Sinyal** tetap menampilkan catatan rencana sinyal secara menyeluruh.
 
 ## 2. Sinyal terbit tetapi tidak tereksekusi di akun broker
 
@@ -701,16 +686,15 @@ A signal is published only after the confirmation candle closes, complete with *
 
 ## 3. Signal Setup History vs Positions & Execution
 
-Understanding this distinction prevents almost all confusion when reviewing results:
+Both pages complement each other with distinct focus areas:
 
-| Aspect | Radar & Signals — Setup History | Positions & Execution |
+| Aspect | Radar & Signals | Positions & Execution |
 | --- | --- | --- |
-| **Data source** | Pure strategy engine evaluation against market price. | Actual order fills and closes on your connected broker account. |
-| **Effect of Break Even or partials** | Unaffected. Stays **RUNNING** until price hits the original setup TP or SL. | Reflects your real broker exit, including Break Even, Trailing SL, or manual close. |
-| **Best used for** | Measuring objective signal performance per pair and Time Cycle. | Tracking real account balance, net P&L, and execution discipline. |
+| **Primary focus** | Tracks how each published signal plan unfolds on market price. | Records actual open and closed trades on your broker account. |
+| **How it helps you** | Review upcoming setups and overall strategy performance per pair and Time Cycle. | Track real account balance, net P&L, and your personal trade management. |
 
-> [!penting] Why does Radar still show RUNNING after my broker trade closed?
-> If Auto Break Even moved your stop to entry or you closed a position manually on your broker, **Positions & Execution** marks your trade closed at the real broker exit price. Meanwhile, **Radar & Signals** keeps tracking the original setup until price hits the initial signal TP or SL.`,
+> [!catatan] Why the two views may show different statuses
+> Each trader can manage positions differently on their broker account using Auto Break Even, Trailing SL, or manual exits. **Positions & Execution** always reflects your real broker outcome, while **Radar & Signals** keeps a consistent record of the original signal plan.`,
   },
   {
     slug: 'akun-broker',
@@ -718,37 +702,27 @@ Understanding this distinction prevents almost all confusion when reviewing resu
     title: 'Broker Accounts & Connectors',
     icon: Wallet,
     readMinutes: 4,
-    summary: 'Connecting MetaTrader 5 via Local Connector or linking API brokers such as cTrader, Match-Trader, and Crypto.',
+    summary: 'Choose a step-by-step connection guide for your broker: MetaTrader 5, cTrader, Match-Trader, Binance, Bybit, or OKX Futures.',
     menuPath: 'Trading → Broker Accounts',
     appRoute: '/akun',
     appActionLabel: 'Open Broker Accounts',
     highlights: [
-      'Choosing the right connection method for your broker',
-      'How Local Connector works across MT5 EA, Windows Desktop, and Android',
-      'Keeping connectors online and credentials encrypted',
+      'Dedicated setup guides for all 6 supported broker and exchange platforms',
+      'Managing Pair Settings, Risk & Mode, and Order History once connected',
+      'Encrypted credential handling and instant disconnect control',
     ],
-    keywords: ['broker', 'account', 'mt5', 'metatrader', 'ea', 'connector', 'desktop', 'windows', 'android', 'ctrader', 'match-trader', 'crypto', 'api'],
-    contentMd: `## 1. Choose the right connection path
+    keywords: ['broker', 'account', 'mt5', 'metatrader', 'ea', 'connector', 'desktop', 'windows', 'android', 'ctrader', 'match-trader', 'binance', 'bybit', 'okx', 'crypto', 'api'],
+    contentMd: `## 1. Configure your account after connecting
 
-Open **Broker Accounts** and click **+ Connect Account**, then pick your trading platform:
+Once connected, click any account on **Broker Accounts** to open its three settings tabs:
 
-| Broker Platform | Connection Method | Key Benefit |
-| --- | --- | --- |
-| **MetaTrader 5** | Local Connector: MT5 EA, Windows Desktop, or Android | Direct execution from your environment with real-time Auto Break Even and Trailing SL. |
-| **cTrader** | Official cTrader authorization | Connects directly through your cTrader login with no extra desktop app required. |
-| **Match-Trader** | Access Token from your broker settings | Direct API link without keeping a terminal open. |
-| **Crypto Exchanges** | API Key with server IP Whitelist | Supports Isolated or Cross margin controls for futures accounts. |
+- **Pair Settings** to choose active pairs and configure Watch or Execute per Time Cycle.
+- **Risk & Mode** to set Manual or Auto execution, risk sizing, daily caps, and position protection.
+- **Order History** to review filled order tickets for that account.
 
-## 2. Setting up MetaTrader 5 via Local Connector
+## 2. Encrypted credentials and instant control
 
-1. **Windows Desktop App** — fastest choice on a PC or VPS with automatic MT5 EA synchronization.
-2. **MT5 Expert Advisor** — ideal when running the EA directly inside MetaTrader 5 on your trading VPS.
-3. **Android App** — convenient mobile connector; enable unrestricted battery access so Android does not pause it in the background.
-
-Once connected, your account status switches to **Online** and your balance and equity sync automatically.
-
-> [!perhatian] Encrypted credentials and instant control
-> API credentials are encrypted at rest and never shown again after saving. You can pause execution or disconnect any broker account anytime from **Broker Accounts**.`,
+All API Keys, API Secrets, Passphrases, and Access Tokens are encrypted at rest and never displayed again after saving. You can pause execution or disconnect any broker account anytime from **Broker Accounts**.`,
   },
   {
     slug: 'risiko-proteksi',
@@ -858,19 +832,21 @@ Open **ILA AI** whenever you want a quick explanation of strategy concepts, a su
     title: 'Common Troubleshooting',
     icon: Wrench,
     readMinutes: 4,
-    summary: 'Fast answers when Radar differs from Positions, a signal is skipped, the MT5 connector goes offline, or Telegram alerts pause.',
+    summary: 'Fast answers for skipped signals, offline connectors, Telegram alerts, and differences between Radar and Positions.',
     menuPath: 'Account → Report Bug',
     appRoute: '/laporkan-bug',
     appActionLabel: 'Report an Issue',
     highlights: [
-      'Why Radar can remain RUNNING after your broker trade hits Break Even or SL',
+      'Why Radar & Signals can show a different status from Positions',
       'Top reasons a valid signal is skipped and how to fix each one',
       'Restoring an offline MT5 connector or Telegram alerts',
     ],
     keywords: ['issue', 'error', 'problem', 'troubleshoot', 'skipped', 'offline', 'connector', 'telegram', 'running', 'sl', 'break even', 'bug'],
-    contentMd: `## 1. Radar still shows RUNNING, but my broker position closed
+    contentMd: `## 1. Status on Radar & Signals differs from Positions
 
-This is expected behavior. **Radar & Signals** tracks the objective strategy setup against original TP and SL levels, whereas **Positions & Execution** reflects your real broker fills, Break Even locks, Trailing SL moves, and manual closes.
+This is normal because each page serves a different purpose. **Radar & Signals** tracks the published signal plan from start to finish, while **Positions & Execution** reflects real activity on your broker account.
+
+Whenever you use Auto Break Even, Trailing SL, or close a trade manually on your broker, **Positions & Execution** updates to match your actual broker result, while **Radar & Signals** keeps the full signal record intact.
 
 ## 2. A signal arrived but did not execute
 
