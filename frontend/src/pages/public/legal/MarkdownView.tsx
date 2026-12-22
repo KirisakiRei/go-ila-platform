@@ -71,6 +71,7 @@ export function MarkdownView({
   tone = 'public',
   proseWidth = 'full',
   renderLink,
+  renderPreview,
 }: {
   source: string
   blocks?: Block[]
@@ -79,6 +80,7 @@ export function MarkdownView({
   tone?: 'public' | 'adaptive'
   proseWidth?: 'full' | 'reading'
   renderLink?: (href: string, label: string, key: string) => ReactNode
+  renderPreview?: (id: string, key: string) => ReactNode
 }) {
   const blocks = useMemo(
     () => preParsedBlocks ?? parseMarkdown(source),
@@ -296,6 +298,9 @@ export function MarkdownView({
                 </table>
               </div>
             )
+
+          case 'preview':
+            return renderPreview ? renderPreview(block.id, key) : null
 
           case 'rule':
             return (

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { HelpCenterView } from '@/features/help/HelpCenterView'
 import { HelpTimezoneView } from '@/features/help/HelpTimezoneView'
+import { stripMarkdownForSearch } from '@/features/help/helpTopics'
 import { renderInlineBlock } from '@/pages/public/legal/markdown-inline'
 import { publicContentApi } from '@/lib/system-api'
 
@@ -54,7 +55,7 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
   it('menampilkan jalur menu, tombol aksi dashboard, dan navigasi Prev/Next di mode app', () => {
     renderWithRouter(<HelpCenterView surface="app" />, '/panduan/radar-sinyal')
 
-    expect(screen.getByText('Trading → Radar & Sinyal')).toBeInTheDocument()
+    expect(screen.getAllByText('Trading → Radar & Sinyal').length).toBeGreaterThanOrEqual(1)
     const actionLink = screen.getByRole('link', { name: /Buka Radar & Sinyal/i })
     expect(actionLink).toHaveAttribute('href', '/sinyal')
 
@@ -174,5 +175,30 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
       'href',
       '/panduan/akun-broker/okx-futures',
     )
+  })
+
+  it('merender potongan UI dashboard pada panduan risiko dan sub-panduan MT5 dengan badge Contoh tampilan', () => {
+    renderWithRouter(<HelpCenterView surface="app" />, '/panduan/risiko-proteksi')
+
+    expect(screen.getAllByText('Contoh tampilan').length).toBe(2)
+    expect(
+      screen.getByText(/Pilih basis Dinamis atau Equity Awal sesuai gaya akun Anda/i),
+    ).toBeInTheDocument()
+
+    renderWithRouter(<HelpCenterView surface="app" />, '/panduan/akun-broker/mt5')
+
+    expect(screen.getByText('Hubungkan Akun → Wizard MetaTrader 5')).toBeInTheDocument()
+    expect(
+      screen.getByText(/Status otomatis berubah hijau begitu EA tersambung/i),
+    ).toBeInTheDocument()
+  })
+
+  it('menghapus penanda ::preview[...] dari teks pencarian agar tidak bocor ke cuplikan', () => {
+    const cleaned = stripMarkdownForSearch(
+      '## 1. Judul\n\nParagraf pembuka.\n\n::preview[risk-basis]\n\nParagraf penutup.',
+    )
+    expect(cleaned).not.toContain('::preview')
+    expect(cleaned).not.toContain('risk-basis')
+    expect(cleaned).toBe('1. Judul Paragraf pembuka. Paragraf penutup.')
   })
 })

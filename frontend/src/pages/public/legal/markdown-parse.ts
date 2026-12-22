@@ -22,6 +22,7 @@ export type Block =
   | { kind: 'quote'; lines: string[] }
   | { kind: 'callout'; tone: CalloutTone; title: string; lines: string[] }
   | { kind: 'table'; head: string[]; rows: string[][] }
+  | { kind: 'preview'; id: string }
   | { kind: 'rule' }
 
 export const CALLOUT_LABEL: Record<CalloutTone, string> = {
@@ -56,6 +57,7 @@ function isBlockStart(line: string): boolean {
   const trimmed = line.trim()
   return (
     /^#{1,3}\s+/.test(trimmed) ||
+    /^::preview\[[a-z0-9-]+\]$/i.test(trimmed) ||
     trimmed.startsWith('|') ||
     trimmed.startsWith('>') ||
     /^\d+[.)]\s+/.test(trimmed) ||
@@ -113,6 +115,13 @@ export function parseMarkdown(source: string): Block[] {
 
     if (/^(---|\*\*\*|___)\s*$/.test(line.trim())) {
       blocks.push({ kind: 'rule' })
+      i += 1
+      continue
+    }
+
+    const preview = line.trim().match(/^::preview\[([a-z0-9-]+)\]$/i)
+    if (preview?.[1]) {
+      blocks.push({ kind: 'preview', id: preview[1].toLowerCase() })
       i += 1
       continue
     }

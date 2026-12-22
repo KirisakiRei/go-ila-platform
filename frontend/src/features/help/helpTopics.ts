@@ -186,6 +186,8 @@ Saat pertama kali masuk, buka menu **Onboarding** di bagian atas sidebar. Halama
 4. **Aktifkan Notifikasi & Telegram** di menu **Pengaturan** supaya setiap sinyal baru masuk seketika.
 5. **Atur Risiko & Pair Akun** di detail akun broker sebelum menyalakan eksekusi.
 
+::preview[onboarding-progress]
+
 > [!catatan] Bisa mulai tanpa menghubungkan broker dulu
 > Anda tetap bisa memantau Radar & Sinyal dan belajar membaca setup meski belum menghubungkan akun broker. Cukup pilih pair di Watchlist lalu nyalakan mode Pantau pada Time Cycle pilihan Anda.
 
@@ -244,6 +246,8 @@ Di halaman **Radar & Sinyal**, klik tombol **Watchlist** untuk memilih hingga **
 
 - Setiap pair yang baru ditambahkan otomatis dalam keadaan **OFF** di semua Time Cycle agar notifikasi tidak langsung ramai.
 - Klik salah satu kartu pair untuk membuka chart lengkap, progres timeframe besar ke timeframe kecil, serta **Riwayat Setup Sinyal** khusus untuk pair dan Time Cycle tersebut.
+
+::preview[radar-watchlist]
 
 ## 2. Bagaimana sinyal entry terbentuk
 
@@ -315,6 +319,8 @@ Begitu akun Anda terhubung, klik kartu akun di halaman **Akun Broker** untuk mem
 - **Risiko & Mode** untuk mengatur mode Manual atau Auto, ukuran risiko, batas transaksi harian, serta proteksi posisi.
 - **Riwayat Order** untuk meninjau daftar tiket transaksi dan status eksekusi pada akun tersebut.
 
+::preview[broker-account-card]
+
 ## 2. Keamanan kredensial dan kendali penuh
 
 Seluruh API Key, API Secret, Passphrase, dan Access Token disimpan dalam bentuk terenkripsi dan tidak pernah ditampilkan kembali setelah tersimpan. Anda selalu memegang kendali penuh untuk menjeda eksekusi atau memutus koneksi akun broker kapan saja langsung dari halaman **Akun Broker**.
@@ -379,6 +385,8 @@ Saat memakai **Persen Ekuitas**, tersedia dua pilihan **Basis Risiko**:
 - Dengan mode **Dinamis**, risiko transaksi berikutnya adalah **$105**.
 - Dengan mode **Equity Awal** sebesar **$10.000**, risiko transaksi berikutnya tetap **$100**.
 
+::preview[risk-basis]
+
 > [!catatan] Coba dulu lewat tombol Simulasi Risiko
 > Di tab **Risiko & Mode**, klik **Simulasi Risiko** untuk melihat perkiraan ukuran lot dan nominal risiko pada berbagai jarak Stop Loss sebelum menyimpan pengaturan.
 
@@ -388,6 +396,8 @@ Buka tab **Pengaturan Pair** di Detail Akun Broker, centang pair yang ingin dima
 
 - **Pantau** — Anda menerima notifikasi saat sinyal muncul di Time Cycle tersebut tanpa otomatis mengeksekusinya.
 - **Eksekusi** — sinyal pada Time Cycle tersebut diizinkan masuk ke alur eksekusi akun broker sesuai mode Manual atau Auto yang aktif.
+
+::preview[pair-cycle-toggles]
 
 Pengaturan ini memberi kebebasan penuh: Anda bisa memantau Time Cycle besar sekaligus mengeksekusi hanya pada Time Cycle yang paling sesuai dengan target Anda.
 
@@ -433,7 +443,9 @@ Halaman **Posisi & Eksekusi** khusus menampilkan perjalanan transaksi riil di ak
 
 1. **Posisi Aktif** — daftar transaksi yang sedang berjalan lengkap dengan harga entry broker, Stop Loss terbaru, Take Profit, dan floating P&L.
 2. **Riwayat** — seluruh transaksi yang sudah tertutup lengkap dengan hasil untung rugi bersih, pencapaian R-multiple, serta grafik perbandingan antara sinyal awal dan eksekusi aktual di broker.
-3. **Peluang Terlewat** — catatan transparan setiap sinyal valid yang tidak tereksekusi beserta alasan jelasnya, misalnya kuota harian penuh, posisi di pair dan cycle yang sama masih terbuka, atau konektor sedang offline.
+3. **Tidak Tereksekusi** — catatan transparan setiap sinyal valid yang tidak dijalankan beserta alasan jelasnya, misalnya kuota harian penuh, posisi di pair dan cycle yang sama masih terbuka, atau konektor sedang offline.
+
+::preview[positions-journal]
 
 ## 2. Mengukur konsistensi lewat halaman Jurnal
 
@@ -444,7 +456,7 @@ Menu **Jurnal** dirancang untuk membantu Anda mengevaluasi kualitas keputusan tr
 - **Analitik** merangkum performa berdasarkan pair, sesi, dan kebiasaan trading Anda.
 
 > [!catatan] Rutinitas singkat akhir pekan
-> Luangkan sepuluh menit setiap akhir pekan untuk membuka tab **Riwayat** dan **Peluang Terlewat**, lalu catat satu pelajaran utama di **Jurnal**. Kebiasaan kecil ini jauh lebih efektif daripada sering mengganti setelan pair.
+> Luangkan sepuluh menit setiap akhir pekan untuk membuka tab **Riwayat** dan **Tidak Tereksekusi**, lalu catat satu pelajaran utama di **Jurnal**. Kebiasaan kecil ini jauh lebih efektif daripada sering mengganti setelan pair.
 
 ## 3. Memanfaatkan asisten ILA AI
 
@@ -505,7 +517,9 @@ Bila Anda mengaktifkan fitur perlindungan seperti Auto Break Even, Trailing SL, 
 
 ## 2. Sinyal terbit tetapi tidak tereksekusi di akun broker
 
-Buka halaman **Posisi & Eksekusi** lalu cek tab **Peluang Terlewat**. Alasan spesifik selalu tercatat di sana. Penyebab paling sering meliputi:
+Buka halaman **Posisi & Eksekusi** lalu cek tab **Tidak Tereksekusi**. Alasan spesifik selalu tercatat di sana. Penyebab paling sering meliputi:
+
+::preview[skipped-log]
 
 | Penyebab yang Tercatat | Cara Mengatasi |
 | --- | --- |
@@ -592,6 +606,8 @@ Buka menu **Pengaturan → Keamanan** untuk mengaktifkan verifikasi dua langkah 
 
 Di menu **Pengaturan → Perangkat & Sesi**, Anda dapat melihat seluruh perangkat yang sedang masuk ke akun Anda. Cabut segera sesi dari perangkat lama atau perangkat yang tidak Anda kenali.
 
+::preview[security-2fa]
+
 ## 3. Batas sesi otomatis
 
 Demi menjaga keamanan akun, sesi dashboard akan berakhir otomatis setelah tidak ada aktivitas dalam jangka waktu tertentu. Anda cukup masuk kembali untuk melanjutkan pemantauan.
@@ -631,6 +647,8 @@ When you first sign in, open **Onboarding** near the top of the sidebar. The che
 3. **Choose your Watchlist** on **Radar & Signals** to select the instruments you want to follow.
 4. **Enable Alerts & Telegram** in **Settings** so new signals reach your device right away.
 5. **Configure Risk & Account Pairs** inside your broker account settings before turning on execution.
+
+::preview[onboarding-progress]
 
 > [!catatan] You can start watching signals without a broker
 > You can explore Radar & Signals and study setups before linking a live broker. Simply add pairs to your Watchlist and turn on Watch mode for your preferred Time Cycles.
@@ -674,6 +692,8 @@ On **Radar & Signals**, click **Watchlist** to pick up to **8 instruments** such
 
 - Newly added pairs start **OFF** across all Time Cycles so your alerts stay clean until you turn them on.
 - Click any pair card to open its live chart, higher-to-lower timeframe progress, and **Signal Setup History** filtered for that pair and Time Cycle.
+
+::preview[radar-watchlist]
 
 ## 2. How entry signals are issued
 
@@ -720,6 +740,8 @@ Once connected, click any account on **Broker Accounts** to open its three setti
 - **Risk & Mode** to set Manual or Auto execution, risk sizing, daily caps, and position protection.
 - **Order History** to review filled order tickets for that account.
 
+::preview[broker-account-card]
+
 ## 2. Encrypted credentials and instant control
 
 All API Keys, API Secrets, Passphrases, and Access Tokens are encrypted at rest and never displayed again after saving. You can pause execution or disconnect any broker account anytime from **Broker Accounts**.`,
@@ -763,6 +785,8 @@ When using **Equity Percent**, choose between two **Risk Basis** modes:
 - **Dynamic** risks **$105** on the next setup.
 - **Initial Equity** keeps risk steady at **$100**.
 
+::preview[risk-basis]
+
 > [!catatan] Preview sizes with Risk Simulation
 > Open **Risk Simulation** inside **Risk & Mode** to preview exact lot sizes and dollar risk across different Stop Loss distances before saving.
 
@@ -772,6 +796,8 @@ In **Account Detail → Pair Settings**, check the pairs you trade and click the
 
 - **Watch** sends signal alerts for that Time Cycle without placing broker orders.
 - **Execute** allows signals on that Time Cycle to enter your Manual or Auto broker workflow.
+
+::preview[pair-cycle-toggles]
 
 ## 4. Auto Break Even and Trailing SL
 
@@ -785,7 +811,7 @@ In **Account Detail → Pair Settings**, check the pairs you trade and click the
     title: 'Positions, Journal, & ILA AI',
     icon: BarChart3,
     readMinutes: 3,
-    summary: 'Reviewing Active, History, and Missed trades, tracking habits in Journal, and getting fast insights from ILA AI.',
+    summary: 'Reviewing Active, History, and Not Executed trades, tracking habits in Journal, and getting fast insights from ILA AI.',
     menuPath: 'Trading → Positions & Execution · Analysis → Journal & ILA AI',
     appRoute: '/posisi',
     appActionLabel: 'Open Positions',
@@ -799,7 +825,9 @@ In **Account Detail → Pair Settings**, check the pairs you trade and click the
 
 1. **Active Positions** — live open orders with broker entry price, current Stop Loss, Take Profit, and floating P&L.
 2. **History** — closed trades with net P&L, realized R-multiple, and side-by-side charts comparing signal levels with broker fills.
-3. **Missed Opportunities** — transparent logs of valid signals that were skipped, along with the exact reason such as daily quota reached, existing open trade, or offline connector.
+3. **Not Executed** — transparent logs of valid signals that were skipped, along with the exact reason such as daily quota reached, existing open trade, or offline connector.
+
+::preview[positions-journal]
 
 ## 2. Building consistency in Journal
 
@@ -850,7 +878,9 @@ Whenever you use Auto Break Even, Trailing SL, or close a trade manually on your
 
 ## 2. A signal arrived but did not execute
 
-Check **Positions & Execution → Missed Opportunities** to see the exact reason logged:
+Check **Positions & Execution → Not Executed** to see the exact reason logged:
+
+::preview[skipped-log]
 
 | Logged Reason | How to Fix |
 | --- | --- |
@@ -930,6 +960,8 @@ Open **Settings → Security** to link an authenticator app on your phone.
 
 Visit **Settings → Devices & Sessions** to see every signed-in device and revoke any session you no longer recognize.
 
+::preview[security-2fa]
+
 ## 3. Automatic session expiry
 
 Dashboard sessions sign out automatically after extended inactivity to keep your account protected.
@@ -958,6 +990,7 @@ export function getQuickStart(lang: PublicLang): QuickStartItem[] {
 /** Menghapus sintaks markdown ringan agar pencarian dan cuplikan teks tetap bersih. */
 export function stripMarkdownForSearch(md: string): string {
   return md
+    .replace(/^::preview\[[^\]]+\]\s*$/gim, '')
     .replace(/^>\s*\[![a-z]+\]\s*/gim, '')
     .replace(/^#{1,3}\s+/gm, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')

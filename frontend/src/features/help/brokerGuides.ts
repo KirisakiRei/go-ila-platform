@@ -92,6 +92,8 @@ const BROKER_GUIDES_ID: BrokerSubGuide[] = [
 5. Jika akun tersebut adalah akun Prop Firm, centang opsi jeda acak ringan sebelum entry.
 6. Centang persetujuan Disclaimer Risiko Trading lalu klik **Buat Koneksi MT5**.
 
+::preview[mt5-wizard]
+
 ## 2. Pasang EA dengan 1 klik lewat aplikasi Desktop
 
 Jika Anda membuka dashboard dari **aplikasi Desktop Windows** di komputer atau VPS yang sama dengan MetaTrader 5, pilih tombol **Pasang Otomatis ke MT5**.
@@ -153,6 +155,8 @@ Sebelum diarahkan ke halaman resmi cTrader, tentukan dua setelan awal untuk akun
 
 Centang persetujuan Disclaimer Risiko Trading lalu klik **Lanjutkan ke cTrader**.
 
+::preview[ctrader-auth]
+
 ## 3. Setujui akses di halaman resmi cTrader
 
 1. Masuk menggunakan **cTrader ID** Anda pada halaman resmi cTrader yang terbuka.
@@ -191,6 +195,8 @@ Centang persetujuan Disclaimer Risiko Trading lalu klik **Lanjutkan ke cTrader**
 4. Tempel token tadi pada kolom **Access Token**.
 5. Pilih **Mode Eksekusi** dan isi **Risiko per Trade** dalam persen.
 6. Centang persetujuan Disclaimer Risiko Trading lalu klik **Hubungkan Match-Trader**.
+
+::preview[matchtrader-token]
 
 > [!catatan] Keamanan Access Token
 > Access Token disimpan secara terenkripsi dan tidak akan ditampilkan kembali setelah tersimpan. Jika sewaktu-waktu Anda memperbarui token di broker, cukup perbarui atau hubungkan ulang dari halaman **Akun Broker**.`,
@@ -236,7 +242,9 @@ Centang persetujuan Disclaimer Risiko Trading lalu klik **Lanjutkan ke cTrader**
 2. Isi **Nama Akun**, tempel **API Key** dan **API Secret**.
 3. Pilih **Mode Eksekusi** dan isi **Risiko per Trade** berdasarkan persen ekuitas.
 4. Atur **Leverage** antara 1x sampai 50x serta pilih **Margin Mode** antara **Isolated** atau **Cross**. Leverage akan otomatis diturunkan jika jarak Stop Loss melebihi batas aman likuidasi.
-5. Centang persetujuan Disclaimer Risiko Trading lalu klik **Hubungkan Binance Futures**.`,
+5. Centang persetujuan Disclaimer Risiko Trading lalu klik **Hubungkan Binance Futures**.
+
+::preview[crypto-binance]`,
   },
   {
     slug: 'bybit-futures',
@@ -276,7 +284,9 @@ Centang persetujuan Disclaimer Risiko Trading lalu klik **Lanjutkan ke cTrader**
 1. Kembali ke formulir **Bybit Futures** di dashboard.
 2. Masukkan **Nama Akun**, **API Key**, dan **API Secret**.
 3. Pilih **Mode Eksekusi**, masukkan **Risiko per Trade**, lalu tentukan **Leverage** dan **Margin Mode** antara Isolated atau Cross.
-4. Centang persetujuan Disclaimer Risiko Trading lalu klik **Hubungkan Bybit Futures**.`,
+4. Centang persetujuan Disclaimer Risiko Trading lalu klik **Hubungkan Bybit Futures**.
+
+::preview[crypto-bybit]`,
   },
   {
     slug: 'okx-futures',
@@ -315,7 +325,9 @@ Centang persetujuan Disclaimer Risiko Trading lalu klik **Lanjutkan ke cTrader**
 1. Kembali ke formulir **OKX Futures** di dashboard.
 2. Isi **Nama Akun**, lalu tempel **API Key**, **API Secret**, dan **API Passphrase** yang baru Anda buat.
 3. Pilih **Mode Eksekusi**, isi **Risiko per Trade**, serta atur **Leverage** dan **Margin Mode** pilihan Anda.
-4. Centang persetujuan Disclaimer Risiko Trading lalu klik **Hubungkan OKX Futures**.`,
+4. Centang persetujuan Disclaimer Risiko Trading lalu klik **Hubungkan OKX Futures**.
+
+::preview[crypto-okx]`,
   },
 ]
 
@@ -341,6 +353,8 @@ const BROKER_GUIDES_EN: BrokerSubGuide[] = [
 2. Under **Forex, Gold, & Indices**, choose **MetaTrader 5**.
 3. Enter a recognizable **Account Name**, choose your initial **Execution Mode** and **Risk per Trade**, and optionally enable the prop firm light random delay.
 4. Accept the Trading Risk Disclaimer and click **Create MT5 Connection**.
+
+::preview[mt5-wizard]
 
 ## 2. One-click setup via Windows Desktop
 
@@ -392,6 +406,8 @@ Open **Broker Accounts**, click **+ Connect Account**, and select **cTrader** un
 
 Choose **Manual** or **Auto** execution mode and set your **Risk per Trade** percentage, then check the Trading Risk Disclaimer and click **Continue to cTrader**.
 
+::preview[ctrader-auth]
+
 ## 3. Approve access on cTrader
 
 Sign in with your official **cTrader ID** and approve access. You will return to the dashboard with every trading account under that cTrader ID connected automatically.
@@ -423,6 +439,8 @@ Sign in with your official **cTrader ID** and approve access. You will return to
 
 1. Open **Broker Accounts**, click **+ Connect Account**, and select **Match-Trader**.
 2. Enter an **Account Name**, paste your **Access Token**, choose your **Execution Mode** and **Risk per Trade**, accept the Trading Risk Disclaimer, and submit.
+
+::preview[matchtrader-token]
 
 > [!catatan] Encrypted storage
 > Your Access Token is stored encrypted and is never displayed again after saving.`,
@@ -457,7 +475,9 @@ Open **Broker Accounts → + Connect Account → Binance Futures** and click **C
 
 ## 3. Finish linking in the dashboard
 
-Enter your **Account Name**, **API Key**, **API Secret**, **Execution Mode**, **Risk per Trade**, **Leverage**, and **Margin Mode** between Isolated or Cross, accept the Trading Risk Disclaimer, and click **Connect Binance Futures**.`,
+Enter your **Account Name**, **API Key**, **API Secret**, **Execution Mode**, **Risk per Trade**, **Leverage**, and **Margin Mode** between Isolated or Cross, accept the Trading Risk Disclaimer, and click **Connect Binance Futures**.
+
+::preview[crypto-binance]`,
   },
   {
     slug: 'bybit-futures',
@@ -489,7 +509,9 @@ Open **Broker Accounts → + Connect Account → Bybit Futures** and copy the **
 
 ## 3. Save in the dashboard
 
-Paste your **API Key** and **API Secret**, pick **Execution Mode**, **Risk per Trade**, **Leverage**, and **Margin Mode**, accept the Trading Risk Disclaimer, and submit.`,
+Paste your **API Key** and **API Secret**, pick **Execution Mode**, **Risk per Trade**, **Leverage**, and **Margin Mode**, accept the Trading Risk Disclaimer, and submit.
+
+::preview[crypto-bybit]`,
   },
   {
     slug: 'okx-futures',
@@ -522,7 +544,9 @@ Open **Broker Accounts → + Connect Account → OKX Futures** and copy the **Se
 
 ## 3. Connect in the dashboard
 
-Fill in **Account Name**, **API Key**, **API Secret**, and **API Passphrase**, configure **Execution Mode**, **Risk per Trade**, **Leverage**, and **Margin Mode**, accept the Trading Risk Disclaimer, and click **Connect OKX Futures**.`,
+Fill in **Account Name**, **API Key**, **API Secret**, and **API Passphrase**, configure **Execution Mode**, **Risk per Trade**, **Leverage**, and **Margin Mode**, accept the Trading Risk Disclaimer, and click **Connect OKX Futures**.
+
+::preview[crypto-okx]`,
   },
 ]
 

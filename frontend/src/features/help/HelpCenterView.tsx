@@ -39,6 +39,7 @@ import {
   type BrokerSubGuide,
 } from './brokerGuides'
 import { HelpTimezoneView } from './HelpTimezoneView'
+import { GuideUiPreview } from './GuideUiPreview'
 
 type HelpSurface = 'public' | 'app'
 
@@ -880,6 +881,7 @@ function HelpTopicView({
                 tone="adaptive"
                 proseWidth="reading"
                 renderLink={renderMarkdownLink}
+                renderPreview={(id, key) => <GuideUiPreview key={key} id={id} lang={lang} />}
                 className="mt-8"
               />
 
@@ -1346,6 +1348,7 @@ function BrokerSubGuideView({
                 lang={lang}
                 tone="adaptive"
                 proseWidth="reading"
+                renderPreview={(id, key) => <GuideUiPreview key={key} id={id} lang={lang} />}
                 className="mt-8"
               />
 
