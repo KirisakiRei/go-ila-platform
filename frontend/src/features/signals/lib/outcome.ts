@@ -41,8 +41,12 @@ function isActionableLive(signal: Signal): boolean {
 }
 
 /**
- * describeSignalOutcome menerjemahkan status sinyal + posisi nyata + forward-eval
- * menjadi satu badge hasil akhir yang jelas bagi trader di Histori Setup Sinyal.
+ * describeSignalOutcome menerjemahkan evaluasi setup sinyal dari runner
+ * menjadi satu badge hasil akhir di Histori Setup Sinyal.
+ *
+ * Hasil di halaman Sinyal selalu mengikuti evaluasi setup murni runner
+ * (`eval_status`), bukan hasil eksekusi BE/partial/manual close di akun broker.
+ * `position_status` hanya dipakai sebagai fallback untuk sinyal lama tanpa `eval_status`.
  */
 export function describeSignalOutcome(signal: Signal): SignalOutcomeDescriptor {
   if (isRadarProgressSignal(signal)) {
@@ -57,6 +61,63 @@ export function describeSignalOutcome(signal: Signal): SignalOutcomeDescriptor {
       label: SIGNAL_LABEL[signal.status] ?? 'Siap entry',
       tone: 'ready',
     }
+  }
+
+  const executedBadge = Boolean(signal.is_executed)
+
+  switch (signal.eval_status) {
+    case 'TP': {
+      const rVal =
+        typeof signal.eval_r_lower === 'number' && Number.isFinite(signal.eval_r_lower) && signal.eval_r_lower > 0
+          ? signal.eval_r_lower
+          : signal.risk_reward
+      return {
+        label: rVal > 0 ? `Hit TP (${formatR(rVal)})` : 'Hit TP',
+        tone: 'tp',
+        executedBadge,
+        resolvedAt: signal.eval_at,
+      }
+    }
+    case 'SL': {
+      const rVal =
+        typeof signal.eval_r_lower === 'number' && Number.isFinite(signal.eval_r_lower) && signal.eval_r_lower < 0
+          ? signal.eval_r_lower
+          : -1
+      return {
+        label: `Hit SL (${formatR(rVal)})`,
+        tone: 'sl',
+        executedBadge,
+        resolvedAt: signal.eval_at,
+      }
+    }
+    case 'RUNNING':
+      return {
+        label: 'Sedang Berjalan',
+        tone: 'active',
+        executedBadge,
+      }
+    case 'NO_ENTRY':
+      return {
+        label: 'Tidak Tersentuh',
+        tone: 'muted',
+        executedBadge,
+        resolvedAt: signal.eval_at,
+      }
+    case 'UNKNOWN':
+      return {
+        label: 'Data Terbatas',
+        tone: 'muted',
+        executedBadge,
+        subtext: executedBadge ? undefined : signal.eval_note || undefined,
+      }
+    case 'PENDING':
+      return {
+        label: 'Menunggu Evaluasi',
+        tone: 'neutral',
+        executedBadge,
+      }
+    default:
+      break
   }
 
   if (signal.is_executed) {
@@ -106,55 +167,6 @@ export function describeSignalOutcome(signal: Signal): SignalOutcomeDescriptor {
       tone: 'neutral',
       executedBadge: true,
     }
-  }
-
-  switch (signal.eval_status) {
-    case 'TP': {
-      const rVal =
-        typeof signal.eval_r_lower === 'number' && Number.isFinite(signal.eval_r_lower) && signal.eval_r_lower > 0
-          ? signal.eval_r_lower
-          : signal.risk_reward
-      return {
-        label: rVal > 0 ? `Hit TP (${formatR(rVal)})` : 'Hit TP',
-        tone: 'tp',
-        resolvedAt: signal.eval_at,
-      }
-    }
-    case 'SL': {
-      const rVal =
-        typeof signal.eval_r_lower === 'number' && Number.isFinite(signal.eval_r_lower) && signal.eval_r_lower < 0
-          ? signal.eval_r_lower
-          : -1
-      return {
-        label: `Hit SL (${formatR(rVal)})`,
-        tone: 'sl',
-        resolvedAt: signal.eval_at,
-      }
-    }
-    case 'RUNNING':
-      return {
-        label: 'Sedang Berjalan',
-        tone: 'active',
-      }
-    case 'NO_ENTRY':
-      return {
-        label: 'Tidak Tersentuh',
-        tone: 'muted',
-        resolvedAt: signal.eval_at,
-      }
-    case 'UNKNOWN':
-      return {
-        label: 'Data Terbatas',
-        tone: 'muted',
-        subtext: signal.eval_note || undefined,
-      }
-    case 'PENDING':
-      return {
-        label: 'Menunggu Evaluasi',
-        tone: 'neutral',
-      }
-    default:
-      break
   }
 
   if (signal.status === 'CANCELLED' || signal.status === 'INVALIDATED') {
@@ -270,11 +282,11 @@ export function dedupeSetupSignals(signals: Signal[]): Signal[] {
       if (!cand) continue
       const candPub = new Date(cand.published_at).getTime()
       if (pubMs - candPub > WINDOW_MS) continue
-      const doneAt = cand.closed_at || cand.eval_at
-      const isFinished =
-        cand.eval_status === 'TP' ||
-        cand.eval_status === 'SL' ||
-        (cand.is_executed && cand.position_status && cand.position_status !== 'OPEN')
+      const hasEval = Boolean(cand.eval_status)
+      const doneAt = hasEval ? cand.eval_at : cand.closed_at
+      const isFinished = hasEval
+        ? cand.eval_status === 'TP' || cand.eval_status === 'SL'
+        : Boolean(cand.is_executed && cand.position_status && cand.position_status !== 'OPEN')
       if (isFinished && doneAt && new Date(doneAt).getTime() <= pubMs) {
         continue
       }

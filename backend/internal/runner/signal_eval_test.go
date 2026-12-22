@@ -299,3 +299,95 @@ func TestForwardMonitorRealtimeM1ResolvesBeforeM5Closes(t *testing.T) {
 			got.SetupEvalStatus, got.SetupEvalNote)
 	}
 }
+
+func TestSignalEvalRefreshesEarlierPositionArchive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "snapshot-refresh.db")
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.Signal{}, &model.UserSignal{}, &model.Position{}, &model.ExecutionRecord{}, &model.SignalCandleSnapshot{}); err != nil {
+		t.Fatal(err)
+	}
+
+	pub := time.Date(2026, 12, 14, 11, 0, 0, 0, time.UTC)
+	earlyBEClose := pub.Add(4 * time.Hour)
+	actualTPAt := pub.Add(8 * time.Hour)
+	now := pub.Add(16 * time.Hour)
+
+	sig := model.Signal{
+		SignalID:         "sig-be-then-tp",
+		SetupCanonicalID: "sig-be-then-tp",
+		Symbol:           "XAUUSD",
+		FeedSource:       "FOREXCOM",
+		Htf:              "W",
+		Ltf:              "H4",
+		Direction:        "SELL",
+		EntryPrice:       3680.89,
+		StopLoss:         3747.70,
+		TakeProfit:       3547.29,
+		RiskReward:       2.0,
+		PublishedAt:      pub,
+		ExpiresAt:        pub.Add(4 * time.Hour),
+	}
+	if err := db.Create(&sig).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	snapRepo := repository.NewSignalSnapshotRepository(db)
+	// Simulasikan arsip lebih awal dari posisi BE akun user (tutup 4 jam setelah entry, CLOSED_SL).
+	if err := snapRepo.Upsert(context.Background(), &model.SignalCandleSnapshot{
+		SetupCanonicalID: sig.SetupCanonicalID,
+		SignalID:         sig.SignalID,
+		Symbol:           sig.Symbol,
+		FeedSource:       sig.FeedSource,
+		HTF:              sig.Htf,
+		LTF:              sig.Ltf,
+		OutcomeStatus:    model.PositionStatusClosedSL,
+		EntryAt:          &pub,
+		ClosedAt:         &earlyBEClose,
+		PayloadGzip:      []byte{1, 2, 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	fetch := func(_ context.Context, _, _, tf string, _ int) ([]market.Candle, error) {
+		switch tf {
+		case "4H", "H4":
+			return []market.Candle{
+				{Time: pub.Unix(), Open: 3685, High: 3700, Low: 3675, Close: 3680},
+				{Time: earlyBEClose.Unix(), Open: 3680, High: 3705, Low: 3660, Close: 3670},
+				{Time: actualTPAt.Unix(), Open: 3670, High: 3675, Low: 3540, Close: 3545},
+			}, nil
+		case "W", "W1", "1W":
+			return []market.Candle{
+				{Time: pub.Add(-7 * 24 * time.Hour).Unix(), Open: 3700, High: 3750, Low: 3540, Close: 3545},
+			}, nil
+		}
+		return nil, nil
+	}
+
+	svc := runner.NewService(newFakeStore(), nil, &fakePublisher{}, discardLogger(), runner.Options{
+		Clock:         func() time.Time { return now },
+		CandleFetcher: fetch,
+		Evaluations:   repository.NewSignalEvalRepository(db),
+		Snapshots:     snapRepo,
+	})
+	svc.MonitorSignalEvaluations(context.Background())
+
+	gotSnap, err := snapRepo.FindBySignalOrCanonical(context.Background(), sig.SignalID, sig.SetupCanonicalID)
+	if err != nil || gotSnap == nil {
+		t.Fatalf("snapshot harus ada, err=%v", err)
+	}
+	if gotSnap.OutcomeStatus != model.EvalTP {
+		t.Fatalf("snapshot harus diperbarui ke TP saat runner resolve, dapat %q", gotSnap.OutcomeStatus)
+	}
+	if gotSnap.ClosedAt == nil || !gotSnap.ClosedAt.Equal(actualTPAt) {
+		t.Fatalf("ClosedAt snapshot harus diperpanjang ke %v, dapat %v", actualTPAt, gotSnap.ClosedAt)
+	}
+}

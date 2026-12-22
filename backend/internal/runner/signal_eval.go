@@ -319,10 +319,6 @@ func (s *Service) recordSignalCandleSnapshot(
 	if canonical == "" {
 		return
 	}
-	if exists, err := s.opts.Snapshots.ExistsByCanonical(ctx, canonical); err == nil && exists {
-		return
-	}
-
 	startTime := sig.PublishedAt
 	if ev.EntryAt != nil && !ev.EntryAt.IsZero() {
 		startTime = *ev.EntryAt
@@ -332,6 +328,15 @@ func (s *Service) recordSignalCandleSnapshot(
 		endTime = *ev.At
 	} else if endTime.IsZero() {
 		endTime = startTime
+	}
+
+	if existing, err := s.opts.Snapshots.FindBySignalOrCanonical(ctx, sig.SignalID, canonical); err == nil && existing != nil {
+		// Jangan lewati bila arsip sebelumnya dibuat dari penutupan posisi lebih awal
+		// (mis. BE/manual close) yang berakhir sebelum evaluasi setup runner selesai.
+		alreadyCoversEval := existing.ClosedAt != nil && !existing.ClosedAt.Before(endTime)
+		if alreadyCoversEval {
+			return
+		}
 	}
 
 	ltfSec := evalCandleSeconds(sig.Ltf)

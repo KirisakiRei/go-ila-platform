@@ -134,6 +134,42 @@ describe('Deduplikasi Histori Setup & Badge TP/SL', () => {
     expect(describeSignalOutcome(slSig).label).toBe('Hit SL (-1.00R)')
     expect(describeSignalOutcome(runSig).label).toBe('Sedang Berjalan')
   })
+
+  it('mengutamakan evaluasi setup runner di Riwayat Sinyal meski posisi broker sudah tutup BE/SL lebih awal', () => {
+    const runningButBe = makeSignal({
+      signal_id: 'sig-be-running',
+      eval_status: 'RUNNING',
+      is_executed: true,
+      position_status: 'CLOSED_SL',
+      outcome_r: 0,
+      profit_loss: 0,
+      pnl_known: true,
+      closed_at: '2026-12-17T17:32:55Z',
+    })
+    const outRunning = describeSignalOutcome(runningButBe)
+    expect(outRunning.label).toBe('Sedang Berjalan')
+    expect(outRunning.tone).toBe('active')
+    expect(outRunning.executedBadge).toBe(true)
+    expect(outRunning.subtext).toBeUndefined()
+
+    const tpButBe = makeSignal({
+      signal_id: 'sig-be-tp',
+      eval_status: 'TP',
+      eval_r_lower: 2.0,
+      eval_at: '2026-12-23T10:00:00Z',
+      is_executed: true,
+      position_status: 'CLOSED_SL',
+      outcome_r: 0,
+      profit_loss: 0,
+      pnl_known: true,
+      closed_at: '2026-12-17T17:32:55Z',
+    })
+    const outTp = describeSignalOutcome(tpButBe)
+    expect(outTp.label).toBe('Hit TP (+2.00R)')
+    expect(outTp.tone).toBe('tp')
+    expect(outTp.executedBadge).toBe(true)
+    expect(outTp.resolvedAt).toBe('2026-12-23T10:00:00Z')
+  })
 })
 
 describe('Sinkronisasi Timeframe Radar ↔ Chart & Live Stream SSE', () => {

@@ -207,20 +207,39 @@ export function TradingRadarChart({
 
   const chartEnabled = enabled && Boolean(symbol) && tabs.length > 0
   const requestedFeed = feedSource?.trim().toUpperCase() || signal?.feed_source?.trim().toUpperCase() || undefined
+  // Arsip beku hanya dipakai untuk setup yang sudah final di evaluasi runner.
+  // Setup yang masih RUNNING tetap mengambil candle market terbaru agar tidak
+  // terpotong di waktu penutupan posisi BE/partial akun tertentu.
+  const isSignalArchiveReady =
+    snapshotSignal?.eval_status === 'TP' ||
+    snapshotSignal?.eval_status === 'SL' ||
+    snapshotSignal?.eval_status === 'NO_ENTRY' ||
+    (!snapshotSignal?.eval_status &&
+      Boolean(
+        snapshotSignal?.is_executed &&
+          snapshotSignal.position_status &&
+          snapshotSignal.position_status !== 'OPEN',
+      ))
   const snapshotArchive = useSignalCandleSnapshot(
     snapshotSignal?.signal_id,
-    chartEnabled && isSnapshotMode,
+    chartEnabled && isSnapshotMode && isSignalArchiveReady,
   )
   const archivedCandles = useMemo(() => {
-    if (!isSnapshotMode || !snapshotArchive.data?.available) return null
+    if (!isSnapshotMode || !isSignalArchiveReady || !snapshotArchive.data?.available) return null
+    const evalSec = toUnixSec(snapshotSignal?.eval_at)
     if (tabIndex === 0 && (snapshotArchive.data.htf_candles?.length ?? 0) > 0) {
       return snapshotArchive.data.htf_candles!
     }
     if (tabIndex === tabs.length - 1 && (snapshotArchive.data.ltf_candles?.length ?? 0) > 0) {
-      return snapshotArchive.data.ltf_candles!
+      const ltfList = snapshotArchive.data.ltf_candles!
+      const lastBar = ltfList[ltfList.length - 1]
+      if (evalSec > 0 && lastBar && lastBar.time + 60 < evalSec) {
+        return null
+      }
+      return ltfList
     }
     return null
-  }, [isSnapshotMode, snapshotArchive.data, tabIndex, tabs.length])
+  }, [isSnapshotMode, isSignalArchiveReady, snapshotArchive.data, snapshotSignal?.eval_at, tabIndex, tabs.length])
   const usingArchive = Boolean(archivedCandles && archivedCandles.length > 0)
   const needLiveFetch = !isSnapshotMode || (!snapshotArchive.isLoading && !usingArchive)
 
@@ -386,12 +405,11 @@ export function TradingRadarChart({
           })
         }
 
-        const resolvedIso = signal.closed_at || signal.eval_at
+        const hasSignalEval = Boolean(signal.eval_status)
+        const resolvedIso = hasSignalEval ? signal.eval_at : signal.closed_at
         const resolvedSec = toUnixSec(resolvedIso)
-        const hitTP =
-          signal.position_status === 'CLOSED_TP' || (!signal.is_executed && signal.eval_status === 'TP')
-        const hitSL =
-          signal.position_status === 'CLOSED_SL' || (!signal.is_executed && signal.eval_status === 'SL')
+        const hitTP = hasSignalEval ? signal.eval_status === 'TP' : signal.position_status === 'CLOSED_TP'
+        const hitSL = hasSignalEval ? signal.eval_status === 'SL' : signal.position_status === 'CLOSED_SL'
 
         if (resolvedSec > 0 && (hitTP || hitSL)) {
           marks.push({
