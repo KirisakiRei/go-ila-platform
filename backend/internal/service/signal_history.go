@@ -206,7 +206,18 @@ func dedupeSignalViews(items []dto.SignalResponse, now time.Time, limit int) []d
 	})
 
 	if limit > 0 && len(deduped) > limit {
-		deduped = deduped[:limit]
+		head := make([]dto.SignalResponse, limit, limit+8)
+		copy(head, deduped[:limit])
+		// Setup yang masih RUNNING tidak boleh hilang dari antarmuka hanya karena
+		// tergeser oleh sinyal cycle cepat yang lebih baru.
+		extraRunning := 0
+		for i := limit; i < len(deduped) && extraRunning < 25; i++ {
+			if strings.EqualFold(strings.TrimSpace(deduped[i].EvalStatus), model.EvalRunning) {
+				head = append(head, deduped[i])
+				extraRunning++
+			}
+		}
+		deduped = head
 	}
 
 	out := make([]dto.SignalResponse, 0, len(radar)+len(deduped))

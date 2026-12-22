@@ -29,6 +29,7 @@ import {
 } from '@/components/ui'
 import {
   usePositions,
+  useSignalHistory,
   useSignals,
   useStrategies,
   useStrategySwitchMatrix,
@@ -279,14 +280,40 @@ export default function SignalsPage() {
   )
   const activeSlotName = activeSlot?.cycle ?? activeSlot?.label ?? ''
 
+  // Riwayat setup khusus untuk pair + feed + metode + Time Cycle yang sedang dibuka,
+  // diambil langsung dari server agar cycle swing (W/H4, D1/H1) tidak tergeser limit global.
+  const historyQuery = useMemo(() => {
+    if (!activePair || !activeSlot || showIla3UnderDevPanel) return null
+    return {
+      symbol: activePair,
+      feedSource: activeFeed ?? undefined,
+      strategy: activeStrategyFilter,
+      htf: activeSlot.htf,
+      ltf: activeSlot.ltf,
+      limit: 24,
+    }
+  }, [activePair, activeFeed, activeStrategyFilter, activeSlot, showIla3UnderDevPanel])
+
+  const {
+    data: cycleHistoryRaw,
+    isFetching: fetchingCycleHistory,
+    refetch: refetchCycleHistory,
+  } = useSignalHistory(historyQuery)
+
+  const cycleHistorySignals = useMemo(
+    () => (cycleHistoryRaw ? dedupeSetupSignals(cycleHistoryRaw) : undefined),
+    [cycleHistoryRaw],
+  )
+
   // Daftar riwayat hanya berisi setup sungguhan sesuai tab Time Cycle yang aktif,
   // bukan baris pantauan radar (`status-*` / `WAIT_*` berharga 0).
   const signalsRiwayat = useMemo(() => {
     if (showIla3UnderDevPanel) return []
-    return filteredSignals
+    const source = cycleHistorySignals ?? filteredSignals
+    return source
       .filter((s) => !isRadarProgressSignal(s) && (!activeSlot || signalMatchesSlot(s, activeSlot)))
       .sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime())
-  }, [filteredSignals, activeSlot, showIla3UnderDevPanel])
+  }, [cycleHistorySignals, filteredSignals, activeSlot, showIla3UnderDevPanel])
 
   const filteredPositions = useMemo(() => {
     if (showIla3UnderDevPanel) return []
@@ -339,7 +366,11 @@ export default function SignalsPage() {
   const muatUlang = async () => {
     setMemuatManual(true)
     try {
-      await refetch()
+      if (historyQuery) {
+        await Promise.all([refetch(), refetchCycleHistory()])
+      } else {
+        await refetch()
+      }
     } finally {
       setMemuatManual(false)
     }
@@ -399,8 +430,10 @@ export default function SignalsPage() {
           onSelectPair={handleSelectPair}
           onBackToPairs={handleBackToPairs}
           isLoading={isLoading}
-          isFetching={isFetching}
-          refetch={refetch}
+          isFetching={isFetching || fetchingCycleHistory}
+          refetch={() =>
+            historyQuery ? Promise.all([refetch(), refetchCycleHistory()]) : refetch()
+          }
           adaIla3={adaIla3}
           ila3UnderDev={ila3UnderDev}
           activeStrategyFilter={activeStrategyFilter}
@@ -411,6 +444,7 @@ export default function SignalsPage() {
             setHistoryPage(1)
           }}
           filteredSignals={filteredSignals}
+          cycleHistorySignals={cycleHistorySignals}
           filteredPositions={filteredPositions}
           timeframeAktif={timeframeAktif}
           cycleFilters={cycleFilters}

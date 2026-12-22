@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -160,5 +161,80 @@ func TestSignalsSiklusBaruSetelahTPSelesaiTidakDigabung(t *testing.T) {
 	}
 	if len(got) != 2 {
 		t.Fatalf("setup baru setelah TP selesai harus tampil terpisah (2 kartu), dapat %d", len(got))
+	}
+}
+
+func TestSignalsFilteredSkipsRadarAndPreservesRunningBeyondLimit(t *testing.T) {
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+
+	// Buat 1 sinyal W/H4 lama yang masih RUNNING + 5 sinyal M15/M1 lebih baru (SL).
+	runningOld := newSignal("sig-w-h4-running", now.Add(-7*24*time.Hour), now.Add(-6*24*time.Hour))
+	runningOld.Htf = "W"
+	runningOld.Ltf = "H4"
+	runningOld.Status = model.SignalStatusExpired
+	runningOld.SetupEvalStatus = model.EvalRunning
+
+	all := []model.Signal{runningOld}
+	for i := 0; i < 5; i++ {
+		s := newSignal(fmt.Sprintf("sig-m15-%d", i), now.Add(-time.Duration(i+1)*time.Hour), now.Add(-time.Duration(i)*time.Hour))
+		s.Htf = "M15"
+		s.Ltf = "M1"
+		s.EntryPrice = 3600 + float64(i)*10
+		s.StopLoss = s.EntryPrice - 5
+		s.TakeProfit = s.EntryPrice + 10
+		s.Status = model.SignalStatusExpired
+		s.SetupEvalStatus = model.EvalSL
+		all = append(all, s)
+	}
+
+	radar := model.Signal{
+		SignalID:        "status-FOREXCOM:XAUUSD-W-H4",
+		Symbol:          "XAUUSD",
+		StrategyVersion: "ila-2.0",
+		Htf:             "W",
+		Ltf:             "H4",
+		Status:          "WAIT_HTF_SWEEP",
+		PublishedAt:     now.Add(-24 * time.Hour),
+	}
+
+	users := &fakeUserRepo{users: map[string]*model.User{userIDTest: newTestUser("plus")}}
+	lister := &fakeSignalLister{signals: all, radar: []model.Signal{radar}}
+	svc := NewTradingService(users, lister, &fakePositionLister{}, &fakeUserSignalReader{})
+	svc.clock = func() time.Time { return now }
+
+	// 1. Query global dengan limit=3: sinyal W/H4 RUNNING yang jatuh di luar top-3 tetap dipertahankan.
+	global, err := svc.Signals(context.Background(), userIDTest, 3)
+	if err != nil {
+		t.Fatalf("Signals global gagal: %v", err)
+	}
+	foundRunning := false
+	foundRadar := false
+	for _, g := range global {
+		if g.SignalID == "sig-w-h4-running" {
+			foundRunning = true
+		}
+		if g.SignalID == radar.SignalID {
+			foundRadar = true
+		}
+	}
+	if !foundRunning || !foundRadar {
+		t.Fatalf("global harus memuat running (%v) dan radar (%v)", foundRunning, foundRadar)
+	}
+
+	// 2. Query filtered dengan include_radar=false: hanya mengembalikan riwayat W/H4 tanpa baris radar.
+	noRadar := false
+	filtered, err := svc.SignalsFiltered(context.Background(), userIDTest, SignalsQuery{
+		Limit:        24,
+		Symbol:       "XAUUSD",
+		Strategy:     "ila-2.0",
+		Htf:          "W",
+		Ltf:          "H4",
+		IncludeRadar: &noRadar,
+	})
+	if err != nil {
+		t.Fatalf("SignalsFiltered gagal: %v", err)
+	}
+	if len(filtered) != 1 || filtered[0].SignalID != "sig-w-h4-running" {
+		t.Fatalf("SignalsFiltered W/H4 include_radar=false harus 1 baris sig-w-h4-running, dapat %d: %+v", len(filtered), filtered)
 	}
 }

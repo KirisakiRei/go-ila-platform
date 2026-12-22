@@ -36,6 +36,23 @@ type SignalLister interface {
 	ListRadarForUser(ctx context.Context, userID string, batas int) ([]model.Signal, error)
 }
 
+// filteredSignalLister adalah ekstensi opsional SignalLister agar filter
+// pair/metode/cycle dieksekusi langsung di database dengan index.
+type filteredSignalLister interface {
+	ListForUserFiltered(ctx context.Context, userID string, since time.Time, limit int, filter repository.SignalListFilter) ([]model.Signal, error)
+}
+
+// SignalsQuery mendefinisikan filter opsional untuk endpoint GET /api/v1/signals.
+type SignalsQuery struct {
+	Limit        int
+	Symbol       string
+	FeedSource   string
+	Strategy     string
+	Htf          string
+	Ltf          string
+	IncludeRadar *bool
+}
+
 type positionSourceReader interface {
 	FindPositionSources(ctx context.Context, signalIDs []string) (map[string]model.Signal, error)
 }
@@ -65,6 +82,7 @@ type SignalSnapshotReader interface {
 // TradingService menyajikan sinyal dan posisi untuk dashboard.
 type TradingService interface {
 	Signals(ctx context.Context, userID string, limit int) ([]dto.SignalResponse, error)
+	SignalsFiltered(ctx context.Context, userID string, query SignalsQuery) ([]dto.SignalResponse, error)
 	Positions(ctx context.Context, userID string, limit int) ([]dto.PositionResponse, error)
 	// ExportPositions menyiapkan riwayat posisi sebagai CSV.
 	ExportPositions(ctx context.Context, userID string, from, to time.Time) (*PositionExport, error)
@@ -193,11 +211,18 @@ func (b *TradingServiceBuilder) Build() TradingService {
 
 // Signals mengembalikan sinyal untuk user, sudah memperhitungkan delay tier.
 func (s *tradingService) Signals(ctx context.Context, userID string, limit int) ([]dto.SignalResponse, error) {
+	return s.SignalsFiltered(ctx, userID, SignalsQuery{Limit: limit})
+}
+
+// SignalsFiltered mengembalikan daftar sinyal dengan dukungan filter opsional
+// per pair, feed, strategi, timeframe, serta kontrol penyertaan baris radar.
+func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, query SignalsQuery) ([]dto.SignalResponse, error) {
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 
+	limit := query.Limit
 	if limit <= 0 {
 		limit = DefaultSignalLimit
 	}
@@ -208,6 +233,15 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 	now := s.clock()
 	tier := effectiveTier(user, now)
 
+	filter := repository.SignalListFilter{
+		Symbol:     strings.ToUpper(strings.TrimSpace(query.Symbol)),
+		FeedSource: strings.ToUpper(strings.TrimSpace(query.FeedSource)),
+		Strategy:   strings.TrimSpace(query.Strategy),
+		Htf:        strings.TrimSpace(query.Htf),
+		Ltf:        strings.TrimSpace(query.Ltf),
+	}
+	includeRadar := query.IncludeRadar == nil || *query.IncludeRadar
+
 	// Ambil jendela lebih lebar agar sinyal yang masih ditunda tetap terhitung
 	// pada retensi riwayat tier tersebut, dan duplikat penerbitan ulang tidak
 	// menghabiskan jatah limit setup unik.
@@ -217,17 +251,36 @@ func (s *tradingService) Signals(ctx context.Context, userID string, limit int) 
 		fetchLimit = 300
 	}
 
-	rows, err := s.signals.ListForUser(ctx, userID, since, fetchLimit)
+	var rows []model.Signal
+	if !filter.IsEmpty() {
+		if fl, ok := s.signals.(filteredSignalLister); ok {
+			rows, err = fl.ListForUserFiltered(ctx, userID, since, fetchLimit, filter)
+		} else {
+			raw, listErr := s.signals.ListForUser(ctx, userID, since, fetchLimit)
+			err = listErr
+			if err == nil {
+				rows = filterSignalsInMemory(raw, filter)
+			}
+		}
+	} else {
+		rows, err = s.signals.ListForUser(ctx, userID, since, fetchLimit)
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	// Baris radar diambil terpisah dan ditaruh paling depan. Penggabungan ini
-	// menjaga urutan yang sudah dikenal frontend: radar dulu, lalu riwayat
-	// terbaru, sambil menyaring bila ada signal_id yang bertumpuk.
-	radar, err := s.signals.ListRadarForUser(ctx, userID, DefaultRadarLimit)
-	if err != nil {
-		return nil, err
+	// Baris radar diambil terpisah dan ditaruh paling depan bila includeRadar aktif.
+	// Pada query riwayat per-cycle (include_radar=false), query radar dilewati
+	// sepenuhnya agar beban DB & ukuran payload jauh lebih ringan.
+	var radar []model.Signal
+	if includeRadar {
+		radar, err = s.signals.ListRadarForUser(ctx, userID, DefaultRadarLimit)
+		if err != nil {
+			return nil, err
+		}
+		if !filter.IsEmpty() {
+			radar = filterSignalsInMemory(radar, filter)
+		}
 	}
 	seenSignalID := make(map[string]struct{}, len(radar)+len(rows))
 	gabungan := make([]model.Signal, 0, len(radar)+len(rows))
@@ -596,6 +649,40 @@ func waktuTerjadi(signal *model.Signal) time.Time {
 		return signal.UpdatedAt
 	}
 	return signal.PublishedAt
+}
+
+// filterSignalsInMemory menyaring baris sinyal di memori untuk fallback
+// saat implementasi SignalLister belum mendukung filter SQL atau untuk baris radar.
+func filterSignalsInMemory(rows []model.Signal, f repository.SignalListFilter) []model.Signal {
+	if len(rows) == 0 || f.IsEmpty() {
+		return rows
+	}
+	canonHtf := repository.CanonTimeframe(f.Htf)
+	canonLtf := repository.CanonTimeframe(f.Ltf)
+	out := make([]model.Signal, 0, len(rows))
+	for i := range rows {
+		s := rows[i]
+		if f.Symbol != "" && !strings.EqualFold(strings.TrimSpace(s.Symbol), f.Symbol) {
+			continue
+		}
+		if f.Strategy != "" && strings.TrimSpace(s.StrategyVersion) != f.Strategy {
+			continue
+		}
+		if canonHtf != "" && repository.CanonTimeframe(s.Htf) != canonHtf {
+			continue
+		}
+		if canonLtf != "" && repository.CanonTimeframe(s.Ltf) != canonLtf {
+			continue
+		}
+		if f.FeedSource != "" {
+			sf := strings.ToUpper(strings.TrimSpace(s.FeedSource))
+			if sf != "" && sf != f.FeedSource {
+				continue
+			}
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // signalRetention mengembalikan rentang riwayat sinyal per tier.

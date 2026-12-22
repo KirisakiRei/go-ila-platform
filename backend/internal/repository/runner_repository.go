@@ -1277,6 +1277,37 @@ func CanonTimeframe(s string) string {
 	}
 }
 
+// TimeframeAliases mengembalikan semua penulisan alias timeframe yang ekuivalen
+// agar query SQL bisa memakai klausa `IN (...)` yang tetap memanfaatkan index B-tree.
+func TimeframeAliases(tf string) []string {
+	switch CanonTimeframe(tf) {
+	case "4H":
+		return []string{"4H", "H4"}
+	case "1H":
+		return []string{"1H", "H1"}
+	case "15M":
+		return []string{"15M", "M15"}
+	case "5M":
+		return []string{"5M", "M5"}
+	case "1M":
+		return []string{"1M", "M1"}
+	case "D":
+		return []string{"D", "D1", "1D"}
+	case "W":
+		return []string{"W", "W1", "1W"}
+	case "MN":
+		return []string{"MN", "MN1", "MONTHLY", "1MO"}
+	case "Q":
+		return []string{"Q", "Q1", "QUARTERLY", "3MO"}
+	default:
+		clean := strings.ToUpper(strings.TrimSpace(tf))
+		if clean == "" {
+			return nil
+		}
+		return []string{clean}
+	}
+}
+
 // TimeframeState adalah saklar satu pasangan timeframe untuk satu akun.
 type TimeframeState struct {
 	Watch            bool

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -92,6 +93,25 @@ func (r *signalRepository) FindPositionSources(ctx context.Context, signalIDs []
 }
 
 // ListForUser mengembalikan sinyal riwayat pada simbol yang dipantau user.
+// SignalListFilter menyaring riwayat sinyal langsung di database per pair/metode/cycle
+// agar cycle berfrekuensi rendah (mis. W/H4) tidak tergeser oleh limit global M15/M1.
+type SignalListFilter struct {
+	Symbol     string
+	FeedSource string
+	Strategy   string
+	Htf        string
+	Ltf        string
+}
+
+func (f SignalListFilter) IsEmpty() bool {
+	return strings.TrimSpace(f.Symbol) == "" &&
+		strings.TrimSpace(f.FeedSource) == "" &&
+		strings.TrimSpace(f.Strategy) == "" &&
+		strings.TrimSpace(f.Htf) == "" &&
+		strings.TrimSpace(f.Ltf) == ""
+}
+
+// ListForUser membaca sinyal yang sesuai simbol aktif milik user, terbaru dulu.
 //
 // Baris radar (identitas `status-*`) SENGAJA tidak diambil di sini. Baris itu
 // memakai ID tetap per slot sehingga jumlahnya bertambah seiring jumlah slot,
@@ -99,9 +119,15 @@ func (r *signalRepository) FindPositionSources(ctx context.Context, signalIDs []
 // seluruh jatah habis oleh radar dan riwayat tidak pernah terkirim sama sekali.
 // Radar kini punya jalannya sendiri lewat ListRadarForUser.
 func (r *signalRepository) ListForUser(ctx context.Context, userID string, since time.Time, limit int) ([]model.Signal, error) {
+	return r.ListForUserFiltered(ctx, userID, since, limit, SignalListFilter{})
+}
+
+// ListForUserFiltered membaca riwayat sinyal user dengan penyaringan opsional
+// langsung pada query SQL (symbol, feed_source, strategy_version, htf, ltf).
+func (r *signalRepository) ListForUserFiltered(ctx context.Context, userID string, since time.Time, limit int, filter SignalListFilter) ([]model.Signal, error) {
 	var signals []model.Signal
 
-	err := r.db.WithContext(ctx).
+	q := r.db.WithContext(ctx).
 		Model(&model.Signal{}).
 		// EXISTS dipakai, bukan JOIN ke subscription.
 		//
@@ -114,7 +140,25 @@ func (r *signalRepository) ListForUser(ctx context.Context, userID string, since
 		// DISTINCT tidak lagi dibutuhkan.
 		Where("EXISTS (SELECT 1 FROM subscription s WHERE s.symbol = signal.symbol AND s.user_id = ? AND s.is_active = ? AND s.deleted_at IS NULL AND (s.feed_source = '' OR signal.feed_source = '' OR UPPER(s.feed_source) = UPPER(signal.feed_source)))", userID, true).
 		Where("signal.published_at >= ?", since).
-		Where("signal.signal_id NOT LIKE ?", "status-%").
+		Where("signal.signal_id NOT LIKE 'status-%'")
+
+	if sym := strings.ToUpper(strings.TrimSpace(filter.Symbol)); sym != "" {
+		q = q.Where("signal.symbol = ?", sym)
+	}
+	if strat := strings.TrimSpace(filter.Strategy); strat != "" {
+		q = q.Where("signal.strategy_version = ?", strat)
+	}
+	if htfAliases := TimeframeAliases(filter.Htf); len(htfAliases) > 0 {
+		q = q.Where("signal.htf IN ?", htfAliases)
+	}
+	if ltfAliases := TimeframeAliases(filter.Ltf); len(ltfAliases) > 0 {
+		q = q.Where("signal.ltf IN ?", ltfAliases)
+	}
+	if feed := strings.ToUpper(strings.TrimSpace(filter.FeedSource)); feed != "" {
+		q = q.Where("(signal.feed_source = '' OR UPPER(signal.feed_source) = ?)", feed)
+	}
+
+	err := q.
 		Order("signal.published_at DESC").
 		Limit(limit).
 		Find(&signals).Error

@@ -54,6 +54,24 @@ export const queryKeys = {
       query.current_hash ?? '',
     ] as const,
   signals: (limit: number) => ['signals', limit] as const,
+  signalHistory: (params: {
+    symbol: string
+    feedSource?: string
+    strategy: string
+    htf: string
+    ltf: string
+    limit?: number
+  }) =>
+    [
+      'signals',
+      'history',
+      params.symbol,
+      params.feedSource ?? '',
+      params.strategy,
+      params.htf,
+      params.ltf,
+      params.limit ?? 24,
+    ] as const,
   marketCandles: (symbol: string, timeframe: string, limit: number, feed?: string) =>
     ['market', 'candles', symbol, timeframe, limit, feed ?? ''] as const,
   positions: (limit: number) => ['positions', limit] as const,
@@ -255,7 +273,7 @@ export function useConfirmApproval() {
         ? approvalApi.confirm(arg)
         : approvalApi.confirm(arg.token, arg.brokerAccountID),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.signals(100) })
+      void qc.invalidateQueries({ queryKey: ['signals'] })
       void qc.invalidateQueries({ queryKey: queryKeys.positions(100) })
     },
   })
@@ -267,7 +285,7 @@ export function useDeclineApproval() {
   return useMutation({
     mutationFn: (token: string) => approvalApi.decline(token),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.signals(100) })
+      void qc.invalidateQueries({ queryKey: ['signals'] })
     },
   })
 }
@@ -416,6 +434,33 @@ export function useSignals(limit = 50) {
     // Daftar tetap tampil selama penyegaran berkala; tanpa ini setiap polling
     // sempat mengosongkan data dan memicu kedipan.
     placeholderData: keepPreviousData,
+  })
+}
+
+/**
+ * useSignalHistory mengambil riwayat setup sinyal khusus untuk 1 pair + metode + cycle
+ * langsung dari server (tanpa baris radar), sehingga cycle swing (mis. W/H4, D1/H1)
+ * tidak pernah tergeser oleh limit global dari cycle cepat M15/M1.
+ */
+export function useSignalHistory(
+  params: {
+    symbol: string
+    feedSource?: string
+    strategy: string
+    htf: string
+    ltf: string
+    limit?: number
+  } | null,
+) {
+  return useQuery({
+    queryKey: params
+      ? queryKeys.signalHistory(params)
+      : (['signals', 'history', 'idle'] as const),
+    queryFn: () => tradingApi.signalHistory(params!),
+    enabled: Boolean(params && params.symbol && params.strategy && params.htf && params.ltf),
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   })
 }
 

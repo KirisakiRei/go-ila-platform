@@ -60,6 +60,7 @@ type SignalsMobileViewProps = {
   activeStrategyFilter: 'ila-2.0' | 'ila-3.0'
   onSelectStrategy: (strat: 'ila-2.0' | 'ila-3.0') => void
   filteredSignals: Signal[]
+  cycleHistorySignals?: Signal[]
   filteredPositions: Position[]
   /**
    * Pasangan timeframe yang sedang dipantau. `null` berarti belum diketahui.
@@ -90,6 +91,7 @@ export function SignalsMobileView({
   activeStrategyFilter,
   onSelectStrategy,
   filteredSignals,
+  cycleHistorySignals,
   filteredPositions,
   timeframeAktif,
   cycleFilters,
@@ -152,16 +154,28 @@ export function SignalsMobileView({
   }, [activePair, selectedSlotKey, filteredSignals, activeStrategyFilter])
 
   const baseSignals = useMemo(() => {
-    const source = activePair
-      ? filteredSignals.filter((s) => !activeSlot || signalMatchesSlot(s, activeSlot))
-      : signals.filter((s) => {
-          const activePairSet = new Set(allPairs.map((p) => p.toUpperCase()))
-          const matchPair = activePairSet.has(s.symbol.toUpperCase())
-          const matchStrategy = s.strategy_version === activeStrategyFilter
-          return matchPair && matchStrategy
-        })
+    let source: Signal[]
+    if (activePair) {
+      const slotScoped = filteredSignals.filter((s) => !activeSlot || signalMatchesSlot(s, activeSlot))
+      if (activeSlot && cycleHistorySignals) {
+        const radarRows = slotScoped.filter((s) => isRadarProgressSignal(s))
+        const historyRows = cycleHistorySignals.filter(
+          (s) => !isRadarProgressSignal(s) && signalMatchesSlot(s, activeSlot),
+        )
+        source = [...radarRows, ...historyRows]
+      } else {
+        source = slotScoped
+      }
+    } else {
+      const activePairSet = new Set(allPairs.map((p) => p.toUpperCase()))
+      source = signals.filter(
+        (s) =>
+          activePairSet.has(s.symbol.toUpperCase()) &&
+          s.strategy_version === activeStrategyFilter,
+      )
+    }
     return dedupeSetupSignals(source)
-  }, [activePair, activeSlot, filteredSignals, signals, allPairs, activeStrategyFilter])
+  }, [activePair, activeSlot, filteredSignals, cycleHistorySignals, signals, allPairs, activeStrategyFilter])
 
   const tabFilteredSignals = useMemo(() => {
     const filtered = baseSignals.filter((s) => {

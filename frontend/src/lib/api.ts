@@ -197,8 +197,29 @@ export const strategyApi = {
   list: () => request<Strategy[]>('/strategies'),
 }
 
+export type SignalHistoryQuery = {
+  symbol: string
+  feedSource?: string
+  strategy: string
+  htf: string
+  ltf: string
+  limit?: number
+}
+
 export const tradingApi = {
   signals: (limit = 50) => request<Signal[]>('/signals', { query: { limit } }),
+  signalHistory: (params: SignalHistoryQuery) =>
+    request<Signal[]>('/signals', {
+      query: {
+        symbol: params.symbol,
+        feed_source: params.feedSource || undefined,
+        strategy: params.strategy,
+        htf: params.htf,
+        ltf: params.ltf,
+        include_radar: 'false',
+        limit: params.limit ?? 24,
+      },
+    }),
   signalCandleSnapshot: (signalId: string) =>
     request<SignalCandleSnapshotResponse>(`/signals/${encodeURIComponent(signalId)}/candle-snapshot`),
   positions: (limit = 100) => request<Position[]>('/positions', { query: { limit } }),

@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -26,7 +27,19 @@ func NewTradingHandler(trading service.TradingService) *TradingHandler {
 // Signals menangani GET /api/v1/signals.
 func (h *TradingHandler) Signals(c *gin.Context) {
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
-	result, err := h.trading.Signals(c.Request.Context(), middleware.CurrentUserID(c), limit)
+	query := service.SignalsQuery{
+		Limit:      limit,
+		Symbol:     strings.TrimSpace(c.Query("symbol")),
+		FeedSource: strings.TrimSpace(c.Query("feed_source")),
+		Strategy:   strings.TrimSpace(c.Query("strategy")),
+		Htf:        strings.TrimSpace(c.Query("htf")),
+		Ltf:        strings.TrimSpace(c.Query("ltf")),
+	}
+	if raw := strings.TrimSpace(c.Query("include_radar")); raw != "" {
+		v := !strings.EqualFold(raw, "false") && raw != "0"
+		query.IncludeRadar = &v
+	}
+	result, err := h.trading.SignalsFiltered(c.Request.Context(), middleware.CurrentUserID(c), query)
 	if err != nil {
 		c.Error(err)
 		return
