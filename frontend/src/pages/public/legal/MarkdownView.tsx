@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 import { AlertCircle, AlertTriangle, Info } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
+  buildHeadingIds,
   CALLOUT_LABEL,
   parseMarkdown,
   slugHeading,
@@ -15,17 +16,17 @@ const CALLOUT_CONFIG_PUBLIC: Record<
   { wrapper: string; label: string; icon: typeof Info }
 > = {
   penting: {
-    wrapper: 'border-zinc-800 bg-[#18181b] text-zinc-100 shadow-sm',
+    wrapper: 'bg-[#18181b] text-zinc-100',
     label: 'text-zinc-300',
     icon: AlertCircle,
   },
   perhatian: {
-    wrapper: 'border-amber-500/30 bg-amber-500/[0.06] text-amber-950 dark:text-amber-200',
+    wrapper: 'bg-amber-500/[0.08] text-amber-950 dark:text-amber-200',
     label: 'text-amber-800 dark:text-amber-300',
     icon: AlertTriangle,
   },
   catatan: {
-    wrapper: 'border-zinc-200 bg-[#f7f7f8] text-[#3f3f46]',
+    wrapper: 'bg-[#f4f4f5] text-[#3f3f46]',
     label: 'text-[#09090b]',
     icon: Info,
   },
@@ -36,18 +37,18 @@ const CALLOUT_CONFIG_ADAPTIVE: Record<
   { wrapper: string; label: string; icon: typeof Info }
 > = {
   penting: {
-    wrapper: 'border-foreground/20 bg-secondary text-foreground',
+    wrapper: 'bg-secondary/85 text-foreground',
     label: 'text-foreground',
     icon: AlertCircle,
   },
   perhatian: {
     wrapper:
-      'border-amber-600/30 bg-amber-500/[0.08] text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/[0.08] dark:text-amber-100',
+      'bg-amber-500/[0.09] text-amber-950 dark:bg-amber-400/[0.1] dark:text-amber-100',
     label: 'text-amber-900 dark:text-amber-300',
     icon: AlertTriangle,
   },
   catatan: {
-    wrapper: 'border-border bg-secondary/50 text-foreground/90',
+    wrapper: 'bg-secondary/55 text-foreground/90',
     label: 'text-foreground',
     icon: Info,
   },
@@ -70,6 +71,7 @@ export function MarkdownView({
   lang = 'id',
   tone = 'public',
   proseWidth = 'full',
+  headingScrollOffset = 'default',
   renderLink,
   renderPreview,
 }: {
@@ -79,6 +81,7 @@ export function MarkdownView({
   lang?: 'id' | 'en'
   tone?: 'public' | 'adaptive'
   proseWidth?: 'full' | 'reading'
+  headingScrollOffset?: 'default' | 'sticky-tabs'
   renderLink?: (href: string, label: string, key: string) => ReactNode
   renderPreview?: (id: string, key: string) => ReactNode
 }) {
@@ -86,10 +89,12 @@ export function MarkdownView({
     () => preParsedBlocks ?? parseMarkdown(source),
     [preParsedBlocks, source],
   )
+  const headingIds = useMemo(() => buildHeadingIds(blocks), [blocks])
   const calloutLabels = lang === 'en' ? CALLOUT_LABEL_EN : CALLOUT_LABEL
   const calloutConfig = tone === 'adaptive' ? CALLOUT_CONFIG_ADAPTIVE : CALLOUT_CONFIG_PUBLIC
   const inlineOptions = useMemo(() => ({ tone, renderLink }), [tone, renderLink])
   const measureClass = proseWidth === 'reading' ? 'max-w-[68ch]' : ''
+  const scrollMarginClass = headingScrollOffset === 'sticky-tabs' ? 'scroll-mt-44' : 'scroll-mt-24'
 
   return (
     <div
@@ -110,9 +115,10 @@ export function MarkdownView({
               return (
                 <h2
                   key={key}
-                  id={slugHeading(block.text)}
+                  id={headingIds.get(index) ?? slugHeading(block.text)}
                   className={cn(
-                    'mt-11 scroll-mt-24 border-t pt-8 text-[19px] font-semibold tracking-[-0.015em] first:mt-0 first:border-0 first:pt-0 sm:text-[20px]',
+                    'mt-11 border-t pt-8 text-[19px] font-semibold tracking-[-0.015em] first:mt-0 first:border-0 first:pt-0 sm:text-[20px]',
+                    scrollMarginClass,
                     tone === 'adaptive'
                       ? 'border-border text-foreground'
                       : 'border-zinc-200 text-[#09090b]',
@@ -128,7 +134,8 @@ export function MarkdownView({
               <h3
                 key={key}
                 className={cn(
-                  'mt-7 scroll-mt-24 text-[15.5px] font-semibold tracking-[-0.01em]',
+                  'mt-7 text-[15.5px] font-semibold tracking-[-0.01em]',
+                  scrollMarginClass,
                   tone === 'adaptive' ? 'text-foreground' : 'text-[#09090b]',
                   measureClass,
                 )}
@@ -140,7 +147,7 @@ export function MarkdownView({
 
           case 'paragraph':
             return (
-              <p key={key} className={cn('mt-3.5', measureClass)}>
+              <p key={key} className={cn('mt-3.5 text-pretty', measureClass)}>
                 {renderInlineBlock(block.text, key, inlineOptions)}
               </p>
             )
@@ -158,7 +165,7 @@ export function MarkdownView({
                 )}
               >
                 {block.items.map((item, itemIndex) => (
-                  <li key={`${key}-${itemIndex}`} className="pl-1">
+                  <li key={`${key}-${itemIndex}`} className="pl-1 text-pretty">
                     {renderInlineBlock(item, `${key}-${itemIndex}`, inlineOptions)}
                   </li>
                 ))}
@@ -171,15 +178,15 @@ export function MarkdownView({
               <blockquote
                 key={key}
                 className={cn(
-                  'mt-5 rounded-xl border px-4 py-3.5 text-[14.5px]',
+                  'mt-5 rounded-xl px-4 py-3.5 text-[14.5px]',
                   tone === 'adaptive'
-                    ? 'border-border bg-secondary/60 text-foreground'
-                    : 'rounded-r-xl border-0 border-l-[3.5px] border-[#09090b] bg-[#f8f8fa] py-3 pr-4 pl-[1.125rem] text-[#27272a] shadow-xs',
+                    ? 'bg-secondary/55 text-foreground'
+                    : 'bg-[#f4f4f5] text-[#27272a]',
                   measureClass,
                 )}
               >
                 {block.lines.map((line, lineIndex) => (
-                  <p key={`${key}-${lineIndex}`} className={lineIndex === 0 ? '' : 'mt-2'}>
+                  <p key={`${key}-${lineIndex}`} className={cn('text-pretty', lineIndex > 0 && 'mt-2')}>
                     {renderInlineBlock(line, `${key}-${lineIndex}`, inlineOptions)}
                   </p>
                 ))}
@@ -195,7 +202,7 @@ export function MarkdownView({
                 key={key}
                 aria-label={toneLabel}
                 className={cn(
-                  'mt-6 rounded-xl border p-4 sm:p-5',
+                  'mt-6 rounded-xl px-4 py-3.5 sm:px-5 sm:py-4',
                   config.wrapper,
                   measureClass,
                 )}
@@ -220,7 +227,7 @@ export function MarkdownView({
                   )}
                 <div className="mt-1.5 space-y-2 text-[14px] leading-relaxed">
                   {block.lines.map((line, lineIndex) => (
-                    <p key={`${key}-${lineIndex}`}>
+                    <p key={`${key}-${lineIndex}`} className="text-pretty">
                       {renderInlineBlock(line, `${key}-${lineIndex}`, inlineOptions)}
                     </p>
                   ))}
@@ -234,10 +241,8 @@ export function MarkdownView({
               <div
                 key={key}
                 className={cn(
-                  'mt-6 overflow-x-auto rounded-xl border',
-                  tone === 'adaptive'
-                    ? 'border-border bg-card'
-                    : 'border-zinc-200/90 bg-white shadow-xs',
+                  'mt-6 overflow-x-auto border-y',
+                  tone === 'adaptive' ? 'border-border' : 'border-zinc-200/90',
                 )}
               >
                 <table className="w-full min-w-[480px] border-collapse text-left text-[13.5px]">
@@ -246,7 +251,7 @@ export function MarkdownView({
                       className={cn(
                         'border-b',
                         tone === 'adaptive'
-                          ? 'border-border bg-secondary/70'
+                          ? 'border-border bg-secondary/60'
                           : 'border-zinc-200/90 bg-[#f8f8fa]',
                       )}
                     >

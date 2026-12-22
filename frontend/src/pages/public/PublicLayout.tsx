@@ -502,7 +502,7 @@ export function PublicLayout() {
             {/* 3 kolom tautan rata tengah yang seimbang di mobile & desktop */}
             <div className="mx-auto grid max-w-3xl grid-cols-2 gap-x-6 gap-y-9 text-center sm:grid-cols-3 sm:gap-x-12 lg:gap-x-16">
               <div className="space-y-3.5">
-                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#71717a]">
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#52525b]">
                   {pickLang(lang, 'Product', 'Produk')}
                 </p>
                 <ul className="space-y-2.5 text-[13px] font-medium text-[#18181b]">
@@ -532,7 +532,7 @@ export function PublicLayout() {
               </div>
 
               <div className="space-y-3.5">
-                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#71717a]">
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#52525b]">
                   Platform
                 </p>
                 <ul className="space-y-2.5 text-[13px] font-medium text-[#18181b]">
@@ -566,7 +566,7 @@ export function PublicLayout() {
               </div>
 
               <div className="col-span-2 space-y-3.5 sm:col-span-1">
-                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#71717a]">
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#52525b]">
                   {pickLang(lang, 'Legal', 'Dokumen Legal')}
                 </p>
                 <ul className="space-y-2.5 text-[13px] font-medium text-[#18181b]">

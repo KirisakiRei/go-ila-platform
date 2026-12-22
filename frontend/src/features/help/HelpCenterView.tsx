@@ -96,8 +96,14 @@ function HelpHubView({
     if (!hash) return
     const targetId = hash.replace(/^#/, '')
     if (!targetId) return
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const timer = window.setTimeout(() => {
-      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' })
+      document
+        .getElementById(targetId)
+        ?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' })
     }, 60)
     return () => window.clearTimeout(timer)
   }, [hash])
@@ -142,7 +148,7 @@ function HelpHubView({
             <h1 className="text-balance text-[28px] font-semibold leading-[1.12] tracking-[-0.02em] text-foreground sm:text-[36px]">
               {isEN ? 'Help Center & Guides' : 'Pusat Bantuan & Panduan'}
             </h1>
-            <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-muted-foreground">
+            <p className="mt-3 max-w-[62ch] text-pretty text-[15px] leading-relaxed text-muted-foreground">
               {isEN
                 ? 'Clear step-by-step guides tailored to your dashboard, from connecting MT5 and setting risk rules to reading Radar and Positions.'
                 : 'Panduan praktis yang disusun mengikuti menu dashboard Anda, mulai dari menghubungkan broker, mengatur risiko, hingga memahami Radar dan Posisi.'}
@@ -175,7 +181,7 @@ function HelpHubView({
                   type="button"
                   onClick={() => setQuery('')}
                   aria-label={isEN ? 'Clear search' : 'Hapus pencarian'}
-                  className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                  className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -357,7 +363,7 @@ function HelpHubView({
               >
                 {isEN ? 'Still need direct help?' : 'Masih butuh bantuan langsung?'}
               </h2>
-              <p className="mt-1.5 text-[14px] leading-relaxed text-muted-foreground">
+              <p className="mt-1.5 text-pretty text-[14px] leading-relaxed text-muted-foreground">
                 {isEN
                   ? 'Send us your account email, pair name, and what happened so our team can investigate faster.'
                   : 'Sertakan email akun Anda, nama pair, dan penjelasan singkat kendalanya agar tim dukungan bisa menelusuri lebih cepat.'}
@@ -419,7 +425,7 @@ function TopicListRow({
             {isEN ? `${topic.readMinutes} min` : `${topic.readMinutes} menit`}
           </span>
         </div>
-        <p className="mt-1 max-w-[70ch] text-[13.5px] leading-relaxed text-muted-foreground">
+        <p className="mt-1 max-w-[70ch] text-pretty text-[13.5px] leading-relaxed text-muted-foreground">
           {topic.summary}
         </p>
         {snippet && (
@@ -597,30 +603,9 @@ function HelpToc({
   )
 }
 
-/** Tampilan detail satu panduan dengan daftar isi, switcher topik mobile, dan Prev/Next. */
-function HelpTopicView({
-  slug,
-  surface,
-  lang,
-}: {
-  slug: string
-  surface: HelpSurface
-  lang: PublicLang
-}) {
-  const navigate = useNavigate()
-  const isEN = lang === 'en'
-  const basePath = surface === 'app' ? '/panduan' : '/bantuan'
-  const topics = useMemo(() => getHelpTopics(lang), [lang])
-  const currentIndex = topics.findIndex((item) => item.slug === slug)
-  const topic = currentIndex >= 0 ? topics[currentIndex] : undefined
-  const prevTopic = currentIndex > 0 ? topics[currentIndex - 1] : null
-  const nextTopic =
-    currentIndex >= 0 && currentIndex < topics.length - 1 ? topics[currentIndex + 1] : null
-
-  const blocks = useMemo(() => (topic ? parseMarkdown(topic.contentMd) : []), [topic])
-  const outline = useMemo(() => outlineFromBlocks(blocks), [blocks])
-
-  const renderMarkdownLink = useCallback(
+/** Hook pembuat renderer tautan markdown lintas bundel (publik `/bantuan` vs dashboard `/panduan`). */
+function useHelpMarkdownLink(basePath: string, surface: HelpSurface) {
+  return useCallback(
     (href: string, label: string, key: string): ReactNode => {
       const linkClass =
         'font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground'
@@ -670,6 +655,31 @@ function HelpTopicView({
     },
     [basePath, surface],
   )
+}
+
+/** Tampilan detail satu panduan dengan daftar isi, switcher topik mobile, dan Prev/Next. */
+function HelpTopicView({
+  slug,
+  surface,
+  lang,
+}: {
+  slug: string
+  surface: HelpSurface
+  lang: PublicLang
+}) {
+  const navigate = useNavigate()
+  const isEN = lang === 'en'
+  const basePath = surface === 'app' ? '/panduan' : '/bantuan'
+  const topics = useMemo(() => getHelpTopics(lang), [lang])
+  const currentIndex = topics.findIndex((item) => item.slug === slug)
+  const topic = currentIndex >= 0 ? topics[currentIndex] : undefined
+  const prevTopic = currentIndex > 0 ? topics[currentIndex - 1] : null
+  const nextTopic =
+    currentIndex >= 0 && currentIndex < topics.length - 1 ? topics[currentIndex + 1] : null
+
+  const blocks = useMemo(() => (topic ? parseMarkdown(topic.contentMd) : []), [topic])
+  const outline = useMemo(() => outlineFromBlocks(blocks), [blocks])
+  const renderMarkdownLink = useHelpMarkdownLink(basePath, surface)
 
   if (!topic) return <HelpUnknownTopic surface={surface} lang={lang} />
 
@@ -777,8 +787,8 @@ function HelpTopicView({
             </div>
           </aside>
 
-          {/* Konten Utama Artikel */}
-          <article className="lg:col-span-9">
+          {/* Konten Utama Artikel — min-w-0 mencegah tabel meluaskan kolom grid di mobile */}
+          <article className="min-w-0 lg:col-span-9">
             <div className="rounded-2xl border border-border bg-card px-5 py-7 sm:px-9 sm:py-9">
               <header className="border-b border-border pb-6">
                 <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
@@ -797,7 +807,7 @@ function HelpTopicView({
                 <h1 className="mt-3.5 text-balance text-[26px] font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[32px]">
                   {topic.title}
                 </h1>
-                <p className="mt-2.5 max-w-[68ch] text-[15px] leading-relaxed text-muted-foreground">
+                <p className="mt-2.5 max-w-[68ch] text-pretty text-[15px] leading-relaxed text-muted-foreground">
                   {topic.summary}
                 </p>
 
@@ -824,9 +834,9 @@ function HelpTopicView({
                 )}
               </header>
 
-              {/* Ringkasan poin utama */}
+              {/* Ringkasan poin utama (background tint lembut tanpa border kartu ganda) */}
               {topic.highlights.length > 0 && (
-                <div className="mt-6 max-w-[68ch] rounded-xl border border-border bg-secondary/40 p-4 sm:p-5">
+                <div className="mt-6 max-w-[68ch] rounded-xl bg-secondary/50 p-4 sm:p-5">
                   <p className="text-[13px] font-semibold text-foreground">
                     {isEN ? 'What you will learn' : 'Yang akan Anda pelajari'}
                   </p>
@@ -849,17 +859,17 @@ function HelpTopicView({
 
               {/* Daftar isi mobile dengan target sentuh nyaman */}
               {outline.length > 0 && (
-                <details className="mt-5 rounded-xl border border-border bg-secondary/35 lg:hidden">
-                  <summary className="flex min-h-[46px] cursor-pointer list-none items-center justify-between px-4 py-3 text-[13.5px] font-semibold text-foreground">
+                <details className="mt-5 border-y border-border lg:hidden">
+                  <summary className="flex min-h-[46px] cursor-pointer list-none items-center justify-between py-3 text-[13.5px] font-semibold text-foreground">
                     <span>{isEN ? 'Jump to section' : 'Lompat ke bagian'}</span>
                     <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   </summary>
-                  <ol className="divide-y divide-border/60 border-t border-border/60 px-2 py-1">
+                  <ol className="divide-y divide-border/60 border-t border-border/60 py-1">
                     {outline.map((item) => (
                       <li key={item.id}>
                         <a
                           href={`#${item.id}`}
-                          className="flex min-h-[42px] items-center rounded-lg px-2.5 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                          className="flex min-h-[42px] items-center rounded-lg px-2 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                         >
                           {item.label}
                         </a>
@@ -1057,12 +1067,12 @@ function BrokerDirectorySection({
                 <h3 className="text-[14px] font-semibold text-foreground">{group.title}</h3>
                 <p className="text-[12.5px] text-muted-foreground">{group.description}</p>
               </div>
-              <div className="mt-2.5 divide-y divide-border overflow-hidden rounded-xl border border-border bg-secondary/20">
+              <div className="mt-2.5 divide-y divide-border border-y border-border">
                 {items.map((guide) => (
                   <Link
                     key={guide.slug}
                     to={`${basePath}/akun-broker/${guide.slug}`}
-                    className="group flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-secondary/60"
+                    className="group flex items-center gap-3.5 px-2 py-3.5 transition-colors hover:bg-secondary/50 sm:px-3"
                   >
                     <BrokerLogoTile brokerType={guide.brokerType} size="md" />
                     <div className="min-w-0 flex-1">
@@ -1119,6 +1129,7 @@ function BrokerSubGuideView({
 
   const blocks = useMemo(() => (guide ? parseMarkdown(guide.contentMd) : []), [guide])
   const outline = useMemo(() => outlineFromBlocks(blocks), [blocks])
+  const renderMarkdownLink = useHelpMarkdownLink(basePath, surface)
 
   if (!guide) return <HelpUnknownTopic surface={surface} lang={lang} />
 
@@ -1250,8 +1261,8 @@ function BrokerSubGuideView({
             </div>
           </aside>
 
-          {/* Konten Sub-Tutorial Broker */}
-          <article className="lg:col-span-9">
+          {/* Konten Sub-Tutorial Broker — min-w-0 mencegah overflow horizontal di mobile */}
+          <article className="min-w-0 lg:col-span-9">
             <div className="rounded-2xl border border-border bg-card px-5 py-7 sm:px-9 sm:py-9">
               <header className="border-b border-border pb-6">
                 <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
@@ -1272,7 +1283,7 @@ function BrokerSubGuideView({
                   </h1>
                 </div>
 
-                <p className="mt-3 max-w-[68ch] text-[15px] leading-relaxed text-muted-foreground">
+                <p className="mt-3 max-w-[68ch] text-pretty text-[15px] leading-relaxed text-muted-foreground">
                   {guide.summary}
                 </p>
 
@@ -1297,9 +1308,9 @@ function BrokerSubGuideView({
                 </div>
               </header>
 
-              {/* Daftar Persiapan Awal */}
+              {/* Daftar Persiapan Awal (background tint lembut tanpa border kartu ganda) */}
               {guide.prerequisites.length > 0 && (
-                <div className="mt-6 max-w-[68ch] rounded-xl border border-border bg-secondary/40 p-4 sm:p-5">
+                <div className="mt-6 max-w-[68ch] rounded-xl bg-secondary/50 p-4 sm:p-5">
                   <p className="text-[13px] font-semibold text-foreground">
                     {isEN ? 'Before you start' : 'Yang perlu disiapkan'}
                   </p>
@@ -1322,17 +1333,17 @@ function BrokerSubGuideView({
 
               {/* Daftar isi mobile */}
               {outline.length > 0 && (
-                <details className="mt-5 rounded-xl border border-border bg-secondary/35 lg:hidden">
-                  <summary className="flex min-h-[46px] cursor-pointer list-none items-center justify-between px-4 py-3 text-[13.5px] font-semibold text-foreground">
+                <details className="mt-5 border-y border-border lg:hidden">
+                  <summary className="flex min-h-[46px] cursor-pointer list-none items-center justify-between py-3 text-[13.5px] font-semibold text-foreground">
                     <span>{isEN ? 'Jump to step' : 'Lompat ke langkah'}</span>
                     <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   </summary>
-                  <ol className="divide-y divide-border/60 border-t border-border/60 px-2 py-1">
+                  <ol className="divide-y divide-border/60 border-t border-border/60 py-1">
                     {outline.map((item) => (
                       <li key={item.id}>
                         <a
                           href={`#${item.id}`}
-                          className="flex min-h-[42px] items-center rounded-lg px-2.5 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                          className="flex min-h-[42px] items-center rounded-lg px-2 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                         >
                           {item.label}
                         </a>
@@ -1348,6 +1359,7 @@ function BrokerSubGuideView({
                 lang={lang}
                 tone="adaptive"
                 proseWidth="reading"
+                renderLink={renderMarkdownLink}
                 renderPreview={(id, key) => <GuideUiPreview key={key} id={id} lang={lang} />}
                 className="mt-8"
               />

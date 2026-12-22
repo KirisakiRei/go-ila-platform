@@ -5,6 +5,9 @@ import { MemoryRouter } from 'react-router-dom'
 import { HelpCenterView } from '@/features/help/HelpCenterView'
 import { HelpTimezoneView } from '@/features/help/HelpTimezoneView'
 import { stripMarkdownForSearch } from '@/features/help/helpTopics'
+import LegalCenterPage from '@/pages/public/legal/LegalCenterPage'
+import { MarkdownView } from '@/pages/public/legal/MarkdownView'
+import { outlineFromBlocks, parseMarkdown } from '@/pages/public/legal/markdown-parse'
 import { renderInlineBlock } from '@/pages/public/legal/markdown-inline'
 import { publicContentApi } from '@/lib/system-api'
 
@@ -200,5 +203,47 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     expect(cleaned).not.toContain('::preview')
     expect(cleaned).not.toContain('risk-basis')
     expect(cleaned).toBe('1. Judul Paragraf pembuka. Paragraf penutup.')
+  })
+
+  it('menerapkan min-w-0 pada article Pusat Bantuan agar tabel tidak memicu overflow mobile', () => {
+    const { container } = renderWithRouter(
+      <HelpCenterView surface="app" />,
+      '/panduan/risiko-proteksi',
+    )
+    const article = container.querySelector('article')
+    expect(article).not.toBeNull()
+    expect(article?.className).toContain('min-w-0')
+  })
+
+  it('mendeduplikasi ID heading H2 secara identik antara outlineFromBlocks dan MarkdownView', () => {
+    const md = '## Ketentuan\n\nIsi satu.\n\n## Ketentuan\n\nIsi dua.'
+    const blocks = parseMarkdown(md)
+    const outline = outlineFromBlocks(blocks)
+    expect(outline.map((item) => item.id)).toEqual(['ketentuan', 'ketentuan-2'])
+
+    const { container } = render(<MarkdownView source={md} blocks={blocks} tone="adaptive" />)
+    const headingIds = Array.from(container.querySelectorAll('h2')).map((el) => el.id)
+    expect(headingIds).toEqual(['ketentuan', 'ketentuan-2'])
+  })
+
+  it('merender LegalCenterPage tanpa scrollbar vertikal tab, dengan breadcrumb aria-current, prose 68ch, dan Prev/Next', () => {
+    const { container } = renderWithRouter(<LegalCenterPage />, '/legal/privacy')
+
+    const tabNav = screen.getByRole('navigation', { name: /^(Legal documents|Dokumen legal)$/i })
+    expect(tabNav.className).toContain('overflow-y-hidden')
+    expect(tabNav.className).toContain('scrollbar-none')
+    expect(tabNav.innerHTML).not.toContain('-bottom-px')
+
+    const breadcrumb = screen.getByRole('navigation', { name: /Breadcrumb|Jejak navigasi/i })
+    expect(breadcrumb.querySelector('[aria-current="page"]')).not.toBeNull()
+
+    const adjacent = screen.getByRole('navigation', {
+      name: /Adjacent legal documents|Dokumen legal sebelumnya dan berikutnya/i,
+    })
+    expect(within(adjacent).getAllByRole('link').length).toBeGreaterThanOrEqual(1)
+
+    expect(container.querySelector('article')?.className).toContain('min-w-0')
+    expect(container.querySelector('h2')?.className).toContain('scroll-mt-44')
+    expect(container.querySelector('p.max-w-\\[68ch\\]')).not.toBeNull()
   })
 })

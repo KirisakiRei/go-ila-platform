@@ -198,21 +198,40 @@ export function parseMarkdown(source: string): Block[] {
 }
 
 /**
+ * buildHeadingIds memetakan indeks blok heading level 2 ke id anchor yang unik.
+ * Dipakai bersama oleh outlineFromBlocks dan MarkdownView agar tautan daftar isi
+ * selalu cocok dengan id DOM meski terdapat judul pasal yang sama.
+ */
+export function buildHeadingIds(blocks: Block[]): Map<number, string> {
+  const seen = new Map<string, number>()
+  const ids = new Map<number, string>()
+
+  blocks.forEach((block, index) => {
+    if (block.kind !== 'heading' || block.level !== 2) return
+    const base = slugHeading(block.text)
+    const count = seen.get(base) ?? 0
+    seen.set(base, count + 1)
+    ids.set(index, count === 0 ? base : `${base}-${count + 1}`)
+  })
+
+  return ids
+}
+
+/**
  * outlineFromBlocks mengambil daftar pasal (heading level 2) untuk sidebar.
  *
  * Daftar isi selalu dibangun dari hasil parse yang sama dengan isi halaman,
  * sehingga sidebar tidak mungkin menunjuk pasal yang tidak ada.
  */
 export function outlineFromBlocks(blocks: Block[]): { id: string; label: string }[] {
-  const seen = new Map<string, number>()
+  const ids = buildHeadingIds(blocks)
+  const items: { id: string; label: string }[] = []
 
-  return blocks
-    .filter((block): block is Extract<Block, { kind: 'heading' }> => block.kind === 'heading')
-    .filter((block) => block.level === 2)
-    .map((block) => {
-      const base = slugHeading(block.text)
-      const count = seen.get(base) ?? 0
-      seen.set(base, count + 1)
-      return { id: count === 0 ? base : `${base}-${count + 1}`, label: block.text }
-    })
+  blocks.forEach((block, index) => {
+    if (block.kind !== 'heading' || block.level !== 2) return
+    const id = ids.get(index)
+    if (id) items.push({ id, label: block.text })
+  })
+
+  return items
 }

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowUpRight, FileText, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, FileText, ShieldAlert } from 'lucide-react'
 import { request } from '@/lib/http'
 import { type PublicLang, usePublicLang } from '@/lib/public-lang'
 import { cn } from '@/lib/utils'
@@ -44,6 +44,10 @@ function formatEffective(value: string | undefined, lang: PublicLang): string | 
   }).format(date)
 }
 
+function detectAppPanel(): boolean {
+  return typeof window !== 'undefined' && window.location.pathname.startsWith('/app')
+}
+
 /**
  * LegalCenterPage adalah portal dokumen legal: hub, tab dokumen, daftar isi
  * yang mengikuti posisi gulir, dan area baca dengan lebar yang nyaman.
@@ -58,36 +62,62 @@ export default function LegalCenterPage() {
   const [lang] = usePublicLang()
   const slug = pathname.split('/')[2]
   const active: LegalSlug | null = isLegalSlug(slug) ? slug : null
+  const isAppPanel = detectAppPanel()
 
-  if (!active) return <LegalHubPage lang={lang} />
-  return <LegalDocumentPage slug={active} lang={lang} />
+  if (!active) return <LegalHubPage lang={lang} isAppPanel={isAppPanel} />
+  return <LegalDocumentPage slug={active} lang={lang} isAppPanel={isAppPanel} />
 }
 
 /** Breadcrumb dipakai hub dan dokumen agar posisi pengguna selalu jelas. */
-function Breadcrumb({ current, lang }: { current?: string; lang: PublicLang }) {
+function Breadcrumb({
+  current,
+  lang,
+  isAppPanel,
+}: {
+  current?: string
+  lang: PublicLang
+  isAppPanel: boolean
+}) {
   const isEN = lang === 'en'
   return (
-    <nav aria-label={isEN ? 'Breadcrumb' : 'Jejak navigasi'} className="text-[12px] text-[#71717a]">
-      <ol className="flex flex-wrap items-center gap-1.5">
-        <li>
-          <Link to="/" className="transition-colors hover:text-[#09090b]">
-            {isEN ? 'Home' : 'Beranda'}
-          </Link>
-        </li>
-        <li aria-hidden="true">/</li>
+    <nav
+      aria-label={isEN ? 'Breadcrumb' : 'Jejak navigasi'}
+      className="text-[13px] text-muted-foreground"
+    >
+      <ol className="flex flex-wrap items-center gap-1">
+        {!isAppPanel && (
+          <>
+            <li>
+              <Link
+                to="/"
+                className="inline-flex min-h-[36px] items-center rounded-md px-1.5 transition-colors hover:text-foreground"
+              >
+                {isEN ? 'Home' : 'Beranda'}
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+          </>
+        )}
         <li>
           {current ? (
-            <Link to="/legal" className="transition-colors hover:text-[#09090b]">
+            <Link
+              to="/legal"
+              className="inline-flex min-h-[36px] items-center rounded-md px-1.5 transition-colors hover:text-foreground"
+            >
               Legal Center
             </Link>
           ) : (
-            <span className="text-[#3f3f46]">Legal Center</span>
+            <span aria-current="page" className="px-1.5 font-medium text-foreground">
+              Legal Center
+            </span>
           )}
         </li>
         {current && (
           <>
             <li aria-hidden="true">/</li>
-            <li className="text-[#3f3f46]">{current}</li>
+            <li aria-current="page" className="px-1.5 font-medium text-foreground">
+              {current}
+            </li>
           </>
         )}
       </ol>
@@ -95,8 +125,57 @@ function Breadcrumb({ current, lang }: { current?: string; lang: PublicLang }) {
   )
 }
 
+/** Komponen terisolasi agar perubahan scroll-spy tidak me-re-render isi dokumen legal. */
+function LegalToc({
+  outline,
+  lang,
+  offset,
+}: {
+  outline: { id: string; label: string }[]
+  lang: PublicLang
+  offset: number
+}) {
+  const isEN = lang === 'en'
+  const activeId = useScrollSpy(
+    outline.map((item) => item.id),
+    outline.length > 0,
+    offset,
+  )
+
+  if (outline.length === 0) return null
+
+  return (
+    <nav aria-label={isEN ? 'Document table of contents' : 'Daftar isi dokumen'}>
+      <p className="text-[12px] font-semibold text-foreground">
+        {isEN ? 'Contents' : 'Daftar isi'}
+      </p>
+      <ul className="mt-3 space-y-0.5 border-l border-border">
+        {outline.map((item) => {
+          const isActive = item.id === activeId
+          return (
+            <li key={item.id}>
+              <a
+                href={`#${item.id}`}
+                aria-current={isActive ? 'location' : undefined}
+                className={cn(
+                  '-ml-px block border-l-2 py-2 pl-3.5 text-[13px] leading-snug transition-colors',
+                  isActive
+                    ? 'border-foreground font-medium text-foreground'
+                    : 'border-transparent text-muted-foreground hover:border-foreground/40 hover:text-foreground',
+                )}
+              >
+                {item.label}
+              </a>
+            </li>
+          )
+        })}
+      </ul>
+    </nav>
+  )
+}
+
 /** LegalHubPage menampilkan seluruh dokumen sebagai satu portal terpadu. */
-function LegalHubPage({ lang }: { lang: PublicLang }) {
+function LegalHubPage({ lang, isAppPanel }: { lang: PublicLang; isAppPanel: boolean }) {
   const isEN = lang === 'en'
   const page = usePageContent('legal')
   const queryClient = useQueryClient()
@@ -150,19 +229,21 @@ function LegalHubPage({ lang }: { lang: PublicLang }) {
   }, [listing.data])
 
   return (
-    <div className="bg-[#f5f5f7] text-[#09090b]">
-      <div className="mx-auto w-full max-w-6xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14 sm:pb-28">
-        <Breadcrumb lang={lang} />
+    <div
+      className={cn(
+        'min-h-screen text-foreground',
+        isAppPanel ? 'bg-background' : 'bg-secondary/40',
+      )}
+    >
+      <div className="mx-auto w-full max-w-6xl px-4 pt-8 pb-20 sm:px-6 sm:pt-12 sm:pb-28">
+        <Breadcrumb lang={lang} isAppPanel={isAppPanel} />
 
-        <header className="mt-8 max-w-2xl">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#71717a]">
-            {page.data?.eyebrow || 'Legal Center'}
-          </p>
-          <h1 className="mt-3 text-balance text-3xl font-semibold leading-[1.1] tracking-tight sm:text-[2.6rem]">
+        <header className="mt-6 max-w-2xl">
+          <h1 className="text-balance text-3xl font-semibold leading-[1.12] tracking-[-0.02em] text-foreground sm:text-[2.45rem]">
             {page.data?.title ||
-              (isEN ? 'Legal & Service Policies.' : 'Dokumen Legal & Kebijakan Layanan.')}
+              (isEN ? 'Legal & Service Policies' : 'Dokumen Legal & Kebijakan Layanan')}
           </h1>
-          <p className="mt-4 text-[15px] leading-relaxed text-[#52525b]">
+          <p className="mt-3.5 text-pretty text-[15px] leading-relaxed text-muted-foreground">
             {page.data?.lead ||
               (isEN
                 ? 'All terms of service, privacy policy, trading risk disclosures, refund terms, and fair use rules for Imaginary Liquidity are openly available here.'
@@ -170,7 +251,7 @@ function LegalHubPage({ lang }: { lang: PublicLang }) {
           </p>
         </header>
 
-        <div className="mt-14 space-y-12">
+        <div className="mt-12 space-y-12">
           {groups.map((group) => {
             const items = LEGAL_ORDER.map((key) => docs[key]).filter(
               (doc) => doc.group === group.key,
@@ -178,30 +259,30 @@ function LegalHubPage({ lang }: { lang: PublicLang }) {
 
             return (
               <section key={group.key} aria-labelledby={`grup-${group.key}`}>
-                <div className="flex flex-col gap-1 border-t border-zinc-300/70 pt-6 sm:flex-row sm:items-end sm:justify-between">
+                <div className="flex flex-col gap-1 border-t border-border pt-6 sm:flex-row sm:items-baseline sm:justify-between">
                   <h2
                     id={`grup-${group.key}`}
-                    className="text-[13px] font-semibold uppercase tracking-[0.16em] text-[#09090b]"
+                    className="text-[17px] font-semibold tracking-[-0.01em] text-foreground"
                   >
                     {group.label}
                   </h2>
-                  <p className="max-w-md text-[13px] leading-relaxed text-[#52525b]">
+                  <p className="max-w-md text-pretty text-[13px] leading-relaxed text-muted-foreground">
                     {group.note}
                   </p>
                 </div>
 
-                <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {items.map((doc) => (
                     <Link
                       key={doc.slug}
                       to={`/legal/${doc.slug}`}
                       onMouseEnter={() => prefetchDoc(doc.slug)}
                       onFocus={() => prefetchDoc(doc.slug)}
-                      className="group flex h-full flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-6 transition-colors hover:border-zinc-400"
+                      className="group flex h-full flex-col justify-between rounded-2xl border border-border bg-card p-6 transition-colors hover:border-foreground/40"
                     >
                       <div>
                         <div className="flex items-start justify-between gap-3">
-                          <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-[#f4f4f5] text-[#3f3f46]">
+                          <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-secondary text-foreground">
                             {doc.slug === 'risk' ? (
                               <ShieldAlert className="h-4 w-4" aria-hidden="true" />
                             ) : (
@@ -209,19 +290,19 @@ function LegalHubPage({ lang }: { lang: PublicLang }) {
                             )}
                           </span>
                           {doc.featured && (
-                            <span className="rounded-full border border-zinc-300 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.1em] text-[#52525b]">
+                            <span className="rounded-full border border-border bg-secondary/60 px-2.5 py-0.5 text-[11.5px] font-medium text-muted-foreground">
                               {isEN ? 'Core' : 'Utama'}
                             </span>
                           )}
                         </div>
-                        <h3 className="mt-4 text-[16px] font-semibold tracking-tight">
+                        <h3 className="mt-4 text-[16px] font-semibold tracking-tight text-foreground">
                           {isEN ? doc.title : (titleBySlug.get(`/legal/${doc.slug}`) ?? doc.title)}
                         </h3>
-                        <p className="mt-2 text-[13px] leading-relaxed text-[#52525b]">
+                        <p className="mt-2 text-pretty text-[13.5px] leading-relaxed text-muted-foreground">
                           {summaryBySlug.get(`/legal/${doc.slug}`) ?? doc.summary}
                         </p>
                       </div>
-                      <span className="mt-6 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#3f3f46]">
+                      <span className="mt-6 inline-flex items-center gap-1.5 text-[12.5px] font-medium text-foreground/85 transition-colors group-hover:text-foreground">
                         {isEN ? 'Read document' : 'Baca dokumen'}
                         <ArrowUpRight
                           className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
@@ -236,25 +317,25 @@ function LegalHubPage({ lang }: { lang: PublicLang }) {
           })}
         </div>
 
-        <div className="mt-16 rounded-2xl border border-zinc-200 bg-white p-6 sm:p-8">
-          <h2 className="text-[15px] font-semibold tracking-tight">
+        <div className="mt-14 rounded-2xl border border-border bg-card p-6 sm:p-8">
+          <h2 className="text-[16px] font-semibold tracking-tight text-foreground">
             {isEN ? 'Have a question?' : 'Ada yang perlu ditanyakan?'}
           </h2>
-          <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-[#52525b]">
+          <p className="mt-2 max-w-2xl text-pretty text-[14px] leading-relaxed text-muted-foreground">
             {isEN
               ? 'If any clause is unclear, reach out to our support team. For common operational questions, the Help Center covers most answers faster.'
               : 'Jika ada bagian yang belum jelas, sampaikan melalui dukungan. Untuk pertanyaan yang sering muncul, pusat bantuan menjawab banyak hal lebih cepat.'}
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
             <Link
-              to="/bantuan"
-              className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-zinc-800"
+              to={isAppPanel ? '/panduan' : '/bantuan'}
+              className="inline-flex min-h-[42px] items-center justify-center rounded-lg bg-primary px-4 py-2.5 text-[13px] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
             >
               {isEN ? 'Help Center' : 'Pusat Bantuan'}
             </Link>
             <a
               href="mailto:dukungan@rekavia.com"
-              className="inline-flex items-center justify-center rounded-lg border border-zinc-300 px-4 py-2.5 text-[13px] font-medium text-[#09090b] transition-colors hover:bg-zinc-100"
+              className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-border bg-secondary/40 px-4 py-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary"
             >
               dukungan@rekavia.com
             </a>
@@ -268,13 +349,30 @@ function LegalHubPage({ lang }: { lang: PublicLang }) {
 /**
  * LegalDocumentPage menyusun dokumen dalam dua kolom: daftar isi yang menempel
  * di kiri dan area baca di kanan. Di layar kecil daftar isi berubah menjadi
- * deretan tautan di atas dokumen.
+ * menu lipat ringkas di atas dokumen.
  */
-function LegalDocumentPage({ slug, lang }: { slug: LegalSlug; lang: PublicLang }) {
+function LegalDocumentPage({
+  slug,
+  lang,
+  isAppPanel,
+}: {
+  slug: LegalSlug
+  lang: PublicLang
+  isAppPanel: boolean
+}) {
   const isEN = lang === 'en'
   const docs = getLegalDocuments(lang)
   const fallback = docs[slug]
   const idFallback = LEGAL_DOCUMENTS[slug]
+
+  const currentIndex = LEGAL_ORDER.indexOf(slug)
+  const prevSlug = currentIndex > 0 ? LEGAL_ORDER[currentIndex - 1] : null
+  const nextSlug =
+    currentIndex >= 0 && currentIndex < LEGAL_ORDER.length - 1
+      ? LEGAL_ORDER[currentIndex + 1]
+      : null
+  const prevDoc = prevSlug ? docs[prevSlug] : null
+  const nextDoc = nextSlug ? docs[nextSlug] : null
 
   // Dokumen publik boleh dibaca tanpa sesi (plans/09 §10). Menggunakan initialData
   // dari naskah lokal agar dokumen langsung terbuka seketika (0ms) tanpa loading delay.
@@ -307,30 +405,28 @@ function LegalDocumentPage({ slug, lang }: { slug: LegalSlug; lang: PublicLang }
 
   const blocks = useMemo(() => parseMarkdown(body), [body])
   const outline = useMemo(() => outlineFromBlocks(blocks), [blocks])
-  const activeId = useScrollSpy(
-    outline.map((item) => item.id),
-    outline.length > 0,
-  )
-
-  const isAppPanel =
-    typeof window !== 'undefined' && window.location.pathname.startsWith('/app/')
 
   return (
-    <div className="bg-[#f5f5f7] text-[#09090b]">
+    <div
+      className={cn(
+        'min-h-screen text-foreground',
+        isAppPanel ? 'bg-background' : 'bg-secondary/40',
+      )}
+    >
       {/* Sticky portal navigation: Breadcrumb dan Tab Dokumen Legal tetap nampak saat dokumen digulir */}
       <div
         className={cn(
-          'sticky z-20 border-b border-zinc-200/80 bg-[#f5f5f7]/95 backdrop-blur-md',
+          'sticky z-20 border-b border-border bg-background/95 backdrop-blur-md',
           isAppPanel ? 'top-0' : 'top-16',
         )}
       >
-        <div className="mx-auto w-full max-w-6xl px-4 pt-4 pb-0 sm:px-6">
-          <Breadcrumb current={title} lang={lang} />
+        <div className="mx-auto w-full max-w-6xl px-4 pt-3 pb-0 sm:px-6">
+          <Breadcrumb current={title} lang={lang} isAppPanel={isAppPanel} />
 
-          {/* Tab sub-navigasi: seluruh dokumen legal dalam satu portal terpadu. */}
+          {/* Tab sub-navigasi: overflow-y-hidden + bottom-0 mencegah munculnya scrollbar vertikal di Windows. */}
           <nav
             aria-label={isEN ? 'Legal documents' : 'Dokumen legal'}
-            className="mt-3 -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+            className="mt-1.5 -mx-4 overflow-x-auto overflow-y-hidden scrollbar-none px-4 sm:mx-0 sm:px-0"
           >
             <div className="flex w-max min-w-full gap-1">
               {LEGAL_ORDER.map((key) => {
@@ -342,18 +438,18 @@ function LegalDocumentPage({ slug, lang }: { slug: LegalSlug; lang: PublicLang }
                     to={`/legal/${key}`}
                     aria-current={isActive ? 'page' : undefined}
                     className={cn(
-                      'relative whitespace-nowrap px-3 py-2.5 text-[13px] transition-colors',
+                      'relative inline-flex min-h-[44px] items-center whitespace-nowrap px-3 text-[13.5px] transition-colors',
                       isActive
-                        ? 'font-semibold text-[#09090b]'
-                        : 'text-[#71717a] hover:text-[#09090b]',
+                        ? 'font-semibold text-foreground'
+                        : 'text-muted-foreground hover:text-foreground',
                     )}
                   >
                     {doc.title}
                     <span
                       aria-hidden="true"
                       className={cn(
-                        'absolute inset-x-2 -bottom-px h-0.5 rounded-full transition-opacity',
-                        isActive ? 'bg-[#09090b] opacity-100' : 'opacity-0',
+                        'absolute inset-x-2 bottom-0 h-0.5 rounded-full transition-opacity',
+                        isActive ? 'bg-foreground opacity-100' : 'opacity-0',
                       )}
                     />
                   </Link>
@@ -366,58 +462,30 @@ function LegalDocumentPage({ slug, lang }: { slug: LegalSlug; lang: PublicLang }
 
       <div className="mx-auto w-full max-w-6xl px-4 pt-6 pb-20 sm:px-6 sm:pb-28">
         <div className="lg:grid lg:grid-cols-12 lg:gap-12">
-          {/* Daftar isi: menempel di kiri pada layar lebar. */}
+          {/* Daftar isi: terisolasi di LegalToc agar scroll-spy tidak me-re-render artikel. */}
           <aside className="hidden lg:col-span-3 lg:block">
-            <div className="sticky top-44">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#71717a]">
-                {isEN ? 'Contents' : 'Daftar isi'}
-              </p>
-              <nav
-                aria-label={isEN ? 'Document table of contents' : 'Daftar isi dokumen'}
-                className="mt-4"
-              >
-                <ul className="space-y-0.5 border-l border-zinc-300/80">
-                  {outline.map((item) => {
-                    const isActive = item.id === activeId
-                    return (
-                      <li key={item.id}>
-                        <a
-                          href={`#${item.id}`}
-                          aria-current={isActive ? 'true' : undefined}
-                          className={cn(
-                            '-ml-px block border-l-2 py-1.5 pl-3.5 text-[13px] leading-snug transition-colors',
-                            isActive
-                              ? 'border-[#09090b] font-medium text-[#09090b]'
-                              : 'border-transparent text-[#71717a] hover:border-zinc-400 hover:text-[#3f3f46]',
-                          )}
-                        >
-                          {item.label}
-                        </a>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </nav>
+            <div className={cn('sticky', isAppPanel ? 'top-32' : 'top-44')}>
+              <LegalToc outline={outline} lang={lang} offset={isAppPanel ? 130 : 176} />
             </div>
           </aside>
 
-          {/* Area baca: mengalir alami mengikuti gulir halaman agar nyaman dibaca dan ScrollSpy akurat. */}
-          <div className="lg:col-span-9">
-            <div className="rounded-2xl border border-zinc-200 bg-white px-5 py-8 sm:px-10 sm:py-10">
-              <header className="border-b border-zinc-200 pb-6">
-                <h1 className="text-balance text-[26px] font-semibold leading-tight tracking-tight sm:text-[32px]">
+          {/* Area baca: min-w-0 mencegah tabel meluaskan kolom grid di viewport sempit. */}
+          <article className="min-w-0 lg:col-span-9">
+            <div className="rounded-2xl border border-border bg-card px-5 py-8 sm:px-10 sm:py-10">
+              <header className="border-b border-border pb-6">
+                <h1 className="text-balance text-[26px] font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[32px]">
                   {title}
                 </h1>
-                <p className="mt-3 text-[13px] leading-relaxed text-[#52525b]">
+                <p className="mt-3 max-w-[68ch] text-pretty text-[14px] leading-relaxed text-muted-foreground">
                   {fallback.summary}
                 </p>
-                <dl className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-[12px] text-[#71717a]">
+                <dl className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-[12.5px] text-muted-foreground">
                   <div className="flex items-center gap-1.5">
-                    <dt className="font-medium text-[#3f3f46]">{isEN ? 'Version' : 'Versi'}</dt>
+                    <dt className="font-medium text-foreground">{isEN ? 'Version' : 'Versi'}</dt>
                     <dd className="tabular">{version ?? 1}</dd>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <dt className="font-medium text-[#3f3f46]">
+                    <dt className="font-medium text-foreground">
                       {isEN ? 'Effective' : 'Berlaku sejak'}
                     </dt>
                     <dd>
@@ -426,13 +494,13 @@ function LegalDocumentPage({ slug, lang }: { slug: LegalSlug; lang: PublicLang }
                     </dd>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <dt className="font-medium text-[#3f3f46]">{isEN ? 'Category' : 'Grup'}</dt>
+                    <dt className="font-medium text-foreground">{isEN ? 'Category' : 'Grup'}</dt>
                     <dd>{legalGroupLabel(fallback.group, lang)}</dd>
                   </div>
                   {remote.isLoading && (
                     <div className="flex items-center gap-1.5" aria-live="polite">
                       <span
-                        className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#a1a1aa]"
+                        className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground"
                         aria-hidden="true"
                       />
                       <span>{isEN ? 'Loading latest version…' : 'Memuat versi terbaru…'}</span>
@@ -442,22 +510,26 @@ function LegalDocumentPage({ slug, lang }: { slug: LegalSlug; lang: PublicLang }
               </header>
 
               {isEN && (
-                <p className="mt-5 rounded-xl border border-zinc-200 bg-[#fafafa] px-4 py-2.5 text-[12.5px] leading-relaxed text-[#52525b]">
+                <p className="mt-5 max-w-[68ch] rounded-xl bg-secondary/55 px-4 py-3 text-pretty text-[12.5px] leading-relaxed text-muted-foreground">
                   This English translation is provided for convenience. In the event of any
                   discrepancy, the Indonesian version governs.
                 </p>
               )}
 
-              {/* Di layar kecil, daftar isi tampil sebagai boks ringkas di atas teks. */}
+              {/* Di layar kecil, daftar isi tampil sebagai menu lipat bersih dengan target sentuh nyaman. */}
               {outline.length > 0 && (
-                <details className="mt-6 rounded-xl border border-zinc-200 bg-[#fafafa] px-4 py-3 lg:hidden">
-                  <summary className="cursor-pointer text-[13px] font-semibold text-[#09090b]">
-                    {isEN ? 'Document contents' : 'Daftar isi dokumen'}
+                <details className="mt-6 border-y border-border lg:hidden">
+                  <summary className="flex min-h-[46px] cursor-pointer list-none items-center justify-between py-3 text-[13.5px] font-semibold text-foreground">
+                    <span>{isEN ? 'Document contents' : 'Daftar isi dokumen'}</span>
+                    <ChevronDown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   </summary>
-                  <ol className="mt-3 space-y-1.5 text-[13px] text-[#52525b]">
+                  <ol className="divide-y divide-border/60 border-t border-border/60 py-1">
                     {outline.map((item) => (
                       <li key={item.id}>
-                        <a href={`#${item.id}`} className="hover:text-[#09090b]">
+                        <a
+                          href={`#${item.id}`}
+                          className="flex min-h-[42px] items-center rounded-lg px-2 py-2 text-[13.5px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                        >
                           {item.label}
                         </a>
                       </li>
@@ -466,11 +538,65 @@ function LegalDocumentPage({ slug, lang }: { slug: LegalSlug; lang: PublicLang }
                 </details>
               )}
 
-              <MarkdownView source={body} lang={lang} className="mt-8" />
+              <MarkdownView
+                source={body}
+                blocks={blocks}
+                lang={lang}
+                tone="adaptive"
+                proseWidth="reading"
+                headingScrollOffset={isAppPanel ? 'default' : 'sticky-tabs'}
+                className="mt-8"
+              />
+
+              {/* Navigasi dokumen legal Sebelumnya & Berikutnya */}
+              {(prevDoc || nextDoc) && (
+                <nav
+                  aria-label={isEN ? 'Adjacent legal documents' : 'Dokumen legal sebelumnya dan berikutnya'}
+                  className="mt-10 grid gap-3 border-t border-border pt-6 sm:grid-cols-2"
+                >
+                  {prevDoc ? (
+                    <Link
+                      to={`/legal/${prevDoc.slug}`}
+                      className="group flex flex-col justify-between rounded-xl border border-border bg-secondary/30 p-4 transition-colors hover:border-foreground/40 hover:bg-secondary/60"
+                    >
+                      <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+                        <ArrowLeft
+                          className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                        {isEN ? 'Previous document' : 'Dokumen sebelumnya'}
+                      </span>
+                      <span className="mt-1 text-[14.5px] font-semibold text-foreground">
+                        {prevDoc.title}
+                      </span>
+                    </Link>
+                  ) : (
+                    <div className="hidden sm:block" />
+                  )}
+
+                  {nextDoc && (
+                    <Link
+                      to={`/legal/${nextDoc.slug}`}
+                      className="group flex flex-col justify-between rounded-xl border border-border bg-secondary/30 p-4 text-left transition-colors hover:border-foreground/40 hover:bg-secondary/60 sm:items-end sm:text-right"
+                    >
+                      <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground">
+                        {isEN ? 'Next document' : 'Dokumen berikutnya'}
+                        <ArrowRight
+                          className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </span>
+                      <span className="mt-1 text-[14.5px] font-semibold text-foreground">
+                        {nextDoc.title}
+                      </span>
+                    </Link>
+                  )}
+                </nav>
+              )}
             </div>
 
-            <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-              <p className="text-[13px] leading-relaxed text-[#52525b]">
+            <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+              <p className="text-pretty text-[13.5px] leading-relaxed text-muted-foreground">
                 {isEN
                   ? 'Need clarification on a specific clause? Email support and include the section number.'
                   : 'Butuh bantuan memahami bagian tertentu? Hubungi dukungan dan sebutkan nomor pasal.'}
@@ -478,19 +604,19 @@ function LegalDocumentPage({ slug, lang }: { slug: LegalSlug; lang: PublicLang }
               <div className="flex flex-wrap gap-2">
                 <Link
                   to="/legal"
-                  className="inline-flex items-center justify-center rounded-lg border border-zinc-300 px-3.5 py-2 text-[12px] font-medium text-[#09090b] transition-colors hover:bg-zinc-100"
+                  className="inline-flex min-h-[40px] items-center justify-center rounded-lg border border-border bg-secondary/40 px-3.5 py-2 text-[12.5px] font-medium text-foreground transition-colors hover:bg-secondary"
                 >
                   {isEN ? 'All documents' : 'Semua dokumen'}
                 </Link>
                 <a
                   href="mailto:dukungan@rekavia.com"
-                  className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-3.5 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-zinc-800"
+                  className="inline-flex min-h-[40px] items-center justify-center rounded-lg bg-primary px-3.5 py-2 text-[12.5px] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                 >
                   {isEN ? 'Contact support' : 'Hubungi dukungan'}
                 </a>
               </div>
             </div>
-          </div>
+          </article>
         </div>
       </div>
     </div>

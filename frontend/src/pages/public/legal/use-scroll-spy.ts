@@ -15,7 +15,7 @@ const OFFSET = 120
  * menyusunnya dari hasil parse markdown pada setiap render; array baru seperti
  * itu akan memicu pemasangan ulang listener tanpa henti.
  */
-export function useScrollSpy(ids: string[], enabled = true) {
+export function useScrollSpy(ids: string[], enabled = true, offset = OFFSET) {
   const joined = ids.join('|')
   const list = useMemo(() => (joined === '' ? [] : joined.split('|')), [joined])
   const [activeId, setActiveId] = useState<string>(() => list[0] ?? '')
@@ -47,7 +47,7 @@ export function useScrollSpy(ids: string[], enabled = true) {
         return
       }
 
-      const passed = offsets.filter((item) => item.top <= OFFSET)
+      const passed = offsets.filter((item) => item.top <= offset)
       const current = passed[passed.length - 1] ?? offsets[0]
       if (current) setActiveId(current.id)
     }
@@ -65,7 +65,7 @@ export function useScrollSpy(ids: string[], enabled = true) {
       window.removeEventListener('scroll', schedule, { capture: true })
       window.removeEventListener('resize', schedule)
     }
-  }, [list, enabled])
+  }, [list, enabled, offset])
 
   return activeId
 }
