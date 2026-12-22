@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, BookOpen, CheckCircle2, HelpCircle, ShieldAlert, Sparkles } from 'lucide-react'
 import {
@@ -135,18 +136,16 @@ export default function OnboardingPage() {
                     <CardTitle className="text-sm font-semibold">Pusat Bantuan</CardTitle>
                   </div>
                   <CardDescription className="mt-2 text-xs leading-relaxed">
-                    Panduan langkah awal, cara mendapatkan token Match-Trader, dan pengaturan bot Telegram.
+                    Panduan lengkap fitur dashboard, konektor MT5, pengaturan risiko, dan notifikasi Telegram.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-0">
-                  <a
-                    href="/bantuan"
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <Link
+                    to="/panduan"
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground hover:underline"
                   >
                     Buka Panduan & Tutorial <ArrowRight className="h-3 w-3" />
-                  </a>
+                  </Link>
                 </CardContent>
               </Card>
 
@@ -159,18 +158,16 @@ export default function OnboardingPage() {
                     <CardTitle className="text-sm font-semibold">Tanya Jawab (FAQ)</CardTitle>
                   </div>
                   <CardDescription className="mt-2 text-xs leading-relaxed">
-                    Jawaban cepat seputar sesi pasar New York vs WIB, batasan risiko, dan eksekusi order.
+                    Jawaban cepat seputar sesi pasar New York dan WIB, batas risiko, serta eksekusi order.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-0">
-                  <a
-                    href="/bantuan#faq-bantuan"
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <Link
+                    to="/panduan#faq-bantuan"
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground hover:underline"
                   >
                     Lihat Pertanyaan Umum <ArrowRight className="h-3 w-3" />
-                  </a>
+                  </Link>
                 </CardContent>
               </Card>
 

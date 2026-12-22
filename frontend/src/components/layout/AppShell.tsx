@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
+  HelpCircle,
   LayoutDashboard,
   MessageSquareText,
   Radio,
@@ -52,6 +53,7 @@ const TITLES: Record<string, string> = {
   '/pengaturan/keamanan': 'Keamanan',
   '/pengaturan/perangkat': 'Perangkat & Sesi',
   '/mulai': 'Onboarding',
+  '/panduan': 'Pusat Bantuan',
   '/laporkan-bug': 'Laporkan Bug',
   '/laporkan-bug/riwayat': 'Riwayat Laporan',
 }
@@ -97,6 +99,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/langganan', label: 'Langganan', short: 'Billing', icon: CreditCard },
       { to: '/pengaturan', label: 'Pengaturan', short: 'Pengaturan', icon: Settings },
+      { to: '/panduan', label: 'Pusat Bantuan', short: 'Bantuan', icon: HelpCircle },
       { to: '/laporkan-bug', label: 'Laporkan Bug', short: 'Lapor', icon: Bug },
     ],
   },
@@ -137,9 +140,11 @@ function AppShellInner({ user, children }: AppShellProps) {
       ? 'Detail Akun Broker'
       : pathname.startsWith('/jurnal/')
         ? 'Detail Jurnal'
-        : pathname.startsWith('/backtest/')
-          ? 'Detail Backtest'
-          : 'ILA Platform')
+        : pathname.startsWith('/panduan/')
+          ? 'Pusat Bantuan'
+          : pathname.startsWith('/backtest/')
+            ? 'Detail Backtest'
+            : 'ILA Platform')
 
   // State sidebar collapse / expand (tersimpan di localStorage)
   const [isCollapsed, setIsCollapsed] = useState(() => {

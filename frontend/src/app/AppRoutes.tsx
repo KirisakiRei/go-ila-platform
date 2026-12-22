@@ -43,6 +43,7 @@ const BacktestHistoryPage = lazy(() => import('@/pages/BacktestHistoryPage'))
 const BacktestDetailPage = lazy(() => import('@/pages/BacktestDetailPage'))
 const BacktestEntryPage = lazy(() => import('@/pages/BacktestEntryPage'))
 const LegalCenterPage = lazy(() => import('@/pages/public/legal/LegalCenterPage'))
+const HelpPage = lazy(() => import('@/pages/HelpPage'))
 const DiscordCallbackPage = lazy(() => import('@/pages/DiscordCallbackPage'))
 
 const AdminLoginPage = lazy(() => import('@/pages/admin/AdminLoginPage'))
@@ -446,6 +447,26 @@ export function AppRoutes() {
             <RequireAuth>
               <ShellPage>
                 <PerangkatPage />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/panduan"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <HelpPage />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/panduan/:topik"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <HelpPage />
               </ShellPage>
             </RequireAuth>
           }

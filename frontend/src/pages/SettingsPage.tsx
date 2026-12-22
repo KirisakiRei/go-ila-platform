@@ -1,5 +1,5 @@
-import { useSearchParams } from 'react-router-dom'
-import { Bell, HelpCircle, Info, Monitor, ShieldCheck, User as UserIcon } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Bell, BookOpen, HelpCircle, Info, Monitor, ShieldCheck, User as UserIcon } from 'lucide-react'
 import { Button, PageHeader } from '@/components/ui'
 import { ThemeSegmentedControl } from '@/components/layout/ThemeToggle'
 import { useUpdateNotes } from '@/features/releases/updateNotesContext'
@@ -102,6 +102,13 @@ export default function SettingsPage() {
                       )}
                     </Button>
                   )}
+                  <Link
+                    to="/panduan"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                    Pusat Bantuan
+                  </Link>
                   <Button variant="outline" size="sm" onClick={startTour} className="gap-1.5 text-xs">
                     <HelpCircle className="h-3.5 w-3.5" />
                     Putar Ulang Tour

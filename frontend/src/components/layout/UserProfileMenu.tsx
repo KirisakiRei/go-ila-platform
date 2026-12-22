@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ChevronDown, HelpCircle, Info, LogOut, User as UserIcon } from 'lucide-react'
+import { BookOpen, ChevronDown, HelpCircle, Info, LogOut, User as UserIcon } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
 import { LiveTierBadge } from '@/components/layout/LiveTierBadge'
 import { useSignOut } from '@/features/auth/hooks/use-auth'
@@ -158,6 +158,19 @@ export function UserProfileMenu({ user, onStartTour, compact = false }: UserProf
                   Profil
                 </button>
 
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false)
+                    navigate('/panduan')
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-secondary/70 active:scale-[0.99]"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  Pusat Bantuan
+                </button>
+
                 {onStartTour && (
                   <button
                     type="button"
@@ -169,7 +182,7 @@ export function UserProfileMenu({ user, onStartTour, compact = false }: UserProf
                     className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-secondary/70 active:scale-[0.99]"
                   >
                     <HelpCircle className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                    Panduan
+                    Putar Ulang Tour
                   </button>
                 )}
               </div>

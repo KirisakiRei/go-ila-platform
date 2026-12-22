@@ -28,21 +28,22 @@ type HelpRow = {
   icon: typeof BookOpen
   title: string
   description: string
-  href: string
+  to?: string
+  href?: string
 }
 
 const HELP_ROWS: HelpRow[] = [
   {
     icon: BookOpen,
     title: 'Pusat Bantuan',
-    description: 'Panduan token Match-Trader & bot Telegram',
-    href: '/bantuan',
+    description: 'Panduan fitur dashboard, konektor MT5, & risiko',
+    to: '/panduan',
   },
   {
     icon: HelpCircle,
-    title: 'Tanya Jawab (FAQ)',
+    title: 'Tanya Jawab',
     description: 'Sesi pasar, batas risiko, dan eksekusi order',
-    href: '/bantuan#faq-bantuan',
+    to: '/panduan#faq-bantuan',
   },
   {
     icon: ShieldAlert,
@@ -165,24 +166,39 @@ export function OnboardingMobileView({
           Butuh Panduan?
         </h2>
         <div className="divide-y divide-border/70">
-          {HELP_ROWS.map(({ icon: Icon, title, description, href }) => (
-            <a
-              key={title}
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2.5 px-3.5 py-2.5 active:bg-secondary/50"
-            >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-foreground">
-                <Icon className="h-4 w-4" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12px] font-semibold text-foreground">{title}</p>
-                <p className="truncate text-[10.5px] text-muted-foreground">{description}</p>
-              </div>
-              <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            </a>
-          ))}
+          {HELP_ROWS.map(({ icon: Icon, title, description, to, href }) => {
+            const inner = (
+              <>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-foreground">
+                  <Icon className="h-4 w-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-semibold text-foreground">{title}</p>
+                  <p className="truncate text-[10.5px] text-muted-foreground">{description}</p>
+                </div>
+                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              </>
+            )
+            return to ? (
+              <Link
+                key={title}
+                to={to}
+                className="flex items-center gap-2.5 px-3.5 py-2.5 active:bg-secondary/50"
+              >
+                {inner}
+              </Link>
+            ) : (
+              <a
+                key={title}
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2.5 px-3.5 py-2.5 active:bg-secondary/50"
+              >
+                {inner}
+              </a>
+            )
+          })}
         </div>
       </div>
 

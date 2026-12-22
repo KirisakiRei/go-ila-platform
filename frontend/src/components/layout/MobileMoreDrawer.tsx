@@ -179,11 +179,17 @@ export function MobileMoreDrawer({
                 }}
               />
             )}
+            <MobileMenuRow
+              icon={BookOpen}
+              label="Pusat Bantuan"
+              description="Panduan fitur dashboard, konektor MT5, & solusi kendala"
+              onClick={() => go('/panduan')}
+            />
             {onStartTour && (
               <MobileMenuRow
                 icon={HelpCircle}
-                label="Panduan & Tour"
-                description="Putar ulang tur interaktif pengenalan fitur"
+                label="Tur Interaktif"
+                description="Putar ulang tur pengenalan menu dashboard"
                 onClick={() => {
                   onClose()
                   onStartTour()

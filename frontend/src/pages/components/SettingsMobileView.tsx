@@ -279,9 +279,8 @@ export function SettingsMobileView() {
         <MenuRow
           icon={HelpCircle}
           label="Pusat Bantuan"
-          description="Panduan setup broker dan bot Telegram"
-          href={nativeApp ? undefined : '/bantuan'}
-          onClick={nativeApp ? () => openExternalSafe('/bantuan') : undefined}
+          description="Panduan fitur dashboard, konektor MT5, & risiko"
+          to="/panduan"
         />
         <MenuRow
           icon={FileText}
