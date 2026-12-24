@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { AppUpdateModal } from '@/features/releases/AppUpdateModal'
+import { AppUpdateHeaderButton, AppUpdateModal } from '@/features/releases/AppUpdateModal'
 
 describe('AppUpdateModal', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+    delete window.ILADesktop
+    delete window.ILANative
     delete window.RekaviaDesktop
     delete window.RekaviaNative
     window.sessionStorage.clear()
@@ -88,5 +90,51 @@ describe('AppUpdateModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Nanti Aja/i }))
     expect(screen.queryByText(/Pembaruan Tersedia — v1\.2\.4/)).not.toBeInTheDocument()
     expect(window.sessionStorage.getItem('ila:app-update-dismissed:android:1.2.4')).toBe('1')
+  })
+
+  it('tombol header Update Now muncul di aplikasi native dan dapat membuka kembali modal setelah Nanti Aja', async () => {
+    vi.useFakeTimers()
+    window.ILADesktop = {
+      isDesktopApp: () => true,
+      getStatus: vi.fn(),
+      setPaused: vi.fn(),
+      upsertAccount: vi.fn(),
+      deleteAccount: vi.fn(),
+      getSettings: vi.fn(),
+      setAutoStartup: vi.fn(),
+      setStartMinimized: vi.fn(),
+      createShortcuts: vi.fn(),
+      openExternal: vi.fn(),
+      quitApp: vi.fn(),
+      getUpdateState: vi.fn().mockResolvedValue({
+        current_version: '1.4.11',
+        latest_version: '1.4.12',
+        notes: 'Migrasi domain ilatrading.com.',
+        status: 'ready',
+        progress: 100,
+      }),
+      restartToUpdate: vi.fn().mockResolvedValue({ ok: true }),
+    }
+
+    render(
+      <>
+        <AppUpdateHeaderButton />
+        <AppUpdateModal />
+      </>,
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+
+    // Dismiss modal dulu
+    fireEvent.click(screen.getByRole('button', { name: /Nanti Aja/i }))
+    expect(screen.queryByText(/Pembaruan Tersedia — v1\.4\.12/)).not.toBeInTheDocument()
+
+    // Klik tombol header Update Now -> modal terbuka lagi
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Update Now/i }))
+    })
+    expect(screen.getByText(/Pembaruan Tersedia — v1\.4\.12/)).toBeInTheDocument()
   })
 })

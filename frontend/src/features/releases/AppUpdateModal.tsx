@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, Download, Laptop, RefreshCw, Smartphone } from 'lucide-react'
+import { ArrowDownToLine, ArrowRight, Check, Download, Laptop, RefreshCw, Smartphone } from 'lucide-react'
 import { Alert, Badge, Button, Modal } from '@/components/ui'
 import { getDesktopBridge, type DesktopUpdateState } from '@/lib/desktop-bridge'
+import { cn } from '@/lib/utils'
+
+const OPEN_UPDATE_MODAL_EVENT = 'ila:open-app-update'
 
 type UpdatePlatform = 'desktop' | 'android'
 
@@ -97,6 +100,7 @@ export function AppUpdateModal() {
 
   const [state, setState] = useState<NormalizedUpdateState | null>(null)
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(null)
+  const [forceOpen, setForceOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const checkedOnceRef = useRef(false)
@@ -148,6 +152,13 @@ export function AppUpdateModal() {
     }
     document.addEventListener('visibilitychange', onVisibility)
 
+    const onManualOpen = () => {
+      setForceOpen(true)
+      setDismissedVersion(null)
+      void syncState()
+    }
+    window.addEventListener(OPEN_UPDATE_MODAL_EVENT, onManualOpen)
+
     const intervalMs = state?.status === 'downloading' ? 1000 : 5000
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
@@ -158,6 +169,7 @@ export function AppUpdateModal() {
     return () => {
       window.clearTimeout(initTimer)
       document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener(OPEN_UPDATE_MODAL_EVENT, onManualOpen)
       window.clearInterval(timer)
     }
   }, [platform, syncState, state?.status])
@@ -166,13 +178,14 @@ export function AppUpdateModal() {
 
   const updateReadyToPrompt =
     state.platform === 'desktop'
-      ? state.status === 'ready'
+      ? state.status === 'ready' || (forceOpen && (state.status === 'available' || state.status === 'downloading'))
       : state.status === 'available' ||
         state.status === 'downloading' ||
         state.status === 'ready'
 
   const dismissed =
-    dismissedVersion === state.latestVersion || isDismissed(state.platform, state.latestVersion)
+    !forceOpen &&
+    (dismissedVersion === state.latestVersion || isDismissed(state.platform, state.latestVersion))
 
   const open = updateReadyToPrompt && !dismissed
   if (!open) return null
@@ -181,6 +194,7 @@ export function AppUpdateModal() {
 
   const handleLater = () => {
     if (busy) return
+    setForceOpen(false)
     markDismissed(state.platform, state.latestVersion)
     setDismissedVersion(state.latestVersion)
   }
@@ -317,5 +331,189 @@ export function AppUpdateModal() {
         </p>
       </div>
     </Modal>
+  )
+}
+
+/**
+ * Tombol cek & pasang pembaruan aplikasi native di header (Desktop & Mobile).
+ * Hanya tampil saat dashboard dibuka dari Desktop App atau Android APK.
+ */
+export function AppUpdateHeaderButton({
+  compact = false,
+  className,
+}: {
+  compact?: boolean
+  className?: string
+}) {
+  const desktopBridge = getDesktopBridge()
+  const androidBridge =
+    typeof window !== 'undefined' ? (window.ILANative ?? window.RekaviaNative) : undefined
+  const platform: UpdatePlatform | null = desktopBridge
+    ? 'desktop'
+    : androidBridge
+      ? 'android'
+      : null
+
+  const [state, setState] = useState<NormalizedUpdateState | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [justUpToDate, setJustUpToDate] = useState(false)
+
+  const refresh = useCallback(async () => {
+    if (!platform) return null
+    const next =
+      platform === 'desktop' ? await readDesktopUpdateState() : readAndroidUpdateState()
+    if (next) setState(next)
+    return next
+  }, [platform])
+
+  useEffect(() => {
+    if (!platform) return
+    const initTimer = window.setTimeout(() => {
+      void refresh()
+    }, 600)
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refresh()
+      }
+    }, 10000)
+    return () => {
+      window.clearTimeout(initTimer)
+      window.clearInterval(interval)
+    }
+  }, [platform, refresh])
+
+  if (!platform) return null
+
+  const hasUpdate =
+    Boolean(state?.latestVersion) &&
+    (state?.status === 'ready' ||
+      state?.status === 'available' ||
+      state?.status === 'downloading')
+  const isDownloading = state?.status === 'downloading'
+  const isBusy = checking || state?.status === 'checking'
+
+  const handleClick = async () => {
+    if (hasUpdate) {
+      window.dispatchEvent(new CustomEvent(OPEN_UPDATE_MODAL_EVENT))
+      return
+    }
+    if (isBusy) return
+    setChecking(true)
+    setJustUpToDate(false)
+    try {
+      if (platform === 'desktop' && typeof desktopBridge?.checkForUpdates === 'function') {
+        const checked = await desktopBridge.checkForUpdates()
+        const normalized: NormalizedUpdateState = {
+          platform: 'desktop',
+          currentVersion: checked.current_version ?? '',
+          latestVersion: checked.latest_version ?? '',
+          notes: checked.notes,
+          status: checked.status ?? 'idle',
+          progress: typeof checked.progress === 'number' ? checked.progress : 0,
+          error: checked.error,
+        }
+        setState(normalized)
+        if (
+          normalized.status === 'ready' ||
+          normalized.status === 'available' ||
+          normalized.status === 'downloading'
+        ) {
+          window.dispatchEvent(new CustomEvent(OPEN_UPDATE_MODAL_EVENT))
+        } else if (normalized.status === 'up_to_date') {
+          setJustUpToDate(true)
+          window.setTimeout(() => setJustUpToDate(false), 2500)
+        }
+      } else if (platform === 'android' && typeof androidBridge?.checkForUpdates === 'function') {
+        androidBridge.checkForUpdates()
+        window.setTimeout(() => {
+          void refresh().then((next) => {
+            if (
+              next &&
+              (next.status === 'available' ||
+                next.status === 'downloading' ||
+                next.status === 'ready')
+            ) {
+              window.dispatchEvent(new CustomEvent(OPEN_UPDATE_MODAL_EVENT))
+            } else if (next?.status === 'up_to_date') {
+              setJustUpToDate(true)
+              window.setTimeout(() => setJustUpToDate(false), 2500)
+            }
+          })
+        }, 700)
+      }
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const label = hasUpdate
+    ? isDownloading
+      ? `Updating ${Math.max(0, Math.min(100, Math.round(state?.progress ?? 0)))}%`
+      : 'Update Now'
+    : isBusy
+      ? 'Checking...'
+      : justUpToDate
+        ? 'Up to date'
+        : 'Update App'
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={() => void handleClick()}
+        disabled={isBusy}
+        aria-label={label}
+        title={label}
+        className={cn(
+          'relative inline-flex h-8 items-center justify-center rounded-lg border text-xs font-medium transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] disabled:opacity-60',
+          hasUpdate
+            ? 'gap-1 border-emerald-500/40 bg-emerald-500/15 px-2 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+            : 'w-8 border-border/70 bg-background/60 text-muted-foreground hover:bg-secondary hover:text-foreground',
+          className,
+        )}
+      >
+        {isBusy ? (
+          <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        ) : justUpToDate ? (
+          <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+        ) : (
+          <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
+        {hasUpdate && <span className="text-[11px] font-semibold">Update</span>}
+      </button>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleClick()}
+      disabled={isBusy}
+      aria-label={label}
+      title={
+        state?.currentVersion
+          ? `${label} (v${state.currentVersion}${state.latestVersion && hasUpdate ? ` → v${state.latestVersion}` : ''})`
+          : label
+      }
+      className={cn(
+        'inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-[transform,background-color,color,border-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] disabled:opacity-60',
+        hasUpdate
+          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+          : 'border-border/80 bg-card/60 text-muted-foreground hover:bg-secondary hover:text-foreground',
+        className,
+      )}
+    >
+      {hasUpdate && !isDownloading && (
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+      )}
+      {isBusy ? (
+        <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+      ) : justUpToDate ? (
+        <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+      ) : (
+        <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
+      <span>{label}</span>
+    </button>
   )
 }

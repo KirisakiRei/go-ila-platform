@@ -4,6 +4,7 @@ import { Logo } from '@/components/brand/Logo'
 import { ThemeIconButton } from '@/components/layout/ThemeToggle'
 import { NotificationBell } from '@/components/layout/NotificationBell'
 import { UserProfileMenu } from '@/components/layout/UserProfileMenu'
+import { AppUpdateHeaderButton } from '@/features/releases/AppUpdateModal'
 import type { User } from '@/types/api'
 
 type MobileTopBarProps = {
@@ -32,8 +33,9 @@ export function MobileTopBar({ user, onOpenMenu, onStartTour }: MobileTopBarProp
         </Link>
       </div>
 
-      {/* Kanan: Notifikasi (Bottom Sheet) + Tema + Menu Profil Dropdown */}
+      {/* Kanan: Update App (Native) + Notifikasi (Bottom Sheet) + Tema + Menu Profil Dropdown */}
       <div className="flex items-center gap-1.5">
+        <AppUpdateHeaderButton compact />
         <NotificationBell presentation="sheet" className="h-8 w-8 border-border/70 bg-background/60" />
         <ThemeIconButton className="h-8 w-8 border border-border/70 bg-background/60" />
         <UserProfileMenu user={user} onStartTour={onStartTour} compact />

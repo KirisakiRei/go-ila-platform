@@ -24,7 +24,7 @@ import { isNativeConnectorApp } from '@/lib/platform'
 import { LegalReconsentGate } from '@/features/auth/components/LegalReconsentGate'
 import { TourProvider, useTour } from '@/features/tour'
 import { UpdateNotesProvider } from '@/features/releases/UpdateNotesProvider'
-import { AppUpdateModal } from '@/features/releases/AppUpdateModal'
+import { AppUpdateHeaderButton, AppUpdateModal } from '@/features/releases/AppUpdateModal'
 import { MobileTopBar } from '@/components/layout/MobileTopBar'
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
 import { MobileMoreDrawer } from '@/components/layout/MobileMoreDrawer'
@@ -343,6 +343,7 @@ function AppShellInner({ user, children }: AppShellProps) {
         <div className="sticky top-0 z-20 hidden h-14 items-center justify-between gap-3 border-b border-border bg-background/95 backdrop-blur-xs px-6 lg:flex">
           <h2 className="truncate text-[13px] font-semibold">{title}</h2>
           <div className="flex items-center gap-2">
+            <AppUpdateHeaderButton />
             <NotificationBell />
             <ThemeIconButton className="border border-border/80 bg-card/60" />
             <UserProfileMenu user={user} onStartTour={startTour} />
