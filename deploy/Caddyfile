@@ -58,14 +58,19 @@
 	redir @wwwIla https://ilatrading.com{uri} permanent
 
 	# Smart Redirect dari domain lama (rekavia.com) ke domain baru (ilatrading.com).
-	# Jalur konektor lokal (MT5 EA, Desktop, Android), auto-updater, webhook pembayaran,
-	# webhook Telegram, dan /health sengaja dikecualikan agar klien & integrasi aktif
-	# yang masih mengarah ke rekavia.com tetap terlayani tanpa putus.
-	@rekaviaWeb {
-		host rekavia.com www.rekavia.com
-		not path /api/v1/connector/* /api/v1/connectors/* /api/v1/webhook/* /api/v1/telegram/webhook /health
+	# Jalur /app/*, aset statis SPA, /api/*, dan /health pada rekavia.com sementara
+	# dikecualikan agar Desktop App lama (v1.4.11) & Android APK lama (v1.2.4) tetap
+	# memuat bridge native di origin rekavia.com dan bisa 1-klik auto-update ke
+	# ilatrading.com tanpa unduh manual. Browser biasa di rekavia.com/app/* otomatis
+	# dialihkan ke ilatrading.com oleh frontend (main.tsx).
+	@wwwRekavia host www.rekavia.com
+	redir @wwwRekavia https://ilatrading.com{uri} permanent
+
+	@rekaviaPublic {
+		host rekavia.com
+		not path /app /app/* /assets/* /brand/* /brokers/* /api/* /health /manifest.webmanifest /sw.js
 	}
-	redir @rekaviaWeb https://ilatrading.com{uri} permanent
+	redir @rekaviaPublic https://ilatrading.com{uri} permanent
 
 	# -----------------------------------------------------------------------
 	# Tameng Host asing.

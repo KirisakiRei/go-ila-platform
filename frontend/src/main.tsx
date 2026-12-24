@@ -5,6 +5,22 @@ import { installInspectGuard } from './lib/inspect-guard'
 import { installMobileZoomLock } from './lib/viewport-lock'
 import './styles/globals.css'
 
+// Pengunjung browser biasa yang masih membuka bookmark rekavia.com/app/* langsung
+// dialihkan ke ilatrading.com; Desktop App & Android APK lama tetap diizinkan
+// berjalan di rekavia.com agar bridge native & auto-updater 1-klik tetap aktif.
+if (
+  typeof window !== 'undefined' &&
+  window.location.hostname.toLowerCase() === 'rekavia.com' &&
+  !window.ILADesktop &&
+  !window.RekaviaDesktop &&
+  !window.ILANative &&
+  !window.RekaviaNative
+) {
+  window.location.replace(
+    `https://ilatrading.com${window.location.pathname}${window.location.search}${window.location.hash}`,
+  )
+}
+
 installInspectGuard()
 installMobileZoomLock()
 
