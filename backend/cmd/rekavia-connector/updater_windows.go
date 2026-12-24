@@ -447,103 +447,134 @@ func (u *desktopUpdater) syncMT5EA(ctx context.Context, entry *desktopManifestEn
 	}
 
 	type outdatedTarget struct {
-		term  MT5TerminalInfo
-		paths []string
+		term           MT5TerminalInfo
+		needsBinary    bool
+		needsMigration bool
 	}
-	var outdated []outdatedTarget
+	var targets []outdatedTarget
+	needDownload := false
 	for _, term := range res.Terminals {
 		if !term.EAInstalled || strings.TrimSpace(term.DataDir) == "" {
 			continue
 		}
-		var paths []string
-		for _, eaName := range []string{"ILAConnector.ex5", "RekaviaConnector.ex5"} {
-			eaPath := filepath.Join(term.DataDir, "MQL5", "Experts", eaName)
-			if _, statErr := os.Stat(eaPath); statErr != nil {
-				continue
-			}
-			if !fileMatchesSHA256(eaPath, expectedHash) {
-				paths = append(paths, eaPath)
-			}
-		}
-		if len(paths) > 0 {
-			outdated = append(outdated, outdatedTarget{term: term, paths: paths})
-		}
-	}
-	if len(outdated) == 0 {
-		return
-	}
-
-	tokens := u.collectAuthTokens(res.Terminals)
-	if len(tokens) == 0 {
-		tokens = []string{""}
-	}
-
-	reqCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-
-	var dlResp *http.Response
-	for i, tok := range tokens {
-		dlReq, reqErr := http.NewRequestWithContext(reqCtx, http.MethodGet, downloadURL, nil)
-		if reqErr != nil {
-			return
-		}
-		if tok != "" {
-			dlReq.Header.Set("Authorization", "Bearer "+tok)
-		}
-		resp, doErr := u.client.Do(dlReq)
-		if doErr != nil {
-			if u.logs != nil {
-				u.logs.Add("WARN", "Updater", "Gagal mengunduh pembaruan MT5 EA: "+doErr.Error())
-			}
-			return
-		}
-		if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && i+1 < len(tokens) {
-			_ = resp.Body.Close()
+		ilaPath := filepath.Join(term.DataDir, "MQL5", "Experts", "ILAConnector.ex5")
+		legacyPath := filepath.Join(term.DataDir, "MQL5", "Experts", "RekaviaConnector.ex5")
+		_, legacyStatErr := os.Stat(legacyPath)
+		hasLegacyFile := legacyStatErr == nil
+		hasLegacyChart := terminalNeedsLegacyMigration(term.DataDir)
+		needsMigration := hasLegacyFile || hasLegacyChart
+		needsBinary := !fileMatchesSHA256(ilaPath, expectedHash)
+		if !needsBinary && !needsMigration {
 			continue
 		}
-		dlResp = resp
-		break
-	}
-	if dlResp == nil {
-		return
-	}
-	defer dlResp.Body.Close()
-	if dlResp.StatusCode != http.StatusOK {
-		if u.logs != nil {
-			u.logs.Add("WARN", "Updater", fmt.Sprintf("Unduhan pembaruan MT5 EA HTTP %d", dlResp.StatusCode))
+		if needsBinary {
+			needDownload = true
 		}
+		targets = append(targets, outdatedTarget{
+			term:           term,
+			needsBinary:    needsBinary,
+			needsMigration: needsMigration,
+		})
+	}
+	if len(targets) == 0 {
 		return
 	}
 
-	data, err := io.ReadAll(io.LimitReader(dlResp.Body, 4*1024*1024))
-	if err != nil || len(data) < 4096 {
-		return
-	}
-	head := strings.TrimSpace(string(data[:minInt(len(data), 128)]))
-	if strings.HasPrefix(head, "//+") || strings.HasPrefix(strings.ToLower(head), "<!doctype") || strings.HasPrefix(strings.ToLower(head), "<html") {
-		return
-	}
-	actualSum := sha256.Sum256(data)
-	if !strings.EqualFold(hex.EncodeToString(actualSum[:]), expectedHash) {
-		if u.logs != nil {
-			u.logs.Add("WARN", "Updater", "Verifikasi SHA-256 MT5 EA tidak cocok; pembaruan dibatalkan")
+	var data []byte
+	if needDownload {
+		tokens := u.collectAuthTokens(res.Terminals)
+		if len(tokens) == 0 {
+			tokens = []string{""}
 		}
-		return
+
+		reqCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+
+		var dlResp *http.Response
+		for i, tok := range tokens {
+			dlReq, reqErr := http.NewRequestWithContext(reqCtx, http.MethodGet, downloadURL, nil)
+			if reqErr != nil {
+				return
+			}
+			if tok != "" {
+				dlReq.Header.Set("Authorization", "Bearer "+tok)
+			}
+			resp, doErr := u.client.Do(dlReq)
+			if doErr != nil {
+				if u.logs != nil {
+					u.logs.Add("WARN", "Updater", "Gagal mengunduh pembaruan MT5 EA: "+doErr.Error())
+				}
+				return
+			}
+			if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && i+1 < len(tokens) {
+				_ = resp.Body.Close()
+				continue
+			}
+			dlResp = resp
+			break
+		}
+		if dlResp == nil {
+			return
+		}
+		defer dlResp.Body.Close()
+		if dlResp.StatusCode != http.StatusOK {
+			if u.logs != nil {
+				u.logs.Add("WARN", "Updater", fmt.Sprintf("Unduhan pembaruan MT5 EA HTTP %d", dlResp.StatusCode))
+			}
+			return
+		}
+
+		var err error
+		data, err = io.ReadAll(io.LimitReader(dlResp.Body, 4*1024*1024))
+		if err != nil || len(data) < 4096 {
+			return
+		}
+		head := strings.TrimSpace(string(data[:minInt(len(data), 128)]))
+		if strings.HasPrefix(head, "//+") || strings.HasPrefix(strings.ToLower(head), "<!doctype") || strings.HasPrefix(strings.ToLower(head), "<html") {
+			return
+		}
+		actualSum := sha256.Sum256(data)
+		if !strings.EqualFold(hex.EncodeToString(actualSum[:]), expectedHash) {
+			if u.logs != nil {
+				u.logs.Add("WARN", "Updater", "Verifikasi SHA-256 MT5 EA tidak cocok; pembaruan dibatalkan")
+			}
+			return
+		}
 	}
 
 	updated := 0
-	for _, target := range outdated {
-		termUpdated := false
-		for _, eaPath := range target.paths {
-			if err := replaceFileAtomicallyOrOverwrite(eaPath, data); err != nil {
+	migrated := 0
+	for _, target := range targets {
+		ilaPath := filepath.Join(target.term.DataDir, "MQL5", "Experts", "ILAConnector.ex5")
+		if target.needsMigration {
+			didMigrate, migErr := migrateLegacyMT5Terminal(target.term, data, expectedHash)
+			if migErr != nil {
+				if u.logs != nil {
+					u.logs.Add("WARN", "Updater", fmt.Sprintf("Migrasi EA ke ILAConnector di %s tertunda: %v", target.term.Name, migErr))
+				}
+				// Fallback aman: tetap perbarui binary .ex5 yang ada agar versi kode tetap terbaru.
+				if len(data) > 0 {
+					legacyPath := filepath.Join(target.term.DataDir, "MQL5", "Experts", "RekaviaConnector.ex5")
+					if _, stErr := os.Stat(legacyPath); stErr == nil && !fileMatchesSHA256(legacyPath, expectedHash) {
+						_ = replaceFileAtomicallyOrOverwrite(legacyPath, data)
+					}
+				}
+				continue
+			}
+			if didMigrate {
+				migrated++
+				updated++
+			}
+			continue
+		}
+
+		if target.needsBinary && len(data) > 0 {
+			if err := replaceFileAtomicallyOrOverwrite(ilaPath, data); err != nil {
 				if u.logs != nil {
 					u.logs.Add("WARN", "Updater", fmt.Sprintf("Gagal memperbarui EA di %s: %v", target.term.Name, err))
 				}
 				continue
 			}
-			termUpdated = true
-		}
-		if termUpdated {
 			updated++
 		}
 	}
@@ -552,8 +583,212 @@ func (u *desktopUpdater) syncMT5EA(ctx context.Context, entry *desktopManifestEn
 		if ver == "" {
 			ver = expectedHash[:8]
 		}
-		u.logs.Add("INFO", "Updater", fmt.Sprintf("EA MT5 otomatis diperbarui ke v%s pada %d terminal", ver, updated))
+		if migrated > 0 {
+			u.logs.Add("INFO", "Updater", fmt.Sprintf("EA MT5 otomatis dimigrasi ke ILAConnector v%s (ilatrading.com) pada %d terminal", ver, migrated))
+		} else {
+			u.logs.Add("INFO", "Updater", fmt.Sprintf("EA MT5 otomatis diperbarui ke v%s pada %d terminal", ver, updated))
+		}
 	}
+}
+
+func terminalNeedsLegacyMigration(dataDir string) bool {
+	profileDirs := listMT5ProfileChartDirs(dataDir)
+	for _, dir := range profileDirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".chr") {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+			if err != nil {
+				continue
+			}
+			if _, changed := migrateLegacyMT5ChartContent(decodeTextAuto(raw)); changed {
+				return true
+			}
+		}
+	}
+	presetsDir := filepath.Join(dataDir, "MQL5", "Presets")
+	if entries, err := os.ReadDir(presetsDir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasPrefix(strings.ToLower(e.Name()), "rekavia_") && strings.HasSuffix(strings.ToLower(e.Name()), ".set") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func listMT5ProfileChartDirs(dataDir string) []string {
+	seen := make(map[string]struct{})
+	var dirs []string
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return
+		}
+		key := strings.ToLower(name)
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		dirs = append(dirs, filepath.Join(dataDir, "MQL5", "Profiles", "Charts", name))
+	}
+	if rawCommon, err := os.ReadFile(filepath.Join(dataDir, "config", "common.ini")); err == nil {
+		if prof := parseCommonIniProfile(decodeTextAuto(rawCommon)); prof != "" {
+			add(prof)
+		}
+	}
+	add("Default")
+	return dirs
+}
+
+// migrateLegacyMT5ChartContent memigrasi blok <expert> milik RekaviaConnector pada file .chr
+// menjadi ILAConnector dengan InpServerURL=https://ilatrading.com tanpa menyentuh token,
+// magic number, indikator, maupun objek chart pengguna.
+func migrateLegacyMT5ChartContent(content string) (string, bool) {
+	normalized := strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\r", "")
+	lower := strings.ToLower(normalized)
+	startIdx := strings.Index(lower, "<expert>")
+	endIdx := strings.Index(lower, "</expert>")
+	if startIdx < 0 || endIdx <= startIdx {
+		return content, false
+	}
+	expertBlock := normalized[startIdx : endIdx+len("</expert>")]
+	lowerBlock := strings.ToLower(expertBlock)
+	if !strings.Contains(lowerBlock, "rekaviaconnector") && !strings.Contains(lowerBlock, "ilaconnector") {
+		return content, false
+	}
+
+	lines := strings.Split(expertBlock, "\n")
+	changed := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		low := strings.ToLower(trimmed)
+		switch {
+		case low == "name=rekaviaconnector":
+			lines[i] = "name=ILAConnector"
+			changed = true
+		case low == `path=experts\rekaviaconnector.ex5`:
+			lines[i] = `path=Experts\ILAConnector.ex5`
+			changed = true
+		case strings.HasPrefix(low, "inpserverurl="):
+			val := strings.TrimRight(strings.TrimSpace(trimmed[len("InpServerURL="):]), "/")
+			if strings.EqualFold(val, "https://rekavia.com") || strings.EqualFold(val, "https://www.rekavia.com") {
+				lines[i] = "InpServerURL=https://ilatrading.com"
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return content, false
+	}
+	rebuilt := normalized[:startIdx] + strings.Join(lines, "\n") + normalized[endIdx+len("</expert>"):]
+	return strings.ReplaceAll(rebuilt, "\n", "\r\n"), true
+}
+
+func migrateLegacyMT5Terminal(term MT5TerminalInfo, eaData []byte, expectedHash string) (bool, error) {
+	dataDir := strings.TrimSpace(term.DataDir)
+	if dataDir == "" {
+		return false, errors.New("data_dir kosong")
+	}
+
+	wasRunning := false
+	var exePath string
+	if installDir := strings.TrimSpace(term.InstallDir); installDir != "" {
+		candidate := filepath.Join(installDir, "terminal64.exe")
+		if _, err := os.Stat(candidate); err == nil {
+			exePath = candidate
+			exeNorm := strings.ToLower(filepath.Clean(exePath))
+			runningByExe, unreadableMT5 := findRunningMT5Processes()
+			if pids := runningByExe[exeNorm]; len(pids) > 0 {
+				if !gracefulCloseProcesses(pids, 8*time.Second) {
+					return false, errors.New("MT5 tidak merespons penutupan halus")
+				}
+				wasRunning = true
+				time.Sleep(800 * time.Millisecond)
+			} else if unreadableMT5 > 0 {
+				return false, errors.New("MT5 berjalan dengan izin Administrator")
+			}
+		}
+	}
+
+	ilaPath := filepath.Join(dataDir, "MQL5", "Experts", "ILAConnector.ex5")
+	legacyPath := filepath.Join(dataDir, "MQL5", "Experts", "RekaviaConnector.ex5")
+	if len(eaData) > 0 && !fileMatchesSHA256(ilaPath, expectedHash) {
+		if err := replaceFileAtomicallyOrOverwrite(ilaPath, eaData); err != nil {
+			return false, err
+		}
+	}
+
+	for _, dir := range listMT5ProfileChartDirs(dataDir) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".chr") {
+				continue
+			}
+			fullPath := filepath.Join(dir, e.Name())
+			raw, err := os.ReadFile(fullPath)
+			if err != nil {
+				continue
+			}
+			if updated, changed := migrateLegacyMT5ChartContent(decodeTextAuto(raw)); changed {
+				if wErr := os.WriteFile(fullPath, encodeUTF16LEBOM(updated), 0o600); wErr != nil {
+					return false, wErr
+				}
+			}
+		}
+	}
+
+	presetsDir := filepath.Join(dataDir, "MQL5", "Presets")
+	if entries, err := os.ReadDir(presetsDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			lower := strings.ToLower(name)
+			if !strings.HasPrefix(lower, "rekavia_") || !strings.HasSuffix(lower, ".set") {
+				continue
+			}
+			oldPresetPath := filepath.Join(presetsDir, name)
+			raw, err := os.ReadFile(oldPresetPath)
+			if err != nil {
+				continue
+			}
+			txt := decodeTextAuto(raw)
+			txt = strings.ReplaceAll(txt, "https://rekavia.com", "https://ilatrading.com")
+			txt = strings.ReplaceAll(txt, "https://www.rekavia.com", "https://ilatrading.com")
+			newName := "ILA_" + name[len("Rekavia_"):]
+			newPresetPath := filepath.Join(presetsDir, newName)
+			if wErr := os.WriteFile(newPresetPath, encodeUTF16LEBOM(txt), 0o600); wErr == nil {
+				_ = os.Remove(oldPresetPath)
+			}
+		}
+	}
+
+	// Hapus RekaviaConnector.ex5 lama hanya setelah ILAConnector.ex5 pasti siap di disk.
+	if fileMatchesSHA256(ilaPath, expectedHash) {
+		_ = os.Remove(legacyPath)
+	}
+
+	if wasRunning && exePath != "" {
+		var args []string
+		if term.Portable {
+			args = append(args, "/portable")
+		}
+		cmd := exec.Command(exePath, args...)
+		cmd.Dir = term.InstallDir
+		_ = cmd.Start()
+	}
+
+	return true, nil
 }
 
 func replaceFileAtomicallyOrOverwrite(dstPath string, data []byte) error {

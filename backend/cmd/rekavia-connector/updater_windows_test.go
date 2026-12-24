@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -71,10 +72,14 @@ func TestDesktopUpdaterAutoSyncsMT5EAWithPresetTokenFallback(t *testing.T) {
 	termDir := t.TempDir()
 	expertsDir := filepath.Join(termDir, "MQL5", "Experts")
 	presetsDir := filepath.Join(termDir, "MQL5", "Presets")
+	chartsDir := filepath.Join(termDir, "MQL5", "Profiles", "Charts", "Default")
 	if err := os.MkdirAll(expertsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(presetsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(chartsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	eaPath := filepath.Join(expertsDir, "RekaviaConnector.ex5")
@@ -83,6 +88,11 @@ func TestDesktopUpdaterAutoSyncsMT5EAWithPresetTokenFallback(t *testing.T) {
 	}
 	presetContent := "; ILA Platform MT5 Auto Config\r\nInpConnectorToken=rkv_mt5_only_token_1234\r\nInpServerURL=https://rekavia.com\r\n"
 	if err := os.WriteFile(filepath.Join(presetsDir, "Rekavia_acc01.set"), encodeUTF16LEBOM(presetContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	chartPath := filepath.Join(chartsDir, "chart09.chr")
+	chartContent := "<chart>\r\nsymbol=XAUUSD\r\n<expert>\r\nname=RekaviaConnector\r\npath=Experts\\RekaviaConnector.ex5\r\nexpertmode=1\r\n<inputs>\r\nInpConnectorToken=rkv_mt5_only_token_1234\r\nInpServerURL=https://rekavia.com\r\nInpMagicNumber=536633295\r\n</inputs>\r\n</expert>\r\n</chart>\r\n"
+	if err := os.WriteFile(chartPath, encodeUTF16LEBOM(chartContent), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -141,11 +151,34 @@ func TestDesktopUpdaterAutoSyncsMT5EAWithPresetTokenFallback(t *testing.T) {
 	if gotAuth != "Bearer rkv_mt5_only_token_1234" {
 		t.Fatalf("gotAuth=%q, want preset token", gotAuth)
 	}
-	if !fileMatchesSHA256(eaPath, wantHash) {
-		t.Fatalf("EA on disk was not updated to expected sha256")
+	ilaPath := filepath.Join(expertsDir, "ILAConnector.ex5")
+	if !fileMatchesSHA256(ilaPath, wantHash) {
+		t.Fatalf("ILAConnector.ex5 on disk was not written with expected sha256")
+	}
+	if _, err := os.Stat(eaPath); !os.IsNotExist(err) {
+		t.Fatalf("legacy RekaviaConnector.ex5 should be removed after migration")
+	}
+	rawChart, err := os.ReadFile(chartPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotChart := decodeTextAuto(rawChart)
+	if !strings.Contains(gotChart, "name=ILAConnector") ||
+		!strings.Contains(gotChart, `path=Experts\ILAConnector.ex5`) ||
+		!strings.Contains(gotChart, "InpServerURL=https://ilatrading.com") ||
+		!strings.Contains(gotChart, "InpConnectorToken=rkv_mt5_only_token_1234") ||
+		!strings.Contains(gotChart, "InpMagicNumber=536633295") {
+		t.Fatalf("chart was not cleanly migrated: %s", gotChart)
+	}
+	rawNewPreset, err := os.ReadFile(filepath.Join(presetsDir, "ILA_acc01.set"))
+	if err != nil {
+		t.Fatalf("expected migrated ILA_acc01.set preset: %v", err)
+	}
+	if !strings.Contains(decodeTextAuto(rawNewPreset), "InpServerURL=https://ilatrading.com") {
+		t.Fatalf("migrated preset still points to old domain")
 	}
 
-	// Pengecekan kedua tidak boleh mengunduh ulang karena SHA-256 sudah sama.
+	// Pengecekan kedua tidak boleh mengunduh ulang karena SHA-256 & migrasi sudah selesai.
 	_ = u.CheckAndDownload(context.Background())
 	if eaDownloads != 1 {
 		t.Fatalf("eaDownloads=%d after second check, want still 1", eaDownloads)
