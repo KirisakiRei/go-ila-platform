@@ -162,6 +162,10 @@ const TAB_LABELS_BY_ROUTE: Record<string, Record<string, string>> = {
   '/admin/tagihan': { tagihan: 'Tagihan', paket: 'Paket & Harga' },
   '/admin/promo': { kupon: 'Kupon & Voucher', kredit: 'Kode Kredit' },
   '/admin/konten': { halaman: 'Halaman Publik', blok: 'Blok & FAQ', legal: 'Dokumen Legal' },
+  '/admin/kesehatan': {
+    layanan: 'Kesehatan Layanan',
+    server: 'Monitoring Server',
+  },
   '/admin/kontrol-sistem': {
     mode: 'Mode Pemeliharaan',
     flags: 'System Flags & ILA 3.0',
@@ -188,7 +192,8 @@ const COMMAND_ENTRIES: CommandPaletteEntry[] = [
   { id: 'cms-pages', group: 'Bisnis & Konten', label: 'Konten & Legal — Halaman Publik', keywords: 'landing cms seo', to: '/admin/konten', permissions: ['cms.view'] },
   { id: 'cms-faq', group: 'Bisnis & Konten', label: 'Konten & Legal — Blok & FAQ', keywords: 'faq pengumuman sosial', to: '/admin/konten?tab=blok', permissions: ['cms.view'] },
   { id: 'cms-legal', group: 'Bisnis & Konten', label: 'Konten & Legal — Dokumen Legal', keywords: 'syarat privasi legal', to: '/admin/konten?tab=legal', permissions: ['cms.view'] },
-  { id: 'health', group: 'Sistem & Keamanan', label: 'Kesehatan Sistem (Runner, Engine, Broker)', keywords: 'health status engine runner broker', to: '/admin/kesehatan', permissions: ['system.view'] },
+  { id: 'health', group: 'Sistem & Keamanan', label: 'Kesehatan Sistem — Runner, Engine, Broker', keywords: 'health status engine runner broker', to: '/admin/kesehatan', permissions: ['system.view'] },
+  { id: 'health-servers', group: 'Sistem & Keamanan', label: 'Monitoring Server — VPS 1 & VPS 2', keywords: 'server vps cpu ram disk resource grafik monitoring', to: '/admin/kesehatan?tab=server', permissions: ['system.view'] },
   { id: 'maintenance', group: 'Sistem & Keamanan', label: 'Kontrol & Flags — Mode Pemeliharaan', keywords: 'maintenance read only darurat', to: '/admin/kontrol-sistem', permissions: ['system.maintenance'] },
   { id: 'flags', group: 'Sistem & Keamanan', label: 'Kontrol & Flags — System Flags & ILA 3.0', keywords: 'ila3 under development flag toggle', to: '/admin/kontrol-sistem?tab=flags', permissions: ['system.settings'] },
   { id: 'sandbox', group: 'Sistem & Keamanan', label: 'Kontrol & Flags — Sandbox Pembayaran', keywords: 'duitku oxapay sandbox uji', to: '/admin/kontrol-sistem?tab=sandbox', permissions: ['billing.view'] },

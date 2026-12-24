@@ -9,24 +9,44 @@ import {
   CardHeader,
   CardTitle,
   EmptyState,
-  PageHeader,
   Skeleton,
   Stat,
   StatGrid,
   StatusDot,
 } from '@/components/ui'
+import { AdminTabbedHub } from '@/features/admin/components/AdminTabbedHub'
+import { ServerMonitoringPanel } from '@/features/admin/components/ServerMonitoringPanel'
 import { adminSystemApi } from '@/lib/system-api'
 import { formatDateTime } from '@/lib/format'
 
 /**
- * AdminHealthPage menampilkan kondisi terpadu Runner, Akun Broker, dan Engine Analisis
- * dalam satu halaman tanpa tab berlapis.
- *
- * Semua nilai berasal dari telemetri terakhir yang masuk ke database:
- * engine atau runner yang berhenti melapor lebih dari 3 menit ditandai "Kedaluwarsa"
- * meskipun status koneksi terakhir masih tersambung.
+ * AdminHealthPage menyatukan pemantauan layanan (Runner, Broker, Engine) dan
+ * monitoring resource server (VPS 1 & VPS 2) dalam satu hub bertab yang ringan.
  */
 export default function AdminHealthPage() {
+  return (
+    <AdminTabbedHub
+      title="Kesehatan Sistem"
+      description="Pantau status Execution Runner, akun broker, Engine Analisis, serta pemakaian resource VPS 1 dan VPS 2."
+      tabs={[
+        {
+          id: 'layanan',
+          label: 'Kesehatan Layanan',
+          permission: 'system.view',
+          render: () => <ServiceHealthPanel />,
+        },
+        {
+          id: 'server',
+          label: 'Monitoring Server (VPS 1 & VPS 2)',
+          permission: 'system.view',
+          render: () => <ServerMonitoringPanel />,
+        },
+      ]}
+    />
+  )
+}
+
+function ServiceHealthPanel() {
   const { data, isLoading, error } = useQuery({
     queryKey: ['admin', 'system', 'overview'],
     queryFn: adminSystemApi.overview,
@@ -43,11 +63,6 @@ export default function AdminHealthPage() {
 
   return (
     <>
-      <PageHeader
-        title="Kesehatan Sistem"
-        description="Telemetri Runner, akun broker, dan engine analisis diperbarui otomatis tiap 30 detik. Status Kedaluwarsa berarti tidak ada laporan masuk lebih dari 3 menit."
-      />
-
       {error && <Alert variant="destructive">Gagal memuat kondisi sistem.</Alert>}
       {isLoading && (
         <div className="space-y-4">

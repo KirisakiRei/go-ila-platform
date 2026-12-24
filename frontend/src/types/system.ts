@@ -45,6 +45,67 @@ export type MaintenanceState = {
   changed_by?: string
 }
 
+export type ServerMetricRange = '1d' | '7d' | '30d'
+
+export type ServerMetricPoint = {
+  timestamp: string
+  cpu_percent: number
+  ram_percent: number
+  ram_used_mb: number
+  disk_percent: number
+  disk_used_gb: number
+  load_1: number
+}
+
+export type ServerMetricSnapshot = {
+  sampled_at: string
+  cpu_percent: number
+  ram_used_mb: number
+  ram_total_mb: number
+  ram_percent: number
+  swap_used_mb: number
+  swap_total_mb: number
+  disk_used_gb: number
+  disk_total_gb: number
+  disk_percent: number
+  load_1: number
+  load_5: number
+  load_15: number
+  uptime_sec: number
+  cpu_cores: number
+  goroutines: number
+}
+
+export type ServerMetricSummary = {
+  avg_cpu: number
+  peak_cpu: number
+  avg_ram: number
+  peak_ram: number
+  avg_disk: number
+  peak_disk: number
+  samples: number
+}
+
+export type ServerNodeReport = {
+  node: string
+  label: string
+  role: string
+  status: 'online' | 'stale' | 'offline'
+  stale: boolean
+  latest?: ServerMetricSnapshot
+  summary: ServerMetricSummary
+  series: ServerMetricPoint[]
+}
+
+export type ServerMetricsResponse = {
+  range: ServerMetricRange
+  bucket_label: string
+  sample_interval_sec: number
+  retention_days: number
+  server_time: string
+  nodes: ServerNodeReport[]
+}
+
 export type SystemOverview = {
   mode: MaintenanceState
   settings: SettingRow[]

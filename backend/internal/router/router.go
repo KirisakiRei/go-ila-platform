@@ -568,7 +568,10 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		adminAudit,
 		marketProvider.FetchCandles,
 	)
-	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).WithDiscord(adminDiscordService)
+	serverMetricSvc := service.NewServerMetricService(repository.NewServerMetricRepository(db))
+	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).
+		WithDiscord(adminDiscordService).
+		WithServerMetrics(serverMetricSvc)
 	turnstileVerifier := turnstile.NewVerifier(cfg.TurnstileSecretKey)
 	publicStatusHandler := handler.NewPublicStatusHandler(systemOpsService)
 	publicStatusHandler.SetTurnstileSiteKey(cfg.TurnstileSiteKey)

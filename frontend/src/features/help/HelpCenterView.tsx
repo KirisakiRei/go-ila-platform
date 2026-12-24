@@ -11,9 +11,7 @@ import {
   Clock,
   Compass,
   Mail,
-  Search,
   Sparkles,
-  X,
 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BrokerLogoTile } from '@/features/accounts/components/BrokerLogo'
@@ -28,16 +26,15 @@ import {
   getHelpTopics,
   getQuickStart,
   resolveHelpSlug,
-  searchHelpTopics,
   type HelpTopic,
 } from './helpTopics'
 import {
   findBrokerGuide,
   getBrokerGroups,
   getBrokerGuides,
-  searchBrokerGuides,
-  type BrokerSubGuide,
 } from './brokerGuides'
+import { searchHelpCenter } from './helpSearch'
+import { HelpSearchBar, HelpSearchResults, type SearchFilterTab } from './HelpSearchPanel'
 import { HelpTimezoneView } from './HelpTimezoneView'
 import { GuideUiPreview } from './GuideUiPreview'
 
@@ -78,20 +75,9 @@ export function HelpCenterView({
   return <HelpHubView surface={surface} lang={lang} onStartTour={onStartTour} />
 }
 
-/** Tampilan utama Pusat Bantuan: pencarian, jalur Mulai Cepat, direktori topik, dan FAQ. */
-function HelpHubView({
-  surface,
-  lang,
-  onStartTour,
-}: {
-  surface: HelpSurface
-  lang: PublicLang
-  onStartTour?: () => void
-}) {
-  const [query, setQuery] = useState('')
+/** Hook ringan untuk scroll otomatis ke elemen `#hash` setelah berpindah halaman atau sub-bagian. */
+function useHashScroll() {
   const { hash } = useLocation()
-  const isEN = lang === 'en'
-
   useEffect(() => {
     if (!hash) return
     const targetId = hash.replace(/^#/, '')
@@ -107,26 +93,84 @@ function HelpHubView({
     }, 60)
     return () => window.clearTimeout(timer)
   }, [hash])
+}
+
+/** Tampilan utama Pusat Bantuan: pencarian, jalur Mulai Cepat, direktori topik, dan FAQ. */
+function HelpHubView({
+  surface,
+  lang,
+  onStartTour,
+}: {
+  surface: HelpSurface
+  lang: PublicLang
+  onStartTour?: () => void
+}) {
+  const [query, setQuery] = useState('')
+  const [searchFilter, setSearchFilter] = useState<SearchFilterTab>('all')
+  const [activeIndex, setActiveIndex] = useState(-1)
+  const isEN = lang === 'en'
+
+  useHashScroll()
+
   const basePath = surface === 'app' ? '/panduan' : '/bantuan'
   const topics = useMemo(() => getHelpTopics(lang), [lang])
   const brokerGuides = useMemo(() => getBrokerGuides(lang), [lang])
   const categories = useMemo(() => getHelpCategories(lang), [lang])
   const quickStart = useMemo(() => getQuickStart(lang), [lang])
 
-  const searchHits = useMemo(() => searchHelpTopics(topics, query), [topics, query])
-  const brokerSearchHits = useMemo(
-    () => searchBrokerGuides(brokerGuides, query),
-    [brokerGuides, query],
-  )
-  const totalSearchMatches = searchHits.length + brokerSearchHits.length
+  const { data: faqs = [] } = useQuery({
+    queryKey: ['public', 'faq', lang],
+    queryFn: () => publicContentApi.faq(lang),
+  })
+
   const isSearching = query.trim() !== ''
+  const searchOutput = useMemo(
+    () =>
+      searchHelpCenter({
+        query,
+        topics,
+        brokerGuides,
+        faqs,
+        basePath,
+        lang,
+      }),
+    [query, topics, brokerGuides, faqs, basePath, lang],
+  )
+
+  const visibleSearchResults = useMemo(
+    () =>
+      searchFilter === 'all'
+        ? searchOutput.results
+        : searchOutput.results.filter((item) => item.kind === searchFilter),
+    [searchOutput.results, searchFilter],
+  )
+
+  const guideMatchCount = searchOutput.counts.topic + searchOutput.counts.broker
+  const faqMatchCount = searchOutput.counts.faq
+
+  const statusText = useMemo(() => {
+    if (!isSearching) {
+      return isEN
+        ? `${topics.length} guides and ${brokerGuides.length} broker setup walkthroughs`
+        : `${topics.length} panduan utama dan ${brokerGuides.length} panduan koneksi broker`
+    }
+    if (faqMatchCount > 0) {
+      return isEN
+        ? `Showing ${guideMatchCount} matching ${guideMatchCount === 1 ? 'guide' : 'guides'} and ${faqMatchCount} ${faqMatchCount === 1 ? 'FAQ' : 'FAQs'}`
+        : `Menampilkan ${guideMatchCount} panduan dan ${faqMatchCount} FAQ yang cocok`
+    }
+    return isEN
+      ? `Showing ${guideMatchCount} matching ${guideMatchCount === 1 ? 'guide' : 'guides'}`
+      : `Menampilkan ${guideMatchCount} panduan yang cocok`
+  }, [isSearching, isEN, topics.length, brokerGuides.length, guideMatchCount, faqMatchCount])
+
   const quickStartTopic = topics.find((item) => item.slug === 'memulai')
 
-  const hitsBySlug = useMemo(() => {
-    const map = new Map<string, string | null>()
-    for (const hit of searchHits) map.set(hit.topic.slug, hit.snippet)
-    return map
-  }, [searchHits])
+  const handleQueryChange = (next: string) => {
+    setQuery(next)
+    setSearchFilter('all')
+    setActiveIndex(-1)
+  }
 
   return (
     <div
@@ -143,59 +187,28 @@ function HelpHubView({
         )}
       >
         {/* Header & Pencarian */}
-        <header className="grid gap-6 lg:grid-cols-12 lg:items-end">
-          <div className="lg:col-span-7">
+        <header className="grid gap-6 lg:grid-cols-12 lg:items-start">
+          <div className="lg:col-span-6">
             <h1 className="text-balance text-[28px] font-semibold leading-[1.12] tracking-[-0.02em] text-foreground sm:text-[36px]">
               {isEN ? 'Help Center & Guides' : 'Pusat Bantuan & Panduan'}
             </h1>
-            <p className="mt-3 max-w-[62ch] text-pretty text-[15px] leading-relaxed text-muted-foreground">
+            <p className="mt-3 max-w-[58ch] text-pretty text-[15px] leading-relaxed text-muted-foreground">
               {isEN
                 ? 'Clear step-by-step guides tailored to your dashboard, from connecting MT5 and setting risk rules to reading Radar and Positions.'
                 : 'Panduan praktis yang disusun mengikuti menu dashboard Anda, mulai dari menghubungkan broker, mengatur risiko, hingga memahami Radar dan Posisi.'}
             </p>
           </div>
 
-          <div className="lg:col-span-5">
-            <label htmlFor="cari-bantuan" className="sr-only">
-              {isEN ? 'Search guides and FAQs' : 'Cari panduan dan pertanyaan umum'}
-            </label>
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                id="cari-bantuan"
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={
-                  isEN
-                    ? 'Search MT5, Break Even, Equity Awal, or timezone...'
-                    : 'Cari MT5, Break Even, Equity Awal, atau zona waktu...'
-                }
-                className="min-h-[44px] w-full rounded-xl border border-input bg-card py-2.5 pl-10 pr-10 text-[14px] text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              {isSearching && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label={isEN ? 'Clear search' : 'Hapus pencarian'}
-                  className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-            <p aria-live="polite" className="mt-2 min-h-[18px] text-[12.5px] text-muted-foreground">
-              {isSearching
-                ? isEN
-                  ? `Showing ${totalSearchMatches} matching ${totalSearchMatches === 1 ? 'guide' : 'guides'}`
-                  : `Menampilkan ${totalSearchMatches} panduan yang cocok`
-                : isEN
-                  ? `${topics.length} guides and ${brokerGuides.length} broker setup walkthroughs`
-                  : `${topics.length} panduan utama dan ${brokerGuides.length} panduan koneksi broker`}
-            </p>
+          <div className="lg:col-span-6">
+            <HelpSearchBar
+              query={query}
+              onQueryChange={handleQueryChange}
+              lang={lang}
+              statusText={statusText}
+              activeIndex={activeIndex}
+              visibleResults={visibleSearchResults}
+              onActiveIndexChange={setActiveIndex}
+            />
           </div>
         </header>
 
@@ -272,51 +285,24 @@ function HelpHubView({
           </section>
         )}
 
-        {/* Hasil pencarian atau Direktori Topik per Kategori */}
+        {/* Hasil pencarian terpadu atau Direktori Topik per Kategori */}
         {isSearching ? (
-          <section aria-labelledby="hasil-pencarian-topik" className="mt-8">
-            <h2
-              id="hasil-pencarian-topik"
-              className="text-[16px] font-semibold tracking-tight text-foreground"
-            >
-              {isEN ? 'Matching guides' : 'Panduan yang cocok'}
-            </h2>
-
-            {totalSearchMatches === 0 ? (
-              <div className="mt-4 rounded-xl border border-border bg-card p-5 text-[14px] text-muted-foreground">
-                {isEN
-                  ? 'No guides matched that keyword. Try checking the FAQs below or reach out to support.'
-                  : 'Belum ada panduan yang cocok dengan kata kunci tersebut. Coba cek pertanyaan umum di bawah atau hubungi tim dukungan.'}
-              </div>
-            ) : (
-              <div className="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
-                {brokerSearchHits.map(({ guide, snippet }) => (
-                  <BrokerSearchRow
-                    key={`broker-${guide.slug}`}
-                    guide={guide}
-                    basePath={basePath}
-                    snippet={snippet}
-                    lang={lang}
-                  />
-                ))}
-                {searchHits.map(({ topic, snippet }) => (
-                  <TopicListRow
-                    key={topic.slug}
-                    topic={topic}
-                    basePath={basePath}
-                    snippet={snippet}
-                    lang={lang}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
+          <HelpSearchResults
+            output={searchOutput}
+            filter={searchFilter}
+            onFilterChange={(tab) => {
+              setSearchFilter(tab)
+              setActiveIndex(-1)
+            }}
+            activeIndex={activeIndex}
+            onReset={() => handleQueryChange('')}
+            onPickSuggestion={(term) => handleQueryChange(term)}
+            lang={lang}
+          />
         ) : (
           <div className="mt-10 space-y-9">
             {categories.map((category) => {
-              const items = topics.filter(
-                (topic) => topic.category === category.id && hitsBySlug.has(topic.slug),
-              )
+              const items = topics.filter((topic) => topic.category === category.id)
               if (items.length === 0) return null
 
               return (
@@ -347,8 +333,8 @@ function HelpHubView({
           </div>
         )}
 
-        {/* Pertanyaan Umum dari Server CMS */}
-        <FaqSection query={query} lang={lang} />
+        {/* Pertanyaan Umum dari Server CMS — saat mencari, FAQ sudah menyatu di hasil pencarian */}
+        {!isSearching && <FaqSection query="" lang={lang} />}
 
         {/* Bar Kontak Dukungan */}
         <section
@@ -668,6 +654,7 @@ function HelpTopicView({
   lang: PublicLang
 }) {
   const navigate = useNavigate()
+  useHashScroll()
   const isEN = lang === 'en'
   const basePath = surface === 'app' ? '/panduan' : '/bantuan'
   const topics = useMemo(() => getHelpTopics(lang), [lang])
@@ -971,60 +958,6 @@ function HelpTopicView({
   )
 }
 
-function BrokerSearchRow({
-  guide,
-  basePath,
-  snippet,
-  lang,
-}: {
-  guide: BrokerSubGuide
-  basePath: string
-  snippet: string | null
-  lang: PublicLang
-}) {
-  const isEN = lang === 'en'
-
-  return (
-    <Link
-      to={`${basePath}/akun-broker/${guide.slug}`}
-      className="group flex items-start gap-4 px-5 py-4 transition-colors hover:bg-secondary/45 sm:items-center"
-    >
-      <BrokerLogoTile brokerType={guide.brokerType} size="md" />
-
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h3 className="text-[15px] font-semibold text-foreground">
-            {isEN ? `Connect ${guide.name}` : `Koneksi ${guide.name}`}
-          </h3>
-          <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-            {isEN ? 'Broker guide' : 'Panduan broker'}
-          </span>
-          <span className="inline-flex items-center gap-1 text-[12px] text-muted-foreground tabular">
-            <Clock className="h-3 w-3" aria-hidden="true" />
-            {isEN ? `${guide.readMinutes} min` : `${guide.readMinutes} menit`}
-          </span>
-        </div>
-        <p className="mt-1 max-w-[70ch] text-[13.5px] leading-relaxed text-muted-foreground">
-          {guide.summary}
-        </p>
-        {snippet && (
-          <p className="mt-2 rounded-lg bg-secondary/70 px-3 py-1.5 text-[12.5px] leading-relaxed text-foreground/85">
-            {snippet}
-          </p>
-        )}
-      </div>
-
-      <span className="mt-1 hidden shrink-0 items-center gap-1 text-[13px] font-medium text-muted-foreground transition-colors group-hover:text-foreground sm:mt-0 sm:inline-flex">
-        {isEN ? 'Read' : 'Baca'}
-        <ArrowRight
-          className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
-          aria-hidden="true"
-        />
-      </span>
-    </Link>
-  )
-}
-
 /** Daftar sub-tutorial broker dikelompokkan Forex/Gold/Indices dan Crypto Futures. */
 function BrokerDirectorySection({
   basePath,
@@ -1118,6 +1051,7 @@ function BrokerSubGuideView({
   lang: PublicLang
 }) {
   const navigate = useNavigate()
+  useHashScroll()
   const isEN = lang === 'en'
   const basePath = surface === 'app' ? '/panduan' : '/bantuan'
   const guides = useMemo(() => getBrokerGuides(lang), [lang])

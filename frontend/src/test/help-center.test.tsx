@@ -246,4 +246,56 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     expect(container.querySelector('h2')?.className).toContain('scroll-mt-44')
     expect(container.querySelector('p.max-w-\\[68ch\\]')).not.toBeNull()
   })
+
+  it('menemukan topik, sub-bagian, dan FAQ terkait saat mencari keyword telegram lengkap dengan highlight dan deep-link', async () => {
+    vi.spyOn(publicContentApi, 'faq').mockResolvedValue([
+      {
+        id: 'faq-tg-1',
+        category: 'Notifikasi',
+        question: 'Bagaimana cara menyambungkan bot Telegram?',
+        answer_md: 'Buka Pengaturan lalu klik Hubungkan Telegram.',
+        sort_order: 1,
+        is_active: true,
+        updated_at: '2026-12-24T00:00:00Z',
+      },
+    ])
+
+    const { container } = renderWithRouter(<HelpCenterView surface="app" />, '/panduan')
+
+    const searchInput = screen.getByLabelText(/cari panduan dan pertanyaan umum/i)
+    fireEvent.change(searchInput, { target: { value: 'telegram' } })
+
+    // Topik utama yang membahas Telegram muncul terurut
+    expect(screen.getByRole('link', { name: /Solusi Kendala Umum/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Mulai Cepat/i })).toBeInTheDocument()
+
+    // Deep-link langsung ke sub-bagian H2 Telegram
+    const sectionLink = screen.getByRole('link', {
+      name: /4\. Notifikasi Telegram belum masuk/i,
+    })
+    expect(sectionLink).toHaveAttribute('href', '/panduan/kendala#4-notifikasi-telegram-belum-masuk')
+
+    // FAQ terpadu juga tampil dan terhitung
+    expect(await screen.findByText(/Menampilkan \d+ panduan dan 1 FAQ yang cocok/i)).toBeInTheDocument()
+    expect(container.textContent).toContain('Bagaimana cara menyambungkan bot Telegram?')
+
+    // Kata kunci tersorot <mark>
+    expect(container.querySelectorAll('mark').length).toBeGreaterThan(0)
+  })
+
+  it('mendukung chip pencarian populer dan toleransi typo ringan seperti telegrm', () => {
+    vi.spyOn(publicContentApi, 'faq').mockResolvedValue([])
+
+    renderWithRouter(<HelpCenterView surface="app" />, '/panduan')
+
+    const searchInput = screen.getByLabelText(/cari panduan dan pertanyaan umum/i)
+    fireEvent.change(searchInput, { target: { value: 'telegrm' } })
+    expect(screen.getByRole('link', { name: /Solusi Kendala Umum/i })).toBeInTheDocument()
+
+    // Reset lalu klik chip populer Telegram
+    fireEvent.click(screen.getByRole('button', { name: /Hapus pencarian/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Telegram' }))
+    expect(searchInput).toHaveValue('Telegram')
+    expect(screen.getByRole('link', { name: /Mulai Cepat/i })).toBeInTheDocument()
+  })
 })

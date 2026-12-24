@@ -10,6 +10,8 @@ import type {
   PageContentPayload,
   PublicStatus,
   RunnerOverview,
+  ServerMetricRange,
+  ServerMetricsResponse,
   SettingRow,
   SocialLinks,
   SupportNoteItem,
@@ -27,6 +29,8 @@ export const adminSystemApi = {
   engines: () => request<EngineOverview[]>(`${ADMIN}/system/engine`),
   runner: () => request<RunnerOverview>(`${ADMIN}/system/runner`),
   brokers: () => request<BrokerHealth>(`${ADMIN}/system/brokers`),
+  servers: (range: ServerMetricRange = '1d') =>
+    request<ServerMetricsResponse>(`${ADMIN}/system/servers?range=${range}`),
   settings: () => request<SettingRow[]>(`${ADMIN}/system/settings`),
   updateSetting: (key: string, payload: { value: string; reason: string; confirm: string }) =>
     request<SettingRow>(`${ADMIN}/system/settings/${key}`, { method: 'PUT', body: payload }),
@@ -114,6 +118,8 @@ export type {
   MaintenanceState,
   PublicStatus,
   RunnerOverview,
+  ServerMetricRange,
+  ServerMetricsResponse,
   SettingRow,
   SocialLinks,
   SupportNoteItem,

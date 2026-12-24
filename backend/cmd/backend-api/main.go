@@ -107,6 +107,10 @@ func main() {
 		logger.Info("peringatan admin aktif", "penerima", cfg.TelegramAdminChatID)
 	}
 
+	// Pengumpul metrik resource VPS 2 (interval 5 menit + auto-pruning >31 hari).
+	serverMetricSvc := service.NewServerMetricService(repository.NewServerMetricRepository(db))
+	go service.StartLocalMetricCollector(ctx, serverMetricSvc, "vps2", logger)
+
 	// Tahap strategi dibaca dari katalog paket dan disegarkan berkala agar
 	// perubahan admin langsung terlihat di panel user tanpa restart. Nilai dari
 	// env (ILA3_AVAILABILITY) hanya cadangan bila katalog belum punya barisnya.

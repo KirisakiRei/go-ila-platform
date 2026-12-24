@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 
 	logkitv1 "ila/backend/gen/logkit/v1"
+	"ila/backend/internal/sysmetrics"
 )
 
 // aliranPalsu meniru sisi server gRPC tanpa jaringan.
@@ -215,5 +216,34 @@ func TestTolakNamaLayananPathTraversal(t *testing.T) {
 	}
 	if st.ringkas.GetDiterima() != 1 {
 		t.Fatalf("diterima = %d, ingin 1", st.ringkas.GetDiterima())
+	}
+}
+
+// Event sys.metrics harus diteruskan ke handler metrik dan TIDAK ditulis ke berkas log.
+func TestMetrikDicegatTanpaMenulisBerkasLog(t *testing.T) {
+	dir := t.TempDir()
+	var captured []sysmetrics.Sample
+	s := Baru(dir, nil).DenganPenanganMetrik(func(sample sysmetrics.Sample) {
+		captured = append(captured, sample)
+	})
+	t.Cleanup(func() { _ = s.Tutup() })
+
+	jam := "2026-12-24T10:00:00.000Z"
+	metricLine := `{"evt":"sys.metrics","node":"vps1","sampled_at":"2026-12-24T10:00:00Z","cpu_percent":18.4,"ram_used_mb":310,"ram_total_mb":960,"ram_percent":32.3}`
+	st := baruAliran(
+		&logkitv1.LogEntry{Baris: []byte(metricLine), Layanan: "engine", Waktu: jam},
+	)
+	if err := s.KirimLog(st); err != nil {
+		t.Fatalf("KirimLog: %v", err)
+	}
+	if len(captured) != 1 || captured[0].Node != "vps1" || captured[0].CPUPercent != 18.4 {
+		t.Fatalf("metrik tidak tertangkap dengan benar: %+v", captured)
+	}
+	if st.ringkas.GetDiterima() != 1 {
+		t.Fatalf("diterima = %d, ingin 1", st.ringkas.GetDiterima())
+	}
+	jalur := filepath.Join(dir, "2026", "12", "24", "engine-2026-12-24.log")
+	if _, err := os.Stat(jalur); !os.IsNotExist(err) {
+		t.Fatal("event sys.metrics tidak boleh membuat berkas log harian")
 	}
 }

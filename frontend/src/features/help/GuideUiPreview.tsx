@@ -11,6 +11,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Terminal,
   Wifi,
   X,
 } from 'lucide-react'
@@ -601,16 +602,16 @@ function Security2faPreview({ lang }: { lang: PublicLang }) {
 function Mt5WizardPreview({ lang }: { lang: PublicLang }) {
   const isEN = lang === 'en'
   const steps = isEN
-    ? ['1. Create Connection', '2. Install EA', '3. Check Status']
-    : ['1. Buat Koneksi', '2. Pasang EA', '3. Cek Koneksi']
+    ? ['1. Create Connection', '2. Auto Install', '3. Connected']
+    : ['1. Buat Koneksi', '2. Pasang 1 Klik', '3. Terhubung']
 
   return (
     <PreviewShell
       location={isEN ? 'Connect Account → MetaTrader 5 Wizard' : 'Hubungkan Akun → Wizard MetaTrader 5'}
       caption={
         isEN
-          ? 'Add https://rekavia.com to Allow WebRequest in MT5. Status turns green automatically once the EA connects.'
-          : 'Masukkan https://rekavia.com ke daftar Allow WebRequest di MT5. Status otomatis berubah hijau begitu EA tersambung.'
+          ? 'In the Desktop app, click Auto Install to MT5. EA, preset token, Algo Trading, and chart setup finish automatically.'
+          : 'Di aplikasi Desktop, cukup klik Pasang Otomatis ke MT5. Status otomatis berubah hijau begitu EA tersambung.'
       }
       lang={lang}
     >
@@ -625,17 +626,24 @@ function Mt5WizardPreview({ lang }: { lang: PublicLang }) {
           </span>
         </div>
 
-        <div className="space-y-1.5">
-          <p className="text-[11.5px] font-medium text-muted-foreground">
-            {isEN ? 'Allow WebRequest URL in MetaTrader 5' : 'Alamat Allow WebRequest di MetaTrader 5'}
-          </p>
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/35 px-3 py-2 font-mono text-[12px]">
-            <span className="truncate text-foreground">https://rekavia.com</span>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 py-1 font-sans text-[11px] font-medium text-foreground">
-              <Copy className="h-3 w-3" />
-              {isEN ? 'Copy URL' : 'Salin URL'}
+        <div className="space-y-2.5 rounded-xl border border-border bg-secondary/30 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-foreground">
+              {isEN ? '1-Click Auto Install via Desktop' : 'Pemasangan Otomatis 1 Klik'}
+            </span>
+            <span className="font-mono text-[11px] text-muted-foreground tabular">
+              Magic #48291
             </span>
           </div>
+          <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+            {isEN
+              ? 'Detects MetaTrader 5 on this PC, installs EA & preset token, and enables Algo Trading automatically.'
+              : 'Mendeteksi MetaTrader 5 di PC ini, memasang EA & preset token, lalu menyalakan Algo Trading otomatis.'}
+          </p>
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-foreground px-3 py-1.5 text-[11.5px] font-semibold text-background">
+            <Terminal className="h-3.5 w-3.5" />
+            {isEN ? 'Auto Install to MT5' : 'Pasang Otomatis ke MT5'}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[12px] font-medium text-emerald-800 dark:text-emerald-300">

@@ -16,13 +16,14 @@ import (
 
 	logkitv1 "ila/backend/gen/logkit/v1"
 	"ila/backend/internal/logingest"
+	"ila/backend/internal/sysmetrics"
 )
 
 // jalankanPenerimaLog membuka server gRPC penerima log Engine.
 //
 // Alamat kosong berarti penerimaan dimatikan: Engine tetap menulis log lokal
 // sendiri, jadi tidak ada yang hilang secara permanen.
-func jalankanPenerimaLog(addr, dir, certFile, keyFile, caFile string, log *slog.Logger) (*grpc.Server, error) {
+func jalankanPenerimaLog(addr, dir, certFile, keyFile, caFile string, onMetric func(sysmetrics.Sample), log *slog.Logger) (*grpc.Server, error) {
 	if addr == "" {
 		log.Info("penerima log engine dimatikan", "evt", "log.server.mati")
 		return nil, nil
@@ -56,7 +57,7 @@ func jalankanPenerimaLog(addr, dir, certFile, keyFile, caFile string, log *slog.
 			PermitWithoutStream: true,
 		}),
 	)...)
-	penyimpan := logingest.Baru(dir, log)
+	penyimpan := logingest.Baru(dir, log).DenganPenanganMetrik(onMetric)
 	logkitv1.RegisterLogServiceServer(srv, penyimpan)
 
 	go func() {

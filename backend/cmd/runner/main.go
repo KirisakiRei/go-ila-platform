@@ -43,6 +43,7 @@ import (
 	"ila/backend/internal/runner/pushnotify"
 	"ila/backend/internal/service"
 	"ila/backend/internal/settings"
+	"ila/backend/internal/sysmetrics"
 	"ila/backend/internal/telegram"
 	"ila/backend/pkg/cryptox"
 )
@@ -400,13 +401,22 @@ func main() {
 		logger.Warn("tidak ada alamat engine; runner berjalan tanpa sinyal")
 	}
 
-	// Penerima log Engine: satu tempat untuk membaca log dua VPS.
+	// Penerima log Engine: satu tempat untuk membaca log dua VPS sekaligus
+	// menerima metrik resource VPS 1 secara langsung ke tabel server_metrics.
+	serverMetricSvc := service.NewServerMetricService(repository.NewServerMetricRepository(db))
 	logSrv, err := jalankanPenerimaLog(
 		os.Getenv("LOG_GRPC_ADDR"),
 		os.Getenv("LOG_DIR"),
 		os.Getenv("LOG_MTLS_CERT"),
 		os.Getenv("LOG_MTLS_KEY"),
 		os.Getenv("LOG_MTLS_CA"),
+		func(sample sysmetrics.Sample) {
+			saveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			if saveErr := serverMetricSvc.RecordSample(saveCtx, sample); saveErr != nil {
+				logger.Warn("gagal menyimpan metrik server dari engine", "node", sample.Node, "error", saveErr.Error())
+			}
+		},
 		logger,
 	)
 	if err != nil {

@@ -18,6 +18,7 @@ type AdminSystemHandler struct {
 	ops     service.AdminSystemOps
 	public  service.PublicStatusService
 	discord service.AdminDiscordService
+	servers service.ServerMetricService
 }
 
 // NewAdminSystemHandler merangkai handler sistem.
@@ -31,6 +32,12 @@ func (h *AdminSystemHandler) WithDiscord(discordSvc service.AdminDiscordService)
 	return h
 }
 
+// WithServerMetrics memasang layanan pembacaan metrik resource VPS 1 & VPS 2.
+func (h *AdminSystemHandler) WithServerMetrics(serverSvc service.ServerMetricService) *AdminSystemHandler {
+	h.servers = serverSvc
+	return h
+}
+
 // Register memasang route pengaturan dan operasional.
 // Ubah flag dan ubah mode dijaga superadmin lewat authz.SuperadminOnly.
 func (h *AdminSystemHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
@@ -38,6 +45,9 @@ func (h *AdminSystemHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 	g.GET("/system/engine", guard(http.MethodGet, "/system/engine", authz.SystemView), h.Engine)
 	g.GET("/system/runner", guard(http.MethodGet, "/system/runner", authz.SystemView), h.Runner)
 	g.GET("/system/brokers", guard(http.MethodGet, "/system/brokers", authz.SystemView), h.Brokers)
+	if h.servers != nil {
+		g.GET("/system/servers", guard(http.MethodGet, "/system/servers", authz.SystemView), h.Servers)
+	}
 	g.GET("/system/settings", guard(http.MethodGet, "/system/settings", authz.SystemSettings), h.Settings)
 	g.PUT("/system/settings/:key", guard(http.MethodPut, "/system/settings/:key", authz.SystemSettings), h.UpdateSetting)
 	g.DELETE("/system/settings/:key", guard(http.MethodDelete, "/system/settings/:key", authz.SystemSettings), h.ResetSetting)
@@ -93,6 +103,16 @@ func (h *AdminSystemHandler) Brokers(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Kesehatan akun broker", result)
+}
+
+// Servers menangani GET /api/v1/admin/system/servers?range=1d|7d|30d.
+func (h *AdminSystemHandler) Servers(c *gin.Context) {
+	result, err := h.servers.Query(c.Request.Context(), c.DefaultQuery("range", "1d"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Monitoring server VPS", result)
 }
 
 // Settings menangani GET /api/v1/admin/system/settings.

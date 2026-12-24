@@ -172,10 +172,10 @@ const TOPICS_ID: HelpTopic[] = [
     appActionLabel: 'Buka Onboarding',
     highlights: [
       'Urutan persiapan awal yang paling aman untuk akun baru',
-      'Cara memantau sinyal meski belum menghubungkan akun broker',
+      'Cara memantau sinyal dan menyalakan notifikasi Telegram sejak awal',
       'Lokasi setiap menu utama di sidebar dashboard',
     ],
-    keywords: ['mulai', 'daftar', 'registrasi', 'aktivasi', 'onboarding', 'pemula', 'langkah awal', 'tutorial'],
+    keywords: ['mulai', 'daftar', 'registrasi', 'aktivasi', 'onboarding', 'pemula', 'langkah awal', 'tutorial', 'telegram', 'notifikasi', 'bot'],
     contentMd: `## 1. Selesaikan daftar periksa di halaman Onboarding
 
 Saat pertama kali masuk, buka menu **Onboarding** di bagian atas sidebar. Halaman ini memandu lima persiapan penting dan menandai otomatis setiap langkah yang sudah beres.
@@ -208,7 +208,16 @@ Agar tidak bingung berpindah halaman, berikut peran singkat setiap menu di sideb
 
 Untuk beberapa transaksi pertama, kami menyarankan memilih mode **Manual** pada akun broker Anda. Dengan mode ini, setiap sinyal yang terbit akan mengirim tombol persetujuan ke dashboard dan Telegram, sehingga Anda bisa mengecek harga entry, Stop Loss, Take Profit, dan perkiraan lot sebelum order dibuka.
 
-Setelah merasa nyaman dengan alurnya, Anda dapat beralih ke mode **Auto** kapan saja di [Panduan Risiko, Lot, & Proteksi Posisi](/panduan/risiko-proteksi).`,
+Setelah merasa nyaman dengan alurnya, Anda dapat beralih ke mode **Auto** kapan saja di [Panduan Risiko, Lot, & Proteksi Posisi](/panduan/risiko-proteksi).
+
+## 4. Hubungkan notifikasi Telegram
+
+Agar sinyal baru, persetujuan mode Manual, dan pembaruan posisi langsung masuk ke ponsel Anda:
+
+1. Buka menu **Pengaturan** lalu pilih bagian **Tampilan & Notifikasi**.
+2. Klik **Hubungkan Telegram** untuk mendapatkan tautan verifikasi bot resmi.
+3. Buka bot tersebut di aplikasi Telegram lalu tekan **Start** hingga status di dashboard berubah menjadi **Terhubung**.
+4. Pastikan minimal satu pair dan Time Cycle di **Radar & Sinyal** sudah berada pada status **Pantau**.`,
   },
   {
     slug: 'radar-sinyal',
@@ -361,6 +370,9 @@ Seluruh API Key, API Secret, Passphrase, dan Access Token disimpan dalam bentuk 
       'eksekusi',
       'gear',
       'time cycle',
+      'telegram',
+      'notifikasi',
+      'persetujuan',
     ],
     contentMd: `## 1. Mode Eksekusi Manual vs Auto
 
@@ -634,10 +646,10 @@ const TOPICS_EN: HelpTopic[] = [
     appActionLabel: 'Open Onboarding',
     highlights: [
       'The safest setup sequence for a new account',
-      'How to monitor live signals before connecting a broker',
+      'How to monitor live signals and enable Telegram alerts from day one',
       'What each main section in your dashboard sidebar does',
     ],
-    keywords: ['start', 'quick start', 'register', 'activation', 'onboarding', 'beginner', 'tutorial'],
+    keywords: ['start', 'quick start', 'register', 'activation', 'onboarding', 'beginner', 'tutorial', 'telegram', 'notifications', 'alerts', 'bot'],
     contentMd: `## 1. Complete your Onboarding checklist
 
 When you first sign in, open **Onboarding** near the top of the sidebar. The checklist tracks five essential setup steps and checks each one off automatically as you finish.
@@ -668,7 +680,16 @@ When you first sign in, open **Onboarding** near the top of the sidebar. The che
 
 For your first few trades, keep your broker account in **Manual** execution mode. Each valid signal will send a one-tap confirmation to your dashboard and Telegram so you can inspect Entry, Stop Loss, Take Profit, and lot size before an order opens.
 
-Once you are comfortable with the workflow, you can switch to **Auto** anytime in [Risk, Sizing, & Position Protection](/bantuan/risiko-proteksi).`,
+Once you are comfortable with the workflow, you can switch to **Auto** anytime in [Risk, Sizing, & Position Protection](/bantuan/risiko-proteksi).
+
+## 4. Connect Telegram alerts
+
+To receive instant signal notifications, Manual approval prompts, and position updates on your phone:
+
+1. Open **Settings** and go to **Appearance & Notifications**.
+2. Click **Connect Telegram** to open the official verification link.
+3. Press **Start** inside Telegram until the dashboard status changes to **Connected**.
+4. Make sure at least one pair and Time Cycle in **Radar & Signals** is set to **Watch**.`,
   },
   {
     slug: 'radar-sinyal',
@@ -761,7 +782,7 @@ All API Keys, API Secrets, Passphrases, and Access Tokens are encrypted at rest 
       'Previewing lot sizes using Risk Simulation before going live',
       'Using the gear icon to control Watch vs Execute per Time Cycle',
     ],
-    keywords: ['risk', 'lot', 'dynamic', 'initial equity', 'percent', 'fixed lot', 'manual', 'auto', 'simulation', 'break even', 'trailing sl', 'watch', 'execute'],
+    keywords: ['risk', 'lot', 'dynamic', 'initial equity', 'percent', 'fixed lot', 'manual', 'auto', 'simulation', 'break even', 'trailing sl', 'watch', 'execute', 'telegram', 'approval'],
     contentMd: `## 1. Manual vs Auto execution mode
 
 Inside **Account Detail → Risk & Mode**, decide how incoming signals behave:

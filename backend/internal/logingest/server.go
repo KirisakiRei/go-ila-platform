@@ -17,6 +17,7 @@ import (
 	"time"
 
 	logkitv1 "ila/backend/gen/logkit/v1"
+	"ila/backend/internal/sysmetrics"
 )
 
 // BatasBaris adalah ukuran maksimum satu baris log yang diterima. Baris lebih
@@ -27,13 +28,21 @@ const BatasBaris = 256 * 1024
 type Server struct {
 	logkitv1.UnimplementedLogServiceServer
 
-	dir    string
-	log    *slog.Logger
-	lokasi *time.Location
+	dir      string
+	log      *slog.Logger
+	lokasi   *time.Location
+	onMetric func(sysmetrics.Sample)
 
 	mu     sync.Mutex
 	nama   string
 	berkas *os.File
+}
+
+// DenganPenanganMetrik memasang penyadap untuk event sys.metrics dari Engine (VPS 1)
+// agar disimpan langsung ke tabel metrik tanpa memperbesar berkas log harian.
+func (s *Server) DenganPenanganMetrik(fn func(sysmetrics.Sample)) *Server {
+	s.onMetric = fn
+	return s
 }
 
 // Baru membuat penerima. Dir kosong berarti log hanya dihitung, tidak ditulis.
@@ -75,6 +84,16 @@ func (s *Server) KirimLog(stream logkitv1.LogService_KirimLogServer) error {
 		// Baris harus JSON utuh agar berkas tetap bisa dibaca jq.
 		if !json.Valid(entri.GetBaris()) {
 			ditolak++
+			continue
+		}
+
+		// Event metrik server dari VPS 1 langsung dialihkan ke tabel ringkas dan
+		// tidak pernah ditulis ke berkas log harian agar file log tidak membengkak.
+		if sample, ok := sysmetrics.ParsePayload(entri.GetBaris()); ok {
+			if s.onMetric != nil {
+				s.onMetric(sample)
+			}
+			diterima++
 			continue
 		}
 

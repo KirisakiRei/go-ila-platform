@@ -118,6 +118,7 @@ func main() {
 		&model.DiscordRecapLog{},
 		&model.TradeManagementStat{},
 		&model.UserNotificationDismissal{},
+		&model.ServerMetric{},
 	}
 
 	// Siapkan skema multi-server sebelum AutoMigrate membuat indeks komposit
