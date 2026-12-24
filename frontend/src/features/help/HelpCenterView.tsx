@@ -192,10 +192,10 @@ function HelpHubView({
             <h1 className="text-balance text-[28px] font-semibold leading-[1.12] tracking-[-0.02em] text-foreground sm:text-[36px]">
               {isEN ? 'Help Center & Guides' : 'Pusat Bantuan & Panduan'}
             </h1>
-            <p className="mt-3 max-w-[58ch] text-pretty text-[15px] leading-relaxed text-muted-foreground">
+            <p className="mt-2.5 max-w-[52ch] text-pretty text-[15px] leading-relaxed text-muted-foreground">
               {isEN
-                ? 'Clear step-by-step guides tailored to your dashboard, from connecting MT5 and setting risk rules to reading Radar and Positions.'
-                : 'Panduan praktis yang disusun mengikuti menu dashboard Anda, mulai dari menghubungkan broker, mengatur risiko, hingga memahami Radar dan Posisi.'}
+                ? 'Guides for broker setup, risk rules, and quick troubleshooting.'
+                : 'Cari panduan koneksi broker, pengaturan risiko, dan solusi kendala.'}
             </p>
           </div>
 

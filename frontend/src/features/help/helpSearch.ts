@@ -42,8 +42,8 @@ export type HelpSearchOutput = {
 }
 
 export const POPULAR_SEARCH_CHIPS: Record<PublicLang, string[]> = {
-  id: ['Telegram', 'MetaTrader 5', 'Equity Awal', 'Break Even', 'Tidak Tereksekusi', 'Zona Waktu'],
-  en: ['Telegram', 'MetaTrader 5', 'Initial Equity', 'Break Even', 'Skipped Signal', 'Timezone'],
+  id: ['Telegram', 'MetaTrader 5', 'Equity Awal'],
+  en: ['Telegram', 'MetaTrader 5', 'Initial Equity'],
 }
 
 /**

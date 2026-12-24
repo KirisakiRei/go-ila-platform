@@ -139,7 +139,9 @@ export function HelpSearchBar({
         <input
           ref={inputRef}
           id="cari-bantuan"
-          type="search"
+          type="text"
+          role="searchbox"
+          inputMode="search"
           autoComplete="off"
           value={query}
           onChange={(event) => {
@@ -152,7 +154,7 @@ export function HelpSearchBar({
               ? 'Search Telegram, MT5, Break Even, Initial Equity...'
               : 'Cari Telegram, MT5, Break Even, Equity Awal...'
           }
-          className="min-h-[46px] w-full rounded-xl border border-input bg-card py-2.5 pl-10 pr-12 text-[14px] text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-h-[46px] w-full rounded-xl border border-input bg-card py-2.5 pl-10 pr-12 text-[14px] text-foreground transition-colors placeholder:text-muted-foreground focus-visible:border-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/35"
         />
         {isSearching ? (
           <button
@@ -177,10 +179,10 @@ export function HelpSearchBar({
         )}
       </div>
 
-      {/* Saran kata kunci populer saat kolom kosong */}
+      {/* Saran kata kunci populer saat kolom kosong — maksimal 3 agar selalu 1 baris */}
       {!isSearching && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-0.5 text-[12px] text-muted-foreground">
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+          <span className="mr-0.5 shrink-0 text-[12px] text-muted-foreground">
             {isEN ? 'Popular:' : 'Populer:'}
           </span>
           {chips.map((chip) => (
@@ -192,7 +194,7 @@ export function HelpSearchBar({
                 onActiveIndexChange(-1)
                 inputRef.current?.focus()
               }}
-              className="press inline-flex min-h-[28px] items-center rounded-full border border-border bg-card px-2.5 py-0.5 text-[12px] font-medium text-muted-foreground hover:border-foreground/35 hover:bg-secondary/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="press inline-flex min-h-[28px] shrink-0 items-center whitespace-nowrap rounded-full border border-border bg-card px-2.5 py-0.5 text-[12px] font-medium text-muted-foreground hover:border-foreground/35 hover:bg-secondary/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {chip}
             </button>
