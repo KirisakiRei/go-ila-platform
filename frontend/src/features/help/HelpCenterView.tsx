@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BrokerLogoTile } from '@/features/accounts/components/BrokerLogo'
+import { useDebouncedValue } from '@/features/admin/hooks/use-debounce'
 import { type PublicLang, usePublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
 import { cn } from '@/lib/utils'
@@ -106,11 +107,18 @@ function HelpHubView({
   onStartTour?: () => void
 }) {
   const [query, setQuery] = useState('')
+  const [instantQuery, setInstantQuery] = useState<string | null>(null)
   const [searchFilter, setSearchFilter] = useState<SearchFilterTab>('all')
   const [activeIndex, setActiveIndex] = useState(-1)
   const isEN = lang === 'en'
 
   useHashScroll()
+
+  const debouncedQuery = useDebouncedValue(query, 180)
+  // Hapus pencarian dan klik chip populer langsung terasa instan; ketikan biasa di-debounce 180ms.
+  const effectiveQuery =
+    query.trim() === '' ? '' : instantQuery === query ? instantQuery : debouncedQuery
+  const isDebouncing = query.trim() !== '' && effectiveQuery !== query
 
   const basePath = surface === 'app' ? '/panduan' : '/bantuan'
   const topics = useMemo(() => getHelpTopics(lang), [lang])
@@ -123,18 +131,18 @@ function HelpHubView({
     queryFn: () => publicContentApi.faq(lang),
   })
 
-  const isSearching = query.trim() !== ''
+  const isSearching = effectiveQuery.trim() !== ''
   const searchOutput = useMemo(
     () =>
       searchHelpCenter({
-        query,
+        query: effectiveQuery,
         topics,
         brokerGuides,
         faqs,
         basePath,
         lang,
       }),
-    [query, topics, brokerGuides, faqs, basePath, lang],
+    [effectiveQuery, topics, brokerGuides, faqs, basePath, lang],
   )
 
   const visibleSearchResults = useMemo(
@@ -149,6 +157,9 @@ function HelpHubView({
   const faqMatchCount = searchOutput.counts.faq
 
   const statusText = useMemo(() => {
+    if (isDebouncing) {
+      return isEN ? 'Searching...' : 'Mencari...'
+    }
     if (!isSearching) {
       return isEN
         ? `${topics.length} guides and ${brokerGuides.length} broker setup walkthroughs`
@@ -162,12 +173,13 @@ function HelpHubView({
     return isEN
       ? `Showing ${guideMatchCount} matching ${guideMatchCount === 1 ? 'guide' : 'guides'}`
       : `Menampilkan ${guideMatchCount} panduan yang cocok`
-  }, [isSearching, isEN, topics.length, brokerGuides.length, guideMatchCount, faqMatchCount])
+  }, [isDebouncing, isSearching, isEN, topics.length, brokerGuides.length, guideMatchCount, faqMatchCount])
 
   const quickStartTopic = topics.find((item) => item.slug === 'memulai')
 
-  const handleQueryChange = (next: string) => {
+  const handleQueryChange = (next: string, immediate = false) => {
     setQuery(next)
+    setInstantQuery(immediate ? next : null)
     setSearchFilter('all')
     setActiveIndex(-1)
   }
@@ -202,7 +214,8 @@ function HelpHubView({
           <div className="lg:col-span-6">
             <HelpSearchBar
               query={query}
-              onQueryChange={handleQueryChange}
+              onQueryChange={(next) => handleQueryChange(next, false)}
+              onPickChip={(chip) => handleQueryChange(chip, true)}
               lang={lang}
               statusText={statusText}
               activeIndex={activeIndex}
@@ -295,8 +308,8 @@ function HelpHubView({
               setActiveIndex(-1)
             }}
             activeIndex={activeIndex}
-            onReset={() => handleQueryChange('')}
-            onPickSuggestion={(term) => handleQueryChange(term)}
+            onReset={() => handleQueryChange('', true)}
+            onPickSuggestion={(term) => handleQueryChange(term, true)}
             lang={lang}
           />
         ) : (

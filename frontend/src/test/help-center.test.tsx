@@ -35,8 +35,8 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     const searchInput = screen.getByLabelText(/cari panduan dan pertanyaan umum/i)
     fireEvent.change(searchInput, { target: { value: 'Equity Awal' } })
 
-    expect(screen.getByText('Risiko, Lot, & Proteksi Posisi')).toBeInTheDocument()
-    expect(screen.getByText(/Menampilkan 1 panduan yang cocok/i)).toBeInTheDocument()
+    expect(await screen.findByText('Risiko, Lot, & Proteksi Posisi')).toBeInTheDocument()
+    expect(await screen.findByText(/Menampilkan 1 panduan yang cocok/i)).toBeInTheDocument()
   })
 
   it('menyelesaikan alias slug lama /bantuan/strategi dan /panduan/strategi tanpa 404', () => {
@@ -166,7 +166,7 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     )
   })
 
-  it('menemukan sub-tutorial OKX Futures saat mencari kata Passphrase di hub', () => {
+  it('menemukan sub-tutorial OKX Futures saat mencari kata Passphrase di hub', async () => {
     vi.spyOn(publicContentApi, 'faq').mockResolvedValue([])
 
     renderWithRouter(<HelpCenterView surface="app" />, '/panduan')
@@ -174,7 +174,7 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     const searchInput = screen.getByLabelText(/cari panduan dan pertanyaan umum/i)
     fireEvent.change(searchInput, { target: { value: 'Passphrase' } })
 
-    expect(screen.getByRole('link', { name: /Koneksi OKX Futures/i })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: /Koneksi OKX Futures/i })).toHaveAttribute(
       'href',
       '/panduan/akun-broker/okx-futures',
     )
@@ -265,6 +265,11 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     const searchInput = screen.getByLabelText(/cari panduan dan pertanyaan umum/i)
     fireEvent.change(searchInput, { target: { value: 'telegram' } })
 
+    // Tunggu debounce selesai & panel Hasil pencarian aktif
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /Hasil pencarian/i }),
+    ).toBeInTheDocument()
+
     // Topik utama yang membahas Telegram muncul terurut
     expect(screen.getByRole('link', { name: /Solusi Kendala Umum/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Mulai Cepat/i })).toBeInTheDocument()
@@ -283,16 +288,20 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     expect(container.querySelectorAll('mark').length).toBeGreaterThan(0)
   })
 
-  it('mendukung chip pencarian populer dan toleransi typo ringan seperti telegrm', () => {
+  it('mendukung chip pencarian populer dan toleransi typo ringan seperti telegrm', async () => {
     vi.spyOn(publicContentApi, 'faq').mockResolvedValue([])
 
     renderWithRouter(<HelpCenterView surface="app" />, '/panduan')
 
     const searchInput = screen.getByLabelText(/cari panduan dan pertanyaan umum/i)
     fireEvent.change(searchInput, { target: { value: 'telegrm' } })
+    expect(screen.getByText('Mencari...')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 2, name: /Hasil pencarian/i }),
+    ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Solusi Kendala Umum/i })).toBeInTheDocument()
 
-    // Reset lalu klik chip populer Telegram
+    // Reset lalu klik chip populer Telegram (langsung instan tanpa menunggu debounce)
     fireEvent.click(screen.getByRole('button', { name: /Hapus pencarian/i }))
     fireEvent.click(screen.getByRole('button', { name: 'Telegram' }))
     expect(searchInput).toHaveValue('Telegram')

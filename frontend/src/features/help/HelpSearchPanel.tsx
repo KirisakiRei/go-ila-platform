@@ -52,6 +52,7 @@ export function HighlightText({ text, terms }: { text: string; terms: string[] }
 export function HelpSearchBar({
   query,
   onQueryChange,
+  onPickChip,
   lang,
   statusText,
   activeIndex,
@@ -60,6 +61,7 @@ export function HelpSearchBar({
 }: {
   query: string
   onQueryChange: (next: string) => void
+  onPickChip?: (chip: string) => void
   lang: PublicLang
   statusText: string
   activeIndex: number
@@ -190,7 +192,8 @@ export function HelpSearchBar({
               key={chip}
               type="button"
               onClick={() => {
-                onQueryChange(chip)
+                if (onPickChip) onPickChip(chip)
+                else onQueryChange(chip)
                 onActiveIndexChange(-1)
                 inputRef.current?.focus()
               }}
