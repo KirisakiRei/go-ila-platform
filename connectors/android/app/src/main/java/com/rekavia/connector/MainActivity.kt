@@ -123,7 +123,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val deepLinkUrl = resolveDeepLinkTarget(intent)
-        val initialUrl = deepLinkUrl ?: "${prefs.getServerUrl()}/app/"
+        val initialUrl = deepLinkUrl ?: resolveAppRoute("/")
         currentUrl = initialUrl
         wv.loadUrl(initialUrl)
 
@@ -141,12 +141,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun resolveAppRoute(path: String): String {
+        val base = prefs.getServerUrl().trimEnd('/')
+        val host = runCatching { Uri.parse(base).host?.lowercase() }.getOrNull().orEmpty()
+        val cleanPath = if (path.startsWith("/")) path else "/$path"
+        return if (host.startsWith("app.")) "$base$cleanPath" else "$base/app$cleanPath"
+    }
+
     private fun resolveDeepLinkTarget(intent: Intent?): String? {
         val data = intent?.data ?: return null
         if (data.scheme == "rekavia" && data.host == "oauth" && data.path?.startsWith("/ctrader") == true) {
             val code = data.getQueryParameter("code")
             if (!code.isNullOrBlank()) {
-                return "${prefs.getServerUrl()}/app/akun?code=${Uri.encode(code)}"
+                return resolveAppRoute("/akun?code=${Uri.encode(code)}")
             }
         }
         return null

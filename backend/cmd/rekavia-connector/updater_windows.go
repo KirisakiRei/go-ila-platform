@@ -584,7 +584,7 @@ func (u *desktopUpdater) syncMT5EA(ctx context.Context, entry *desktopManifestEn
 			ver = expectedHash[:8]
 		}
 		if migrated > 0 {
-			u.logs.Add("INFO", "Updater", fmt.Sprintf("EA MT5 otomatis dimigrasi ke ILAConnector v%s (ilatrading.com) pada %d terminal", ver, migrated))
+			u.logs.Add("INFO", "Updater", fmt.Sprintf("EA MT5 otomatis dimigrasi ke ILAConnector v%s (api.ilatrading.com) pada %d terminal", ver, migrated))
 		} else {
 			u.logs.Add("INFO", "Updater", fmt.Sprintf("EA MT5 otomatis diperbarui ke v%s pada %d terminal", ver, updated))
 		}
@@ -677,8 +677,11 @@ func migrateLegacyMT5ChartContent(content string) (string, bool) {
 			changed = true
 		case strings.HasPrefix(low, "inpserverurl="):
 			val := strings.TrimRight(strings.TrimSpace(trimmed[len("InpServerURL="):]), "/")
-			if strings.EqualFold(val, "https://rekavia.com") || strings.EqualFold(val, "https://www.rekavia.com") {
-				lines[i] = "InpServerURL=https://ilatrading.com"
+			if strings.EqualFold(val, "https://rekavia.com") ||
+				strings.EqualFold(val, "https://www.rekavia.com") ||
+				strings.EqualFold(val, "https://ilatrading.com") ||
+				strings.EqualFold(val, "https://www.ilatrading.com") {
+				lines[i] = "InpServerURL=https://api.ilatrading.com"
 				changed = true
 			}
 		}
@@ -763,8 +766,10 @@ func migrateLegacyMT5Terminal(term MT5TerminalInfo, eaData []byte, expectedHash 
 				continue
 			}
 			txt := decodeTextAuto(raw)
-			txt = strings.ReplaceAll(txt, "https://rekavia.com", "https://ilatrading.com")
-			txt = strings.ReplaceAll(txt, "https://www.rekavia.com", "https://ilatrading.com")
+			txt = strings.ReplaceAll(txt, "https://rekavia.com", "https://api.ilatrading.com")
+			txt = strings.ReplaceAll(txt, "https://www.rekavia.com", "https://api.ilatrading.com")
+			txt = strings.ReplaceAll(txt, "https://ilatrading.com", "https://api.ilatrading.com")
+			txt = strings.ReplaceAll(txt, "https://www.ilatrading.com", "https://api.ilatrading.com")
 			newName := "ILA_" + name[len("Rekavia_"):]
 			newPresetPath := filepath.Join(presetsDir, newName)
 			if wErr := os.WriteFile(newPresetPath, encodeUTF16LEBOM(txt), 0o600); wErr == nil {

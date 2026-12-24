@@ -78,7 +78,7 @@ func TestVaultMigratesLegacyRekaviaServerURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Reopen: %v", err)
 	}
-	if got := reopened.Snapshot().ServerURL; got != "https://ilatrading.com" {
-		t.Fatalf("ServerURL = %q, want https://ilatrading.com", got)
+	if got := reopened.Snapshot().ServerURL; got != "https://app.ilatrading.com" {
+		t.Fatalf("ServerURL = %q, want https://app.ilatrading.com", got)
 	}
 }

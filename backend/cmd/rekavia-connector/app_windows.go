@@ -98,7 +98,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	}
 	defer w.Destroy()
 
-	allowedHost := "ilatrading.com"
+	allowedHost := "app.ilatrading.com"
 	if parsed, err := url.Parse(snap.ServerURL); err == nil && parsed.Hostname() != "" {
 		allowedHost = strings.ToLower(parsed.Hostname())
 	}
@@ -669,7 +669,11 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 
 	w.Init(initScript)
 
-	targetURL := strings.TrimRight(snap.ServerURL, "/") + "/app/"
+	baseURL := strings.TrimRight(snap.ServerURL, "/")
+	targetURL := baseURL + "/app/"
+	if parsed, err := url.Parse(baseURL); err == nil && strings.HasPrefix(strings.ToLower(parsed.Hostname()), "app.") {
+		targetURL = baseURL + "/"
+	}
 	w.Navigate(targetURL)
 
 	if startMinimizedFlag || snap.StartMinimized {

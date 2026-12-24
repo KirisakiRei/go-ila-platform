@@ -45,7 +45,12 @@ class SecureVaultPrefs(context: Context) {
         val raw = prefs.getString(KEY_SERVER_URL, BuildConfig.DEFAULT_SERVER_URL)
             ?.trim()
             ?.trimEnd('/')
-        if (raw.isNullOrBlank() || raw.equals("https://rekavia.com", ignoreCase = true) || raw.equals("https://www.rekavia.com", ignoreCase = true)) {
+        if (raw.isNullOrBlank() ||
+            raw.equals("https://rekavia.com", ignoreCase = true) ||
+            raw.equals("https://www.rekavia.com", ignoreCase = true) ||
+            raw.equals("https://ilatrading.com", ignoreCase = true) ||
+            raw.equals("https://www.ilatrading.com", ignoreCase = true)
+        ) {
             if (!raw.isNullOrBlank()) {
                 prefs.edit().putString(KEY_SERVER_URL, BuildConfig.DEFAULT_SERVER_URL).apply()
             }

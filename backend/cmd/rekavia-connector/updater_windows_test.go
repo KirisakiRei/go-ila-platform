@@ -165,7 +165,7 @@ func TestDesktopUpdaterAutoSyncsMT5EAWithPresetTokenFallback(t *testing.T) {
 	gotChart := decodeTextAuto(rawChart)
 	if !strings.Contains(gotChart, "name=ILAConnector") ||
 		!strings.Contains(gotChart, `path=Experts\ILAConnector.ex5`) ||
-		!strings.Contains(gotChart, "InpServerURL=https://ilatrading.com") ||
+		!strings.Contains(gotChart, "InpServerURL=https://api.ilatrading.com") ||
 		!strings.Contains(gotChart, "InpConnectorToken=rkv_mt5_only_token_1234") ||
 		!strings.Contains(gotChart, "InpMagicNumber=536633295") {
 		t.Fatalf("chart was not cleanly migrated: %s", gotChart)
@@ -174,7 +174,7 @@ func TestDesktopUpdaterAutoSyncsMT5EAWithPresetTokenFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected migrated ILA_acc01.set preset: %v", err)
 	}
-	if !strings.Contains(decodeTextAuto(rawNewPreset), "InpServerURL=https://ilatrading.com") {
+	if !strings.Contains(decodeTextAuto(rawNewPreset), "InpServerURL=https://api.ilatrading.com") {
 		t.Fatalf("migrated preset still points to old domain")
 	}
 

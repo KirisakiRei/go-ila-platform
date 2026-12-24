@@ -259,8 +259,12 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		return MT5InstallResult{OK: false, Error: "Token konektor MT5 kosong atau tidak valid."}
 	}
 	serverURL := strings.TrimRight(strings.TrimSpace(req.ServerURL), "/")
-	if serverURL == "" {
-		serverURL = "https://ilatrading.com"
+	trimmedServer := strings.TrimRight(strings.TrimSpace(serverURL), "/")
+	if trimmedServer == "" ||
+		strings.EqualFold(trimmedServer, "https://ilatrading.com") ||
+		strings.EqualFold(trimmedServer, "https://www.ilatrading.com") ||
+		strings.EqualFold(trimmedServer, "https://app.ilatrading.com") {
+		serverURL = "https://api.ilatrading.com"
 	}
 	if !isTrustedConnectorHost(serverURL, allowedHost) {
 		return MT5InstallResult{OK: false, Error: "URL server tidak tepercaya."}
