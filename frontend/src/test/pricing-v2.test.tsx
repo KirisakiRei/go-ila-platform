@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { FeatureInfoPopover } from '@/components/pricing/FeatureInfoPopover'
 import { PlanComparisonTable } from '@/components/pricing/PlanComparisonTable'
 import { PricingCardGrid, computeDiscountPercent } from '@/components/pricing/PricingCardGrid'
 import { Ila3UnderDevState } from '@/features/signals/components/Ila3UnderDevState'
@@ -186,5 +187,49 @@ describe('PricingCardGrid (Plan 35)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Kembali ke ILA 2\.0/i }))
     expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('delays FeatureInfoPopover hover open by 260ms and cancels on quick leave', () => {
+    vi.useFakeTimers()
+    try {
+      render(
+        <MemoryRouter>
+          <FeatureInfoPopover
+            label="5 pair di strategi ILA 2.0"
+            title="Pantau pair sesuai pilihan Anda"
+            description="Pilih pair favorit Anda."
+          />
+        </MemoryRouter>,
+      )
+
+      const trigger = screen.getByRole('button', { name: '5 pair di strategi ILA 2.0' })
+
+      // Hover singkat (<260ms) lalu leave tidak boleh membuka popover
+      fireEvent.mouseEnter(trigger)
+      act(() => {
+        vi.advanceTimersByTime(150)
+      })
+      expect(screen.queryByRole('region', { name: 'Pantau pair sesuai pilihan Anda' })).not.toBeInTheDocument()
+
+      fireEvent.mouseLeave(trigger)
+      act(() => {
+        vi.advanceTimersByTime(300)
+      })
+      expect(screen.queryByRole('region', { name: 'Pantau pair sesuai pilihan Anda' })).not.toBeInTheDocument()
+
+      // Hover >= 260ms membuka popover
+      fireEvent.mouseEnter(trigger)
+      act(() => {
+        vi.advanceTimersByTime(259)
+      })
+      expect(screen.queryByRole('region', { name: 'Pantau pair sesuai pilihan Anda' })).not.toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(screen.getByRole('region', { name: 'Pantau pair sesuai pilihan Anda' })).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

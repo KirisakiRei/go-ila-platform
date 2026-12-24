@@ -43,10 +43,15 @@ export function FeatureInfoPopover({
     align: 'left',
   })
   const rootRef = useRef<HTMLSpanElement | null>(null)
+  const openTimerRef = useRef<number | null>(null)
   const closeTimerRef = useRef<number | null>(null)
   const popoverId = useId()
 
-  const clearCloseTimer = () => {
+  const clearTimers = () => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current)
+      openTimerRef.current = null
+    }
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current)
       closeTimerRef.current = null
@@ -63,16 +68,27 @@ export function FeatureInfoPopover({
   }
 
   const openNow = () => {
-    clearCloseTimer()
+    clearTimers()
     updatePlacement()
     setOpen(true)
   }
 
+  const scheduleOpen = () => {
+    clearTimers()
+    if (open) return
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null
+      updatePlacement()
+      setOpen(true)
+    }, 260)
+  }
+
   const scheduleClose = () => {
-    clearCloseTimer()
+    clearTimers()
     closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null
       setOpen(false)
-    }, 120)
+    }, 140)
   }
 
   useEffect(() => {
@@ -95,13 +111,13 @@ export function FeatureInfoPopover({
     }
   }, [open])
 
-  useEffect(() => () => clearCloseTimer(), [])
+  useEffect(() => () => clearTimers(), [])
 
   return (
     <span
       ref={rootRef}
       className="relative inline-block max-w-full text-left"
-      onMouseEnter={openNow}
+      onMouseEnter={scheduleOpen}
       onMouseLeave={scheduleClose}
     >
       <button
@@ -109,7 +125,7 @@ export function FeatureInfoPopover({
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
         onClick={() => {
-          clearCloseTimer()
+          clearTimers()
           if (open) {
             setOpen(false)
           } else {
@@ -143,8 +159,6 @@ export function FeatureInfoPopover({
           id={popoverId}
           role="region"
           aria-label={title}
-          onMouseEnter={clearCloseTimer}
-          onMouseLeave={scheduleClose}
           className={cn(
             'absolute z-50 w-[288px] max-w-[calc(100vw-2rem)] rounded-xl border border-white/12 bg-[#141418] p-4 text-left text-white shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]',
             placement.vertical === 'top' ? 'bottom-full mb-2.5' : 'top-full mt-2.5',
