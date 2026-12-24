@@ -18,9 +18,8 @@ type emailLayoutData struct {
 	Footnote    string
 }
 
-// renderHTML menyusun surel HTML monokrom bergaya rekavia.com yang kompatibel
-// dengan Gmail (desktop/mobile), Apple Mail, dan Outlook. Semua input dinamis
-// di-escape lewat html.EscapeString agar aman dari injeksi HTML.
+// renderHTML builds a monochrome HTML email compatible with Gmail (desktop/mobile),
+// Apple Mail, and Outlook. All dynamic values are escaped via html.EscapeString.
 func renderHTML(data emailLayoutData) string {
 	baseURL := strings.TrimRight(strings.TrimSpace(PublicBaseURL), "/")
 	logoURL := ""
@@ -63,7 +62,7 @@ func renderHTML(data emailLayoutData) string {
 	}
 
 	return fmt.Sprintf(`<!doctype html>
-<html lang="id">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1.0" />
@@ -84,7 +83,7 @@ func renderHTML(data emailLayoutData) string {
                     <td style="vertical-align:middle;width:36px;">%s</td>
                     <td style="vertical-align:middle;padding-left:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
                       <div style="font-size:14px;font-weight:600;letter-spacing:-0.01em;color:#ffffff;line-height:1.2;">Imaginary Liquidity</div>
-                      <div style="font-size:11px;color:#a1a1aa;line-height:1.3;margin-top:2px;">Analisis Likuiditas &amp; Eksekusi Presisi</div>
+                      <div style="font-size:11px;color:#a1a1aa;line-height:1.3;margin-top:2px;">Liquidity Analysis &amp; Precision Execution</div>
                     </td>
                   </tr>
                 </table>
@@ -129,7 +128,7 @@ func renderHTML(data emailLayoutData) string {
                   <tr>
                     <td style="padding-top:22px;border-top:1px solid #f4f4f5;margin-top:22px;">
                       <div style="padding-top:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.5;color:#71717a;">
-                        Jika tombol di atas tidak terbuka, salin tautan berikut ke peramban Anda:
+                        If the button above does not open, copy and paste this link into your browser:
                       </div>
                       <div style="margin-top:6px;padding:10px 12px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11px;line-height:1.5;color:#27272a;word-break:break-all;">
                         <a href="%s" target="_blank" rel="noopener noreferrer" style="color:#09090b;text-decoration:none;">%s</a>
@@ -179,7 +178,7 @@ type emailOTPLayoutData struct {
 	Footnote  string
 }
 
-// renderOTPHTML menyusun surel kode OTP 6 digit bergaya monokrom rekavia.com.
+// renderOTPHTML builds a monochrome 6-digit OTP verification HTML email.
 func renderOTPHTML(data emailOTPLayoutData) string {
 	baseURL := strings.TrimRight(strings.TrimSpace(PublicBaseURL), "/")
 	logoURL := ""
@@ -204,7 +203,7 @@ func renderOTPHTML(data emailOTPLayoutData) string {
 	}
 
 	return fmt.Sprintf(`<!doctype html>
-<html lang="id">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -235,7 +234,7 @@ func renderOTPHTML(data emailOTPLayoutData) string {
                 <div style="margin-top:6px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:21px;font-weight:700;letter-spacing:-0.02em;line-height:1.3;color:#09090b;">%s</div>
                 <div style="margin-top:14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#52525b;">%s</div>
                 <div style="margin-top:24px;padding:18px 20px;background-color:#f4f4f5;border:1px solid #e4e4e7;border-radius:12px;text-align:center;">
-                  <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:32px;font-weight:700;letter-spacing:0.28em;color:#09090b;line-height:1.2;">%s</div>
+                  <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:32px;font-weight:700;letter-spacing:0.28em;padding-left:0.28em;color:#09090b;line-height:1.2;">%s</div>
                 </div>
                 <div style="margin-top:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.55;color:#52525b;">%s</div>
               </td>

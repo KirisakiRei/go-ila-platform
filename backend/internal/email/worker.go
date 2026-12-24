@@ -128,7 +128,7 @@ func Render(row model.EmailOutbox, tokens TokenSource) (Message, error) {
 	}
 	name := strings.TrimSpace(payload.Name)
 	if name == "" {
-		name = "Pengguna"
+		name = "Trader"
 	}
 
 	if row.Template == "register_otp" {
@@ -141,18 +141,18 @@ func Render(row model.EmailOutbox, tokens TokenSource) (Message, error) {
 		}
 		return Message{
 			To:      row.ToEmail,
-			Subject: rawCode + " adalah kode verifikasi Imaginary Liquidity Anda",
-			Body: "Kode verifikasi pendaftaran Anda: " + rawCode + "\n\n" +
-				"Masukkan 6 digit kode tersebut pada halaman pendaftaran. Kode berlaku 10 menit.\n" +
-				"Jangan bagikan kode ini kepada siapa pun.\n",
+			Subject: "Your Imaginary Liquidity verification code",
+			Body: "Your verification code: " + rawCode + "\n\n" +
+				"Enter this 6-digit code on the registration page to continue creating your ILA Platform account.\n" +
+				"This code expires in 10 minutes. Never share this code with anyone.\n",
 			HTML: renderOTPHTML(emailOTPLayoutData{
-				Preheader: "Kode verifikasi pendaftaran Anda adalah " + rawCode + " (berlaku 10 menit).",
-				Eyebrow:   "Verifikasi Pendaftaran",
-				Heading:   "Kode verifikasi email Anda",
-				Intro:     "Masukkan 6 digit kode berikut untuk melanjutkan pembuatan akun di ILA Platform.",
+				Preheader: "Enter your 6-digit verification code to continue creating your ILA Platform account.",
+				Eyebrow:   "Account Verification",
+				Heading:   "Verify your email address",
+				Intro:     "Enter the 6-digit verification code below to continue creating your ILA Platform account.",
 				Code:      rawCode,
-				Highlight: "Kode berlaku selama 10 menit. Jangan bagikan kode ini kepada siapa pun.",
-				Footnote:  "Jika Anda tidak sedang mendaftar di Imaginary Liquidity, abaikan email ini.",
+				Highlight: "This code expires in 10 minutes. Never share this code with anyone.",
+				Footnote:  "If you did not request this code, you can safely ignore this email.",
 			}),
 		}, nil
 	}
@@ -172,67 +172,66 @@ func Render(row model.EmailOutbox, tokens TokenSource) (Message, error) {
 	case "reset_password":
 		return Message{
 			To:      row.ToEmail,
-			Subject: "Atur ulang kata sandi Imaginary Liquidity",
-			Body: "Halo " + name + ",\n\n" +
-				"Kami menerima permintaan untuk mengatur ulang kata sandi akun Anda.\n" +
-				"Buka tautan berikut dalam 30 menit ke depan:\n\n" +
+			Subject: "Reset your Imaginary Liquidity password",
+			Body: "Hi " + name + ",\n\n" +
+				"We received a request to reset the password for your Imaginary Liquidity account.\n" +
+				"Open the link below within the next 30 minutes:\n\n" +
 				link + "\n\n" +
-				"Setelah kata sandi diganti, seluruh perangkat akan keluar otomatis.\n" +
-				"Bila Anda tidak meminta ini, abaikan pesan ini; kata sandi tidak berubah.\n",
+				"Once your password is updated, all active sessions will be signed out automatically.\n" +
+				"If you did not request a password reset, you can safely ignore this email.\n",
 			HTML: renderHTML(emailLayoutData{
-				Preheader:   "Tautan atur ulang kata sandi akun Imaginary Liquidity Anda (berlaku 30 menit).",
-				Eyebrow:     "Keamanan Akun",
-				Heading:     "Atur ulang kata sandi",
-				Greeting:    "Halo " + name + ",",
-				Intro:       "Kami menerima permintaan untuk mengatur ulang kata sandi akun Imaginary Liquidity Anda. Klik tombol di bawah untuk membuat kata sandi baru.",
-				ButtonLabel: "Atur Ulang Kata Sandi",
+				Preheader:   "Use this link to reset your Imaginary Liquidity account password (valid for 30 minutes).",
+				Eyebrow:     "Account Security",
+				Heading:     "Reset your password",
+				Greeting:    "Hi " + name + ",",
+				Intro:       "We received a request to reset the password for your Imaginary Liquidity account. Click the button below to choose a new password.",
+				ButtonLabel: "Reset Password",
 				Link:        link,
-				Highlight:   "Tautan ini berlaku selama 30 menit. Setelah kata sandi diganti, seluruh perangkat yang sedang masuk akan keluar otomatis.",
-				Footnote:    "Bila Anda tidak mengajukan permintaan ini, abaikan saja email ini — kata sandi Anda tidak berubah.",
+				Highlight:   "This link expires in 30 minutes. After your password is changed, all signed-in devices will be logged out automatically.",
+				Footnote:    "If you did not request this change, you can safely ignore this email — your password will remain unchanged.",
 			}),
 		}, nil
 	case "verify_email":
 		return Message{
 			To:      row.ToEmail,
-			Subject: "Verifikasi alamat email Imaginary Liquidity",
-			Body: "Halo " + name + ",\n\n" +
-				"Konfirmasi alamat email Anda dengan membuka tautan berikut:\n\n" +
+			Subject: "Verify your Imaginary Liquidity email address",
+			Body: "Hi " + name + ",\n\n" +
+				"Confirm your email address by opening the link below:\n\n" +
 				link + "\n\n" +
-				"Tautan berlaku 24 jam. Selama email belum terverifikasi, akun tetap " +
-				"bisa digunakan untuk melihat dashboard, namun trial, koneksi broker, " +
-				"dan pembayaran belum tersedia.\n",
+				"This link expires in 24 hours. Until your email is verified, broker connections, " +
+				"trials, and billing remain unavailable.\n",
 			HTML: renderHTML(emailLayoutData{
-				Preheader:   "Konfirmasi alamat email Anda untuk mengaktifkan penuh akun Imaginary Liquidity.",
-				Eyebrow:     "Verifikasi Email",
-				Heading:     "Konfirmasi alamat email Anda",
-				Greeting:    "Halo " + name + ",",
-				Intro:       "Satu langkah singkat untuk memastikan alamat email ini benar milik Anda dan membuka akses penuh di dashboard.",
-				ButtonLabel: "Verifikasi Email",
+				Preheader:   "Confirm your email address to activate full access to Imaginary Liquidity.",
+				Eyebrow:     "Email Verification",
+				Heading:     "Confirm your email address",
+				Greeting:    "Hi " + name + ",",
+				Intro:       "One quick step to confirm this email address belongs to you and unlock full dashboard access.",
+				ButtonLabel: "Verify Email",
 				Link:        link,
-				Highlight:   "Tautan verifikasi berlaku selama 24 jam.",
-				Footnote:    "Email ini dikirim otomatis karena pendaftaran akun baru di Imaginary Liquidity.",
+				Highlight:   "This verification link expires in 24 hours.",
+				Footnote:    "This email was sent automatically for a new account registration on Imaginary Liquidity.",
 			}),
 		}, nil
 	case "invite_approved":
 		return Message{
 			To:      row.ToEmail,
-			Subject: "Undangan akses Imaginary Liquidity Anda siap digunakan",
-			Body: "Halo " + name + ",\n\n" +
-				"Permohonan akses Anda ke Imaginary Liquidity telah disetujui.\n" +
-				"Gunakan tautan undangan pribadi berikut untuk membuat akun:\n\n" +
+			Subject: "Your Imaginary Liquidity invitation is ready",
+			Body: "Hi " + name + ",\n\n" +
+				"Your access request to Imaginary Liquidity has been approved.\n" +
+				"Use the personal invitation link below to create your account:\n\n" +
 				link + "\n\n" +
-				"Tautan ini hanya berlaku satu kali dan terkunci khusus untuk alamat email ini.\n" +
-				"Jika tautan sudah kedaluwarsa, silakan hubungi tim kami kembali.\n",
+				"This link is single-use and locked to this email address.\n" +
+				"If the link expires, please contact our support team.\n",
 			HTML: renderHTML(emailLayoutData{
-				Preheader:   "Permohonan akses disetujui — buka tautan undangan pribadi Imaginary Liquidity Anda.",
-				Eyebrow:     "Akses Undangan Disetujui",
-				Heading:     "Selamat datang di Imaginary Liquidity",
-				Greeting:    "Halo " + name + ",",
-				Intro:       "Permohonan akses Anda telah kami tinjau dan disetujui. Gunakan tautan undangan pribadi di bawah ini untuk menyelesaikan pembuatan akun Anda.",
-				ButtonLabel: "Buat Akun dengan Undangan",
+				Preheader:   "Your access request has been approved — open your personal Imaginary Liquidity invitation link.",
+				Eyebrow:     "Invitation Approved",
+				Heading:     "Welcome to Imaginary Liquidity",
+				Greeting:    "Hi " + name + ",",
+				Intro:       "Your access request has been reviewed and approved. Use the personal invitation link below to complete your account setup.",
+				ButtonLabel: "Create Account with Invitation",
 				Link:        link,
-				Highlight:   "Tautan ini bersifat pribadi (1× pakai) dan terkunci khusus untuk alamat email ini. Mohon tidak membagikan tautan ke pihak lain.",
-				Footnote:    "Perdagangan derivatif memiliki risiko kerugian tinggi. Platform ini adalah alat bantu analisis dan eksekusi, bukan nasihat keuangan.",
+				Highlight:   "This link is single-use and locked to this email address. Please do not share it with anyone.",
+				Footnote:    "Trading derivatives involves significant risk of capital loss. Imaginary Liquidity provides analysis and execution tooling, not financial advice.",
 			}),
 		}, nil
 	default:

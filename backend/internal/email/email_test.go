@@ -15,7 +15,7 @@ func (m mapTokenSource) TokenFor(id string) (string, bool) {
 }
 
 func TestRenderInviteApprovedHTMLAndEscaping(t *testing.T) {
-	PublicBaseURL = "https://rekavia.com"
+	PublicBaseURL = "https://ilatrading.com"
 	row := model.EmailOutbox{
 		ID:       "outbox-1",
 		ToEmail:  "trader@example.com",
@@ -27,7 +27,7 @@ func TestRenderInviteApprovedHTMLAndEscaping(t *testing.T) {
 	if err != nil {
 		t.Fatalf("render gagal: %v", err)
 	}
-	wantLink := "https://rekavia.com/daftar?invite=INVITECODE123"
+	wantLink := "https://ilatrading.com/daftar?invite=INVITECODE123"
 	if !strings.Contains(msg.Body, wantLink) {
 		t.Fatalf("body plain-text tidak memuat link: %s", msg.Body)
 	}
@@ -37,8 +37,35 @@ func TestRenderInviteApprovedHTMLAndEscaping(t *testing.T) {
 	if strings.Contains(msg.HTML, "<script>") {
 		t.Fatalf("nama pemohon tidak ter-escape di HTML")
 	}
-	if !strings.Contains(msg.HTML, "Buat Akun dengan Undangan") {
+	if !strings.Contains(msg.HTML, "Create Account with Invitation") {
 		t.Fatalf("tombol CTA tidak muncul di HTML")
+	}
+}
+
+func TestRenderRegisterOTPEnglishAndNoCodeInSubject(t *testing.T) {
+	PublicBaseURL = "https://ilatrading.com"
+	row := model.EmailOutbox{
+		ID:       "outbox-otp",
+		ToEmail:  "trader@example.com",
+		Template: "register_otp",
+		Payload:  `{}`,
+	}
+	code := "465729"
+	msg, err := Render(row, mapTokenSource{"outbox-otp": code})
+	if err != nil {
+		t.Fatalf("render otp gagal: %v", err)
+	}
+	if strings.Contains(msg.Subject, code) {
+		t.Fatalf("subject tidak boleh memuat kode OTP: %q", msg.Subject)
+	}
+	if msg.Subject != "Your Imaginary Liquidity verification code" {
+		t.Fatalf("subject tidak sesuai: %q", msg.Subject)
+	}
+	if !strings.Contains(msg.HTML, code) || !strings.Contains(msg.Body, code) {
+		t.Fatalf("kode OTP harus tetap ada di body & HTML")
+	}
+	if !strings.Contains(msg.HTML, `lang="en"`) {
+		t.Fatalf("HTML harus memakai lang=\"en\"")
 	}
 }
 
