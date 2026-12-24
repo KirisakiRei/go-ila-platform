@@ -198,8 +198,8 @@ func TestCallbackRetainsSetupCycle(t *testing.T) {
 			}}
 			approve := &fakeApprove{hasil: &service.ApproveResult{Status: tc.status, Message: "Ditolak"}, err: tc.err}
 			h := NewTelegramHandler(svc, "bot", "", sender).WithMenu(nil, approve, "", nil)
-			kirimCallbackText(t, h, tc.action, 123, "🟢 EURUSD · H4 ➔ M1\nTahap 4/6 · Siap masuk\n")
-			if len(sender.edits) != 1 || !strings.Contains(sender.edits[0], "EURUSD · H4 ➔ M1\n") || !strings.Contains(sender.edits[0], "Setup: H4 ➔ M1\nCycle: DAILY\n") {
+			kirimCallbackText(t, h, tc.action, 123, "🟢 BUY · EURUSD\nSetup: H4 ➔ M1\nCycle: DAILY\n")
+			if len(sender.edits) != 1 || !strings.Contains(sender.edits[0], "EURUSD") || !strings.Contains(sender.edits[0], "Setup: H4 ➔ M1\nCycle: DAILY\n") {
 				t.Fatalf("konteks callback hilang: %v", sender.edits)
 			}
 			if strings.Contains(sender.edits[0], "token-abc") {

@@ -412,8 +412,8 @@ func (s *telegramMenuService) Detail(ctx context.Context, user *model.User, link
 			if radarReference(sig.SignalID) != id {
 				continue
 			}
-			stage, text := tahapRadar(sig.Status, sig.Htf, sig.Ltf)
-			body := fmt.Sprintf("<b>%s · %s → %s</b>\n%s\n\nTahap %s · %s\nArah: %s\n\nSinyal pertama: %s\nPembaruan terakhir: %s", telegram.Escape(sig.Symbol), telegram.Escape(sig.Htf), telegram.Escape(sig.Ltf), telegram.StrategyLabel(sig.StrategyVersion), stage, telegram.Escape(text), telegram.Escape(sig.Direction), sig.PublishedAt.In(timezone.WIB).Format("02 Jan 2006, 15:04 WIB"), sig.UpdatedAt.In(timezone.WIB).Format("02 Jan 2006, 15:04 WIB"))
+			_, text := tahapRadar(sig.Status, sig.Htf, sig.Ltf)
+			body := fmt.Sprintf("<b>%s · %s → %s</b>\n%s\n\nStatus: %s\nArah: %s\n\nSinyal pertama: %s\nPembaruan terakhir: %s", telegram.Escape(sig.Symbol), telegram.Escape(sig.Htf), telegram.Escape(sig.Ltf), telegram.StrategyLabel(sig.StrategyVersion), telegram.Escape(text), telegram.Escape(sig.Direction), sig.PublishedAt.In(timezone.WIB).Format("02 Jan 2006, 15:04 WIB"), sig.UpdatedAt.In(timezone.WIB).Format("02 Jan 2006, 15:04 WIB"))
 			if sig.EntryPrice > 0 {
 				body += fmt.Sprintf("\n\nRencana entry: %g\nStop loss: %g\nTake profit: %g", sig.EntryPrice, sig.StopLoss, sig.TakeProfit)
 			}

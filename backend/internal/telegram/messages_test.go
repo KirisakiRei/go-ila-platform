@@ -90,8 +90,11 @@ func TestFormatHeldMessageAlwaysExplainsReason(t *testing.T) {
 	if ContainsForbiddenTerms(msg.Text) {
 		t.Fatal("pesan memuat istilah internal")
 	}
-	if !strings.Contains(msg.Text, "Tahap 4/6") {
-		t.Errorf("tahap siklus harus tampil:\n%s", msg.Text)
+	if !strings.Contains(msg.Text, "<b>DITAHAN POSISI AKTIF · SELL USTEC</b>") {
+		t.Errorf("judul format baru harus tampil:\n%s", msg.Text)
+	}
+	if strings.Contains(msg.Text, "4/6") || strings.Contains(msg.Text, "Tahap ") {
+		t.Errorf("format tahap lama tidak boleh muncul:\n%s", msg.Text)
 	}
 	if len(msg.Buttons) != 1 || len(msg.Buttons[0]) != 1 || !strings.Contains(msg.Buttons[0][0].Text, "Eksekusi Manual") {
 		t.Errorf("penahanan posisi terbuka harus menampilkan tombol Eksekusi Manual, dapat: %+v", msg.Buttons)
@@ -145,7 +148,7 @@ func TestHeldHargaMenungguKembali(t *testing.T) {
 		BatasTunggu: "11 Nov 15:40 WIB",
 	})
 
-	if !strings.Contains(msg.Text, "Menunggu harga kembali") {
+	if !strings.Contains(msg.Text, "MENUNGGU HARGA KEMBALI") {
 		t.Errorf("judul harus menyebut menunggu harga:\n%s", msg.Text)
 	}
 	if !strings.Contains(msg.Text, "11 Nov 15:40 WIB") {
@@ -199,7 +202,7 @@ func TestFormatRadarHTFMessage(t *testing.T) {
 	if ContainsForbiddenTerms(msg.Text) {
 		t.Fatalf("pesan memuat istilah internal: %s", msg.Text)
 	}
-	for _, want := range []string{"XAUUSD · H4 ➔ M15", "Tahap 1/6", "BUY", "2.765,50", "2.738,20"} {
+	for _, want := range []string{"<b>RADAR H4 · BUY XAUUSD</b>", "Setup: H4 ➔ M15", "BUY", "2.765,50", "2.738,20"} {
 		if !strings.Contains(msg.Text, want) {
 			t.Errorf("pesan HTF tidak memuat %q:\n%s", want, msg.Text)
 		}
@@ -228,7 +231,7 @@ func TestFormatRadarLTFMessage(t *testing.T) {
 	if ContainsForbiddenTerms(msg.Text) {
 		t.Fatalf("pesan memuat istilah internal: %s", msg.Text)
 	}
-	for _, want := range []string{"XAUUSD · H4 ➔ M15", "Tahap 3/6", "2.737,80", "2.765,50", "2.746,80"} {
+	for _, want := range []string{"<b>CARI ENTRY M15 · BUY XAUUSD</b>", "Setup: H4 ➔ M15", "2.737,80", "2.765,50", "2.746,80"} {
 		if !strings.Contains(msg.Text, want) {
 			t.Errorf("pesan LTF tidak memuat %q:\n%s", want, msg.Text)
 		}
@@ -257,7 +260,7 @@ func TestFormatPositionOpenedMessage(t *testing.T) {
 	if ContainsForbiddenTerms(msg.Text) {
 		t.Fatalf("pesan memuat istilah internal: %s", msg.Text)
 	}
-	for _, want := range []string{"XAUUSD", "Tahap 5/6", "BUY #8492015", "cTrader Live", "0,10 lot", "2.748,15", "2.737,80", "2.765,50", "1:2,72"} {
+	for _, want := range []string{"<b>POSISI TERBUKA · BUY XAUUSD</b>", "BUY #8492015", "cTrader Live", "0,10 lot", "2.748,15", "2.737,80", "2.765,50", "1:2,72"} {
 		if !strings.Contains(msg.Text, want) {
 			t.Errorf("pesan posisi terpasang tidak memuat %q:\n%s", want, msg.Text)
 		}
@@ -300,7 +303,7 @@ func TestFormatOpportunityMessageMenyebutTimeframe(t *testing.T) {
 	msg := FormatOpportunityMessage("XAUUSD", "BUY", "ila-2.0", "W1", "H4",
 		4120.5, 4112.3, 4149.2, 2.3, "https://rekavia.com/approve/abc")
 
-	for _, ingin := range []string{"XAUUSD · W1 ➔ H4", "Tahap 4/6", "4.120,50"} {
+	for _, ingin := range []string{"<b>PELUANG ENTRY · BUY XAUUSD</b>", "Setup: W1 ➔ H4", "4.120,50"} {
 		if !strings.Contains(msg.Text, ingin) {
 			t.Errorf("pesan tidak memuat %q:\n%s", ingin, msg.Text)
 		}
@@ -422,6 +425,14 @@ func TestAllTradingAlertsRetainSetupCycle(t *testing.T) {
 		if !strings.Contains(msg.Text, "Setup: H4 ➔ M15\nCycle: DAILY\n") {
 			t.Errorf("konteks hilang: %s", msg.Text)
 		}
+		if !strings.Contains(msg.Text, "<b>") {
+			t.Errorf("header harus memakai format tebal ala Discord: %s", msg.Text)
+		}
+		for _, legacy := range []string{"Tahap ", "1/6", "2/6", "3/6", "4/6", "5/6", "6/6"} {
+			if strings.Contains(msg.Text, legacy) {
+				t.Errorf("format lama %q tidak boleh muncul lagi:\n%s", legacy, msg.Text)
+			}
+		}
 		if ContainsForbiddenTerms(msg.Text) {
 			t.Errorf("istilah internal bocor: %s", msg.Text)
 		}
@@ -435,17 +446,18 @@ func TestAllTradingAlertsRetainSetupCycle(t *testing.T) {
 
 func TestRetainSetupContext(t *testing.T) {
 	for _, original := range []string{
+		"🟢 BUY · EURUSD\nSetup: H4 ➔ M1\nCycle: DAILY\n",
 		"🟢 EURUSD · H4 ➔ M1\nTahap 4/6 · Siap masuk\nSetup: H4 ➔ M1\nCycle: DAILY\n",
 		"🟢 EURUSD · H4 ➔ M1\nTahap 4/6 · Siap masuk\n", // Pesan sebelum label cycle ditambahkan.
 	} {
 		for _, msg := range []Message{FormatDilewatiMessage("", "", ""), FormatEksekusiGagal("", "", "", "Ditolak"), FormatKedaluwarsaTautan(""), {Text: "⚡ Eksekusi dikirim\n\nRincian menyusul.\n"}} {
 			got := RetainSetupContext(msg, original)
-			if !strings.Contains(got.Text, "EURUSD · H4 ➔ M1\n") || !strings.Contains(got.Text, "Setup: H4 ➔ M1\nCycle: DAILY\n") {
+			if !strings.Contains(got.Text, "EURUSD") || !strings.Contains(got.Text, "Setup: H4 ➔ M1\nCycle: DAILY\n") {
 				t.Errorf("konteks edit hilang: %s", got.Text)
 			}
 		}
 	}
-	got := RetainSetupContext(FormatDilewatiMessage("", "", ""), "🟢 A<& · H4 ➔ M1\n")
+	got := RetainSetupContext(FormatDilewatiMessage("", "", ""), "🟢 BUY · A<&\nSetup: H4 ➔ M1\n")
 	if strings.Contains(got.Text, "A<&") || !strings.Contains(got.Text, "A&lt;&amp;") {
 		t.Fatalf("identitas harus di-escape: %s", got.Text)
 	}
@@ -463,7 +475,7 @@ func TestRadarLTFTanpaLevelTetapInformatif(t *testing.T) {
 		StopLoss: 3875.10, TakeProfit: 3910.20, Siklus: "Candle H1 · 09:00 NY",
 	})
 
-	for _, ingin := range []string{"XAUUSD · H1 ➔ M5", "Tahap 3/6", "3.875,10", "3.910,20", "belum terbentuk"} {
+	for _, ingin := range []string{"<b>CARI ENTRY M5 · BUY XAUUSD</b>", "Setup: H1 ➔ M5", "3.875,10", "3.910,20", "belum terbentuk"} {
 		if !strings.Contains(msg.Text, ingin) {
 			t.Errorf("pesan tidak memuat %q:\n%s", ingin, msg.Text)
 		}

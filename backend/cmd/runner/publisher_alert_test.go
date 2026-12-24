@@ -112,7 +112,7 @@ func TestPublisherConsumedRetainsSetupCycle(t *testing.T) {
 			p.notifier = notify.New(store, nil, client, nil, p.logger, 1)
 			p.PublishSignal(context.Background(), "u-1", "sig-1", model.SignalStatusConsumed, "")
 			p.notifier.Close()
-			if !strings.Contains(text, "EURUSD · H4 ➔ M1") || !strings.Contains(text, "Setup: H4 ➔ M1\nCycle: DAILY\n") {
+			if !strings.Contains(text, "<b>POSISI TERBUKA · BUY EURUSD</b>") || !strings.Contains(text, "Setup: H4 ➔ M1\nCycle: DAILY\n") {
 				t.Fatalf("konteks consumed hilang: %s", text)
 			}
 		})
@@ -128,9 +128,12 @@ func TestFormatClosedMenampilkanTimeframe(t *testing.T) {
 		ProfitLoss: 143.5, OutcomeR: 2, Duration: "3 jam 12 menit",
 	})
 
-	for _, ingin := range []string{"XAUUSD · H4 ➔ M15", "Tahap 6/6", "2,00R", "$143,50"} {
+	for _, ingin := range []string{"✅ <b>TP TERCAPAI · SELL XAUUSD</b>", "Setup: H4 ➔ M15", "2,00R", "$143,50"} {
 		if !strings.Contains(msg.Text, ingin) {
 			t.Errorf("pesan closed tidak memuat %q:\n%s", ingin, msg.Text)
 		}
+	}
+	if strings.Contains(msg.Text, "Tahap ") || strings.Contains(msg.Text, "6/6") {
+		t.Errorf("pesan closed tidak boleh memuat tahap lama:\n%s", msg.Text)
 	}
 }

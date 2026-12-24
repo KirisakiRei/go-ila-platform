@@ -66,39 +66,42 @@ func TombolStatusSinyal(label, callbackData string) [][]InlineButton {
 }
 
 // ---------------------------------------------------------------------------
-// Kerangka pesan
+// Kerangka pesan (format seragam ala kartu Discord)
 // ---------------------------------------------------------------------------
 
-// Tahap siklus setup yang ditampilkan di setiap notifikasi.
-//
-// Nomor tahap dipakai user untuk tahu sedang di mana prosesnya, jadi nilainya
-// harus sama dengan urutan cerita di dashboard: struktur besar, konfirmasi
-// arah, tunggu trigger, siap masuk, posisi jalan, posisi selesai.
-const (
-	tahapStruktur   = "1/6"
-	tahapKonfirmasi = "2/6"
-	tahapTrigger    = "3/6"
-	tahapSiap       = "4/6"
-	tahapPosisi     = "5/6"
-	tahapSelesai    = "6/6"
-)
+// judulKartu menyusun kepala pesan seragam: emoji + judul tebal opsional +
+// arah & pair, diikuti konteks Setup & Cycle. Tanpa nomor tahap X/6.
+func judulKartu(emoji, judul, direction, symbol, htf, ltf string) string {
+	dir := strings.ToUpper(strings.TrimSpace(direction))
+	switch dir {
+	case "BULLISH":
+		dir = "BUY"
+	case "BEARISH":
+		dir = "SELL"
+	case "NEUTRAL", "NETRAL":
+		dir = ""
+	}
+	sym := strings.TrimSpace(symbol)
+	subjek := sym
+	if dir != "" && sym != "" {
+		subjek = dir + " " + sym
+	} else if dir != "" {
+		subjek = dir
+	}
 
-// judulPesan menyusun baris pertama: emoji, pair, pasangan timeframe, lalu
-// keadaan sekarang. Dua baris ini yang dibaca user duluan di notifikasi.
-func judulPesan(emoji, symbol, htf, ltf, keadaan string) string {
-	konteks := setupCycle(htf, ltf)
-	pasangan := strings.TrimSpace(htf)
-	if ltf != "" {
-		if pasangan != "" {
-			pasangan += " ➔ " + ltf
-		} else {
-			pasangan = ltf
-		}
+	var kepala string
+	judul = strings.TrimSpace(judul)
+	switch {
+	case judul != "" && subjek != "":
+		kepala = fmt.Sprintf("%s <b>%s · %s</b>", emoji, escapeHTML(judul), escapeHTML(subjek))
+	case judul != "":
+		kepala = fmt.Sprintf("%s <b>%s</b>", emoji, escapeHTML(judul))
+	case subjek != "":
+		kepala = fmt.Sprintf("%s <b>%s</b>", emoji, escapeHTML(subjek))
+	default:
+		kepala = emoji
 	}
-	if pasangan == "" {
-		return fmt.Sprintf("%s %s\n%s\n%s", emoji, escapeHTML(symbol), keadaan, konteks)
-	}
-	return fmt.Sprintf("%s %s · %s\n%s\n%s", emoji, escapeHTML(symbol), escapeHTML(pasangan), keadaan, konteks)
+	return kepala + "\n" + setupCycle(htf, ltf)
 }
 
 func setupCycle(htf, ltf string) string {
@@ -114,28 +117,82 @@ func setupCycle(htf, ltf string) string {
 	return "Setup: " + escapeHTML(setup) + "\nCycle: " + cycle + "\n"
 }
 
+// extractOriginalSetupContext membaca symbol dan pasangan HTF/LTF dari teks
+// pesan asli baik format baru ("🟢 BUY · EURUSD\nSetup: H4 ➔ M1") maupun format
+// lama ("🟢 EURUSD · H4 ➔ M1\nTahap 4/6 ...").
+func extractOriginalSetupContext(original string) (symbol, htf, ltf string) {
+	lines := strings.Split(strings.ReplaceAll(original, "\r\n", "\n"), "\n")
+	if len(lines) > 0 {
+		header := strings.TrimSpace(lines[0])
+		if _, rest, ok := strings.Cut(header, " "); ok {
+			rest = strings.TrimSpace(rest)
+			rest = strings.ReplaceAll(rest, "<b>", "")
+			rest = strings.ReplaceAll(rest, "</b>", "")
+			left, right, hasDot := strings.Cut(rest, " · ")
+			if hasDot {
+				left = strings.TrimSpace(left)
+				right = strings.TrimSpace(right)
+				if h, l, hasArrow := strings.Cut(right, " ➔ "); hasArrow {
+					// Format lama: "EURUSD · H4 ➔ M1"
+					symbol = left
+					htf = strings.TrimSpace(h)
+					ltf = strings.TrimSpace(l)
+				} else {
+					// Format baru: "BUY · EURUSD" atau "JUDUL · BUY EURUSD"
+					symbol = right
+				}
+			} else if rest != "" {
+				symbol = rest
+			}
+		}
+	}
+	for _, line := range lines[1:] {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "Setup:") {
+			val := strings.TrimSpace(strings.TrimPrefix(trimmed, "Setup:"))
+			if h, l, hasArrow := strings.Cut(val, " ➔ "); hasArrow {
+				htf = strings.TrimSpace(h)
+				ltf = strings.TrimSpace(l)
+			}
+			break
+		}
+	}
+	return symbol, htf, ltf
+}
+
 // RetainSetupContext mempertahankan identitas pesan callback, hanya untuk tampilan.
 // Isi pesan tidak pernah dipakai untuk otorisasi, token, atau keputusan order.
 func RetainSetupContext(msg Message, original string) Message {
 	if !strings.Contains(msg.Text, "\nSetup: ") {
 		header, body, _ := strings.Cut(msg.Text, "\n")
 		emoji, status, _ := strings.Cut(header, " ")
-		msg.Text = emoji + " \n" + status + "\n" + setupCycle("", "") + body
+		if strings.TrimSpace(status) != "" {
+			msg.Text = fmt.Sprintf("%s <b>%s</b>\n%s%s", emoji, escapeHTML(strings.TrimSpace(status)), setupCycle("", ""), body)
+		} else {
+			msg.Text = emoji + "\n" + setupCycle("", "") + body
+		}
 	}
-	header, _, _ := strings.Cut(original, "\n")
-	_, identity, ok := strings.Cut(header, " ")
-	if !ok || strings.TrimSpace(identity) == "" {
+	symbol, htf, ltf := extractOriginalSetupContext(original)
+	if symbol == "" && htf == "" {
 		return msg
 	}
-	_, pair, _ := strings.Cut(identity, " · ")
-	htf, ltf, hasPair := strings.Cut(pair, " ➔ ")
-	if !hasPair {
-		htf, ltf = "", ""
+	header, body, hasBody := strings.Cut(msg.Text, "\n")
+	if symbol != "" {
+		escSym := escapeHTML(symbol)
+		if strings.HasSuffix(header, "</b>") && !strings.Contains(header, escSym) {
+			header = strings.TrimSuffix(header, "</b>") + " · " + escSym + "</b>"
+		} else if !strings.Contains(header, escSym) {
+			header = header + " · " + escSym
+		}
 	}
-	emoji, _, _ := strings.Cut(msg.Text, " ")
-	_, body, _ := strings.Cut(msg.Text, "\n")
-	body = strings.Replace(body, setupCycle("", ""), setupCycle(htf, ltf), 1)
-	msg.Text = emoji + " " + escapeHTML(identity) + "\n" + body
+	if htf != "" && ltf != "" {
+		body = strings.Replace(body, setupCycle("", ""), setupCycle(htf, ltf), 1)
+	}
+	if hasBody {
+		msg.Text = header + "\n" + body
+	} else {
+		msg.Text = header
+	}
 	return msg
 }
 
@@ -365,7 +422,7 @@ type RadarHTFParams struct {
 	DashboardLink   string
 }
 
-// FormatRadarHTFMessage menyusun pesan Tahap 1: memantau struktur timeframe besar.
+// FormatRadarHTFMessage menyusun pesan pemantauan struktur timeframe besar.
 func FormatRadarHTFMessage(p RadarHTFParams) Message {
 	htf := p.Htf
 	if htf == "" {
@@ -378,16 +435,16 @@ func FormatRadarHTFMessage(p RadarHTFParams) Message {
 	}
 
 	var b strings.Builder
-	b.WriteString(judulPesan("⏳", p.Symbol, p.Htf, p.Ltf, "Tahap "+tahapStruktur+" · Baca arah "+htf))
+	b.WriteString(judulKartu("⏳", "RADAR "+htf, p.Direction, p.Symbol, p.Htf, p.Ltf))
 	b.WriteString("\n")
 
 	b.WriteString(makeBox([][2]string{
-		{"Strategi", metodeTampil(p.StrategyVersion)},
-		{"Tahap", tahapStruktur + " · Baca " + htf},
+		{"Metode", metodeTampil(p.StrategyVersion)},
+		{"Status", "Baca arah " + htf},
 		{"Waktu", p.Siklus},
 		{"Bias", bias},
-		{"Target", formatHargaOpsional(p.TargetDOL)},
-		{"Batas", formatHargaOpsional(p.StopLoss)},
+		{"TP", formatHargaOpsional(p.TargetDOL)},
+		{"SL", formatHargaOpsional(p.StopLoss)},
 	}))
 
 	b.WriteString("\nMemantau " + htf + " untuk menentukan arah berikutnya.\n")
@@ -400,11 +457,7 @@ func FormatRadarHTFMessage(p RadarHTFParams) Message {
 	return Message{Text: b.String(), Buttons: tombolRadar("🔍 Buka Radar "+htf, p.DashboardLink)}
 }
 
-// FormatRadarSweepMessage menyusun pesan Tahap 2: area HTF sudah tersentuh harga.
-//
-// Dipisah dari Tahap 1 karena keadaannya berbeda: arah sudah mengarah, tinggal
-// menunggu candle HTF tutup. Menyatukannya membuat user tidak bisa membedakan
-// "belum ada reaksi" dan "reaksi sudah terjadi".
+// FormatRadarSweepMessage menyusun pesan saat area HTF sudah tersentuh harga.
 func FormatRadarSweepMessage(p RadarHTFParams) Message {
 	htf := p.Htf
 	if htf == "" {
@@ -412,16 +465,16 @@ func FormatRadarSweepMessage(p RadarHTFParams) Message {
 	}
 
 	var b strings.Builder
-	b.WriteString(judulPesan("👀", p.Symbol, p.Htf, p.Ltf, "Tahap "+tahapKonfirmasi+" · Area "+htf+" tersentuh"))
+	b.WriteString(judulKartu("👀", "AREA "+htf+" TERSENTUH", p.Direction, p.Symbol, p.Htf, p.Ltf))
 	b.WriteString("\n")
 
 	b.WriteString(makeBox([][2]string{
-		{"Strategi", metodeTampil(p.StrategyVersion)},
-		{"Tahap", tahapKonfirmasi + " · Tunggu close " + htf},
+		{"Metode", metodeTampil(p.StrategyVersion)},
+		{"Status", "Tunggu close " + htf},
 		{"Waktu", p.Siklus},
 		{"Bias", arahTampil(p.Direction)},
-		{"Target", formatHargaOpsional(p.TargetDOL)},
-		{"Batas", formatHargaOpsional(p.StopLoss)},
+		{"TP", formatHargaOpsional(p.TargetDOL)},
+		{"SL", formatHargaOpsional(p.StopLoss)},
 	}))
 
 	fmt.Fprintf(&b, "\nHarga telah menyentuh area %s.\n", htf)
@@ -431,10 +484,10 @@ func FormatRadarSweepMessage(p RadarHTFParams) Message {
 }
 
 // ---------------------------------------------------------------------------
-// Tahap 3 — Menunggu trigger timeframe kecil
+// Radar LTF — Menunggu trigger timeframe kecil
 // ---------------------------------------------------------------------------
 
-// RadarLTFParams adalah masukan untuk notifikasi radar tahap 2 (Cek LTF).
+// RadarLTFParams adalah masukan untuk notifikasi radar LTF.
 type RadarLTFParams struct {
 	Symbol          string
 	Direction       string // BUY atau SELL
@@ -451,7 +504,7 @@ type RadarLTFParams struct {
 	DashboardLink   string
 }
 
-// FormatRadarLTFMessage menyusun pesan Tahap 3: menunggu trigger di timeframe kecil.
+// FormatRadarLTFMessage menyusun pesan menunggu trigger di timeframe kecil.
 func FormatRadarLTFMessage(p RadarLTFParams) Message {
 	ltf := p.Ltf
 	if ltf == "" {
@@ -459,16 +512,16 @@ func FormatRadarLTFMessage(p RadarLTFParams) Message {
 	}
 
 	var b strings.Builder
-	b.WriteString(judulPesan("⏳", p.Symbol, p.Htf, p.Ltf, "Tahap "+tahapTrigger+" · Cari entry "+ltf))
+	b.WriteString(judulKartu("⏳", "CARI ENTRY "+ltf, p.Direction, p.Symbol, p.Htf, p.Ltf))
 	b.WriteString("\n")
 
 	b.WriteString(makeBox([][2]string{
-		{"Strategi", metodeTampil(p.StrategyVersion)},
-		{"Tahap", tahapTrigger + " · Entry " + ltf},
+		{"Metode", metodeTampil(p.StrategyVersion)},
+		{"Status", "Cari entry " + ltf},
 		{"Waktu", p.Siklus},
 		{"Bias", arahTampil(p.Direction)},
-		{"Target", formatHargaOpsional(p.TakeProfit)},
-		{"Batas", formatHargaOpsional(p.StopLoss)},
+		{"TP", formatHargaOpsional(p.TakeProfit)},
+		{"SL", formatHargaOpsional(p.StopLoss)},
 		{"Pantau", formatHargaOpsional(p.CISDLevel)},
 	}))
 
@@ -541,15 +594,14 @@ func FormatHeldMessage(p HeldParams) Message {
 	emoji, keadaan, penutup, label, _ := penahananTeks(p.Alasan)
 
 	var b strings.Builder
-	b.WriteString(judulPesan(emoji, p.Symbol, p.Htf, p.Ltf, keadaan))
+	b.WriteString(judulKartu(emoji, keadaan, p.Direction, p.Symbol, p.Htf, p.Ltf))
 	b.WriteString("\n")
 
 	b.WriteString(makeBox([][2]string{
-		{"Arah", arahTampil(p.Direction)},
 		{"Metode", metodeTampil(p.StrategyVersion)},
 		{"Entry", formatPrice(p.EntryPrice)},
-		{"Stop", formatPrice(p.StopLoss)},
-		{"Target", formatPrice(p.TakeProfit)},
+		{"SL", formatPrice(p.StopLoss)},
+		{"TP", formatPrice(p.TakeProfit)},
 		{"RR", rrTampil(p.RiskReward)},
 		{"Kuota", kuotaTampil(p.KuotaTerpakai, p.KuotaMaks)},
 		{"Sebab", p.Keterangan},
@@ -568,29 +620,27 @@ func FormatCancelledMessage(p HeldParams) Message {
 	var b strings.Builder
 
 	if p.Alasan == PenahananHarga {
-		b.WriteString(judulPesan("⏳", p.Symbol, p.Htf, p.Ltf, "Tahap "+tahapSiap+" · Menunggu harga kembali"))
+		b.WriteString(judulKartu("⏳", "MENUNGGU HARGA KEMBALI", p.Direction, p.Symbol, p.Htf, p.Ltf))
 		b.WriteString("\n")
 		b.WriteString(makeBox([][2]string{
-			{"Arah", arahTampil(p.Direction)},
 			{"Entry", formatPrice(p.EntryPrice)},
-			{"Stop", formatPrice(p.StopLoss)},
-			{"Target", formatPrice(p.TakeProfit)},
+			{"SL", formatPrice(p.StopLoss)},
+			{"TP", formatPrice(p.TakeProfit)},
 			{"RR", rrTampil(p.RiskReward)},
 			{"Batas tunggu", p.BatasTunggu},
 		}))
-		fmt.Fprintf(&b, "\nHarga udah lewat dari entry %s.\n", formatPrice(p.EntryPrice))
+		fmt.Fprintf(&b, "\nHarga sudah melewati entry %s.\n", formatPrice(p.EntryPrice))
 		if p.BatasTunggu != "" {
-			fmt.Fprintf(&b, "Nunggu harga balik sebelum %s. Kalau gak balik, setup batal otomatis.\n", p.BatasTunggu)
+			fmt.Fprintf(&b, "Menunggu harga kembali sebelum %s. Jika tidak kembali, setup batal otomatis.\n", p.BatasTunggu)
 		} else {
-			b.WriteString("Nunggu harga balik ke entry. Kalau gak balik, setup batal otomatis.\n")
+			b.WriteString("Menunggu harga kembali ke entry. Jika tidak kembali, setup batal otomatis.\n")
 		}
 		return Message{Text: b.String(), Buttons: tombolRadar("📊 Pantau Harga", p.Link)}
 	}
 
-	b.WriteString(judulPesan("⌛", p.Symbol, p.Htf, p.Ltf, "Setup batal"))
+	b.WriteString(judulKartu("⌛", "SETUP BATAL", p.Direction, p.Symbol, p.Htf, p.Ltf))
 	b.WriteString("\n")
 	b.WriteString(makeBox([][2]string{
-		{"Arah", arahTampil(p.Direction)},
 		{"Metode", metodeTampil(p.StrategyVersion)},
 		{"Sebab", p.Keterangan},
 	}))
@@ -608,28 +658,28 @@ func FormatCancelledMessage(p HeldParams) Message {
 func penahananTeks(alasan AlasanPenahanan) (emoji, keadaan, penutup, label string, tombol string) {
 	switch alasan {
 	case PenahananKuota:
-		return "🔔", "Tahap " + tahapSiap + " · Batas auto-entry",
-			"Kuota auto-entry hari ini udah habis. Kalau mau tetap masuk, eksekusi manual masih bisa.",
+		return "🔔", "BATAS AUTO-ENTRY",
+			"Kuota auto-entry hari ini sudah habis. Eksekusi manual masih tersedia jika ingin tetap masuk.",
 			"⚡ Eksekusi Manual", "eksekusi"
 	case PenahananPosisi:
-		return "🔔", "Tahap " + tahapSiap + " · Ditahan posisi jalan",
-			"Masih ada posisi terbuka di akun ini. Auto-entry ditahan, tapi kalau mau tetap masuk, eksekusi manual masih bisa.",
+		return "🔔", "DITAHAN POSISI AKTIF",
+			"Masih ada posisi terbuka di akun ini. Auto-entry ditahan, namun eksekusi manual masih tersedia.",
 			"⚡ Eksekusi Manual", "eksekusi"
 	case PenahananAkun:
-		return "⚠️", "Tahap " + tahapSiap + " · Akun ada masalah",
-			"Setup tetap dipantau setelah urusan akun selesai. Buka pengaturan buat beresin.",
+		return "⚠️", "AKUN PERLU PERHATIAN",
+			"Setup tetap dipantau setelah pengaturan akun diperbaiki.",
 			"🔧 Buka Pengaturan", "pengaturan"
 	case PenahananPasar:
-		return "🌙", "Tahap " + tahapSiap + " · Pasar tutup",
-			"Pasar lagi tutup. Setup diproses otomatis begitu pasar buka.",
+		return "🌙", "PASAR TUTUP",
+			"Pasar sedang tutup. Setup diproses otomatis saat pasar dibuka kembali.",
 			"", ""
 	case PenahananSistem:
-		return "🛠", "Tahap " + tahapSiap + " · Ditahan sistem",
-			"Entry baru ditahan sementara sama sistem. Setup tetap dipantau.",
+		return "🛠", "DITAHAN SISTEM",
+			"Entry baru ditahan sementara oleh sistem. Setup tetap dipantau.",
 			"", ""
 	default:
-		return "⌛", "Setup batal",
-			"Setup sudah gak berlaku.",
+		return "⌛", "SETUP BATAL",
+			"Setup sudah tidak berlaku.",
 			"", ""
 	}
 }
@@ -655,11 +705,11 @@ type PositionOpenedParams struct {
 	PosisiLink   string
 }
 
-// FormatPositionOpenedMessage menyusun pesan Tahap 5: posisi berjalan di pasar.
+// FormatPositionOpenedMessage menyusun pesan posisi baru terbuka di pasar.
 func FormatPositionOpenedMessage(p PositionOpenedParams) Message {
 	var b strings.Builder
 
-	b.WriteString(judulPesan("🚀", p.Symbol, p.Htf, p.Ltf, "Tahap "+tahapPosisi+" · Posisi jalan"))
+	b.WriteString(judulKartu("🚀", "POSISI TERBUKA", p.Direction, p.Symbol, p.Htf, p.Ltf))
 	b.WriteString("\n")
 
 	order := arahTampil(p.Direction)
@@ -678,13 +728,13 @@ func FormatPositionOpenedMessage(p PositionOpenedParams) Message {
 		{"Broker", p.BrokerType},
 		{"Lot", lotTampil(p.LotSize)},
 		{"Entry", formatPrice(p.OpenPrice)},
-		{"Stop", formatPrice(p.StopLoss)},
-		{"Target", formatPrice(p.TakeProfit)},
+		{"SL", formatPrice(p.StopLoss)},
+		{"TP", formatPrice(p.TakeProfit)},
 		{"RR", rrTampil(p.OutcomeR)},
 		{"Masuk", masuk},
 	}))
 
-	b.WriteString("\nPosisi telah dibuka. Perkembangan hasil akan dikirim setelah posisi ditutup.\n")
+	b.WriteString("\nPosisi telah dibuka. Hasil akan dikirim otomatis setelah posisi ditutup.\n")
 
 	return Message{Text: b.String(), Buttons: tombolRadar("📊 Lihat Posisi", p.PosisiLink)}
 }
@@ -705,15 +755,30 @@ type ClosedParams struct {
 	RiwayatLink string
 }
 
-// FormatClosedMessage merangkum posisi yang sudah ditutup.
+// FormatClosedMessage merangkum posisi yang sudah ditutup dengan gaya ala Discord.
 func FormatClosedMessage(p ClosedParams) Message {
 	var b strings.Builder
 
-	b.WriteString(judulPesan("🏁", p.Symbol, p.Htf, p.Ltf, "Tahap "+tahapSelesai+" · "+p.Result))
+	lowRes := strings.ToLower(strings.TrimSpace(p.Result))
+	emoji := "🏁"
+	headline := "POSISI DITUTUP"
+	statusRow := strings.TrimSpace(p.Result)
+	switch {
+	case strings.Contains(lowRes, "target") || strings.Contains(lowRes, "tp") || (statusRow == "" && p.OutcomeR > 0):
+		emoji = "✅"
+		headline = "TP TERCAPAI"
+		statusRow = ""
+	case strings.Contains(lowRes, "stop") || strings.Contains(lowRes, "sl") || (statusRow == "" && p.OutcomeR < 0):
+		emoji = "❌"
+		headline = "STOP LOSS"
+		statusRow = ""
+	}
+
+	b.WriteString(judulKartu(emoji, headline, p.Direction, p.Symbol, p.Htf, p.Ltf))
 	b.WriteString("\n")
 
 	b.WriteString(makeBox([][2]string{
-		{"Arah", arahTampil(p.Direction)},
+		{"Status", statusRow},
 		{"Entry", formatPrice(p.EntryPrice)},
 		{"Exit", formatPrice(p.ExitPrice)},
 		{"Hasil", hasilR(p.OutcomeR)},
@@ -746,7 +811,7 @@ type PositionBreakevenParams struct {
 func FormatPositionBreakevenMessage(p PositionBreakevenParams) Message {
 	var b strings.Builder
 
-	b.WriteString(judulPesan("🛡️", p.Symbol, p.Htf, p.Ltf, "Auto Break Even aktif"))
+	b.WriteString(judulKartu("🛡️", "AUTO BREAK EVEN", p.Direction, p.Symbol, p.Htf, p.Ltf))
 	b.WriteString("\n")
 
 	order := arahTampil(p.Direction)
@@ -787,11 +852,11 @@ type PositionPartialCloseParams struct {
 func FormatPositionPartialCloseMessage(p PositionPartialCloseParams) Message {
 	var b strings.Builder
 
-	judul := fmt.Sprintf("Partial Close %d%% berhasil", p.Percent)
+	judul := fmt.Sprintf("PARTIAL CLOSE %d%%", p.Percent)
 	if p.FullClosed {
-		judul = "Partial Close 100% (tutup penuh)"
+		judul = "PARTIAL CLOSE 100%"
 	}
-	b.WriteString(judulPesan("💰", p.Symbol, p.Htf, p.Ltf, judul))
+	b.WriteString(judulKartu("💰", judul, p.Direction, p.Symbol, p.Htf, p.Ltf))
 	b.WriteString("\n")
 
 	order := arahTampil(p.Direction)
@@ -828,7 +893,7 @@ func FormatDailyTradeWarningMessage(accountLabel string, tradeCount, maxTrades i
 	if label == "" {
 		label = "Akun Broker"
 	}
-	fmt.Fprintf(&b, "⚠️ %s\nPeringatan batas risiko harian\n\n", escapeHTML(label))
+	fmt.Fprintf(&b, "⚠️ <b>PERINGATAN RISIKO · %s</b>\n\n", escapeHTML(label))
 	b.WriteString(makeBox([][2]string{
 		{"Trade hari ini", fmt.Sprintf("%d/%d", tradeCount, maxTrades)},
 		{"Reset kuota", "00:00 WIB"},
@@ -839,22 +904,17 @@ func FormatDailyTradeWarningMessage(accountLabel string, tradeCount, maxTrades i
 
 // FormatOpportunityMessage menyusun pesan untuk setup yang TIDAK dieksekusi
 // otomatis karena pasangan timeframe-nya hanya dipantau.
-//
-// Bedanya dengan FormatHeldMessage: ini bukan penolakan, melainkan pilihan user.
-// Karena itu pesannya menyebut pasangan timeframe-nya dan memberi jalan untuk
-// memutuskan, bukan sekadar memberi tahu bahwa setup tidak dijalankan.
 func FormatOpportunityMessage(symbol, side, strategy, htf, ltf string, entry, sl, tp, rr float64, link string) Message {
 	var b strings.Builder
 
-	b.WriteString(judulPesan("🔔", symbol, htf, ltf, "Tahap "+tahapSiap+" · Siap, ditahan pengaturan"))
+	b.WriteString(judulKartu("🔔", "PELUANG ENTRY", side, symbol, htf, ltf))
 	b.WriteString("\n")
 
 	b.WriteString(makeBox([][2]string{
-		{"Arah", arahTampil(side)},
 		{"Metode", metodeTampil(strategy)},
 		{"Entry", formatPrice(entry)},
-		{"Stop", formatPrice(sl)},
-		{"Target", formatPrice(tp)},
+		{"SL", formatPrice(sl)},
+		{"TP", formatPrice(tp)},
 		{"RR", rrTampil(rr)},
 	}))
 
@@ -880,7 +940,11 @@ func FormatFinishedMessage(symbol, reason string) Message {
 // FormatRadarStepMessage menyusun notifikasi kemajuan radar setup tanpa membocorkan istilah internal.
 func FormatRadarStepMessage(symbol, strategy, htf, ltf, stepName, link string) Message {
 	var b strings.Builder
-	b.WriteString(judulPesan("⏳", symbol, htf, ltf, "Tahap "+tahapStruktur+" · "+stepName))
+	judul := "RADAR"
+	if s := strings.TrimSpace(stepName); s != "" {
+		judul = strings.ToUpper(s)
+	}
+	b.WriteString(judulKartu("⏳", judul, "", symbol, htf, ltf))
 	b.WriteString("\nMenunggu konfirmasi penutupan harga.\n")
 	if strategy != "" {
 		fmt.Fprintf(&b, "Metode: %s\n", metodeTampil(strategy))
@@ -1069,14 +1133,13 @@ func formatThousands(v float64, decimals int) string {
 func FormatEksekusiBerhasil(p EksekusiParams) Message {
 	var b strings.Builder
 
-	b.WriteString(judulPesan("✅", p.Symbol, p.Htf, p.Ltf, "Posisi terpasang"))
+	b.WriteString(judulKartu("✅", "POSISI TERPASANG", p.Direction, p.Symbol, p.Htf, p.Ltf))
 	b.WriteString("\n")
 	b.WriteString(makeBox([][2]string{
-		{"Arah", arahTampil(p.Direction)},
 		{"Order", nomorOrder(p.Ticket)},
 		{"Entry", formatPrice(p.EntryPrice)},
-		{"Stop", formatPrice(p.StopLoss)},
-		{"Target", formatPrice(p.TakeProfit)},
+		{"SL", formatPrice(p.StopLoss)},
+		{"TP", formatPrice(p.TakeProfit)},
 		{"Lot", lotTampil(p.LotSize)},
 	}))
 	b.WriteString("\nOrder sudah masuk ke broker. Bot akan mengabari saat posisi ditutup.\n")
@@ -1104,7 +1167,7 @@ type EksekusiParams struct {
 func FormatEksekusiGagal(symbol, htf, ltf, alasan string) Message {
 	var b strings.Builder
 
-	b.WriteString(judulPesan("⛔", symbol, htf, ltf, "Entry tidak dijalankan"))
+	b.WriteString(judulKartu("⛔", "ENTRY DITOLAK", "", symbol, htf, ltf))
 	b.WriteString("\n")
 	if alasan != "" {
 		b.WriteString(Sanitize(alasan))
@@ -1119,7 +1182,7 @@ func FormatEksekusiGagal(symbol, htf, ltf, alasan string) Message {
 func FormatDilewatiMessage(symbol, htf, ltf string) Message {
 	var b strings.Builder
 
-	b.WriteString(judulPesan("🚫", symbol, htf, ltf, "Setup dilewati"))
+	b.WriteString(judulKartu("🚫", "SETUP DILEWATI", "", symbol, htf, ltf))
 	b.WriteString("\nSetup ini tidak akan dieksekusi. Kuota trading Anda tidak terpakai.\n")
 
 	return Message{Text: b.String()}
@@ -1132,7 +1195,7 @@ func FormatDilewatiMessage(symbol, htf, ltf string) Message {
 func FormatSudahTidakBerlaku(symbol, htf, ltf, sebab string) Message {
 	var b strings.Builder
 
-	b.WriteString(judulPesan("⌛", symbol, htf, ltf, "Sudah tidak berlaku"))
+	b.WriteString(judulKartu("⌛", "SUDAH TIDAK BERLAKU", "", symbol, htf, ltf))
 	b.WriteString("\n")
 	if sebab != "" {
 		b.WriteString(Sanitize(sebab))
@@ -1144,7 +1207,7 @@ func FormatSudahTidakBerlaku(symbol, htf, ltf, sebab string) Message {
 
 // FormatKedaluwarsaTautan dipakai saat tombol ditekan tetapi tautannya sudah mati.
 func FormatKedaluwarsaTautan(symbol string) Message {
-	return Message{Text: judulPesan("⌛", symbol, "", "", "Tautan tidak berlaku") +
+	return Message{Text: judulKartu("⌛", "TAUTAN KEDALUWARSA", "", symbol, "", "") +
 		"\nTautan ini sudah tidak berlaku. Setup mungkin sudah lewat, sudah dieksekusi, atau sudah dibatalkan.\n"}
 }
 

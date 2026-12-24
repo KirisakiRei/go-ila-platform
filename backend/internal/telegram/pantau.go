@@ -166,12 +166,10 @@ func kotakMenunggu(m BarisMenunggu) string {
 		judul += " · " + m.Htf + " ➔ " + m.Ltf
 	}
 	baris := [][2]string{{"Strategi", metodeTampil(m.StrategyVersion)}, {"Arah", arahTampil(m.Direction)}}
-	if m.Tahap != "" {
-		tahap := m.Tahap
-		if m.TahapTeks != "" {
-			tahap += " · " + m.TahapTeks
-		}
-		baris = append(baris, [2]string{"Tahap", tahap})
+	if m.TahapTeks != "" {
+		baris = append(baris, [2]string{"Status", m.TahapTeks})
+	} else if m.Tahap != "" {
+		baris = append(baris, [2]string{"Status", m.Tahap})
 	}
 	if m.Target != 0 {
 		baris = append(baris, [2]string{"Target", formatPrice(m.Target)})
