@@ -24,7 +24,7 @@ import { isNativeConnectorApp } from '@/lib/platform'
 import { LegalReconsentGate } from '@/features/auth/components/LegalReconsentGate'
 import { TourProvider, useTour } from '@/features/tour'
 import { UpdateNotesProvider } from '@/features/releases/UpdateNotesProvider'
-import { AppUpdateHeaderButton, AppUpdateModal } from '@/features/releases/AppUpdateModal'
+import { AppUpdateHeaderButton } from '@/features/releases/AppUpdateModal'
 import { MobileTopBar } from '@/components/layout/MobileTopBar'
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav'
 import { MobileMoreDrawer } from '@/components/layout/MobileMoreDrawer'
@@ -231,7 +231,6 @@ function AppShellInner({ user, children }: AppShellProps) {
     <UpdateNotesProvider key={user.id} userId={user.id} onboardingDone={onboardingDone}>
       <div className="flex min-h-screen w-full flex-col overflow-x-clip lg:flex-row">
       <LegalReconsentGate />
-      <AppUpdateModal />
       {/* Top Bar khusus tampilan Mobile & Tablet (< lg) */}
       <MobileTopBar
         user={user}

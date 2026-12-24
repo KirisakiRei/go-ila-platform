@@ -2,23 +2,45 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
 import { installInspectGuard } from './lib/inspect-guard'
+import { resolveLegacyBridgeRedirect } from './lib/platform'
 import { installMobileZoomLock } from './lib/viewport-lock'
 import './styles/globals.css'
 
-// Pengunjung browser biasa yang masih membuka bookmark rekavia.com/app/* langsung
-// dialihkan ke ilatrading.com; Desktop App & Android APK lama tetap diizinkan
-// berjalan di rekavia.com agar bridge native & auto-updater 1-klik tetap aktif.
-if (
-  typeof window !== 'undefined' &&
-  window.location.hostname.toLowerCase() === 'rekavia.com' &&
-  !window.ILADesktop &&
-  !window.RekaviaDesktop &&
-  !window.ILANative &&
-  !window.RekaviaNative
-) {
-  window.location.replace(
-    `https://ilatrading.com${window.location.pathname}${window.location.search}${window.location.hash}`,
+if (typeof window !== 'undefined') {
+  const hasNativeBridge = Boolean(
+    window.ILADesktop || window.RekaviaDesktop || window.ILANative || window.RekaviaNative,
   )
+  const nav = navigator as Navigator & {
+    userAgentData?: { brands?: Array<{ brand: string }> }
+  }
+  const isWebView2 = Boolean(
+    nav.userAgentData?.brands?.some((b) => /WebView2/i.test(b.brand)),
+  )
+  let alreadyBounced = false
+  try {
+    alreadyBounced = window.sessionStorage.getItem('ila:legacy_wv2_bounce') === '1'
+  } catch {
+    // Abaikan bila storage diblokir
+  }
+  const redirectTo = resolveLegacyBridgeRedirect({
+    hostname: window.location.hostname,
+    pathname: window.location.pathname,
+    search: window.location.search,
+    hash: window.location.hash,
+    hasNativeBridge,
+    isWebView2,
+    alreadyBounced,
+  })
+  if (redirectTo) {
+    if (window.location.hostname.toLowerCase() === 'ilatrading.com') {
+      try {
+        window.sessionStorage.setItem('ila:legacy_wv2_bounce', '1')
+      } catch {
+        // Abaikan bila storage diblokir
+      }
+    }
+    window.location.replace(redirectTo)
+  }
 }
 
 installInspectGuard()

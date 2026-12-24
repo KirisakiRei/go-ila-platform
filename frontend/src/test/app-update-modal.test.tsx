@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { AppUpdateHeaderButton, AppUpdateModal } from '@/features/releases/AppUpdateModal'
+import { resolveLegacyBridgeRedirect } from '@/lib/platform'
 
 describe('AppUpdateModal', () => {
   afterEach(() => {
@@ -136,5 +137,59 @@ describe('AppUpdateModal', () => {
       fireEvent.click(screen.getByRole('button', { name: /Update Now/i }))
     })
     expect(screen.getByText(/Pembaruan Tersedia — v1\.4\.12/)).toBeInTheDocument()
+  })
+
+  it('resolveLegacyBridgeRedirect menyelamatkan WebView2 lama di ilatrading.com sekali saja dan mengarahkan browser biasa dari rekavia.com', () => {
+    // WebView2 tanpa bridge di ilatrading.com -> kembalikan ke rekavia.com dengan legacy_bridge=1
+    expect(
+      resolveLegacyBridgeRedirect({
+        hostname: 'ilatrading.com',
+        pathname: '/app/sinyal',
+        search: '?pair=XAUUSD',
+        hash: '',
+        hasNativeBridge: false,
+        isWebView2: true,
+        alreadyBounced: false,
+      }),
+    ).toBe('https://rekavia.com/app/sinyal?pair=XAUUSD&legacy_bridge=1')
+
+    // Jika sudah pernah bounce, jangan loop
+    expect(
+      resolveLegacyBridgeRedirect({
+        hostname: 'ilatrading.com',
+        pathname: '/app/sinyal',
+        search: '',
+        hash: '',
+        hasNativeBridge: false,
+        isWebView2: true,
+        alreadyBounced: true,
+      }),
+    ).toBeNull()
+
+    // Desktop v1.4.12 yang sudah punya bridge di ilatrading.com -> tetap di ilatrading.com
+    expect(
+      resolveLegacyBridgeRedirect({
+        hostname: 'ilatrading.com',
+        pathname: '/app/dashboard',
+        search: '',
+        hash: '',
+        hasNativeBridge: true,
+        isWebView2: true,
+        alreadyBounced: false,
+      }),
+    ).toBeNull()
+
+    // Browser biasa di rekavia.com -> redirect ke ilatrading.com
+    expect(
+      resolveLegacyBridgeRedirect({
+        hostname: 'rekavia.com',
+        pathname: '/app/dashboard',
+        search: '',
+        hash: '',
+        hasNativeBridge: false,
+        isWebView2: false,
+        alreadyBounced: false,
+      }),
+    ).toBe('https://ilatrading.com/app/dashboard')
   })
 })

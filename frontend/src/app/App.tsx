@@ -3,6 +3,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { AuthProvider } from '@/features/auth/AuthProvider'
 import { AdminAuthProvider } from '@/features/admin/AdminAuthProvider'
+import { AppUpdateModal } from '@/features/releases/AppUpdateModal'
 import { AppRoutes } from './AppRoutes'
 
 /**
@@ -33,6 +34,7 @@ export function App() {
         <AuthProvider>
           <AdminAuthProvider>
             <ErrorBoundary>
+              <AppUpdateModal />
               <AppRoutes />
             </ErrorBoundary>
           </AdminAuthProvider>
