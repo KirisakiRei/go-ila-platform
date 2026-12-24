@@ -132,19 +132,19 @@ describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
         auto_execute: 'true',
         max_daily_trades: '-1',
         local_connector: 'true',
-        ai_daily_quota: '80',
+        ai_daily_quota: '50',
       },
     }
 
     const copy = getPlanCardCopy(plusPlan)
     expect(copy.headline).toBe('Plus')
-    expect(copy.subtitle).toBe('Multi-akun, semua pair, dan kuota ILA AI lebih besar')
-    expect(copy.listHeader).toBe('Semua di Basic, ditambah:')
+    expect(copy.groups).toHaveLength(3)
     const labels = formatPlanBenefits(plusPlan).map((b) => b.label)
-    expect(labels).toContain('5 akun broker aktif sekaligus')
-    expect(labels).toContain('Semua pair ILA 2.0')
-    expect(labels).toContain('Akses awal ILA 3.0 saat rilis')
-    expect(labels).toContain('Asisten ILA AI hingga 80 pertanyaan per hari')
+    expect(labels).toHaveLength(8)
+    expect(labels).toContain('5 akun broker aktif')
+    expect(labels).toContain('Semua pair di strategi ILA 2.0')
+    expect(labels).toContain('Strategi ILA 3.0 (akses awal)')
+    expect(labels).toContain('Asisten ILA AI (50 pertanyaan/hari)')
     expect(labels.some((l) => l.toLowerCase().includes('backtest'))).toBe(false)
   })
 

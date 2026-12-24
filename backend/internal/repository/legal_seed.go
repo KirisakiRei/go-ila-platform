@@ -78,9 +78,10 @@ func (r *legalRepository) RefreshSystemDrafts(ctx context.Context, drafts []lega
 			Model(&model.LegalDocument{}).
 			Where("slug = ? AND version = 1 AND created_by = ?", draft.Slug, "system").
 			Updates(map[string]any{
-				"title":      draft.Title,
-				"body_md":    draft.BodyMD,
-				"updated_at": at,
+				"title":        draft.Title,
+				"body_md":      draft.BodyMD,
+				"effective_at": at,
+				"updated_at":   at,
 			})
 		if res.Error != nil {
 			return updated, fmt.Errorf("memperbarui dokumen %s: %w", draft.Slug, res.Error)

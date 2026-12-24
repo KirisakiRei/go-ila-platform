@@ -289,4 +289,76 @@ describe('resolveAccessMode & Track A/B UI', () => {
     publicStatusSpy.mockRestore()
     lobbyStatusSpy.mockRestore()
   })
+
+  it('AppRoutes tetap menahan pendaftar pre_register di Lobby saat ACCESS_MODE dikembalikan ke invite_only', async () => {
+    const publicStatusSpy = vi.spyOn(publicContentApi, 'status').mockResolvedValue({
+      mode: 'normal',
+      message: '',
+      server_time: '2026-12-25T03:00:00Z',
+      time_pair: { wib: '10:00 WIB', ny: '22:00 EST', utc: '03:00 UTC' },
+      market: {
+        open: true,
+        label: 'Pasar buka',
+        next_change: '2026-12-25T22:00:00Z',
+        next_label: 'Pasar tutup',
+        next_change_pair: { wib: '05:00 WIB', ny: '17:00 EST', utc: '22:00 UTC' },
+      },
+      invite_only: true,
+      access_mode: 'invite_only',
+      social_links: { discord: '', x: '', telegram: '' },
+    })
+    const lobbyStatusSpy = vi.spyOn(preRegisterApi, 'status').mockResolvedValue({
+      access_mode: 'invite_only',
+      server_time: { wib: '2026-12-25 10:00 WIB', ny: '2026-12-24 22:00 EST', utc: '2026-12-25T03:00:00Z' },
+      launch_at: { wib: '2027-01-01 00:00 WIB', ny: '2026-12-31 12:00 EST', utc: '2026-12-31T17:00:00Z' },
+      coupon_configured: false,
+      max_redemptions: 0,
+      remaining_quota: 0,
+      email_verified: true,
+      discord: {
+        configured: true,
+        linked: true,
+        account_age_days: 100,
+        is_guild_member: true,
+      },
+      claimed: false,
+      plans: [],
+    })
+
+    const mockAdminAuth: AdminAuthContextValue = {
+      admin: null,
+      isLoading: false,
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+      refreshPermissions: vi.fn(),
+    }
+
+    const baseAuth = mockAuthValue()
+    const preRegAuth: AuthContextValue = {
+      ...baseAuth,
+      user: {
+        ...baseAuth.user!,
+        registration_source: 'pre_register',
+      },
+    }
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={preRegAuth}>
+          <AdminAuthContext.Provider value={mockAdminAuth}>
+            <MemoryRouter initialEntries={['/dashboard']}>
+              <AppRoutes />
+            </MemoryRouter>
+          </AdminAuthContext.Provider>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText(/Slot Pre-Register belum dibuka oleh admin/i)).toBeTruthy()
+    expect(screen.queryByRole('navigation')).toBeNull()
+
+    publicStatusSpy.mockRestore()
+    lobbyStatusSpy.mockRestore()
+  })
 })

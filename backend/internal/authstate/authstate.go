@@ -11,11 +11,12 @@ import (
 
 // User adalah data akun yang dibutuhkan untuk memvalidasi sesi.
 type User struct {
-	ID             string
-	Role           string
-	Tier           string
-	Status         string
-	SessionVersion int
+	ID                 string
+	Role               string
+	Tier               string
+	Status             string
+	RegistrationSource string
+	SessionVersion     int
 }
 
 // Reader membaca akun berdasarkan ID.
@@ -48,10 +49,11 @@ func FromUser(u *model.User) *User {
 		return nil
 	}
 	return &User{
-		ID:             u.ID,
-		Role:           u.Role,
-		Tier:           u.Tier,
-		Status:         u.Status,
-		SessionVersion: u.SessionVersion,
+		ID:                 u.ID,
+		Role:               u.Role,
+		Tier:               u.Tier,
+		Status:             u.Status,
+		RegistrationSource: u.RegistrationSource,
+		SessionVersion:     u.SessionVersion,
 	}
 }

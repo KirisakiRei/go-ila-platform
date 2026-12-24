@@ -173,7 +173,9 @@ export default function PreLaunchLobbyPage() {
   const discordMember = Boolean(data?.discord?.is_guild_member)
   const discordStepDone = discordLinked && discordMember
   const isClaimed = Boolean(data?.claimed)
-  const isOpen = data?.access_mode === 'open' || Boolean(countdown?.reached)
+  const isOpen =
+    data?.access_mode === 'open' ||
+    (data?.access_mode === 'pre_register' && Boolean(countdown?.reached))
   const launchLabel = formatLaunchWIBWithYear(data?.launch_at)
   const quotaExhausted = Boolean(data && data.max_redemptions > 0 && data.remaining_quota <= 0)
 
@@ -524,7 +526,7 @@ export default function PreLaunchLobbyPage() {
                           'Semua pair ILA 2.0 tanpa batas',
                           'Sinyal entry penuh di semua cycle tanpa kuota harian',
                           'Eksekusi otomatis & manual (MT5 EA, Desktop & Android)',
-                          'Asisten ILA AI hingga 80 pertanyaan per hari',
+                          'Asisten ILA AI hingga 50 pertanyaan per hari',
                           'Akses awal strategi ILA 3.0 saat rilis',
                         ].map((benefit) => (
                           <li

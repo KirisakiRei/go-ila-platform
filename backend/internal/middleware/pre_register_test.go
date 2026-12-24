@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"ila/backend/internal/authstate"
+	"ila/backend/internal/model"
 	"ila/backend/internal/settings"
 )
 
@@ -29,6 +30,7 @@ func TestRequireLaunchedOrBypass(t *testing.T) {
 		mode     string
 		role     string
 		tier     string
+		source   string
 		wantCode int
 	}{
 		{
@@ -36,13 +38,31 @@ func TestRequireLaunchedOrBypass(t *testing.T) {
 			mode:     settings.AccessModePreRegister,
 			role:     "user",
 			tier:     "free",
+			source:   model.RegistrationSourcePreRegister,
 			wantCode: http.StatusForbidden,
+		},
+		{
+			name:     "menolak user pre_register meski mode kembali ke invite_only",
+			mode:     settings.AccessModeInviteOnly,
+			role:     "user",
+			tier:     "free",
+			source:   model.RegistrationSourcePreRegister,
+			wantCode: http.StatusForbidden,
+		},
+		{
+			name:     "mengizinkan user undangan saat invite_only",
+			mode:     settings.AccessModeInviteOnly,
+			role:     "user",
+			tier:     "plus",
+			source:   model.RegistrationSourceInvite,
+			wantCode: http.StatusOK,
 		},
 		{
 			name:     "mengizinkan pioneer saat pre_register",
 			mode:     settings.AccessModePreRegister,
 			role:     "user",
 			tier:     "pioneer",
+			source:   model.RegistrationSourcePreRegister,
 			wantCode: http.StatusOK,
 		},
 		{
@@ -50,13 +70,15 @@ func TestRequireLaunchedOrBypass(t *testing.T) {
 			mode:     settings.AccessModePreRegister,
 			role:     "admin",
 			tier:     "free",
+			source:   model.RegistrationSourcePreRegister,
 			wantCode: http.StatusOK,
 		},
 		{
-			name:     "mengizinkan user biasa saat open",
+			name:     "mengizinkan user pre_register saat open",
 			mode:     settings.AccessModeOpen,
 			role:     "user",
 			tier:     "free",
+			source:   model.RegistrationSourcePreRegister,
 			wantCode: http.StatusOK,
 		},
 	}
@@ -69,10 +91,11 @@ func TestRequireLaunchedOrBypass(t *testing.T) {
 				c.Set(ContextUserID, "u1")
 				c.Set(ContextRole, tc.role)
 				c.Set(ctxKeySessionUser, &authstate.User{
-					ID:     "u1",
-					Role:   tc.role,
-					Tier:   tc.tier,
-					Status: authstate.StatusActive,
+					ID:                 "u1",
+					Role:               tc.role,
+					Tier:               tc.tier,
+					Status:             authstate.StatusActive,
+					RegistrationSource: tc.source,
 				})
 				c.Next()
 			})

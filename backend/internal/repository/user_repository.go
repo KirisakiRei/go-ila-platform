@@ -164,15 +164,16 @@ func (r *userRepository) CountByTier(ctx context.Context, tier string) (int64, e
 // Query ringan agar pemeriksaan tiap request tetap murah.
 func (r *userRepository) FindSessionUser(ctx context.Context, id string) (*authstate.User, error) {
 	var row struct {
-		ID             string
-		Role           string
-		Tier           string
-		Status         string
-		SessionVersion int
+		ID                 string
+		Role               string
+		Tier               string
+		Status             string
+		RegistrationSource string
+		SessionVersion     int
 	}
 	err := r.db.WithContext(ctx).
 		Model(&model.User{}).
-		Select("id, role, tier, status, session_version").
+		Select("id, role, tier, status, registration_source, session_version").
 		Where("id = ?", id).
 		Take(&row).Error
 	if err != nil {
@@ -182,11 +183,12 @@ func (r *userRepository) FindSessionUser(ctx context.Context, id string) (*auths
 		return nil, fmt.Errorf("membaca sesi user: %w", err)
 	}
 	return &authstate.User{
-		ID:             row.ID,
-		Role:           row.Role,
-		Tier:           row.Tier,
-		Status:         row.Status,
-		SessionVersion: row.SessionVersion,
+		ID:                 row.ID,
+		Role:               row.Role,
+		Tier:               row.Tier,
+		Status:             row.Status,
+		RegistrationSource: row.RegistrationSource,
+		SessionVersion:     row.SessionVersion,
 	}, nil
 }
 

@@ -74,14 +74,15 @@ type UpdateProfileRequest struct {
 
 // UserResponse adalah representasi akun yang aman dikirim ke klien.
 type UserResponse struct {
-	ID                string  `json:"id"`
-	Name              string  `json:"name"`
-	Username          string  `json:"username"`
-	UsernameUpdatedAt *string `json:"username_updated_at,omitempty"`
-	Email             string  `json:"email"`
-	Phone             string  `json:"phone"`
-	Role              string  `json:"role"`
-	Tier              string  `json:"tier"`
+	ID                 string  `json:"id"`
+	Name               string  `json:"name"`
+	Username           string  `json:"username"`
+	UsernameUpdatedAt  *string `json:"username_updated_at,omitempty"`
+	Email              string  `json:"email"`
+	Phone              string  `json:"phone"`
+	Role               string  `json:"role"`
+	Tier               string  `json:"tier"`
+	RegistrationSource string  `json:"registration_source,omitempty"`
 	// IdleWarning memutuskan apakah modal "masih di sini?" ditampilkan.
 	// Batas diam di server tidak terpengaruh nilai ini (plans/23 §5).
 	IdleWarning     bool    `json:"idle_warning"`

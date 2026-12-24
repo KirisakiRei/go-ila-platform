@@ -11,6 +11,7 @@ import (
 	"ila/backend/internal/config"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
+	"ila/backend/internal/settings"
 	"ila/backend/internal/timezone"
 	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/emailguard"
@@ -54,6 +55,8 @@ type authService struct {
 	signupSubscriber UserSignupSubscriber
 	// registrationOTP memverifikasi token hasil OTP email pada pendaftaran baru.
 	registrationOTP RegistrationOTPVerifier
+	// accessModeReader menentukan asal pendaftaran (pre_register vs public).
+	accessModeReader func(context.Context) string
 	// gate & challenges membuat 2FA opsional untuk user.
 	gate       TwoFactorGate
 	challenges *challengeService
@@ -90,6 +93,15 @@ type RegistrationOTPVerifier interface {
 func WithRegistrationOTP(s AuthService, verifier RegistrationOTPVerifier) AuthService {
 	if svc, ok := s.(*authService); ok {
 		svc.registrationOTP = verifier
+	}
+	return s
+}
+
+// WithAccessModeReader memasang pembaca mode akses efektif agar pendaftar saat
+// pre_register ditandai sumbernya secara permanen.
+func WithAccessModeReader(s AuthService, reader func(context.Context) string) AuthService {
+	if svc, ok := s.(*authService); ok {
+		svc.accessModeReader = reader
 	}
 	return s
 }
@@ -227,17 +239,22 @@ func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*d
 		t := now
 		verifiedAt = &t
 	}
+	regSource := model.RegistrationSourcePublic
+	if s.accessModeReader != nil && s.accessModeReader(ctx) == settings.AccessModePreRegister {
+		regSource = model.RegistrationSourcePreRegister
+	}
 	user := &model.User{
-		Name:            displayName,
-		Username:        username,
-		Phone:           normalizePhone(req.Phone),
-		Email:           email,
-		EmailVerifiedAt: verifiedAt,
-		PasswordHash:    hash,
-		Role:            string(config.RoleUser),
-		Tier:            string(config.TierFree),
-		Status:          "active",
-		NotifyEnabled:   true,
+		Name:               displayName,
+		Username:           username,
+		Phone:              normalizePhone(req.Phone),
+		Email:              email,
+		EmailVerifiedAt:    verifiedAt,
+		PasswordHash:       hash,
+		Role:               string(config.RoleUser),
+		Tier:               string(config.TierFree),
+		Status:             "active",
+		RegistrationSource: regSource,
+		NotifyEnabled:      true,
 	}
 	user.CreatedAt = now
 	user.UpdatedAt = now
@@ -560,17 +577,18 @@ func toUserResponse(user *model.User) *dto.UserResponse {
 		usernameUpdatedAt = &formatted
 	}
 	return &dto.UserResponse{
-		ID:                user.ID,
-		Name:              user.Name,
-		Username:          user.Username,
-		UsernameUpdatedAt: usernameUpdatedAt,
-		Email:             user.Email,
-		Phone:             user.Phone,
-		Role:              user.Role,
-		Tier:              user.Tier,
-		IdleWarning:       user.IdleWarning,
-		EmailVerifiedAt:   emailVerifiedAt,
-		CreatedAt:         user.CreatedAt.Format(time.RFC3339),
+		ID:                 user.ID,
+		Name:               user.Name,
+		Username:           user.Username,
+		UsernameUpdatedAt:  usernameUpdatedAt,
+		Email:              user.Email,
+		Phone:              user.Phone,
+		Role:               user.Role,
+		Tier:               user.Tier,
+		RegistrationSource: user.RegistrationSource,
+		IdleWarning:        user.IdleWarning,
+		EmailVerifiedAt:    emailVerifiedAt,
+		CreatedAt:          user.CreatedAt.Format(time.RFC3339),
 	}
 }
 
@@ -637,6 +655,7 @@ func (s *authService) TerapkanUndangan(ctx context.Context, userID, tier string,
 		return err
 	}
 	user.Tier = tier
+	user.RegistrationSource = model.RegistrationSourceInvite
 	if user.EmailVerifiedAt == nil {
 		user.EmailVerifiedAt = &at
 	}

@@ -212,10 +212,10 @@ const PLUS_SUMMARY = (accounts: number) => ({
   badgeVariant: 'solid' as const,
   description: 'Semua pair terbuka, multi-akun, dan kuota AI lebih lega.',
   benefits: [
-    `${accounts} akun broker aktif sekaligus`,
-    'Semua pair ILA 2.0',
-    'Akses strategi ILA 3.0 di semua pair',
-    'Asisten ILA AI hingga 80 pertanyaan per hari',
+    `${accounts} akun broker aktif`,
+    'Semua pair di strategi ILA 2.0',
+    'Strategi ILA 3.0 di semua pair',
+    'Asisten ILA AI (50 pertanyaan/hari)',
   ],
 })
 
@@ -245,11 +245,11 @@ export const TIER_SUMMARY: Record<
     description: 'Eksekusi sinyal langsung di akun broker Anda.',
     benefits: [
       '1 akun broker aktif',
-      'Pantau hingga 15 pair di ILA 2.0',
-      'Sinyal entry penuh di semua cycle tanpa kuota harian',
-      'Eksekusi otomatis dan manual tanpa batas transaksi harian',
-      'Koneksi lokal MT5 EA, Desktop Windows, dan Android',
-      'Asisten ILA AI hingga 25 pertanyaan per hari',
+      '5 pair di strategi ILA 2.0',
+      'Tanpa batas sinyal harian',
+      'Eksekusi otomatis & manual',
+      'Konektor MT5 EA, Desktop & Android',
+      'Asisten ILA AI (15 pertanyaan/hari)',
     ],
   },
   plus: PLUS_SUMMARY(2),

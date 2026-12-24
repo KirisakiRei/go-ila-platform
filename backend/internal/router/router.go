@@ -229,6 +229,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	settingsService := settings.NewService(settingsRepo, func(key string) string {
 		return envFlag(cfg, key)
 	})
+	authService = service.WithAccessModeReader(authService, settingsService.EffectiveAccessMode)
 	ila3UnderDevFn := func(ctx context.Context) bool {
 		return settingsService.Bool(ctx, settings.KeyILA3UnderDevelopment, true)
 	}

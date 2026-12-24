@@ -1,5 +1,6 @@
 import { useMemo, useState, type KeyboardEvent } from 'react'
-import { ArrowRight, CalendarClock, Check } from 'lucide-react'
+import { ArrowRight, CalendarClock, Check, X } from 'lucide-react'
+import { FeatureInfoPopover } from './FeatureInfoPopover'
 import { formatIDR, formatUSD } from '@/features/admin/lib/format'
 import { isPlusTier, tierRank } from '@/lib/tier'
 import { pickLang, type PublicLang } from '@/lib/public-lang'
@@ -48,6 +49,8 @@ export type PricingCardGridProps = {
   onPlusVariantChange?: (code: Tier) => void
   /** Varian Plus terpilih awal (opsional). */
   initialPlusCode?: Tier
+  /** Varian Plus terkontrol dari luar (mis. sinkronisasi dengan tabel Compare plans). */
+  selectedPlusCode?: Tier
   /** Sorot satu kartu paket tertentu (mis. datang dari /langganan?paket=basic|plus). */
   highlightedPlan?: 'basic' | 'plus'
   /** Mode undangan aktif di situs publik: CTA publik diarahkan ke formulir pengajuan akses. */
@@ -68,6 +71,7 @@ export function PricingCardGrid({
   onSelectPlan,
   onPlusVariantChange,
   initialPlusCode,
+  selectedPlusCode: controlledPlusCode,
   highlightedPlan,
   inviteOnly = false,
   surface = 'light',
@@ -94,10 +98,11 @@ export function PricingCardGrid({
     return availablePlusOptions[0]?.code ?? 'plus'
   }, [initialPlusCode, mode, currentTier, planByCode, availablePlusOptions])
 
-  const [selectedPlusCode, setSelectedPlusCode] = useState<Tier>(defaultPlusCode)
+  const [uncontrolledPlusCode, setUncontrolledPlusCode] = useState<Tier>(defaultPlusCode)
+  const activeSelectedPlusCode = controlledPlusCode ?? uncontrolledPlusCode
 
-  const effectivePlusCode = planByCode.has(selectedPlusCode)
-    ? selectedPlusCode
+  const effectivePlusCode = planByCode.has(activeSelectedPlusCode)
+    ? activeSelectedPlusCode
     : (availablePlusOptions[0]?.code ?? 'plus')
 
   const freePlan = planByCode.get('free')
@@ -113,7 +118,7 @@ export function PricingCardGrid({
   }, [freePlan, basicPlan, activePlusPlan])
 
   const handleSelectPlusVariant = (code: Tier) => {
-    setSelectedPlusCode(code)
+    setUncontrolledPlusCode(code)
     onPlusVariantChange?.(code)
   }
 
@@ -475,59 +480,79 @@ export function PricingCardGrid({
               </p>
             </div>
 
-            {/* Daftar Benefit */}
-            <div className="mt-5 flex-1">
-              {copy.listHeader ? (
-                <p
-                  className={cn(
-                    'mb-3 text-[12px] font-semibold',
-                    isDarkCard ? 'text-zinc-200' : 'text-foreground',
-                  )}
+            {/* Daftar Benefit Simetris per Grup + Popover Penjelasan Fitur */}
+            <div className="mt-6 flex-1 space-y-5">
+              {copy.groups.map((group, groupIdx) => (
+                <div
+                  key={group.id}
+                  className={cn(groupIdx > 0 && 'border-t pt-4', groupIdx > 0 && dividerClass)}
                 >
-                  {copy.listHeader}
-                </p>
-              ) : null}
-              <ul className="space-y-2.5">
-                {copy.benefits.map((benefit) => (
-                  <li key={benefit.label} className="flex items-start gap-2.5 text-[13px] leading-snug">
-                    {highlight ? (
-                      <span
-                        className={cn(
-                          'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full',
-                          isDarkCard
-                            ? 'bg-emerald-500/18 text-emerald-300'
-                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
-                        )}
-                      >
-                        <Check className="h-2.5 w-2.5 stroke-[3]" aria-hidden="true" />
-                      </span>
-                    ) : (
-                      <Check
-                        className={cn(
-                          'mt-0.5 h-4 w-4 shrink-0',
-                          isDarkCard
-                            ? 'text-zinc-300'
-                            : isPublicTone
-                              ? 'text-[#18181b]'
-                              : 'text-foreground',
-                        )}
-                        aria-hidden="true"
-                      />
+                  <p
+                    className={cn(
+                      'mb-2.5 text-[11.5px] font-semibold tracking-[0.02em]',
+                      isDarkCard ? 'text-zinc-300' : isPublicTone ? 'text-[#3f3f46]' : 'text-foreground/80',
                     )}
-                    <span
-                      className={
-                        isDarkCard
-                          ? 'text-zinc-200'
-                          : isPublicTone
-                            ? 'text-[#27272a]'
-                            : 'text-foreground/90'
-                      }
-                    >
-                      {benefit.label}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                  >
+                    {group.title}
+                  </p>
+                  <ul className="space-y-2.5">
+                    {group.items.map((benefit) => {
+                      const helpBase = mode === 'billing' ? '/panduan' : '/bantuan'
+                      const learnMoreHref =
+                        mode === 'preview' || benefit.tooltip.helpSubpath === undefined
+                          ? undefined
+                          : `${helpBase}${benefit.tooltip.helpSubpath}`
+
+                      return (
+                        <li
+                          key={benefit.id}
+                          className="flex items-start gap-2.5 text-[13px] leading-snug"
+                        >
+                          {benefit.included ? (
+                            <Check
+                              className={cn(
+                                'mt-0.5 h-4 w-4 shrink-0 stroke-[2.4]',
+                                highlight
+                                  ? isDarkCard
+                                    ? 'text-emerald-400'
+                                    : 'text-emerald-600 dark:text-emerald-400'
+                                  : isDarkCard
+                                    ? 'text-emerald-400/90'
+                                    : isPublicTone
+                                      ? 'text-[#09090b]'
+                                      : 'text-foreground',
+                              )}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <X
+                              className={cn(
+                                'mt-0.5 h-4 w-4 shrink-0 stroke-[2]',
+                                isDarkCard ? 'text-zinc-600' : 'text-muted-foreground/40',
+                              )}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="sr-only">
+                            {benefit.included
+                              ? pickLang(lang, 'Included: ', 'Termasuk: ')
+                              : pickLang(lang, 'Not included: ', 'Tidak termasuk: ')}
+                          </span>
+                          <FeatureInfoPopover
+                            label={benefit.label}
+                            title={benefit.tooltip.title}
+                            description={benefit.tooltip.description}
+                            learnMoreHref={learnMoreHref}
+                            learnMoreLabel={pickLang(lang, 'Learn more', 'Pelajari lebih lanjut')}
+                            included={benefit.included}
+                            isDark={isDarkCard}
+                          />
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              ))}
             </div>
           </article>
         )

@@ -84,6 +84,9 @@ func TestPublicContentSeedAndRefresh(t *testing.T) {
 	if refundDoc.RequireReaccept {
 		t.Fatalf("RefreshSystemDrafts tidak boleh menyalakan require_reaccept")
 	}
+	if !refundDoc.EffectiveAt.Equal(t1) {
+		t.Fatalf("effective_at refund v1 = %v, ingin %v", refundDoc.EffectiveAt, t1)
+	}
 	if !strings.Contains(refundDoc.BodyMD, "Imaginary Liquidity, Indonesia") || !strings.Contains(refundDoc.BodyMD, "kendala teknis") {
 		t.Fatalf("isi refund v1 tidak terbarui sesuai draft terbaru")
 	}

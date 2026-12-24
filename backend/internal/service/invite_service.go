@@ -383,6 +383,7 @@ func (s *inviteService) Klaim(ctx context.Context, code string, req dto.Register
 	// ikut diperbarui: balasan ini yang dibaca klien, dan free akan menyesatkan
 	// pengguna yang baru saja masuk lewat undangan plus.
 	user.Tier = invite.Tier
+	user.RegistrationSource = model.RegistrationSourceInvite
 
 	if s.audit != nil {
 		_ = s.audit.Record(ctx, AuditEntry{

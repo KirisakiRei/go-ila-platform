@@ -213,9 +213,15 @@ export function AppRoutes() {
     return <FullPageLoading label="Memuat sesi…" />
   }
 
-  // Selama mode pre_register, pengguna non-admin/non-pioneer tidak pernah
-  // me-mount AppShell maupun halaman dashboard (0 flash, 0 request dashboard).
-  if (needsPreRegisterGate && accessMode === 'pre_register') {
+  // Selama mode pre_register, atau saat mode invite_only untuk pendaftar
+  // pre_register, pengguna non-admin/non-pioneer tidak pernah me-mount
+  // AppShell maupun halaman dashboard (0 flash, 0 request dashboard).
+  const lockedToPreRegisterLobby =
+    needsPreRegisterGate &&
+    (accessMode === 'pre_register' ||
+      (accessMode === 'invite_only' && user?.registration_source === 'pre_register'))
+
+  if (lockedToPreRegisterLobby) {
     return (
       <>
         <ScrollToTop />

@@ -137,7 +137,7 @@ func DefaultTierMaxSymbols(tier string) int {
 	case tier == TierPioneer || IsPlusTier(tier) || tier == TierUltimate:
 		return -1
 	case tier == TierBasic:
-		return 15
+		return 5
 	default:
 		return 1
 	}
@@ -208,9 +208,9 @@ func DefaultTierAIDailyQuota(tier string) int {
 	case tier == TierPioneer:
 		return 100
 	case IsPlusTier(tier) || tier == TierUltimate:
-		return 80
+		return 50
 	case tier == TierBasic:
-		return 25
+		return 15
 	default:
 		return 0
 	}

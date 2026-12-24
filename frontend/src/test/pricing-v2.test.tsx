@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { PlanComparisonTable } from '@/components/pricing/PlanComparisonTable'
 import { PricingCardGrid, computeDiscountPercent } from '@/components/pricing/PricingCardGrid'
 import { Ila3UnderDevState } from '@/features/signals/components/Ila3UnderDevState'
 import type { PublicPlan } from '@/types/admin'
@@ -29,11 +31,11 @@ const SAMPLE_PLANS: PublicPlan[] = [
     active: true,
     features: {
       account_limit: '1',
-      max_symbols: '15',
+      max_symbols: '5',
       auto_execute: 'true',
       max_daily_trades: '-1',
       local_connector: 'true',
-      ai_daily_quota: '25',
+      ai_daily_quota: '15',
     },
   },
   {
@@ -46,7 +48,7 @@ const SAMPLE_PLANS: PublicPlan[] = [
     interval: 'monthly',
     ila3_coming_soon: true,
     active: true,
-    features: { account_limit: '2', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '80' },
+    features: { account_limit: '2', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '50' },
   },
   {
     code: 'plus_3',
@@ -58,7 +60,7 @@ const SAMPLE_PLANS: PublicPlan[] = [
     interval: 'monthly',
     ila3_coming_soon: true,
     active: true,
-    features: { account_limit: '3', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '80' },
+    features: { account_limit: '3', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '50' },
   },
   {
     code: 'plus_5',
@@ -70,7 +72,7 @@ const SAMPLE_PLANS: PublicPlan[] = [
     interval: 'monthly',
     ila3_coming_soon: false,
     active: true,
-    features: { account_limit: '5', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '80' },
+    features: { account_limit: '5', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '50' },
   },
   {
     code: 'plus_10',
@@ -82,7 +84,7 @@ const SAMPLE_PLANS: PublicPlan[] = [
     interval: 'monthly',
     ila3_coming_soon: false,
     active: true,
-    features: { account_limit: '10', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '80' },
+    features: { account_limit: '10', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '50' },
   },
 ]
 
@@ -95,35 +97,71 @@ describe('PricingCardGrid (Plan 35)', () => {
     expect(computeDiscountPercent(500, 0)).toBe(0)
   })
 
-  it('switches Plus account tabs 2 | 3 | 5 | 10 and updates price, discount badge, and ILA 3.0 copy', () => {
-    render(<PricingCardGrid plans={SAMPLE_PLANS} mode="public" />)
+  it('switches Plus account tabs 2 | 3 | 5 | 10 and updates price, discount badge, symmetric features, and popover', () => {
+    render(
+      <MemoryRouter>
+        <PricingCardGrid plans={SAMPLE_PLANS} mode="public" />
+      </MemoryRouter>,
+    )
 
     // Default Plus 2 akun ($5, coret $9, Hemat 44%, ILA 3.0 coming soon)
     expect(screen.getByRole('heading', { name: 'Free' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Basic' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Plus' })).toBeInTheDocument()
-    expect(screen.getByText('Coba radar ILA sebelum berlangganan')).toBeInTheDocument()
-    expect(screen.getByText('Eksekusi otomatis sinyal langsung ke akun broker')).toBeInTheDocument()
-    expect(screen.getByText('2 akun broker aktif sekaligus')).toBeInTheDocument()
-    expect(screen.getByText('Akses awal ILA 3.0 saat rilis')).toBeInTheDocument()
+    expect(screen.getByText('5 pair di strategi ILA 2.0')).toBeInTheDocument()
+    expect(screen.getByText('Asisten ILA AI (15 pertanyaan/hari)')).toBeInTheDocument()
+    expect(screen.getByText('Asisten ILA AI (50 pertanyaan/hari)')).toBeInTheDocument()
+    expect(screen.getByText('2 akun broker aktif')).toBeInTheDocument()
+    expect(screen.getByText('Strategi ILA 3.0 (akses awal)')).toBeInTheDocument()
+
+    // Klik fitur membuka popover penjelasan ASD-STE100 dan Escape menutupnya
+    fireEvent.click(screen.getByRole('button', { name: '5 pair di strategi ILA 2.0' }))
+    expect(screen.getByText('Pantau pair sesuai pilihan Anda')).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByText('Pantau pair sesuai pilihan Anda')).not.toBeInTheDocument()
 
     // Pindah ke tab 10 akun ($17, coret $30, Hemat 43%, ILA 3.0 aktif)
     fireEvent.click(screen.getByRole('tab', { name: 'Plus 10 akun' }))
-    expect(screen.getByText('10 akun broker aktif sekaligus')).toBeInTheDocument()
+    expect(screen.getByText('10 akun broker aktif')).toBeInTheDocument()
     expect(screen.getByText('Hemat 43%')).toBeInTheDocument()
-    expect(screen.getByText('Akses strategi ILA 3.0 di semua pair')).toBeInTheDocument()
+    expect(screen.getByText('Strategi ILA 3.0 (semua pair)')).toBeInTheDocument()
+  })
+
+  it('renders PlanComparisonTable with grouped rows and syncs Plus selector', () => {
+    const onPlusChange = vi.fn()
+    render(
+      <MemoryRouter>
+        <PlanComparisonTable
+          allPlans={SAMPLE_PLANS}
+          selectedPlusCode="plus"
+          onPlusVariantChange={onPlusChange}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Sinyal & Strategi')).toBeInTheDocument()
+    expect(screen.getByText('Eksekusi & Akun Broker')).toBeInTheDocument()
+    expect(screen.getByText('Notifikasi & Asisten AI')).toBeInTheDocument()
+    expect(screen.getByText('5 pair')).toBeInTheDocument()
+    expect(screen.getByText('15 / hari')).toBeInTheDocument()
+    expect(screen.getByText('50 / hari')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Plus 5 akun' }))
+    expect(onPlusChange).toHaveBeenCalledWith('plus_5')
   })
 
   it('emits upgrade for higher tier and downgrade schedule for lower tier in billing mode', () => {
     const onSelect = vi.fn()
     render(
-      <PricingCardGrid
-        plans={SAMPLE_PLANS}
-        mode="billing"
-        currentTier="plus"
-        hasActivePaidSub
-        onSelectPlan={onSelect}
-      />,
+      <MemoryRouter>
+        <PricingCardGrid
+          plans={SAMPLE_PLANS}
+          mode="billing"
+          currentTier="plus"
+          hasActivePaidSub
+          onSelectPlan={onSelect}
+        />
+      </MemoryRouter>,
     )
 
     // Basic < Plus -> Pindah ke Basic (downgrade)

@@ -2,6 +2,14 @@ package model
 
 import "time"
 
+// Sumber pendaftaran akun agar pendaftar pra-peluncuran tetap terisolasi di Lobby
+// meski admin mengembalikan ACCESS_MODE ke invite_only.
+const (
+	RegistrationSourcePublic      = "public"
+	RegistrationSourceInvite      = "invite"
+	RegistrationSourcePreRegister = "pre_register"
+)
+
 // User adalah akun pengguna platform.
 // Tier dan status trial menentukan apa yang boleh dilakukan Runner atas namanya.
 type User struct {
@@ -42,9 +50,10 @@ type User struct {
 	NotifyEnabled bool `gorm:"not null;default:true" json:"notify_enabled"`
 	// DefaultMaxWinStop menyimpan preferensi global batas win-stop yang diwarisi
 	// akun broker baru saat user menerapkan setelan global (nil = bawaan 1).
-	DefaultMaxWinStop *int       `json:"default_max_win_stop,omitempty"`
-	LastLoginAt       *time.Time `json:"last_login_at"`
-	Status            string     `gorm:"type:varchar(20);not null;default:active" json:"status"`
+	DefaultMaxWinStop  *int       `json:"default_max_win_stop,omitempty"`
+	LastLoginAt        *time.Time `json:"last_login_at"`
+	Status             string     `gorm:"type:varchar(20);not null;default:active" json:"status"`
+	RegistrationSource string     `gorm:"type:varchar(24);not null;default:public" json:"registration_source"`
 
 	// BannedAt dan BanReason dicatat saat akun diblokir. Alasan ditampilkan
 	// ke pengguna, jadi ditulis dengan bahasa yang pantas dibaca (plans/07 §4.3).

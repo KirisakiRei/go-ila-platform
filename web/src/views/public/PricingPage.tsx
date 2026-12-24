@@ -1,122 +1,22 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@/lib/router-compat'
 import { appUrl } from '@/lib/app-links'
+import { PlanComparisonTable } from '@/components/pricing/PlanComparisonTable'
 import { PricingCardGrid } from '@/components/pricing/PricingCardGrid'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatUSD } from '@/features/admin/lib/format'
 import { publicPlanApi } from '@/lib/admin-api'
 import { pickLang, usePublicLang, type PublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
 import { resolveAccessMode } from '@/lib/use-invite-only'
-import { isPlusTier, tierMaxAccounts } from '@/lib/tier'
-import type { PublicPlan } from '@/types/admin'
 import type { Tier } from '@/types/api'
 import type { PageSection } from '@/types/system'
 import { PageEmpty } from './components/PageRenderer'
 import { PublicHero } from './components/PublicSections'
 import { pageTitle } from './lib/page-title'
 import { usePageContent } from './lib/use-page-content'
-
-/** Baris perbandingan disusun dari fitur paket, bukan dari teks bebas. */
-type ComparisonRow = {
-  label: string
-  value: (plan: PublicPlan) => string
-}
-
-function getComparisonRows(lang: PublicLang): ComparisonRow[] {
-  const en = lang === 'en'
-  return [
-    {
-      label: en ? 'Active broker accounts' : 'Akun broker aktif',
-      value: (plan) => {
-        const limit = Number(plan.features?.account_limit ?? tierMaxAccounts(plan.code))
-        if (limit <= 0) return en ? 'No broker account' : 'Tanpa akun broker'
-        return en ? `${limit} ${limit === 1 ? 'account' : 'accounts'}` : `${limit} akun`
-      },
-    },
-    {
-      label: en ? 'ILA 2.0 pairs' : 'Pair ILA 2.0',
-      value: (plan) => {
-        const symbols = Number(plan.features?.max_symbols ?? 0)
-        if (symbols < 0) return en ? 'All pairs (unlimited)' : 'Semua pair (tanpa batas)'
-        if (symbols === 1) return '1 pair'
-        return symbols > 0 ? (en ? `Up to ${symbols} pairs` : `Hingga ${symbols} pair`) : '—'
-      },
-    },
-    {
-      label: en ? 'Entry signal quota' : 'Kuota sinyal entry',
-      value: (plan) => {
-        const cap = Number(plan.features?.max_daily_signals_per_cycle ?? -1)
-        if (cap > 0) return en ? `${cap} signals / cycle / day` : `${cap} sinyal / cycle / hari`
-        return en ? 'Unlimited across all cycles' : 'Penuh di semua cycle'
-      },
-    },
-    {
-      label: en ? 'Execution & trade limit' : 'Eksekusi & batas transaksi',
-      value: (plan) => {
-        if (plan.code === 'free') return en ? 'Monitor only' : 'Mode pantau saja'
-        const maxDaily = Number(plan.features?.max_daily_trades ?? -1)
-        const mode =
-          plan.features?.auto_execute === 'true'
-            ? en
-              ? 'Auto & Manual'
-              : 'Otomatis & Manual'
-            : 'Manual'
-        return maxDaily < 0
-          ? en
-            ? `${mode} · unlimited daily`
-            : `${mode} · tanpa batas harian`
-          : en
-            ? `${mode} · max ${maxDaily}/day`
-            : `${mode} · maks. ${maxDaily}/hari`
-      },
-    },
-    {
-      label: en
-        ? 'Local connectors (MT5 EA, Windows Desktop & Android)'
-        : 'Konektor lokal (MT5 EA, Desktop Windows & Android)',
-      value: (plan) =>
-        plan.features?.local_connector === 'true'
-          ? en
-            ? 'Included'
-            : 'Termasuk'
-          : en
-            ? 'Not included'
-            : 'Tidak termasuk',
-    },
-    {
-      label: en ? 'ILA 3.0 strategy' : 'Strategi ILA 3.0',
-      value: (plan) => {
-        if (!isPlusTier(plan.code) && plan.code !== 'pioneer') {
-          return en ? 'Not included' : 'Tidak termasuk'
-        }
-        return plan.ila3_coming_soon
-          ? en
-            ? 'Early access on launch'
-            : 'Akses awal saat rilis'
-          : en
-            ? 'All pairs (unlimited)'
-            : 'Semua pair (tanpa batas)'
-      },
-    },
-    {
-      label: en ? 'ILA AI Assistant' : 'Asisten ILA AI',
-      value: (plan) => {
-        const q = Number(plan.features?.ai_daily_quota ?? 0)
-        return q > 0
-          ? en
-            ? `${q} prompts / day`
-            : `${q} pertanyaan / hari`
-          : en
-            ? 'Not included'
-            : 'Tidak termasuk'
-      },
-    },
-  ]
-}
 
 /**
  * PricingPage menampilkan katalog paket dari basis data.
@@ -128,7 +28,6 @@ function getComparisonRows(lang: PublicLang): ComparisonRow[] {
  */
 export default function PricingPage() {
   const [lang] = usePublicLang()
-  const comparisonRows = useMemo(() => getComparisonRows(lang), [lang])
   const plansQuery = useQuery({
     queryKey: ['public', 'plans'],
     queryFn: publicPlanApi.list,
@@ -145,17 +44,6 @@ export default function PricingPage() {
   const [selectedPlusCode, setSelectedPlusCode] = useState<Tier>('plus')
 
   const plans = (plansQuery.data ?? []).filter((p) => p.code !== 'pioneer' && p.code !== 'ultimate')
-  const comparisonPlans = useMemo(() => {
-    const byCode = new Map(plans.map((p) => [p.code, p]))
-    const list: PublicPlan[] = []
-    const free = byCode.get('free')
-    const basic = byCode.get('basic')
-    const plus = byCode.get(selectedPlusCode) ?? byCode.get('plus')
-    if (free) list.push(free)
-    if (basic) list.push(basic)
-    if (plus) list.push(plus)
-    return list
-  }, [plans, selectedPlusCode])
   const sections = page.data?.sections ?? []
   const faqSection = sections.find((section) => section.kind === 'faq')
   const noteSection = sections.find((section) => section.kind === 'callout')
@@ -283,87 +171,23 @@ export default function PricingPage() {
             mode="public"
             inviteOnly={inviteOnly}
             lang={lang}
-            initialPlusCode={selectedPlusCode}
+            selectedPlusCode={selectedPlusCode}
             onPlusVariantChange={setSelectedPlusCode}
           />
         )}
       </div>
 
-      {/* Tabel perbandingan: nilainya dihitung dari katalog aktif (3 kolom: Free, Basic, Plus terpilih). */}
-      {comparisonPlans.length > 0 && (
-        <section className="border-t border-zinc-200/80 bg-white">
-          <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <h2 className="text-[24px] font-semibold leading-tight tracking-tight sm:text-[28px]">
-                {comparisonSection?.title ?? pickLang(lang, 'Compare plans', 'Perbandingan paket')}
-              </h2>
-              <p className="max-w-sm text-[13px] leading-relaxed text-[#52525b]">
-                {comparisonSection?.lead ||
-                  pickLang(
-                    lang,
-                    'Pick the broker account limit, pair coverage, and automation tier that fits your trading style.',
-                    'Pilih kapasitas akun broker, cakupan pair, dan kuota fitur yang paling sesuai dengan gaya trading Anda.',
-                  )}
-              </p>
-            </div>
-
-            <div className="mt-8 overflow-x-auto rounded-2xl border border-zinc-200">
-              <table className="w-full min-w-[680px] border-collapse text-left text-[13px]">
-                <thead>
-                  <tr className="bg-[#f4f4f5]">
-                    <th
-                      scope="col"
-                      className="border-b border-zinc-200 px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#3f3f46]"
-                    >
-                      {pickLang(lang, 'Capability', 'Kapabilitas')}
-                    </th>
-                    {comparisonPlans.map((plan) => (
-                      <th
-                        key={plan.code}
-                        scope="col"
-                        className="border-b border-zinc-200 px-5 py-3.5 text-[13px] font-semibold text-[#09090b]"
-                      >
-                        {plan.name}
-                        <span className="tabular mt-0.5 block text-[11px] font-normal text-[#71717a]">
-                          {plan.price_usd_cents === 0
-                            ? pickLang(lang, 'Free', 'Gratis')
-                            : `${formatUSD(plan.price_usd_cents)} ${pickLang(lang, '/ month', '/ bulan')}`}
-                        </span>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {comparisonRows.map((row) => (
-                    <tr key={row.label} className="even:bg-[#fafafa]">
-                      <th
-                        scope="row"
-                        className="border-b border-zinc-100 px-5 py-3.5 text-[13px] font-medium text-[#3f3f46]"
-                      >
-                        {row.label}
-                      </th>
-                      {comparisonPlans.map((plan) => (
-                        <td
-                          key={plan.code}
-                          className="border-b border-zinc-100 px-5 py-3.5 text-[13px] text-[#52525b]"
-                        >
-                          {row.value(plan)}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-3 text-[12px] text-[#71717a]">
-              {pickLang(
-                lang,
-                'Start on Free to monitor signals, or apply a promo voucher when available.',
-                'Mulai dari paket Gratis untuk memantau sinyal, atau klaim promo voucher saat tersedia.',
-              )}
-            </p>
-          </div>
-        </section>
+      {/* Tabel perbandingan: 3 kolom (Free, Basic, Plus terpilih) dengan header sticky & popover penjelasan. */}
+      {plans.length > 0 && (
+        <PlanComparisonTable
+          allPlans={plans}
+          selectedPlusCode={selectedPlusCode}
+          onPlusVariantChange={setSelectedPlusCode}
+          inviteOnly={inviteOnly}
+          lang={lang}
+          title={comparisonSection?.title}
+          lead={comparisonSection?.lead}
+        />
       )}
 
       {/* FAQ pembayaran dari CMS. */}

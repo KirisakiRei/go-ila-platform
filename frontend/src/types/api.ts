@@ -47,6 +47,7 @@ export type User = {
   email: string
   role: Role
   tier: Tier
+  registration_source?: 'public' | 'invite' | 'pre_register' | string
   /** Memutuskan apakah modal "masih di sini?" ditampilkan. */
   idle_warning: boolean
   email_verified_at: string | null

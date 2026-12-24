@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"ila/backend/internal/model"
 	"ila/backend/internal/settings"
 	"ila/backend/pkg/apperror"
 )
@@ -17,11 +18,17 @@ type AccessModeReader interface {
 }
 
 // RequireLaunchedOrBypass menahan akses API dashboard/trading bagi pengguna
-// umum selama mode akses masih "pre_register". Admin, superadmin, dan akun
-// tier "pioneer" tetap diizinkan masuk untuk pengujian dan operasional.
+// umum selama mode akses masih "pre_register", serta menahan pendaftar
+// pra-peluncuran (registration_source="pre_register") meski admin mengembalikan
+// mode ke "invite_only". Admin, superadmin, dan akun tier "pioneer" selalu lolos.
 func RequireLaunchedOrBypass(reader AccessModeReader) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if reader == nil || reader.EffectiveAccessMode(c.Request.Context()) != settings.AccessModePreRegister {
+		if reader == nil {
+			c.Next()
+			return
+		}
+		mode := reader.EffectiveAccessMode(c.Request.Context())
+		if mode != settings.AccessModePreRegister && mode != settings.AccessModeInviteOnly {
 			c.Next()
 			return
 		}
@@ -39,6 +46,14 @@ func RequireLaunchedOrBypass(reader AccessModeReader) gin.HandlerFunc {
 				c.Next()
 				return
 			}
+			if mode == settings.AccessModeInviteOnly &&
+				strings.ToLower(strings.TrimSpace(account.RegistrationSource)) != model.RegistrationSourcePreRegister {
+				c.Next()
+				return
+			}
+		} else if mode == settings.AccessModeInviteOnly {
+			c.Next()
+			return
 		}
 
 		c.Error(fmt.Errorf("%w: platform belum diluncurkan; selesaikan Pre-Register di Lobby terlebih dahulu", apperror.ErrForbidden))
