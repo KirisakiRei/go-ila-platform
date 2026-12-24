@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
                 currentOriginProvider = { currentUrl },
                 onRequestStartService = { startConnectorWithPermissionCheck() }
             )
+            addJavascriptInterface(bridge, "ILANative")
             addJavascriptInterface(bridge, "RekaviaNative")
 
             webViewClient = object : WebViewClient() {
@@ -93,7 +94,7 @@ class MainActivity : AppCompatActivity() {
                     // Seluruh halaman pihak ketiga (termasuk OAuth cTrader/Spotware) dibuka di
                     // Chrome Custom Tabs agar WebView yang membawa NativeBridge tidak pernah
                     // memuat origin eksternal.
-                    if (host != trustedHost && host != "rekavia.com") {
+                    if (host != trustedHost && host != "ilatrading.com" && host != "rekavia.com") {
                         openInCustomTab(uri)
                         return true
                     }
@@ -183,6 +184,7 @@ class MainActivity : AppCompatActivity() {
         webView?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.stopLoading()
+            wv.removeJavascriptInterface("ILANative")
             wv.removeJavascriptInterface("RekaviaNative")
             wv.webViewClient = WebViewClient()
             wv.loadUrl("about:blank")

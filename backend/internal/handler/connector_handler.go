@@ -384,7 +384,7 @@ func (h *ConnectorHandler) GetHealth(c *gin.Context) {
 func (h *ConnectorHandler) DownloadMT5Set(c *gin.Context) {
 	serverURL := h.publicBaseURL
 	if serverURL == "" {
-		serverURL = "https://rekavia.com"
+		serverURL = "https://ilatrading.com"
 	}
 	filename, content, err := h.svc.BuildMT5SetContent(
 		c.Request.Context(),
@@ -407,9 +407,9 @@ func (h *ConnectorHandler) resolveArtifactPath(artifact string) (string, string,
 		dir = "/app/connectors"
 	}
 	candidates := map[string][]string{
-		"mt5-ea":      {"RekaviaConnector.ex5", "RekaviaConnector.mq5"},
-		"desktop-win": {"RekaviaConnector.exe"},
-		"android-apk": {"RekaviaConnector.apk", "Rekavia.apk"},
+		"mt5-ea":      {"ILAConnector.ex5", "RekaviaConnector.ex5", "ILAConnector.mq5", "RekaviaConnector.mq5"},
+		"desktop-win": {"ILAConnector.exe", "RekaviaConnector.exe"},
+		"android-apk": {"ILAConnector.apk", "RekaviaConnector.apk", "Rekavia.apk"},
 	}
 	names, ok := candidates[artifact]
 	if !ok {
@@ -423,7 +423,16 @@ func (h *ConnectorHandler) resolveArtifactPath(artifact string) (string, string,
 	}
 	// Cadangan saat pengembangan lokal: cek direktori repo connectors/mt5.
 	if artifact == "mt5-ea" {
-		for _, fallback := range []string{"connectors/mt5/RekaviaConnector.ex5", "../connectors/mt5/RekaviaConnector.ex5", "connectors/mt5/RekaviaConnector.mq5", "../connectors/mt5/RekaviaConnector.mq5"} {
+		for _, fallback := range []string{
+			"connectors/mt5/ILAConnector.ex5",
+			"../connectors/mt5/ILAConnector.ex5",
+			"connectors/mt5/ILAConnector.mq5",
+			"../connectors/mt5/ILAConnector.mq5",
+			"connectors/mt5/RekaviaConnector.ex5",
+			"../connectors/mt5/RekaviaConnector.ex5",
+			"connectors/mt5/RekaviaConnector.mq5",
+			"../connectors/mt5/RekaviaConnector.mq5",
+		} {
 			if info, err := os.Stat(fallback); err == nil && !info.IsDir() {
 				return fallback, filepath.Base(fallback), true
 			}
@@ -481,7 +490,7 @@ func (h *ConnectorHandler) versionedDownloadName(artifact, fallback string, vers
 			return fmt.Sprintf("ILA-Platform-Android-v%s.apk", ver), ver
 		}
 	case "mt5-ea":
-		// Nama file .ex5 wajib tetap RekaviaConnector.ex5 agar cocok dengan blok <expert> MT5.
+		// Nama file .ex5 wajib mengikuti nama berkas agar cocok dengan blok <expert> MT5.
 		return fallback, versions["mt5_ea"]
 	}
 	return fallback, ""

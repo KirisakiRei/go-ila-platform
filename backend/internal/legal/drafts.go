@@ -64,7 +64,7 @@ func DraftBySlug(slug string) (Draft, bool) {
 // ContactLine menyusun baris kontak yang dipakai beberapa dokumen.
 func ContactLine(email string) string {
 	if email == "" {
-		email = "dukungan@rekavia.com"
+		email = "support@ilatrading.com"
 	}
 	return fmt.Sprintf("Pertanyaan mengenai dokumen ini dapat dikirim ke %s.", email)
 }
@@ -74,7 +74,7 @@ Ketentuan ini mengatur hubungan hukum antara Anda sebagai pengguna dan Imaginary
 
 | Penyelenggara | Layanan | Kontak Resmi |
 |---|---|---|
-| Imaginary Liquidity, Indonesia (rekavia.com) | Platform analisis likuiditas & otomasi eksekusi trading | dukungan@rekavia.com |
+| Imaginary Liquidity, Indonesia (ilatrading.com) | Platform analisis likuiditas & otomasi eksekusi trading | support@ilatrading.com |
 
 ## 1. Definisi
 
@@ -132,7 +132,7 @@ Biaya Langganan mengikuti tarif paket yang tercantum saat transaksi dilakukan. B
 Penyelenggara berhak menangguhkan atau memblokir akun apabila ditemukan pelanggaran terhadap Syarat & Ketentuan, Kebijakan Penggunaan Wajar, penyalahgunaan sistem, atau kewajiban pembayaran yang tidak dipenuhi.
 
 > [!catatan] Pemberitahuan & Keberatan
-> Setiap tindakan penangguhan atau pemblokiran disertai alasan yang disampaikan melalui email terdaftar. Anda dapat mengajukan keberatan melalui dukungan@rekavia.com untuk ditinjau kembali.
+> Setiap tindakan penangguhan atau pemblokiran disertai alasan yang disampaikan melalui email terdaftar. Anda dapat mengajukan keberatan melalui support@ilatrading.com untuk ditinjau kembali.
 
 ## 9. Batas Tanggung Jawab
 
@@ -158,7 +158,7 @@ Syarat & Ketentuan ini tunduk pada hukum Republik Indonesia. Setiap perselisihan
 
 ## 14. Kontak
 
-Pertanyaan terkait Syarat & Ketentuan ini dapat dikirimkan melalui email ke dukungan@rekavia.com.
+Pertanyaan terkait Syarat & Ketentuan ini dapat dikirimkan melalui email ke support@ilatrading.com.
 `
 
 const privacyPolicy = `
@@ -166,7 +166,7 @@ Kebijakan ini menjelaskan jenis data yang dikumpulkan Imaginary Liquidity saat A
 
 | Penyelenggara | Layanan | Kontak Privasi |
 |---|---|---|
-| Imaginary Liquidity, Indonesia (rekavia.com) | Platform analisis likuiditas & otomasi eksekusi trading | dukungan@rekavia.com |
+| Imaginary Liquidity, Indonesia (ilatrading.com) | Platform analisis likuiditas & otomasi eksekusi trading | support@ilatrading.com |
 
 ## 1. Ruang Lingkup
 
@@ -232,7 +232,7 @@ Untuk menjalankan operasional Layanan, sebagian data diteruskan secara terbatas 
 
 ## 8. Hak Anda atas Data Pribadi
 
-Anda dapat mengajukan permintaan terkait data pribadi Anda melalui dashboard atau email dukungan@rekavia.com:
+Anda dapat mengajukan permintaan terkait data pribadi Anda melalui dashboard atau email support@ilatrading.com:
 
 1. Melihat dan memperbarui data profil akun langsung melalui pengaturan dashboard.
 2. Meminta salinan data pribadi yang tersimpan pada akun Anda.
@@ -245,7 +245,7 @@ Kebijakan ini dapat diperbarui sewaktu-waktu dengan nomor versi dan tanggal berl
 
 ## 10. Kontak
 
-Pertanyaan, permintaan akses, atau keberatan terkait data pribadi dapat disampaikan melalui dukungan@rekavia.com.
+Pertanyaan, permintaan akses, atau keberatan terkait data pribadi dapat disampaikan melalui support@ilatrading.com.
 `
 
 const riskDisclaimer = `
@@ -289,7 +289,7 @@ Gunakan hanya dana yang siap Anda tanggung risikonya. Hindari menggunakan dana p
 
 ## 8. Keamanan Akses Pengguna
 
-Keamanan eksekusi bergantung pada kerahasiaan kata sandi, 2FA, dan token koneksi Anda. Segera ganti kata sandi, cabut sesi aktif, dan hubungi dukungan@rekavia.com apabila Anda menduga terjadi akses tidak sah.
+Keamanan eksekusi bergantung pada kerahasiaan kata sandi, 2FA, dan token koneksi Anda. Segera ganti kata sandi, cabut sesi aktif, dan hubungi support@ilatrading.com apabila Anda menduga terjadi akses tidak sah.
 
 ## 9. Batas Tanggung Jawab
 
@@ -299,7 +299,7 @@ Sejauh diizinkan oleh hukum yang berlaku, Imaginary Liquidity, Indonesia tidak b
 
 Dengan menyetujui dokumen ini, Anda menyatakan memahami bahwa trading mengandung risiko kerugian modal, Layanan tidak menjamin profit, kendala teknis maupun perbedaan harga eksekusi dapat terjadi, dan seluruh keputusan trading berada di bawah tanggung jawab Anda sepenuhnya.
 
-Pertanyaan mengenai dokumen ini dapat dikirimkan ke dukungan@rekavia.com.
+Pertanyaan mengenai dokumen ini dapat dikirimkan ke support@ilatrading.com.
 `
 
 const refundPolicy = `
@@ -307,7 +307,7 @@ Kebijakan ini mengatur syarat dan prosedur pengembalian dana (refund) untuk lang
 
 | Penyelenggara | Dasar Pengembalian Dana | Kontak Resmi |
 |---|---|---|
-| Imaginary Liquidity, Indonesia (rekavia.com) | Khusus kendala teknis dari sisi platform | dukungan@rekavia.com |
+| Imaginary Liquidity, Indonesia (ilatrading.com) | Khusus kendala teknis dari sisi platform | support@ilatrading.com |
 
 ## 1. Prinsip Dasar Pengembalian Dana
 
@@ -331,7 +331,7 @@ Pengembalian dana hanya diberikan apabila terjadi kendala teknis atau kegagalan 
 
 ## 3. Prosedur Pengajuan
 
-1. Kirim permohonan ke **dukungan@rekavia.com** dari alamat email terdaftar pada akun Anda.
+1. Kirim permohonan ke **support@ilatrading.com** dari alamat email terdaftar pada akun Anda.
 2. Sertakan nomor invoice, tanggal pembayaran, serta deskripsi dan tangkapan layar kendala teknis yang dialami.
 3. Tim dukungan akan melakukan verifikasi teknis bersama Anda untuk memastikan apakah kendala berasal dari sisi platform.
 4. Keputusan disampaikan paling lambat 7 hari kerja sejak verifikasi selesai. Apabila disetujui, dana dikembalikan ke metode pembayaran asal sesuai waktu proses penyedia pembayaran.
@@ -343,7 +343,7 @@ Pengembalian dana hanya diberikan apabila terjadi kendala teknis atau kegagalan 
 
 ## 5. Kontak
 
-Pengajuan atau pertanyaan mengenai Kebijakan Pengembalian Dana dapat disampaikan ke dukungan@rekavia.com.
+Pengajuan atau pertanyaan mengenai Kebijakan Pengembalian Dana dapat disampaikan ke support@ilatrading.com.
 `
 
 const fairUsePolicy = `
@@ -351,7 +351,7 @@ Kebijakan ini menetapkan batas penggunaan wajar agar kualitas layanan, kecepatan
 
 | Penyelenggara | Ruang Lingkup | Kontak Resmi |
 |---|---|---|
-| Imaginary Liquidity, Indonesia (rekavia.com) | Seluruh akun & paket layanan | dukungan@rekavia.com |
+| Imaginary Liquidity, Indonesia (ilatrading.com) | Seluruh akun & paket layanan | support@ilatrading.com |
 
 ## 1. Prinsip Penggunaan Wajar
 
@@ -382,9 +382,9 @@ Setiap akun dan langganan bersifat pribadi untuk satu pengguna. Sinyal, analisis
 
 ## 4. Prosedur Penegakan dan Pengajuan Keberatan
 
-Setiap penindakan didasarkan pada bukti aktivitas yang tercatat di sistem dan disertai pemberitahuan alasan ke email terdaftar. Apabila Anda merasa tindakan tersebut keliru, Anda dapat mengajukan keberatan disertai penjelasan dan bukti pendukung ke dukungan@rekavia.com untuk ditinjau kembali.
+Setiap penindakan didasarkan pada bukti aktivitas yang tercatat di sistem dan disertai pemberitahuan alasan ke email terdaftar. Apabila Anda merasa tindakan tersebut keliru, Anda dapat mengajukan keberatan disertai penjelasan dan bukti pendukung ke support@ilatrading.com untuk ditinjau kembali.
 
 ## 5. Kontak
 
-Pertanyaan mengenai Kebijakan Penggunaan Wajar dapat dikirimkan ke dukungan@rekavia.com.
+Pertanyaan mengenai Kebijakan Penggunaan Wajar dapat dikirimkan ke support@ilatrading.com.
 `

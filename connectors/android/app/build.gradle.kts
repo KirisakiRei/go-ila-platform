@@ -11,9 +11,9 @@ android {
         applicationId = "com.rekavia.connector"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.2.4"
-        buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://rekavia.com\"")
+        versionCode = 8
+        versionName = "1.2.5"
+        buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://ilatrading.com\"")
     }
 
     buildFeatures {

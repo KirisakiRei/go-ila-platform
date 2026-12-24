@@ -556,7 +556,7 @@ Buka halaman **Posisi & Eksekusi** lalu cek tab **Tidak Tereksekusi**. Alasan sp
 3. Periksa kembali di **Radar & Sinyal** atau **Pengaturan Pair** bahwa minimal satu Time Cycle dalam status **Pantau** aktif.
 
 > [!penting] Masih butuh bantuan tim teknis?
-> Bila kendala belum teratasi, kirim laporan lewat menu **Laporkan Bug** di sidebar atau email ke dukungan@rekavia.com dengan mencantumkan email akun, nama pair, dan perkiraan jam kejadian.`,
+> Bila kendala belum teratasi, kirim laporan lewat menu **Laporkan Bug** di sidebar atau email ke support@ilatrading.com dengan mencantumkan email akun, nama pair, dan perkiraan jam kejadian.`,
   },
   {
     slug: 'tagihan',
@@ -629,7 +629,7 @@ Demi menjaga keamanan akun, sesi dashboard akan berakhir otomatis setelah tidak 
 1. Ganti kata sandi akun segera dari menu **Pengaturan → Keamanan**.
 2. Akhiri seluruh sesi aktif di **Perangkat & Sesi**.
 3. Putus atau jeda sementara koneksi akun broker di halaman **Akun Broker** bila diperlukan.
-4. Hubungi tim dukungan di dukungan@rekavia.com dengan mencantumkan waktu kejadian agar kami dapat membantu pemeriksaan log akses.`,
+4. Hubungi tim dukungan di support@ilatrading.com dengan mencantumkan waktu kejadian agar kami dapat membantu pemeriksaan log akses.`,
   },
 ]
 
@@ -919,7 +919,7 @@ Check **Positions & Execution → Not Executed** to see the exact reason logged:
 3. On Android, disable battery optimization for the connector app so the OS does not pause it in the background.
 
 > [!penting] Still need help?
-> Submit a report from **Report Bug** in your dashboard or email dukungan@rekavia.com with your account email, pair name, and approximate timestamp.`,
+> Submit a report from **Report Bug** in your dashboard or email support@ilatrading.com with your account email, pair name, and approximate timestamp.`,
   },
   {
     slug: 'tagihan',
@@ -992,7 +992,7 @@ Dashboard sessions sign out automatically after extended inactivity to keep your
 1. Change your password immediately in **Settings → Security**.
 2. Revoke all active sessions in **Devices & Sessions**.
 3. Pause or disconnect broker accounts in **Broker Accounts** if needed.
-4. Email dukungan@rekavia.com with the approximate time of the incident.`,
+4. Email support@ilatrading.com with the approximate time of the incident.`,
   },
 ]
 

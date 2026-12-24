@@ -69,13 +69,14 @@ interface RekaviaNativeBridge {
 
 declare global {
   interface Window {
+    ILANative?: RekaviaNativeBridge
     RekaviaNative?: RekaviaNativeBridge
   }
 }
 
 function getBridge(): RekaviaNativeBridge | null {
-  if (typeof window === 'undefined' || !window.RekaviaNative) return null
-  return window.RekaviaNative
+  if (typeof window === 'undefined') return null
+  return window.ILANative ?? window.RekaviaNative ?? null
 }
 
 /**

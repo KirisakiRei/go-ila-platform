@@ -75,6 +75,7 @@ const BROKER_GUIDES_ID: BrokerSubGuide[] = [
       'webrequest',
       '4014',
       'algo trading',
+      'ilaconnector',
       'rekaviaconnector',
       'vps',
       'desktop',
@@ -89,7 +90,7 @@ const BROKER_GUIDES_ID: BrokerSubGuide[] = [
 
 Cara paling praktis adalah lewat **ILA Platform Desktop Windows** di PC atau VPS tempat MetaTrader 5 berjalan. Anda cukup ikuti tiga langkah singkat:
 
-1. Unduh **RekaviaConnector.exe** dari halaman **Akun Broker**, lalu buka dan masuk ke akun Anda.
+1. Unduh **ILA Platform Desktop (.exe)** dari halaman **Akun Broker**, lalu buka dan masuk ke akun Anda.
 2. Klik **+ Hubungkan Akun → MetaTrader 5**, isi **Nama Akun**, pilih **Mode Eksekusi** dan **Risiko per Trade**, centang Disclaimer Risiko Trading, lalu klik **Buat Koneksi MT5**.
 3. Pada langkah berikutnya, klik **Pasang Otomatis ke MT5** lalu pilih terminal MetaTrader 5 Anda.
 
@@ -102,8 +103,8 @@ Aplikasi Desktop otomatis menyalin file EA dan preset token, menyalakan Algo Tra
 Jika Anda membuka dashboard dari browser biasa atau terminal MetaTrader 5 berada di VPS lain, klik bagian **Atau pasang manual** di wizard lalu ikuti tiga langkah ini:
 
 1. Klik **Unduh File EA** dan **Unduh Preset .set**, lalu salin file EA ke folder **File → Open Data Folder → MQL5 → Experts** di MT5 dan klik kanan **Expert Advisors → Refresh**.
-2. Buka **Tools → Options → Expert Advisors**, centang **Allow Algorithmic Trading** dan **Allow WebRequest for listed URL**, lalu tambahkan \`https://rekavia.com\`.
-3. Tarik **RekaviaConnector** ke satu chart mana saja, buka tab **Inputs → Load**, pilih file \`.set\` tadi, lalu klik **OK**. Satu chart sudah cukup untuk semua pair di akun tersebut.
+2. Buka **Tools → Options → Expert Advisors**, centang **Allow Algorithmic Trading** dan **Allow WebRequest for listed URL**, lalu tambahkan \`https://ilatrading.com\`.
+3. Tarik **ILAConnector** ke satu chart mana saja, buka tab **Inputs → Load**, pilih file \`.set\` tadi, lalu klik **OK**. Satu chart sudah cukup untuk semua pair di akun tersebut.
 
 > [!catatan] Pengguna aplikasi Android
 > Bila Anda menjalankan konektor di ponsel Android, matikan pembatasan baterai khusus aplikasi konektor agar tidak berhenti saat layar terkunci.
@@ -111,7 +112,7 @@ Jika Anda membuka dashboard dari browser biasa atau terminal MetaTrader 5 berada
 ## 3. Jika MT5 belum langsung tersambung
 
 - Pastikan tombol **Algo Trading** di bilah atas MetaTrader 5 menyala hijau.
-- Bila muncul kode **4014** di tab Experts, cek kembali apakah \`https://rekavia.com\` sudah tercantum persis di daftar **Allow WebRequest**.
+- Bila muncul kode **4014** di tab Experts, cek kembali apakah \`https://ilatrading.com\` sudah tercantum persis di daftar **Allow WebRequest**.
 - Pastikan semua pair yang ingin Anda jalankan sudah muncul di panel **Market Watch** MetaTrader 5.`,
   },
   {
@@ -333,12 +334,12 @@ const BROKER_GUIDES_EN: BrokerSubGuide[] = [
       'Basic plan or higher to access Local Connector',
       'ILA Platform Windows Desktop app for the fastest 1-click setup',
     ],
-    keywords: ['mt5', 'metatrader', 'ea', 'expert advisor', 'set', 'preset', 'webrequest', '4014', 'algo trading', 'rekaviaconnector', 'vps', 'desktop', 'android', '1-click'],
+    keywords: ['mt5', 'metatrader', 'ea', 'expert advisor', 'set', 'preset', 'webrequest', '4014', 'algo trading', 'ilaconnector', 'rekaviaconnector', 'vps', 'desktop', 'android', '1-click'],
     contentMd: `## 1. Fastest way: 1-click via Windows Desktop
 
 The easiest way to connect is with the **ILA Platform Windows Desktop** app on the same PC or VPS as MetaTrader 5:
 
-1. Download **RekaviaConnector.exe** from **Broker Accounts**, open it, and sign in.
+1. Download **ILA Platform Desktop (.exe)** from **Broker Accounts**, open it, and sign in.
 2. Click **+ Connect Account → MetaTrader 5**, fill in **Account Name**, **Execution Mode**, and **Risk per Trade**, accept the Trading Risk Disclaimer, and click **Create MT5 Connection**.
 3. Click **Auto Install to MT5** and select your MetaTrader 5 terminal.
 
@@ -351,8 +352,8 @@ The Desktop app automatically copies the EA and preset token, enables Algo Tradi
 If you are using a regular browser or MetaTrader 5 runs on a separate VPS, expand the manual section in the wizard:
 
 1. Click **Download EA File** and **Download .set Preset**, copy the EA into MT5 **File → Open Data Folder → MQL5 → Experts**, then right-click **Expert Advisors → Refresh**.
-2. Open **Tools → Options → Expert Advisors**, check **Allow Algorithmic Trading** and **Allow WebRequest for listed URL**, and add \`https://rekavia.com\`.
-3. Drag **RekaviaConnector** onto any single chart, open **Inputs → Load**, select your \`.set\` file, and click **OK**. One chart covers every pair on the account.
+2. Open **Tools → Options → Expert Advisors**, check **Allow Algorithmic Trading** and **Allow WebRequest for listed URL**, and add \`https://ilatrading.com\`.
+3. Drag **ILAConnector** onto any single chart, open **Inputs → Load**, select your \`.set\` file, and click **OK**. One chart covers every pair on the account.
 
 > [!catatan] Android Connector tip
 > If you use the Android connector app, disable battery optimization for the app so the OS never pauses it in the background.
@@ -360,7 +361,7 @@ If you are using a regular browser or MetaTrader 5 runs on a separate VPS, expan
 ## 3. If MT5 does not connect right away
 
 - Confirm the **Algo Trading** toolbar button in MetaTrader 5 is green.
-- If error **4014** appears in the Experts tab, check that \`https://rekavia.com\` is listed under **Allow WebRequest**.
+- If error **4014** appears in the Experts tab, check that \`https://ilatrading.com\` is listed under **Allow WebRequest**.
 - Make sure the pairs you trade are visible in MetaTrader 5 **Market Watch**.`,
   },
   {

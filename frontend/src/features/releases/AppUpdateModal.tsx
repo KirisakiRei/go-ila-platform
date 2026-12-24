@@ -36,7 +36,7 @@ function markDismissed(platform: UpdatePlatform, latestVersion: string): void {
 }
 
 function readAndroidUpdateState(): NormalizedUpdateState | null {
-  const bridge = typeof window !== 'undefined' ? window.RekaviaNative : undefined
+  const bridge = typeof window !== 'undefined' ? (window.ILANative ?? window.RekaviaNative) : undefined
   if (!bridge || typeof bridge.getUpdateStateJson !== 'function') return null
   try {
     const raw = JSON.parse(bridge.getUpdateStateJson()) as {
@@ -88,7 +88,7 @@ async function readDesktopUpdateState(): Promise<NormalizedUpdateState | null> {
  */
 export function AppUpdateModal() {
   const desktopBridge = getDesktopBridge()
-  const androidBridge = typeof window !== 'undefined' ? window.RekaviaNative : undefined
+  const androidBridge = typeof window !== 'undefined' ? (window.ILANative ?? window.RekaviaNative) : undefined
   const platform: UpdatePlatform | null = desktopBridge
     ? 'desktop'
     : androidBridge

@@ -1,6 +1,6 @@
-# Rekavia Desktop Connector (Windows — cTrader & Match-Trader)
+# ILA Platform Desktop Connector (Windows — MT5, cTrader & Match-Trader)
 
-Aplikasi desktop ringan **single binary (tanpa hak Admin/UAC, tanpa Chromium/Electron)** untuk mengeksekusi sinyal Rekavia pada akun **cTrader** dan **Match-Trader** langsung dari IP PC/VPS Windows milik pengguna.
+Aplikasi desktop ringan **single binary (tanpa hak Admin/UAC, tanpa Chromium/Electron)** untuk mengeksekusi sinyal ILA Platform pada akun **MT5**, **cTrader**, dan **Match-Trader** langsung dari IP PC/VPS Windows milik pengguna.
 
 ## Keamanan & Arsitektur
 - **Reuse langsung `broker/ctrader` & `broker/matchtrader`** dari `backend/internal/broker/` (zero duplikasi logika broker).
@@ -12,6 +12,6 @@ Aplikasi desktop ringan **single binary (tanpa hak Admin/UAC, tanpa Chromium/Ele
 ## Cara Build `.exe` Windows
 Dari folder `backend/`:
 ```bash
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../connectors/desktop/RekaviaConnector.exe ./cmd/rekavia-connector
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../connectors/desktop/ILAConnector.exe ./cmd/rekavia-connector
 ```
-Untuk mempublikasikan ke tombol download di `rekavia.com/app/akun`, letakkan `RekaviaConnector.exe` pada direktori `CONNECTOR_DOWNLOADS_DIR` di VPS 2 (`/app/connectors/RekaviaConnector.exe`).
+Untuk mempublikasikan ke tombol download di `ilatrading.com/app/akun`, letakkan `ILAConnector.exe` pada direktori `CONNECTOR_DOWNLOADS_DIR` di VPS 2 (`/var/lib/ila/connectors/ILAConnector.exe`).

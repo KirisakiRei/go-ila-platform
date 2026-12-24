@@ -315,7 +315,7 @@ func Load(service string) (*Config, error) {
 		CTraderRedirectURI:       env("CTRADER_REDIRECT_URI", ""),
 		VAPIDPublicKey:           env("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivateKey:          env("VAPID_PRIVATE_KEY", ""),
-		VAPIDSubject:             env("VAPID_SUBJECT", "mailto:notifikasi@rekavia.com"),
+		VAPIDSubject:             env("VAPID_SUBJECT", "mailto:support@ilatrading.com"),
 		AIEnabled:                envBool("AI_ENABLED", false),
 		AIProvider:               strings.ToLower(strings.TrimSpace(env("AI_PROVIDER", "openai"))),
 		AIBaseURL:                strings.TrimRight(env("AI_BASE_URL", ""), "/"),

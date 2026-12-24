@@ -49,8 +49,8 @@ func TestExtractSymbolFromChart(t *testing.T) {
 }
 
 func TestParseBridgeRequestSecurityBoundary(t *testing.T) {
-	valid := "POST\nhttps://rekavia.com\n/api/v1/connector/heartbeat\nrkv_secret_token_1234\ndev-1\nMT5-680526\n5000\n{\"login\":680526}"
-	req, err := parseBridgeRequest([]byte(valid), "rekavia.com")
+	valid := "POST\nhttps://ilatrading.com\n/api/v1/connector/heartbeat\nrkv_secret_token_1234\ndev-1\nMT5-680526\n5000\n{\"login\":680526}"
+	req, err := parseBridgeRequest([]byte(valid), "ilatrading.com")
 	if err != nil {
 		t.Fatalf("expected valid bridge request, got err: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestUpsertPermanentMT5ChartCreatesAndUpdatesIdempotently(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(profileDir, "order.wnd"), encodeUTF16LEBOM("chart01.chr\r\nchart02.chr\r\n"), 0o644)
 
 	// Pasang pertama kali -> harus membuat chart03.chr dan menambahkannya ke order.wnd.
-	if err := upsertPermanentMT5Chart(tmp, "Default", "XAUUSD", "rkv_tok_awal_1234", "https://rekavia.com", 778899); err != nil {
+	if err := upsertPermanentMT5Chart(tmp, "Default", "XAUUSD", "rkv_tok_awal_1234", "https://ilatrading.com", 778899); err != nil {
 		t.Fatalf("first upsert failed: %v", err)
 	}
 	c3Raw, err := os.ReadFile(filepath.Join(profileDir, "chart03.chr"))
@@ -95,7 +95,7 @@ func TestUpsertPermanentMT5ChartCreatesAndUpdatesIdempotently(t *testing.T) {
 		t.Fatalf("expected chart03.chr to be created: %v", err)
 	}
 	c3 := decodeTextAuto(c3Raw)
-	if !strings.Contains(c3, "name=RekaviaConnector") || !strings.Contains(c3, "InpConnectorToken=rkv_tok_awal_1234") || !strings.Contains(c3, "expertmode=1") {
+	if !strings.Contains(c3, "name=ILAConnector") || !strings.Contains(c3, "InpConnectorToken=rkv_tok_awal_1234") || !strings.Contains(c3, "expertmode=1") {
 		t.Fatalf("chart03.chr missing expected expert block:\n%s", c3)
 	}
 	if strings.Contains(c3, "\r\r\n") {
@@ -107,7 +107,7 @@ func TestUpsertPermanentMT5ChartCreatesAndUpdatesIdempotently(t *testing.T) {
 	}
 
 	// Pasang ulang dengan token baru -> harus memperbarui chart03.chr, BUKAN membuat chart04.chr.
-	if err := upsertPermanentMT5Chart(tmp, "Default", "XAUUSD", "rkv_tok_baru_9999", "https://rekavia.com", 778899); err != nil {
+	if err := upsertPermanentMT5Chart(tmp, "Default", "XAUUSD", "rkv_tok_baru_9999", "https://ilatrading.com", 778899); err != nil {
 		t.Fatalf("second upsert failed: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(profileDir, "chart04.chr")); err == nil {

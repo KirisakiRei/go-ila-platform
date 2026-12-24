@@ -27,7 +27,7 @@ func acquireSingleInstance() (func(), error) {
 	}
 	if errno, ok := lastErr.(syscall.Errno); ok && errno == errAlreadyExists {
 		_ = syscall.CloseHandle(syscall.Handle(h))
-		return func() {}, errors.New("Rekavia Desktop Connector sudah berjalan di perangkat ini")
+		return func() {}, errors.New("ILA Platform Desktop sudah berjalan di perangkat ini")
 	}
 	return func() {
 		_ = syscall.CloseHandle(syscall.Handle(h))

@@ -155,7 +155,7 @@ func (c *OAuthClient) ExchangeCode(ctx context.Context, code string) (string, er
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("User-Agent", "RekaviaPlatform/1.0")
+	req.Header.Set("User-Agent", "ILATradingPlatform/1.0")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -186,7 +186,7 @@ func (c *OAuthClient) FetchUser(ctx context.Context, accessToken string) (*OAuth
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(accessToken))
-	req.Header.Set("User-Agent", "RekaviaPlatform/1.0")
+	req.Header.Set("User-Agent", "ILATradingPlatform/1.0")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -244,7 +244,7 @@ func (c *OAuthClient) IsGuildMember(ctx context.Context, discordUserID string, f
 		return false, err
 	}
 	req.Header.Set("Authorization", "Bot "+strings.TrimSpace(c.cfg.BotToken))
-	req.Header.Set("User-Agent", "RekaviaPlatform/1.0")
+	req.Header.Set("User-Agent", "ILATradingPlatform/1.0")
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

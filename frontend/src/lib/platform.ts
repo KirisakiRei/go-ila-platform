@@ -5,7 +5,7 @@ export type AppPlatform = 'desktop' | 'android' | 'web'
 export function getAppPlatform(): AppPlatform {
   if (typeof window === 'undefined') return 'web'
   if (getDesktopBridge()) return 'desktop'
-  if (window.RekaviaNative) return 'android'
+  if (window.ILANative ?? window.RekaviaNative) return 'android'
   return 'web'
 }
 
@@ -30,7 +30,7 @@ export function openExternalSafe(pathOrUrl: string): void {
     void desktop.openExternal(resolved)
     return
   }
-  const android = window.RekaviaNative as
+  const android = (window.ILANative ?? window.RekaviaNative) as
     | (NonNullable<Window['RekaviaNative']> & { openExternalUrl?: (url: string) => boolean })
     | undefined
   if (android && typeof android.openExternalUrl === 'function') {

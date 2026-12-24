@@ -199,17 +199,17 @@ export function renderInvoiceJpgDataUrl(
   ctx.font = `700 24px ${FONT_SANS}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText('R', PAD + 27, y + 28)
+  ctx.fillText('ILA', PAD + 27, y + 28)
 
   ctx.textAlign = 'left'
   ctx.textBaseline = 'top'
   ctx.fillStyle = '#0F172A'
   ctx.font = `700 28px ${FONT_SANS}`
-  ctx.fillText('REKAVIA', PAD + 70, y + 2)
+  ctx.fillText('ILA PLATFORM', PAD + 70, y + 2)
 
   ctx.fillStyle = '#64748B'
   ctx.font = `500 16px ${FONT_SANS}`
-  ctx.fillText('ILA Platform · rekavia.com', PAD + 70, y + 34)
+  ctx.fillText('Imaginary Liquidity · ilatrading.com', PAD + 70, y + 34)
 
   // Sisi kanan header: INVOICE + nomor + status pill
   ctx.textAlign = 'right'
@@ -271,7 +271,7 @@ export function renderInvoiceJpgDataUrl(
 
   ctx.fillStyle = '#94A3B8'
   ctx.font = `400 15px ${FONT_SANS}`
-  ctx.fillText('Penerbit: Rekavia · ILA Platform', PAD, y + 96)
+  ctx.fillText('Penerbit: Imaginary Liquidity · ILA Platform', PAD, y + 96)
 
   // Kolom kanan: tabel kecil metadata
   const metaRows: [string, string][] = []
@@ -506,7 +506,7 @@ export function renderInvoiceJpgDataUrl(
   ctx.font = `400 14px ${FONT_SANS}`
   drawWrappedText(
     ctx,
-    'Invoice ini diterbitkan secara elektronik oleh Rekavia melalui sistem ILA Platform dan berlaku sebagai bukti transaksi resmi tanpa tanda tangan basah.',
+    'Invoice ini diterbitkan secara elektronik oleh Imaginary Liquidity melalui sistem ILA Platform dan berlaku sebagai bukti transaksi resmi tanpa tanda tangan basah.',
     PAD,
     footerY + 52,
     CONTENT_W * 0.64,
@@ -516,11 +516,11 @@ export function renderInvoiceJpgDataUrl(
   ctx.textAlign = 'right'
   ctx.fillStyle = '#0F172A'
   ctx.font = `600 15px ${FONT_SANS}`
-  ctx.fillText('Rekavia · ILA Platform', width - PAD, footerY + 26)
+  ctx.fillText('Imaginary Liquidity · ILA Platform', width - PAD, footerY + 26)
 
   ctx.fillStyle = '#64748B'
   ctx.font = `400 14px ${FONT_SANS}`
-  ctx.fillText('https://rekavia.com', width - PAD, footerY + 52)
+  ctx.fillText('https://ilatrading.com', width - PAD, footerY + 52)
   ctx.fillText('Bantuan: menu Laporkan Bug di dashboard', width - PAD, footerY + 74)
 
   return canvas.toDataURL('image/jpeg', 0.95)

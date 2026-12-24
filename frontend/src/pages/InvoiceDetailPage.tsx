@@ -163,12 +163,12 @@ export default function InvoiceDetailPage() {
           {/* Header brand & identitas invoice */}
           <div className="flex flex-col justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-start">
             <div className="flex items-center gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-foreground text-base font-bold text-background">
-                R
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-foreground text-xs font-bold tracking-tight text-background">
+                ILA
               </span>
               <div>
-                <p className="text-base font-bold tracking-tight text-foreground">REKAVIA</p>
-                <p className="text-xs text-muted-foreground">ILA Platform · rekavia.com</p>
+                <p className="text-base font-bold tracking-tight text-foreground">ILA PLATFORM</p>
+                <p className="text-xs text-muted-foreground">Imaginary Liquidity · ilatrading.com</p>
               </div>
             </div>
 
@@ -376,10 +376,10 @@ export default function InvoiceDetailPage() {
           {/* Catatan resmi */}
           <div className="flex flex-col justify-between gap-3 border-t border-border pt-5 text-[11.5px] text-muted-foreground sm:flex-row sm:items-end">
             <p className="max-w-md leading-relaxed">
-              Invoice ini diterbitkan secara elektronik oleh Rekavia melalui ILA Platform dan berlaku sebagai
+              Invoice ini diterbitkan secara elektronik oleh Imaginary Liquidity melalui ILA Platform dan berlaku sebagai
               bukti transaksi resmi tanpa tanda tangan basah.
             </p>
-            <p className="shrink-0 font-medium text-foreground sm:text-right">rekavia.com</p>
+            <p className="shrink-0 font-medium text-foreground sm:text-right">ilatrading.com</p>
           </div>
         </CardContent>
       </Card>

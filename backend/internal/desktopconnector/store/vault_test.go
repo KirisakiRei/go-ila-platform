@@ -64,3 +64,21 @@ func TestVaultRoundTripAndEncryption(t *testing.T) {
 		t.Fatalf("SetMT5AutoLaunchEnabled failed: entry=%+v found=%v err=%v", updated, found, err)
 	}
 }
+
+func TestVaultMigratesLegacyRekaviaServerURL(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "vault.enc")
+	v, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if err := v.SetServerURL("https://rekavia.com"); err != nil {
+		t.Fatalf("SetServerURL: %v", err)
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("Reopen: %v", err)
+	}
+	if got := reopened.Snapshot().ServerURL; got != "https://ilatrading.com" {
+		t.Fatalf("ServerURL = %q, want https://ilatrading.com", got)
+	}
+}

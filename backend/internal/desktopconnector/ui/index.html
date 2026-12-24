@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Rekavia Desktop Connector</title>
+  <title>ILA Platform Desktop</title>
   <style>
     :root { --bg:#0b0d10; --card:#13171d; --border:#242b35; --fg:#f1f5f9; --muted:#94a3b8; --green:#10b981; --amber:#f59e0b; --red:#ef4444; }
     * { box-sizing:border-box; }
@@ -36,7 +36,7 @@
   <div class="wrap">
     <header>
       <div>
-        <h1>Rekavia Desktop Connector</h1>
+        <h1>ILA Platform Desktop</h1>
         <div class="sub">Eksekusi lokal langsung dari IP Windows/VPS Anda · Enkripsi DPAPI · Zero Cloud Proxy</div>
       </div>
       <div class="row">
@@ -67,7 +67,7 @@
             <input id="label" placeholder="Contoh: FTMO cTrader 100K" required />
           </div>
           <div>
-            <label>Connector Token (dari rekavia.com/app/akun)</label>
+            <label>Connector Token (dari ilatrading.com/app/akun)</label>
             <input id="connectorToken" type="password" placeholder="rkv_..." required />
           </div>
         </div>
@@ -231,7 +231,7 @@
     }
 
     async function shutdownApp() {
-      if (!confirm('Tutup Rekavia Desktop Connector? Auto-execute lokal akan berhenti.')) return;
+      if (!confirm('Tutup ILA Platform Desktop? Auto-execute lokal akan berhenti.')) return;
       await api('/local/shutdown', { method: 'POST' }).catch(() => {});
       document.body.innerHTML = '<div class="wrap"><h2>Konektor ditutup bersih.</h2><p class="muted">Anda dapat menutup tab browser ini.</p></div>';
     }

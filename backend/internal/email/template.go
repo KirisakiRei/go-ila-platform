@@ -144,7 +144,7 @@ func renderHTML(data emailLayoutData) string {
             <tr>
               <td style="background-color:#fafafa;border-top:1px solid #f4f4f5;padding:18px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:11px;line-height:1.6;color:#71717a;">
                 <div>%s</div>
-                <div style="margin-top:6px;color:#a1a1aa;">Imaginary Liquidity · rekavia.com</div>
+                <div style="margin-top:6px;color:#a1a1aa;">Imaginary Liquidity · ilatrading.com</div>
               </td>
             </tr>
           </table>
@@ -243,7 +243,7 @@ func renderOTPHTML(data emailOTPLayoutData) string {
             <tr>
               <td style="background-color:#fafafa;border-top:1px solid #f4f4f5;padding:16px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:11px;line-height:1.6;color:#71717a;">
                 <div>%s</div>
-                <div style="margin-top:6px;color:#a1a1aa;">Imaginary Liquidity · rekavia.com</div>
+                <div style="margin-top:6px;color:#a1a1aa;">Imaginary Liquidity · ilatrading.com</div>
               </td>
             </tr>
           </table>

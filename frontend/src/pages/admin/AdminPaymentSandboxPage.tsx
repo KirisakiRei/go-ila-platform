@@ -53,7 +53,7 @@ export default function AdminPaymentSandboxPage() {
 
   const [amountUSDCents, setAmountUSDCents] = useState<number>(300)
   const [selectedMethod, setSelectedMethod] = useState<string>('SP')
-  const [customerEmail, setCustomerEmail] = useState('sandbox-tester@rekavia.com')
+  const [customerEmail, setCustomerEmail] = useState('sandbox-tester@ilatrading.com')
   const [customerName, setCustomerName] = useState('Tester Sandbox ILA')
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [sandboxInvoice, setSandboxInvoice] = useState<CheckoutInvoiceState | null>(null)

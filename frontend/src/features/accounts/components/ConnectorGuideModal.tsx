@@ -4,7 +4,7 @@ import { Button, Modal } from '@/components/ui'
 
 export type ConnectorGuideKind = 'desktop-win' | 'android-apk' | 'mt5-ea'
 
-const WEBREQUEST_URL = 'https://rekavia.com'
+const WEBREQUEST_URL = 'https://ilatrading.com'
 
 function CopyUrlChip({ value }: { value: string }) {
   const [copied, setCopied] = useState(false)
@@ -46,13 +46,13 @@ function getGuideContent(kind: ConnectorGuideKind): {
         'Jalankan akun cTrader dan Match-Trader langsung dari PC atau VPS Windows Anda tanpa membuka tab browser.',
       icon: Laptop,
       downloadUrl: '/api/v1/connectors/downloads/desktop-win',
-      downloadLabel: 'Unduh RekaviaConnector.exe',
+      downloadLabel: 'Unduh ILA Platform Desktop (.exe)',
       steps: [
         {
           title: 'Buka file yang baru diunduh',
           body: (
             <>
-              Jalankan <code>RekaviaConnector.exe</code>. Jendela aplikasi ILA Platform langsung
+              Jalankan file <code>.exe</code> ILA Platform Desktop yang baru diunduh. Jendela aplikasi ILA Platform langsung
               terbuka, icon ILA muncul di System Tray pojok kanan bawah, dan shortcut dibuat di
               Desktop serta Start Menu.
             </>
@@ -86,11 +86,11 @@ function getGuideContent(kind: ConnectorGuideKind): {
         'Eksekusi sinyal cTrader dan Match-Trader langsung dari IP HP Android Anda, tetap aktif saat layar mati.',
       icon: Smartphone,
       downloadUrl: '/api/v1/connectors/downloads/android-apk',
-      downloadLabel: 'Unduh RekaviaConnector.apk',
+      downloadLabel: 'Unduh ILA Platform Android (.apk)',
       steps: [
         {
           title: 'Pasang file APK di HP Android',
-          body: 'Buka file RekaviaConnector.apk yang diunduh. Jika Android meminta izin, aktifkan Install unknown apps untuk browser Anda.',
+          body: 'Buka file APK ILA Platform yang diunduh. Jika Android meminta izin, aktifkan Install unknown apps untuk browser Anda.',
         },
         {
           title: 'Login dan nyalakan konektor',
@@ -140,13 +140,13 @@ function getGuideContent(kind: ConnectorGuideKind): {
       },
       {
         title: 'Pasang ke 1 chart dan muat file .set',
-        body: 'Buat akun MT5 lewat tombol + Hubungkan Akun atau klik Token MT5 EA pada kartu akun untuk mengunduh file .set. Tarik RekaviaConnector ke satu chart mana saja, buka tab Inputs, klik Load pilih file .set, lalu klik OK.',
+        body: 'Buat akun MT5 lewat tombol + Hubungkan Akun atau klik Token MT5 EA pada kartu akun untuk mengunduh file .set. Tarik ILAConnector ke satu chart mana saja, buka tab Inputs, klik Load pilih file .set, lalu klik OK.',
       },
     ],
     extraTitle: 'Jika status MT5 belum berubah hijau',
     extraItems: [
       'Pastikan tombol Algo Trading di toolbar atas MT5 menyala hijau.',
-      'Jika di tab Experts muncul kode 4014, cek kembali alamat https://rekavia.com di daftar Allow WebRequest.',
+      'Jika di tab Experts muncul kode 4014, cek kembali alamat https://ilatrading.com di daftar Allow WebRequest.',
       'Pastikan pair yang Anda pakai tampil pada jendela Market Watch MT5.',
     ],
   }

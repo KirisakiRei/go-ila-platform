@@ -207,7 +207,7 @@ func ensureWebView2Runtime(ctx context.Context, logs *engine.RingLog) bool {
 		return false
 	}
 
-	setupPath := filepath.Join(os.TempDir(), fmt.Sprintf("RekaviaWebView2Setup-%d.exe", time.Now().Unix()))
+	setupPath := filepath.Join(os.TempDir(), fmt.Sprintf("ILAWebView2Setup-%d.exe", time.Now().Unix()))
 	defer func() { _ = os.Remove(setupPath) }()
 
 	if err := downloadWebView2Bootstrapper(ctx, setupPath); err != nil {

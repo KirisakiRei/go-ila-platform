@@ -1303,7 +1303,7 @@ func (s *connectorService) BuildMT5SetContent(ctx context.Context, userID, accou
 		return "", "", apperror.ErrNotFound
 	}
 	if strings.TrimSpace(serverURL) == "" {
-		serverURL = "https://rekavia.com"
+		serverURL = "https://ilatrading.com"
 	}
 	if strings.TrimSpace(rawToken) == "" {
 		rawToken = "TEMPEL_TOKEN_KONEKTOR_ANDA"
@@ -1313,13 +1313,13 @@ func (s *connectorService) BuildMT5SetContent(ctx context.Context, userID, accou
 		safeLabel = "mt5"
 	}
 	content := fmt.Sprintf(
-		"; Rekavia MT5 Connector Config (%s)\r\nInpConnectorToken=%s\r\nInpServerURL=%s\r\nInpMagicNumber=%d\r\nInpMaxJitterMs=1500\r\nInpAllowCustomPrefixSuffix=true\r\nInpAutoLocalBridge=true\r\n",
+		"; ILA Platform MT5 Connector Config (%s)\r\nInpConnectorToken=%s\r\nInpServerURL=%s\r\nInpMagicNumber=%d\r\nInpMaxJitterMs=1500\r\nInpAllowCustomPrefixSuffix=true\r\nInpAutoLocalBridge=true\r\n",
 		account.Label,
 		strings.TrimSpace(rawToken),
 		strings.TrimRight(strings.TrimSpace(serverURL), "/"),
 		account.ConnectorMagic,
 	)
-	return fmt.Sprintf("rekavia-%s.set", safeLabel), content, nil
+	return fmt.Sprintf("ila-%s.set", safeLabel), content, nil
 }
 
 func (s *connectorService) Notify(accountID string) {

@@ -44,7 +44,7 @@ export function ConnectorDownloadsCard({ tier }: { tier: Tier }) {
   const { data: downloads } = useConnectorDownloads(allowed)
   const isInsideDesktop = Boolean(getDesktopBridge())
   const isInsideAndroid =
-    typeof window !== 'undefined' && Boolean(window.RekaviaNative)
+    typeof window !== 'undefined' && Boolean(window.ILANative ?? window.RekaviaNative)
   const [expanded, setExpanded] = useState(false)
   const [guideState, setGuideState] = useState<{
     kind: ConnectorGuideKind
@@ -81,19 +81,19 @@ export function ConnectorDownloadsCard({ tier }: { tier: Tier }) {
     {
       id: 'desktop-win',
       available: false,
-      filename: 'RekaviaConnector.exe',
+      filename: 'ILAConnector.exe',
       download_url: '/api/v1/connectors/downloads/desktop-win',
     },
     {
       id: 'android-apk',
       available: false,
-      filename: 'RekaviaConnector.apk',
+      filename: 'ILAConnector.apk',
       download_url: '/api/v1/connectors/downloads/android-apk',
     },
     {
       id: 'mt5-ea',
       available: false,
-      filename: 'RekaviaConnector.mq5',
+      filename: 'ILAConnector.mq5',
       download_url: '/api/v1/connectors/downloads/mt5-ea',
     },
   ]

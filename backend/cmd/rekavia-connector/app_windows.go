@@ -98,7 +98,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	}
 	defer w.Destroy()
 
-	allowedHost := "rekavia.com"
+	allowedHost := "ilatrading.com"
 	if parsed, err := url.Parse(snap.ServerURL); err == nil && parsed.Hostname() != "" {
 		allowedHost = strings.ToLower(parsed.Hostname())
 	}
@@ -589,11 +589,11 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		}()
 	})
 
-	// Ekspos window.RekaviaDesktop HANYA pada host server tepercaya; hapus binding global
-	// pada halaman eksternal (mis. halaman login OAuth cTrader).
+	// Ekspos window.ILADesktop (+ alias window.RekaviaDesktop) HANYA pada host server tepercaya;
+	// hapus binding global pada halaman eksternal (mis. halaman login OAuth cTrader).
 	initScript := fmt.Sprintf(`(function(){
 		var host = (window.location && window.location.hostname || '').toLowerCase();
-		var trusted = (host === %q || host === 'rekavia.com' || host === 'localhost' || host === '127.0.0.1');
+		var trusted = (host === %q || host === 'ilatrading.com' || host === 'rekavia.com' || host === 'localhost' || host === '127.0.0.1');
 		var rpc = window.__ilaRpc;
 		try { delete window.__ilaRpc; } catch(e){}
 		if (!trusted || typeof rpc !== 'function') {
@@ -639,34 +639,32 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		function toJSON(obj) {
 			return typeof obj === 'string' ? obj : JSON.stringify(obj);
 		}
-		Object.defineProperty(window, 'RekaviaDesktop', {
-			configurable: false,
-			writable: false,
-			value: Object.freeze({
-				isDesktopApp: function(){ return true; },
-				getStatus: function(){ return call('getStatus'); },
-				setPaused: function(p){ return call('setPaused', p ? 'true' : 'false'); },
-				upsertAccount: function(obj){ return call('upsertAccount', toJSON(obj)); },
-				deleteAccount: function(id){ return call('deleteAccount', String(id || '')); },
-				getSettings: function(){ return call('getSettings'); },
-				setAutoStartup: function(v){ return call('setAutoStartup', v ? 'true' : 'false'); },
-				setStartMinimized: function(v){ return call('setStartMinimized', v ? 'true' : 'false'); },
-				createShortcuts: function(){ return call('createShortcuts'); },
-				openExternal: function(u){ return call('openExternal', String(u || '')); },
-				quitApp: function(){ return call('quitApp'); },
-				getUpdateState: function(){ return call('getUpdateState'); },
-				checkForUpdates: function(){ return call('checkForUpdates'); },
-				restartToUpdate: function(){ return call('restartToUpdate'); },
-				discoverMT5: function(){ return call('discoverMT5'); },
-				browseMT5Folder: function(){ return call('browseMT5Folder'); },
-				installMT5: function(obj){ return call('installMT5', toJSON(obj)); },
-				getMT5AutoLaunch: function(){ return call('getMT5AutoLaunch'); },
-				setMT5AutoLaunch: function(accountId, enabled){ return call('setMT5AutoLaunch', toJSON({ account_id: String(accountId || ''), enabled: Boolean(enabled) })); },
-				getNotificationPrefs: function(){ return call('getNotificationPrefs'); },
-				setNotificationPrefs: function(obj){ return call('setNotificationPrefs', toJSON(obj)); },
-				sendTestNotification: function(){ return call('sendTestNotification'); }
-			})
+		var bridge = Object.freeze({
+			isDesktopApp: function(){ return true; },
+			getStatus: function(){ return call('getStatus'); },
+			setPaused: function(p){ return call('setPaused', p ? 'true' : 'false'); },
+			upsertAccount: function(obj){ return call('upsertAccount', toJSON(obj)); },
+			deleteAccount: function(id){ return call('deleteAccount', String(id || '')); },
+			getSettings: function(){ return call('getSettings'); },
+			setAutoStartup: function(v){ return call('setAutoStartup', v ? 'true' : 'false'); },
+			setStartMinimized: function(v){ return call('setStartMinimized', v ? 'true' : 'false'); },
+			createShortcuts: function(){ return call('createShortcuts'); },
+			openExternal: function(u){ return call('openExternal', String(u || '')); },
+			quitApp: function(){ return call('quitApp'); },
+			getUpdateState: function(){ return call('getUpdateState'); },
+			checkForUpdates: function(){ return call('checkForUpdates'); },
+			restartToUpdate: function(){ return call('restartToUpdate'); },
+			discoverMT5: function(){ return call('discoverMT5'); },
+			browseMT5Folder: function(){ return call('browseMT5Folder'); },
+			installMT5: function(obj){ return call('installMT5', toJSON(obj)); },
+			getMT5AutoLaunch: function(){ return call('getMT5AutoLaunch'); },
+			setMT5AutoLaunch: function(accountId, enabled){ return call('setMT5AutoLaunch', toJSON({ account_id: String(accountId || ''), enabled: Boolean(enabled) })); },
+			getNotificationPrefs: function(){ return call('getNotificationPrefs'); },
+			setNotificationPrefs: function(obj){ return call('setNotificationPrefs', toJSON(obj)); },
+			sendTestNotification: function(){ return call('sendTestNotification'); }
 		});
+		Object.defineProperty(window, 'ILADesktop', { configurable: false, writable: false, value: bridge });
+		Object.defineProperty(window, 'RekaviaDesktop', { configurable: false, writable: false, value: bridge });
 	})();`, allowedHost)
 
 	w.Init(initScript)

@@ -350,7 +350,7 @@ func helpEN() Seed {
 				Key:   "kontak",
 				Kind:  KindProse,
 				Title: "Still need direct support?",
-				Body: `Email our support team at **dukungan@rekavia.com**. Include your account email address and invoice number (for billing questions) so we can trace the issue quickly.
+				Body: `Email our support team at **support@ilatrading.com**. Include your account email address and invoice number (for billing questions) so we can trace the issue quickly.
 
 Support operates on business days. For technical issues affecting live execution, add "URGENT" to your email subject.`,
 			},

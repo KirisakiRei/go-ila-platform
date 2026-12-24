@@ -79,7 +79,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
 
   const desktopBridge = getDesktopBridge()
   const androidBridge =
-    typeof window !== 'undefined' && window.RekaviaNative ? window.RekaviaNative : null
+    typeof window !== 'undefined' ? (window.ILANative ?? window.RekaviaNative ?? null) : null
   const isNativeApp = Boolean(desktopBridge || androidBridge)
   const isCrypto = isCryptoBrokerType(account.broker_type)
   const canOneClickLocal = !isCrypto && account.broker_type !== 'mt5' && isNativeApp
@@ -656,7 +656,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
           }
           description={
             account.broker_type === 'mt5'
-              ? 'Buat token untuk menghubungkan akun ini ke EA RekaviaConnector di MetaTrader 5.'
+              ? 'Buat token untuk menghubungkan akun ini ke EA ILAConnector di MetaTrader 5.'
               : `Buat token untuk menghubungkan akun ${brokerDisplayName(account.broker_type)} ini ke Windows Desktop atau Android APK agar order memakai IP perangkat Anda. Lewati jika Anda menggunakan Server Cloud.`
           }
           footer={
@@ -741,7 +741,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                 Membuat token baru akan langsung memutus perangkat lama agar tidak terjadi order
                 ganda. Tempel token ke{' '}
                 {account.broker_type === 'mt5'
-                  ? 'EA RekaviaConnector di MT5.'
+                  ? 'EA ILAConnector di MT5.'
                   : 'aplikasi Windows Desktop atau Android APK ILA Platform.'}
               </p>
             )}

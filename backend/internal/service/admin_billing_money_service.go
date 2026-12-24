@@ -572,7 +572,7 @@ func (s *adminBillingService) CreateSandboxPayment(ctx context.Context, actor Ad
 	now := s.now()
 	email := strings.TrimSpace(req.CustomerEmail)
 	if email == "" {
-		email = "sandbox-admin@rekavia.com"
+		email = "sandbox-admin@ilatrading.com"
 	}
 	name := strings.TrimSpace(req.CustomerName)
 	if name == "" {

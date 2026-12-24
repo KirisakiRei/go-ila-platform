@@ -54,8 +54,18 @@
 
 	# www diarahkan permanen ke domain utama agar cookie sesi tidak terbagi
 	# ke dua host dan tautan yang dibagikan selalu satu bentuk.
-	@www host www.rekavia.com
-	redir @www https://rekavia.com{uri} permanent
+	@wwwIla host www.ilatrading.com
+	redir @wwwIla https://ilatrading.com{uri} permanent
+
+	# Smart Redirect dari domain lama (rekavia.com) ke domain baru (ilatrading.com).
+	# Jalur konektor lokal (MT5 EA, Desktop, Android), auto-updater, webhook pembayaran,
+	# webhook Telegram, dan /health sengaja dikecualikan agar klien & integrasi aktif
+	# yang masih mengarah ke rekavia.com tetap terlayani tanpa putus.
+	@rekaviaWeb {
+		host rekavia.com www.rekavia.com
+		not path /api/v1/connector/* /api/v1/connectors/* /api/v1/webhook/* /api/v1/telegram/webhook /health
+	}
+	redir @rekaviaWeb https://ilatrading.com{uri} permanent
 
 	# -----------------------------------------------------------------------
 	# Tameng Host asing.
@@ -74,7 +84,7 @@
 	# Jawabannya 404, bukan 421: pemindai tidak perlu tahu bahwa ada virtual
 	# host lain yang bisa dituju dengan Host yang tepat.
 	# -----------------------------------------------------------------------
-	@hostAsing not host rekavia.com www.rekavia.com
+	@hostAsing not host rekavia.com www.rekavia.com ilatrading.com www.ilatrading.com
 	handle @hostAsing {
 		error 404
 	}

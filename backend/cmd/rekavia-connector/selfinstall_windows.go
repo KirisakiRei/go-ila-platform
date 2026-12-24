@@ -21,7 +21,7 @@ import (
 const (
 	uninstallRegPath    = `Software\Microsoft\Windows\CurrentVersion\Uninstall\ILAPlatform`
 	installFolderName   = "ILA Platform"
-	installedBinaryName = "RekaviaConnector.exe"
+	installedBinaryName = "ILAConnector.exe"
 )
 
 // canonicalInstallDir mengembalikan folder instalasi tetap per-user (%LOCALAPPDATA%\Programs\ILA Platform)
@@ -226,7 +226,7 @@ func findOtherConnectorPIDs() []uint32 {
 	for {
 		if entry.ProcessID != selfPID {
 			name := strings.ToLower(windows.UTF16ToString(entry.ExeFile[:]))
-			if strings.HasPrefix(name, "rekaviaconnector") && strings.HasSuffix(name, ".exe") {
+			if (strings.HasPrefix(name, "ilaconnector") || strings.HasPrefix(name, "ila-platform-desktop") || strings.HasPrefix(name, "rekaviaconnector")) && strings.HasSuffix(name, ".exe") {
 				pids = append(pids, entry.ProcessID)
 			}
 		}

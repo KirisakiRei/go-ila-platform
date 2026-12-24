@@ -411,7 +411,7 @@ func isTrustedConnectorHost(rawURL, allowedHost string) bool {
 	if scheme != "https" {
 		return false
 	}
-	if host == "rekavia.com" || (allowedHost != "" && host == strings.ToLower(allowedHost)) {
+	if host == "ilatrading.com" || host == "rekavia.com" || (allowedHost != "" && host == strings.ToLower(allowedHost)) {
 		return true
 	}
 	return false

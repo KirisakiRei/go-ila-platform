@@ -350,7 +350,7 @@ func help() Seed {
 				Key:   "kontak",
 				Kind:  KindProse,
 				Title: "Masih butuh bantuan langsung?",
-				Body: `Hubungi tim dukungan kami melalui email ke **dukungan@rekavia.com**. Sertakan alamat email akun dan nomor invoice (jika terkait tagihan) agar tim kami dapat langsung menelusuri kendala Anda.
+				Body: `Hubungi tim dukungan kami melalui email ke **support@ilatrading.com**. Sertakan alamat email akun dan nomor invoice (jika terkait tagihan) agar tim kami dapat langsung menelusuri kendala Anda.
 
 Tim dukungan beroperasi pada hari kerja. Untuk kendala teknis yang memengaruhi eksekusi, cantumkan kata "URGENT" pada subjek email.`,
 			},

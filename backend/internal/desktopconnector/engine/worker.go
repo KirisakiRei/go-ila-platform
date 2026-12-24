@@ -560,7 +560,7 @@ func (w *accountWorker) connectWSOnce(ctx context.Context) error {
 		w.notifyConnChangeLocked(ctx, true, "")
 	}
 	w.mu.Unlock()
-	w.logs.Add("INFO", w.acc.Label, "WebSocket terhubung real-time ke server Rekavia")
+	w.logs.Add("INFO", w.acc.Label, "WebSocket terhubung real-time ke server ILA Platform")
 
 	// Tutup koneksi segera saat ctx dibatalkan agar ReadMessage tidak tertahan.
 	done := make(chan struct{})

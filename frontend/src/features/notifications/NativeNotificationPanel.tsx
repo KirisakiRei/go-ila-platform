@@ -57,7 +57,7 @@ function ToggleRow({
 export function NativeNotificationPanel() {
   const platform = getAppPlatform()
   const desktop = getDesktopBridge()
-  const android = typeof window !== 'undefined' ? window.RekaviaNative ?? null : null
+  const android = typeof window !== 'undefined' ? (window.ILANative ?? window.RekaviaNative ?? null) : null
 
   const supportsPrefs =
     (platform === 'desktop' && typeof desktop?.getNotificationPrefs === 'function') ||

@@ -189,8 +189,9 @@ func buildMT5TerminalInfo(id, installDir, dataDir string, portable bool, running
 		}
 	}
 
-	eaPath := filepath.Join(dataDir, "MQL5", "Experts", "RekaviaConnector.ex5")
-	_, eaErr := os.Stat(eaPath)
+	_, eaErrNew := os.Stat(filepath.Join(dataDir, "MQL5", "Experts", "ILAConnector.ex5"))
+	_, eaErrOld := os.Stat(filepath.Join(dataDir, "MQL5", "Experts", "RekaviaConnector.ex5"))
+	eaInstalled := eaErrNew == nil || eaErrOld == nil
 
 	exeNorm := strings.ToLower(filepath.Clean(filepath.Join(installDir, "terminal64.exe")))
 	running := len(runningByExe[exeNorm]) > 0
@@ -210,7 +211,7 @@ func buildMT5TerminalInfo(id, installDir, dataDir string, portable bool, running
 		Server:         server,
 		HasLogin:       login != "" && login != "0",
 		ExpertsEnabled: expertsEnabled,
-		EAInstalled:    eaErr == nil,
+		EAInstalled:    eaInstalled,
 		Running:        running,
 		DefaultSymbol:  detectMT5ChartSymbol(dataDir, profileName),
 	}
@@ -259,7 +260,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 	}
 	serverURL := strings.TrimRight(strings.TrimSpace(req.ServerURL), "/")
 	if serverURL == "" {
-		serverURL = "https://rekavia.com"
+		serverURL = "https://ilatrading.com"
 	}
 	if !isTrustedConnectorHost(serverURL, allowedHost) {
 		return MT5InstallResult{OK: false, Error: "URL server tidak tepercaya."}
@@ -271,7 +272,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 	if err := os.MkdirAll(expertsDir, 0o755); err != nil {
 		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder MQL5\\Experts. Pastikan izin folder MetaTrader 5 tidak dibatasi lalu coba lagi."}
 	}
-	eaDst := filepath.Join(expertsDir, "RekaviaConnector.ex5")
+	eaDst := filepath.Join(expertsDir, "ILAConnector.ex5")
 	eaStage := eaDst + ".stage"
 	defer os.Remove(eaStage)
 	if err := downloadMT5CompiledEA(ctx, serverURL+"/api/v1/connectors/downloads/mt5-ea", token, eaStage); err != nil {
@@ -287,7 +288,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder MQL5\\Presets. Pastikan izin folder MetaTrader 5 tidak dibatasi lalu coba lagi."}
 	}
 	shortID := sanitizeMT5ShortID(req.AccountID)
-	presetName := "Rekavia_" + shortID + ".set"
+	presetName := "ILA_" + shortID + ".set"
 	presetPath := filepath.Join(presetsDir, presetName)
 	setContent := fmt.Sprintf(
 		"; ILA Platform MT5 Auto Config (%s)\r\n"+
@@ -329,7 +330,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 				return errors.New("Gagal menyiapkan berkas EA sementara. Silakan coba pasang ulang.")
 			}
 			if wErr := os.WriteFile(eaDst, rawEA, 0o644); wErr != nil {
-				return errors.New("Gagal memasang berkas RekaviaConnector.ex5. Tutup MetaTrader 5 atau periksa antivirus lalu coba lagi.")
+				return errors.New("Gagal memasang berkas ILAConnector.ex5. Tutup MetaTrader 5 atau periksa antivirus lalu coba lagi.")
 			}
 			_ = os.Remove(eaStage)
 		}
@@ -461,7 +462,7 @@ func downloadMT5CompiledEA(ctx context.Context, downloadURL, bearerToken, dstPat
 	// Pastikan yang diunduh adalah binary .ex5, bukan teks sumber .mq5 atau halaman HTML.
 	head := strings.TrimSpace(string(data[:minInt(len(data), 128)]))
 	if strings.HasPrefix(head, "//+") || strings.HasPrefix(strings.ToLower(head), "<!doctype") || strings.HasPrefix(strings.ToLower(head), "<html") {
-		return errors.New("file binary RekaviaConnector.ex5 belum tersedia di server (masih berupa source .mq5)")
+		return errors.New("file binary ILAConnector.ex5 belum tersedia di server (masih berupa source .mq5)")
 	}
 
 	tmp := dstPath + ".tmp"
@@ -630,8 +631,8 @@ func parseCommonIniProfile(content string) string {
 func buildMT5ExpertBlock(token, serverURL string, magicNumber int64) string {
 	return fmt.Sprintf(
 		"<expert>\r\n"+
-			"name=RekaviaConnector\r\n"+
-			"path=Experts\\RekaviaConnector.ex5\r\n"+
+			"name=ILAConnector\r\n"+
+			"path=Experts\\ILAConnector.ex5\r\n"+
 			"expertmode=1\r\n"+
 			"<inputs>\r\n"+
 			"InpConnectorToken=%s\r\n"+
@@ -770,7 +771,8 @@ func upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL stri
 			continue
 		}
 		txt := decodeTextAuto(raw)
-		if strings.Contains(strings.ToLower(txt), "name=rekaviaconnector") {
+		lowerTxt := strings.ToLower(txt)
+		if strings.Contains(lowerTxt, "name=ilaconnector") || strings.Contains(lowerTxt, "name=rekaviaconnector") {
 			existingRekaviaFile = name
 			updated := replaceOrAppendExpertBlock(txt, expertBlock)
 			// Jika chart host lama masih "EURUSD" polos sementara broker memakai simbol lain
@@ -1197,19 +1199,21 @@ func autoLaunchConfiguredMT5(
 }
 
 // findMT5TerminalByAccountPreset mencari terminal MT5 lokal yang memiliki preset
-// Rekavia_<shortID>.set agar akun MT5 lama tetap dapat menyalakan auto-launch tanpa pasang ulang.
+// ILA_<shortID>.set (atau Rekavia_<shortID>.set lama) agar akun MT5 tetap dapat menyalakan auto-launch tanpa pasang ulang.
 func findMT5TerminalByAccountPreset(accountID string) *MT5TerminalInfo {
 	shortID := sanitizeMT5ShortID(accountID)
-	presetFile := "Rekavia_" + shortID + ".set"
+	presetCandidates := []string{"ILA_" + shortID + ".set", "Rekavia_" + shortID + ".set"}
 	res := DiscoverMT5Terminals()
 	for i := range res.Terminals {
 		term := res.Terminals[i]
 		if strings.TrimSpace(term.DataDir) == "" {
 			continue
 		}
-		p := filepath.Join(term.DataDir, "MQL5", "Presets", presetFile)
-		if info, err := os.Stat(p); err == nil && !info.IsDir() {
-			return &term
+		for _, presetFile := range presetCandidates {
+			p := filepath.Join(term.DataDir, "MQL5", "Presets", presetFile)
+			if info, err := os.Stat(p); err == nil && !info.IsDir() {
+				return &term
+			}
 		}
 	}
 	return nil

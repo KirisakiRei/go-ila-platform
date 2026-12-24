@@ -41,7 +41,7 @@ func main() {
 	}()
 
 	minimized := flag.Bool("minimized", false, "mulai langsung tersembunyi di System Tray")
-	serverFlag := flag.String("server", "", "timpa alamat server Rekavia (default https://rekavia.com)")
+	serverFlag := flag.String("server", "", "timpa alamat server ILA Platform (default https://ilatrading.com)")
 	uninstallFlag := flag.Bool("uninstall", false, "hapus ILA Platform Desktop dari perangkat ini")
 	quietFlag := flag.Bool("quiet", false, "mode sunyi untuk uninstall")
 	portableFlag := flag.Bool("portable", false, "jalankan tanpa menyalin ke folder instalasi tetap")

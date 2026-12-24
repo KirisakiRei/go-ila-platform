@@ -24,7 +24,7 @@ import { useCreateMT5Account } from '@/lib/queries'
 import { canAutoExecute, canUseLocalConnector } from '@/lib/tier'
 import type { ConnectorHealth, ConnectorTokenResult, Tier } from '@/types/api'
 
-const WEBREQUEST_URL = 'https://rekavia.com'
+const WEBREQUEST_URL = 'https://ilatrading.com'
 
 function CopyChip({ value, label }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false)
@@ -389,7 +389,7 @@ export function Mt5SetupWizard({
                       3
                     </span>
                     <span>
-                      Tarik RekaviaConnector ke satu chart mana saja, buka tab Inputs, klik Load untuk
+                      Tarik ILAConnector ke satu chart mana saja, buka tab Inputs, klik Load untuk
                       memilih file <code>.set</code> tadi, lalu klik OK. Satu chart sudah menangani
                       semua pair.
                     </span>
@@ -407,7 +407,7 @@ export function Mt5SetupWizard({
                 {showTroubleshoot && (
                   <ul className="list-disc space-y-1 pl-4 text-[11px] text-muted-foreground">
                     <li>Pastikan tombol Algo Trading di toolbar atas MT5 menyala hijau.</li>
-                    <li>Jika muncul error 4014 di tab Experts, periksa lagi alamat <code>https://rekavia.com</code> pada daftar Allow WebRequest.</li>
+                    <li>Jika muncul error 4014 di tab Experts, periksa lagi alamat <code>https://ilatrading.com</code> pada daftar Allow WebRequest.</li>
                     <li>Pastikan pair yang Anda pakai tampil di Market Watch MT5.</li>
                   </ul>
                 )}

@@ -59,7 +59,7 @@ const SYNONYM_MAP: Record<string, string[]> = {
   notif: ['notifikasi', 'telegram', 'alert'],
   alert: ['telegram', 'notifikasi', 'alerts'],
   alerts: ['telegram', 'notifikasi', 'alert'],
-  mt5: ['metatrader', 'ea', 'konektor', 'connector', 'desktop', 'rekaviaconnector'],
+  mt5: ['metatrader', 'ea', 'konektor', 'connector', 'desktop', 'ilaconnector', 'rekaviaconnector'],
   metatrader: ['mt5', 'ea', 'konektor', 'connector', 'desktop'],
   ea: ['mt5', 'metatrader', 'konektor', 'connector'],
   konektor: ['mt5', 'connector', 'desktop', 'offline'],

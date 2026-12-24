@@ -23,7 +23,7 @@ const (
 	// DefaultSubject dipakai bila VAPID_SUBJECT tidak disetel di environment.
 	// Apple Web Push (web.push.apple.com) mewajibkan klaim `sub` berawalan
 	// mailto: atau https:.
-	DefaultSubject = "mailto:notifikasi@rekavia.com"
+	DefaultSubject = "mailto:support@ilatrading.com"
 )
 
 var (

@@ -136,7 +136,7 @@ func randomBoundary() string {
 func randomMessageID(fromAddr string) string {
 	var buf [12]byte
 	_, _ = rand.Read(buf[:])
-	domain := "rekavia.com"
+	domain := "ilatrading.com"
 	if at := strings.LastIndex(fromAddr, "@"); at >= 0 && at+1 < len(fromAddr) {
 		domain = sanitizeHeader(fromAddr[at+1:])
 	}

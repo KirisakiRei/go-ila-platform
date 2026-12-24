@@ -158,7 +158,7 @@ func (u *desktopUpdater) CheckAndDownload(ctx context.Context) desktopUpdateStat
 		}
 		return '_'
 	}, entry.Version)
-	targetPath := filepath.Join(updatesDir, "RekaviaConnector-"+safeVer+".exe")
+	targetPath := filepath.Join(updatesDir, "ILAConnector-"+safeVer+".exe")
 
 	// Jika sudah terunduh sebelumnya dan SHA-256 cocok, langsung siap restart.
 	if fileMatchesSHA256(targetPath, expectedHash) {
@@ -446,17 +446,27 @@ func (u *desktopUpdater) syncMT5EA(ctx context.Context, entry *desktopManifestEn
 		return
 	}
 
-	var outdated []MT5TerminalInfo
+	type outdatedTarget struct {
+		term  MT5TerminalInfo
+		paths []string
+	}
+	var outdated []outdatedTarget
 	for _, term := range res.Terminals {
 		if !term.EAInstalled || strings.TrimSpace(term.DataDir) == "" {
 			continue
 		}
-		eaPath := filepath.Join(term.DataDir, "MQL5", "Experts", "RekaviaConnector.ex5")
-		if _, statErr := os.Stat(eaPath); statErr != nil {
-			continue
+		var paths []string
+		for _, eaName := range []string{"ILAConnector.ex5", "RekaviaConnector.ex5"} {
+			eaPath := filepath.Join(term.DataDir, "MQL5", "Experts", eaName)
+			if _, statErr := os.Stat(eaPath); statErr != nil {
+				continue
+			}
+			if !fileMatchesSHA256(eaPath, expectedHash) {
+				paths = append(paths, eaPath)
+			}
 		}
-		if !fileMatchesSHA256(eaPath, expectedHash) {
-			outdated = append(outdated, term)
+		if len(paths) > 0 {
+			outdated = append(outdated, outdatedTarget{term: term, paths: paths})
 		}
 	}
 	if len(outdated) == 0 {
@@ -522,15 +532,20 @@ func (u *desktopUpdater) syncMT5EA(ctx context.Context, entry *desktopManifestEn
 	}
 
 	updated := 0
-	for _, term := range outdated {
-		eaPath := filepath.Join(term.DataDir, "MQL5", "Experts", "RekaviaConnector.ex5")
-		if err := replaceFileAtomicallyOrOverwrite(eaPath, data); err != nil {
-			if u.logs != nil {
-				u.logs.Add("WARN", "Updater", fmt.Sprintf("Gagal memperbarui EA di %s: %v", term.Name, err))
+	for _, target := range outdated {
+		termUpdated := false
+		for _, eaPath := range target.paths {
+			if err := replaceFileAtomicallyOrOverwrite(eaPath, data); err != nil {
+				if u.logs != nil {
+					u.logs.Add("WARN", "Updater", fmt.Sprintf("Gagal memperbarui EA di %s: %v", target.term.Name, err))
+				}
+				continue
 			}
-			continue
+			termUpdated = true
 		}
-		updated++
+		if termUpdated {
+			updated++
+		}
 	}
 	if updated > 0 && u.logs != nil {
 		ver := strings.TrimSpace(entry.Version)
@@ -629,7 +644,7 @@ func extractMT5ConnectorTokens(dataDir string) []string {
 				continue
 			}
 			lower := strings.ToLower(e.Name())
-			if !strings.HasPrefix(lower, "rekavia_") || !strings.HasSuffix(lower, ".set") {
+			if (!strings.HasPrefix(lower, "ila_") && !strings.HasPrefix(lower, "rekavia_")) || !strings.HasSuffix(lower, ".set") {
 				continue
 			}
 			if raw, rErr := os.ReadFile(filepath.Join(presetsDir, e.Name())); rErr == nil {
@@ -662,7 +677,8 @@ func extractMT5ConnectorTokens(dataDir string) []string {
 					continue
 				}
 				txt := decodeTextAuto(raw)
-				if strings.Contains(strings.ToLower(txt), "name=rekaviaconnector") {
+				lowerTxt := strings.ToLower(txt)
+				if strings.Contains(lowerTxt, "name=ilaconnector") || strings.Contains(lowerTxt, "name=rekaviaconnector") {
 					addFromText(txt)
 				}
 			}

@@ -103,7 +103,7 @@ func Open(path string) (*Vault, error) {
 	v := &Vault{
 		path: path,
 		data: VaultData{
-			ServerURL: "https://rekavia.com",
+			ServerURL: "https://ilatrading.com",
 			DeviceID:  "win-" + uuid.NewString(),
 			Accounts:  []AccountConfig{},
 		},
@@ -127,8 +127,10 @@ func Open(path string) (*Vault, error) {
 	if err := json.Unmarshal(plain, &v.data); err != nil {
 		return nil, fmt.Errorf("format brankas tidak sah: %w", err)
 	}
-	if strings.TrimSpace(v.data.ServerURL) == "" {
-		v.data.ServerURL = "https://rekavia.com"
+	trimmedServer := strings.TrimRight(strings.TrimSpace(v.data.ServerURL), "/")
+	if trimmedServer == "" || strings.EqualFold(trimmedServer, "https://rekavia.com") || strings.EqualFold(trimmedServer, "https://www.rekavia.com") {
+		v.data.ServerURL = "https://ilatrading.com"
+		_ = v.saveLocked()
 	}
 	if strings.TrimSpace(v.data.DeviceID) == "" {
 		v.data.DeviceID = "win-" + uuid.NewString()

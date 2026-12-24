@@ -379,11 +379,11 @@ function HelpHubView({
                 </Link>
               )}
               <a
-                href="mailto:dukungan@rekavia.com"
+                href="mailto:support@ilatrading.com"
                 className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
               >
                 <Mail className="h-4 w-4" aria-hidden="true" />
-                dukungan@rekavia.com
+                support@ilatrading.com
               </a>
             </div>
           </div>
@@ -956,7 +956,7 @@ function HelpTopicView({
                     {isEN ? 'All topics' : 'Semua panduan'}
                   </Link>
                   <a
-                    href="mailto:dukungan@rekavia.com"
+                    href="mailto:support@ilatrading.com"
                     className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-primary px-3.5 py-2 text-[13px] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                   >
                     {isEN ? 'Contact support' : 'Hubungi dukungan'}
@@ -1419,10 +1419,10 @@ function HelpUnknownTopic({ surface, lang }: { surface: HelpSurface; lang: Publi
             {isEN ? 'Back to Help Center' : 'Kembali ke Pusat Bantuan'}
           </Link>
           <a
-            href="mailto:dukungan@rekavia.com"
+            href="mailto:support@ilatrading.com"
             className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-border bg-card px-4 py-2 text-[13.5px] font-medium text-foreground transition-colors hover:bg-secondary"
           >
-            dukungan@rekavia.com
+            support@ilatrading.com
           </a>
         </div>
       </div>

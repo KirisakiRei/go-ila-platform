@@ -991,7 +991,7 @@ export function CheckoutMobileView({
             <div className="flex items-start gap-2">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-                Invoice resmi tercatat di sistem Rekavia dan dapat diunduh kapan saja dari Riwayat Tagihan.
+                Invoice resmi tercatat di sistem ILA Platform dan dapat diunduh kapan saja dari Riwayat Tagihan.
               </p>
             </div>
           </div>

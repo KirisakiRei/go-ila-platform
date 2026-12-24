@@ -153,13 +153,14 @@ export interface RekaviaDesktopBridge {
 
 declare global {
   interface Window {
+    ILADesktop?: RekaviaDesktopBridge
     RekaviaDesktop?: RekaviaDesktopBridge
   }
 }
 
 export function getDesktopBridge(): RekaviaDesktopBridge | null {
-  if (typeof window === 'undefined' || !window.RekaviaDesktop) return null
-  return window.RekaviaDesktop
+  if (typeof window === 'undefined') return null
+  return window.ILADesktop ?? window.RekaviaDesktop ?? null
 }
 
 export function bootstrapToLocalConfig(res: ConnectorBootstrapResult): Record<string, unknown> {

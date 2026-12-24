@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//| RekaviaConnector.mq5                                             |
+//| ILAConnector.mq5                                                 |
 //| Local Connector EA untuk MetaTrader 5 (Zero DLL, Zero Leak)      |
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
@@ -13,8 +13,8 @@
 #include "include\LotCalculator.mqh"
 #include "include\HttpClient.mqh"
 
-input string InpConnectorToken          = "";                    // Connector Token dari rekavia.com/app/akun
-input string InpServerURL               = "https://rekavia.com"; // URL Server Rekavia
+input string InpConnectorToken          = "";                       // Connector Token dari ilatrading.com/app/akun
+input string InpServerURL               = "https://ilatrading.com"; // URL Server ILA Platform
 input long   InpMagicNumber             = 0;                     // Magic Number unik akun (dari file .set)
 input int    InpMaxJitterMs             = 300;                   // Jeda acak ringan (ms) anti-serempak (0..3000)
 input bool   InpAllowCustomPrefixSuffix = true;                  // Cocokkan suffix simbol broker otomatis (.r, .raw, GOLD, dll.)
@@ -244,7 +244,7 @@ void RehydrateTrackedFromHeartbeat(const string resp)
       double sigEntry = JsonGetDouble(posItems[idx], "signal_entry_price", 0.0);
 
       TrackPosition(ticket, brokerSym, side, openPrice, initSL, initLots, slCount, slTrig, slMove, partialCount, pTrig, pPct, slStep, pStep, sigEntry);
-      Print("[Rekavia] Memulihkan proteksi posisi #", ticket, " (", brokerSym, " SL=", slStep, "/", slCount, " Partial=", pStep, "/", partialCount, ")");
+      Print("[ILA] Memulihkan proteksi posisi #", ticket, " (", brokerSym, " SL=", slStep, "/", slCount, " Partial=", pStep, "/", partialCount, ")");
    }
 }
 
@@ -296,22 +296,22 @@ void SendHeartbeat(const bool includeSymbols)
    else if(code == 409)
    {
       g_heartbeatBackoffSec = 10;
-      Print("[Rekavia] KONFLIK LEASE: token akun ini sudah aktif di chart/PC lain. Lepas salah satu EA.");
+      Print("[ILA] KONFLIK LEASE: token akun ini sudah aktif di chart/PC lain. Lepas salah satu EA.");
    }
    else if(code == 403)
    {
       g_heartbeatBackoffSec = 10;
-      Print("[Rekavia] TOKEN TERIKAT: token ini sudah dikunci ke nomor akun MT5 lain.");
+      Print("[ILA] TOKEN TERIKAT: token ini sudah dikunci ke nomor akun MT5 lain.");
    }
    else if(code == 401)
    {
       g_heartbeatBackoffSec = 10;
-      Print("[Rekavia] TOKEN TIDAK SAH: periksa InpConnectorToken di rekavia.com/app/akun.");
+      Print("[ILA] TOKEN TIDAK SAH: periksa InpConnectorToken di ilatrading.com/app/akun.");
    }
    else if(code == -1)
    {
       g_heartbeatBackoffSec = 3;
-      Print("[Rekavia] Gagal koneksi: buka aplikasi ILA Platform Desktop di PC ini, atau tambahkan ", g_baseURL, " ke Tools -> Options -> Expert Advisors -> Allow WebRequest.");
+      Print("[ILA] Gagal koneksi: buka aplikasi ILA Platform Desktop di PC ini, atau tambahkan ", g_baseURL, " ke Tools -> Options -> Expert Advisors -> Allow WebRequest.");
    }
    else
    {
@@ -427,7 +427,7 @@ void HandleOpenCommand(const string cmdJSON)
    int ackCode = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/commands/" + cmdID + "/ack", "{}", 5000, ackResp, lat);
    if(ackCode != 200)
    {
-      Print("[Rekavia] Perintah ", cmdID, " batal diklaim (HTTP ", ackCode, ")");
+      Print("[ILA] Perintah ", cmdID, " batal diklaim (HTTP ", ackCode, ")");
       return;
    }
 
@@ -794,12 +794,12 @@ int OnInit()
 {
    if(StringLen(InpConnectorToken) < 10)
    {
-      Print("[Rekavia] InpConnectorToken kosong. Tempel token dari https://rekavia.com/app/akun atau Load file .set.");
+      Print("[ILA] InpConnectorToken kosong. Tempel token dari https://ilatrading.com/app/akun atau Load file .set.");
       return INIT_PARAMETERS_INCORRECT;
    }
    if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
    {
-      Print("[Rekavia] Aktifkan tombol Algo Trading pada toolbar MT5 dan centang Allow Algo Trading pada tab Common.");
+      Print("[ILA] Aktifkan tombol Algo Trading pada toolbar MT5 dan centang Allow Algo Trading pada tab Common.");
    }
 
    g_autoLocalBridge = InpAutoLocalBridge;
@@ -815,7 +815,7 @@ int OnInit()
    SendHeartbeat(true);
    SendPositionsSync();
    EventSetMillisecondTimer(500);
-   Print("[Rekavia] Konektor MT5 aktif. DeviceID=", g_deviceID, " Server=", g_baseURL);
+   Print("[ILA] Konektor MT5 aktif. DeviceID=", g_deviceID, " Server=", g_baseURL);
    return INIT_SUCCEEDED;
 }
 
@@ -823,7 +823,7 @@ void OnDeinit(const int reason)
 {
    EventKillTimer();
    FlushRetryQueue(g_baseURL, InpConnectorToken, g_deviceID);
-   Print("[Rekavia] Konektor MT5 berhenti (reason=", reason, ")");
+   Print("[ILA] Konektor MT5 berhenti (reason=", reason, ")");
 }
 
 void OnTick()

@@ -334,10 +334,10 @@ function LegalHubPage({ lang, isAppPanel }: { lang: PublicLang; isAppPanel: bool
               {isEN ? 'Help Center' : 'Pusat Bantuan'}
             </Link>
             <a
-              href="mailto:dukungan@rekavia.com"
+              href="mailto:support@ilatrading.com"
               className="inline-flex min-h-[42px] items-center justify-center rounded-lg border border-border bg-secondary/40 px-4 py-2.5 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary"
             >
-              dukungan@rekavia.com
+              support@ilatrading.com
             </a>
           </div>
         </div>
@@ -609,7 +609,7 @@ function LegalDocumentPage({
                   {isEN ? 'All documents' : 'Semua dokumen'}
                 </Link>
                 <a
-                  href="mailto:dukungan@rekavia.com"
+                  href="mailto:support@ilatrading.com"
                   className="inline-flex min-h-[40px] items-center justify-center rounded-lg bg-primary px-3.5 py-2 text-[12.5px] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                 >
                   {isEN ? 'Contact support' : 'Hubungi dukungan'}

@@ -94,7 +94,7 @@ function getPillars(lang: PublicLang) {
 }
 
 /**
- * LandingPage adalah beranda situs publik Imaginary Liquidity (rekavia.com).
+ * LandingPage adalah beranda situs publik Imaginary Liquidity (ilatrading.com).
  *
  * Susunan beranda:
  *  1. Hero Utama (`#hero-band`)

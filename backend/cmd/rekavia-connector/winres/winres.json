@@ -10,10 +10,10 @@
     "#1": {
       "0409": {
         "identity": {
-          "name": "Rekavia.LocalConnector",
+          "name": "ILAPlatform.LocalConnector",
           "version": "1.0.0.0"
         },
-        "description": "Rekavia Local Connector for cTrader and Match-Trader",
+        "description": "ILA Platform Desktop Connector for MT5, cTrader, and Match-Trader",
         "minimum-os": "win10",
         "execution-level": "as invoker",
         "ui-access": false,
@@ -40,13 +40,13 @@
         },
         "info": {
           "0409": {
-            "CompanyName": "Rekavia (ILA)",
-            "FileDescription": "Rekavia Local Connector",
+            "CompanyName": "Imaginary Liquidity (ILA)",
+            "FileDescription": "ILA Platform Desktop Connector",
             "FileVersion": "1.0.0.0",
-            "InternalName": "RekaviaConnector",
-            "LegalCopyright": "Copyright (c) 2026 Rekavia",
-            "OriginalFilename": "RekaviaConnector.exe",
-            "ProductName": "Rekavia Local Connector",
+            "InternalName": "ILAConnector",
+            "LegalCopyright": "Copyright (c) 2026 Imaginary Liquidity",
+            "OriginalFilename": "ILAConnector.exe",
+            "ProductName": "ILA Platform Desktop",
             "ProductVersion": "1.0.0"
           }
         }

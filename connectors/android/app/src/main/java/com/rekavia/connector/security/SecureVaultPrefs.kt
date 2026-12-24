@@ -41,12 +41,18 @@ class SecureVaultPrefs(context: Context) {
         return hex
     }
 
-    fun getServerUrl(): String =
-        prefs.getString(KEY_SERVER_URL, BuildConfig.DEFAULT_SERVER_URL)
+    fun getServerUrl(): String {
+        val raw = prefs.getString(KEY_SERVER_URL, BuildConfig.DEFAULT_SERVER_URL)
             ?.trim()
             ?.trimEnd('/')
-            .takeUnless { it.isNullOrBlank() }
-            ?: BuildConfig.DEFAULT_SERVER_URL
+        if (raw.isNullOrBlank() || raw.equals("https://rekavia.com", ignoreCase = true) || raw.equals("https://www.rekavia.com", ignoreCase = true)) {
+            if (!raw.isNullOrBlank()) {
+                prefs.edit().putString(KEY_SERVER_URL, BuildConfig.DEFAULT_SERVER_URL).apply()
+            }
+            return BuildConfig.DEFAULT_SERVER_URL
+        }
+        return raw
+    }
 
     fun setServerUrl(url: String) {
         val cleaned = url.trim().trimEnd('/')
