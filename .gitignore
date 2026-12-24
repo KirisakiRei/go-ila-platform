@@ -25,12 +25,16 @@ connectors/android/out/
 connectors/android/.gradle/
 connectors/android/app/build/
 
-# Build frontend
+# Build frontend & situs publik Next.js
 node_modules/
 dist/
 .vite/
 .vitest/
 .impeccable/
+web/.next/
+web/out/
+web/next-env.d.ts
+*.tsbuildinfo
 
 # Database lokal
 *.db

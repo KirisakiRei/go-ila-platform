@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  ArrowUpRight,
   Bell,
   Bot,
   CheckCircle2,
@@ -21,7 +22,7 @@ import { PUSH_STATUS_QUERY_KEY } from '@/features/notifications/PushNotification
 import { ThemeSegmentedControl } from '@/components/layout/ThemeToggle'
 import { useUpdateNotes } from '@/features/releases/updateNotesContext'
 import { useTour } from '@/features/tour'
-import { getAppPlatform, isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
+import { getAppPlatform, isNativeConnectorApp, openExternalSafe, publicSiteUrl } from '@/lib/platform'
 import { pushApi } from '@/lib/push-notifications'
 import { useSignOut, useAuthContext } from '@/features/auth/hooks/use-auth'
 import { accountFlowApi } from '@/lib/auth-api'
@@ -67,7 +68,11 @@ function MenuRow({ icon: Icon, label, description, to, href, onClick, trailing, 
           {trailing}
         </span>
       )}
-      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+      {href ? (
+        <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      ) : (
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+      )}
     </>
   )
 
@@ -78,7 +83,7 @@ function MenuRow({ icon: Icon, label, description, to, href, onClick, trailing, 
 
   if (href) {
     return (
-      <a href={href} className={className}>
+      <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
         {inner}
       </a>
     )
@@ -280,14 +285,15 @@ export function SettingsMobileView() {
           icon={HelpCircle}
           label="Pusat Bantuan"
           description="Panduan fitur dashboard, konektor MT5, & risiko"
-          to="/panduan"
+          href={nativeApp ? undefined : publicSiteUrl('/bantuan')}
+          onClick={nativeApp ? () => openExternalSafe(publicSiteUrl('/bantuan')) : undefined}
         />
         <MenuRow
           icon={FileText}
           label="Legal & Risiko"
           description="Ketentuan layanan dan disclaimer trading"
-          href={nativeApp ? undefined : '/legal/risk'}
-          onClick={nativeApp ? () => openExternalSafe('/legal/risk') : undefined}
+          href={nativeApp ? undefined : publicSiteUrl('/legal/risk')}
+          onClick={nativeApp ? () => openExternalSafe(publicSiteUrl('/legal/risk')) : undefined}
         />
       </Group>
 

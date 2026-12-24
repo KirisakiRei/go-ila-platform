@@ -593,7 +593,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 	// hapus binding global pada halaman eksternal (mis. halaman login OAuth cTrader).
 	initScript := fmt.Sprintf(`(function(){
 		var host = (window.location && window.location.hostname || '').toLowerCase();
-		var trusted = (host === %q || host === 'ilatrading.com' || host === 'rekavia.com' || host === 'localhost' || host === '127.0.0.1');
+		var trusted = (host === %q || host === 'app.ilatrading.com' || host === 'api.ilatrading.com' || host === 'ilatrading.com' || host === 'rekavia.com' || host === 'localhost' || host === '127.0.0.1');
 		var rpc = window.__ilaRpc;
 		try { delete window.__ilaRpc; } catch(e){}
 		if (!trusted || typeof rpc !== 'function') {

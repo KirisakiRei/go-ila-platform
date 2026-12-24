@@ -38,6 +38,12 @@ type Config struct {
 	ServiceName string
 	HTTPPort    string
 	PublicURL   string
+	// AppURL adalah asal panel pelanggan (mis. https://app.ilatrading.com).
+	// Kosong berarti mengikuti PublicURL (mode domain tunggal / lokal).
+	AppURL string
+	// APIURL adalah asal API publik, konektor MT5/Desktop, & webhook (mis. https://api.ilatrading.com).
+	// Kosong berarti mengikuti PublicURL.
+	APIURL string
 
 	DBDSN           string
 	DBMaxIdleConns  int
@@ -227,6 +233,8 @@ func Load(service string) (*Config, error) {
 		ServiceName:         service,
 		HTTPPort:            env("HTTP_PORT", "8080"),
 		PublicURL:           env("PUBLIC_BASE_URL", "http://localhost:3000"),
+		AppURL:              env("APP_BASE_URL", ""),
+		APIURL:              env("API_BASE_URL", ""),
 		DBDSN:               env("DB_DSN", ""),
 		DBMaxIdleConns:      envInt("DB_MAX_IDLE_CONNS", 5),
 		DBMaxOpenConns:      envInt("DB_MAX_OPEN_CONNS", 20),
@@ -434,6 +442,22 @@ func (c *Config) LegacyMasterKeys() map[int]string {
 // IsProduction menandai konfigurasi produksi.
 func (c *Config) IsProduction() bool {
 	return strings.EqualFold(c.AppEnv, "production")
+}
+
+// EffectiveAppURL mengembalikan asal panel pelanggan (APP_BASE_URL atau jatuh ke PublicURL).
+func (c *Config) EffectiveAppURL() string {
+	if v := strings.TrimRight(strings.TrimSpace(c.AppURL), "/"); v != "" {
+		return v
+	}
+	return strings.TrimRight(strings.TrimSpace(c.PublicURL), "/")
+}
+
+// EffectiveAPIURL mengembalikan asal API/konektor/webhook (API_BASE_URL atau jatuh ke PublicURL).
+func (c *Config) EffectiveAPIURL() string {
+	if v := strings.TrimRight(strings.TrimSpace(c.APIURL), "/"); v != "" {
+		return v
+	}
+	return strings.TrimRight(strings.TrimSpace(c.PublicURL), "/")
 }
 
 // IsCommandCodeProvider mengembalikan true bila AI_PROVIDER memilih CommandCode.

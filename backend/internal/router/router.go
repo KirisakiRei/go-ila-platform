@@ -375,7 +375,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		accountRepo:      accountRepo,
 		subscriptionRepo: subscriptionRepo,
 	}
-	emailAccountService := service.NewEmailAccountService(emailAccountStore, auditRepo, cfg.PublicURL)
+	emailAccountService := service.NewEmailAccountService(emailAccountStore, auditRepo, cfg.EffectiveAppURL())
 
 	adminAuthService := service.NewAdminAuthService(service.AdminAuthDeps{
 		Users:      userRepo,
@@ -423,7 +423,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	}
 	healthHandler := handler.NewHealthHandler(cfg.ServiceName, readyCheck)
 	accountHandler := handler.NewAccountHandler(accountService)
-	connectorHandler := handler.NewConnectorHandler(connectorService, cfg.InternalSecret, cfg.PublicURL, cfg.ConnectorDownloadsDir)
+	connectorHandler := handler.NewConnectorHandler(connectorService, cfg.InternalSecret, cfg.EffectiveAPIURL(), cfg.ConnectorDownloadsDir)
 	pairHandler := handler.NewPairHandler(pairCatalogService, accountService)
 	riskHandler := handler.NewRiskHandler(service.NewRiskSimulator(accountService, pairCatalogService, nil))
 	strategySwitchHandler := handler.NewStrategySwitchHandler(strategySwitchService)
@@ -546,7 +546,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	}
 	telegramHandler := handler.NewTelegramHandler(telegramService, cfg.TelegramBotUsername, cfg.TelegramWebhookSecret, tgClient).
 		RequireSecret(cfg.IsProduction()).
-		WithMenu(service.NewTelegramMenuServiceWithRadar(journalRepo, runnerRepo, signalRepo, cfg.MaxDailyTrades), approveService, cfg.PublicURL, logger)
+		WithMenu(service.NewTelegramMenuServiceWithRadar(journalRepo, runnerRepo, signalRepo, cfg.MaxDailyTrades), approveService, cfg.EffectiveAppURL(), logger)
 	adminAuthHandler := handler.NewAdminAuthHandler(
 		adminAuthService,
 		middleware.NewLoginLimiter(),

@@ -189,6 +189,8 @@ services:
     networks: [platform]
     expose:
       - "3000"
+      - "3001"
+      - "3002"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
       interval: 30s

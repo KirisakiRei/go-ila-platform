@@ -16,7 +16,13 @@ import { BrokerLogo } from '@/features/accounts/components/BrokerLogo'
 import { Mt5SetupWizard } from '@/features/accounts/components/Mt5SetupWizard'
 import { accountApi, legalApi } from '@/lib/api'
 import { ApiError } from '@/lib/api-error'
-import { getAppPlatform, isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
+import {
+  getAppPlatform,
+  isNativeConnectorApp,
+  openExternalSafe,
+  publicSiteUrl,
+  resolveAppBasename,
+} from '@/lib/platform'
 import { useCreateAccount } from '@/lib/queries'
 import { canAutoExecute, canUseLocalConnector } from '@/lib/tier'
 import { useIsMobile } from '@/lib/use-mobile-viewport'
@@ -239,7 +245,9 @@ export function AccountForm({
   })
   const ctraderRedirectUri =
     ctraderRedirectQuery.data?.redirect_uri ||
-    (typeof window !== 'undefined' ? `${window.location.origin}/app/akun` : 'https://ilatrading.com/app/akun')
+    (typeof window !== 'undefined'
+      ? `${window.location.origin}${resolveAppBasename() === '/' ? '' : '/app'}/akun`
+      : 'https://app.ilatrading.com/akun')
 
   const createAccount = useCreateAccount()
 
@@ -473,15 +481,15 @@ export function AccountForm({
         <span className="text-[11.5px] leading-relaxed text-foreground">
           Saya memahami risiko trading dan menyetujui{' '}
           <a
-            href="/legal/risk"
+            href={publicSiteUrl('/legal/risk')}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-0.5 font-semibold underline underline-offset-2 hover:text-primary"
             onClick={(e) => {
               e.stopPropagation()
               if (nativeApp) {
                 e.preventDefault()
-                openExternalSafe('/legal/risk')
+                openExternalSafe(publicSiteUrl('/legal/risk'))
               }
             }}
           >
@@ -653,7 +661,7 @@ export function AccountForm({
                       Redirect URI untuk portal openapi.ctrader.com
                     </span>
                     <a
-                      href="/bantuan/panduan-broker"
+                      href={publicSiteUrl('/bantuan/akun-broker/ctrader')}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground underline underline-offset-2"

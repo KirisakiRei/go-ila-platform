@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ArrowUpRight,
   BarChart3,
   BookOpen,
   Bug,
@@ -20,7 +21,7 @@ import { cn } from '@/lib/utils'
 import { Logo } from '@/components/brand/Logo'
 import { UserBanners } from '@/components/layout/UserBanners'
 import { accountFlowApi } from '@/lib/auth-api'
-import { isNativeConnectorApp } from '@/lib/platform'
+import { isNativeConnectorApp, openExternalSafe, publicSiteUrl } from '@/lib/platform'
 import { LegalReconsentGate } from '@/features/auth/components/LegalReconsentGate'
 import { TourProvider, useTour } from '@/features/tour'
 import { UpdateNotesProvider } from '@/features/releases/UpdateNotesProvider'
@@ -64,6 +65,7 @@ type NavItem = {
   short: string
   icon: typeof LayoutDashboard
   end?: boolean
+  externalPath?: string
 }
 
 type NavGroup = {
@@ -99,7 +101,13 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/langganan', label: 'Langganan', short: 'Billing', icon: CreditCard },
       { to: '/pengaturan', label: 'Pengaturan', short: 'Pengaturan', icon: Settings },
-      { to: '/panduan', label: 'Pusat Bantuan', short: 'Bantuan', icon: HelpCircle },
+      {
+        to: '/panduan',
+        externalPath: '/bantuan',
+        label: 'Pusat Bantuan',
+        short: 'Bantuan',
+        icon: HelpCircle,
+      },
       { to: '/laporkan-bug', label: 'Laporkan Bug', short: 'Lapor', icon: Bug },
     ],
   },
@@ -304,27 +312,56 @@ function AppShellInner({ user, children }: AppShellProps) {
                 </p>
               )}
               <div className="flex flex-col gap-1">
-                {group.items.map(({ to, label, icon: Icon, end }) => (
-                  <NavLink
-                    key={to}
-                    to={to}
-                    end={end}
-                    title={isCollapsed ? label : undefined}
-                    aria-current={pathname === to ? 'page' : undefined}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex items-center gap-2.5 rounded-lg text-[13px] transition-colors',
+                {group.items.map(({ to, externalPath, label, icon: Icon, end }) =>
+                  externalPath ? (
+                    <a
+                      key={to}
+                      href={publicSiteUrl(externalPath)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={isCollapsed ? label : undefined}
+                      onClick={(e) => {
+                        if (nativeApp) {
+                          e.preventDefault()
+                          openExternalSafe(publicSiteUrl(externalPath))
+                        }
+                      }}
+                      className={cn(
+                        'flex items-center gap-2.5 rounded-lg text-[13px] text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground',
                         isCollapsed ? 'justify-center p-2.5' : 'px-2.5 py-2',
-                        isActive
-                          ? 'bg-secondary font-semibold text-foreground shadow-xs'
-                          : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
-                      )
-                    }
-                  >
-                    <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className={cn('truncate', isCollapsed && 'hidden')}>{label}</span>
-                  </NavLink>
-                ))}
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className={cn('flex-1 truncate', isCollapsed && 'hidden')}>{label}</span>
+                      {!isCollapsed && (
+                        <ArrowUpRight
+                          className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </a>
+                  ) : (
+                    <NavLink
+                      key={to}
+                      to={to}
+                      end={end}
+                      title={isCollapsed ? label : undefined}
+                      aria-current={pathname === to ? 'page' : undefined}
+                      className={({ isActive }) =>
+                        cn(
+                          'flex items-center gap-2.5 rounded-lg text-[13px] transition-colors',
+                          isCollapsed ? 'justify-center p-2.5' : 'px-2.5 py-2',
+                          isActive
+                            ? 'bg-secondary font-semibold text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground',
+                        )
+                      }
+                    >
+                      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className={cn('truncate', isCollapsed && 'hidden')}>{label}</span>
+                    </NavLink>
+                  ),
+                )}
               </div>
             </div>
           ))}

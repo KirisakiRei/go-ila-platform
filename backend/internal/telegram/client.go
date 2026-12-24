@@ -364,20 +364,26 @@ func DeepLink(baseURL, token string) string {
 	return fmt.Sprintf("%s/approve/%s", base, url.PathEscape(token))
 }
 
-// AppURL menyusun tautan ke halaman panel aplikasi (dengan awalan /app bila belum ada).
+// AppURL menyusun tautan ke halaman panel aplikasi.
+// Jika baseURL memakai subdomain khusus app.* (mis. https://app.ilatrading.com),
+// rute langsung diletakkan di root tanpa awalan /app. Untuk domain tunggal
+// legacy, awalan /app tetap ditambahkan secara otomatis.
 func AppURL(baseURL, path string) string {
 	if baseURL == "" {
 		return ""
 	}
 	base := trimSlash(baseURL)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	if parsed, err := url.Parse(base); err == nil && strings.HasPrefix(strings.ToLower(parsed.Hostname()), "app.") {
+		return strings.TrimRight(parsed.Scheme+"://"+parsed.Host, "/") + path
+	}
 	if i := strings.Index(base, "/app/"); i >= 0 {
 		base = base[:i+4]
 	}
 	if !strings.HasSuffix(base, "/app") {
 		base += "/app"
-	}
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
 	}
 	return base + path
 }

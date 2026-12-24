@@ -94,7 +94,7 @@ class MainActivity : AppCompatActivity() {
                     // Seluruh halaman pihak ketiga (termasuk OAuth cTrader/Spotware) dibuka di
                     // Chrome Custom Tabs agar WebView yang membawa NativeBridge tidak pernah
                     // memuat origin eksternal.
-                    if (host != trustedHost && host != "ilatrading.com" && host != "rekavia.com") {
+                    if (host != trustedHost && host != "app.ilatrading.com" && host != "api.ilatrading.com" && host != "ilatrading.com" && host != "rekavia.com") {
                         openInCustomTab(uri)
                         return true
                     }

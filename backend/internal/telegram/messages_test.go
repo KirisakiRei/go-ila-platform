@@ -181,6 +181,9 @@ func TestAppURL(t *testing.T) {
 	if got := AppURL("https://rekavia.com/app", "/posisi"); got != "https://rekavia.com/app/posisi" {
 		t.Fatalf("AppURL with existing /app = %q", got)
 	}
+	if got := AppURL("https://app.ilatrading.com", "/sinyal?pair=XAUUSD"); got != "https://app.ilatrading.com/sinyal?pair=XAUUSD" {
+		t.Fatalf("AppURL subdomain app.* = %q", got)
+	}
 	if AppURL("", "/posisi") != "" {
 		t.Fatal("tanpa base URL harus kosong")
 	}

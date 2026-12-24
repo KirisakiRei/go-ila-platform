@@ -14,6 +14,63 @@ export function isNativeConnectorApp(): boolean {
 }
 
 /**
+ * Menandakan frontend sedang dijalankan dari subdomain panel pelanggan
+ * khusus (mis. app.ilatrading.com) yang melayani rute langsung di akar `/`.
+ */
+export function isAppSubdomainHost(hostname?: string): boolean {
+  const host = (
+    hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')
+  ).toLowerCase()
+  return host.startsWith('app.')
+}
+
+/**
+ * Menandakan frontend sedang dijalankan dari subdomain panel admin khusus
+ * (mis. admin-app.ilatrading.com).
+ */
+export function isAdminSubdomainHost(hostname?: string): boolean {
+  const host = (
+    hostname ?? (typeof window !== 'undefined' ? window.location.hostname : '')
+  ).toLowerCase()
+  return host.startsWith('admin-app.') || host.startsWith('admin.')
+}
+
+/**
+ * Basename React Router untuk panel pelanggan:
+ * - `/` saat berjalan di subdomain `app.*`
+ * - `/app` saat berjalan di domain tunggal legacy atau dev lokal (`localhost:3000/app`).
+ */
+export function resolveAppBasename(hostname?: string): string {
+  return isAppSubdomainHost(hostname) ? '/' : '/app'
+}
+
+/**
+ * Mengembalikan asal (origin) situs publik untuk tautan Bantuan & Legal:
+ * - Di `app.ilatrading.com` / `admin-app.ilatrading.com` -> `https://ilatrading.com`
+ * - Dapat ditimpa lewat `VITE_PUBLIC_SITE_URL`
+ * - Di lokal (`localhost:3000`) jatuh ke origin saat ini.
+ */
+export function getPublicSiteOrigin(): string {
+  const envOrigin = (import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined)?.trim()
+  if (envOrigin) return envOrigin.replace(/\/+$/, '')
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase()
+    if (host.startsWith('app.') || host.startsWith('admin-app.') || host.startsWith('admin.')) {
+      const rootDomain = host.replace(/^(app|admin-app|admin)\./, '')
+      return `${window.location.protocol}//${rootDomain}`
+    }
+    return window.location.origin
+  }
+  return 'https://ilatrading.com'
+}
+
+/** Menyusun URL penuh ke halaman situs publik (mis. `/bantuan`, `/legal/risk`). */
+export function publicSiteUrl(path: string): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`
+  return `${getPublicSiteOrigin()}${cleanPath}`
+}
+
+/**
  * Menentukan URL redirect lintas-domain antara rekavia.com (domain lama) dan
  * ilatrading.com (domain baru):
  * - Browser biasa di rekavia.com/app/* langsung dialihkan ke ilatrading.com.

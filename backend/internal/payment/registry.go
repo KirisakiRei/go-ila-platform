@@ -58,14 +58,15 @@ func newFiatFromConfig(cfg *config.Config) (Gateway, error) {
 	case "", ProviderPakasir:
 		return NewPakasir(cfg.PakasirBaseURL, cfg.PakasirSlug, cfg.PakasirAPIKey, cfg.PakasirWebhookKey), nil
 	case ProviderDuitku:
-		basePublic := strings.TrimRight(strings.TrimSpace(cfg.PublicURL), "/")
+		baseAPI := cfg.EffectiveAPIURL()
+		baseApp := cfg.EffectiveAppURL()
 		callbackURL := strings.TrimSpace(cfg.DuitkuCallbackURL)
-		if callbackURL == "" && basePublic != "" {
-			callbackURL = basePublic + "/api/v1/webhook/payment/fiat"
+		if callbackURL == "" && baseAPI != "" {
+			callbackURL = baseAPI + "/api/v1/webhook/payment/fiat"
 		}
 		returnURL := strings.TrimSpace(cfg.DuitkuReturnURL)
-		if returnURL == "" && basePublic != "" {
-			returnURL = basePublic + "/langganan"
+		if returnURL == "" && baseApp != "" {
+			returnURL = baseApp + "/langganan"
 		}
 		return NewDuitku(
 			cfg.DuitkuEnv,
@@ -88,14 +89,15 @@ func newCryptoFromConfig(cfg *config.Config) (Gateway, error) {
 	case "", ProviderOff, ProviderManual:
 		return nil, nil
 	case ProviderOxaPay:
-		basePublic := strings.TrimRight(strings.TrimSpace(cfg.PublicURL), "/")
+		baseAPI := cfg.EffectiveAPIURL()
+		baseApp := cfg.EffectiveAppURL()
 		callbackURL := strings.TrimSpace(cfg.OxaPayCallbackURL)
-		if callbackURL == "" && basePublic != "" {
-			callbackURL = basePublic + "/api/v1/webhook/payment/crypto"
+		if callbackURL == "" && baseAPI != "" {
+			callbackURL = baseAPI + "/api/v1/webhook/payment/crypto"
 		}
 		returnURL := strings.TrimSpace(cfg.OxaPayReturnURL)
-		if returnURL == "" && basePublic != "" {
-			returnURL = basePublic + "/langganan"
+		if returnURL == "" && baseApp != "" {
+			returnURL = baseApp + "/langganan"
 		}
 		return NewOxaPay(
 			cfg.OxaPayBaseURL,

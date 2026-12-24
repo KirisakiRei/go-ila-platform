@@ -17,6 +17,7 @@ import { Alert, Badge, Button, Skeleton } from '@/components/ui'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { discordLinkApi } from '@/lib/api'
 import { preRegisterApi } from '@/lib/system-api'
+import { publicSiteUrl } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
 type CountdownParts = {
@@ -596,7 +597,7 @@ export default function PreLaunchLobbyPage() {
                 asChild
                 className="shrink-0 gap-1.5 self-start text-xs active:scale-[0.97] sm:self-center"
               >
-                <a href="/bantuan/akun-broker" target="_blank" rel="noreferrer">
+                <a href={publicSiteUrl('/bantuan/akun-broker')} target="_blank" rel="noopener noreferrer">
                   Baca Panduan Konektor
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>

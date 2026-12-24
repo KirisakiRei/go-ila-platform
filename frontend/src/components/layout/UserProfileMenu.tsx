@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { BookOpen, ChevronDown, HelpCircle, Info, LogOut, User as UserIcon } from 'lucide-react'
+import { ArrowUpRight, BookOpen, ChevronDown, HelpCircle, Info, LogOut, User as UserIcon } from 'lucide-react'
 import { Button, Modal } from '@/components/ui'
 import { LiveTierBadge } from '@/components/layout/LiveTierBadge'
 import { useSignOut } from '@/features/auth/hooks/use-auth'
 import { useUpdateNotes } from '@/features/releases/updateNotesContext'
+import { openExternalSafe, publicSiteUrl } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import type { User } from '@/types/api'
 
@@ -163,12 +164,13 @@ export function UserProfileMenu({ user, onStartTour, compact = false }: UserProf
                   role="menuitem"
                   onClick={() => {
                     setOpen(false)
-                    navigate('/panduan')
+                    openExternalSafe(publicSiteUrl('/bantuan'))
                   }}
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-secondary/70 active:scale-[0.99]"
                 >
                   <BookOpen className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                  Pusat Bantuan
+                  <span className="flex-1">Pusat Bantuan</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground/70" aria-hidden="true" />
                 </button>
 
                 {onStartTour && (

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  ArrowUpRight,
   BookOpen,
   CheckCircle2,
   HelpCircle,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react'
 import { Alert, Button, Skeleton } from '@/components/ui'
 import { OnboardingChecklist } from '@/features/onboarding'
+import { publicSiteUrl } from '@/lib/platform'
 import type { OnboardingState } from '@/types/api'
 
 type OnboardingMobileViewProps = {
@@ -37,13 +39,13 @@ const HELP_ROWS: HelpRow[] = [
     icon: BookOpen,
     title: 'Pusat Bantuan',
     description: 'Panduan fitur dashboard, konektor MT5, & risiko',
-    to: '/panduan',
+    href: '/bantuan',
   },
   {
     icon: HelpCircle,
     title: 'Tanya Jawab',
     description: 'Sesi pasar, batas risiko, dan eksekusi order',
-    to: '/panduan#faq-bantuan',
+    href: '/bantuan#faq-bantuan',
   },
   {
     icon: ShieldAlert,
@@ -176,7 +178,11 @@ export function OnboardingMobileView({
                   <p className="truncate text-[12px] font-semibold text-foreground">{title}</p>
                   <p className="truncate text-[10.5px] text-muted-foreground">{description}</p>
                 </div>
-                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                {to ? (
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                ) : (
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                )}
               </>
             )
             return to ? (
@@ -190,7 +196,7 @@ export function OnboardingMobileView({
             ) : (
               <a
                 key={title}
-                href={href}
+                href={href ? publicSiteUrl(href) : undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center gap-2.5 px-3.5 py-2.5 active:bg-secondary/50"

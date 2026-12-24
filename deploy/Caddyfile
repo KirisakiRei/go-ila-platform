@@ -89,7 +89,7 @@
 	# Jawabannya 404, bukan 421: pemindai tidak perlu tahu bahwa ada virtual
 	# host lain yang bisa dituju dengan Host yang tepat.
 	# -----------------------------------------------------------------------
-	@hostAsing not host rekavia.com www.rekavia.com ilatrading.com www.ilatrading.com
+	@hostAsing not host rekavia.com www.rekavia.com ilatrading.com www.ilatrading.com app.ilatrading.com admin-app.ilatrading.com api.ilatrading.com
 	handle @hostAsing {
 		error 404
 	}
@@ -109,10 +109,83 @@
 
 	# Kompresi untuk aset teks (dikecualikan pada SSE/WS/Long-Poll agar potongan frame kecil
 	# langsung dikirim tanpa tertahan buffer kompresor).
-	@bukanStream not path /api/v1/market/candles/stream /api/v1/assistant/chat /api/v1/connector/ws /api/v1/connector/commands/poll
+	@bukanStream not path /api/v1/market/candles/stream /api/v1/assistant/chat /api/v1/connector/ws /api/v1/connector/poll /api/v1/connector/commands/poll
 	encode @bukanStream zstd gzip
 
-	# --- API -----------------------------------------------------------------
+	# -----------------------------------------------------------------------
+	# 1. Subdomain API, Konektor (MT5/Desktop/Android), & Webhook (api.ilatrading.com)
+	# Hanya membuka endpoint publik, protokol konektor, unduhan artefak, dan webhook.
+	# Endpoint /api/v1/admin/*, /api/v1/auth/*, dan /api/v1/me/* diblokir (404).
+	# -----------------------------------------------------------------------
+	@hostAPI host api.ilatrading.com
+	handle @hostAPI {
+		@apiStream path /api/v1/connector/ws /api/v1/connector/poll /api/v1/connector/commands/poll
+		handle @apiStream {
+			reverse_proxy backend-api:8080 {
+				flush_interval -1
+			}
+		}
+		@apiAllowed path /health /api/v1/status /api/v1/billing/plans /api/v1/legal /api/v1/legal/* /api/v1/faq /api/v1/announcements /api/v1/pages/* /api/v1/signals/preview /api/v1/invites/* /api/v1/invite-requests /api/v1/connector/* /api/v1/connectors/* /api/v1/webhook/* /api/v1/telegram/webhook
+		handle @apiAllowed {
+			reverse_proxy backend-api:8080
+		}
+		handle {
+			error 404
+		}
+	}
+
+	# -----------------------------------------------------------------------
+	# 2. Subdomain Panel Admin Terisolasi (admin-app.ilatrading.com)
+	# Cookie sesi admin host-only; idealnya ditambah Cloudflare Access di edge.
+	# Hanya API admin, lampiran bug triage, dan /api/v1/status yang dibuka.
+	# -----------------------------------------------------------------------
+	@hostAdmin host admin-app.ilatrading.com
+	handle @hostAdmin {
+		@adminApiAllowed path /health /api/v1/status /api/v1/admin /api/v1/admin/* /api/v1/bug-reports/*/attachments/*
+		handle @adminApiAllowed {
+			reverse_proxy backend-api:8080
+		}
+		handle /api/* {
+			error 404
+		}
+		handle {
+			reverse_proxy frontend:3002
+		}
+	}
+
+	# -----------------------------------------------------------------------
+	# 3. Subdomain Panel Pelanggan (app.ilatrading.com)
+	# Cookie sesi user host-only; seluruh /api/v1/admin/* diblokir di pintu ini.
+	# -----------------------------------------------------------------------
+	@hostApp host app.ilatrading.com
+	handle @hostApp {
+		handle /api/v1/admin {
+			error 404
+		}
+		handle /api/v1/admin/* {
+			error 404
+		}
+		@appStream path /api/v1/market/candles/stream /api/v1/assistant/chat /api/v1/connector/ws /api/v1/connector/poll /api/v1/connector/commands/poll
+		handle @appStream {
+			reverse_proxy backend-api:8080 {
+				flush_interval -1
+			}
+		}
+		handle /api/* {
+			reverse_proxy backend-api:8080
+		}
+		handle /health {
+			reverse_proxy backend-api:8080
+		}
+		handle {
+			reverse_proxy frontend:3001
+		}
+	}
+
+	# -----------------------------------------------------------------------
+	# 4. Domain Legacy / Masa Transisi (ilatrading.com & rekavia.com)
+	# Tetap melayani penuh sampai apex ilatrading.com dipindahkan ke Cloudflare Pages.
+	# -----------------------------------------------------------------------
 	# Stream candle, chat AI SSE, dan Local Connector WS/Long-Poll wajib tanpa buffer.
 	handle /api/v1/market/candles/stream {
 		reverse_proxy backend-api:8080 {
@@ -125,6 +198,11 @@
 		}
 	}
 	handle /api/v1/connector/ws {
+		reverse_proxy backend-api:8080 {
+			flush_interval -1
+		}
+	}
+	handle /api/v1/connector/poll {
 		reverse_proxy backend-api:8080 {
 			flush_interval -1
 		}

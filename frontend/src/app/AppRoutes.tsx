@@ -6,6 +6,7 @@ import { AdminIdleGuard } from '@/features/admin/components/AdminIdleGuard'
 import { RequireAdminPermission } from '@/features/admin/components/RequireAdminPermission'
 import { useAdminAuth } from '@/features/admin/admin-auth-context'
 import { resolveSafeNextPath, useAuthContext } from '@/features/auth/hooks/use-auth'
+import { isAppSubdomainHost } from '@/lib/platform'
 import { useAccessMode } from '@/lib/use-invite-only'
 import ApprovePage from '@/pages/ApprovePage'
 import DashboardPage from '@/pages/DashboardPage'
@@ -201,6 +202,9 @@ export function AppRoutes() {
   const location = useLocation()
 
   const isAdminPath = location.pathname.startsWith('/admin')
+  if (isAppSubdomainHost() && isAdminPath) {
+    return <NotFoundPage />
+  }
   const isPublicLegalPath =
     location.pathname === '/legal' || location.pathname.startsWith('/legal/')
   const needsPreRegisterGate = Boolean(user) && !canBypassPreRegister(user) && !isAdminPath && !isPublicLegalPath

@@ -19,7 +19,7 @@ import {
 import { Badge, Button, MobileMenuGroup, MobileMenuRow } from '@/components/ui'
 import { useSignOut } from '@/features/auth/hooks/use-auth'
 import { useUpdateNotes } from '@/features/releases/updateNotesContext'
-import { isNativeConnectorApp } from '@/lib/platform'
+import { isNativeConnectorApp, openExternalSafe, publicSiteUrl } from '@/lib/platform'
 import { tierLabel } from '@/lib/tier'
 import type { User } from '@/types/api'
 
@@ -183,7 +183,11 @@ export function MobileMoreDrawer({
               icon={BookOpen}
               label="Pusat Bantuan"
               description="Panduan fitur dashboard, konektor MT5, & solusi kendala"
-              onClick={() => go('/panduan')}
+              external
+              onClick={() => {
+                onClose()
+                openExternalSafe(publicSiteUrl('/bantuan'))
+              }}
             />
             {onStartTour && (
               <MobileMenuRow

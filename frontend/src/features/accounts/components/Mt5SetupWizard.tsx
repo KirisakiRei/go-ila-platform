@@ -19,12 +19,15 @@ import { Mt5OneClickModal } from '@/features/accounts/components/Mt5OneClickModa
 import { accountApi, legalApi } from '@/lib/api'
 import { ApiError } from '@/lib/api-error'
 import { getDesktopBridge } from '@/lib/desktop-bridge'
+import { isAppSubdomainHost, publicSiteUrl } from '@/lib/platform'
 import { formatMoney } from '@/lib/format'
 import { useCreateMT5Account } from '@/lib/queries'
 import { canAutoExecute, canUseLocalConnector } from '@/lib/tier'
 import type { ConnectorHealth, ConnectorTokenResult, Tier } from '@/types/api'
 
-const WEBREQUEST_URL = 'https://ilatrading.com'
+const WEBREQUEST_URL =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, '') ||
+  (isAppSubdomainHost() ? 'https://api.ilatrading.com' : 'https://ilatrading.com')
 
 function CopyChip({ value, label }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false)
@@ -204,7 +207,7 @@ export function Mt5SetupWizard({
             <p className="text-[11px] text-muted-foreground leading-relaxed">
               MetaTrader 5 membutuhkan PC atau VPS Windows yang tetap menyala selama jam trading.{' '}
               <a
-                href="/bantuan/vps-windows"
+                href={publicSiteUrl('/bantuan/vps-windows')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="font-semibold text-foreground underline underline-offset-2"
@@ -276,7 +279,7 @@ export function Mt5SetupWizard({
               <span className="text-[11.5px] leading-relaxed text-foreground">
                 Saya memahami risiko trading dan menyetujui{' '}
                 <a
-                  href="/legal/risk"
+                  href={publicSiteUrl('/legal/risk')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-semibold underline underline-offset-2"
@@ -348,7 +351,7 @@ export function Mt5SetupWizard({
                   <span>Unduh ILA Desktop Windows</span>
                 </a>
                 <a
-                  href="/bantuan/vps-windows"
+                  href={publicSiteUrl('/bantuan/vps-windows')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary"

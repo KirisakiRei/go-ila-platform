@@ -180,7 +180,7 @@ func main() {
 		store:    store,
 		notifier: notifier,
 		push:     pushNotifier,
-		baseURL:  cfg.PublicURL,
+		baseURL:  cfg.EffectiveAppURL(),
 		logger:   logger,
 		flags:    flags,
 		jejak:    repository.NewTelegramMessageRepository(db),

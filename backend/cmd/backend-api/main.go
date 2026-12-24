@@ -79,8 +79,8 @@ func main() {
 		logger.Warn("SMTP belum dikonfigurasi; surel menumpuk di antrean")
 	}
 
-	// Tautan surel memakai alamat publik yang sama dengan halaman web.
-	email.PublicBaseURL = cfg.PublicURL
+	// Tautan surel (verifikasi, reset sandi, undangan) diarahkan ke panel pelanggan.
+	email.PublicBaseURL = cfg.EffectiveAppURL()
 
 	// Peringatan admin: gangguan terdeteksi ≤2 menit, anti-banjir 15 menit
 	// per pemicu agar ponsel admin tidak bergetar terus (plans/18 §2).

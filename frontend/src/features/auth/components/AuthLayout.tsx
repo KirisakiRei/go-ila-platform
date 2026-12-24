@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import { LanguageToggle } from '@/components/public/LanguageToggle'
-import { isNativeConnectorApp, openExternalSafe } from '@/lib/platform'
+import { isNativeConnectorApp, openExternalSafe, publicSiteUrl } from '@/lib/platform'
 import { usePublicLang } from '@/lib/public-lang'
 import { useApplyUserDashboardTheme } from '@/lib/theme'
 
@@ -298,7 +298,7 @@ export function AuthLayout({ children, footer }: { children: ReactNode; footer: 
               <>
                 <button
                   type="button"
-                  onClick={() => openExternalSafe('/legal/privacy')}
+                  onClick={() => openExternalSafe(publicSiteUrl('/legal/privacy'))}
                   className="transition-colors hover:text-foreground"
                 >
                   {isEN ? 'Privacy' : 'Privasi'}
@@ -308,7 +308,7 @@ export function AuthLayout({ children, footer }: { children: ReactNode; footer: 
                 </span>
                 <button
                   type="button"
-                  onClick={() => openExternalSafe('/legal/risk')}
+                  onClick={() => openExternalSafe(publicSiteUrl('/legal/risk'))}
                   className="transition-colors hover:text-foreground"
                 >
                   {isEN ? 'Risk Disclaimer' : 'Disclaimer Risiko'}
@@ -316,13 +316,23 @@ export function AuthLayout({ children, footer }: { children: ReactNode; footer: 
               </>
             ) : (
               <>
-                <a href="/legal/privacy" className="transition-colors hover:text-foreground">
+                <a
+                  href={publicSiteUrl('/legal/privacy')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-colors hover:text-foreground"
+                >
                   {isEN ? 'Privacy' : 'Privasi'}
                 </a>
                 <span aria-hidden="true" className="text-muted-foreground/50">
                   ·
                 </span>
-                <a href="/legal/risk" className="transition-colors hover:text-foreground">
+                <a
+                  href={publicSiteUrl('/legal/risk')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="transition-colors hover:text-foreground"
+                >
                   {isEN ? 'Risk Disclaimer' : 'Disclaimer Risiko'}
                 </a>
               </>

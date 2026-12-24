@@ -5,6 +5,7 @@ import { AuthProvider } from '@/features/auth/AuthProvider'
 import { AdminAuthProvider } from '@/features/admin/AdminAuthProvider'
 import { AppUpdateModal } from '@/features/releases/AppUpdateModal'
 import { AppRoutes } from './AppRoutes'
+import { resolveAppBasename } from '@/lib/platform'
 
 /**
  * QueryClient dibuat sekali di level modul agar cache tidak ter-reset
@@ -27,8 +28,9 @@ const queryClient = new QueryClient({
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Panel pelanggan dilayani di /app agar entri publik tetap di akar. */}
-      <BrowserRouter basename="/app">
+      {/* Panel pelanggan dilayani di akar `/` pada subdomain app.* dan di `/app`
+          pada mode domain tunggal legacy / pengembangan lokal. */}
+      <BrowserRouter basename={resolveAppBasename()}>
         {/* Dua sesi berdampingan: pelanggan dan admin memakai cookie berbeda,
             sehingga keduanya tidak saling membuka atau menutup pintu. */}
         <AuthProvider>

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, ChevronRight, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, ChevronRight, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /**
@@ -35,6 +35,7 @@ export type MobileMenuRowProps = {
   to?: string
   onClick?: () => void
   tone?: 'default' | 'danger'
+  external?: boolean
 }
 
 /**
@@ -49,6 +50,7 @@ export function MobileMenuRow({
   to,
   onClick,
   tone = 'default',
+  external = false,
 }: MobileMenuRowProps) {
   const isDanger = tone === 'danger'
 
@@ -81,7 +83,11 @@ export function MobileMenuRow({
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {badge}
-        <ChevronRight className="h-4 w-4 text-muted-foreground/70" aria-hidden="true" />
+        {external ? (
+          <ArrowUpRight className="h-4 w-4 text-muted-foreground/70" aria-hidden="true" />
+        ) : (
+          <ChevronRight className="h-4 w-4 text-muted-foreground/70" aria-hidden="true" />
+        )}
       </div>
     </div>
   )

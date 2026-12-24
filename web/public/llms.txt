@@ -1,0 +1,44 @@
+# Imaginary Liquidity (ILA)
+
+> Platform sinyal trading dan eksekusi otomatis berbasis metodologi ICT (Inner Circle Trader), MMXM (Market Maker Model), dan Quarterly Theory (Time Cycle) untuk Forex, Emas (XAUUSD), Indeks, dan Crypto Futures.
+
+- Situs Publik: https://ilatrading.com
+- Dashboard Pengguna: https://app.ilatrading.com
+- Dokumentasi Bantuan: https://ilatrading.com/bantuan
+- Dokumen Legal & Risiko: https://ilatrading.com/legal
+
+## Ringkasan Platform
+
+Imaginary Liquidity (ILA) memindai struktur pasar di jendela sesi aktif menggunakan pendekatan bertahap:
+1. Radar Pasar: Memantau liquidity sweep ERL/IRL, C2 Closure, dan konfirmasi CISD setelah candle close.
+2. Filter Risiko: Menghitung ukuran lot otomatis dari persentase risiko per transaksi, batas transaksi harian, dan aturan proteksi akun.
+3. Eksekusi Order: Mendukung eksekusi otomatis maupun konfirmasi manual 1-klik via Telegram.
+4. Proteksi Posisi: Auto Break Even (BE), Trailing Stop Loss, dan pencatatan jurnal eksekusi otomatis.
+
+## Broker dan Konektor yang Didukung
+
+- MetaTrader 5 (MT5): Terhubung lewat ILA Desktop Windows (auto-install) atau Expert Advisor (EA) ILA di VPS Windows.
+- cTrader: Terhubung langsung via cTrader Open API (OAuth resmi), termasuk dukungan Bring Your Own Open API (BYO Open API) untuk isolasi kredensial aplikasi.
+- Match-Trader: Terhubung melalui API broker bagi broker yang membuka akses API publik.
+- Crypto Futures: Binance Futures, Bybit Futures, dan OKX Futures menggunakan API Key khusus trading tanpa izin penarikan dana (withdrawal disabled).
+
+## Catatan Risiko dan Akun Prop Firm
+
+- ILA adalah perangkat lunak analitik dan otomasi trading, bukan penasihat keuangan atau pengelola dana.
+- Penggunaan pada akun Prop Firm menjadi tanggung jawab penuh pengguna. Pastikan broker atau prop firm mengizinkan penggunaan EA atau API pihak ketiga sebelum menghubungkan akun.
+- Kinerja historis tidak menjamin hasil masa depan.
+
+## Halaman Penting
+
+- [Beranda](https://ilatrading.com/): Gambaran umum, alur 4 tahap, evolusi ILA 1.0 ke ILA 3.0, dan pantauan pasar.
+- [Fitur Platform](https://ilatrading.com/fitur): Rincian radar pasar, manajemen risiko, konektor broker, dan proteksi posisi.
+- [Paket & Harga](https://ilatrading.com/harga): Perbandingan paket Free, Basic, dan Plus (2 hingga 10 akun broker).
+- [Pusat Bantuan](https://ilatrading.com/bantuan): Panduan lengkap penggunaan dashboard, risiko, dan pemecahan kendala.
+- [Panduan Akun Broker](https://ilatrading.com/bantuan/akun-broker): Langkah koneksi MT5, cTrader (termasuk BYO Open API), Match-Trader, Binance, Bybit, dan OKX.
+- [Panduan VPS Windows](https://ilatrading.com/bantuan/vps-windows): Cara menyiapkan VPS Windows dan AWS EC2 untuk menjalankan MT5 24 jam.
+- [Kamus Istilah Trading](https://ilatrading.com/bantuan/kamus-istilah): Glosarium istilah ICT, MMXM, Quarterly Theory, dan konektor ILA.
+- [Sesi & Zona Waktu](https://ilatrading.com/bantuan/zona-waktu): Penjelasan jam New York (ET) dan WIB pada jadwal pasar.
+- [Disclaimer Risiko Trading](https://ilatrading.com/legal/risk): Pernyataan risiko trading dan penggunaan EA/Prop Firm.
+- [Kebijakan Pengembalian Dana](https://ilatrading.com/legal/refund): Ketentuan pengembalian dana langganan.
+- [Syarat & Ketentuan](https://ilatrading.com/legal/tos): Ketentuan layanan resmi Imaginary Liquidity.
+- [Kebijakan Privasi](https://ilatrading.com/legal/privacy): Penanganan data dan enkripsi kredensial pengguna.

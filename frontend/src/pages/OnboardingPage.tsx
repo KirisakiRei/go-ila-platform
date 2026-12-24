@@ -13,6 +13,7 @@ import {
   Skeleton,
 } from '@/components/ui'
 import { accountFlowApi } from '@/lib/auth-api'
+import { publicSiteUrl } from '@/lib/platform'
 import { OnboardingChecklist } from '@/features/onboarding'
 import { OnboardingMobileView } from '@/pages/components/OnboardingMobileView'
 
@@ -185,7 +186,7 @@ export default function OnboardingPage() {
                 </CardHeader>
                 <CardContent className="pt-0">
                   <a
-                    href="/legal"
+                    href={publicSiteUrl('/legal')}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground hover:underline"

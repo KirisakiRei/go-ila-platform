@@ -65,6 +65,7 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         app: fileURLToPath(new URL('./app.html', import.meta.url)),
+        admin: fileURLToPath(new URL('./admin.html', import.meta.url)),
       },
       output: {
         // Vite 8 memakai rolldown; manualChunks kini hanya menerima fungsi.

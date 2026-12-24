@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { adminAuthApi } from '@/lib/admin-api'
 import { onAdminUnauthorized, selamaPemulihan } from '@/lib/http'
+import { isAdminSubdomainHost } from '@/lib/platform'
 import { AdminAuthContext, type AdminAuthContextValue, type AdminUser } from './admin-auth-context'
 import { mapProfile } from './lib/profile'
 
@@ -22,7 +23,7 @@ function isAdminRoutePath(pathname: string): boolean {
  */
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const location = useLocation()
-  const onAdminRoute = isAdminRoutePath(location.pathname)
+  const onAdminRoute = isAdminSubdomainHost() || isAdminRoutePath(location.pathname)
   const [admin, setAdmin] = useState<AdminUser | null>(null)
   const [status, setStatus] = useState<Status>(() => (onAdminRoute ? 'restoring' : 'idle'))
   const restoredOnce = useRef(false)

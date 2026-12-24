@@ -122,7 +122,15 @@ func (h *DiscordLinkHandler) RedirectCallback(c *gin.Context) {
 		q.Set("code", strings.TrimSpace(c.Query("code")))
 		q.Set("state", strings.TrimSpace(c.Query("state")))
 	}
-	c.Redirect(http.StatusFound, "/app/discord/callback?"+q.Encode())
+	targetPath := "/app/discord/callback"
+	host := strings.ToLower(strings.TrimSpace(c.Request.Host))
+	if idx := strings.IndexByte(host, ':'); idx >= 0 {
+		host = host[:idx]
+	}
+	if strings.HasPrefix(host, "app.") {
+		targetPath = "/discord/callback"
+	}
+	c.Redirect(http.StatusFound, targetPath+"?"+q.Encode())
 }
 
 // CompleteCallback menangani POST /api/v1/me/discord/callback dari halaman callback SPA.

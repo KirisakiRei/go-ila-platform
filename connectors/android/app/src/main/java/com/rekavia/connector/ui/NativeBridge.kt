@@ -40,7 +40,7 @@ class NativeBridge(
         val trusted = runCatching { Uri.parse(prefs.getServerUrl()).host?.lowercase() }.getOrNull()
             ?: return false
         val currentHost = parsed.host?.lowercase() ?: return false
-        return currentHost == trusted || currentHost == "ilatrading.com" || currentHost == "rekavia.com"
+        return currentHost == trusted || currentHost == "app.ilatrading.com" || currentHost == "api.ilatrading.com" || currentHost == "ilatrading.com" || currentHost == "rekavia.com"
     }
 
     private fun jsonError(msg: String): String =

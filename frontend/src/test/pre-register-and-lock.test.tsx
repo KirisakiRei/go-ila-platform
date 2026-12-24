@@ -203,7 +203,7 @@ describe('resolveAccessMode & Track A/B UI', () => {
     const claimBtn = await screen.findByRole('button', { name: /Klaim Gratis 1 Bulan/i })
     expect(screen.queryByRole('radiogroup')).toBeNull()
     const guideLink = screen.getByRole('link', { name: /Baca Panduan Konektor/i })
-    expect(guideLink.getAttribute('href')).toBe('/bantuan/akun-broker')
+    expect(guideLink.getAttribute('href')).toMatch(/\/bantuan\/akun-broker$/)
     expect(guideLink.getAttribute('target')).toBe('_blank')
 
     fireEvent.click(claimBtn)

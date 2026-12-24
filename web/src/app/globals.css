@@ -1,0 +1,499 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   Token desain — monokrom (hitam-putih)
+
+   Tahap ini fokus pada struktur dan keterbacaan, bukan warna. Semua makna
+   disampaikan lewat bobot huruf, garis, dan ikon tekstual, bukan warna.
+   ========================================================================== */
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 0 0% 9%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 9%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 9%;
+
+    /* Aksi utama memakai hitam pekat agar kontras tinggi. */
+    --primary: 0 0% 9%;
+    --primary-foreground: 0 0% 100%;
+
+    /* Permukaan sekunder: abu sangat terang untuk membedakan blok. */
+    --secondary: 0 0% 96%;
+    --secondary-foreground: 0 0% 9%;
+
+    --muted: 0 0% 96%;
+    --muted-foreground: 0 0% 40%;
+
+    --accent: 0 0% 93%;
+    --accent-foreground: 0 0% 9%;
+
+    /* Semantik tetap monokrom: dibedakan oleh bobot dan bentuk, bukan rona. */
+    --destructive: 0 0% 25%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 0 0% 20%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 0 0% 35%;
+    --warning-foreground: 0 0% 100%;
+
+    --border: 0 0% 88%;
+    --input: 0 0% 84%;
+    --ring: 0 0% 9%;
+
+    --radius: 0.5rem;
+
+    /* Kurva gerak. Satu keluarga easing dipakai di seluruh situs: masuk
+       memakai ease-out (langsung terasa responsif), gerak di layar memakai
+       ease-in-out (punya awalan dan akhiran yang wajar). Nilai bawaan CSS
+       terlalu lemah, jadi kurvanya ditulis sendiri. */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+    /* Durasi. Umpan balik tekan paling pendek, animasi penjelasan paling
+       panjang karena pengunjung hanya melihatnya sekali. */
+    --motion-fast: 160ms;
+    --motion-base: 200ms;
+    --motion-enter: 300ms;
+    --motion-draw: 1200ms;
+  }
+
+  /* Tema gelap khusus dashboard pelanggan (neutral charcoal, selaras dengan canvas chart #0b0b0d). */
+  .dark {
+    color-scheme: dark;
+
+    --background: 240 6% 6%;
+    --foreground: 0 0% 96%;
+
+    --card: 240 5% 9%;
+    --card-foreground: 0 0% 96%;
+
+    --popover: 240 5% 11%;
+    --popover-foreground: 0 0% 96%;
+
+    --primary: 0 0% 96%;
+    --primary-foreground: 240 6% 6%;
+
+    --secondary: 240 4% 14%;
+    --secondary-foreground: 0 0% 94%;
+
+    --muted: 240 4% 14%;
+    --muted-foreground: 240 5% 64%;
+
+    --accent: 240 4% 18%;
+    --accent-foreground: 0 0% 96%;
+
+    --destructive: 0 72% 62%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 158 64% 52%;
+    --success-foreground: 240 6% 6%;
+
+    --warning: 38 92% 58%;
+    --warning-foreground: 240 6% 6%;
+
+    --border: 240 4% 18%;
+    --input: 240 4% 22%;
+    --ring: 0 0% 85%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  html,
+  body {
+    overflow-x: clip;
+    touch-action: pan-x pan-y;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior-x: none;
+  }
+
+  html {
+    height: 100%;
+  }
+
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  /* Angka rata kolom agar tabel harga mudah dibandingkan. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Gulir tipis agar area yang bisa digeser terlihat jelas tanpa memakan ruang. */
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar {
+    height: 4px;
+    width: 4px;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: hsl(var(--border));
+  }
+
+  /* Sembunyikan bilah gulir bawaan pada strip horizontal mobile. */
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Fokus terlihat lewat bentuk ring, bukan outline.
+
+     Ring dipakai karena outline bawaan peramban berhenti di bentuk kotak,
+     sedangkan ring mengikuti radius sudut komponen. Nilai --tw-ring-shadow
+     di-reset lebih dulu supaya tidak ada bayangan fokus sisa dari kelas
+     utilitas lain. */
+  :focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    --tw-ring-shadow: 0 0 #0000;
+    --tw-ring-offset-shadow: 0 0 #0000;
+    @apply ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  /* Kolom tulis chat tidak memakai outline maupun ring.
+
+     Bingkai pembungkus sudah menjadi penanda fokus lewat perubahan warna
+     garis tepi, jadi kotak hitam bawaan peramban hanya mengganggu. */
+  .chat-input:focus,
+  .chat-input:focus-visible {
+    outline: none;
+    box-shadow: none;
+    border-color: transparent;
+  }
+
+  /* Hormati preferensi pengguna yang membatasi animasi.
+
+     Yang dimatikan adalah gerak posisi dan perulangan, bukan seluruh
+     transisi. Perubahan opacity dan warna tetap berjalan karena keduanya
+     membantu pembaca menyusul keadaan baru tanpa membuat pusing. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-property: opacity, color, background-color, border-color, fill, stroke !important;
+      transition-duration: 200ms !important;
+      scroll-behavior: auto !important;
+    }
+
+    /* Indikator loading tetap menampilkan pulse pelan agar tidak tampak macet. */
+    .animate-spin {
+      animation: pulse 2s ease-in-out infinite !important;
+    }
+  }
+
+  /* Kartu terangkat sedikit saat ditunjuk tetikus.
+
+     Dikurung di media query karena layar sentuh memicu hover tepat saat
+     tap, sehingga tanpa kurungan ini kartu akan melompat tanpa diminta. */
+  @media (hover: hover) and (pointer: fine) {
+    .hover-lift {
+      transition:
+        transform var(--motion-base) var(--ease-out),
+        border-color var(--motion-base) var(--ease-out);
+    }
+
+    .hover-lift:hover {
+      transform: translateY(-2px);
+    }
+  }
+
+  /* Umpan balik tekan untuk tombol dan tautan bertombol.
+
+     Skala kecil 0.97 dipakai, bukan 0, karena sesuatu yang mengecil sampai
+     hilang terlihat seperti muncul dari ketiadaan. Transisi hanya menyentuh
+     transform dan warna supaya tidak memicu perhitungan tata letak. */
+  .press {
+    transition:
+      transform var(--motion-fast) var(--ease-out),
+      background-color var(--motion-fast) var(--ease-out),
+      border-color var(--motion-fast) var(--ease-out),
+      color var(--motion-fast) var(--ease-out);
+  }
+
+  .press:active {
+    transform: scale(0.97);
+  }
+
+  /* Penanda pasar buka: titik kecil berdenyut pelan. */
+  .status-dot {
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    border-radius: 9999px;
+    background-color: currentColor;
+  }
+
+  /* Titik pemindaian pada latar hero.
+
+     Empat titik menyala bergantian sepanjang lintasan struktur. Siklusnya
+     empat detik, satu titik per detik, lalu jeda satu detik sebelum kembali
+     ke awal. Gerakan ini mewakili radar yang menelusuri harga, bukan hiasan.
+     Dijalankan CSS agar tetap halus saat peramban sibuk memuat halaman. */
+  .artwork-scan-core {
+    animation: artwork-scan 4s var(--ease-in-out) infinite;
+  }
+
+  .artwork-scan-halo {
+    fill-opacity: 0.06;
+    animation: artwork-scan-halo 4s var(--ease-in-out) infinite;
+  }
+
+  @keyframes artwork-scan {
+    0%,
+    20% {
+      opacity: 1;
+    }
+    30%,
+    100% {
+      opacity: 0.35;
+    }
+  }
+
+  @keyframes artwork-scan-halo {
+    0%,
+    20% {
+      fill-opacity: 0.14;
+    }
+    30%,
+    100% {
+      fill-opacity: 0.06;
+    }
+  }
+
+  /* Denyut kecil untuk penanda pasar yang sedang buka.
+
+     Hanya dipakai pada hal yang memang berubah sendiri tanpa sentuhan
+     pengguna. Sesuatu yang statis tidak boleh berdenyut. */
+  .status-live {
+    animation: status-live 1.8s var(--ease-in-out) infinite;
+  }
+
+  @keyframes status-live {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  /* Transisi dialog: slide dari bawah di layar sentuh, scale halus di desktop.
+     Memakai backwards + satu @keyframes agar tidak mengunci transform setelah selesai
+     dan tidak memutar ulang animasi saat resize melintasi 640px. */
+  .ui-modal-backdrop {
+    animation: ui-fade-in 180ms var(--ease-out) backwards;
+  }
+
+  .ui-modal-panel {
+    --modal-from-transform: translateY(100%);
+    animation: ui-modal-in 240ms var(--ease-drawer) backwards;
+  }
+
+  @media (min-width: 640px) {
+    .ui-modal-panel {
+      --modal-from-transform: scale(0.96);
+      animation-duration: 200ms;
+      animation-timing-function: var(--ease-out);
+    }
+  }
+
+  .ui-tooltip-enter {
+    animation: ui-tooltip-in 125ms var(--ease-out) backwards;
+  }
+
+  /* Transisi ringan antar langkah di dalam modal (Grid Picker <-> Form Detail). */
+  .ui-step-enter {
+    animation: ui-step-in 180ms var(--ease-out) backwards;
+  }
+
+  @keyframes ui-step-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .ui-tooltip-enter[data-instant='true'] {
+    animation: none;
+  }
+
+  @keyframes ui-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes ui-modal-in {
+    from {
+      opacity: 0;
+      transform: var(--modal-from-transform);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .ui-drawer-panel {
+    --drawer-from-transform: translateY(100%);
+    animation: ui-drawer-in 260ms var(--ease-drawer) backwards;
+  }
+
+  @media (min-width: 768px) {
+    .ui-drawer-panel {
+      --drawer-from-transform: translateX(100%);
+    }
+  }
+
+  @keyframes ui-drawer-in {
+    from {
+      transform: var(--drawer-from-transform);
+    }
+    to {
+      transform: none;
+    }
+  }
+
+  @keyframes ui-tooltip-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .hover-surface:hover {
+      background-color: hsl(var(--secondary) / 0.65);
+    }
+    .payment-method-card:hover:not([data-selected='true']) {
+      border-color: hsl(var(--foreground) / 0.35);
+      background-color: hsl(var(--secondary) / 0.28);
+    }
+  }
+
+  /* Transisi khusus aktivasi & naik kelas paket (GPU-only transform + opacity) */
+  .ui-receipt-enter {
+    animation: ui-receipt-in 240ms var(--ease-out) backwards;
+  }
+
+  @keyframes ui-receipt-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .ui-check-draw {
+    stroke-dasharray: 28;
+    stroke-dashoffset: 28;
+    animation: ui-check-stroke 340ms var(--ease-out) 90ms forwards;
+  }
+
+  @keyframes ui-check-stroke {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  .ui-stagger-item {
+    opacity: 0;
+    transform: translateY(6px);
+    animation: ui-stagger-in 220ms var(--ease-out) forwards;
+    animation-delay: calc(var(--stagger-index, 0) * 40ms + 120ms);
+  }
+
+  @keyframes ui-stagger-in {
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .ui-tier-upgraded {
+    animation: ui-tier-pop 560ms var(--ease-out);
+  }
+
+  @keyframes ui-tier-pop {
+    0% {
+      transform: scale(0.95);
+      box-shadow: 0 0 0 0 rgb(16 185 129 / 0.45);
+    }
+    45% {
+      transform: scale(1.05);
+      box-shadow: 0 0 0 6px rgb(16 185 129 / 0);
+    }
+    100% {
+      transform: scale(1);
+      box-shadow: 0 0 0 0 rgb(16 185 129 / 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-modal-backdrop,
+    .ui-modal-panel,
+    .ui-drawer-panel,
+    .ui-step-enter,
+    .ui-receipt-enter,
+    .ui-stagger-item {
+      animation: ui-fade-in 120ms ease forwards;
+      opacity: 1;
+      transform: none;
+    }
+    .ui-check-draw {
+      animation: none;
+      stroke-dashoffset: 0;
+    }
+    .ui-tier-upgraded {
+      animation: none;
+    }
+    .ui-tooltip-enter {
+      animation: ui-fade-in 120ms ease backwards;
+    }
+  }
+}
