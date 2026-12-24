@@ -99,9 +99,11 @@ describe('PricingCardGrid (Plan 35)', () => {
     render(<PricingCardGrid plans={SAMPLE_PLANS} mode="public" />)
 
     // Default Plus 2 akun ($5, coret $9, Hemat 44%, ILA 3.0 coming soon)
-    expect(screen.getByText('Coba ILA')).toBeInTheDocument()
-    expect(screen.getByText('Trading otomatis')).toBeInTheDocument()
-    expect(screen.getByText('Multi-akun & semua pair')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Free' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Basic' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Plus' })).toBeInTheDocument()
+    expect(screen.getByText('Coba radar ILA sebelum berlangganan')).toBeInTheDocument()
+    expect(screen.getByText('Eksekusi otomatis sinyal langsung ke akun broker')).toBeInTheDocument()
     expect(screen.getByText('2 akun broker aktif sekaligus')).toBeInTheDocument()
     expect(screen.getByText('Akses awal ILA 3.0 saat rilis')).toBeInTheDocument()
 

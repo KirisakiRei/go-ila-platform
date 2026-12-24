@@ -6,6 +6,7 @@ import { AdminIdleGuard } from '@/features/admin/components/AdminIdleGuard'
 import { RequireAdminPermission } from '@/features/admin/components/RequireAdminPermission'
 import { useAdminAuth } from '@/features/admin/admin-auth-context'
 import { resolveSafeNextPath, useAuthContext } from '@/features/auth/hooks/use-auth'
+import { useAccessMode } from '@/lib/use-invite-only'
 import ApprovePage from '@/pages/ApprovePage'
 import DashboardPage from '@/pages/DashboardPage'
 import ForgotPasswordPage from '@/pages/ForgotPasswordPage'
@@ -45,6 +46,7 @@ const BacktestEntryPage = lazy(() => import('@/pages/BacktestEntryPage'))
 const LegalCenterPage = lazy(() => import('@/pages/public/legal/LegalCenterPage'))
 const HelpPage = lazy(() => import('@/pages/HelpPage'))
 const DiscordCallbackPage = lazy(() => import('@/pages/DiscordCallbackPage'))
+const PreLaunchLobbyPage = lazy(() => import('@/pages/PreLaunchLobbyPage'))
 
 const AdminLoginPage = lazy(() => import('@/pages/admin/AdminLoginPage'))
 const AdminHomePage = lazy(() => import('@/pages/admin/AdminHomePage'))
@@ -150,9 +152,22 @@ function HalamanNonPioneer({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
+function canBypassPreRegister(user: { role?: string; tier?: string } | null | undefined): boolean {
+  if (!user) return false
+  return user.role === 'admin' || user.role === 'superadmin' || user.tier === 'pioneer'
+}
+
 function ShellPage({ children }: { children: ReactNode }) {
   const { user } = useAuthContext()
+  const { accessMode, isLoading: isAccessModeLoading } = useAccessMode()
   if (!user) return null
+  const bypassLobby = canBypassPreRegister(user)
+  if (!bypassLobby && isAccessModeLoading) {
+    return <FullPageLoading label="Memuat sesi…" />
+  }
+  if (accessMode === 'pre_register' && !bypassLobby) {
+    return <Navigate to="/lobby" replace />
+  }
   return <AppShell user={user}>{children}</AppShell>
 }
 
@@ -181,10 +196,36 @@ function RedirectLegacyTab({
 }
 
 export function AppRoutes() {
-  const { isLoading } = useAuthContext()
+  const { isLoading, user } = useAuthContext()
+  const { accessMode, isLoading: isAccessModeLoading } = useAccessMode()
+  const location = useLocation()
 
-  if (isLoading) {
+  const isAdminPath = location.pathname.startsWith('/admin')
+  const isPublicLegalPath =
+    location.pathname === '/legal' || location.pathname.startsWith('/legal/')
+  const needsPreRegisterGate = Boolean(user) && !canBypassPreRegister(user) && !isAdminPath && !isPublicLegalPath
+
+  if (isLoading || (needsPreRegisterGate && isAccessModeLoading)) {
     return <FullPageLoading label="Memuat sesi…" />
+  }
+
+  // Selama mode pre_register, pengguna non-admin/non-pioneer tidak pernah
+  // me-mount AppShell maupun halaman dashboard (0 flash, 0 request dashboard).
+  if (needsPreRegisterGate && accessMode === 'pre_register') {
+    return (
+      <>
+        <ScrollToTop />
+        <Suspense fallback={<FullPageLoading label="Memuat halaman…" />}>
+          <Routes>
+            <Route path="/lobby" element={<PreLaunchLobbyPage />} />
+            <Route path="/discord/callback" element={<DiscordCallbackPage />} />
+            <Route path="/legal" element={<LegalCenterPage />} />
+            <Route path="/legal/:slug" element={<LegalCenterPage />} />
+            <Route path="*" element={<Navigate to="/lobby" replace />} />
+          </Routes>
+        </Suspense>
+      </>
+    )
   }
 
   return (
@@ -247,6 +288,14 @@ export function AppRoutes() {
         <Route
           path="/"
           element={<Navigate to="/dashboard" replace />}
+        />
+        <Route
+          path="/lobby"
+          element={
+            <RequireAuth>
+              <PreLaunchLobbyPage />
+            </RequireAuth>
+          }
         />
         <Route
           path="/dashboard"

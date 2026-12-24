@@ -408,6 +408,7 @@ export type CouponItem = {
   prevent_repeat_free_promo: boolean
   show_on_pricing: boolean
   promo_badge?: string
+  activation_starts_at?: TimePair
   starts_at: TimePair
   ends_at: TimePair
   max_redemptions: number

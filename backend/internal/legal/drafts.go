@@ -72,9 +72,9 @@ func ContactLine(email string) string {
 const termsOfService = `
 Ketentuan ini mengatur hubungan hukum antara Anda sebagai pengguna dan Imaginary Liquidity sebagai penyelenggara layanan. Bacalah dokumen ini dengan saksama sebelum membuat akun, menghubungkan akun broker, atau menggunakan layanan kami.
 
-| Penyelenggara | Layanan | Kontak Resmi |
+| Penyelenggara | Layanan | Kontak & Jam Layanan |
 |---|---|---|
-| Imaginary Liquidity, Indonesia (ilatrading.com) | Platform analisis likuiditas & otomasi eksekusi trading | support@ilatrading.com |
+| Imaginary Liquidity, Indonesia · ilatrading.com | Platform analisis likuiditas & otomasi eksekusi trading | support@ilatrading.com · Senin–Jumat, 09:00–17:00 WIB |
 
 ## 1. Definisi
 
@@ -164,9 +164,9 @@ Pertanyaan terkait Syarat & Ketentuan ini dapat dikirimkan melalui email ke supp
 const privacyPolicy = `
 Kebijakan ini menjelaskan jenis data yang dikumpulkan Imaginary Liquidity saat Anda menggunakan situs, dashboard, dan konektor kami, tujuan penggunaannya, masa penyimpanan, serta hak Anda atas data tersebut.
 
-| Penyelenggara | Layanan | Kontak Privasi |
+| Penyelenggara | Layanan | Kontak Privasi & Jam Layanan |
 |---|---|---|
-| Imaginary Liquidity, Indonesia (ilatrading.com) | Platform analisis likuiditas & otomasi eksekusi trading | support@ilatrading.com |
+| Imaginary Liquidity, Indonesia · ilatrading.com | Platform analisis likuiditas & otomasi eksekusi trading | support@ilatrading.com · Senin–Jumat, 09:00–17:00 WIB |
 
 ## 1. Ruang Lingkup
 
@@ -291,11 +291,17 @@ Gunakan hanya dana yang siap Anda tanggung risikonya. Hindari menggunakan dana p
 
 Keamanan eksekusi bergantung pada kerahasiaan kata sandi, 2FA, dan token koneksi Anda. Segera ganti kata sandi, cabut sesi aktif, dan hubungi support@ilatrading.com apabila Anda menduga terjadi akses tidak sah.
 
-## 9. Batas Tanggung Jawab
+## 9. Aturan Broker dan Akun Prop Firm
 
-Sejauh diizinkan oleh hukum yang berlaku, Imaginary Liquidity, Indonesia tidak bertanggung jawab atas kerugian trading, kehilangan peluang profit, maupun kerugian tidak langsung yang timbul dari penggunaan Layanan.
+Sebelum menghubungkan Akun Broker, periksa aturan broker atau prop firm terkait penggunaan Expert Advisor, eksekusi API, *copy trading*, batas rugi harian, dan aturan rilis berita berdampak tinggi. Ketentuan ini berlaku untuk seluruh platform yang didukung, termasuk MetaTrader 5, cTrader, Match-Trader, dan Crypto Perpetual Futures.
 
-## 10. Pernyataan Pemahaman
+Jika broker atau prop firm membatasi, membekukan, atau membatalkan Akun Broker karena penggunaan EA, API, atau kesamaan transaksi, seluruh kerugian dan sanksi berada di luar tanggung jawab Penyelenggara. Pastikan kepatuhan terhadap aturan broker sebelum mengaktifkan eksekusi otomatis.
+
+## 10. Batas Tanggung Jawab
+
+Sejauh diizinkan oleh hukum yang berlaku, Imaginary Liquidity tidak bertanggung jawab atas kerugian trading, pembatalan atau *breach* akun prop firm, kehilangan peluang profit, maupun kerugian tidak langsung yang timbul dari penggunaan Layanan.
+
+## 11. Pernyataan Pemahaman
 
 Dengan menyetujui dokumen ini, Anda menyatakan memahami bahwa trading mengandung risiko kerugian modal, Layanan tidak menjamin profit, kendala teknis maupun perbedaan harga eksekusi dapat terjadi, dan seluruh keputusan trading berada di bawah tanggung jawab Anda sepenuhnya.
 
@@ -305,18 +311,18 @@ Pertanyaan mengenai dokumen ini dapat dikirimkan ke support@ilatrading.com.
 const refundPolicy = `
 Kebijakan ini mengatur syarat dan prosedur pengembalian dana (refund) untuk langganan berbayar Imaginary Liquidity. Bacalah ketentuan ini sebelum menyelesaikan pembayaran paket.
 
-| Penyelenggara | Dasar Pengembalian Dana | Kontak Resmi |
+| Penyelenggara | Dasar Pengembalian Dana | Kontak & Jam Layanan |
 |---|---|---|
-| Imaginary Liquidity, Indonesia (ilatrading.com) | Khusus kendala teknis dari sisi platform | support@ilatrading.com |
+| Imaginary Liquidity, Indonesia · ilatrading.com | Khusus kendala teknis dari sisi platform | support@ilatrading.com · Senin–Jumat, 09:00–17:00 WIB |
 
 ## 1. Prinsip Dasar Pengembalian Dana
 
-Imaginary Liquidity menyediakan paket Free yang dapat Anda gunakan untuk mengenal tampilan radar dan alur sinyal sebelum berlangganan paket berbayar.
+Imaginary Liquidity menyediakan paket Free agar Anda dapat mengenal tampilan radar dan alur sinyal sebelum berlangganan paket berbayar.
 
 Pengembalian dana hanya diberikan apabila terjadi kendala teknis atau kegagalan sistem dari sisi platform Imaginary Liquidity, dan tidak pernah didasarkan pada hasil trading Anda.
 
 > [!penting] Khusus Error Platform, Bukan Hasil Trading
-> Apabila akun broker Anda sudah berhasil terhubung ke platform dan layanan atau eksekusi sinyal sudah pernah berjalan, pembayaran tidak dapat dikembalikan dalam kondisi apa pun, termasuk apabila posisi trading mengalami kerugian (loss), slippage, atau drawdown.
+> Jika Akun Broker sudah berhasil terhubung dan layanan atau eksekusi sinyal sudah berjalan, pembayaran tidak dapat dikembalikan. Ketentuan ini tetap berlaku jika transaksi mengalami kerugian, slippage, atau drawdown. Pengecualian hanya berlaku jika gangguan layanan total dari server Imaginary Liquidity berlangsung lebih dari 48 jam berturut-turut sesuai tabel di bawah.
 
 ## 2. Kondisi yang Memenuhi dan Tidak Memenuhi Syarat
 
@@ -349,9 +355,9 @@ Pengajuan atau pertanyaan mengenai Kebijakan Pengembalian Dana dapat disampaikan
 const fairUsePolicy = `
 Kebijakan ini menetapkan batas penggunaan wajar agar kualitas layanan, kecepatan distribusi sinyal, dan keadilan bagi seluruh pelanggan Imaginary Liquidity tetap terjaga.
 
-| Penyelenggara | Ruang Lingkup | Kontak Resmi |
+| Penyelenggara | Ruang Lingkup | Kontak & Jam Layanan |
 |---|---|---|
-| Imaginary Liquidity, Indonesia (ilatrading.com) | Seluruh akun & paket layanan | support@ilatrading.com |
+| Imaginary Liquidity, Indonesia · ilatrading.com | Seluruh akun & paket layanan | support@ilatrading.com · Senin–Jumat, 09:00–17:00 WIB |
 
 ## 1. Prinsip Penggunaan Wajar
 

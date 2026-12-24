@@ -137,7 +137,8 @@ describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
     }
 
     const copy = getPlanCardCopy(plusPlan)
-    expect(copy.headline).toBe('Multi-akun & semua pair')
+    expect(copy.headline).toBe('Plus')
+    expect(copy.subtitle).toBe('Multi-akun, semua pair, dan kuota ILA AI lebih besar')
     expect(copy.listHeader).toBe('Semua di Basic, ditambah:')
     const labels = formatPlanBenefits(plusPlan).map((b) => b.label)
     expect(labels).toContain('5 akun broker aktif sekaligus')

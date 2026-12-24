@@ -43,14 +43,30 @@ const (
 	// KeyILA3UnderDevelopment menahan akses strategi ILA 3.0 dan menampilkan
 	// status Under Development pada tab ILA 3.0 di Radar & Sinyal.
 	KeyILA3UnderDevelopment = "ILA3_UNDER_DEVELOPMENT"
+	// KeyAccessMode menetapkan mode akses platform secara 3-state:
+	// "invite_only" | "pre_register" | "open".
+	KeyAccessMode = "ACCESS_MODE"
+	// KeyLaunchAt menetapkan waktu peluncuran resmi dalam RFC3339
+	// (mis. 2027-01-01T00:00:00+07:00) untuk auto-launch dari pre_register ke open.
+	KeyLaunchAt = "LAUNCH_AT"
+	// KeyPreRegisterCouponCode menetapkan kode kupon gratis 1 bulan untuk lobby pra-peluncuran.
+	KeyPreRegisterCouponCode = "PRE_REGISTER_COUPON_CODE"
+)
+
+// Nilai sah untuk KeyAccessMode.
+const (
+	AccessModeInviteOnly  = "invite_only"
+	AccessModePreRegister = "pre_register"
+	AccessModeOpen        = "open"
 )
 
 // Kind menjelaskan cara nilai dibaca dan ditampilkan.
 type Kind string
 
 const (
-	KindBool Kind = "bool"
-	KindInt  Kind = "int"
+	KindBool   Kind = "bool"
+	KindInt    Kind = "int"
+	KindString Kind = "string"
 )
 
 // Definition adalah satu flag yang boleh diubah dari panel admin.
@@ -77,6 +93,9 @@ var Catalog = []Definition{
 	{KeyPairSwitch, "Saklar metode per akun", "Bila nyala, Runner hanya menjalankan metode yang dinyalakan akun pada pair tersebut.", KindBool, 0, 0, true},
 	{KeyTimeframeSwitch, "Saklar timeframe per akun", "Bila nyala, Runner hanya memproses pasangan timeframe yang dipantau dan hanya mengeksekusi yang diizinkan otomatis. Aktifkan setelah engine mengirim htf/ltf.", KindBool, 0, 0, true},
 	{KeyInviteOnly, "Mode Undangan & Pricing Publik", "Jika aktif (true), pendaftaran mandiri & halaman harga publik ditutup (akun baru lewat Undangan Admin). Jika nonaktif (false), landing page pricing & registrasi terbuka untuk umum.", KindBool, 0, 0, true},
+	{KeyAccessMode, "Mode Akses Platform", "Tiga tahap rilis: invite_only (hanya undangan), pre_register (daftar akun + klaim slot 1 Jan di Lobby), atau open (terbuka penuh).", KindString, 0, 0, true},
+	{KeyLaunchAt, "Jadwal Peluncuran (RFC3339)", "Waktu auto-launch dari pre_register ke open (mis. 2027-01-01T00:00:00+07:00).", KindString, 0, 0, true},
+	{KeyPreRegisterCouponCode, "Kode Kupon Pre-Register", "Kode kupon $0 (AllowFreeCheckout) yang dipakai pendaftar di Pre-Launch Lobby.", KindString, 0, 0, false},
 	{KeyILA3UnderDevelopment, "ILA 3.0 mode pengembangan", "Bila nyala, tab ILA 3.0 di Radar & Sinyal menampilkan status Under Development, saklar aktivasi ILA 3.0 dikunci, dan eksekusi ILA 3.0 ditahan untuk user biasa.", KindBool, 0, 0, true},
 }
 
@@ -213,6 +232,73 @@ func (s *Service) Value(ctx context.Context, key string) string {
 	return strings.TrimSpace(s.raw(ctx, key))
 }
 
+// LaunchAt mengurai jadwal peluncuran resmi dari KeyLaunchAt (RFC3339).
+func (s *Service) LaunchAt(ctx context.Context) (time.Time, bool) {
+	raw := strings.TrimSpace(s.raw(ctx, KeyLaunchAt))
+	if raw == "" {
+		return time.Time{}, false
+	}
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return parsed, true
+}
+
+// PreRegisterCouponCode mengembalikan kode kupon pra-peluncuran dalam huruf besar.
+func (s *Service) PreRegisterCouponCode(ctx context.Context) string {
+	return strings.ToUpper(strings.TrimSpace(s.raw(ctx, KeyPreRegisterCouponCode)))
+}
+
+// EffectiveAccessMode mengembalikan mode akses aktif saat ini dengan auto-launch.
+func (s *Service) EffectiveAccessMode(ctx context.Context) string {
+	return s.EffectiveAccessModeAt(ctx, s.now())
+}
+
+// EffectiveAccessModeAt menghitung mode akses pada waktu tertentu.
+//
+// Urutan prioritas:
+// 1. Override database untuk ACCESS_MODE (jika valid).
+// 2. Override database untuk INVITE_ONLY (kompatibilitas pengaturan lama).
+// 3. Nilai env ACCESS_MODE, atau fallback env INVITE_ONLY (fail-closed: invite_only).
+// Jika hasilnya pre_register dan now >= LAUNCH_AT, otomatis beralih ke open.
+func (s *Service) EffectiveAccessModeAt(ctx context.Context, now time.Time) string {
+	overrides := s.overrides(ctx)
+	mode := ""
+	if v, ok := overrides[KeyAccessMode]; ok && strings.TrimSpace(v) != "" {
+		mode = strings.ToLower(strings.TrimSpace(v))
+	} else if v, ok := overrides[KeyInviteOnly]; ok && strings.TrimSpace(v) != "" {
+		if inviteOnly, err := strconv.ParseBool(strings.TrimSpace(v)); err == nil {
+			if inviteOnly {
+				mode = AccessModeInviteOnly
+			} else {
+				mode = AccessModeOpen
+			}
+		}
+	} else {
+		envMode := strings.ToLower(strings.TrimSpace(s.env(KeyAccessMode)))
+		if envMode != "" {
+			mode = envMode
+		} else if s.Bool(ctx, KeyInviteOnly, true) {
+			mode = AccessModeInviteOnly
+		} else {
+			mode = AccessModeOpen
+		}
+	}
+
+	switch mode {
+	case AccessModeOpen:
+		return AccessModeOpen
+	case AccessModePreRegister:
+		if launchAt, ok := s.LaunchAt(ctx); ok && !now.Before(launchAt) {
+			return AccessModeOpen
+		}
+		return AccessModePreRegister
+	default:
+		return AccessModeInviteOnly
+	}
+}
+
 // Write menyimpan override lalu membuang cache agar berlaku seketika di proses
 // ini. Proses lain menunggu CacheTTL (plans/11 I2).
 func (s *Service) Write(ctx context.Context, key, value, reason, actorID string) error {
@@ -285,6 +371,23 @@ func Validate(key, value string) error {
 		}
 		if number < def.Min || number > def.Max {
 			return ErrOutOfRange
+		}
+	case KindString:
+		switch key {
+		case KeyAccessMode:
+			switch strings.ToLower(value) {
+			case AccessModeInviteOnly, AccessModePreRegister, AccessModeOpen:
+			default:
+				return ErrBadValue
+			}
+		case KeyLaunchAt:
+			if _, err := time.Parse(time.RFC3339, value); err != nil {
+				return ErrBadValue
+			}
+		case KeyPreRegisterCouponCode:
+			if len(value) > 40 {
+				return ErrOutOfRange
+			}
 		}
 	}
 	return nil

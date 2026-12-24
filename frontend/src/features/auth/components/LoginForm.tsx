@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowRight, Eye, EyeOff } from 'lucide-react'
 import { Alert, Button, Input, Label } from '@/components/ui'
 import { type PublicLang, usePublicLang } from '@/lib/public-lang'
-import { useInviteOnly } from '@/lib/use-invite-only'
+import { useAccessMode } from '@/lib/use-invite-only'
 import { LOGOUT_REASON_KEY } from '../AuthProvider'
 import { useSignIn, useVerifyTwoFactor } from '../hooks/use-auth'
 import { createLoginSchema, describeAuthError, type LoginFormValues } from '../schemas'
@@ -21,7 +21,9 @@ export function LoginForm() {
   const isEN = lang === 'en'
   const signIn = useSignIn()
   const verify = useVerifyTwoFactor()
-  const inviteOnly = useInviteOnly()
+  const { accessMode } = useAccessMode()
+  const inviteOnly = accessMode === 'invite_only'
+  const isPreRegister = accessMode === 'pre_register'
   const [formError, setFormError] = useState('')
   const [logoutReason] = useState(readLogoutReason)
   const [showPassword, setShowPassword] = useState(false)
@@ -243,7 +245,15 @@ export function LoginForm() {
       {formError && <Alert>{formError}</Alert>}
 
       <Button type="submit" className={`mt-1 ${AUTH_PRIMARY_BUTTON_CLASS}`} isLoading={signIn.isPending}>
-        <span>{isEN ? 'Sign in to Dashboard' : 'Masuk ke Dashboard'}</span>
+        <span>
+          {isPreRegister
+            ? isEN
+              ? 'Sign in'
+              : 'Masuk'
+            : isEN
+              ? 'Sign in to Dashboard'
+              : 'Masuk ke Dashboard'}
+        </span>
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </Button>
     </form>

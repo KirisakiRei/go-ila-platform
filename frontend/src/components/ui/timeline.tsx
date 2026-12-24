@@ -553,7 +553,7 @@ export default function Timeline({
   const [lang] = usePublicLang()
   const resolvedEyebrow = eyebrow ?? pickLang(lang, 'Strategy Evolution', 'Evolusi Strategi')
   const resolvedPrimary =
-    headingPrimary ?? pickLang(lang, 'Two years of research.', 'Dua tahun riset.')
+    headingPrimary ?? pickLang(lang, 'Years of research.', 'Riset bertahun-tahun.')
   const resolvedSecondary =
     headingSecondary ?? pickLang(lang, 'Four generations.', 'Empat generasi ILA.')
   const resolvedSubtitle =

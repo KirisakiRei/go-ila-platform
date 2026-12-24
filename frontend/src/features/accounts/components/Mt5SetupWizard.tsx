@@ -70,7 +70,7 @@ export function Mt5SetupWizard({
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<ConnectorTokenResult | null>(null)
   const [showTroubleshoot, setShowTroubleshoot] = useState(false)
-  const [showManualSteps, setShowManualSteps] = useState(() => !getDesktopBridge())
+  const [showManualSteps, setShowManualSteps] = useState(false)
   const [openAutoModal, setOpenAutoModal] = useState(false)
   const isDesktop = Boolean(getDesktopBridge())
 
@@ -197,8 +197,21 @@ export function Mt5SetupWizard({
               <span>Eksekusi langsung dari MT5 Anda</span>
             </div>
             <p className="text-muted-foreground leading-relaxed">
-              Order dijalankan langsung oleh EA di MetaTrader 5 PC atau VPS Anda memakai IP sendiri.
-              Hasil entry, TP, SL, dan penutupan posisi tetap tercatat otomatis di jurnal ILA Platform.
+              Order dijalankan langsung oleh EA di MetaTrader 5 PC atau VPS Windows Anda memakai IP
+              sendiri. Hasil entry, TP, SL, dan penutupan posisi tetap tercatat otomatis di jurnal
+              ILA Platform.
+            </p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              MetaTrader 5 membutuhkan PC atau VPS Windows yang tetap menyala selama jam trading.{' '}
+              <a
+                href="/bantuan/vps-windows"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-foreground underline underline-offset-2"
+              >
+                Lihat panduan VPS Windows
+              </a>
+              .
             </p>
           </div>
 
@@ -286,19 +299,19 @@ export function Mt5SetupWizard({
       {/* STEP 2: PASANG EA DI MT5 WINDOWS */}
       {step === 2 && created && (
         <div className="space-y-3.5">
-          {isDesktop && (
+          {isDesktop ? (
             <div className="rounded-xl border border-foreground/20 bg-secondary/30 p-3.5 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-foreground">
-                  Pemasangan Otomatis 1 Klik (Desktop)
+                  Pemasangan Otomatis 1 Klik
                 </span>
                 <span className="font-mono text-[11px] text-muted-foreground">
                   Magic: #{created.magic_number}
                 </span>
               </div>
               <p className="text-[11.5px] text-muted-foreground">
-                Deteksi MetaTrader 5 di PC ini, salin file EA & preset token, aktifkan Algo
-                Trading, lalu buka chart secara otomatis — tanpa perlu atur WebRequest manual.
+                Deteksi MetaTrader 5 di PC ini, salin file EA dan preset token, aktifkan Algo
+                Trading, lalu buka chart secara otomatis tanpa perlu atur WebRequest manual.
               </p>
               <Button
                 type="button"
@@ -310,20 +323,56 @@ export function Mt5SetupWizard({
                 <span>Pasang Otomatis ke MT5</span>
               </Button>
             </div>
+          ) : (
+            <div className="rounded-xl border border-foreground/20 bg-secondary/30 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-foreground">
+                  Disarankan: Pasang 1 Klik lewat ILA Desktop Windows
+                </span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  Magic: #{created.magic_number}
+                </span>
+              </div>
+              <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                Koneksi MT5 Anda sudah tersimpan. Unduh ILA Desktop di PC atau VPS Windows yang
+                menjalankan MT5, masuk dengan akun ILA Anda, lalu klik{' '}
+                <strong className="font-semibold text-foreground">Pasang Otomatis ke MT5</strong>{' '}
+                pada kartu akun ini.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href="/api/v1/connectors/downloads/desktop-win"
+                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Unduh ILA Desktop Windows</span>
+                </a>
+                <a
+                  href="/bantuan/vps-windows"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+                >
+                  Panduan VPS Windows
+                </a>
+              </div>
+            </div>
           )}
 
-          {isDesktop && (
-            <button
-              type="button"
-              onClick={() => setShowManualSteps((v) => !v)}
-              className="flex items-center gap-1 text-[11.5px] font-semibold text-muted-foreground hover:text-foreground"
-            >
-              <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform ${showManualSteps ? 'rotate-180' : ''}`}
-              />
-              <span>Atau pasang manual (untuk VPS / PC lain)</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowManualSteps((v) => !v)}
+            className="flex items-center gap-1 text-[11.5px] font-semibold text-muted-foreground hover:text-foreground"
+          >
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${showManualSteps ? 'rotate-180' : ''}`}
+            />
+            <span>
+              {isDesktop
+                ? 'Atau pasang manual di VPS atau PC lain'
+                : 'Atau pasang manual di MT5 atau VPS Windows'}
+            </span>
+          </button>
 
           {showManualSteps && (
             <>

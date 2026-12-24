@@ -40,11 +40,6 @@ import type {
 /** Halaman publik yang isinya dapat disunting dari panel. */
 const MANAGED_PAGES: { slug: string; label: string; note: string }[] = [
   {
-    slug: 'fitur',
-    label: 'Fitur',
-    note: 'Penjelasan kemampuan dan batasannya. Bagian "kemampuan" memakai jenis Fitur agar catatan batas ikut tampil.',
-  },
-  {
     slug: 'harga',
     label: 'Harga',
     note: 'Judul, pengantar, FAQ pembayaran, dan disclaimer. Harga paket sendiri diatur di menu Paket & Harga.',
@@ -102,7 +97,7 @@ function draftFromPage(page: PageContent): PageContentPayload {
  * -> Bagian / Sections -> Butir / Items), dan panel kanan menampilkan editor terfokus.
  */
 export default function AdminPageContentPage() {
-  const [slug, setSlug] = useState(MANAGED_PAGES[0]?.slug ?? 'fitur')
+  const [slug, setSlug] = useState(MANAGED_PAGES[0]?.slug ?? 'harga')
   const meta = MANAGED_PAGES.find((entry) => entry.slug === slug) ?? MANAGED_PAGES[0]
 
   return (

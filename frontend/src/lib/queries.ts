@@ -386,7 +386,7 @@ export function useSetStrategySwitch(symbol: string) {
 export function useCTraderCallback() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (payload: { code: string; mode?: string; risk_percent?: number }) =>
+    mutationFn: (payload: Parameters<typeof accountApi.ctraderCallback>[0]) =>
       accountApi.ctraderCallback(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.accounts })

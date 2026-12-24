@@ -1,10 +1,12 @@
 import {
   Activity,
   BarChart3,
+  BookA,
   BookOpen,
   Clock,
   CreditCard,
   Radio,
+  Server,
   ShieldCheck,
   Sliders,
   Wallet,
@@ -294,11 +296,11 @@ Kedua halaman ini saling melengkapi dengan fokus informasi yang berbeda:
     summary: 'Pilih panduan koneksi sesuai broker Anda, mulai dari MetaTrader 5, cTrader, dan Match-Trader hingga Binance, Bybit, dan OKX Futures.',
     menuPath: 'Trading → Akun Broker',
     appRoute: '/akun',
-    appActionLabel: 'Buka Akun Broker',
+    appActionLabel: 'Ke Menu Akun Broker',
     highlights: [
-      'Panduan langkah demi langkah terpisah untuk 6 platform broker yang didukung',
-      'Cara mengelola tab Pengaturan Pair, Risiko & Mode, dan Riwayat Order setelah terhubung',
-      'Keamanan kredensial terenkripsi serta kendali jeda dan putus koneksi',
+      'Perbandingan cepat platform yang butuh PC/VPS Windows vs koneksi cloud langsung',
+      'Hal penting sebelum menghubungkan Akun Broker prop firm',
+      'Panduan langkah demi langkah untuk 6 platform broker yang didukung',
     ],
     keywords: [
       'broker',
@@ -310,8 +312,10 @@ Kedua halaman ini saling melengkapi dengan fokus informasi yang berbeda:
       'connector',
       'desktop',
       'windows',
-      'android',
+      'vps',
+      'prop firm',
       'ctrader',
+      'openapi',
       'match-trader',
       'binance',
       'bybit',
@@ -320,22 +324,45 @@ Kedua halaman ini saling melengkapi dengan fokus informasi yang berbeda:
       'api',
       'token',
     ],
-    contentMd: `## 1. Pengaturan setelah akun berhasil terhubung
+    contentMd: `## 1. Pilih metode koneksi sesuai platform broker
 
-Begitu akun Anda terhubung, klik kartu akun di halaman **Akun Broker** untuk membuka pusat pengaturannya. Tersedia tiga tab utama:
+Sebelum menghubungkan Akun Broker, periksa dulu kebutuhan perangkat tiap platform:
 
-- **Pengaturan Pair** untuk mencentang pair yang ingin dimainkan dan menyalakan saklar Pantau serta Eksekusi per Time Cycle.
-- **Risiko & Mode** untuk mengatur mode Manual atau Auto, ukuran risiko, batas transaksi harian, serta proteksi posisi.
+| Platform Broker | Jenis Koneksi | Butuh PC/VPS Menyala? | Catatan Penting |
+| --- | --- | --- | --- |
+| **MetaTrader 5** | Konektor Lokal ` + '`ILAConnector`' + ` | **Ya**, PC atau VPS Windows | Jika PC mati atau sleep, order baru berhenti masuk. Lihat [Panduan VPS Windows](/bantuan/vps-windows). |
+| **cTrader** | OAuth & cTrader Open API Cloud | **Tidak** | Tersedia opsi **Open API milik sendiri** untuk pengguna prop firm. |
+| **Match-Trader** | Access Token Cloud | **Tidak** | Hanya broker yang membuka menu **API Access** yang bisa tersambung. |
+| **Binance, Bybit, OKX Futures** | API Key & IP Whitelist Cloud | **Tidak** | Wajib mengaktifkan **One-Way Mode** pada dompet Futures. |
+
+## 2. Sebelum menghubungkan akun Prop Firm
+
+Aturan setiap prop firm berbeda. Sebelum menyalakan eksekusi otomatis pada akun prop firm, pastikan empat hal ini:
+
+1. **Periksa izin EA dan API.** Pastikan prop firm mengizinkan Expert Advisor di MT5 atau eksekusi API di cTrader dan Match-Trader.
+2. **Periksa aturan kesamaan transaksi.** Jika prop firm membatasi *copy trading* atau *group trading* di cTrader, pakai fitur **Open API milik sendiri** agar App ID Anda terpisah dari pengguna lain.
+3. **Gunakan Basis Risiko Equity Awal.** Di tab **Risiko & Mode**, pilih Basis Risiko **Equity Awal** dan aktifkan **Batas Rugi Harian** agar batas drawdown prop firm tetap terjaga.
+4. **Cek aturan berita berdampak tinggi.** Jika prop firm melarang entry saat berita besar, jeda eksekusi atau gunakan mode **Manual**.
+
+> [!perhatian] Tanggung jawab aturan broker dan prop firm
+> Pelanggaran aturan broker atau pembatalan akun prop firm akibat penggunaan EA, API, atau aturan drawdown berada di luar tanggung jawab Imaginary Liquidity. Selalu periksa syarat resmi broker sebelum menghubungkan akun. Baca [Disclaimer Risiko Trading](/legal/risk).
+
+## 3. Pengaturan setelah Akun Broker terhubung
+
+Begitu Akun Broker terhubung, klik kartu akun di menu **Akun Broker** untuk membuka tiga tab utama:
+
+- **Pengaturan Pair** untuk mencentang pair yang aktif dan mengatur saklar Pantau serta Eksekusi per Time Cycle.
+- **Risiko & Mode** untuk memilih mode Manual atau Auto, ukuran risiko, batas transaksi harian, serta proteksi posisi.
 - **Riwayat Order** untuk meninjau daftar tiket transaksi dan status eksekusi pada akun tersebut.
 
 ::preview[broker-account-card]
 
-## 2. Keamanan kredensial dan kendali penuh
+## 4. Keamanan kredensial dan kendali penuh
 
-Seluruh API Key, API Secret, Passphrase, dan Access Token disimpan dalam bentuk terenkripsi dan tidak pernah ditampilkan kembali setelah tersimpan. Anda selalu memegang kendali penuh untuk menjeda eksekusi atau memutus koneksi akun broker kapan saja langsung dari halaman **Akun Broker**.
+Seluruh API Key, API Secret, Passphrase, Access Token, dan kredensial Open API disimpan dalam format terenkripsi dan tidak pernah ditampilkan kembali setelah tersimpan. Anda dapat menjeda eksekusi atau memutus koneksi Akun Broker kapan saja dari menu **Akun Broker**.
 
 > [!catatan] Belum yakin memilih mode Manual atau Auto?
-> Setelah broker tersambung, Anda bisa membaca panduan lengkap pengaturan lot dan proteksi di [Risiko, Lot, & Proteksi Posisi](/panduan/risiko-proteksi).`,
+> Setelah Akun Broker tersambung, baca panduan pengaturan lot dan proteksi di [Risiko, Lot, & Proteksi Posisi](/bantuan/risiko-proteksi).`,
   },
   {
     slug: 'risiko-proteksi',
@@ -631,6 +658,97 @@ Demi menjaga keamanan akun, sesi dashboard akan berakhir otomatis setelah tidak 
 3. Putus atau jeda sementara koneksi akun broker di halaman **Akun Broker** bila diperlukan.
 4. Hubungi tim dukungan di support@ilatrading.com dengan mencantumkan waktu kejadian agar kami dapat membantu pemeriksaan log akses.`,
   },
+  {
+    slug: 'kamus-istilah',
+    category: 'mulai',
+    title: 'Kamus Istilah Trading & ILA',
+    icon: BookA,
+    readMinutes: 3,
+    summary: 'Penjelasan singkat istilah yang sering muncul di dashboard: EA, ILAConnector, ILA 2.0/3.0, Pantau vs Eksekusi, dan Basis Risiko.',
+    highlights: [
+      'Arti istilah konektor seperti EA, ILAConnector, VPS, dan Open API pribadi',
+      'Perbedaan ILA 2.0 vs ILA 3.0, Time Cycle, Sweep, dan CISD',
+      'Perbedaan Pantau vs Eksekusi serta Basis Risiko Dinamis vs Equity Awal',
+    ],
+    keywords: ['kamus', 'istilah', 'glossary', 'ea', 'expert advisor', 'ilaconnector', 'rekaviaconnector', 'ila 2.0', 'ila 3.0', 'pantau', 'eksekusi', 'basis risiko', 'dinamis', 'equity awal', 'cisd', 'sweep', 'time cycle', 'break even', 'pemula'],
+    contentMd: `## 1. Istilah Konektor dan Eksekusi
+
+| Istilah | Arti Singkat |
+| --- | --- |
+| **EA / Expert Advisor** | Program kecil yang dipasang di MetaTrader 5 untuk menerima sinyal dan membuka order secara otomatis. |
+| **ILAConnector** | Nama konektor resmi Imaginary Liquidity, sebelumnya bernama **RekaviaConnector**. Tersedia sebagai aplikasi Desktop Windows dan file EA MetaTrader 5. |
+| **VPS Windows** | Komputer Windows online 24 jam dari penyedia cloud agar MetaTrader 5 tetap menyala saat PC atau laptop Anda mati. |
+| **Open API Pribadi / BYO** | Opsi menghubungkan cTrader memakai Client ID dan Client Secret milik sendiri agar identitas aplikasi Anda terpisah dari pengguna lain. |
+| **One-Way Mode** | Mode posisi di Binance, Bybit, atau OKX yang hanya membuka satu arah posisi per pair, bukan Hedge Mode. Wajib aktif untuk eksekusi crypto. |
+
+## 2. Istilah Metode ILA dan Radar Sinyal
+
+| Istilah | Arti Singkat |
+| --- | --- |
+| **ILA 2.0** | Metode inti yang menunggu sapuan likuiditas di timeframe besar, lalu mengonfirmasi perubahan arah lewat penutupan candle **CISD** di timeframe kecil. |
+| **ILA 3.0** | Pengembangan lanjutan dengan struktur multi-timeframe bertingkat dan target ekspansi terukur. |
+| **Time Cycle** | Kerangka waktu pemantauan pasar dari Monthly, Weekly, Daily, 4 Jam, hingga pendek yang menentukan frekuensi dan jarak target sinyal. |
+| **Sweep** | Sapuan likuiditas saat harga menembus titik high atau low sebelumnya lalu berbalik arah. |
+| **CISD** | *Change in State of Delivery*, yaitu penutupan candle konfirmasi yang menandai perubahan arah struktur sebelum sinyal entry terbit. |
+
+## 3. Istilah Pengaturan Akun Broker
+
+| Istilah | Arti Singkat |
+| --- | --- |
+| **Pantau vs Eksekusi** | **Pantau** hanya memunculkan sinyal dan notifikasi tanpa membuka order. **Eksekusi** mengizinkan sistem membuka posisi secara manual atau otomatis di Akun Broker Anda. |
+| **Basis Risiko Dinamis** | Persentase risiko dihitung dari saldo ekuitas terkini. Ukuran lot naik saat akun profit dan turun saat akun drawdown. |
+| **Basis Risiko Equity Awal** | Persentase risiko selalu dihitung dari saldo awal yang Anda tentukan. Cocok untuk menjaga konsistensi ukuran lot pada akun prop firm. |
+| **Auto Break Even** | Fitur yang memindahkan Stop Loss otomatis ke titik entry saat profit mencapai target rasio R tertentu. |`,
+  },
+  {
+    slug: 'vps-windows',
+    category: 'dashboard',
+    title: 'Panduan VPS Windows',
+    icon: Server,
+    readMinutes: 4,
+    summary: 'Spesifikasi minimum VPS Windows agar MetaTrader 5 berjalan stabil 24 jam, beserta langkah resmi memakai AWS Lightsail atau EC2.',
+    highlights: [
+      'Kapan Anda membutuhkan VPS Windows dan kapan cukup koneksi cloud',
+      'Spesifikasi minimum VPS agar 1–5 terminal MetaTrader 5 berjalan lancar',
+      'Langkah resmi menyiapkan VPS Windows di AWS beserta pengingat Billing Alert',
+    ],
+    keywords: ['vps', 'windows', 'aws', 'ec2', 'lightsail', 'rdp', 'remote desktop', 'mt5', 'metatrader', 'mac', 'hp', '24 jam', 'server'],
+    contentMd: `## 1. Kapan Anda membutuhkan VPS Windows?
+
+Anda membutuhkan **VPS Windows** hanya jika memakai **MetaTrader 5** dan tidak ingin menyalakan PC atau laptop Windows selama jam trading. Jika Anda memakai **Mac** atau **HP**, VPS Windows juga menjadi cara paling praktis untuk menjalankan MT5.
+
+Jika Anda menggunakan **cTrader**, **Match-Trader**, **Binance**, **Bybit**, atau **OKX Futures**, Anda **tidak membutuhkan VPS** karena seluruh koneksi berjalan langsung lewat cloud.
+
+## 2. Spesifikasi minimum VPS Windows
+
+Agar terminal MetaTrader 5 dan **ILA Platform Desktop** berjalan stabil tanpa hang, pilih VPS dengan spesifikasi minimal berikut:
+
+| Jumlah Terminal MT5 | Sistem Operasi | CPU & RAM Minimum | Penyimpanan |
+| --- | --- | --- | --- |
+| **1–2 terminal MT5** | Windows Server 2022 atau 2019 64-bit | 2 vCPU, 2–4 GB RAM | 40 GB SSD |
+| **3–5 terminal MT5** | Windows Server 2022 atau 2019 64-bit | 2–4 vCPU, 4–8 GB RAM | 60 GB SSD |
+
+Pilih region server terdekat dengan server broker Anda, seperti **London**, **Frankfurt**, **New York**, atau **Singapura**, agar latensi eksekusi tetap rendah.
+
+## 3. Langkah resmi menyiapkan VPS Windows di AWS
+
+Amazon Web Services menyediakan layanan VPS Windows lewat **AWS Lightsail** untuk pengaturan lebih ringkas, atau **AWS EC2**. Anda juga bebas memakai penyedia VPS Windows resmi lain pilihan Anda.
+
+1. Buat akun di [aws.amazon.com](https://aws.amazon.com) menggunakan email dan kartu debit atau kredit yang mendukung transaksi online.
+2. Masuk ke konsol **AWS Lightsail** atau **AWS EC2**, lalu pilih region server terdekat dengan broker Anda.
+3. Klik **Create Instance**, pilih platform **Microsoft Windows**, lalu pilih citra **Windows Server 2022**.
+4. Pilih paket minimal **2 GB RAM**, atau **4 GB RAM** bila menjalankan lebih dari 2 akun MT5, lalu klik **Create Instance**.
+5. Setelah status berubah menjadi **Running**, ambil **Public IP** dan kata sandi Administrator, lalu masuk memakai **Remote Desktop Connection** di Windows atau **Windows App** di Mac, Android, dan iOS.
+6. Di dalam layar VPS Windows, pasang **MetaTrader 5** dari broker Anda, lalu unduh **ILA Platform Desktop Windows** untuk menghubungkan MT5 dalam 1 klik.
+
+> [!perhatian] Pasang AWS Billing Alert dan cek biaya resmi
+> Kebijakan uji coba atau kredit gratis AWS dapat berubah sewaktu-waktu dan sepenuhnya diatur oleh Amazon Web Services. Aktifkan **Billing Alert / AWS Budgets** segera setelah membuat akun agar Anda mendapat notifikasi email bila pemakaian mendekati batas biaya yang Anda tetapkan.
+
+## 4. Tips agar MT5 di VPS tidak berhenti
+
+- Jangan klik **Sign Out** atau **Shut Down** di dalam VPS; cukup tutup jendela Remote Desktop agar terminal MT5 tetap berjalan di latar belakang.
+- Pastikan tombol **Algo Trading** di MetaTrader 5 tetap menyala hijau setelah Anda masuk ulang.`,
+  },
 ]
 
 const TOPICS_EN: HelpTopic[] = [
@@ -746,14 +864,37 @@ Both pages complement each other with distinct focus areas:
     summary: 'Choose a step-by-step connection guide for your broker: MetaTrader 5, cTrader, Match-Trader, Binance, Bybit, or OKX Futures.',
     menuPath: 'Trading → Broker Accounts',
     appRoute: '/akun',
-    appActionLabel: 'Open Broker Accounts',
+    appActionLabel: 'Go to Broker Accounts',
     highlights: [
+      'Quick comparison of platforms requiring a Windows PC/VPS vs cloud-direct connections',
+      'Prop firm checklist before enabling automated execution',
       'Dedicated setup guides for all 6 supported broker and exchange platforms',
-      'Managing Pair Settings, Risk & Mode, and Order History once connected',
-      'Encrypted credential handling and instant disconnect control',
     ],
-    keywords: ['broker', 'account', 'mt5', 'metatrader', 'ea', 'connector', 'desktop', 'windows', 'android', 'ctrader', 'match-trader', 'binance', 'bybit', 'okx', 'crypto', 'api'],
-    contentMd: `## 1. Configure your account after connecting
+    keywords: ['broker', 'account', 'mt5', 'metatrader', 'ea', 'connector', 'desktop', 'windows', 'vps', 'prop firm', 'ctrader', 'openapi', 'match-trader', 'binance', 'bybit', 'okx', 'crypto', 'api'],
+    contentMd: `## 1. Choose the right connection method for your platform
+
+Before connecting a Broker Account, review what each platform requires:
+
+| Broker Platform | Connection Method | Needs Always-On PC/VPS? | Key Requirement |
+| --- | --- | --- | --- |
+| **MetaTrader 5** | Local Connector ` + '`ILAConnector`' + ` | **Yes**, Windows PC or VPS | If your PC sleeps or shuts down, new orders stop. See [Windows VPS Guide](/bantuan/vps-windows). |
+| **cTrader** | OAuth & cTrader Open API Cloud | **No** | Supports your own **Open API credentials** for prop firms. |
+| **Match-Trader** | Access Token Cloud | **No** | Only brokers with **API Access** enabled can connect. |
+| **Binance, Bybit, OKX Futures** | API Key & IP Whitelist Cloud | **No** | Futures wallet must use **One-Way Mode**. |
+
+## 2. Before connecting a Prop Firm account
+
+Every prop firm enforces its own trading rules. Check these four items before enabling automated execution:
+
+1. **Confirm EA and API permission.** Verify that your prop firm permits Expert Advisors on MT5 or API execution on cTrader and Match-Trader.
+2. **Check copy trading and group trading rules.** For cTrader prop firm accounts, we recommend using **your own Open API credentials** so your App ID stays separate from other users.
+3. **Use Initial Equity Risk Basis.** In **Risk & Mode**, select **Initial Equity** and set a **Daily Loss Cap** to stay within prop firm drawdown limits.
+4. **Verify high-impact news rules.** If your prop firm restricts entries around major news releases, pause execution or switch to **Manual** mode.
+
+> [!perhatian] Broker and prop firm rule responsibility
+> Account restrictions or prop firm breaches caused by EA usage, API execution, or drawdown rules are outside Imaginary Liquidity's responsibility. Always verify your broker's terms first. Read the [Trading Risk Disclaimer](/legal/risk).
+
+## 3. Configure your account after connecting
 
 Once connected, click any account on **Broker Accounts** to open its three settings tabs:
 
@@ -763,9 +904,9 @@ Once connected, click any account on **Broker Accounts** to open its three setti
 
 ::preview[broker-account-card]
 
-## 2. Encrypted credentials and instant control
+## 4. Encrypted credentials and instant control
 
-All API Keys, API Secrets, Passphrases, and Access Tokens are encrypted at rest and never displayed again after saving. You can pause execution or disconnect any broker account anytime from **Broker Accounts**.`,
+All API Keys, API Secrets, Passphrases, Access Tokens, and Open API credentials are encrypted at rest and never displayed again after saving. You can pause execution or disconnect any Broker Account anytime from **Broker Accounts**.`,
   },
   {
     slug: 'risiko-proteksi',
@@ -993,6 +1134,95 @@ Dashboard sessions sign out automatically after extended inactivity to keep your
 2. Revoke all active sessions in **Devices & Sessions**.
 3. Pause or disconnect broker accounts in **Broker Accounts** if needed.
 4. Email support@ilatrading.com with the approximate time of the incident.`,
+  },
+  {
+    slug: 'kamus-istilah',
+    category: 'mulai',
+    title: 'Trading & ILA Glossary',
+    icon: BookA,
+    readMinutes: 3,
+    summary: 'Quick plain-language definitions of core terms used across the dashboard: EA, ILAConnector, ILA 2.0/3.0, Watch vs Execute, and Risk Basis.',
+    highlights: [
+      'Connector terms: EA, ILAConnector, Windows VPS, and BYO Open API',
+      'Strategy terms: ILA 2.0 vs ILA 3.0, Time Cycle, Sweep, and CISD',
+      'Account terms: Watch vs Execute and Dynamic vs Initial Equity Risk Basis',
+    ],
+    keywords: ['glossary', 'terms', 'definitions', 'ea', 'expert advisor', 'ilaconnector', 'rekaviaconnector', 'ila 2.0', 'ila 3.0', 'watch', 'execute', 'risk basis', 'dynamic', 'initial equity', 'cisd', 'sweep', 'time cycle', 'break even', 'beginner'],
+    contentMd: `## 1. Connector and Execution Terms
+
+| Term | Plain Definition |
+| --- | --- |
+| **EA / Expert Advisor** | A small script installed inside MetaTrader 5 that receives signals and places orders automatically. |
+| **ILAConnector** | Official Imaginary Liquidity connector, formerly named **RekaviaConnector**, shipped as the Windows Desktop app and MT5 EA file. |
+| **Windows VPS** | An always-on cloud Windows computer you rent so MetaTrader 5 keeps running while your personal PC is turned off. |
+| **BYO Open API** | Connecting cTrader using your own cTrader Open API Client ID and Client Secret so your App ID stays separate from other users. |
+| **One-Way Mode** | Futures position mode on Binance, Bybit, or OKX allowing one direction per pair instead of Hedge Mode. Required for crypto execution. |
+
+## 2. ILA Methodology and Radar Terms
+
+| Term | Plain Definition |
+| --- | --- |
+| **ILA 2.0** | Core strategy that tracks higher-timeframe liquidity sweeps and confirms direction with a lower-timeframe closed-candle **CISD**. |
+| **ILA 3.0** | Next-generation strategy using nested multi-timeframe structure and measured expansion targets. |
+| **Time Cycle** | The timeframe window monitored across Monthly, Weekly, Daily, 4H, or lower intervals, determining setup frequency and target distance. |
+| **Sweep** | A liquidity sweep where price trades briefly beyond a prior high or low before reversing. |
+| **CISD** | *Change in State of Delivery*, the confirming candle close that validates directional shift before an entry signal publishes. |
+
+## 3. Broker Account Settings Terms
+
+| Term | Plain Definition |
+| --- | --- |
+| **Watch vs Execute** | **Watch** tracks setups and sends alerts without placing orders. **Execute** allows manual or automated orders on your Broker Account. |
+| **Dynamic Risk Basis** | Calculates risk percentage from live broker equity. Lot size grows with gains and shrinks during drawdowns. |
+| **Initial Equity Risk Basis** | Anchors risk percentage to a fixed starting balance you set. Ideal for prop firm evaluations. |
+| **Auto Break Even** | Automatically moves Stop Loss to entry price once unrealized profit reaches your configured R multiple. |`,
+  },
+  {
+    slug: 'vps-windows',
+    category: 'dashboard',
+    title: 'Windows VPS Guide',
+    icon: Server,
+    readMinutes: 4,
+    summary: 'Minimum Windows VPS specs for 24/7 MetaTrader 5 execution, plus official setup steps on AWS Lightsail or EC2.',
+    highlights: [
+      'When you need a Windows VPS vs direct cloud broker connections',
+      'Minimum CPU and RAM specs for running 1–5 MetaTrader 5 terminals',
+      'Official AWS Windows VPS setup steps and Billing Alert reminder',
+    ],
+    keywords: ['vps', 'windows', 'aws', 'ec2', 'lightsail', 'rdp', 'remote desktop', 'mt5', 'metatrader', 'mac', 'mobile', '24/7', 'server'],
+    contentMd: `## 1. When do you need a Windows VPS?
+
+You need a **Windows VPS** only when trading on **MetaTrader 5** without keeping a personal Windows PC powered on during market hours. If you use a **Mac** or **mobile phone**, a Windows VPS is also the simplest way to run MT5.
+
+If you connect **cTrader**, **Match-Trader**, **Binance**, **Bybit**, or **OKX Futures**, you do **not** need a VPS because those connections run directly in the cloud.
+
+## 2. Minimum Windows VPS specifications
+
+| MT5 Terminals | Operating System | Minimum CPU & RAM | Storage |
+| --- | --- | --- | --- |
+| **1–2 MT5 terminals** | Windows Server 2022 or 2019 64-bit | 2 vCPU, 2–4 GB RAM | 40 GB SSD |
+| **3–5 MT5 terminals** | Windows Server 2022 or 2019 64-bit | 2–4 vCPU, 4–8 GB RAM | 60 GB SSD |
+
+Pick a server region close to your broker's trade server, such as **London**, **Frankfurt**, **New York**, or **Singapore**, to keep execution latency low.
+
+## 3. Official steps to launch a Windows VPS on AWS
+
+Amazon Web Services offers Windows VPS instances via **AWS Lightsail** for a simpler setup, or **AWS EC2**. You may also use any other Windows VPS provider you prefer.
+
+1. Create an account at [aws.amazon.com](https://aws.amazon.com) with a valid payment card.
+2. Open **AWS Lightsail** or **AWS EC2** and select the region closest to your broker.
+3. Click **Create Instance**, choose **Microsoft Windows**, and select **Windows Server 2022**.
+4. Pick a plan with at least **2 GB RAM**, or **4 GB RAM** for more than 2 MT5 terminals, and launch the instance.
+5. Once status shows **Running**, copy the **Public IP** and Administrator password, then connect via **Remote Desktop Connection** on Windows or **Windows App** on Mac, Android, or iOS.
+6. Inside the VPS, install your broker's **MetaTrader 5** terminal, then download **ILA Platform Windows Desktop** for 1-click MT5 installation.
+
+> [!perhatian] Enable AWS Billing Alerts and review pricing
+> AWS trial offers, free-tier eligibility, and pricing are governed solely by Amazon Web Services. Set up **AWS Budgets / Billing Alerts** immediately after creating your account to avoid unexpected charges.
+
+## 4. Keeping MT5 active on your VPS
+
+- Do not click **Sign Out** or **Shut Down** inside the VPS. Simply close the Remote Desktop window so MT5 keeps running in the background.
+- Verify that the **Algo Trading** toolbar button remains green whenever you reconnect.`,
   },
 ]
 

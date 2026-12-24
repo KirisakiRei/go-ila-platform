@@ -8,6 +8,8 @@ import type {
   MaintenanceState,
   PageContent,
   PageContentPayload,
+  PreRegisterClaimResponse,
+  PreRegisterStatusResponse,
   PublicStatus,
   RunnerOverview,
   ServerMetricRange,
@@ -108,6 +110,19 @@ export const publicContentApi = {
         ? `/signals/preview?symbols=${encodeURIComponent(symbols.join(','))}`
         : '/signals/preview',
     ),
+}
+
+/** Pre-Launch Lobby: membaca status slot & mengunci kupon gratis 1 bulan. */
+export const preRegisterApi = {
+  status: (refreshDiscord = false) =>
+    request<PreRegisterStatusResponse>(
+      refreshDiscord ? '/pre-register/status?refresh_discord=1' : '/pre-register/status',
+    ),
+  claim: (plan_code: string) =>
+    request<PreRegisterClaimResponse>('/pre-register/claim', {
+      method: 'POST',
+      body: { plan_code },
+    }),
 }
 
 export type {

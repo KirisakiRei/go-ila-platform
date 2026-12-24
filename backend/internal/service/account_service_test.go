@@ -725,12 +725,20 @@ func TestCTraderOAuth_AuthURLAndCallback(t *testing.T) {
 	})
 
 	// 1. Tes Auth URL
-	authURLResp, err := svc.GetCTraderAuthURL(context.Background())
+	authURLResp, err := svc.GetCTraderAuthURL(context.Background(), "")
 	if err != nil {
 		t.Fatalf("GetCTraderAuthURL: %v", err)
 	}
 	if authURLResp.AuthURL != fakeCTrader.authURL {
 		t.Errorf("got %s, want %s", authURLResp.AuthURL, fakeCTrader.authURL)
+	}
+
+	// 1b. BYO Open API parsial (hanya ClientID tanpa ClientSecret) harus ditolak
+	if _, err := svc.ConnectCTrader(context.Background(), userIDTest, dto.CTraderCallbackRequest{
+		Code:     "auth-code-789",
+		ClientID: "user-own-client-id",
+	}); !errors.Is(err, apperror.ErrBadRequest) {
+		t.Fatalf("expected ErrBadRequest for partial BYO credentials, got %v", err)
 	}
 
 	// 2. Tes Callback & Pembuatan Akun

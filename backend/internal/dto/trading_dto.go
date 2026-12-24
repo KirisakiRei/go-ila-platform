@@ -90,6 +90,10 @@ type SignalResponse struct {
 	CanConfirm         bool      `json:"can_confirm"`
 	EligibleAccountIDs []string  `json:"eligible_account_ids,omitempty"`
 	Delayed            bool      `json:"delayed"`
+	// Locked menandakan sinyal berada di luar kuota harian tier Free.
+	// Seluruh angka harga dan arah dikosongkan di server agar tidak bocor di klien.
+	Locked     bool   `json:"locked,omitempty"`
+	LockReason string `json:"lock_reason,omitempty"`
 
 	// Hasil akhir / progres setup untuk Histori Setup Sinyal.
 	// Bila setup dieksekusi oleh akun user, status posisi nyata disertakan;

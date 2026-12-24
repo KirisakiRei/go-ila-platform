@@ -3,7 +3,7 @@
 .env.*
 !.env.example
 ssh/
-
+docs/
 # Sertifikat & kunci
 *.pem
 *.key
@@ -29,6 +29,8 @@ connectors/android/app/build/
 node_modules/
 dist/
 .vite/
+.vitest/
+.impeccable/
 
 # Database lokal
 *.db

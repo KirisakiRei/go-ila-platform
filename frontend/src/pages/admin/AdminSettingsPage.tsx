@@ -27,6 +27,9 @@ import type { SettingRow } from '@/types/system'
 
 const ILA3_FLAG_KEY = 'ILA3_UNDER_DEVELOPMENT'
 const INVITE_ONLY_FLAG_KEY = 'INVITE_ONLY'
+const ACCESS_MODE_FLAG_KEY = 'ACCESS_MODE'
+const LAUNCH_AT_FLAG_KEY = 'LAUNCH_AT'
+const PRE_REGISTER_COUPON_KEY = 'PRE_REGISTER_COUPON_CODE'
 
 /**
  * AdminSettingsPage mengatur flag operasional.
@@ -85,8 +88,18 @@ export default function AdminSettingsPage() {
 
   const rows: SettingRow[] = data ?? []
   const inviteOnlyRow = rows.find((row) => row.key === INVITE_ONLY_FLAG_KEY) ?? null
+  const accessModeRow = rows.find((row) => row.key === ACCESS_MODE_FLAG_KEY) ?? null
+  const launchAtRow = rows.find((row) => row.key === LAUNCH_AT_FLAG_KEY) ?? null
+  const preRegisterCouponRow = rows.find((row) => row.key === PRE_REGISTER_COUPON_KEY) ?? null
   const ila3Row = rows.find((row) => row.key === ILA3_FLAG_KEY) ?? null
-  const otherRows = rows.filter((row) => row.key !== ILA3_FLAG_KEY && row.key !== INVITE_ONLY_FLAG_KEY)
+  const handledKeys = new Set([
+    ILA3_FLAG_KEY,
+    INVITE_ONLY_FLAG_KEY,
+    ACCESS_MODE_FLAG_KEY,
+    LAUNCH_AT_FLAG_KEY,
+    PRE_REGISTER_COUPON_KEY,
+  ])
+  const otherRows = rows.filter((row) => !handledKeys.has(row.key))
   return (
     <>
       <PageHeader
@@ -94,16 +107,19 @@ export default function AdminSettingsPage() {
         description="Perubahan berlaku untuk seluruh pengguna platform. Nilai dari database menimpa konfigurasi bawaan."
       />
       <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
-      {inviteOnlyRow && (
-        <InviteOnlyToggleCard
-          row={inviteOnlyRow}
+      {(accessModeRow || inviteOnlyRow) && (
+        <AccessModeLaunchCard
+          accessModeRow={accessModeRow}
+          inviteOnlyRow={inviteOnlyRow}
+          launchAtRow={launchAtRow}
+          couponRow={preRegisterCouponRow}
           busy={save.isPending || reset.isPending}
-          onConfirm={(nextVal, reason) =>
+          onSaveFlag={(key, value, reason) =>
             save.mutate({
-              key: INVITE_ONLY_FLAG_KEY,
-              value: nextVal ? 'true' : 'false',
+              key,
+              value,
               reason,
-              confirm: INVITE_ONLY_FLAG_KEY,
+              confirm: key,
             })
           }
         />
@@ -180,26 +196,95 @@ export default function AdminSettingsPage() {
   )
 }
 
-function InviteOnlyToggleCard({
-  row,
-  busy,
-  onConfirm,
-}: {
-  row: SettingRow
-  busy: boolean
-  onConfirm: (nextVal: boolean, reason: string) => void
-}) {
-  const isInviteOnly = row.value === 'true'
-  const [pendingNext, setPendingNext] = useState<boolean | null>(null)
-  const [reason, setReason] = useState('')
+function toWibDatetimeLocal(rfc3339?: string): string {
+  if (!rfc3339) return ''
+  const d = new Date(rfc3339)
+  if (Number.isNaN(d.getTime())) return ''
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d)
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+  const hour = get('hour') === '24' ? '00' : get('hour')
+  return `${get('year')}-${get('month')}-${get('day')}T${hour}:${get('minute')}`
+}
 
-  const handleToggle = (checked: boolean) => {
-    setPendingNext(checked)
-    setReason(
-      checked
-        ? 'Mengaktifkan kembali mode Invite-Only untuk menutup pendaftaran dan pricing publik'
-        : 'Membuka pendaftaran mandiri dan halaman pricing publik untuk umum',
-    )
+function wibDatetimeLocalToRFC3339(localVal: string): string {
+  const trimmed = localVal.trim()
+  if (!trimmed) return ''
+  return trimmed.length === 16 ? `${trimmed}:00+07:00` : `${trimmed}+07:00`
+}
+
+const ACCESS_MODE_OPTIONS = [
+  {
+    value: 'invite_only',
+    label: 'Invite-Only',
+    desc: 'Pendaftaran mandiri & harga publik ditutup. Akun baru hanya dari Undangan Admin.',
+  },
+  {
+    value: 'pre_register',
+    label: 'Pre-Register',
+    desc: 'User bisa daftar akun + masuk Pre-Launch Lobby untuk kunci slot gratis 1 bulan. Otomatis jadi Open saat waktu peluncuran tiba.',
+  },
+  {
+    value: 'open',
+    label: 'Open (Publik)',
+    desc: 'Pendaftaran mandiri, dashboard penuh, dan halaman harga publik terbuka untuk umum.',
+  },
+] as const
+
+function AccessModeLaunchCard({
+  accessModeRow,
+  inviteOnlyRow,
+  launchAtRow,
+  couponRow,
+  busy,
+  onSaveFlag,
+}: {
+  accessModeRow: SettingRow | null
+  inviteOnlyRow: SettingRow | null
+  launchAtRow: SettingRow | null
+  couponRow: SettingRow | null
+  busy: boolean
+  onSaveFlag: (key: string, value: string, reason: string) => void
+}) {
+  const currentMode =
+    accessModeRow?.value === 'pre_register' ||
+    accessModeRow?.value === 'open' ||
+    accessModeRow?.value === 'invite_only'
+      ? accessModeRow.value
+      : inviteOnlyRow?.value === 'false'
+        ? 'open'
+        : 'invite_only'
+
+  const initialLaunchLocal = toWibDatetimeLocal(launchAtRow?.value ?? '2027-01-01T00:00:00+07:00')
+  const [pendingMode, setPendingMode] = useState<string | null>(null)
+  const [modeReason, setModeReason] = useState('')
+  const [launchValue, setLaunchValue] = useState(initialLaunchLocal)
+  const [couponValue, setCouponValue] = useState(couponRow?.value ?? 'LAUNCH2027')
+  const [scheduleReason, setScheduleReason] = useState('')
+
+  const activeMeta =
+    ACCESS_MODE_OPTIONS.find((item) => item.value === currentMode) ?? ACCESS_MODE_OPTIONS[0]
+
+  const selectMode = (next: string) => {
+    if (next === currentMode) {
+      setPendingMode(null)
+      return
+    }
+    setPendingMode(next)
+    if (next === 'invite_only') {
+      setModeReason('Mengaktifkan kembali mode Invite-Only untuk menutup pendaftaran publik')
+    } else if (next === 'pre_register') {
+      setModeReason('Membuka fase Pre-Register dan Pre-Launch Lobby menjelang peluncuran 1 Januari')
+    } else {
+      setModeReason('Membuka akses publik (Open) untuk pendaftaran mandiri dan pricing')
+    }
   }
 
   return (
@@ -212,74 +297,170 @@ function InviteOnlyToggleCard({
             </span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-sm">Mode Undangan &amp; Pricing Publik</CardTitle>
-                <Badge variant={isInviteOnly ? 'solid' : 'outline'}>
-                  {isInviteOnly ? 'Invite-Only Aktif' : 'Publik Terbuka'}
+                <CardTitle className="text-sm">Mode Akses &amp; Jadwal Peluncuran</CardTitle>
+                <Badge variant={currentMode === 'invite_only' ? 'solid' : 'outline'}>
+                  {activeMeta.label}
                 </Badge>
-                <Badge variant={row.source === 'database' ? 'outline' : 'muted'}>
-                  {row.source === 'database' ? 'Dari database' : 'Bawaan env'}
-                </Badge>
+                {accessModeRow && (
+                  <Badge variant={accessModeRow.source === 'database' ? 'outline' : 'muted'}>
+                    {accessModeRow.source === 'database' ? 'Dari database' : 'Bawaan env'}
+                  </Badge>
+                )}
               </div>
               <CardDescription className="mt-1 text-xs leading-relaxed">
-                {isInviteOnly
-                  ? 'Landing page harga dan pendaftaran mandiri sedang ditutup. Akun baru hanya lewat Undangan Admin; user login (Free, Basic, Plus) tetap bisa membuka halaman Langganan.'
-                  : 'Landing page harga, promo voucher publik, dan pendaftaran mandiri terbuka untuk umum (dilindungi Cloudflare Turnstile).'}
+                {activeMeta.desc}
               </CardDescription>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="text-xs font-medium text-muted-foreground">
-              {isInviteOnly ? 'Invite-Only' : 'Publik'}
-            </span>
-            <Switch
-              checked={pendingNext ?? isInviteOnly}
-              disabled={busy}
-              aria-label="Toggle mode invite-only"
-              onCheckedChange={handleToggle}
-            />
+          <div
+            role="radiogroup"
+            aria-label="Pilih mode akses platform"
+            className="inline-flex rounded-lg border border-border bg-secondary/40 p-1"
+          >
+            {ACCESS_MODE_OPTIONS.map((opt) => {
+              const selected = (pendingMode ?? currentMode) === opt.value
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={busy}
+                  onClick={() => selectMode(opt.value)}
+                  className={
+                    selected
+                      ? 'rounded-md bg-background px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs transition-colors'
+                      : 'rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground'
+                  }
+                >
+                  {opt.label}
+                </button>
+              )
+            })}
           </div>
         </div>
       </CardHeader>
 
-      {pendingNext !== null && pendingNext !== isInviteOnly && (
-        <CardContent className="border-t border-border pt-3 space-y-3">
+      {pendingMode !== null && pendingMode !== currentMode && (
+        <CardContent className="space-y-3 border-t border-border pt-3">
           <p className="text-xs text-foreground">
-            {pendingNext
-              ? 'Aktifkan Mode Invite-Only? Pendaftaran publik dan halaman harga di landing page akan segera disembunyikan.'
-              : 'Buka Mode Publik? Pengunjung landing page dapat melihat harga/promo dan mendaftar mandiri lewat Turnstile.'}
+            Ubah mode akses menjadi <strong>{pendingMode}</strong>? Perubahan berlaku paling lama 10 detik untuk seluruh pengunjung dan pengguna.
           </p>
           <div className="space-y-1">
-            <Label htmlFor="invite-only-reason" className="text-xs">
+            <Label htmlFor="access-mode-reason" className="text-xs">
               Alasan perubahan (minimal 10 karakter, tercatat di audit log)
             </Label>
             <Input
-              id="invite-only-reason"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="Contoh: Buka promo Januari dan pendaftaran publik"
+              id="access-mode-reason"
+              value={modeReason}
+              onChange={(event) => setModeReason(event.target.value)}
             />
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
-              disabled={busy || reason.trim().length < 10}
+              disabled={busy || modeReason.trim().length < 10}
               isLoading={busy}
               onClick={() => {
-                onConfirm(pendingNext, reason.trim())
-                setPendingNext(null)
+                onSaveFlag(ACCESS_MODE_FLAG_KEY, pendingMode, modeReason.trim())
+                setPendingMode(null)
               }}
             >
-              {pendingNext ? 'Aktifkan Invite-Only' : 'Buka Pricing & Daftar Publik'}
+              Simpan Mode {pendingMode}
             </Button>
             <Button
               size="sm"
               variant="outline"
               disabled={busy}
-              onClick={() => setPendingNext(null)}
+              onClick={() => setPendingMode(null)}
             >
               Batal
             </Button>
+          </div>
+        </CardContent>
+      )}
+
+      {/* Pengaturan jadwal auto-launch & kupon pre-register */}
+      {(launchAtRow || couponRow) && (
+        <CardContent className="space-y-3 border-t border-border/70 pt-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {launchAtRow && (
+              <div className="space-y-1">
+                <Label htmlFor="launch-at-input" className="text-xs">
+                  Jadwal Auto-Launch (WIB)
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="launch-at-input"
+                    type="datetime-local"
+                    value={launchValue}
+                    onChange={(event) => setLaunchValue(event.target.value)}
+                    className="text-xs tabular-nums"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !launchValue || launchValue === initialLaunchLocal}
+                    onClick={() =>
+                      onSaveFlag(
+                        LAUNCH_AT_FLAG_KEY,
+                        wibDatetimeLocalToRFC3339(launchValue),
+                        scheduleReason.trim().length >= 10
+                          ? scheduleReason.trim()
+                          : 'Memperbarui jadwal auto-launch platform dari panel admin',
+                      )
+                    }
+                  >
+                    Simpan
+                  </Button>
+                </div>
+              </div>
+            )}
+            {couponRow && (
+              <div className="space-y-1">
+                <Label htmlFor="prereg-coupon-input" className="text-xs">
+                  Kode Kupon Pre-Register
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="prereg-coupon-input"
+                    value={couponValue}
+                    onChange={(event) => setCouponValue(event.target.value.toUpperCase())}
+                    placeholder="LAUNCH2027"
+                    className="font-mono text-xs uppercase"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || couponValue.trim() === couponRow.value}
+                    onClick={() =>
+                      onSaveFlag(
+                        PRE_REGISTER_COUPON_KEY,
+                        couponValue.trim().toUpperCase(),
+                        scheduleReason.trim().length >= 10
+                          ? scheduleReason.trim()
+                          : 'Memperbarui kode kupon pra-peluncuran dari panel admin',
+                      )
+                    }
+                  >
+                    Simpan
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="launch-schedule-reason" className="text-[11px] text-muted-foreground">
+              Catatan audit opsional (jika kosong, memakai alasan standar)
+            </Label>
+            <Input
+              id="launch-schedule-reason"
+              value={scheduleReason}
+              onChange={(event) => setScheduleReason(event.target.value)}
+              placeholder="Contoh: Set jadwal peluncuran resmi 1 Jan 2027 00:00 WIB"
+              className="h-8 text-xs"
+            />
           </div>
         </CardContent>
       )}
@@ -426,6 +607,14 @@ function FlagForm({ row, busy, onSubmit, onReset }: FlagFormProps) {
               <option value="true">true</option>
               <option value="false">false</option>
             </Select>
+          ) : row.kind === 'string' ? (
+            <Input
+              id={`value-${row.key}`}
+              type="text"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              className="mt-1 font-mono text-xs"
+            />
           ) : (
             <Input
               id={`value-${row.key}`}

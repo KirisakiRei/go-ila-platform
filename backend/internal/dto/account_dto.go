@@ -177,16 +177,19 @@ type StrategyResponse struct {
 
 // CTraderAuthURLResponse mengembalikan URL otorisasi cTrader OAuth.
 type CTraderAuthURLResponse struct {
-	AuthURL string `json:"auth_url"`
+	AuthURL     string `json:"auth_url"`
+	RedirectURI string `json:"redirect_uri,omitempty"`
 }
 
 // CTraderCallbackRequest memproses authorization code dari cTrader.
 type CTraderCallbackRequest struct {
-	Code        string  `json:"code" binding:"required"`
-	Mode        string  `json:"mode" binding:"omitempty,oneof=manual auto"`
-	RiskMode    string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
-	RiskPercent float64 `json:"risk_percent"`
-	LotSize     float64 `json:"lot_size"`
+	Code         string  `json:"code" binding:"required"`
+	Mode         string  `json:"mode" binding:"omitempty,oneof=manual auto"`
+	RiskMode     string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
+	RiskPercent  float64 `json:"risk_percent"`
+	LotSize      float64 `json:"lot_size"`
+	ClientID     string  `json:"client_id" binding:"omitempty,max=160"`
+	ClientSecret string  `json:"client_secret" binding:"omitempty,max=160"`
 }
 
 // CTraderCallbackResponse mengembalikan ringkasan akun cTrader yang terhubung.

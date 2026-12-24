@@ -15,9 +15,10 @@ import { AccountForm } from '@/features/accounts/components/AccountForm'
 import { AndroidConnectorBanner } from '@/features/accounts/components/AndroidConnectorBanner'
 import { ConnectorDownloadsCard } from '@/features/accounts/components/ConnectorDownloadsCard'
 import { DesktopConnectorBanner } from '@/features/accounts/components/DesktopConnectorBanner'
+import { TierLockPanel, TierLockSlotCard } from '@/components/ui/tier-lock'
 import { isNativeConnectorApp } from '@/lib/platform'
 import { useAccounts, useCTraderCallback } from '@/lib/queries'
-import { tierLabel, tierMaxAccounts } from '@/lib/tier'
+import { isPlusTier, tierLabel, tierMaxAccounts } from '@/lib/tier'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
 
@@ -40,16 +41,22 @@ export default function AccountsPage() {
     searchParams.delete('code')
     setSearchParams(searchParams, { replace: true })
 
-    // Ambil preferensi mode/risk yang disimpan sebelum diarahkan ke cTrader
-    let settings = { mode: 'manual', risk_percent: 0.5 }
+    // Ambil preferensi mode/risk (dan kredensial BYO opsional) yang disimpan sebelum diarahkan ke cTrader
+    let settings: {
+      mode?: string
+      risk_percent?: number
+      client_id?: string
+      client_secret?: string
+    } = { mode: 'manual', risk_percent: 0.5 }
     try {
       const stored = sessionStorage.getItem('ctrader_pending_settings')
       if (stored) {
         settings = JSON.parse(stored)
-        sessionStorage.removeItem('ctrader_pending_settings')
       }
     } catch {
       // gunakan default
+    } finally {
+      sessionStorage.removeItem('ctrader_pending_settings')
     }
 
     ctraderCallback
@@ -57,6 +64,9 @@ export default function AccountsPage() {
         code,
         mode: settings.mode,
         risk_percent: settings.risk_percent,
+        ...(settings.client_id && settings.client_secret
+          ? { client_id: settings.client_id, client_secret: settings.client_secret }
+          : {}),
       })
       .then((res) => {
         setCallbackNotice({
@@ -143,14 +153,20 @@ export default function AccountsPage() {
 
       {data?.length === 0 && !isLoading && (
         <div data-tour="accounts-list">
-          <EmptyState
-            title="Belum ada akun terhubung"
-            description={
-              limit === 0
-                ? 'Upgrade paket terlebih dahulu untuk menghubungkan akun broker.'
-                : 'Hubungkan akun cTrader, Match-Trader, MetaTrader 5, Binance, Bybit, atau OKX untuk mulai menerima eksekusi sinyal.'
-            }
-          />
+          {limit === 0 ? (
+            <TierLockPanel
+              title="Hubungkan akun broker mulai paket Basic"
+              description="Jalankan eksekusi 1-tap lewat Telegram atau otomatis penuh lewat MT5 EA, Windows Desktop, dan Android dengan aturan risiko per akun."
+              ctaLabel="Upgrade ke Basic"
+              targetPlan="basic"
+              from="akun"
+            />
+          ) : (
+            <EmptyState
+              title="Belum ada akun terhubung"
+              description="Hubungkan akun cTrader, Match-Trader, MetaTrader 5, Binance, Bybit, atau OKX untuk mulai menerima eksekusi sinyal."
+            />
+          )}
         </div>
       )}
 
@@ -161,6 +177,25 @@ export default function AccountsPage() {
               {data.map((account) => (
                 <AccountCard key={account.id} account={account} />
               ))}
+              {!bisaTambah && limit < 10 && (
+                <TierLockSlotCard
+                  title={
+                    limit === 0
+                      ? 'Akun broker terkunci di paket Free'
+                      : `Slot akun penuh (${jumlah}/${limit} pada paket ${tierLabel(tier)})`
+                  }
+                  description={
+                    limit === 0
+                      ? 'Aktifkan paket Basic atau Plus untuk menjalankan eksekusi sinyal di akun broker Anda.'
+                      : isPlusTier(tier)
+                        ? 'Tingkatkan kapasitas akun Plus Anda hingga 10 akun aktif sekaligus.'
+                        : 'Upgrade ke paket Plus untuk menghubungkan 2 hingga 10 akun broker sekaligus.'
+                  }
+                  ctaLabel={limit === 0 ? 'Upgrade ke Basic' : isPlusTier(tier) ? 'Tambah Slot Akun' : 'Upgrade ke Plus'}
+                  targetPlan={limit === 0 ? 'basic' : isPlusTier(tier) ? 'plus_3' : 'plus'}
+                  from="akun"
+                />
+              )}
             </div>
           </Section>
         </div>

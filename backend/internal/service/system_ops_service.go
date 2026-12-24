@@ -48,12 +48,19 @@ type PublicStatusService interface {
 	Status(ctx context.Context) (*dto.PublicStatus, error)
 }
 
+// PreRegisterCouponReader membaca kupon dan pemakaiannya untuk ringkasan publik pre-register.
+type PreRegisterCouponReader interface {
+	FindCouponByCode(ctx context.Context, code string) (*model.Coupon, error)
+	CountRedemptions(ctx context.Context, couponID string) (int64, error)
+}
+
 type systemOpsService struct {
-	store   SystemStateStore
-	engines EngineReader
-	flags   *settings.Service
-	audit   AdminAudit
-	clock   func() time.Time
+	store            SystemStateStore
+	engines          EngineReader
+	flags            *settings.Service
+	audit            AdminAudit
+	clock            func() time.Time
+	preRegisterStore PreRegisterCouponReader
 }
 
 // NewSystemOpsService merangkai layanan operasional sistem.
@@ -65,6 +72,12 @@ func NewSystemOpsService(store SystemStateStore, engines EngineReader, flags *se
 		audit:   recorder,
 		clock:   func() time.Time { return time.Now().UTC() },
 	}
+}
+
+// WithPreRegisterCouponReader menempelkan pembaca kupon pra-peluncuran ke status publik.
+func (s *systemOpsService) WithPreRegisterCouponReader(reader PreRegisterCouponReader) *systemOpsService {
+	s.preRegisterStore = reader
+	return s
 }
 
 // staleAfter adalah umur laporan yang masih dianggap hidup.
@@ -309,25 +322,96 @@ func (s *systemOpsService) Status(ctx context.Context) (*dto.PublicStatus, error
 		return nil, err
 	}
 	now := s.clock()
+	accessMode := s.flags.EffectiveAccessModeAt(ctx, now)
+	var launchAtPair *dto.TimePair
+	if launchAt, ok := s.flags.LaunchAt(ctx); ok {
+		p := dto.NewTimePair(launchAt)
+		launchAtPair = &p
+	}
 	out := &dto.PublicStatus{
 		Mode:       state.Mode,
 		Message:    maintenanceMessage(state.Mode),
 		ServerTime: now,
 		TimePair:   dto.NewTimePair(now),
 		Market:     marketWindow(now),
-		// Gagal membaca flag diperlakukan sebagai tertutup: registry yang
-		// terbuka tiba-tiba lebih mahal daripada satu penolakan pendaftaran.
-		InviteOnly: s.flags.Bool(ctx, settings.KeyInviteOnly, true),
+		// InviteOnly dijaga sinkron dengan 3-state AccessMode agar klien lama tetap akurat.
+		InviteOnly: accessMode == settings.AccessModeInviteOnly,
+		AccessMode: accessMode,
+		LaunchAt:   launchAtPair,
 		SocialLinks: dto.SocialLinks{
 			Discord:  s.flags.Value(ctx, KeySocialDiscordURL),
 			X:        s.flags.Value(ctx, KeySocialXURL),
 			Telegram: s.flags.Value(ctx, KeySocialTelegramURL),
 		},
 	}
+	if s.preRegisterStore != nil && (accessMode == settings.AccessModePreRegister || accessMode == settings.AccessModeOpen) {
+		if promo := s.loadPreRegisterPromo(ctx, now); promo != nil {
+			out.PreRegisterPromo = promo
+		}
+	}
 	if state.Mode != model.ModeNormal {
 		out.ExpectedEnd = state.ExpectedEnd
 	}
 	return out, nil
+}
+
+func (s *systemOpsService) loadPreRegisterPromo(ctx context.Context, now time.Time) *dto.PreRegisterPromoSummary {
+	code := s.flags.PreRegisterCouponCode(ctx)
+	if code == "" {
+		return nil
+	}
+	coupon, err := s.preRegisterStore.FindCouponByCode(ctx, code)
+	if err != nil || coupon == nil || !coupon.IsActive || !coupon.AllowFreeCheckout {
+		return nil
+	}
+	if now.Before(coupon.StartsAt) || now.After(coupon.EndsAt) {
+		return nil
+	}
+	remaining := 0
+	if coupon.MaxRedemptions > 0 {
+		used, err := s.preRegisterStore.CountRedemptions(ctx, coupon.ID)
+		if err != nil {
+			return nil
+		}
+		remaining = coupon.MaxRedemptions - int(used)
+		if remaining < 0 {
+			remaining = 0
+		}
+	}
+	allowedPlans := parseAllowedPlansList(coupon.AppliesToPlans)
+	var activationPair *dto.TimePair
+	if coupon.ActivationStartsAt != nil && !coupon.ActivationStartsAt.IsZero() {
+		p := dto.NewTimePair(*coupon.ActivationStartsAt)
+		activationPair = &p
+	}
+	return &dto.PreRegisterPromoSummary{
+		Code:               coupon.Code,
+		Badge:              coupon.PromoBadge,
+		Description:        coupon.Description,
+		AllowedPlans:       allowedPlans,
+		MaxRedemptions:     coupon.MaxRedemptions,
+		RemainingQuota:     remaining,
+		ActivationStartsAt: activationPair,
+	}
+}
+
+func parseAllowedPlansList(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return []string{"plus", "plus_3"}
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		p := strings.ToLower(strings.TrimSpace(part))
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"plus", "plus_3"}
+	}
+	return out
 }
 
 // marketWindow menghitung jadwal pasar memakai aturan yang sama dengan

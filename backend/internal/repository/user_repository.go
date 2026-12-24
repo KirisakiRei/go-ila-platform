@@ -166,12 +166,13 @@ func (r *userRepository) FindSessionUser(ctx context.Context, id string) (*auths
 	var row struct {
 		ID             string
 		Role           string
+		Tier           string
 		Status         string
 		SessionVersion int
 	}
 	err := r.db.WithContext(ctx).
 		Model(&model.User{}).
-		Select("id, role, status, session_version").
+		Select("id, role, tier, status, session_version").
 		Where("id = ?", id).
 		Take(&row).Error
 	if err != nil {
@@ -183,6 +184,7 @@ func (r *userRepository) FindSessionUser(ctx context.Context, id string) (*auths
 	return &authstate.User{
 		ID:             row.ID,
 		Role:           row.Role,
+		Tier:           row.Tier,
 		Status:         row.Status,
 		SessionVersion: row.SessionVersion,
 	}, nil

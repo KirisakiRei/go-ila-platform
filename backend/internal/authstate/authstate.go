@@ -13,6 +13,7 @@ import (
 type User struct {
 	ID             string
 	Role           string
+	Tier           string
 	Status         string
 	SessionVersion int
 }
@@ -49,6 +50,7 @@ func FromUser(u *model.User) *User {
 	return &User{
 		ID:             u.ID,
 		Role:           u.Role,
+		Tier:           u.Tier,
 		Status:         u.Status,
 		SessionVersion: u.SessionVersion,
 	}

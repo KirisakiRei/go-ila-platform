@@ -418,6 +418,9 @@ function CouponForm({
   const [description, setDescription] = useState(initial?.description ?? '')
   const [startsAt, setStartsAt] = useState(toDatetimeLocalValue(initial?.starts_at.utc))
   const [endsAt, setEndsAt] = useState(toDatetimeLocalValue(initial?.ends_at.utc))
+  const [activationStartsAt, setActivationStartsAt] = useState(
+    toDatetimeLocalValue(initial?.activation_starts_at?.utc),
+  )
 
   // 2. Potongan & Target Paket
   const [type, setType] = useState<'percent' | 'fixed'>(initial?.discount_type ?? 'percent')
@@ -505,6 +508,9 @@ function CouponForm({
         prevent_repeat_free_promo: preventRepeatFreePromo,
         show_on_pricing: showOnPricing,
         promo_badge: promoBadge.trim(),
+        ...(activationStartsAt.trim()
+          ? { activation_starts_at: new Date(activationStartsAt).toISOString() }
+          : {}),
         starts_at: new Date(startsAt).toISOString(),
         ends_at: new Date(endsAt).toISOString(),
         max_redemptions: Math.max(0, Number(maxRedemptions) || 0),
@@ -584,6 +590,20 @@ function CouponForm({
               value={endsAt}
               onChange={(event) => setEndsAt(event.target.value)}
             />
+          </div>
+          <div className="flex flex-col gap-1 sm:col-span-2">
+            <Label htmlFor="coupon-activation-start">
+              Jadwal Mulai Aktif Paket (opsional · Pre-Register)
+            </Label>
+            <Input
+              id="coupon-activation-start"
+              type="datetime-local"
+              value={activationStartsAt}
+              onChange={(event) => setActivationStartsAt(event.target.value)}
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Kosongkan untuk aktif langsung saat klaim. Isi mis. 1 Jan 2027 00:00 agar paket gratis 1 bulan dari Pre-Register mulai aktif tepat pada tanggal peluncuran.
+            </p>
           </div>
         </div>
       </section>

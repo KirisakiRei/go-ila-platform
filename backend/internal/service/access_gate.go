@@ -59,5 +59,13 @@ func (g *FlagAccessGate) InviteOnly(ctx context.Context) bool {
 	if g == nil || g.flags == nil {
 		return true
 	}
-	return g.flags.Bool(ctx, settings.KeyInviteOnly, true)
+	return g.flags.EffectiveAccessMode(ctx) == settings.AccessModeInviteOnly
+}
+
+// AccessMode melaporkan mode akses efektif ("invite_only", "pre_register", "open").
+func (g *FlagAccessGate) AccessMode(ctx context.Context) string {
+	if g == nil || g.flags == nil {
+		return settings.AccessModeInviteOnly
+	}
+	return g.flags.EffectiveAccessMode(ctx)
 }

@@ -171,7 +171,8 @@ const MATCHTRADER_STEPS: GuideStep[] = [
   },
   {
     title: 'Buka menu API Access',
-    detail: 'Masuk ke Profil atau Pengaturan Akun di pojok kanan atas, lalu pilih API Access.',
+    detail:
+      'Masuk ke Profil atau Pengaturan Akun di pojok kanan atas, lalu pilih API Access. Tidak semua broker atau Prop Firm membuka fitur ini. Hubungi layanan broker jika menu tidak tersedia.',
   },
   {
     title: 'Salin Access Token',
@@ -224,6 +225,21 @@ export function AccountForm({
 
   const [ctraderMode, setCtraderMode] = useState<'manual' | 'auto'>('manual')
   const [ctraderRisk, setCtraderRisk] = useState<number>(0.5)
+  const [useCtraderByo, setUseCtraderByo] = useState(false)
+  const [ctraderClientId, setCtraderClientId] = useState('')
+  const [ctraderClientSecret, setCtraderClientSecret] = useState('')
+  const [copiedRedirect, setCopiedRedirect] = useState(false)
+
+  const ctraderRedirectQuery = useQuery({
+    queryKey: ['accounts', 'ctrader-redirect-uri'],
+    queryFn: () => accountApi.ctraderAuthUrl(),
+    enabled: selected === 'ctrader' && useCtraderByo,
+    staleTime: 10 * 60_000,
+    retry: false,
+  })
+  const ctraderRedirectUri =
+    ctraderRedirectQuery.data?.redirect_uri ||
+    (typeof window !== 'undefined' ? `${window.location.origin}/app/akun` : 'https://ilatrading.com/app/akun')
 
   const createAccount = useCreateAccount()
 
@@ -302,23 +318,43 @@ export function AccountForm({
     }
   }
 
-  // Alur 1: cTrader OAuth
+  const handleCopyRedirect = async () => {
+    try {
+      await navigator.clipboard.writeText(ctraderRedirectUri)
+      setCopiedRedirect(true)
+      window.setTimeout(() => setCopiedRedirect(false), 2000)
+    } catch {
+      // Abaikan bila izin clipboard tidak tersedia.
+    }
+  }
+
+  // Alur 1: cTrader OAuth (standar atau BYO Open API)
   const handleConnectCTrader = async () => {
     setSubmitError(null)
     if (!acceptRisk) {
       setSubmitError('Centang persetujuan Disclaimer Risiko Trading sebelum menghubungkan akun.')
       return
     }
+    const byoId = ctraderClientId.trim()
+    const byoSecret = ctraderClientSecret.trim()
+    if (useCtraderByo && (!byoId || !byoSecret)) {
+      setSubmitError('Isi Client ID dan Client Secret Open API Anda sebelum melanjutkan.')
+      return
+    }
     setCtraderLoading(true)
     try {
       await ensureRiskAccepted()
-      const res = await accountApi.ctraderAuthUrl()
+      const res = await accountApi.ctraderAuthUrl(useCtraderByo ? byoId : undefined)
       if (!res?.auth_url) {
         throw new Error('Gagal mendapatkan tautan otorisasi cTrader dari server.')
       }
       sessionStorage.setItem(
         'ctrader_pending_settings',
-        JSON.stringify({ mode: autoAllowed ? ctraderMode : 'manual', risk_percent: ctraderRisk }),
+        JSON.stringify({
+          mode: autoAllowed ? ctraderMode : 'manual',
+          risk_percent: ctraderRisk,
+          ...(useCtraderByo ? { client_id: byoId, client_secret: byoSecret } : {}),
+        }),
       )
       window.location.href = res.auth_url
     } catch (err) {
@@ -546,7 +582,10 @@ export function AccountForm({
             <p className="font-semibold text-foreground">Otorisasi langsung via cTrader ID</p>
             <p className="mt-1 leading-relaxed text-muted-foreground">
               Anda akan diarahkan ke halaman resmi cTrader untuk menyetujui akses. Kata sandi tetap
-              berada di cTrader dan seluruh akun di bawah ID tersebut akan tersambung otomatis.
+              berada di cTrader dan seluruh akun di bawah cTrader ID Anda akan tersambung otomatis.
+            </p>
+            <p className="mt-1.5 leading-relaxed text-muted-foreground">
+              Pastikan broker atau Prop Firm Anda mendukung akses cTrader Open API.
             </p>
           </div>
 
@@ -584,6 +623,95 @@ export function AccountForm({
             </div>
           </div>
 
+          <div className="rounded-xl border border-border/80 bg-secondary/15 p-3.5 space-y-3">
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={useCtraderByo}
+                onChange={(e) => {
+                  setUseCtraderByo(e.target.checked)
+                  setSubmitError(null)
+                }}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-foreground"
+              />
+              <span className="space-y-0.5">
+                <span className="block font-semibold text-foreground">
+                  Gunakan Open API milik sendiri
+                </span>
+                <span className="block text-[11px] leading-relaxed text-muted-foreground">
+                  Disarankan untuk akun Prop Firm. Memisahkan App ID Anda dari pengguna lain untuk
+                  mengurangi risiko deteksi group copy trading.
+                </span>
+              </span>
+            </label>
+
+            {useCtraderByo && (
+              <div className="space-y-3 border-t border-border/70 pt-3">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-foreground">
+                      Redirect URI untuk portal openapi.ctrader.com
+                    </span>
+                    <a
+                      href="/bantuan/panduan-broker"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground underline underline-offset-2"
+                    >
+                      <span>Panduan daftar</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[11px]">
+                    <span className="truncate">{ctraderRedirectUri}</span>
+                    <button
+                      type="button"
+                      onClick={handleCopyRedirect}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-secondary/60 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
+                    >
+                      {copiedRedirect ? (
+                        <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      <span>{copiedRedirect ? 'Tersalin' : 'Salin'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="ctrader-byo-client-id">Client ID</Label>
+                    <Input
+                      id="ctrader-byo-client-id"
+                      autoComplete="off"
+                      placeholder="Tempel Client ID aplikasi Anda"
+                      className="font-mono"
+                      value={ctraderClientId}
+                      onChange={(e) => setCtraderClientId(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="ctrader-byo-client-secret">Client Secret</Label>
+                    <Input
+                      id="ctrader-byo-client-secret"
+                      type="password"
+                      autoComplete="off"
+                      placeholder="Tempel Client Secret aplikasi Anda"
+                      className="font-mono"
+                      value={ctraderClientSecret}
+                      onChange={(e) => setCtraderClientSecret(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Client Secret dikirim saat otorisasi dan disimpan terenkripsi. Redirect URI yang
+                  sama dapat dipakai oleh setiap pengguna tanpa konflik.
+                </p>
+              </div>
+            )}
+          </div>
+
           {riskDisclaimerCheckbox}
 
           <div className="pt-1">
@@ -594,7 +722,7 @@ export function AccountForm({
               isLoading={ctraderLoading}
               onClick={handleConnectCTrader}
             >
-              Lanjutkan ke cTrader
+              {useCtraderByo ? 'Lanjutkan ke cTrader · Open API Sendiri' : 'Lanjutkan ke cTrader'}
             </Button>
           </div>
         </div>

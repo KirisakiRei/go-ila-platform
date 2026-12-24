@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   BarChart3,
   Bot,
   Info,
+  Lock,
   PanelRightClose,
   PanelRightOpen,
   Plus,
@@ -14,6 +16,8 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
+import { buildUpgradeHref } from '@/components/ui/tier-lock'
+import { isNativeConnectorApp } from '@/lib/platform'
 import {
   Badge,
   Button,
@@ -749,6 +753,75 @@ export default function SignalsPage() {
                 ) : (
                   <div className="space-y-2.5">
                     {paginatedSignals.map((signal) => {
+                      if (signal.locked) {
+                        const nativeApp = isNativeConnectorApp()
+                        return (
+                          <div
+                            key={signal.signal_id}
+                            className="relative overflow-hidden rounded-xl border border-border bg-card p-3.5 text-left"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-foreground">
+                                  <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                                  <span>Setup baru terdeteksi</span>
+                                </span>
+                                <TimeframeBadge
+                                  htf={signal.htf}
+                                  mtf={
+                                    signal.strategy_version === 'ila-3.0'
+                                      ? getIla3Mtf(signal.htf, signal.ltf)
+                                      : undefined
+                                  }
+                                  ltf={signal.ltf}
+                                />
+                              </div>
+                              <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+                                {formatDateTime(signal.published_at)}
+                              </span>
+                            </div>
+
+                            {/* Placeholder blur aman: angka asli diredaksi server sebelum dikirim */}
+                            <div
+                              aria-hidden="true"
+                              className="mt-2.5 grid select-none grid-cols-3 gap-2 border-t border-border pt-2 text-[11.5px] opacity-55 blur-[4px]"
+                            >
+                              <div>
+                                <p className="text-[10px] uppercase text-muted-foreground">Entry</p>
+                                <p className="font-mono font-semibold text-foreground">•••••</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] uppercase text-muted-foreground">SL</p>
+                                <p className="font-mono font-semibold text-foreground">•••••</p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] uppercase text-muted-foreground">TP</p>
+                                <p className="font-mono font-semibold text-foreground">•••••</p>
+                              </div>
+                            </div>
+
+                            <div className="mt-3 flex flex-col items-start justify-between gap-2 rounded-lg border border-border/80 bg-secondary/40 px-3 py-2 sm:flex-row sm:items-center">
+                              <p className="text-[11.5px] leading-snug text-muted-foreground">
+                                {signal.lock_reason ||
+                                  'Kuota 2 sinyal Free di cycle ini hari ini sudah terpakai (reset 00:00 WIB).'}
+                              </p>
+                              {!nativeApp && (
+                                <Button
+                                  asChild
+                                  size="sm"
+                                  className="press h-7 shrink-0 gap-1 px-2.5 text-[11px] font-semibold"
+                                >
+                                  <Link to={buildUpgradeHref('basic', 'sinyal')}>
+                                    Upgrade ke Basic
+                                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                                  </Link>
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      }
+
                       const outcome = describeSignalOutcome(signal)
                       const decimals = priceDigits(signal.symbol, signal.entry_price)
                       const isSelected = snapshotSignal?.signal_id === signal.signal_id

@@ -14,6 +14,19 @@ func TestBuildAuthURL(t *testing.T) {
 	if url != expected {
 		t.Errorf("got %s, want %s", url, expected)
 	}
+	byo := c.WithCredentials("user-client", "user-secret")
+	if byo.RedirectURI() != "https://app.test/cb" {
+		t.Fatalf("redirect_uri=%s, want https://app.test/cb", byo.RedirectURI())
+	}
+	byoURL := byo.BuildAuthURL("trading")
+	wantBYO := "https://id.ctrader.com/my/settings/openapi/grantingaccess/?client_id=user-client&product=web&redirect_uri=https%3A%2F%2Fapp.test%2Fcb&scope=trading"
+	if byoURL != wantBYO {
+		t.Errorf("got %s, want %s", byoURL, wantBYO)
+	}
+	// Pastikan client asli tidak termutasi
+	if c.BuildAuthURL("trading") != expected {
+		t.Errorf("base client was mutated")
+	}
 }
 
 func TestExchangeToken_Success(t *testing.T) {

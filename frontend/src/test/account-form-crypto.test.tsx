@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, afterEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { AccountForm } from '@/features/accounts/components/AccountForm'
 import { accountApi, legalApi } from '@/lib/api'
 
@@ -11,7 +12,9 @@ function renderForm(onPlatformChange?: (name: string | null) => void) {
   })
   return render(
     <QueryClientProvider client={qc}>
-      <AccountForm tier="plus" onPlatformChange={onPlatformChange} />
+      <MemoryRouter>
+        <AccountForm tier="plus" onPlatformChange={onPlatformChange} />
+      </MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -46,6 +49,11 @@ function mockConfig() {
 }
 
 describe('AccountForm — Logo Picker & Onboarding Broker', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    sessionStorage.clear()
+  })
+
   it('menampilkan grid logo bersih tanpa embel-embel, mengubah judul saat dipilih, dan menampilkan Passphrase khusus OKX', async () => {
     mockConfig()
     const onPlatformChange = vi.fn()
@@ -90,5 +98,79 @@ describe('AccountForm — Logo Picker & Onboarding Broker', () => {
     expect(onPlatformChange).toHaveBeenLastCalledWith('OKX Futures')
     expect(screen.getByLabelText(/API Passphrase/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Hubungkan OKX Futures/i })).toBeInTheDocument()
+  })
+
+  it('memvalidasi input cTrader BYO Open API dan meneruskan client_id saat otorisasi', async () => {
+    mockConfig()
+    const authUrlSpy = vi.spyOn(accountApi, 'ctraderAuthUrl').mockResolvedValue({
+      auth_url: 'https://id.ctrader.com/my/settings/openapi/grantingaccess/?client_id=byo_123',
+      redirect_uri: 'https://ilatrading.com/app/akun',
+    })
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: 'cTrader' }))
+    await user.click(screen.getByRole('checkbox', { name: /Open API milik sendiri/i }))
+
+    expect(await screen.findByText('https://ilatrading.com/app/akun')).toBeInTheDocument()
+
+    // Centang disclaimer risiko, tapi belum isi Client ID & Secret -> harus ditolak.
+    await user.click(screen.getByRole('checkbox', { name: /Disclaimer Risiko Trading/i }))
+    await user.click(screen.getByRole('button', { name: /Lanjutkan ke cTrader/i }))
+    expect(
+      screen.getByText(/Isi Client ID dan Client Secret Open API Anda sebelum melanjutkan/i),
+    ).toBeInTheDocument()
+
+    // Isi keduanya -> harus memanggil ctraderAuthUrl dengan clientId & menyimpan ke sessionStorage.
+    await user.type(screen.getByLabelText('Client ID'), 'byo_123')
+    await user.type(screen.getByLabelText('Client Secret'), 'sec_456')
+    authUrlSpy.mockClear()
+    await user.click(screen.getByRole('button', { name: /Lanjutkan ke cTrader/i }))
+
+    await waitFor(() => {
+      expect(authUrlSpy).toHaveBeenCalledWith('byo_123')
+    })
+    const saved = JSON.parse(sessionStorage.getItem('ctrader_pending_settings') || '{}')
+    expect(saved.client_id).toBe('byo_123')
+    expect(saved.client_secret).toBe('sec_456')
+  })
+
+  it('mengarahkan MT5 dari web ke ILA Desktop Windows terlebih dahulu dengan langkah manual terlipat', async () => {
+    mockConfig()
+    vi.spyOn(accountApi, 'createMT5').mockResolvedValue({
+      account_id: 'acc-mt5-1',
+      connector_token: 'tok-mt5-secret',
+      magic_number: 777123,
+    })
+    vi.spyOn(accountApi, 'connectorHealth').mockResolvedValue({
+      status: 'offline',
+      latency_ms: 0,
+      balance: 0,
+      currency: 'USD',
+      broker_server: '',
+      broker_login_bound: '',
+    } as Awaited<ReturnType<typeof accountApi.connectorHealth>>)
+
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: 'MetaTrader 5' }))
+    expect(screen.getByText(/PC atau VPS Windows yang tetap menyala/i)).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Nama Akun'), 'FTMO 100K')
+    await user.click(screen.getByRole('checkbox', { name: /Disclaimer Risiko Trading/i }))
+    await user.click(screen.getByRole('button', { name: /Buat Koneksi MT5/i }))
+
+    expect(
+      await screen.findByText(/Disarankan: Pasang 1 Klik lewat ILA Desktop Windows/i),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Unduh ILA Desktop Windows/i })).toHaveAttribute(
+      'href',
+      '/api/v1/connectors/downloads/desktop-win',
+    )
+    // Langkah manual tertutup default di web, tetapi dapat dibuka 1 klik.
+    expect(screen.queryByText('tok-mt5-secret')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Atau pasang manual di MT5/i }))
+    expect(screen.getByText('tok-mt5-secret')).toBeInTheDocument()
   })
 })

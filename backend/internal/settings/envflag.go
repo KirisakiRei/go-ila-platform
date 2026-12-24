@@ -44,6 +44,24 @@ func EnvFromConfig(cfg *config.Config) func(key string) string {
 		// Gate akses: hanya admin yang boleh membuka pendaftaran mandiri.
 		case KeyInviteOnly:
 			return strconv.FormatBool(cfg.InviteOnly)
+		case KeyAccessMode:
+			if cfg.AccessMode != "" {
+				return cfg.AccessMode
+			}
+			if cfg.InviteOnly {
+				return AccessModeInviteOnly
+			}
+			return AccessModeOpen
+		case KeyLaunchAt:
+			if cfg.LaunchAt != "" {
+				return cfg.LaunchAt
+			}
+			return "2027-01-01T00:00:00+07:00"
+		case KeyPreRegisterCouponCode:
+			if cfg.PreRegisterCouponCode != "" {
+				return cfg.PreRegisterCouponCode
+			}
+			return "LAUNCH2027"
 		// Bawaan NYALA agar tab ILA 3.0 tampil Under Development sampai admin siap merilis.
 		case KeyILA3UnderDevelopment:
 			return "true"

@@ -385,6 +385,15 @@ func (s *adminBillingService) buildCoupon(req dto.CouponRequest) (model.Coupon, 
 	if !endsAt.After(startsAt) {
 		return model.Coupon{}, validation("tanggal akhir harus setelah tanggal mulai")
 	}
+	var activationStartsAt *time.Time
+	if req.ActivationStartsAt != nil && strings.TrimSpace(*req.ActivationStartsAt) != "" {
+		parsedAct, err := time.Parse(time.RFC3339, strings.TrimSpace(*req.ActivationStartsAt))
+		if err != nil {
+			return model.Coupon{}, validation("tanggal mulai aktivasi paket harus format RFC3339")
+		}
+		utcAct := parsedAct.UTC()
+		activationStartsAt = &utcAct
+	}
 
 	maxPerUser := req.MaxPerUser
 	if maxPerUser <= 0 {
@@ -408,6 +417,7 @@ func (s *adminBillingService) buildCoupon(req dto.CouponRequest) (model.Coupon, 
 		PreventRepeatFreePromo: req.PreventRepeatFreePromo,
 		ShowOnPricing:          req.ShowOnPricing,
 		PromoBadge:             strings.TrimSpace(req.PromoBadge),
+		ActivationStartsAt:     activationStartsAt,
 		StartsAt:               startsAt.UTC(),
 		EndsAt:                 endsAt.UTC(),
 		MaxRedemptions:         req.MaxRedemptions,
@@ -429,6 +439,11 @@ func toCouponItem(row model.Coupon, used int64, now time.Time) dto.CouponItem {
 	case row.MaxRedemptions > 0 && used >= int64(row.MaxRedemptions):
 		status = "exhausted"
 	}
+	var activationPair *dto.TimePair
+	if row.ActivationStartsAt != nil && !row.ActivationStartsAt.IsZero() {
+		p := dto.NewTimePair(*row.ActivationStartsAt)
+		activationPair = &p
+	}
 	return dto.CouponItem{
 		ID: row.ID, Code: row.Code, Description: row.Description,
 		DiscountType: row.DiscountType, DiscountValue: row.DiscountValue,
@@ -438,7 +453,8 @@ func toCouponItem(row model.Coupon, used int64, now time.Time) dto.CouponItem {
 		RequireDiscordLink: row.RequireDiscordLink, RequireDiscordMember: row.RequireDiscordMember,
 		MinDiscordAgeDays: row.MinDiscordAgeDays, PreventRepeatFreePromo: row.PreventRepeatFreePromo,
 		ShowOnPricing: row.ShowOnPricing, PromoBadge: row.PromoBadge,
-		StartsAt: dto.NewTimePair(row.StartsAt), EndsAt: dto.NewTimePair(row.EndsAt),
+		ActivationStartsAt: activationPair,
+		StartsAt:           dto.NewTimePair(row.StartsAt), EndsAt: dto.NewTimePair(row.EndsAt),
 		MaxRedemptions: row.MaxRedemptions, MaxPerUser: row.MaxPerUser,
 		IsActive: row.IsActive, Redeemed: used, Status: status,
 	}

@@ -467,7 +467,11 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 
 		out = append(out, view)
 	}
-	return dedupeSignalViews(out, now, limit), nil
+	deduped := dedupeSignalViews(out, now, limit)
+	if tier == "free" {
+		applyFreeSignalDailyLock(deduped, FreeMaxDailySignalsPerCycle)
+	}
+	return deduped, nil
 }
 
 type activeCycleFilter struct {

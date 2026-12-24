@@ -36,7 +36,7 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     fireEvent.change(searchInput, { target: { value: 'Equity Awal' } })
 
     expect(await screen.findByText('Risiko, Lot, & Proteksi Posisi')).toBeInTheDocument()
-    expect(await screen.findByText(/Menampilkan 1 panduan yang cocok/i)).toBeInTheDocument()
+    expect(await screen.findByText(/Menampilkan \d+ panduan yang cocok/i)).toBeInTheDocument()
   })
 
   it('menyelesaikan alias slug lama /bantuan/strategi dan /panduan/strategi tanpa 404', () => {
@@ -150,7 +150,7 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: /Cara Menghubungkan MetaTrader 5/i }),
     ).toBeInTheDocument()
-    expect(screen.getAllByText('https://rekavia.com').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('https://ilatrading.com').length).toBeGreaterThanOrEqual(1)
 
     const breadcrumb = screen.getByRole('navigation', { name: /Jejak navigasi/i })
     expect(
@@ -306,5 +306,17 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Telegram' }))
     expect(searchInput).toHaveValue('Telegram')
     expect(screen.getByRole('link', { name: /Mulai Cepat/i })).toBeInTheDocument()
+  })
+
+  it('merender panduan baru VPS Windows (termasuk AWS) dan Kamus Istilah Trading', () => {
+    renderWithRouter(<HelpCenterView surface="public" />, '/bantuan/vps-windows')
+    expect(
+      screen.getByRole('heading', { level: 1, name: /VPS Windows|Windows VPS/i }),
+    ).toBeInTheDocument()
+
+    renderWithRouter(<HelpCenterView surface="public" />, '/bantuan/kamus-istilah')
+    expect(
+      screen.getByRole('heading', { level: 1, name: /Kamus Istilah|Glossary/i }),
+    ).toBeInTheDocument()
   })
 })

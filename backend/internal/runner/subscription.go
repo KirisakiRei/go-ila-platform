@@ -128,7 +128,7 @@ func (s *Service) ComputeRequirements(ctx context.Context, available []StrategyL
 			continue
 		}
 
-		tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
+		tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 
 		// Simbol dinonaktifkan admin: tidak diminta ke engine. Posisi yang
 		// sudah terbuka tetap dikelola lewat pemantauan posisi.

@@ -625,9 +625,19 @@ func CalculateFixedLot(requestedLot float64, req LotRequest) (LotCalculation, er
 
 // EffectiveTier mengembalikan tier yang berlaku saat ini.
 func EffectiveTier(tier string, tierExpiresAt *time.Time, now time.Time) string {
+	return EffectiveTierWindow(tier, nil, tierExpiresAt, now)
+}
+
+// EffectiveTierWindow memeriksa jendela mulai dan kedaluwarsa paket.
+// Paket terjadwal (mis. pre-register aktif 1 Januari) tetap berstatus "free"
+// hingga waktu mulai tercapai agar akses berbayar tidak bocor lebih awal.
+func EffectiveTierWindow(tier string, tierStartedAt, tierExpiresAt *time.Time, now time.Time) string {
 	// Pioneer adalah tier inner-circle privat yang tidak diturunkan oleh kedaluwarsa.
 	if tier == model.TierPioneer {
 		return model.TierPioneer
+	}
+	if tierStartedAt != nil && now.Before(*tierStartedAt) {
+		return "free"
 	}
 	if tierExpiresAt != nil && now.After(*tierExpiresAt) {
 		return "free"

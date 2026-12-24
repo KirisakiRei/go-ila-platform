@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
 )
 
@@ -236,5 +237,76 @@ func TestSignalsFilteredSkipsRadarAndPreservesRunningBeyondLimit(t *testing.T) {
 	}
 	if len(filtered) != 1 || filtered[0].SignalID != "sig-w-h4-running" {
 		t.Fatalf("SignalsFiltered W/H4 include_radar=false harus 1 baris sig-w-h4-running, dapat %d: %+v", len(filtered), filtered)
+	}
+}
+
+func TestApplyFreeSignalDailyLockRedactsThirdSignal(t *testing.T) {
+	base := time.Date(2026, 12, 24, 2, 0, 0, 0, time.UTC) // 09:00 WIB
+	items := []dto.SignalResponse{
+		// Radar tidak boleh pernah dikunci.
+		{
+			SignalID:    "radar-1",
+			Symbol:      "XAUUSD",
+			Htf:         "H1",
+			Ltf:         "M5",
+			Status:      model.SignalStatusWaitHTFSweep,
+			EntryPrice:  0,
+			PublishedAt: base.Add(3 * time.Hour),
+		},
+		// Urutan terbaru lebih dulu (seperti keluaran dedupeSignalViews): sinyal #3 harus dikunci.
+		{
+			SignalID:    "sig-3",
+			Symbol:      "XAUUSD",
+			Htf:         "H1",
+			Ltf:         "M5",
+			Status:      model.SignalStatusReadyToEntry,
+			Direction:   "BUY",
+			EntryPrice:  2650.0,
+			StopLoss:    2640.0,
+			TakeProfit:  2680.0,
+			RiskReward:  3.0,
+			Summary:     "Setup ketiga",
+			CanConfirm:  true,
+			PublishedAt: base.Add(2 * time.Hour),
+		},
+		{
+			SignalID:    "sig-2",
+			Symbol:      "XAUUSD",
+			Htf:         "H1",
+			Ltf:         "M5",
+			Status:      model.SignalStatusReadyToEntry,
+			Direction:   "SELL",
+			EntryPrice:  2645.0,
+			StopLoss:    2655.0,
+			TakeProfit:  2615.0,
+			PublishedAt: base.Add(1 * time.Hour),
+		},
+		{
+			SignalID:    "sig-1",
+			Symbol:      "XAUUSD",
+			Htf:         "H1",
+			Ltf:         "M5",
+			Status:      model.SignalStatusReadyToEntry,
+			Direction:   "BUY",
+			EntryPrice:  2640.0,
+			StopLoss:    2630.0,
+			TakeProfit:  2670.0,
+			PublishedAt: base,
+		},
+	}
+
+	applyFreeSignalDailyLock(items, 2)
+
+	if items[0].Locked {
+		t.Fatalf("baris radar tidak boleh dikunci")
+	}
+	if !items[1].Locked {
+		t.Fatalf("sig-3 (sinyal ke-3 hari WIB) wajib dikunci")
+	}
+	if items[1].EntryPrice != 0 || items[1].StopLoss != 0 || items[1].TakeProfit != 0 || items[1].Direction != "" || items[1].Summary != "" || items[1].CanConfirm {
+		t.Fatalf("data harga/arah sig-3 masih bocor: %+v", items[1])
+	}
+	if items[2].Locked || items[3].Locked {
+		t.Fatalf("sig-1 dan sig-2 tidak boleh dikunci")
 	}
 }

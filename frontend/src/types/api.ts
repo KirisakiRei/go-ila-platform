@@ -716,6 +716,9 @@ export type Signal = {
   expires_at: string
   can_confirm: boolean
   delayed: boolean
+  /** Sinyal berada di luar kuota harian tier Free (harga diredaksi di server). */
+  locked?: boolean
+  lock_reason?: string
   /** Daftar ID akun aktif milik user yang eligible untuk eksekusi sinyal ini. */
   eligible_account_ids?: string[]
   /** Hasil evaluasi setup pasar (forward test) selaras dengan jurnal. */

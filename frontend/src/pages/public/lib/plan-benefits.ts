@@ -22,14 +22,14 @@ export type PlanCardCopy = {
 export function getPlanAudience(plan: PublicPlan, lang: PublicLang = 'id'): string {
   if (lang === 'en') {
     if (plan.code === 'free') return 'Explore the ILA radar before subscribing'
-    if (plan.code === 'basic') return 'Execute signals directly on your broker account'
-    if (isPlusTier(plan.code)) return 'All pairs, multi-account scaling, and higher AI quota'
+    if (plan.code === 'basic') return 'Automated signal execution directly to broker accounts'
+    if (isPlusTier(plan.code)) return 'Multi-account, all pairs, and higher ILA AI quota'
     if (plan.code === 'pioneer') return 'Invite-only access with full capacity'
     return plan.description || 'Monthly subscription plan'
   }
   if (plan.code === 'free') return 'Coba radar ILA sebelum berlangganan'
-  if (plan.code === 'basic') return 'Eksekusi sinyal langsung di akun broker Anda'
-  if (isPlusTier(plan.code)) return 'Semua pair, multi-akun, dan kuota AI lebih besar'
+  if (plan.code === 'basic') return 'Eksekusi otomatis sinyal langsung ke akun broker'
+  if (isPlusTier(plan.code)) return 'Multi-akun, semua pair, dan kuota ILA AI lebih besar'
   if (plan.code === 'pioneer') return 'Akses khusus undangan dengan kapasitas penuh'
   return plan.description || 'Paket langganan bulanan'
 }
@@ -47,7 +47,7 @@ export function getPlanCardCopy(plan: PublicPlan, lang: PublicLang = 'id'): Plan
     const symCount = Number(f.max_symbols ?? 1) || 1
     if (en) {
       return {
-        headline: 'Try ILA',
+        headline: 'Free',
         subtitle: 'Explore the ILA radar before subscribing',
         ctaDefault: 'Start Free',
         benefits: [
@@ -59,7 +59,7 @@ export function getPlanCardCopy(plan: PublicPlan, lang: PublicLang = 'id'): Plan
       }
     }
     return {
-      headline: 'Coba ILA',
+      headline: 'Free',
       subtitle: 'Coba radar ILA sebelum berlangganan',
       ctaDefault: 'Mulai Gratis',
       benefits: [
@@ -77,8 +77,8 @@ export function getPlanCardCopy(plan: PublicPlan, lang: PublicLang = 'id'): Plan
     const accCount = Number(f.account_limit ?? 1) || 1
     if (en) {
       return {
-        headline: 'Automated trading',
-        subtitle: 'Execute signals directly on your broker account',
+        headline: 'Basic',
+        subtitle: 'Automated signal execution directly to broker accounts',
         listHeader: 'Everything in Free, plus:',
         ctaDefault: 'Upgrade to Basic',
         microCopy: 'Cancel anytime',
@@ -96,8 +96,8 @@ export function getPlanCardCopy(plan: PublicPlan, lang: PublicLang = 'id'): Plan
       }
     }
     return {
-      headline: 'Trading otomatis',
-      subtitle: 'Eksekusi sinyal langsung di akun broker Anda',
+      headline: 'Basic',
+      subtitle: 'Eksekusi otomatis sinyal langsung ke akun broker',
       listHeader: 'Semua di Free, ditambah:',
       ctaDefault: 'Upgrade ke Basic',
       microCopy: 'Berhenti kapan saja',
@@ -120,8 +120,8 @@ export function getPlanCardCopy(plan: PublicPlan, lang: PublicLang = 'id'): Plan
     const aiQuota = Number(f.ai_daily_quota ?? 80) || 80
     if (en) {
       return {
-        headline: 'Multi-account & all pairs',
-        subtitle: 'All pairs, multi-account scaling, and higher AI quota',
+        headline: 'Plus',
+        subtitle: 'Multi-account, all pairs, and higher ILA AI quota',
         listHeader: 'Everything in Basic, plus:',
         ctaDefault: 'Upgrade to Plus',
         microCopy: 'Cancel anytime',
@@ -139,8 +139,8 @@ export function getPlanCardCopy(plan: PublicPlan, lang: PublicLang = 'id'): Plan
       }
     }
     return {
-      headline: 'Multi-akun & semua pair',
-      subtitle: 'Semua pair, multi-akun, dan kuota AI lebih besar',
+      headline: 'Plus',
+      subtitle: 'Multi-akun, semua pair, dan kuota ILA AI lebih besar',
       listHeader: 'Semua di Basic, ditambah:',
       ctaDefault: 'Upgrade ke Plus',
       microCopy: 'Berhenti kapan saja',

@@ -48,8 +48,12 @@ export type PricingCardGridProps = {
   onPlusVariantChange?: (code: Tier) => void
   /** Varian Plus terpilih awal (opsional). */
   initialPlusCode?: Tier
+  /** Sorot satu kartu paket tertentu (mis. datang dari /langganan?paket=basic|plus). */
+  highlightedPlan?: 'basic' | 'plus'
   /** Mode undangan aktif di situs publik: CTA publik diarahkan ke formulir pengajuan akses. */
   inviteOnly?: boolean
+  /** Permukaan latar tempat grid dirender (`dark` untuk section obsidian landing page). */
+  surface?: 'light' | 'dark'
   /** Bahasa tampilan kartu (default 'id' agar halaman Billing/Admin internal tetap konsisten). */
   lang?: PublicLang
 }
@@ -64,7 +68,9 @@ export function PricingCardGrid({
   onSelectPlan,
   onPlusVariantChange,
   initialPlusCode,
+  highlightedPlan,
   inviteOnly = false,
+  surface = 'light',
   lang = 'id',
 }: PricingCardGridProps) {
   const planByCode = useMemo(() => {
@@ -121,6 +127,7 @@ export function PricingCardGrid({
   }
 
   const isPublicTone = mode === 'public'
+  const isDarkSurface = isPublicTone && surface === 'dark'
   const isPioneer = mode === 'billing' && currentTier === 'pioneer'
   const curRank = tierRank(currentTier)
 
@@ -192,61 +199,77 @@ export function PricingCardGrid({
           ctaLabel = pickLang(lang, 'Claim 1st Month Free', 'Klaim Gratis Bulan Pertama')
         }
 
-        const articleClass = isPublicTone
+        const isDarkCard = isDarkSurface || (isPublicTone && highlight)
+        const isRequestedHighlight = Boolean(highlightedPlan && key === highlightedPlan)
+        const articleClass = isDarkSurface
           ? highlight
-            ? 'relative flex flex-col rounded-2xl border border-[#09090b] bg-[#09090b] p-6 text-white sm:p-7'
-            : 'relative flex flex-col rounded-2xl border border-zinc-200 bg-white p-6 text-[#09090b] sm:p-7'
-          : highlight
-            ? 'relative flex flex-col rounded-2xl border-2 border-foreground bg-card p-6 text-foreground shadow-sm'
-            : 'relative flex flex-col rounded-2xl border border-border bg-card p-6 text-foreground'
+            ? 'relative flex flex-col rounded-2xl border border-emerald-400/35 bg-gradient-to-b from-[#121918] via-[#0d1111] to-[#0a0b0e] p-6 text-white transition-[border-color] duration-150 motion-reduce:transition-none sm:p-7'
+            : 'relative flex flex-col rounded-2xl border border-white/[0.1] bg-[#0c0c0f] p-6 text-white transition-[border-color] duration-150 hover:border-white/[0.18] motion-reduce:transition-none sm:p-7'
+          : isPublicTone
+            ? highlight
+              ? 'relative flex flex-col rounded-2xl border border-[#09090b] bg-[#09090b] p-6 text-white sm:p-7'
+              : 'relative flex flex-col rounded-2xl border border-zinc-200/90 bg-white p-6 text-[#09090b] transition-[border-color] duration-150 hover:border-zinc-300 motion-reduce:transition-none sm:p-7'
+            : highlight || isRequestedHighlight
+              ? 'relative flex flex-col rounded-2xl border-2 border-foreground bg-card p-6 text-foreground sm:p-7'
+              : 'relative flex flex-col rounded-2xl border border-border bg-card p-6 text-foreground sm:p-7'
 
-        const mutedTextClass =
-          isPublicTone && highlight
-            ? 'text-zinc-400'
-            : isPublicTone
-              ? 'text-[#52525b]'
-              : 'text-muted-foreground'
+        const mutedTextClass = isDarkCard
+          ? 'text-zinc-400'
+          : isPublicTone
+            ? 'text-[#52525b]'
+            : 'text-muted-foreground'
 
-        const dividerClass =
-          isPublicTone && highlight
-            ? 'border-white/15'
-            : isPublicTone
-              ? 'border-zinc-200'
-              : 'border-border'
+        const dividerClass = isDarkCard
+          ? highlight
+            ? 'border-emerald-400/15'
+            : 'border-white/[0.09]'
+          : isPublicTone
+            ? 'border-zinc-200/90'
+            : 'border-border'
 
         const ctaClass = cn(
-          'inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-[13.5px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'group inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-[13.5px] font-semibold transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:transform-none',
           ctaDisabled
-            ? isPublicTone && highlight
-              ? 'cursor-not-allowed bg-white/10 text-zinc-400'
-              : 'cursor-not-allowed border border-border bg-secondary/60 text-muted-foreground'
-            : isPublicTone && highlight
-              ? 'bg-white text-[#09090b] hover:bg-zinc-200'
-              : highlight
-                ? 'bg-foreground text-background hover:opacity-90'
-                : isPublicTone
-                  ? 'border border-zinc-300 bg-white text-[#09090b] hover:bg-zinc-100'
-                  : 'border border-border bg-background text-foreground hover:bg-secondary',
+            ? isDarkCard
+              ? 'cursor-not-allowed bg-white/[0.08] text-zinc-400 active:scale-100'
+              : 'cursor-not-allowed border border-border bg-secondary/60 text-muted-foreground active:scale-100'
+            : isDarkSurface
+              ? highlight
+                ? 'bg-white text-[#09090b] hover:bg-zinc-200'
+                : 'border border-white/[0.14] bg-white/[0.06] text-white hover:border-white/[0.24] hover:bg-white/[0.11]'
+              : isPublicTone && highlight
+                ? 'bg-white text-[#09090b] hover:bg-zinc-200'
+                : highlight
+                  ? 'bg-foreground text-background hover:opacity-90'
+                  : isPublicTone
+                    ? 'border border-zinc-300 bg-white text-[#09090b] hover:border-zinc-400 hover:bg-zinc-50'
+                    : 'border border-border bg-background text-foreground hover:bg-secondary',
         )
+
+        const promoPillClass = isDarkCard
+          ? 'inline-flex items-center rounded-md border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300'
+          : 'inline-flex items-center rounded-md border border-emerald-500/25 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400'
+
+        const tierTitle = key === 'plus' ? 'Plus' : copy.headline
 
         return (
           <article key={key} className={articleClass} data-plan-card={plan.code}>
-            {/* Baris Header: Nama Paket + Segmented Selector untuk Plus */}
-            <div className="flex min-h-[40px] items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span
+            {/* Baris Header: Nama Tier sebagai heading utama + Segmented Selector untuk Plus */}
+            <div className="flex min-h-[38px] items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <h2
                   className={cn(
-                    'text-[13px] font-semibold tracking-tight',
-                    isPublicTone && highlight ? 'text-white' : 'text-foreground',
+                    'text-[26px] font-semibold leading-none tracking-[-0.025em]',
+                    isDarkCard ? 'text-white' : 'text-foreground',
                   )}
                 >
-                  {key === 'plus' ? 'Plus' : plan.name}
-                </span>
+                  {tierTitle}
+                </h2>
                 {isCurrentExact && (
                   <span
                     className={cn(
-                      'rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                      isPublicTone && highlight
+                      'rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold',
+                      isDarkCard
                         ? 'bg-white/15 text-white'
                         : 'bg-secondary text-foreground',
                     )}
@@ -266,8 +289,8 @@ export function PricingCardGrid({
                     aria-label={pickLang(lang, 'Select Plus account limit', 'Pilih jumlah akun paket Plus')}
                     className={cn(
                       'inline-flex items-center rounded-lg p-0.5',
-                      isPublicTone && highlight
-                        ? 'border border-white/15 bg-white/10'
+                      isDarkCard
+                        ? 'border border-white/15 bg-white/[0.08]'
                         : 'border border-border bg-secondary/70',
                     )}
                   >
@@ -285,12 +308,12 @@ export function PricingCardGrid({
                           onClick={() => handleSelectPlusVariant(opt.code)}
                           onKeyDown={(e) => handlePlusTabKeyDown(e, idx)}
                           className={cn(
-                            'min-h-[30px] min-w-[30px] rounded-md px-2 text-[12px] font-semibold tabular-nums transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[28px]',
+                            'min-h-[30px] min-w-[30px] rounded-md px-2 text-[12px] font-semibold tabular-nums transition-[background-color,color,transform] duration-150 active:scale-[0.95] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-[28px]',
                             active
-                              ? isPublicTone && highlight
-                                ? 'bg-white text-[#09090b] shadow-xs'
-                                : 'bg-foreground text-background shadow-xs'
-                              : isPublicTone && highlight
+                              ? isDarkCard
+                                ? 'bg-white text-[#09090b]'
+                                : 'bg-foreground text-background'
+                              : isDarkCard
                                 ? 'text-zinc-300 hover:text-white'
                                 : 'text-muted-foreground hover:text-foreground',
                           )}
@@ -304,56 +327,42 @@ export function PricingCardGrid({
               ) : null}
             </div>
 
-            {/* Headline & Subjudul (tinggi konsisten agar blok harga sejajar) */}
-            <div className="mt-3 min-h-[68px]">
-              <h2 className="text-[22px] font-semibold leading-tight tracking-tight">
-                {copy.headline}
-              </h2>
-              <p className={cn('mt-1.5 text-[13px] leading-relaxed', mutedTextClass)}>
-                {copy.subtitle}
-              </p>
-            </div>
+            {/* Subjudul ringkas (tinggi konsisten agar blok harga sejajar di desktop) */}
+            <p className={cn('mt-2.5 min-h-[42px] text-[13.5px] leading-relaxed', mutedTextClass)}>
+              {copy.subtitle}
+            </p>
 
-            {/* Blok Harga (tabular-nums, harga coret + badge hemat otomatis) */}
+            {/* Blok Harga: harga coret + badge hemat + angka utama menonjol */}
             <div className={cn('mt-5 border-b pb-5', dividerClass)}>
-              <div className="flex min-h-[22px] flex-wrap items-center gap-2">
+              <div className="flex min-h-[24px] flex-wrap items-center gap-2">
                 {hasPromoPrice && activePromo ? (
                   <>
                     <span
                       className={cn(
-                        'text-[13px] font-medium line-through tabular-nums',
+                        'text-[15px] font-medium line-through decoration-2 tabular-nums',
                         mutedTextClass,
                       )}
                     >
                       {formatUSD(plan.price_usd_cents)}
                     </span>
-                    <span
-                      className={cn(
-                        'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums',
-                        isPublicTone && highlight
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
-                      )}
-                    >
+                    <span className={promoPillClass}>
                       {activePromo.badge ||
                         (effectivePriceCents === 0
-                          ? pickLang(lang, '1st Month Free Promo', 'Promo Gratis Bulan ke-1')
+                          ? pickLang(lang, '1st Month Free', 'Gratis Bulan ke-1')
                           : pickLang(lang, 'Active Promo', 'Promo Aktif'))}
                     </span>
                   </>
                 ) : showCompareAt && plan.compare_at_usd_cents ? (
                   <>
-                    <span className={cn('text-[13px] line-through tabular-nums', mutedTextClass)}>
-                      {formatUSD(plan.compare_at_usd_cents)}
-                    </span>
                     <span
                       className={cn(
-                        'inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums',
-                        isPublicTone && highlight
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+                        'text-[15px] font-medium line-through decoration-2 tabular-nums',
+                        mutedTextClass,
                       )}
                     >
+                      {formatUSD(plan.compare_at_usd_cents)}
+                    </span>
+                    <span className={promoPillClass}>
                       {pickLang(lang, `Save ${discountPct}%`, `Hemat ${discountPct}%`)}
                     </span>
                   </>
@@ -362,11 +371,11 @@ export function PricingCardGrid({
                 )}
               </div>
 
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <span className="text-[36px] font-semibold leading-none tracking-tight tabular-nums">
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span className="text-[44px] font-bold leading-none tracking-[-0.03em] tabular-nums sm:text-[48px]">
                   {effectivePriceCents === 0 ? '$0' : formatUSD(effectivePriceCents)}
                 </span>
-                <span className={cn('text-[13px]', mutedTextClass)}>
+                <span className={cn('text-[13.5px] font-medium', mutedTextClass)}>
                   {plan.price_usd_cents === 0
                     ? pickLang(lang, '/ forever', '/ selamanya')
                     : hasPromoPrice
@@ -375,7 +384,7 @@ export function PricingCardGrid({
                 </span>
               </div>
 
-              <p className={cn('mt-1.5 min-h-[18px] text-[12px] tabular-nums', mutedTextClass)}>
+              <p className={cn('mt-2 min-h-[18px] text-[12px] tabular-nums', mutedTextClass)}>
                 {plan.price_usd_cents === 0
                   ? pickLang(lang, 'No credit card required', 'Tanpa kartu kredit')
                   : hasPromoPrice && activePromo
@@ -418,13 +427,16 @@ export function PricingCardGrid({
                   <span>
                     {inviteOnly ? pickLang(lang, 'Request Access', 'Ajukan Akses') : ctaLabel}
                   </span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <ArrowRight
+                    className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none"
+                    aria-hidden="true"
+                  />
                 </a>
               ) : mode === 'preview' ? (
                 <button
                   type="button"
                   disabled
-                  className={cn(ctaClass, 'cursor-default opacity-90')}
+                  className={cn(ctaClass, 'cursor-default opacity-90 active:scale-100')}
                 >
                   <span>{ctaLabel}</span>
                 </button>
@@ -440,7 +452,10 @@ export function PricingCardGrid({
                   ) : null}
                   <span>{ctaLabel}</span>
                   {!ctaDisabled && ctaAction !== 'downgrade' ? (
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    <ArrowRight
+                      className="h-4 w-4 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none"
+                      aria-hidden="true"
+                    />
                   ) : null}
                 </button>
               )}
@@ -466,7 +481,7 @@ export function PricingCardGrid({
                 <p
                   className={cn(
                     'mb-3 text-[12px] font-semibold',
-                    isPublicTone && highlight ? 'text-zinc-200' : 'text-foreground',
+                    isDarkCard ? 'text-zinc-200' : 'text-foreground',
                   )}
                 >
                   {copy.listHeader}
@@ -475,20 +490,33 @@ export function PricingCardGrid({
               <ul className="space-y-2.5">
                 {copy.benefits.map((benefit) => (
                   <li key={benefit.label} className="flex items-start gap-2.5 text-[13px] leading-snug">
-                    <Check
-                      className={cn(
-                        'mt-0.5 h-4 w-4 shrink-0',
-                        isPublicTone && highlight
-                          ? 'text-white'
-                          : isPublicTone
-                            ? 'text-[#18181b]'
-                            : 'text-foreground',
-                      )}
-                      aria-hidden="true"
-                    />
+                    {highlight ? (
+                      <span
+                        className={cn(
+                          'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full',
+                          isDarkCard
+                            ? 'bg-emerald-500/18 text-emerald-300'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+                        )}
+                      >
+                        <Check className="h-2.5 w-2.5 stroke-[3]" aria-hidden="true" />
+                      </span>
+                    ) : (
+                      <Check
+                        className={cn(
+                          'mt-0.5 h-4 w-4 shrink-0',
+                          isDarkCard
+                            ? 'text-zinc-300'
+                            : isPublicTone
+                              ? 'text-[#18181b]'
+                              : 'text-foreground',
+                        )}
+                        aria-hidden="true"
+                      />
+                    )}
                     <span
                       className={
-                        isPublicTone && highlight
+                        isDarkCard
                           ? 'text-zinc-200'
                           : isPublicTone
                             ? 'text-[#27272a]'

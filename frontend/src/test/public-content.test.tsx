@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { ScrollToTop } from '@/app/ScrollToTop'
+import { PublicContentPage } from '@/pages/public/ContentPage'
 import FeaturesPage from '@/pages/public/FeaturesPage'
 import LegalCenterPage from '@/pages/public/legal/LegalCenterPage'
 import { setPublicLang } from '@/lib/public-lang'
@@ -78,10 +79,14 @@ describe('Halaman publik berbasis konten server', () => {
     const page = makePage()
     vi.spyOn(publicContentApi, 'page').mockResolvedValue({
       ...page,
+      slug: 'tentang',
       title: 'Judul dari panel admin',
     })
 
-    const { container } = renderWithProviders(<FeaturesPage />)
+    const { container } = renderWithProviders(
+      <PublicContentPage slug="tentang" fallbackTitle="Tentang" />,
+      '/tentang',
+    )
 
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
       'Judul dari panel admin',
@@ -98,7 +103,7 @@ describe('Halaman publik berbasis konten server', () => {
   it('menampilkan keadaan kosong bila halaman belum disiapkan', async () => {
     vi.spyOn(publicContentApi, 'page').mockRejectedValue(new Error('404'))
 
-    renderWithProviders(<FeaturesPage />)
+    renderWithProviders(<PublicContentPage slug="tentang" fallbackTitle="Tentang" />, '/tentang')
 
     expect(await screen.findByText(/This page is currently being prepared/i)).toBeInTheDocument()
   })
@@ -126,12 +131,61 @@ describe('Halaman publik berbasis konten server', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('tidak memuat kalimat jaminan hasil', async () => {
-    vi.spyOn(publicContentApi, 'page').mockResolvedValue(makePage())
+  it('merender FeaturesPage langsung dari kode dengan komponen interaktif, link disclaimer risiko, dan tanpa jaminan hasil', async () => {
+    const pageSpy = vi.spyOn(publicContentApi, 'page')
+    vi.spyOn(publicContentApi, 'status').mockResolvedValue({
+      mode: 'normal',
+      message: '',
+      server_time: '2026-11-08T12:00:00Z',
+      time_pair: { wib: '19:00 WIB', ny: '07:00 NY', utc: '12:00 UTC' },
+      market: {
+        open: false,
+        label: 'Tutup',
+        next_change: '2026-11-08T22:00:00Z',
+        next_label: 'Buka',
+        next_change_pair: { wib: '05:00 WIB', ny: '17:00 NY', utc: '22:00 UTC' },
+      },
+      invite_only: true,
+    })
 
-    renderWithProviders(<FeaturesPage />)
-    await screen.findByRole('heading', { level: 1 })
+    renderWithProviders(<FeaturesPage />, '/fitur')
 
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'From radar to protected order.',
+    )
+    expect(pageSpy).not.toHaveBeenCalled()
+
+    // Interaksi tab Radar Cycle (Scalping -> Micro M15/M1).
+    fireEvent.click(screen.getByRole('tab', { name: 'Scalping' }))
+    expect(screen.getByText('Micro')).toBeInTheDocument()
+
+    // Interaksi tombol simulasi Telegram 1-Tap.
+    fireEvent.click(screen.getByRole('button', { name: /Execute 0\.25 lot/i }))
+    expect(screen.getByText(/Order sent to MT5/i)).toBeInTheDocument()
+
+    // Interaksi tab Jurnal -> Unexecuted.
+    fireEvent.click(screen.getByRole('tab', { name: 'Unexecuted' }))
+    expect(screen.getByText(/Connector offline/i)).toBeInTheDocument()
+
+    // Link ke halaman Disclaimer Risiko dan Pusat Bantuan dapat diklik.
+    const riskLink = screen.getByRole('link', { name: /Trading Risk Disclaimer/i })
+    expect(riskLink).toHaveAttribute('href', '/legal/risk')
+    expect(screen.getByRole('link', { name: /Risk & protection guide/i })).toHaveAttribute(
+      'href',
+      '/bantuan/risiko-proteksi',
+    )
+
+    // Beralih ke Bahasa Indonesia tanpa fetch CMS dan tanpa jaminan hasil.
+    act(() => {
+      setPublicLang('id')
+    })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Dari radar sampai order terproteksi.',
+    )
+    expect(screen.getByRole('link', { name: /Disclaimer Risiko Trading/i })).toHaveAttribute(
+      'href',
+      '/legal/risk',
+    )
     expect(screen.queryByText(/profit pasti/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/dijamin untung/i)).not.toBeInTheDocument()
   })

@@ -5,6 +5,7 @@ import { Alert, Badge, Button, Skeleton } from '@/components/ui'
 import { formatDateWIB } from '@/features/admin/lib/format'
 import { tierLabel, tierMaxAccounts } from '@/lib/tier'
 import { cn } from '@/lib/utils'
+import type { Tier } from '@/types/api'
 import type { BillingSubscription, PublicPlan, PublicPlanPromo } from '@/types/admin'
 
 type BillingMobileViewProps = {
@@ -16,6 +17,9 @@ type BillingMobileViewProps = {
   canRenewCurrent?: boolean
   renewalDaysLeft?: number | null
   billingNotice?: string | null
+  upgradeContextNote?: string | null
+  highlightedPlan?: 'basic' | 'plus'
+  initialPlusCode?: Tier
   featuredPromo?: PublicPlanPromo | null
   onOpenRedeem: () => void
   onSelectPlan?: (plan: PublicPlan, action: 'checkout' | 'renew' | 'upgrade' | 'downgrade') => void
@@ -32,6 +36,9 @@ export function BillingMobileView({
   canRenewCurrent = true,
   renewalDaysLeft = null,
   billingNotice = null,
+  upgradeContextNote = null,
+  highlightedPlan,
+  initialPlusCode,
   featuredPromo = null,
   onOpenRedeem,
   onSelectPlan,
@@ -66,6 +73,11 @@ export function BillingMobileView({
       </div>
 
       {billingNotice && <Alert>{billingNotice}</Alert>}
+      {upgradeContextNote && !isPioneer && (
+        <Alert className="border-foreground/20 bg-secondary/40 text-xs text-foreground">
+          {upgradeContextNote}
+        </Alert>
+      )}
 
       {featuredPromo && !isPioneer && (
         <div className="space-y-2.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3.5">
@@ -198,6 +210,8 @@ export function BillingMobileView({
             hasActivePaidSub={hasActivePaidSub}
             canRenewCurrent={canRenewCurrent}
             scheduledPlanCode={subscription?.scheduled_plan_code}
+            highlightedPlan={highlightedPlan}
+            initialPlusCode={initialPlusCode}
             onSelectPlan={onSelectPlan}
           />
         )}

@@ -225,11 +225,11 @@ function HelpHubView({
           </div>
         </header>
 
-        {/* Jalur Mulai Cepat — hanya saat tidak sedang memfilter pencarian */}
+        {/* Jalur Mulai Cepat — tanpa nested card agar ringan dipindai */}
         {!isSearching && quickStartTopic && (
           <section
             aria-labelledby="mulai-cepat-heading"
-            className="mt-9 rounded-2xl border border-border bg-card p-5 sm:p-6"
+            className="mt-10 border-t border-border pt-7"
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -250,7 +250,7 @@ function HelpHubView({
                   <button
                     type="button"
                     onClick={onStartTour}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-3.5 py-2 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border bg-card px-3.5 py-2 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary"
                   >
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                     Putar Tur Interaktif
@@ -266,12 +266,12 @@ function HelpHubView({
               </div>
             </div>
 
-            <ol className="mt-5 grid gap-3 border-t border-border pt-5 sm:grid-cols-2 lg:grid-cols-4">
+            <ol className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {quickStart.map((item) => (
                 <li key={item.step}>
                   <Link
                     to={`${basePath}/${item.topicSlug}`}
-                    className="group flex h-full flex-col justify-between rounded-xl border border-border/80 bg-secondary/35 p-4 transition-colors hover:border-foreground/35 hover:bg-secondary/65"
+                    className="group flex h-full flex-col justify-between rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/35"
                   >
                     <div>
                       <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-[12px] font-semibold text-background tabular">
@@ -1240,7 +1240,7 @@ function BrokerSubGuideView({
                       to="/akun"
                       className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[13px] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
                     >
-                      {isEN ? 'Open Broker Accounts' : 'Buka Akun Broker'}
+                      {isEN ? 'Go to Broker Accounts' : 'Ke Menu Akun Broker'}
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </Link>
                   ) : (
@@ -1248,7 +1248,7 @@ function BrokerSubGuideView({
                       href="/app/akun"
                       className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-3.5 py-2 text-[13px] font-medium text-foreground transition-colors hover:bg-secondary"
                     >
-                      {isEN ? 'Open Broker Accounts' : 'Buka Akun Broker'}
+                      {isEN ? 'Go to Broker Accounts' : 'Ke Menu Akun Broker'}
                       <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </a>
                   )}

@@ -225,7 +225,7 @@ export function MarkdownView({
                       {renderInlineBlock(block.title, `${key}-judul`, inlineOptions)}
                     </p>
                   )}
-                <div className="mt-1.5 space-y-2 text-[14px] leading-relaxed">
+                <div className="mt-1.5 max-w-[62ch] space-y-2 text-[14px] leading-relaxed">
                   {block.lines.map((line, lineIndex) => (
                     <p key={`${key}-${lineIndex}`} className="text-pretty">
                       {renderInlineBlock(line, `${key}-${lineIndex}`, inlineOptions)}

@@ -7,6 +7,8 @@ type ArtworkProps = {
 type AnimatedArtworkProps = ArtworkProps & {
   /** Menyalakan animasi. Sebelum aktif, artwork tampil dalam keadaan awal. */
   active?: boolean
+  /** Mematikan gerak saat pengguna mengaktifkan prefers-reduced-motion. */
+  reducedMotion?: boolean
 }
 
 /**
@@ -256,13 +258,18 @@ export function HeroTradingGeometry({ className = '', active = true }: AnimatedA
  * (M 0 212 Q 600 212 1200 18) beserta 4 titik node dan garis vertikal `|`
  * yang turun sejajar ke masing-masing metrik.
  */
-export function MetricsCurveSvg({ className = '', active = true }: AnimatedArtworkProps) {
+export function MetricsCurveSvg({
+  className = '',
+  active = true,
+  reducedMotion = false,
+}: AnimatedArtworkProps) {
   const uid = useId().replace(/:/g, '')
+  const visible = active || reducedMotion
   const nodes = [
-    { x: 96, y: 211, stemBottom: 324, delay: 300 },
-    { x: 396, y: 191, stemBottom: 304, delay: 600 },
-    { x: 696, y: 147, stemBottom: 260, delay: 900 },
-    { x: 996, y: 78, stemBottom: 192, delay: 1150 },
+    { x: 96, y: 211, stemBottom: 324, delay: 140 },
+    { x: 396, y: 191, stemBottom: 304, delay: 320 },
+    { x: 696, y: 147, stemBottom: 260, delay: 520 },
+    { x: 996, y: 78, stemBottom: 192, delay: 720 },
   ]
 
   return (
@@ -281,10 +288,8 @@ export function MetricsCurveSvg({ className = '', active = true }: AnimatedArtwo
         </linearGradient>
       </defs>
 
-      {/* Kurva menggambar dirinya dari kiri ke kanan. Arahnya mengikuti arti
-          datanya: empat titik metrik menanjak, jadi garisnya bergerak ke atas.
-          pathLength dinormalkan ke 1 supaya panjang garis tidak perlu dihitung
-          di JavaScript. */}
+      {/* Kurva menggambar dirinya dari kiri ke kanan mengikuti alur 4 tahap.
+          pathLength dinormalkan ke 1 supaya panjang garis tidak perlu dihitung di JS. */}
       <path
         d="M 0 212 Q 600 212 1200 18"
         stroke={`url(#${uid}-curve)`}
@@ -292,20 +297,21 @@ export function MetricsCurveSvg({ className = '', active = true }: AnimatedArtwo
         strokeLinecap="round"
         pathLength={1}
         strokeDasharray={1}
-        strokeDashoffset={active ? 0 : 1}
+        strokeDashoffset={visible ? 0 : 1}
         style={{
-          transition: `stroke-dashoffset var(--motion-draw) var(--ease-in-out)`,
+          transition: reducedMotion ? 'none' : 'stroke-dashoffset 850ms var(--ease-in-out)',
         }}
       />
 
-      {/* Tiap node menyala tepat saat garis melewatinya, jadi urutannya
-          mengikuti posisi x, bukan urutan acak. */}
+      {/* Tiap node menyala tepat saat garis melewatinya, mengikuti posisi x. */}
       {nodes.map((node) => (
         <g
           key={node.x}
           style={{
-            opacity: active ? 1 : 0,
-            transition: `opacity var(--motion-enter) var(--ease-out) ${active ? node.delay : 0}ms`,
+            opacity: visible ? 1 : 0,
+            transition: reducedMotion
+              ? 'none'
+              : `opacity var(--motion-enter) var(--ease-out) ${active ? node.delay : 0}ms`,
           }}
         >
           <line

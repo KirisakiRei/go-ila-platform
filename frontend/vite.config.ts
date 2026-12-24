@@ -1,6 +1,34 @@
-import { defineConfig } from 'vitest/config'
+import { defineConfig, type Plugin } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
+
+/**
+ * Rewrite rute /app dan /app/* ke app.html pada Vite dev & preview server,
+ * menyamai aturan produksi (Caddy/Nginx) agar panel pelanggan & admin tidak
+ * jatuh ke index.html (situs publik).
+ */
+function appSpaRewrite(): Plugin {
+  const rewrite = (req: { url?: string }, _res: unknown, next: () => void) => {
+    const raw = req.url ?? ''
+    const [pathname] = raw.split('?')
+    if (
+      (pathname === '/app' || pathname.startsWith('/app/')) &&
+      !/\.[a-zA-Z0-9]+$/.test(pathname)
+    ) {
+      req.url = '/app.html'
+    }
+    next()
+  }
+  return {
+    name: 'ila-app-spa-rewrite',
+    configureServer(server) {
+      server.middlewares.use(rewrite)
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(rewrite)
+    },
+  }
+}
 
 /**
  * Alias @/ menunjuk ke src/ agar import tidak berupa rentetan ../../..
@@ -8,7 +36,7 @@ import { fileURLToPath, URL } from 'node:url'
  * browser tidak terkena CORS saat pengembangan lokal.
  */
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), appSpaRewrite()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

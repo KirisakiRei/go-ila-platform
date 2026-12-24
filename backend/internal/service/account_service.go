@@ -73,8 +73,8 @@ type AccountService interface {
 	Unsubscribe(ctx context.Context, userID, subscriptionID string) error
 	Strategies(ctx context.Context, userID string) ([]dto.StrategyResponse, error)
 
-	// cTrader OAuth
-	GetCTraderAuthURL(ctx context.Context) (dto.CTraderAuthURLResponse, error)
+	// cTrader OAuth (mendukung client_id opsional untuk BYO Open API milik pengguna)
+	GetCTraderAuthURL(ctx context.Context, clientIDOverride string) (dto.CTraderAuthURLResponse, error)
 	ConnectCTrader(ctx context.Context, userID string, req dto.CTraderCallbackRequest) (*dto.CTraderCallbackResponse, error)
 
 	// Konfigurasi onboarding Crypto Perpetual Futures (IP Whitelist + batas leverage).
@@ -1829,6 +1829,9 @@ func effectiveTier(user *model.User, now time.Time) string {
 	if user.Tier == model.TierPioneer {
 		return model.TierPioneer
 	}
+	if user.TierStartedAt != nil && now.Before(*user.TierStartedAt) {
+		return "free"
+	}
 	if user.TierExpiresAt != nil && now.After(*user.TierExpiresAt) {
 		return "free"
 	}
@@ -1881,17 +1884,51 @@ func ptr[T any](v T) *T {
 	return &v
 }
 
-func (s *accountService) GetCTraderAuthURL(ctx context.Context) (dto.CTraderAuthURLResponse, error) {
+type ctraderBYOProvider interface {
+	WithCredentials(clientID, clientSecret string) *ctraderapi.Client
+	RedirectURI() string
+}
+
+func (s *accountService) GetCTraderAuthURL(ctx context.Context, clientIDOverride string) (dto.CTraderAuthURLResponse, error) {
 	if s.ctrader == nil {
 		return dto.CTraderAuthURLResponse{}, fmt.Errorf("%w: integrasi cTrader belum dikonfigurasi", apperror.ErrBadRequest)
 	}
-	url := s.ctrader.BuildAuthURL("trading")
-	return dto.CTraderAuthURLResponse{AuthURL: url}, nil
+	client := s.ctrader
+	redirectURI := ""
+	if byo, ok := s.ctrader.(ctraderBYOProvider); ok {
+		redirectURI = byo.RedirectURI()
+		if trimmed := strings.TrimSpace(clientIDOverride); trimmed != "" {
+			if len(trimmed) > 160 {
+				return dto.CTraderAuthURLResponse{}, fmt.Errorf("%w: client_id cTrader terlalu panjang", apperror.ErrBadRequest)
+			}
+			client = byo.WithCredentials(trimmed, "")
+		}
+	}
+	url := client.BuildAuthURL("trading")
+	return dto.CTraderAuthURLResponse{
+		AuthURL:     url,
+		RedirectURI: redirectURI,
+	}, nil
 }
 
 func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req dto.CTraderCallbackRequest) (*dto.CTraderCallbackResponse, error) {
 	if s.ctrader == nil {
 		return nil, fmt.Errorf("%w: integrasi cTrader belum dikonfigurasi", apperror.ErrBadRequest)
+	}
+
+	customClientID := strings.TrimSpace(req.ClientID)
+	customClientSecret := strings.TrimSpace(req.ClientSecret)
+	if (customClientID == "") != (customClientSecret == "") {
+		return nil, fmt.Errorf("%w: Client ID dan Client Secret cTrader Open API wajib diisi keduanya", apperror.ErrBadRequest)
+	}
+
+	oauthClient := s.ctrader
+	if customClientID != "" {
+		byo, ok := s.ctrader.(ctraderBYOProvider)
+		if !ok {
+			return nil, fmt.Errorf("%w: koneksi BYO cTrader Open API belum tersedia pada konfigurasi server ini", apperror.ErrBadRequest)
+		}
+		oauthClient = byo.WithCredentials(customClientID, customClientSecret)
 	}
 
 	user, err := s.users.FindByID(ctx, userID)
@@ -1923,12 +1960,12 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 		return nil, fmt.Errorf("%w: tier %s maksimal %d akun (sudah terhubung %d)", apperror.ErrForbidden, tier, limit, active)
 	}
 
-	tokenResp, err := s.ctrader.ExchangeToken(ctx, req.Code)
+	tokenResp, err := oauthClient.ExchangeToken(ctx, req.Code)
 	if err != nil {
 		return nil, fmt.Errorf("%w: kode otorisasi cTrader tidak sah atau sudah kedaluwarsa", apperror.ErrBadRequest)
 	}
 
-	accounts, err := s.ctrader.GetAccounts(ctx, tokenResp.AccessToken)
+	accounts, err := oauthClient.GetAccounts(ctx, tokenResp.AccessToken)
 	if err != nil {
 		return nil, fmt.Errorf("%w: gagal mengambil daftar akun dari cTrader", apperror.ErrBadRequest)
 	}
@@ -1981,17 +2018,23 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 			label = fmt.Sprintf("%s %s (%s)", acc.BrokerTitle, loginStr, typeStr)
 		}
 
+		extra := map[string]string{
+			"ctid_trader_account_id": extID,
+			"refresh_token":          tokenResp.RefreshToken,
+			"live":                   strconv.FormatBool(acc.Live),
+		}
+		if customClientID != "" {
+			extra["client_id"] = customClientID
+			extra["client_secret"] = customClientSecret
+		}
+
 		if existing, ok := existingMap[extID]; ok {
 			creds := broker.Credentials{
 				Platform:  "ctrader",
 				AccountID: existing.ID,
 				Login:     loginStr,
 				Token:     tokenResp.AccessToken,
-				Extra: map[string]string{
-					"ctid_trader_account_id": extID,
-					"refresh_token":          tokenResp.RefreshToken,
-					"live":                   strconv.FormatBool(acc.Live),
-				},
+				Extra:     extra,
 			}
 			plaintext, encErr := encodeCredentials(creds)
 			if encErr != nil {
@@ -2063,11 +2106,7 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 			AccountID: newAcc.ID,
 			Login:     loginStr,
 			Token:     tokenResp.AccessToken,
-			Extra: map[string]string{
-				"ctid_trader_account_id": extID,
-				"refresh_token":          tokenResp.RefreshToken,
-				"live":                   strconv.FormatBool(acc.Live),
-			},
+			Extra:     extra,
 		}
 		plaintext, encErr := encodeCredentials(creds)
 		if encErr != nil {

@@ -355,7 +355,8 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	accessGate := service.NewFlagAccessGate(settingsService)
 
 	systemRepo := repository.NewSystemRepository(db)
-	systemOpsService := service.NewSystemOpsService(systemRepo, runnerRepo, settingsService, adminAudit)
+	systemOpsService := service.NewSystemOpsService(systemRepo, runnerRepo, settingsService, adminAudit).
+		WithPreRegisterCouponReader(pricingRepo)
 	adminSystemService := service.NewAdminSystemService(settingsService, settingsRepo, adminAudit)
 
 	// Konten: FAQ dan pengumuman diubah tanpa deploy (plans/11 Fase J).
@@ -628,6 +629,15 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	service.SetAdminBillingFX(adminBillingService, fxService)
 	adminBillingHandler := handler.NewAdminBillingHandler(adminBillingService)
 	billingHandler := handler.NewBillingHandler(billingService)
+	preRegisterService := service.NewPreRegisterService(
+		settingsService,
+		userRepo,
+		billingRepo,
+		pricingService,
+		billingService,
+		discordLinkService,
+	)
+	preRegisterHandler := handler.NewPreRegisterHandler(preRegisterService)
 	inviteService := service.NewInviteService(repository.NewInviteRepository(db), authService, adminAudit)
 	inviteHandler := handler.NewInviteHandler(inviteService, inviteService)
 	smtpEnabled := cfg.SMTPHost != "" && cfg.SMTPFrom != ""
@@ -810,113 +820,118 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		me.GET("/me/sessions", sessionHandler.List)
 		me.DELETE("/me/sessions", sessionHandler.RevokeOthers)
 		me.DELETE("/me/sessions/:id", sessionHandler.Revoke)
-		// Sinkronisasi status baca/tutup notifikasi eksekusi posisi lintas perangkat.
-		me.GET("/me/notifications/dismissed", notifDismissalHandler.ListDismissed)
-		me.POST("/me/notifications/dismiss", notifDismissalHandler.Dismiss)
-		// Konfirmasi entry: token dari deep-link Telegram, wajib sesi login.
-		me.GET("/approve/:token", approveHandler.Preview)
-		me.POST("/approve/:token/confirm", approveHandler.Confirm)
-		me.POST("/approve/:token/decline", approveHandler.Decline)
-		// Token untuk tombol eksekusi di dashboard. Rute statis ini didaftarkan
-		// sesudah rute token agar tidak tertukar dengan /approve/:token.
-		me.POST("/approve/signals/:signalID", approveHandler.Issue)
-
-		// Akun broker: kredensial masuk terenkripsi, tidak pernah keluar lagi.
-		me.GET("/accounts", accountHandler.List)
-		me.POST("/accounts", accountHandler.Create)
-		me.PATCH("/accounts/:id", accountHandler.Update)
-		me.DELETE("/accounts/:id", accountHandler.Delete)
-		me.GET("/accounts/ctrader/auth-url", accountHandler.CTraderAuthURL)
-		me.POST("/accounts/ctrader/callback", accountHandler.CTraderCallback)
-		me.GET("/accounts/crypto-config", accountHandler.CryptoConfig)
-		me.POST("/accounts/mt5", connectorHandler.CreateMT5)
-		me.POST("/accounts/:id/connector/token", connectorHandler.RotateToken)
-		me.POST("/accounts/:id/connector/bootstrap", connectorHandler.Bootstrap)
-		me.DELETE("/accounts/:id/connector/session", connectorHandler.DisconnectSession)
-		me.PATCH("/accounts/:id/execution-mode", connectorHandler.UpdateExecutionMode)
-		me.GET("/accounts/:id/connector/health", connectorHandler.GetHealth)
-		me.GET("/accounts/:id/connector/mt5-set", connectorHandler.DownloadMT5Set)
-		me.GET("/connectors/downloads", connectorHandler.ListDownloads)
-
-		// Langganan simbol dan pilihan strategi.
-		me.GET("/subscriptions", accountHandler.ListSubscriptions)
-		me.POST("/subscriptions", accountHandler.Subscribe)
-		me.DELETE("/subscriptions/:id", accountHandler.Unsubscribe)
-		me.GET("/strategies", accountHandler.Strategies)
-
-		// Katalog pair & checklist per akun. Simbol hanya dipilih dari katalog
-		// yang dikelola admin, tidak pernah diketik bebas oleh user.
-		pairHandler.Register(me)
-
-		// Simulasi risiko: satu tempat hitungan lot untuk pratinjau dashboard.
-		riskHandler.Register(me)
-
-		// Saklar metode per akun × pair. Pair pantauan global; metode dipilih
-		// per akun lewat saklar ini.
-		strategySwitchHandler.Register(me)
-
-		// Saklar pasangan timeframe per akun × pair.
-		timeframeSwitchHandler.Register(me)
-		// Rekomendasi setelan Trade Management komunitas.
-		tradeManagementPresetHandler.Register(me)
-
-		// Backtest ILA 2.0 atas data historis: sejak Pricing v2 dipindahkan khusus Admin/Superadmin.
-		backtestCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
-		backtestGroup := me.Group("")
-		backtestGroup.Use(middleware.RequireRole("admin", "superadmin"))
-		backtestHandler.Register(backtestGroup, backtestCreateLimiter)
-
-		manualJournalHandler.Register(me)
-		manualJournalReviewHandler.Register(me)
-
-		// Notifikasi Web Push (VAPID + aes128gcm) per perangkat.
-		webPushHandler.Register(me)
-
-		// Penghubungan Telegram & Discord OAuth2.
-		me.POST("/telegram/link", telegramHandler.CreateLink)
-		me.DELETE("/telegram/link", telegramHandler.Disconnect)
+		// Verifikasi email, tautan Discord, Pre-Register, dokumen legal, dan 2FA
+		// tetap terbuka selama fase Pre-Register.
 		discordLinkHandler.RegisterUser(me)
-
-		// Billing: checkout dan riwayat tagihan pengguna.
-		// Lapor bug: kirim laporan dan lihat riwayat sendiri.
-		bugHandler.RegisterUser(me)
-		billingQuoteLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(20, time.Minute))
-		billingCheckoutLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
-		billingHandler.RegisterUser(me, billingCheckoutLimiter)
-		me.GET("/billing/me/plans", pricingHandler.AuthPlans)
-		me.GET("/billing/quote", billingQuoteLimiter, pricingHandler.Quote)
-
-		// Status pasar, engine, broker, dan kuota harian.
-		me.GET("/system/status", systemHandler.Status)
 		emailAccountHandler.RegisterUser(me)
-
-		// Riwayat untuk dashboard.
-		me.GET("/signals", tradingHandler.Signals)
-		me.GET("/signals/:id/candle-snapshot", tradingHandler.SignalCandleSnapshot)
-		me.GET("/positions", tradingHandler.Positions)
-		me.GET("/positions/export", tradingHandler.ExportPositions)
-		me.GET("/journal", tradingHandler.Journal)
-
-		// Candle untuk chart radar sinyal dan peninjau posisi. Feed mengikuti
-		// pair yang dipilih admin agar selaras dengan evaluasi engine.
-		me.GET("/market/candles", marketHandler.Candles)
-		me.GET("/market/candles/stream", marketHandler.StreamCandles)
-
-		// ILA AI Assistant (Nanobot ILA 2.0).
-		assistantHandler.Register(me, assistantChatLimiter)
-
-		// Persetujuan dokumen legal. `blocked` pada balasan berarti eksekusi
-		// dan pembayaran ditahan sampai dokumen wajib disetujui.
+		billingCheckoutLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
+		me.GET("/pre-register/status", preRegisterHandler.Status)
+		me.POST("/pre-register/claim", billingCheckoutLimiter, preRegisterHandler.Claim)
 		me.GET("/me/legal", legalHandler.Me)
 		me.POST("/me/legal/:slug/accept", legalHandler.Accept)
-
-		// 2FA opsional untuk user: melindungi akun bila kata sandi bocor.
 		if twoFactorHandler != nil {
 			me.GET("/2fa", twoFactorHandler.Status)
 			me.POST("/2fa/setup", twoFactorHandler.Setup)
 			me.POST("/2fa/activate", twoFactorHandler.Activate)
 			me.POST("/2fa/disable", twoFactorHandler.Disable)
 			me.POST("/2fa/recovery-codes", twoFactorHandler.Regenerate)
+		}
+
+		// Endpoint dashboard, trading, akun broker, billing reguler, dan ILA AI
+		// ditahan di server selama mode pre_register (kecuali admin/superadmin/pioneer).
+		launched := me.Group("")
+		launched.Use(middleware.RequireLaunchedOrBypass(settingsService))
+		{
+			// Sinkronisasi status baca/tutup notifikasi eksekusi posisi lintas perangkat.
+			launched.GET("/me/notifications/dismissed", notifDismissalHandler.ListDismissed)
+			launched.POST("/me/notifications/dismiss", notifDismissalHandler.Dismiss)
+			// Konfirmasi entry: token dari deep-link Telegram, wajib sesi login.
+			launched.GET("/approve/:token", approveHandler.Preview)
+			launched.POST("/approve/:token/confirm", approveHandler.Confirm)
+			launched.POST("/approve/:token/decline", approveHandler.Decline)
+			// Token untuk tombol eksekusi di dashboard. Rute statis ini didaftarkan
+			// sesudah rute token agar tidak tertukar dengan /approve/:token.
+			launched.POST("/approve/signals/:signalID", approveHandler.Issue)
+
+			// Akun broker: kredensial masuk terenkripsi, tidak pernah keluar lagi.
+			launched.GET("/accounts", accountHandler.List)
+			launched.POST("/accounts", accountHandler.Create)
+			launched.PATCH("/accounts/:id", accountHandler.Update)
+			launched.DELETE("/accounts/:id", accountHandler.Delete)
+			launched.GET("/accounts/ctrader/auth-url", accountHandler.CTraderAuthURL)
+			launched.POST("/accounts/ctrader/callback", accountHandler.CTraderCallback)
+			launched.GET("/accounts/crypto-config", accountHandler.CryptoConfig)
+			launched.POST("/accounts/mt5", connectorHandler.CreateMT5)
+			launched.POST("/accounts/:id/connector/token", connectorHandler.RotateToken)
+			launched.POST("/accounts/:id/connector/bootstrap", connectorHandler.Bootstrap)
+			launched.DELETE("/accounts/:id/connector/session", connectorHandler.DisconnectSession)
+			launched.PATCH("/accounts/:id/execution-mode", connectorHandler.UpdateExecutionMode)
+			launched.GET("/accounts/:id/connector/health", connectorHandler.GetHealth)
+			launched.GET("/accounts/:id/connector/mt5-set", connectorHandler.DownloadMT5Set)
+			launched.GET("/connectors/downloads", connectorHandler.ListDownloads)
+
+			// Langganan simbol dan pilihan strategi.
+			launched.GET("/subscriptions", accountHandler.ListSubscriptions)
+			launched.POST("/subscriptions", accountHandler.Subscribe)
+			launched.DELETE("/subscriptions/:id", accountHandler.Unsubscribe)
+			launched.GET("/strategies", accountHandler.Strategies)
+
+			// Katalog pair & checklist per akun. Simbol hanya dipilih dari katalog
+			// yang dikelola admin, tidak pernah diketik bebas oleh user.
+			pairHandler.Register(launched)
+
+			// Simulasi risiko: satu tempat hitungan lot untuk pratinjau dashboard.
+			riskHandler.Register(launched)
+
+			// Saklar metode per akun × pair. Pair pantauan global; metode dipilih
+			// per akun lewat saklar ini.
+			strategySwitchHandler.Register(launched)
+
+			// Saklar pasangan timeframe per akun × pair.
+			timeframeSwitchHandler.Register(launched)
+			// Rekomendasi setelan Trade Management komunitas.
+			tradeManagementPresetHandler.Register(launched)
+
+			// Backtest ILA 2.0 atas data historis: sejak Pricing v2 dipindahkan khusus Admin/Superadmin.
+			backtestCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
+			backtestGroup := launched.Group("")
+			backtestGroup.Use(middleware.RequireRole("admin", "superadmin"))
+			backtestHandler.Register(backtestGroup, backtestCreateLimiter)
+
+			manualJournalHandler.Register(launched)
+			manualJournalReviewHandler.Register(launched)
+
+			// Notifikasi Web Push (VAPID + aes128gcm) per perangkat.
+			webPushHandler.Register(launched)
+
+			// Penghubungan Telegram.
+			launched.POST("/telegram/link", telegramHandler.CreateLink)
+			launched.DELETE("/telegram/link", telegramHandler.Disconnect)
+
+			// Billing reguler & lapor bug.
+			bugHandler.RegisterUser(launched)
+			billingQuoteLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(20, time.Minute))
+			billingHandler.RegisterUser(launched, billingCheckoutLimiter)
+			launched.GET("/billing/me/plans", pricingHandler.AuthPlans)
+			launched.GET("/billing/quote", billingQuoteLimiter, pricingHandler.Quote)
+
+			// Status pasar, engine, broker, dan kuota harian.
+			launched.GET("/system/status", systemHandler.Status)
+
+			// Riwayat untuk dashboard.
+			launched.GET("/signals", tradingHandler.Signals)
+			launched.GET("/signals/:id/candle-snapshot", tradingHandler.SignalCandleSnapshot)
+			launched.GET("/positions", tradingHandler.Positions)
+			launched.GET("/positions/export", tradingHandler.ExportPositions)
+			launched.GET("/journal", tradingHandler.Journal)
+
+			// Candle untuk chart radar sinyal dan peninjau posisi. Feed mengikuti
+			// pair yang dipilih admin agar selaras dengan evaluasi engine.
+			launched.GET("/market/candles", marketHandler.Candles)
+			launched.GET("/market/candles/stream", marketHandler.StreamCandles)
+
+			// ILA AI Assistant (Nanobot ILA 2.0).
+			assistantHandler.Register(launched, assistantChatLimiter)
 		}
 	}
 

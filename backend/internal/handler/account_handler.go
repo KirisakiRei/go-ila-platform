@@ -126,8 +126,9 @@ func (h *AccountHandler) Strategies(c *gin.Context) {
 }
 
 // CTraderAuthURL menangani GET /api/v1/accounts/ctrader/auth-url.
+// Query opsional `client_id` dipakai saat pengguna memilih BYO cTrader Open API.
 func (h *AccountHandler) CTraderAuthURL(c *gin.Context) {
-	result, err := h.accounts.GetCTraderAuthURL(c.Request.Context())
+	result, err := h.accounts.GetCTraderAuthURL(c.Request.Context(), c.Query("client_id"))
 	if err != nil {
 		c.Error(err)
 		return

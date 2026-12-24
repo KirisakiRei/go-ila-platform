@@ -5,13 +5,14 @@ import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 import { Button, Card, CardContent } from '@/components/ui'
 import { discordLinkApi } from '@/lib/api'
 import { queryKeys } from '@/lib/queries'
+import { useAccessMode } from '@/lib/use-invite-only'
 
-function normalizeAppRoute(raw?: string): string {
+function normalizeAppRoute(raw: string | undefined, fallback: string): string {
   const value = (raw ?? '').trim()
   if (!value || !value.startsWith('/') || value.startsWith('//')) {
-    return '/pengaturan'
+    return fallback
   }
-  if (value === '/app') return '/dashboard'
+  if (value === '/app') return fallback
   if (value.startsWith('/app/')) return value.slice(4)
   return value
 }
@@ -20,6 +21,9 @@ export default function DiscordCallbackPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { accessMode } = useAccessMode()
+  const isPreRegister = accessMode === 'pre_register'
+  const fallbackRoute = isPreRegister ? '/lobby' : '/pengaturan'
   const ranRef = useRef(false)
 
   const oauthError = params.get('error')?.trim() ?? ''
@@ -52,8 +56,9 @@ export default function DiscordCallbackPage() {
       .then(async (res) => {
         await queryClient.invalidateQueries({ queryKey: queryKeys.discordStatus })
         await queryClient.invalidateQueries({ queryKey: ['billing', 'quote'] })
+        await queryClient.invalidateQueries({ queryKey: ['pre-register', 'status'] })
         setStatus('success')
-        const target = normalizeAppRoute(res.next)
+        const target = normalizeAppRoute(res.next, fallbackRoute)
         navigate(target, { replace: true })
       })
       .catch((err) => {
@@ -64,7 +69,7 @@ export default function DiscordCallbackPage() {
             : 'Penautan akun Discord gagal diselesaikan. Silakan coba lagi.',
         )
       })
-  }, [code, state, oauthError, navigate, queryClient])
+  }, [code, state, oauthError, navigate, queryClient, fallbackRoute])
 
   return (
     <div className="mx-auto flex min-h-[55vh] max-w-md items-center justify-center px-4 py-10">
@@ -106,12 +111,20 @@ export default function DiscordCallbackPage() {
                 <p className="text-xs leading-relaxed text-muted-foreground">{errorMessage}</p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                <Button size="sm" asChild>
-                  <Link to="/pengaturan">Buka Pengaturan</Link>
-                </Button>
-                <Button size="sm" variant="outline" asChild>
-                  <Link to="/langganan">Ke Halaman Langganan</Link>
-                </Button>
+                {isPreRegister ? (
+                  <Button size="sm" asChild>
+                    <Link to="/lobby">Kembali ke Pre-Register</Link>
+                  </Button>
+                ) : (
+                  <>
+                    <Button size="sm" asChild>
+                      <Link to="/pengaturan">Buka Pengaturan</Link>
+                    </Button>
+                    <Button size="sm" variant="outline" asChild>
+                      <Link to="/langganan">Ke Halaman Langganan</Link>
+                    </Button>
+                  </>
+                )}
               </div>
             </>
           )}

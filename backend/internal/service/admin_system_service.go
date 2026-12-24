@@ -58,6 +58,11 @@ func (s *adminSystemService) UpdateSetting(ctx context.Context, actor AdminActor
 	if err := s.flags.Write(ctx, key, strings.TrimSpace(req.Value), strings.TrimSpace(req.Reason), actor.ID); err != nil {
 		return nil, err
 	}
+	// Menjaga sinkronisasi saat admin memakai flag lama INVITE_ONLY agar tidak
+	// tertimpa override ACCESS_MODE yang tertinggal di database.
+	if key == settings.KeyInviteOnly {
+		_ = s.store.Delete(ctx, settings.KeyAccessMode)
+	}
 	s.flags.Invalidate()
 
 	if err := s.audit.Record(ctx, AuditEntry{

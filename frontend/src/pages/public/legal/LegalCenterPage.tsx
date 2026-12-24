@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, FileText, ShieldAlert } from 'lucide-react'
@@ -90,7 +90,7 @@ function Breadcrumb({
             <li>
               <Link
                 to="/"
-                className="inline-flex min-h-[36px] items-center rounded-md px-1.5 transition-colors hover:text-foreground"
+                className="inline-flex min-h-[40px] items-center rounded-md px-1.5 transition-colors hover:text-foreground"
               >
                 {isEN ? 'Home' : 'Beranda'}
               </Link>
@@ -102,7 +102,7 @@ function Breadcrumb({
           {current ? (
             <Link
               to="/legal"
-              className="inline-flex min-h-[36px] items-center rounded-md px-1.5 transition-colors hover:text-foreground"
+              className="inline-flex min-h-[40px] items-center rounded-md px-1.5 transition-colors hover:text-foreground"
             >
               Legal Center
             </Link>
@@ -183,12 +183,12 @@ function LegalHubPage({ lang, isAppPanel }: { lang: PublicLang; isAppPanel: bool
   const docs = getLegalDocuments(lang)
   const groups = getLegalGroups(lang)
 
-  // Listing dokumen awal langsung disiapkan dari katalog lokal agar hub terbuka
-  // dalam 0ms tanpa loading spinner, sementara sinkronisasi server jalan di background.
+  // Listing dokumen awal tampil 0ms lewat placeholderData, sambil tetap langsung
+  // mengambil versi & effective_at resmi dari server saat halaman dibuka.
   const listing = useQuery({
     queryKey: ['legal', 'list'],
     queryFn: () => request<LegalListing>('/legal'),
-    initialData: () =>
+    placeholderData: () =>
       LEGAL_ORDER.map((key) => {
         const item = LEGAL_DOCUMENTS[key]
         return {
@@ -199,7 +199,7 @@ function LegalHubPage({ lang, isAppPanel }: { lang: PublicLang; isAppPanel: bool
         }
       }),
     retry: 0,
-    staleTime: 30 * 60_000,
+    staleTime: 5 * 60_000,
   })
 
   // Saat kursor berhenti di satu kartu, dokumennya disiapkan lebih dulu sehingga
@@ -374,12 +374,22 @@ function LegalDocumentPage({
   const prevDoc = prevSlug ? docs[prevSlug] : null
   const nextDoc = nextSlug ? docs[nextSlug] : null
 
-  // Dokumen publik boleh dibaca tanpa sesi (plans/09 §10). Menggunakan initialData
-  // dari naskah lokal agar dokumen langsung terbuka seketika (0ms) tanpa loading delay.
+  const activeTabRef = useRef<HTMLAnchorElement | null>(null)
+
+  useEffect(() => {
+    const el = activeTabRef.current
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'auto' })
+    }
+  }, [slug])
+
+  // Dokumen publik boleh dibaca tanpa sesi (plans/09 §10). Memakai placeholderData
+  // agar halaman tetap tampil instan (0ms) sekaligus langsung mengambil versi dan
+  // tanggal berlaku resmi (`effective_at`) dari server tanpa tertahan staleTime.
   const remote = useQuery({
     queryKey: ['legal', 'doc', slug],
     queryFn: () => request<LegalDocResponse>(`/legal/${slug}`),
-    initialData: () => ({
+    placeholderData: () => ({
       slug,
       version: 1,
       title: idFallback.title,
@@ -389,7 +399,7 @@ function LegalDocumentPage({
       effective_at: undefined,
     }),
     retry: 0,
-    staleTime: 30 * 60_000,
+    staleTime: 5 * 60_000,
   })
 
   // Versi DB saat ini tersimpan dalam bahasa Indonesia; mode EN memakai terjemahan
@@ -423,40 +433,47 @@ function LegalDocumentPage({
         <div className="mx-auto w-full max-w-6xl px-4 pt-3 pb-0 sm:px-6">
           <Breadcrumb current={title} lang={lang} isAppPanel={isAppPanel} />
 
-          {/* Tab sub-navigasi: overflow-y-hidden + bottom-0 mencegah munculnya scrollbar vertikal di Windows. */}
-          <nav
-            aria-label={isEN ? 'Legal documents' : 'Dokumen legal'}
-            className="mt-1.5 -mx-4 overflow-x-auto overflow-y-hidden scrollbar-none px-4 sm:mx-0 sm:px-0"
-          >
-            <div className="flex w-max min-w-full gap-1">
-              {LEGAL_ORDER.map((key) => {
-                const doc = docs[key]
-                const isActive = key === slug
-                return (
-                  <Link
-                    key={key}
-                    to={`/legal/${key}`}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={cn(
-                      'relative inline-flex min-h-[44px] items-center whitespace-nowrap px-3 text-[13.5px] transition-colors',
-                      isActive
-                        ? 'font-semibold text-foreground'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {doc.title}
-                    <span
-                      aria-hidden="true"
+          {/* Tab sub-navigasi: auto-scroll ke tab aktif + fade tepi kanan di layar kecil */}
+          <div className="relative mt-1.5 -mx-4 sm:mx-0">
+            <nav
+              aria-label={isEN ? 'Legal documents' : 'Dokumen legal'}
+              className="overflow-x-auto overflow-y-hidden scrollbar-none px-4 sm:px-0"
+            >
+              <div className="flex w-max min-w-full gap-1 pr-6 sm:pr-0">
+                {LEGAL_ORDER.map((key) => {
+                  const doc = docs[key]
+                  const isActive = key === slug
+                  return (
+                    <Link
+                      key={key}
+                      ref={isActive ? activeTabRef : undefined}
+                      to={`/legal/${key}`}
+                      aria-current={isActive ? 'page' : undefined}
                       className={cn(
-                        'absolute inset-x-2 bottom-0 h-0.5 rounded-full transition-opacity',
-                        isActive ? 'bg-foreground opacity-100' : 'opacity-0',
+                        'relative inline-flex min-h-[44px] items-center whitespace-nowrap px-3 text-[13.5px] transition-colors',
+                        isActive
+                          ? 'font-semibold text-foreground'
+                          : 'text-muted-foreground hover:text-foreground',
                       )}
-                    />
-                  </Link>
-                )
-              })}
-            </div>
-          </nav>
+                    >
+                      {doc.title}
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'absolute inset-x-2 bottom-0 h-0.5 rounded-full transition-opacity',
+                          isActive ? 'bg-foreground opacity-100' : 'opacity-0',
+                        )}
+                      />
+                    </Link>
+                  )
+                })}
+              </div>
+            </nav>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background/95 to-transparent sm:hidden"
+            />
+          </div>
         </div>
       </div>
 
@@ -479,33 +496,32 @@ function LegalDocumentPage({
                 <p className="mt-3 max-w-[68ch] text-pretty text-[14px] leading-relaxed text-muted-foreground">
                   {fallback.summary}
                 </p>
-                <dl className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-[12.5px] text-muted-foreground">
-                  <div className="flex items-center gap-1.5">
-                    <dt className="font-medium text-foreground">{isEN ? 'Version' : 'Versi'}</dt>
-                    <dd className="tabular">{version ?? 1}</dd>
+                <dl className="mt-5 flex flex-wrap items-center gap-2 text-[12px]">
+                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-2.5 py-1">
+                    <dt className="text-muted-foreground">{isEN ? 'Version' : 'Versi'}</dt>
+                    <dd className="font-semibold tabular-nums text-foreground">v{version ?? 1}</dd>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <dt className="font-medium text-foreground">
+                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-2.5 py-1">
+                    <dt className="text-muted-foreground">
                       {isEN ? 'Effective' : 'Berlaku sejak'}
                     </dt>
-                    <dd>
+                    <dd className="font-medium text-foreground">
                       {formatEffective(remote.data?.effective_at, lang) ??
-                        (isEN ? 'Per published version' : 'Mengikuti versi terbit')}
+                        (remote.isFetching
+                          ? isEN
+                            ? 'Loading date…'
+                            : 'Memuat tanggal…'
+                          : isEN
+                            ? 'Per published version'
+                            : 'Mengikuti versi terbit')}
                     </dd>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <dt className="font-medium text-foreground">{isEN ? 'Category' : 'Grup'}</dt>
-                    <dd>{legalGroupLabel(fallback.group, lang)}</dd>
+                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-secondary/50 px-2.5 py-1">
+                    <dt className="text-muted-foreground">{isEN ? 'Category' : 'Grup'}</dt>
+                    <dd className="font-medium text-foreground">
+                      {legalGroupLabel(fallback.group, lang)}
+                    </dd>
                   </div>
-                  {remote.isLoading && (
-                    <div className="flex items-center gap-1.5" aria-live="polite">
-                      <span
-                        className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span>{isEN ? 'Loading latest version…' : 'Memuat versi terbaru…'}</span>
-                    </div>
-                  )}
                 </dl>
               </header>
 

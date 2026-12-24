@@ -122,29 +122,32 @@ const (
 // Untuk discount_type="fixed", DiscountValue bernilai USD cents.
 type Coupon struct {
 	Base
-	Code                   string    `gorm:"type:varchar(40);uniqueIndex;not null" json:"code"`
-	Description            string    `gorm:"type:varchar(255);not null;default:''" json:"description"`
-	DiscountType           string    `gorm:"type:varchar(10);not null" json:"discount_type"`
-	DiscountValue          int64     `gorm:"not null" json:"discount_value"`
-	MaxDiscountUSDCents    *int64    `gorm:"column:max_discount_usd_cents" json:"max_discount_usd_cents"`
-	MinAmountUSDCents      int64     `gorm:"not null;default:0;column:min_amount_usd_cents" json:"min_amount_usd_cents"`
-	AppliesToPlans         string    `gorm:"type:varchar(120);not null;default:''" json:"applies_to_plans"`
-	FirstPurchaseOnly      bool      `gorm:"not null;default:false" json:"first_purchase_only"`
-	AllowFreeCheckout      bool      `gorm:"not null;default:false" json:"allow_free_checkout"`
-	RequireVerifiedEmail   bool      `gorm:"not null;default:false" json:"require_verified_email"`
-	RequireDiscordLink     bool      `gorm:"not null;default:false" json:"require_discord_link"`
-	RequireDiscordMember   bool      `gorm:"not null;default:false" json:"require_discord_member"`
-	MinDiscordAgeDays      int       `gorm:"not null;default:0" json:"min_discord_age_days"`
-	PreventRepeatFreePromo bool      `gorm:"not null;default:false" json:"prevent_repeat_free_promo"`
-	ShowOnPricing          bool      `gorm:"not null;default:false" json:"show_on_pricing"`
-	PromoBadge             string    `gorm:"type:varchar(60);not null;default:''" json:"promo_badge"`
-	StartsAt               time.Time `json:"starts_at"`
-	EndsAt                 time.Time `json:"ends_at"`
-	MaxRedemptions         int       `gorm:"not null;default:0" json:"max_redemptions"`
-	MaxPerUser             int       `gorm:"not null;default:1" json:"max_per_user"`
-	IsActive               bool      `gorm:"not null;default:true" json:"is_active"`
-	CreatedBy              string    `gorm:"type:varchar(36);not null" json:"created_by"`
-	CreatedAt              time.Time `json:"created_at"`
+	Code                   string `gorm:"type:varchar(40);uniqueIndex;not null" json:"code"`
+	Description            string `gorm:"type:varchar(255);not null;default:''" json:"description"`
+	DiscountType           string `gorm:"type:varchar(10);not null" json:"discount_type"`
+	DiscountValue          int64  `gorm:"not null" json:"discount_value"`
+	MaxDiscountUSDCents    *int64 `gorm:"column:max_discount_usd_cents" json:"max_discount_usd_cents"`
+	MinAmountUSDCents      int64  `gorm:"not null;default:0;column:min_amount_usd_cents" json:"min_amount_usd_cents"`
+	AppliesToPlans         string `gorm:"type:varchar(120);not null;default:''" json:"applies_to_plans"`
+	FirstPurchaseOnly      bool   `gorm:"not null;default:false" json:"first_purchase_only"`
+	AllowFreeCheckout      bool   `gorm:"not null;default:false" json:"allow_free_checkout"`
+	RequireVerifiedEmail   bool   `gorm:"not null;default:false" json:"require_verified_email"`
+	RequireDiscordLink     bool   `gorm:"not null;default:false" json:"require_discord_link"`
+	RequireDiscordMember   bool   `gorm:"not null;default:false" json:"require_discord_member"`
+	MinDiscordAgeDays      int    `gorm:"not null;default:0" json:"min_discord_age_days"`
+	PreventRepeatFreePromo bool   `gorm:"not null;default:false" json:"prevent_repeat_free_promo"`
+	ShowOnPricing          bool   `gorm:"not null;default:false" json:"show_on_pricing"`
+	PromoBadge             string `gorm:"type:varchar(60);not null;default:''" json:"promo_badge"`
+	// ActivationStartsAt menunda mulainya masa aktif paket saat kupon gratis diklaim
+	// di fase pre-register (mis. 2027-01-01 00:00 WIB -> aktif 1 Jan s.d. 1 Feb).
+	ActivationStartsAt *time.Time `gorm:"column:activation_starts_at" json:"activation_starts_at,omitempty"`
+	StartsAt           time.Time  `json:"starts_at"`
+	EndsAt             time.Time  `json:"ends_at"`
+	MaxRedemptions     int        `gorm:"not null;default:0" json:"max_redemptions"`
+	MaxPerUser         int        `gorm:"not null;default:1" json:"max_per_user"`
+	IsActive           bool       `gorm:"not null;default:true" json:"is_active"`
+	CreatedBy          string     `gorm:"type:varchar(36);not null" json:"created_by"`
+	CreatedAt          time.Time  `json:"created_at"`
 }
 
 // TableName menetapkan nama tabel.

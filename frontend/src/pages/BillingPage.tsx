@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, CalendarClock, Crown, Receipt, Tag, X } from 'lucide-react'
 import { PricingCardGrid } from '@/components/pricing/PricingCardGrid'
 import { request } from '@/lib/http'
@@ -22,11 +22,36 @@ import {
 import { BillingMobileView } from '@/pages/components/BillingMobileView'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import type { BillingSubscription, PublicPlan } from '@/types/admin'
+import type { Tier } from '@/types/api'
+
+const UPGRADE_REASON_COPY: Record<string, string> = {
+  akun: 'Pilih paket untuk mulai menghubungkan atau menambah slot akun broker Anda.',
+  sinyal: 'Pilih paket Basic atau Plus untuk membuka sinyal entry penuh tanpa batas 2 sinyal/cycle/hari.',
+  ai: 'Pilih paket untuk membuka akses atau menambah kuota chat harian ILA AI.',
+}
 
 export default function BillingPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { user } = useAuthContext()
   const queryClient = useQueryClient()
+
+  const requestedPlanParam = (searchParams.get('paket') ?? '').toLowerCase()
+  const requestedFrom = (searchParams.get('dari') ?? '').toLowerCase()
+  const highlightedPlan: 'basic' | 'plus' | undefined =
+    requestedPlanParam === 'basic'
+      ? 'basic'
+      : requestedPlanParam === 'plus' || requestedPlanParam === 'plus_3' || requestedPlanParam === 'plus_5' || requestedPlanParam === 'plus_10'
+        ? 'plus'
+        : undefined
+  const initialPlusCode: Tier | undefined =
+    requestedPlanParam === 'plus' ||
+    requestedPlanParam === 'plus_3' ||
+    requestedPlanParam === 'plus_5' ||
+    requestedPlanParam === 'plus_10'
+      ? (requestedPlanParam as Tier)
+      : undefined
+  const upgradeContextNote = UPGRADE_REASON_COPY[requestedFrom] ?? null
 
   const [modalRedeem, setModalRedeem] = useState(false)
   const [creditCode, setCreditCode] = useState('')
@@ -139,6 +164,9 @@ export default function BillingPage() {
         canRenewCurrent={canRenewCurrent}
         renewalDaysLeft={renewalDaysLeft}
         billingNotice={billingNotice}
+        upgradeContextNote={upgradeContextNote}
+        highlightedPlan={highlightedPlan}
+        initialPlusCode={initialPlusCode}
         featuredPromo={featuredPromo}
         onOpenRedeem={() => setModalRedeem(true)}
         onSelectPlan={handleSelectPlan}
@@ -170,6 +198,11 @@ export default function BillingPage() {
         />
 
         {billingNotice && <Alert>{billingNotice}</Alert>}
+        {upgradeContextNote && !isPioneer && (
+          <Alert className="border-foreground/20 bg-secondary/40 text-xs text-foreground">
+            {upgradeContextNote}
+          </Alert>
+        )}
 
         {featuredPromo && !isPioneer && (
           <Card className="border-emerald-500/30 bg-emerald-500/[0.06]">
@@ -313,6 +346,8 @@ export default function BillingPage() {
               hasActivePaidSub={hasActivePaidSub}
               canRenewCurrent={canRenewCurrent}
               scheduledPlanCode={subscription.data?.scheduled_plan_code}
+              highlightedPlan={highlightedPlan}
+              initialPlusCode={initialPlusCode}
               onSelectPlan={handleSelectPlan}
             />
           )}

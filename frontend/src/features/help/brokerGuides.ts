@@ -60,9 +60,10 @@ const BROKER_GUIDES_ID: BrokerSubGuide[] = [
     summary: 'Unduh aplikasi Desktop Windows lalu pasang ke MetaTrader 5 dalam 1 klik, tanpa perlu menyetel EA dan WebRequest satu per satu.',
     menuPath: 'Akun Broker → + Hubungkan Akun → MetaTrader 5',
     prerequisites: [
-      'Terminal MetaTrader 5 sudah terpasang dan login ke akun broker Anda',
-      'Paket minimal Basic untuk memakai Konektor Lokal',
-      'Aplikasi ILA Platform Desktop Windows untuk cara 1 klik paling cepat',
+      'PC atau VPS Windows yang tetap menyala dan tersambung internet selama jam trading',
+      'Terminal MetaTrader 5 sudah terpasang dan masuk ke Akun Broker Anda',
+      'Broker atau prop firm mengizinkan penggunaan Expert Advisor (EA)',
+      'Paket minimal Basic untuk menjalankan Konektor Lokal',
     ],
     keywords: [
       'mt5',
@@ -80,95 +81,102 @@ const BROKER_GUIDES_ID: BrokerSubGuide[] = [
       'vps',
       'desktop',
       'windows',
-      'android',
+      'mac',
       'prop firm',
       'market watch',
       '1 klik',
       'otomatis',
     ],
-    contentMd: `## 1. Cara tercepat: 1 klik lewat aplikasi Desktop
+    contentMd: `> [!perhatian] MetaTrader 5 membutuhkan PC atau VPS Windows yang tetap menyala
+> MetaTrader 5 tidak menyediakan koneksi cloud langsung. Jika PC Windows mati atau masuk mode sleep, EA berhenti berjalan dan order baru tidak masuk. Pengguna **Mac** atau **HP** disarankan memakai [VPS Windows](/bantuan/vps-windows) atau memilih broker cloud seperti **cTrader**, **Match-Trader**, atau **Crypto Futures**.
 
-Cara paling praktis adalah lewat **ILA Platform Desktop Windows** di PC atau VPS tempat MetaTrader 5 berjalan. Anda cukup ikuti tiga langkah singkat:
+## 1. Cara tercepat: 1 klik lewat aplikasi Desktop
 
-1. Unduh **ILA Platform Desktop (.exe)** dari halaman **Akun Broker**, lalu buka dan masuk ke akun Anda.
+Cara paling praktis adalah memakai **ILA Platform Desktop Windows** di PC atau VPS tempat MetaTrader 5 berjalan. **ILAConnector** adalah konektor resmi Imaginary Liquidity, sebelumnya bernama *RekaviaConnector*.
+
+1. Unduh **ILA Platform Desktop Windows** dari menu **Akun Broker**, lalu buka dan masuk ke akun Anda.
 2. Klik **+ Hubungkan Akun → MetaTrader 5**, isi **Nama Akun**, pilih **Mode Eksekusi** dan **Risiko per Trade**, centang Disclaimer Risiko Trading, lalu klik **Buat Koneksi MT5**.
-3. Pada langkah berikutnya, klik **Pasang Otomatis ke MT5** lalu pilih terminal MetaTrader 5 Anda.
+3. Klik **Pasang Otomatis ke MT5**, lalu pilih terminal MetaTrader 5 Anda.
 
-Aplikasi Desktop otomatis menyalin file EA dan preset token, menyalakan Algo Trading, mengatur izin koneksi, lalu membuka chart untuk Anda. Begitu selesai, status langsung berubah menjadi **MetaTrader 5 Terhubung**.
+Aplikasi Desktop menyalin file EA dan preset token, menyalakan Algo Trading, mengatur izin koneksi, lalu membuka chart secara otomatis. Status langsung berubah menjadi **MetaTrader 5 Terhubung**.
 
 ::preview[mt5-wizard]
 
 ## 2. Opsi manual untuk browser biasa atau VPS terpisah
 
-Jika Anda membuka dashboard dari browser biasa atau terminal MetaTrader 5 berada di VPS lain, klik bagian **Atau pasang manual** di wizard lalu ikuti tiga langkah ini:
+Jika Anda membuat koneksi dari browser biasa atau terminal MT5 berada di VPS terpisah, buka bagian **Atau pasang manual di MT5 / VPS** di wizard lalu ikuti tiga langkah berikut:
 
-1. Klik **Unduh File EA** dan **Unduh Preset .set**, lalu salin file EA ke folder **File → Open Data Folder → MQL5 → Experts** di MT5 dan klik kanan **Expert Advisors → Refresh**.
+1. Klik **Unduh File EA** dan **Unduh Preset .set**, salin file EA ke folder **File → Open Data Folder → MQL5 → Experts** di MT5, lalu klik kanan **Expert Advisors → Refresh**.
 2. Buka **Tools → Options → Expert Advisors**, centang **Allow Algorithmic Trading** dan **Allow WebRequest for listed URL**, lalu tambahkan \`https://ilatrading.com\`.
-3. Tarik **ILAConnector** ke satu chart mana saja, buka tab **Inputs → Load**, pilih file \`.set\` tadi, lalu klik **OK**. Satu chart sudah cukup untuk semua pair di akun tersebut.
+3. Tarik **ILAConnector** ke satu chart mana saja, buka tab **Inputs → Load**, pilih file \`.set\` tadi, lalu klik **OK**. Satu chart cukup untuk semua pair pada akun tersebut.
 
-> [!catatan] Pengguna aplikasi Android
-> Bila Anda menjalankan konektor di ponsel Android, matikan pembatasan baterai khusus aplikasi konektor agar tidak berhenti saat layar terkunci.
+> [!catatan] Pengguna akun Prop Firm
+> Sebelum menyalakan eksekusi otomatis di MT5 prop firm, pastikan prop firm mengizinkan penggunaan EA dan atur **Basis Risiko → Equity Awal**. Pelajari persiapan lengkapnya di [Akun Broker & Konektor](/bantuan/akun-broker).
 
 ## 3. Jika MT5 belum langsung tersambung
 
 - Pastikan tombol **Algo Trading** di bilah atas MetaTrader 5 menyala hijau.
-- Bila muncul kode **4014** di tab Experts, cek kembali apakah \`https://ilatrading.com\` sudah tercantum persis di daftar **Allow WebRequest**.
-- Pastikan semua pair yang ingin Anda jalankan sudah muncul di panel **Market Watch** MetaTrader 5.`,
+- Jika muncul kode **4014** di tab Experts, periksa apakah \`https://ilatrading.com\` sudah tercantum persis di daftar **Allow WebRequest**.
+- Pastikan seluruh pair yang akan ditransaksikan muncul di panel **Market Watch** MetaTrader 5.`,
   },
   {
     slug: 'ctrader',
     brokerType: 'ctrader',
     group: 'forex',
     name: 'cTrader',
-    methodLabel: 'Otorisasi langsung via cTrader ID resmi',
-    readMinutes: 2,
-    summary: 'Menghubungkan seluruh akun broker di bawah cTrader ID Anda secara aman tanpa memasang aplikasi tambahan.',
+    methodLabel: 'Otorisasi cTrader ID atau Open API milik sendiri',
+    readMinutes: 3,
+    summary: 'Hubungkan akun cTrader langsung lewat cloud tanpa PC atau VPS. Tersedia opsi Open API milik sendiri untuk akun prop firm.',
     menuPath: 'Akun Broker → + Hubungkan Akun → cTrader',
     prerequisites: [
-      'Akun cTrader ID yang aktif dan sudah terhubung dengan broker Anda',
-      'Email akun dashboard Anda sudah terverifikasi',
+      'Akun cTrader ID aktif yang sudah terhubung dengan broker Anda',
+      'Broker atau prop firm mendukung akses cTrader Open API',
+      'Tidak membutuhkan PC atau VPS Windows yang menyala terus-menerus',
+      'Email akun dashboard sudah terverifikasi',
     ],
-    keywords: ['ctrader', 'ctrader id', 'oauth', 'otorisasi', 'forex', 'gold', 'indices'],
-    contentMd: `## 1. Pilih cTrader di halaman Akun Broker
+    keywords: ['ctrader', 'ctrader id', 'oauth', 'otorisasi', 'openapi', 'byo', 'client id', 'client secret', 'prop firm', 'forex', 'gold', 'indices'],
+    contentMd: `## 1. Cara cepat: otorisasi langsung via cTrader ID
 
-1. Buka menu **Akun Broker** lalu klik **+ Hubungkan Akun**.
+1. Buka menu **Akun Broker**, lalu klik **+ Hubungkan Akun**.
 2. Pada bagian **Forex, Gold, & Indices**, pilih **cTrader**.
-
-## 2. Tentukan pengaturan awal sebelum otorisasi
-
-Sebelum diarahkan ke halaman resmi cTrader, tentukan dua setelan awal untuk akun Anda:
-
-- **Mode Eksekusi Awal** — pilih **Manual** bila ingin meninjau setiap sinyal lebih dulu, atau **Otomatis** bila paket Anda sudah mendukungnya.
-- **Risiko per Trade** — masukkan persentase risiko per transaksi. Rentang yang umum dan aman adalah antara 0,10% sampai 1,00%.
-
-Centang persetujuan Disclaimer Risiko Trading lalu klik **Lanjutkan ke cTrader**.
+3. Pilih **Mode Eksekusi** Manual atau Otomatis dan isi **Risiko per Trade**, umumnya 0,10% hingga 1,00%.
+4. Centang persetujuan Disclaimer Risiko Trading, lalu klik **Lanjutkan ke cTrader**.
+5. Masuk dengan **cTrader ID** Anda dan setujui izin akses. Seluruh akun di bawah cTrader ID tersebut langsung tersinkronisasi.
 
 ::preview[ctrader-auth]
 
-## 3. Setujui akses di halaman resmi cTrader
+## 2. Opsi lanjutan: Open API milik sendiri untuk Prop Firm
 
-1. Masuk menggunakan **cTrader ID** Anda pada halaman resmi cTrader yang terbuka.
-2. Klik tombol persetujuan akses agar platform dapat membaca saldo dan menjalankan order sesuai izin Anda.
-3. Anda akan diarahkan kembali ke dashboard, dan seluruh akun trading yang berada di bawah cTrader ID tersebut akan langsung tersinkronisasi otomatis.
+Untuk pengguna prop firm yang ingin identitas aplikasi atau *App ID* terpisah dari pengguna lain guna mengurangi risiko deteksi *group copy trade*, Anda dapat memakai kredensial cTrader Open API milik sendiri:
 
-> [!perhatian] Kata sandi tetap berada di cTrader
-> Anda tidak pernah memasukkan kata sandi cTrader di dashboard kami. Izin akses selalu dapat Anda cabut kapan saja baik dari halaman **Akun Broker** maupun dari pengaturan akun cTrader Anda.`,
+1. Daftar atau masuk di portal resmi [openapi.ctrader.com](https://openapi.ctrader.com) dengan cTrader ID Anda.
+2. Buat aplikasi baru, lalu isi **Redirect URI** persis dengan alamat callback di formulir cTrader dashboard: \`https://ilatrading.com/app/akun\`.
+3. Tunggu persetujuan aplikasi dari Spotware, biasanya beberapa jam hingga 3 hari kerja, lalu salin **Client ID** dan **Client Secret**.
+4. Di formulir **Hubungkan cTrader**, centang **Gunakan Open API milik sendiri**, tempel **Client ID** dan **Client Secret**, lalu klik **Lanjutkan ke cTrader**.
+
+> [!perhatian] Keamanan kredensial dan aturan prop firm
+> Kata sandi cTrader tetap berada di cTrader, sedangkan Client Secret Open API Anda disimpan terenkripsi di server. Tidak semua prop firm mengizinkan eksekusi API. Periksa aturan resmi prop firm Anda sebelum mengaktifkan eksekusi otomatis.`,
   },
   {
     slug: 'matchtrader',
     brokerType: 'matchtrader',
     group: 'forex',
     name: 'Match-Trader',
-    methodLabel: 'Koneksi langsung memakai Access Token',
+    methodLabel: 'Koneksi cloud langsung memakai Access Token',
     readMinutes: 2,
-    summary: 'Cara mengambil Access Token dari menu API Access di Match-Trader lalu menautkannya ke dashboard.',
+    summary: 'Ambil Access Token dari menu API Access di Match-Trader lalu hubungkan langsung lewat cloud tanpa PC/VPS.',
     menuPath: 'Akun Broker → + Hubungkan Akun → Match-Trader',
     prerequisites: [
       'Akses masuk ke web atau aplikasi Match-Trader dari broker Anda',
-      'Fitur API Access sudah tersedia pada akun broker Match-Trader Anda',
+      'Menu API Access tersedia dan aktif pada Akun Broker Anda',
+      'Tidak membutuhkan PC atau VPS Windows yang menyala terus-menerus',
+      'Aturan broker atau prop firm mengizinkan eksekusi melalui API',
     ],
-    keywords: ['match-trader', 'matchtrader', 'access token', 'api access', 'token', 'forex'],
-    contentMd: `## 1. Ambil Access Token dari Match-Trader
+    keywords: ['match-trader', 'matchtrader', 'access token', 'api access', 'token', 'prop firm', 'forex'],
+    contentMd: `> [!perhatian] Tidak semua broker Match-Trader membuka fitur API Access
+> Sebelum berlangganan atau menghubungkan akun, masuk dulu ke Match-Trader milik broker Anda dan pastikan menu **API Access** tersedia. Jika menu tersebut tidak ada, hubungi dukungan broker Anda untuk menanyakan apakah koneksi API didukung.
+
+## 1. Ambil Access Token dari Match-Trader
 
 1. Masuk ke web atau aplikasi **Match-Trader** milik broker Anda.
 2. Buka menu **Profil** atau **Pengaturan Akun** di pojok kanan atas.
@@ -177,17 +185,15 @@ Centang persetujuan Disclaimer Risiko Trading lalu klik **Lanjutkan ke cTrader**
 
 ## 2. Hubungkan token di dashboard
 
-1. Buka menu **Akun Broker** lalu klik **+ Hubungkan Akun**.
+1. Buka menu **Akun Broker**, lalu klik **+ Hubungkan Akun**.
 2. Pada bagian **Forex, Gold, & Indices**, pilih **Match-Trader**.
-3. Isi **Nama Akun** sesuai keinginan Anda, misalnya Akun Utama Match-Trader.
-4. Tempel token tadi pada kolom **Access Token**.
-5. Pilih **Mode Eksekusi** dan isi **Risiko per Trade** dalam persen.
-6. Centang persetujuan Disclaimer Risiko Trading lalu klik **Hubungkan Match-Trader**.
+3. Isi **Nama Akun**, tempel token pada kolom **Access Token**, lalu pilih **Mode Eksekusi** dan **Risiko per Trade**.
+4. Centang persetujuan Disclaimer Risiko Trading, lalu klik **Hubungkan Match-Trader**.
 
 ::preview[matchtrader-token]
 
 > [!catatan] Keamanan Access Token
-> Access Token disimpan secara terenkripsi dan tidak akan ditampilkan kembali setelah tersimpan. Jika sewaktu-waktu Anda memperbarui token di broker, cukup perbarui atau hubungkan ulang dari halaman **Akun Broker**.`,
+> Access Token disimpan dalam format terenkripsi dan tidak pernah ditampilkan kembali setelah tersimpan. Jika token berubah di broker, perbarui langsung lewat tombol **Token Broker** di menu **Akun Broker**.`,
   },
   {
     slug: 'binance-futures',
@@ -330,86 +336,100 @@ const BROKER_GUIDES_EN: BrokerSubGuide[] = [
     summary: 'Download the Windows Desktop app and connect MetaTrader 5 in one click, without configuring EA files or WebRequest manually.',
     menuPath: 'Broker Accounts → + Connect Account → MetaTrader 5',
     prerequisites: [
-      'MetaTrader 5 installed and signed in to your broker account',
-      'Basic plan or higher to access Local Connector',
-      'ILA Platform Windows Desktop app for the fastest 1-click setup',
+      'A Windows PC or Windows VPS that stays powered on and online during trading hours',
+      'MetaTrader 5 installed and signed in to your Broker Account',
+      'Your broker or prop firm allows Expert Advisors (EA)',
+      'Basic plan or higher to run Local Connector',
     ],
-    keywords: ['mt5', 'metatrader', 'ea', 'expert advisor', 'set', 'preset', 'webrequest', '4014', 'algo trading', 'ilaconnector', 'rekaviaconnector', 'vps', 'desktop', 'android', '1-click'],
-    contentMd: `## 1. Fastest way: 1-click via Windows Desktop
+    keywords: ['mt5', 'metatrader', 'ea', 'expert advisor', 'set', 'preset', 'webrequest', '4014', 'algo trading', 'ilaconnector', 'rekaviaconnector', 'vps', 'desktop', 'mac', 'prop firm', '1-click'],
+    contentMd: `> [!perhatian] MetaTrader 5 requires an always-on Windows PC or VPS
+> MetaTrader 5 does not support direct cloud API execution. If your Windows PC sleeps or powers off, the EA pauses and new orders will not execute. **Mac** or **mobile** users should use a [Windows VPS](/bantuan/vps-windows) or choose a cloud-native broker such as **cTrader**, **Match-Trader**, or **Crypto Futures**.
 
-The easiest way to connect is with the **ILA Platform Windows Desktop** app on the same PC or VPS as MetaTrader 5:
+## 1. Fastest way: 1-click via Windows Desktop
 
-1. Download **ILA Platform Desktop (.exe)** from **Broker Accounts**, open it, and sign in.
+The easiest setup uses **ILA Platform Windows Desktop** on the same PC or VPS as MetaTrader 5. **ILAConnector** is Imaginary Liquidity's official connector, formerly named *RekaviaConnector*.
+
+1. Download **ILA Platform Windows Desktop** from **Broker Accounts**, open it, and sign in.
 2. Click **+ Connect Account → MetaTrader 5**, fill in **Account Name**, **Execution Mode**, and **Risk per Trade**, accept the Trading Risk Disclaimer, and click **Create MT5 Connection**.
 3. Click **Auto Install to MT5** and select your MetaTrader 5 terminal.
 
-The Desktop app automatically copies the EA and preset token, enables Algo Trading, configures permissions, and opens the chart for you. Status switches to **MetaTrader 5 Connected** right away.
+The Desktop app copies the EA and preset token, enables Algo Trading, configures permissions, and opens the chart automatically. Status switches to **MetaTrader 5 Connected** right away.
 
 ::preview[mt5-wizard]
 
-## 2. Manual option for web browsers or another VPS
+## 2. Manual option for web browsers or a separate VPS
 
-If you are using a regular browser or MetaTrader 5 runs on a separate VPS, expand the manual section in the wizard:
+If you create the connection from a regular browser or MT5 runs on a separate VPS, expand **Or install manually on MT5 / VPS** in the wizard:
 
 1. Click **Download EA File** and **Download .set Preset**, copy the EA into MT5 **File → Open Data Folder → MQL5 → Experts**, then right-click **Expert Advisors → Refresh**.
 2. Open **Tools → Options → Expert Advisors**, check **Allow Algorithmic Trading** and **Allow WebRequest for listed URL**, and add \`https://ilatrading.com\`.
 3. Drag **ILAConnector** onto any single chart, open **Inputs → Load**, select your \`.set\` file, and click **OK**. One chart covers every pair on the account.
 
-> [!catatan] Android Connector tip
-> If you use the Android connector app, disable battery optimization for the app so the OS never pauses it in the background.
+> [!catatan] Prop Firm accounts
+> Confirm your prop firm allows EAs and select **Risk Basis → Initial Equity** before enabling automated execution. See [Broker Accounts & Connectors](/bantuan/akun-broker).
 
 ## 3. If MT5 does not connect right away
 
 - Confirm the **Algo Trading** toolbar button in MetaTrader 5 is green.
 - If error **4014** appears in the Experts tab, check that \`https://ilatrading.com\` is listed under **Allow WebRequest**.
-- Make sure the pairs you trade are visible in MetaTrader 5 **Market Watch**.`,
+- Make sure every pair you trade is visible in MetaTrader 5 **Market Watch**.`,
   },
   {
     slug: 'ctrader',
     brokerType: 'ctrader',
     group: 'forex',
     name: 'cTrader',
-    methodLabel: 'Direct authorization via official cTrader ID',
-    readMinutes: 2,
-    summary: 'Authorize your cTrader ID securely to sync all trading accounts under it with no extra software.',
+    methodLabel: 'Direct cTrader ID authorization or your own Open API',
+    readMinutes: 3,
+    summary: 'Connect cTrader directly in the cloud with no PC or VPS. Optional personal Open API credentials are available for prop firms.',
     menuPath: 'Broker Accounts → + Connect Account → cTrader',
     prerequisites: [
       'Active cTrader ID linked to your broker',
+      'Your broker or prop firm supports cTrader Open API',
+      'No always-on Windows PC or VPS required',
       'Verified dashboard email address',
     ],
-    keywords: ['ctrader', 'ctrader id', 'oauth', 'authorization', 'forex', 'gold'],
-    contentMd: `## 1. Choose cTrader in Broker Accounts
+    keywords: ['ctrader', 'ctrader id', 'oauth', 'authorization', 'openapi', 'byo', 'client id', 'client secret', 'prop firm', 'forex', 'gold'],
+    contentMd: `## 1. Fastest setup: authorize directly via cTrader ID
 
-Open **Broker Accounts**, click **+ Connect Account**, and select **cTrader** under **Forex, Gold, & Indices**.
-
-## 2. Pick initial execution mode and risk
-
-Choose **Manual** or **Auto** execution mode and set your **Risk per Trade** percentage, then check the Trading Risk Disclaimer and click **Continue to cTrader**.
+1. Open **Broker Accounts**, click **+ Connect Account**, and select **cTrader** under **Forex, Gold, & Indices**.
+2. Pick **Manual** or **Auto** execution mode and your **Risk per Trade**, check the Trading Risk Disclaimer, and click **Continue to cTrader**.
+3. Sign in with your official **cTrader ID** and approve access. All accounts under that cTrader ID sync automatically.
 
 ::preview[ctrader-auth]
 
-## 3. Approve access on cTrader
+## 2. Advanced option: Use your own Open API for Prop Firms
 
-Sign in with your official **cTrader ID** and approve access. You will return to the dashboard with every trading account under that cTrader ID connected automatically.
+To keep your cTrader App ID isolated from other users and reduce group copy-trade detection risk on prop firms, you can connect with your own cTrader Open API credentials:
 
-> [!perhatian] Your password stays with cTrader
-> You never share your cTrader password with our platform, and you can revoke access anytime from either **Broker Accounts** or cTrader settings.`,
+1. Sign in at [openapi.ctrader.com](https://openapi.ctrader.com) using your cTrader ID.
+2. Create an app and set the **Redirect URI** to the exact callback shown in the dashboard cTrader form: \`https://ilatrading.com/app/akun\`.
+3. Wait for Spotware approval, typically a few hours up to 3 business days, then copy your **Client ID** and **Client Secret**.
+4. In the **Connect cTrader** form, enable **Use your own Open API**, paste your **Client ID** and **Client Secret**, and click **Continue to cTrader**.
+
+> [!perhatian] Credential security and prop firm terms
+> Your cTrader password stays with cTrader, and your Open API Client Secret is stored encrypted. Not every prop firm permits API execution. Verify your prop firm's rules before enabling automated trading.`,
   },
   {
     slug: 'matchtrader',
     brokerType: 'matchtrader',
     group: 'forex',
     name: 'Match-Trader',
-    methodLabel: 'Direct connection via Access Token',
+    methodLabel: 'Direct cloud connection via Access Token',
     readMinutes: 2,
-    summary: 'Generate an Access Token from Match-Trader API Access and link your account in seconds.',
+    summary: 'Copy your Access Token from Match-Trader API Access and connect directly in the cloud with no PC/VPS.',
     menuPath: 'Broker Accounts → + Connect Account → Match-Trader',
     prerequisites: [
       'Login access to your broker Match-Trader web or mobile app',
-      'API Access enabled on your broker account',
+      'API Access enabled on your Broker Account',
+      'No always-on Windows PC or VPS required',
+      'Your broker or prop firm allows API execution',
     ],
-    keywords: ['match-trader', 'matchtrader', 'access token', 'api access', 'token'],
-    contentMd: `## 1. Copy your Access Token from Match-Trader
+    keywords: ['match-trader', 'matchtrader', 'access token', 'api access', 'token', 'prop firm'],
+    contentMd: `> [!perhatian] Not every Match-Trader broker enables API Access
+> Before subscribing or connecting, sign in to your broker's Match-Trader interface and confirm that **API Access** appears in Account Settings. If it is missing, ask your broker whether API connections are supported.
+
+## 1. Copy your Access Token from Match-Trader
 
 1. Sign in to your broker **Match-Trader** web or app interface.
 2. Open **Profile** or **Account Settings** in the top-right corner and select **API Access**.

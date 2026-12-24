@@ -7,6 +7,7 @@ import { formatUSD } from '@/features/admin/lib/format'
 import { publicPlanApi } from '@/lib/admin-api'
 import { pickLang, usePublicLang, type PublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
+import { resolveAccessMode } from '@/lib/use-invite-only'
 import { isPlusTier, tierMaxAccounts } from '@/lib/tier'
 import type { PublicPlan } from '@/types/admin'
 import type { Tier } from '@/types/api'
@@ -134,7 +135,8 @@ export default function PricingPage() {
     queryFn: publicContentApi.status,
     staleTime: 30_000,
   })
-  const inviteOnly = statusQuery.data ? statusQuery.data.invite_only !== false : false
+  const accessMode = statusQuery.data ? resolveAccessMode(statusQuery.data) : 'open'
+  const inviteOnly = accessMode !== 'open'
   const page = usePageContent('harga')
 
   const [selectedPlusCode, setSelectedPlusCode] = useState<Tier>('plus')

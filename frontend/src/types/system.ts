@@ -4,7 +4,7 @@ export type SettingRow = {
   key: string
   label: string
   help: string
-  kind: 'bool' | 'int'
+  kind: 'bool' | 'int' | 'string'
   value: string
   source: 'database' | 'env'
   danger: boolean
@@ -216,6 +216,18 @@ export type SocialLinks = {
   telegram: string
 }
 
+export type AccessMode = 'invite_only' | 'pre_register' | 'open'
+
+export type PreRegisterPromoSummary = {
+  code: string
+  badge?: string
+  description?: string
+  allowed_plans: string[]
+  max_redemptions: number
+  remaining_quota: number
+  activation_starts_at?: { wib: string; ny: string; utc: string }
+}
+
 export type PublicStatus = {
   mode: string
   message: string
@@ -228,10 +240,75 @@ export type PublicStatus = {
    * halaman harga publik ditutup. Akun baru hanya dari undangan admin.
    */
   invite_only: boolean
+  /** Mode akses 3-state efektif: invite_only | pre_register | open. */
+  access_mode?: AccessMode
+  /** Jadwal peluncuran resmi untuk countdown pre-register & auto-launch. */
+  launch_at?: { wib: string; ny: string; utc: string }
+  /** Ringkasan kuota promo pra-peluncuran bila kupon aktif. */
+  pre_register_promo?: PreRegisterPromoSummary | null
   /** Site key Cloudflare Turnstile bila aktif di server. */
   turnstile_site_key?: string
   /** Tautan komunitas publik yang dikelola dari dashboard admin. */
   social_links?: SocialLinks
+}
+
+export type PreRegisterPlanOption = {
+  code: string
+  name: string
+  max_accounts: number
+  promo_price_usd_cents: number
+  renewal_price_usd_cents: number
+  interval: string
+  eligible: boolean
+  eligibility?: {
+    eligible: boolean
+    blocking_reason?: string
+    checks: Array<{ key: string; label: string; passed: boolean; detail?: string }>
+    discord_linked: boolean
+    discord_username?: string
+    discord_age_days: number
+    discord_member: boolean
+    server_invite_url?: string
+  }
+}
+
+export type PreRegisterStatusResponse = {
+  access_mode: AccessMode
+  server_time: { wib: string; ny: string; utc: string }
+  launch_at?: { wib: string; ny: string; utc: string }
+  coupon_configured: boolean
+  coupon_code?: string
+  promo_badge?: string
+  promo_description?: string
+  max_redemptions: number
+  remaining_quota: number
+  activation_starts_at?: { wib: string; ny: string; utc: string }
+  email_verified: boolean
+  discord?: {
+    configured: boolean
+    linked: boolean
+    discord_user_id?: string
+    discord_username?: string
+    linked_at?: { wib: string; ny: string; utc: string }
+    account_age_days: number
+    is_guild_member: boolean
+    server_invite_url?: string
+  }
+  claimed: boolean
+  claimed_plan_code?: string
+  claimed_plan_name?: string
+  claimed_period_start?: { wib: string; ny: string; utc: string }
+  claimed_period_end?: { wib: string; ny: string; utc: string }
+  plans: PreRegisterPlanOption[]
+}
+
+export type PreRegisterClaimResponse = {
+  already_claimed: boolean
+  plan_code: string
+  plan_name: string
+  invoice_number?: string
+  period_start?: { wib: string; ny: string; utc: string }
+  period_end?: { wib: string; ny: string; utc: string }
 }
 
 export type DiscordCycleOption = {

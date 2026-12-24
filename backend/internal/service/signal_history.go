@@ -280,3 +280,57 @@ func mergeSetupCohort(root, newer *dto.SignalResponse, now time.Time) {
 		root.EvalEvidence = newer.EvalEvidence
 	}
 }
+
+// FreeMaxDailySignalsPerCycle adalah jatah maksimal sinyal entry terbuka per
+// cycle per hari WIB untuk tier Free. Sinyal ke-3 dan seterusnya diredaksi di
+// server agar angka Entry/SL/TP tidak pernah bocor ke klien.
+const FreeMaxDailySignalsPerCycle = 2
+
+var wibZone = time.FixedZone("WIB", 7*3600)
+
+func applyFreeSignalDailyLock(items []dto.SignalResponse, maxPerCyclePerDay int) {
+	if maxPerCyclePerDay <= 0 || len(items) == 0 {
+		return
+	}
+	buckets := make(map[string][]int)
+	for i := range items {
+		if isRadarView(&items[i]) || items[i].IsExecuted {
+			continue
+		}
+		dayWIB := items[i].PublishedAt.In(wibZone).Format("2006-01-02")
+		key := dayWIB + "|" +
+			strings.ToUpper(strings.TrimSpace(items[i].Htf)) + "/" +
+			strings.ToUpper(strings.TrimSpace(items[i].Ltf))
+		buckets[key] = append(buckets[key], i)
+	}
+
+	const lockMsg = "Kuota 2 sinyal Free di cycle ini hari ini sudah terpakai (reset 00:00 WIB)."
+	for _, idxs := range buckets {
+		if len(idxs) <= maxPerCyclePerDay {
+			continue
+		}
+		// Urutkan kronologis (paling awal terbit duluan): 2 sinyal pertama tetap
+		// terbuka, sinyal ke-3 ke atas dikunci & diredaksi di server.
+		sort.SliceStable(idxs, func(a, b int) bool {
+			return items[idxs[a]].PublishedAt.Before(items[idxs[b]].PublishedAt)
+		})
+		for _, idx := range idxs[maxPerCyclePerDay:] {
+			s := &items[idx]
+			s.Locked = true
+			s.LockReason = lockMsg
+			s.Direction = ""
+			s.EntryPrice = 0
+			s.StopLoss = 0
+			s.TakeProfit = 0
+			s.RiskReward = 0
+			s.Summary = ""
+			s.NextAction = ""
+			s.HtfSweep = nil
+			s.Cisd = nil
+			s.CanConfirm = false
+			s.EvalPrice = 0
+			s.EvalNote = ""
+			s.EvalEvidence = ""
+		}
+	}
+}

@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { AuthLayout } from '@/features/auth/components/AuthLayout'
 import { RegisterForm } from '@/features/auth/components/RegisterForm'
-import { useInviteOnly } from '@/lib/use-invite-only'
+import { useAccessMode } from '@/lib/use-invite-only'
 import { useInviteCheck } from '@/lib/invite-api'
 import { usePublicLang } from '@/lib/public-lang'
 
@@ -46,13 +46,17 @@ export default function RegisterPage() {
   const inviteCode = params.get('invite')?.trim() ?? ''
   const paket = params.get('paket')?.trim() ?? ''
   const voucher = params.get('voucher')?.trim() ?? ''
+  const { accessMode } = useAccessMode()
+  const inviteOnly = accessMode === 'invite_only'
+  const isPreRegister = accessMode === 'pre_register'
   const nextPath = paket
     ? `/langganan/bayar?${new URLSearchParams({
         paket,
         ...(voucher ? { voucher } : {}),
       }).toString()}`
-    : undefined
-  const inviteOnly = useInviteOnly()
+    : isPreRegister
+      ? '/lobby'
+      : undefined
   const cek = useInviteCheck(inviteCode || null)
 
   // Tanpa kode undangan dan platform tertutup: tidak ada jalan mendaftar.
@@ -111,6 +115,13 @@ export default function RegisterPage() {
 
   return (
     <Bungkus isEN={isEN}>
+      {isPreRegister && (
+        <div className="mb-4 rounded-xl border border-border bg-secondary/40 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+          {isEN
+            ? 'Pre-Register: After creating your account, verify Discord to claim your first month free starting January 1.'
+            : 'Pre-Register: Setelah membuat akun, verifikasi Discord untuk klaim bulan pertama gratis mulai 1 Januari.'}
+        </div>
+      )}
       <RegisterForm nextPath={nextPath} />
     </Bungkus>
   )

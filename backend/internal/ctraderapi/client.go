@@ -64,6 +64,20 @@ func NewClient(clientID, clientSecret, redirectURI string) *Client {
 	}
 }
 
+// WithCredentials mengembalikan salinan ringan Client dengan client_id dan
+// client_secret milik pengguna (BYO Open API) memakai redirect URI yang sama.
+func (c *Client) WithCredentials(clientID, clientSecret string) *Client {
+	copyClient := *c
+	copyClient.clientID = strings.TrimSpace(clientID)
+	copyClient.clientSecret = strings.TrimSpace(clientSecret)
+	return &copyClient
+}
+
+// RedirectURI mengembalikan alamat callback OAuth cTrader yang aktif di server.
+func (c *Client) RedirectURI() string {
+	return c.redirectURI
+}
+
 // BuildAuthURL membuat tautan otorisasi OAuth cTrader Spotware.
 func (c *Client) BuildAuthURL(scope string) string {
 	if scope == "" {

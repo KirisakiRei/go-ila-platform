@@ -1,19 +1,17 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowDown,
-  ArrowRight,
   ArrowUp,
   Check,
   History,
-  Lock,
   MessageSquareText,
   RefreshCw,
   Square,
   AlertCircle,
 } from 'lucide-react'
 import { Alert, Badge, Button, Skeleton } from '@/components/ui'
+import { TierLockInlineBar, TierLockPanel } from '@/components/ui/tier-lock'
 import { AuthContext } from '@/features/auth/auth-context'
 import { ApiError } from '@/lib/api-error'
 import { queryKeys } from '@/lib/queries'
@@ -444,26 +442,27 @@ export default function AssistantPage() {
               </span>
             </Alert>
           ) : !allowed ? (
-            <div className="my-auto flex flex-col items-start gap-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
-              <div className="flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary/50 text-muted-foreground">
-                  <Lock className="h-4.5 w-4.5" aria-hidden="true" />
-                </span>
-                <div className="space-y-1">
-                  <h2 className="text-sm font-semibold text-foreground">
-                    ILA AI tersedia mulai paket Basic
-                  </h2>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {lockedReason}
-                  </p>
-                </div>
+            <div className="my-auto space-y-4 py-3 sm:py-6">
+              <TierLockPanel
+                title="ILA AI tersedia mulai paket Basic"
+                description={lockedReason}
+                ctaLabel="Upgrade ke Basic"
+                targetPlan="basic"
+                from="ai"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none grid w-full select-none gap-2 opacity-45 sm:grid-cols-2"
+              >
+                {STARTER_PROMPTS.map((prompt) => (
+                  <div
+                    key={prompt}
+                    className="min-w-0 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left text-[13px] text-muted-foreground"
+                  >
+                    {prompt}
+                  </div>
+                ))}
               </div>
-              <Button asChild size="sm" className="gap-1.5">
-                <Link to="/langganan">
-                  Upgrade ke Basic
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </Link>
-              </Button>
             </div>
           ) : messages.length === 0 && !isStreaming ? (
             <div className="my-auto flex flex-col items-start gap-3 py-3 sm:gap-4 sm:py-6">
@@ -619,73 +618,89 @@ export default function AssistantPage() {
         </div>
       )}
 
-      {/* Composer sticky di bawah */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void sendMessage()
-        }}
-        className="shrink-0 space-y-1.5 border-t border-border pt-3"
-      >
-        <div className="flex items-end gap-2 rounded-2xl border border-input bg-card px-3 py-2 transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-foreground/35">
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            value={input}
-            disabled={!canSend}
-            onChange={(e) => {
-              setInput(e.target.value)
-              resizeTextarea(e.target)
-            }}
-            onKeyDown={handleKeyDown}
-            placeholder={
-              !enabled
-                ? 'ILA AI sedang nonaktif'
-                : !allowed
-                  ? 'Upgrade ke paket Basic untuk mulai berdiskusi dengan ILA AI'
-                  : quotaExhausted
-                    ? 'Kuota chat harian habis — reset otomatis pukul 00:00 WIB'
-                    : 'Tanya analisa ILA 2.0, kenapa kena SL, atau minta pantau pair...'
-            }
-            aria-label="Pesan untuk ILA AI"
-            className="chat-input max-h-36 min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[16px] leading-relaxed text-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:text-[13.5px]"
+      {/* Composer sticky di bawah: saat terkunci / kuota habis, ganti menjadi bar gembok bersih */}
+      {!allowed ? (
+        <div className="shrink-0 border-t border-border pt-3">
+          <TierLockInlineBar
+            message="Hubungkan paket Basic (25 chat/hari) untuk mulai berdiskusi dengan ILA AI."
+            ctaLabel="Upgrade ke Basic"
+            targetPlan="basic"
+            from="ai"
           />
-
-          {isStreaming ? (
-            <Button
-              type="button"
-              size="icon"
-              variant="secondary"
-              onClick={handleStop}
-              aria-label="Hentikan respons"
-              title="Hentikan respons"
-              className="press h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"
-            >
-              <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              size="icon"
-              disabled={!canSend || input.trim().length === 0}
-              aria-label="Kirim pesan"
-              title="Kirim pesan"
-              className="press h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"
-            >
-              <ArrowUp className="h-4 w-4" aria-hidden="true" />
-            </Button>
-          )}
         </div>
-
-        <div className="flex items-center justify-between gap-2 px-1 text-[11px] leading-tight text-muted-foreground">
-          <span>Mengacu New ILA 2.0 & data akun Anda. Bukan saran keuangan.</span>
-          {input.length > MAX_MESSAGE_CHARS - 250 && (
-            <span className="tabular shrink-0">
-              {input.length}/{MAX_MESSAGE_CHARS}
-            </span>
-          )}
+      ) : quotaExhausted ? (
+        <div className="shrink-0 border-t border-border pt-3">
+          <TierLockInlineBar
+            message={`Kuota ${dailyQuotaLimit} chat ILA AI hari ini sudah habis (reset otomatis pukul 00:00 WIB).`}
+            ctaLabel={tier === 'basic' ? 'Upgrade ke Plus · 80/hari' : undefined}
+            targetPlan={tier === 'basic' ? 'plus' : undefined}
+            from="ai"
+          />
         </div>
-      </form>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void sendMessage()
+          }}
+          className="shrink-0 space-y-1.5 border-t border-border pt-3"
+        >
+          <div className="flex items-end gap-2 rounded-2xl border border-input bg-card px-3 py-2 transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-foreground/35">
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={input}
+              disabled={!canSend}
+              onChange={(e) => {
+                setInput(e.target.value)
+                resizeTextarea(e.target)
+              }}
+              onKeyDown={handleKeyDown}
+              placeholder={
+                !enabled
+                  ? 'ILA AI sedang nonaktif'
+                  : 'Tanya analisa ILA 2.0, kenapa kena SL, atau minta pantau pair...'
+              }
+              aria-label="Pesan untuk ILA AI"
+              className="chat-input max-h-36 min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[16px] leading-relaxed text-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:text-[13.5px]"
+            />
+
+            {isStreaming ? (
+              <Button
+                type="button"
+                size="icon"
+                variant="secondary"
+                onClick={handleStop}
+                aria-label="Hentikan respons"
+                title="Hentikan respons"
+                className="press h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"
+              >
+                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="icon"
+                disabled={!canSend || input.trim().length === 0}
+                aria-label="Kirim pesan"
+                title="Kirim pesan"
+                className="press h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"
+              >
+                <ArrowUp className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-1 text-[11px] leading-tight text-muted-foreground">
+            <span>Mengacu New ILA 2.0 & data akun Anda. Bukan saran keuangan.</span>
+            {input.length > MAX_MESSAGE_CHARS - 250 && (
+              <span className="tabular shrink-0">
+                {input.length}/{MAX_MESSAGE_CHARS}
+              </span>
+            )}
+          </div>
+        </form>
+      )}
     </div>
   )
 }

@@ -4,91 +4,93 @@ import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion
 import { ArrowRight } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import Timeline from '@/components/ui/timeline'
+import { PricingCardGrid } from '@/components/pricing/PricingCardGrid'
+import { publicPlanApi } from '@/lib/admin-api'
 import { pickLang, usePublicLang, type PublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
+import { resolveAccessMode } from '@/lib/use-invite-only'
 import { HeroTradingGeometry, MetricsCurveSvg } from './components/LandingArtwork'
 import { InviteRequestSection } from './components/InviteRequestSection'
+import { PreRegisterSection } from './components/PreRegisterSection'
 import { SignalOverviewGrid } from './components/SignalOverviewGrid'
 import { useInView } from './components/use-in-view'
 
 function getCurveMetrics(lang: PublicLang) {
   return [
     {
-      value: pickLang(lang, '2 Strategies', '2 Strategi'),
-      label: 'ILA 2.0 & ILA 3.0',
-      posClass: 'left-[6%] top-[62.5%]',
+      step: '01',
+      value: 'Radar',
+      label: 'Forex, Gold, Indices & Crypto',
+      posClass: 'left-[6%] top-[61.5%]',
     },
     {
-      value: 'Multi-Asset',
-      label: pickLang(lang, 'Forex, Gold, Indices & Crypto', 'Forex, Emas, Indeks & Kripto'),
-      posClass: 'left-[30%] top-[56.8%]',
+      step: '02',
+      value: 'Risk Filter',
+      label: pickLang(lang, 'Per-Trade Risk & Daily Limit', 'Risk per Trade & Daily Limit'),
+      posClass: 'left-[30%] top-[55.8%]',
     },
     {
-      value: pickLang(lang, '2 Modes', '2 Mode'),
-      label: pickLang(lang, 'Manual & Automated', 'Manual & Otomatis'),
-      posClass: 'left-[54%] top-[44.2%]',
+      step: '03',
+      value: pickLang(lang, 'Execution', 'Eksekusi'),
+      label: pickLang(lang, '1-Tap Telegram & Auto MT5', 'Manual Telegram & Auto MT5'),
+      posClass: 'left-[54%] top-[43.2%]',
     },
     {
-      value: pickLang(lang, '2 Zones', '2 Zona'),
-      label: pickLang(lang, 'NY Sessions & WIB Reset', 'Sesi NY & Reset WIB'),
-      posClass: 'left-[78%] top-[24.5%]',
+      step: '04',
+      value: pickLang(lang, 'Protection', 'Proteksi'),
+      label: pickLang(lang, 'Auto BE, Trailing SL & Journal', 'Auto BE, Trailing SL & Jurnal'),
+      posClass: 'left-[78%] top-[23.5%]',
     },
   ]
 }
 
 /**
- * Jeda kemunculan label metrik, dihitung dari saat kurva mulai menggambar.
- *
- * Tiap label menyala sedikit setelah node-nya tersentuh garis, jadi urutannya
- * mengikuti arah pertumbuhan kurva dari kiri ke kanan.
+ * Jeda kemunculan label tahap, dihitung dari saat kurva mulai menggambar.
+ * Tiap label menyala segera setelah node-nya tersentuh garis.
  */
-const LABEL_DELAY = [500, 800, 1100, 1400]
+const LABEL_DELAY = [220, 400, 600, 800]
 
-function getPillars(lang: PublicLang) {
+function getCorePillars(lang: PublicLang) {
   if (lang === 'en') {
     return [
       {
-        accent: false,
-        title: 'Manual & Auto Modes',
-        body: 'Approve setups with one tap via dashboard or Telegram, or run full automation through our MT5 EA and Desktop Connector.',
+        index: '01',
+        name: 'ICT',
+        subtitle: 'Inner Circle Trader',
+        body: 'Reads ERL and IRL liquidity sweeps across active sessions. CISD confirmation counts only after candle close.',
       },
       {
-        accent: true,
-        title: 'Per-Account Risk Rules',
-        body: 'Every signal is checked against your per-trade risk, daily trade cap, daily loss limit, and active session window per account.',
+        index: '02',
+        name: 'MMXM',
+        subtitle: 'Market Maker Model',
+        body: 'Maps accumulation, manipulation, and distribution phases so entries align with the main directional leg.',
       },
       {
-        accent: false,
-        title: 'Confirmed Setups Only',
-        body: 'Signals publish only after candle close confirmation, complete with explicit Entry, Stop Loss, and Take Profit levels.',
-      },
-      {
-        accent: true,
-        title: 'Automated Position Protection',
-        body: 'Once a trade moves into profit, Auto Break Even secures your stop loss and Trailing SL protects upside automatically.',
+        index: '03',
+        name: 'Quarterly Theory',
+        subtitle: 'Time Cycle',
+        body: 'Aligns time cycles from HTF bias down to LTF entry, focused strictly on active session windows.',
       },
     ]
   }
   return [
     {
-      accent: false,
-      title: 'Mode Manual & Otomatis',
-      body: 'Setujui sinyal sekali ketuk lewat dashboard atau Telegram, atau jalankan otomatis penuh lewat MT5 EA dan Desktop Connector.',
+      index: '01',
+      name: 'ICT',
+      subtitle: 'Inner Circle Trader',
+      body: 'Membaca liquidity sweep di level ERL dan IRL. Konfirmasi CISD baru dihitung setelah candle close.',
     },
     {
-      accent: true,
-      title: 'Disiplin Risiko per Akun',
-      body: 'Setiap sinyal disaring terhadap batas risiko per transaksi, kuota harian, batas kerugian harian, dan jadwal sesi aktif masing-masing akun.',
+      index: '02',
+      name: 'MMXM',
+      subtitle: 'Market Maker Model',
+      body: 'Memetakan fase accumulation, manipulation, dan distribution supaya entry searah pergerakan utama.',
     },
     {
-      accent: false,
-      title: 'Setup Terkonfirmasi',
-      body: 'Setiap sinyal hanya keluar setelah candle konfirmasi ditutup, lengkap dengan harga Entry, SL, dan TP yang jelas.',
-    },
-    {
-      accent: true,
-      title: 'Proteksi Posisi Otomatis',
-      body: 'Begitu posisi mulai profit, Auto Break Even langsung mengunci SL ke titik aman dan Trailing SL mengawal target Anda.',
+      index: '03',
+      name: 'Quarterly Theory',
+      subtitle: 'Time Cycle',
+      body: 'Menyelaraskan time cycle dari HTF bias ke LTF entry, fokus di jendela sesi aktif.',
     },
   ]
 }
@@ -98,17 +100,17 @@ function getPillars(lang: PublicLang) {
  *
  * Susunan beranda:
  *  1. Hero Utama (`#hero-band`)
- *  2. Overview & Kurva Metrik (`#cara-kerja`)
+ *  2. Overview & Kurva 4 Tahap (`#cara-kerja`)
  *  3. Storyline Evolusi Metode ILA (`#evolusi-ila`)
  *  4. Pantauan Pasar Terkini
- *  5. Eksekusi Cepat & Pilar Kendali
+ *  5. Core di Balik ILA (ICT, MMXM, Quarterly Theory)
  *  6. Form Pengajuan Akses Undangan (`#ajukan-akses`) + Disclaimer Risiko
  */
 export default function LandingPage() {
   const [lang] = usePublicLang()
   const { hash } = useLocation()
   const curveMetrics = getCurveMetrics(lang)
-  const pillars = getPillars(lang)
+  const corePillars = getCorePillars(lang)
   const prefersReducedMotion = useReducedMotion() ?? false
   const heroRef = useRef<HTMLElement>(null)
   const { scrollYProgress: heroScroll } = useScroll({
@@ -124,11 +126,38 @@ export default function LandingPage() {
 
   const [kurvaRef, kurvaTerlihat] = useInView<HTMLDivElement>()
   const [metrikRef, metrikTerlihat] = useInView<HTMLDivElement>()
+  const [coreRef, coreTerlihat] = useInView<HTMLElement>({ margin: '0px 0px -80px 0px' })
+  const kurvaAktif = kurvaTerlihat || prefersReducedMotion
+  const metrikAktif = metrikTerlihat || prefersReducedMotion
+  const coreAktif = coreTerlihat || prefersReducedMotion
   const { data: status } = useQuery({
     queryKey: ['public', 'status'],
     queryFn: publicContentApi.status,
     staleTime: 30_000,
   })
+  const accessMode = resolveAccessMode(status)
+  const publicPlansQuery = useQuery({
+    queryKey: ['billing', 'plans'],
+    queryFn: publicPlanApi.list,
+    enabled: accessMode === 'open',
+    staleTime: 60_000,
+  })
+  const publicPlans = (publicPlansQuery.data ?? []).filter(
+    (p) => p.code !== 'pioneer' && p.code !== 'ultimate',
+  )
+
+  const primaryCtaHref =
+    accessMode === 'invite_only'
+      ? '#ajukan-akses'
+      : accessMode === 'pre_register'
+        ? '/app/register?from=preregister'
+        : '/app/register'
+  const primaryCtaLabel =
+    accessMode === 'invite_only'
+      ? pickLang(lang, 'Request Access', 'Ajukan Akses')
+      : accessMode === 'pre_register'
+        ? pickLang(lang, 'Pre-Register Now', 'Pre-Register Sekarang')
+        : pickLang(lang, 'Get Started', 'Mulai Sekarang')
 
   useEffect(() => {
     if (hash === '#cara-kerja' || hash === '#ajukan-akses' || hash === '#evolusi-ila') {
@@ -154,7 +183,7 @@ export default function LandingPage() {
           {/* Background geometris tema trading yang clean & rapi dengan parallax latar */}
           <motion.div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 will-change-transform"
+            className="pointer-events-none absolute inset-0"
             style={
               prefersReducedMotion
                 ? undefined
@@ -168,7 +197,7 @@ export default function LandingPage() {
             {/* Judul utama hero dengan parallax latar depan */}
             <div className="relative mt-6 flex min-h-[190px] flex-col justify-center py-4 sm:mt-10 sm:min-h-[240px]">
               <motion.div
-                className="relative z-10 w-full max-w-4xl text-left will-change-transform"
+                className="relative z-10 w-full max-w-4xl text-left"
                 style={
                   prefersReducedMotion
                     ? undefined
@@ -196,10 +225,10 @@ export default function LandingPage() {
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-3">
                 <a
-                  href="#ajukan-akses"
+                  href={primaryCtaHref}
                   className="inline-flex items-center justify-center gap-2 rounded-lg bg-white px-5 py-2.5 text-[13px] font-semibold text-[#09090b] shadow-lg shadow-black/30 press hover:bg-zinc-200"
                 >
-                  {pickLang(lang, 'Request Access', 'Ajukan Akses')}
+                  {primaryCtaLabel}
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
                 <Link
@@ -229,22 +258,22 @@ export default function LandingPage() {
             <p className="max-w-lg text-[14px] leading-relaxed text-[#3f3f46]">
               {pickLang(
                 lang,
-                'No missed entries or forgotten stop losses. Every order executes to your rules and logs cleanly in your journal.',
-                'Tak ada lagi telat entry atau lupa pasang SL. Setiap transaksi dieksekusi sesuai aturan Anda dan tercatat rapi di jurnal.',
+                'From setup detection to position protection, everything runs strictly to your account rules.',
+                'Dari deteksi setup sampai proteksi posisi, semua jalan otomatis sesuai rule akun Anda.',
               )}
             </p>
             <div className="flex flex-wrap items-center gap-4 pt-1">
               <a
-                href="#ajukan-akses"
-                className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-5 py-2.5 text-[13px] font-medium text-white press hover:bg-[#27272a]"
+                href={primaryCtaHref}
+                className="inline-flex items-center justify-center rounded-lg bg-[#09090b] px-5 py-2.5 text-[13px] font-medium text-white press hover:bg-[#27272a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090b] focus-visible:ring-offset-2"
               >
-                {pickLang(lang, 'Request Access', 'Ajukan Akses')}
+                {primaryCtaLabel}
               </a>
               <Link
-                to="/bantuan/zona-waktu"
-                className="text-[13px] font-medium text-[#18181b] underline underline-offset-4 hover:text-[#52525b]"
+                to="/fitur"
+                className="rounded-sm text-[13px] font-medium text-[#18181b] underline underline-offset-4 hover:text-[#52525b] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090b] focus-visible:ring-offset-2"
               >
-                {pickLang(lang, 'How two timezones work', 'Cara kerja dua zona waktu')}
+                {pickLang(lang, 'Explore all features', 'Lihat semua fitur')}
               </Link>
             </div>
           </div>
@@ -253,18 +282,27 @@ export default function LandingPage() {
               Garis dan label baru muncul setelah seksi ini masuk layar, supaya
               pengunjung menyaksikan kurvanya tergambar, bukan menemukannya sudah jadi. */}
           <div ref={kurvaRef} className="relative -mt-6 hidden md:block">
-            <MetricsCurveSvg className="h-auto w-full" active={kurvaTerlihat} />
+            <MetricsCurveSvg
+              className="h-auto w-full"
+              active={kurvaTerlihat}
+              reducedMotion={prefersReducedMotion}
+            />
             {curveMetrics.map((item, i) => (
               <div
                 key={item.posClass}
                 className={`absolute ${item.posClass} w-[21%] pl-4`}
                 style={{
-                  opacity: kurvaTerlihat ? 1 : 0,
-                  transform: kurvaTerlihat ? 'translateY(0)' : 'translateY(8px)',
-                  transition: `opacity var(--motion-enter) var(--ease-out) ${LABEL_DELAY[i]}ms, transform var(--motion-enter) var(--ease-out) ${LABEL_DELAY[i]}ms`,
+                  opacity: kurvaAktif ? 1 : 0,
+                  transform: kurvaAktif ? 'translateY(0)' : 'translateY(8px)',
+                  transition: prefersReducedMotion
+                    ? 'none'
+                    : `opacity var(--motion-enter) var(--ease-out) ${LABEL_DELAY[i]}ms, transform var(--motion-enter) var(--ease-out) ${LABEL_DELAY[i]}ms`,
                 }}
               >
-                <p className="text-2xl font-semibold leading-none tracking-tight text-[#09090b] tabular-nums lg:text-[2rem]">
+                <p className="font-mono text-[11px] font-medium text-[#71717a] tabular-nums">
+                  {item.step}
+                </p>
+                <p className="mt-1 text-2xl font-semibold leading-none tracking-tight text-[#09090b] lg:text-[2rem]">
                   {item.value}
                 </p>
                 <p className="mt-2 text-[12px] leading-snug text-[#52525b] lg:text-[13px]">
@@ -282,12 +320,17 @@ export default function LandingPage() {
                 key={item.posClass}
                 className="border-l border-zinc-300 pl-3.5"
                 style={{
-                  opacity: metrikTerlihat ? 1 : 0,
-                  transform: metrikTerlihat ? 'translateY(0)' : 'translateY(8px)',
-                  transition: `opacity var(--motion-enter) var(--ease-out) ${i * 60}ms, transform var(--motion-enter) var(--ease-out) ${i * 60}ms`,
+                  opacity: metrikAktif ? 1 : 0,
+                  transform: metrikAktif ? 'translateY(0)' : 'translateY(8px)',
+                  transition: prefersReducedMotion
+                    ? 'none'
+                    : `opacity var(--motion-enter) var(--ease-out) ${i * 55}ms, transform var(--motion-enter) var(--ease-out) ${i * 55}ms`,
                 }}
               >
-                <p className="text-2xl font-semibold leading-none tracking-tight text-[#09090b] tabular-nums">
+                <p className="font-mono text-[11px] font-medium text-[#71717a] tabular-nums">
+                  {item.step}
+                </p>
+                <p className="mt-1 text-2xl font-semibold leading-none tracking-tight text-[#09090b]">
                   {item.value}
                 </p>
                 <p className="mt-2 text-[12px] leading-snug text-[#52525b]">{item.label}</p>
@@ -376,62 +419,152 @@ export default function LandingPage() {
 
         {/* Pembungkus zona gelap Hero 5 & 6 agar navbar otomatis beralih gelap saat melewatinya */}
         <div id="dark-cta-band">
-          {/* 5. PILAR KEPUTUSAN */}
-          <section className="relative z-10 pb-8 pt-2 sm:pb-12 sm:pt-6">
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
-              <div className="lg:col-span-6">
-                <h2 className="text-balance text-3xl font-semibold leading-[1.12] tracking-tight sm:text-4xl">
-                  <span className="text-white">
-                    {pickLang(lang, 'Fast execution.', 'Eksekusi cepat.')}
-                  </span>{' '}
-                  <span className="text-zinc-400">
-                    {pickLang(lang, 'Full control.', 'Kendali penuh.')}
-                  </span>
-                </h2>
+          {/* 5. CORE DI BALIK ILA (ICT, MMXM, Quarterly Theory) */}
+          <section ref={coreRef} className="relative z-10 pb-10 pt-2 sm:pb-16 sm:pt-6">
+            <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+              <div
+                className="grid gap-6 lg:grid-cols-12 lg:items-end"
+                style={{
+                  opacity: coreAktif ? 1 : 0,
+                  transform: coreAktif ? 'translateY(0)' : 'translateY(12px)',
+                  transition: prefersReducedMotion
+                    ? 'none'
+                    : 'opacity 320ms var(--ease-out), transform 320ms var(--ease-out)',
+                }}
+              >
+                <div className="lg:col-span-5">
+                  <h2 className="text-balance text-3xl font-semibold leading-[1.1] tracking-tight text-white sm:text-4xl">
+                    {pickLang(lang, 'The core behind ILA.', 'Core di balik ILA.')}
+                  </h2>
+                </div>
+                <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end lg:col-span-7">
+                  <p className="max-w-md text-[14.5px] leading-relaxed text-zinc-300">
+                    {pickLang(
+                      lang,
+                      'ILA reads price direction and timing through ICT, MMXM, and Quarterly Theory.',
+                      'ILA membaca arah harga dan momen entry lewat ICT, MMXM, dan Quarterly Theory.',
+                    )}
+                  </p>
+                  <Link
+                    to="/fitur"
+                    className="inline-flex shrink-0 items-center justify-center rounded-lg bg-white px-4 py-2.5 text-[13px] font-semibold text-[#09090b] press hover:bg-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#050507]"
+                  >
+                    {pickLang(lang, 'Explore Features', 'Pelajari Fitur')}
+                  </Link>
+                </div>
               </div>
-              <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center lg:col-span-6">
-                <p className="max-w-sm text-[14px] leading-relaxed text-zinc-300">
-                  {pickLang(
-                    lang,
-                    'Run full automation without delay, or approve manually in one tap via Telegram.',
-                    'Jalankan otomatis penuh tanpa jeda, atau konfirmasi manual sekali ketuk lewat Telegram.',
-                  )}
-                </p>
+
+              <div className="mt-12 grid gap-8 md:grid-cols-3 lg:gap-10">
+                {corePillars.map((pillar, i) => (
+                  <div key={pillar.name} className="relative pt-6">
+                    {/* Garis hairline menyapu dari kiri ke kanan saat seksi masuk layar */}
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 top-0 h-px origin-left bg-white/20"
+                      style={{
+                        transform: coreAktif ? 'scaleX(1)' : 'scaleX(0)',
+                        transition: prefersReducedMotion
+                          ? 'none'
+                          : `transform 480ms var(--ease-out) ${60 + i * 70}ms`,
+                      }}
+                    />
+                    <div
+                      style={{
+                        opacity: coreAktif ? 1 : 0,
+                        transform: coreAktif ? 'translateY(0)' : 'translateY(12px)',
+                        transition: prefersReducedMotion
+                          ? 'none'
+                          : `opacity 320ms var(--ease-out) ${90 + i * 70}ms, transform 320ms var(--ease-out) ${90 + i * 70}ms`,
+                      }}
+                    >
+                      <div className="flex items-baseline gap-2.5 text-[12px] text-zinc-400">
+                        <span className="font-mono tabular-nums text-zinc-500">{pillar.index}</span>
+                        <span>{pillar.subtitle}</span>
+                      </div>
+                      <h3 className="mt-2.5 text-[19px] font-semibold tracking-tight text-white">
+                        {pillar.name}
+                      </h3>
+                      <p className="mt-3 text-[14px] leading-relaxed text-zinc-300">
+                        {pillar.body}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+        {/* 6. CTA AKHIR: otomatis menyesuaikan mode akses (invite_only | pre_register | open) */}
+        {accessMode === 'invite_only' ? (
+          <InviteRequestSection
+            socialLinks={status?.social_links}
+            turnstileSiteKey={status?.turnstile_site_key}
+          />
+        ) : accessMode === 'pre_register' ? (
+          <PreRegisterSection
+            launchAt={status?.launch_at}
+            promo={status?.pre_register_promo}
+            socialLinks={status?.social_links}
+          />
+        ) : (
+          <section
+            id="paket-harga"
+            className="relative z-10 mx-auto w-full max-w-6xl scroll-mt-24 px-4 pb-16 pt-16 sm:px-6 sm:pb-24 sm:pt-24"
+          >
+            <div className="border-t border-white/10 pt-14 sm:pt-16">
+              <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+                <div className="max-w-2xl space-y-3">
+                  <h2 className="text-balance text-3xl font-semibold leading-[1.08] tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">
+                    {pickLang(
+                      lang,
+                      'Pick a plan that fits your accounts.',
+                      'Pilih paket sesuai jumlah akun Anda.',
+                    )}
+                  </h2>
+                  <p className="text-[14.5px] leading-relaxed text-zinc-300">
+                    {pickLang(
+                      lang,
+                      'Start on Free to inspect the radar, or upgrade to Basic and Plus for direct broker execution.',
+                      'Mulai dari Free untuk memantau radar, atau pilih Basic dan Plus untuk eksekusi langsung ke broker.',
+                    )}
+                  </p>
+                </div>
                 <Link
-                  to="/fitur"
-                  className="inline-flex shrink-0 items-center justify-center rounded-lg bg-white px-4 py-2.5 text-[13px] font-semibold text-[#09090b] press hover:bg-zinc-200"
+                  to="/harga"
+                  className="group inline-flex h-10 shrink-0 items-center justify-center gap-2 self-start rounded-xl border border-white/20 bg-white/[0.07] px-4 text-[13px] font-semibold text-white transition-[background-color,border-color,transform] duration-150 hover:border-white/35 hover:bg-white/[0.13] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 motion-reduce:transition-none motion-reduce:transform-none md:self-end"
                 >
-                  {pickLang(lang, 'Explore Features', 'Pelajari Fitur')}
+                  <span>{pickLang(lang, 'Compare all plans', 'Bandingkan semua paket')}</span>
+                  <ArrowRight
+                    className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none"
+                    aria-hidden="true"
+                  />
                 </Link>
               </div>
+              <div className="mt-10">
+                {publicPlans.length > 0 ? (
+                  <PricingCardGrid plans={publicPlans} mode="public" surface="dark" lang={lang} />
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.1] bg-[#0c0c0f] p-6">
+                    <p className="text-sm text-zinc-300">
+                      {pickLang(
+                        lang,
+                        'Create an account to view available subscription plans.',
+                        'Buat akun untuk melihat seluruh pilihan paket langganan.',
+                      )}
+                    </p>
+                    <a
+                      href="/app/register"
+                      className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-semibold text-[#09090b] transition-[background-color,transform] duration-150 hover:bg-zinc-200 active:scale-[0.97]"
+                    >
+                      {pickLang(lang, 'Get Started', 'Mulai Sekarang')}
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </a>
+                  </div>
+                )}
+              </div>
             </div>
-
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {pillars.map((pillar) => (
-                <div
-                  key={pillar.title}
-                  className={
-                    pillar.accent
-                      ? 'hover-lift flex min-h-[205px] flex-col justify-between rounded-2xl border border-white/15 bg-white/[0.08] p-6 hover:border-white/30'
-                      : 'hover-lift flex min-h-[205px] flex-col justify-between rounded-2xl border border-white/10 bg-white/[0.04] p-6 hover:border-white/25'
-                  }
-                >
-                  <h3 className="text-[16px] font-semibold tracking-tight text-white">
-                    {pillar.title}
-                  </h3>
-                  <p className="mt-6 text-[13px] leading-relaxed text-zinc-300">{pillar.body}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 6. CTA INVITE-ONLY: form pengajuan akses + sosmed + disclaimer ringkas */}
-        <InviteRequestSection
-          socialLinks={status?.social_links}
-          turnstileSiteKey={status?.turnstile_site_key}
-        />
+          </section>
+        )}
         </div>
 
         {/* Transisi keluar: obsidian (#050507) -> terang (#f5f5f7) menyatu mulus ke footer */}

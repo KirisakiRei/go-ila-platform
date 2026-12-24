@@ -844,7 +844,7 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 	}
 
 	now := s.opts.Clock()
-	tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
+	tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 
 	// User berhak atas strategi ini?
 	if !StrategyAllowed(tier, signal.StrategyVersion) {
@@ -1027,7 +1027,7 @@ func (s *Service) fanOutWatchOnlyUsers(
 		if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) {
 			continue
 		}
-		tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
+		tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 		if maxPerCycle := s.tierMaxDailySignalsPerCycle(ctx, tier); maxPerCycle > 0 {
 			if !s.allowFreeCycleSignal(ctx, user.ID, signal, now, maxPerCycle) {
 				s.logger.Info("kuota sinyal harian per cycle tier free tercapai",
@@ -1067,7 +1067,7 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 	}
 
 	now := s.opts.Clock()
-	tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
+	tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 
 	if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) {
 		return nil
@@ -1184,7 +1184,7 @@ func pesanPeluang(signal *model.Signal) string {
 func (s *Service) processSignalForUser(ctx context.Context, user *model.User, signal *model.Signal) error {
 	now := s.opts.Clock()
 
-	tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
+	tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 
 	// [1] Sinyal sah?
 	if reason := s.validateSignal(ctx, signal, now); reason != RejectNone {
@@ -2054,7 +2054,7 @@ func (s *Service) executeBrokerOrder(
 	if err := s.store.IncrementAccountDailyTrade(ctx, user.ID, account.ID, day); err != nil {
 		s.logger.Error("gagal menambah kuota harian akun", "account_id", account.ID, "error", err.Error())
 	} else {
-		tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
+		tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 		if warnAt := s.tierDailyTradeWarnAt(ctx, tier); warnAt > 0 {
 			if summary, sumErr := s.store.GetAccountDailySummary(ctx, account.ID, day); sumErr == nil && summary != nil && summary.TotalTrades == warnAt {
 				if wp, ok := s.pub.(TradeWarningPublisher); ok {
@@ -2365,7 +2365,7 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 		return RejectCryptoSymbolOnly, nil
 	}
 
-	tier := EffectiveTier(user.Tier, user.TierExpiresAt, now)
+	tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 	tierMaxTrades := s.tierMaxDailyTrades(ctx, tier)
 	if tierMaxTrades == 0 {
 		return RejectEntitlement, nil

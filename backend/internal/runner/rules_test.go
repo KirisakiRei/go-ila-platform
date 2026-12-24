@@ -344,6 +344,13 @@ func TestEffectiveTier(t *testing.T) {
 	if got := EffectiveTier("pioneer", &past, now); got != "pioneer" {
 		t.Fatalf("pioneer tidak boleh diturunkan oleh kedaluwarsa, dapat %q", got)
 	}
+	// Paket terjadwal (mis. pre-register aktif 1 Jan) tetap free sebelum TierStartedAt.
+	if got := EffectiveTierWindow("plus_3", &future, nil, now); got != "free" {
+		t.Fatalf("paket sebelum TierStartedAt = %q, ingin free", got)
+	}
+	if got := EffectiveTierWindow("plus_3", &past, &future, now); got != "plus_3" {
+		t.Fatalf("paket dalam jendela aktif = %q, ingin plus_3", got)
+	}
 }
 
 func TestModeAndStrategyEntitlement(t *testing.T) {

@@ -123,16 +123,23 @@ describe('LandingPage & PublicLayout', () => {
     expect(hrefs).toContain('/legal/fair_use')
     expect(hrefs).toContain('/app/login')
 
-    // Urutan section utama: Storyline -> Market Watch -> Execution -> Request Access.
+    // Urutan section utama: Storyline -> Market Watch -> Core Methodology -> Request Access.
     const html = container.innerHTML
     const posStoryline = html.indexOf('id="evolusi-ila"')
     const posPantauan = html.indexOf('Market Watch')
-    const posEksekusi = html.indexOf('Fast execution.')
+    const posCore = html.indexOf('The core behind ILA.')
     const posAjukan = html.indexOf('id="ajukan-akses"')
     expect(posStoryline).toBeGreaterThan(-1)
     expect(posPantauan).toBeGreaterThan(posStoryline)
-    expect(posEksekusi).toBeGreaterThan(posPantauan)
-    expect(posAjukan).toBeGreaterThan(posEksekusi)
+    expect(posCore).toBeGreaterThan(posPantauan)
+    expect(posAjukan).toBeGreaterThan(posCore)
+
+    // Kurva 4 tahap & Core ILA (ICT, MMXM, Quarterly Theory) tampil tanpa "2 Zones".
+    expect(screen.queryByText(/2 Zones/i)).not.toBeInTheDocument()
+    expect(screen.getAllByText('Risk Filter').length).toBeGreaterThan(0)
+    expect(screen.getByText('ICT')).toBeInTheDocument()
+    expect(screen.getByText('MMXM')).toBeInTheDocument()
+    expect(screen.getByText('Quarterly Theory')).toBeInTheDocument()
 
     // Toggle ke ID lewat navbar langsung mengubah copy dan menyimpan ke localStorage.
     const toIdBtn = screen.getAllByRole('button', { name: /Ubah bahasa ke Bahasa Indonesia/i })[0]

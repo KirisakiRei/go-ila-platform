@@ -118,8 +118,25 @@ type PublicStatus struct {
 	// Frontend memakainya untuk menyembunyikan pendaftaran, uji coba, dan
 	// pembayaran tanpa menebak-nebak.
 	InviteOnly bool `json:"invite_only"`
+	// AccessMode adalah mode akses 3-state efektif: "invite_only", "pre_register", atau "open".
+	AccessMode string `json:"access_mode"`
+	// LaunchAt adalah jadwal peluncuran resmi bila tersedia (dipakai countdown pre-register).
+	LaunchAt *TimePair `json:"launch_at,omitempty"`
+	// PreRegisterPromo adalah ringkasan promo kupon pra-peluncuran (slot tersisa & paket valid).
+	PreRegisterPromo *PreRegisterPromoSummary `json:"pre_register_promo,omitempty"`
 	// SocialLinks berisi tautan komunitas publik (Discord, X, Telegram).
 	SocialLinks SocialLinks `json:"social_links"`
 	// TurnstileSiteKey dipakai frontend untuk merender widget Cloudflare Turnstile.
 	TurnstileSiteKey string `json:"turnstile_site_key,omitempty"`
+}
+
+// PreRegisterPromoSummary merangkum kuota & paket kupon pra-peluncuran untuk publik.
+type PreRegisterPromoSummary struct {
+	Code               string    `json:"code"`
+	Badge              string    `json:"badge,omitempty"`
+	Description        string    `json:"description,omitempty"`
+	AllowedPlans       []string  `json:"allowed_plans"`
+	MaxRedemptions     int       `json:"max_redemptions"`
+	RemainingQuota     int       `json:"remaining_quota"`
+	ActivationStartsAt *TimePair `json:"activation_starts_at,omitempty"`
 }

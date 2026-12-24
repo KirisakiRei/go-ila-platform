@@ -102,6 +102,14 @@ type Config struct {
 	// InviteOnly menutup pendaftaran mandiri, uji coba, dan pembayaran.
 	// Akun baru hanya dibuat admin selama flag ini menyala.
 	InviteOnly bool
+	// AccessMode menggantikan saklar biner InviteOnly dengan 3 state:
+	// "invite_only", "pre_register", atau "open". Bila kosong, mengikuti InviteOnly.
+	AccessMode string
+	// LaunchAt adalah jadwal peluncuran resmi dalam RFC3339 (mis. 2027-01-01T00:00:00+07:00).
+	// Saat AccessMode="pre_register" dan waktu >= LaunchAt, sistem otomatis beralih ke "open".
+	LaunchAt string
+	// PreRegisterCouponCode adalah kode kupon gratis 1 bulan untuk pendaftar pra-peluncuran.
+	PreRegisterCouponCode string
 
 	// MasterKey membungkus kunci per user; wajib untuk kredensial broker.
 	MasterKey        string
@@ -261,6 +269,9 @@ func Load(service string) (*Config, error) {
 		PairSwitch:      envBool("PAIR_SWITCH_ENABLED", true),
 		// Gate akses bawaan NYALA (fail-closed): platform sedang invite only.
 		InviteOnly:               envBool("INVITE_ONLY", true),
+		AccessMode:               env("ACCESS_MODE", ""),
+		LaunchAt:                 env("LAUNCH_AT", "2027-01-01T00:00:00+07:00"),
+		PreRegisterCouponCode:    env("PRE_REGISTER_COUPON_CODE", "LAUNCH2027"),
 		AutoExecute:              envBool("AUTO_EXECUTE", false),
 		MasterKey:                env("MASTER_KEY", ""),
 		MasterKeyVersion:         envInt("MASTER_KEY_VERSION", 1),

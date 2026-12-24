@@ -113,54 +113,56 @@ type GuardRequest struct {
 
 // CouponRequest membuat atau mengubah kupon.
 type CouponRequest struct {
-	Code                   string `json:"code" binding:"required,max=40"`
-	Description            string `json:"description" binding:"max=255"`
-	DiscountType           string `json:"discount_type" binding:"required,oneof=percent fixed"`
-	DiscountValue          int64  `json:"discount_value" binding:"required,min=1"`
-	MaxDiscountUSDCents    *int64 `json:"max_discount_usd_cents" binding:"omitempty,min=1"`
-	MinAmountUSDCents      int64  `json:"min_amount_usd_cents" binding:"omitempty,min=0"`
-	AppliesToPlans         string `json:"applies_to_plans" binding:"max=120"`
-	FirstPurchaseOnly      bool   `json:"first_purchase_only"`
-	AllowFreeCheckout      bool   `json:"allow_free_checkout"`
-	RequireVerifiedEmail   bool   `json:"require_verified_email"`
-	RequireDiscordLink     bool   `json:"require_discord_link"`
-	RequireDiscordMember   bool   `json:"require_discord_member"`
-	MinDiscordAgeDays      int    `json:"min_discord_age_days" binding:"omitempty,min=0,max=3650"`
-	PreventRepeatFreePromo bool   `json:"prevent_repeat_free_promo"`
-	ShowOnPricing          bool   `json:"show_on_pricing"`
-	PromoBadge             string `json:"promo_badge" binding:"max=60"`
-	StartsAt               string `json:"starts_at" binding:"required"`
-	EndsAt                 string `json:"ends_at" binding:"required"`
-	MaxRedemptions         int    `json:"max_redemptions" binding:"omitempty,min=0"`
-	MaxPerUser             int    `json:"max_per_user" binding:"omitempty,min=1"`
-	Reason                 string `json:"reason" binding:"max=500"`
+	Code                   string  `json:"code" binding:"required,max=40"`
+	Description            string  `json:"description" binding:"max=255"`
+	DiscountType           string  `json:"discount_type" binding:"required,oneof=percent fixed"`
+	DiscountValue          int64   `json:"discount_value" binding:"required,min=1"`
+	MaxDiscountUSDCents    *int64  `json:"max_discount_usd_cents" binding:"omitempty,min=1"`
+	MinAmountUSDCents      int64   `json:"min_amount_usd_cents" binding:"omitempty,min=0"`
+	AppliesToPlans         string  `json:"applies_to_plans" binding:"max=120"`
+	FirstPurchaseOnly      bool    `json:"first_purchase_only"`
+	AllowFreeCheckout      bool    `json:"allow_free_checkout"`
+	RequireVerifiedEmail   bool    `json:"require_verified_email"`
+	RequireDiscordLink     bool    `json:"require_discord_link"`
+	RequireDiscordMember   bool    `json:"require_discord_member"`
+	MinDiscordAgeDays      int     `json:"min_discord_age_days" binding:"omitempty,min=0,max=3650"`
+	PreventRepeatFreePromo bool    `json:"prevent_repeat_free_promo"`
+	ShowOnPricing          bool    `json:"show_on_pricing"`
+	PromoBadge             string  `json:"promo_badge" binding:"max=60"`
+	ActivationStartsAt     *string `json:"activation_starts_at,omitempty"`
+	StartsAt               string  `json:"starts_at" binding:"required"`
+	EndsAt                 string  `json:"ends_at" binding:"required"`
+	MaxRedemptions         int     `json:"max_redemptions" binding:"omitempty,min=0"`
+	MaxPerUser             int     `json:"max_per_user" binding:"omitempty,min=1"`
+	Reason                 string  `json:"reason" binding:"max=500"`
 }
 
 // CouponItem adalah baris daftar kupon beserta pemakaiannya.
 type CouponItem struct {
-	ID                     string   `json:"id"`
-	Code                   string   `json:"code"`
-	Description            string   `json:"description"`
-	DiscountType           string   `json:"discount_type"`
-	DiscountValue          int64    `json:"discount_value"`
-	MaxDiscountUSDCents    *int64   `json:"max_discount_usd_cents,omitempty"`
-	MinAmountUSDCents      int64    `json:"min_amount_usd_cents"`
-	AppliesToPlans         string   `json:"applies_to_plans"`
-	FirstOnly              bool     `json:"first_purchase_only"`
-	AllowFreeCheckout      bool     `json:"allow_free_checkout"`
-	RequireVerifiedEmail   bool     `json:"require_verified_email"`
-	RequireDiscordLink     bool     `json:"require_discord_link"`
-	RequireDiscordMember   bool     `json:"require_discord_member"`
-	MinDiscordAgeDays      int      `json:"min_discord_age_days"`
-	PreventRepeatFreePromo bool     `json:"prevent_repeat_free_promo"`
-	ShowOnPricing          bool     `json:"show_on_pricing"`
-	PromoBadge             string   `json:"promo_badge,omitempty"`
-	StartsAt               TimePair `json:"starts_at"`
-	EndsAt                 TimePair `json:"ends_at"`
-	MaxRedemptions         int      `json:"max_redemptions"`
-	MaxPerUser             int      `json:"max_per_user"`
-	IsActive               bool     `json:"is_active"`
-	Redeemed               int64    `json:"redeemed"`
+	ID                     string    `json:"id"`
+	Code                   string    `json:"code"`
+	Description            string    `json:"description"`
+	DiscountType           string    `json:"discount_type"`
+	DiscountValue          int64     `json:"discount_value"`
+	MaxDiscountUSDCents    *int64    `json:"max_discount_usd_cents,omitempty"`
+	MinAmountUSDCents      int64     `json:"min_amount_usd_cents"`
+	AppliesToPlans         string    `json:"applies_to_plans"`
+	FirstOnly              bool      `json:"first_purchase_only"`
+	AllowFreeCheckout      bool      `json:"allow_free_checkout"`
+	RequireVerifiedEmail   bool      `json:"require_verified_email"`
+	RequireDiscordLink     bool      `json:"require_discord_link"`
+	RequireDiscordMember   bool      `json:"require_discord_member"`
+	MinDiscordAgeDays      int       `json:"min_discord_age_days"`
+	PreventRepeatFreePromo bool      `json:"prevent_repeat_free_promo"`
+	ShowOnPricing          bool      `json:"show_on_pricing"`
+	PromoBadge             string    `json:"promo_badge,omitempty"`
+	ActivationStartsAt     *TimePair `json:"activation_starts_at,omitempty"`
+	StartsAt               TimePair  `json:"starts_at"`
+	EndsAt                 TimePair  `json:"ends_at"`
+	MaxRedemptions         int       `json:"max_redemptions"`
+	MaxPerUser             int       `json:"max_per_user"`
+	IsActive               bool      `json:"is_active"`
+	Redeemed               int64     `json:"redeemed"`
 	// Status dihitung server agar tampilan tidak menebak.
 	Status string `json:"status"`
 }

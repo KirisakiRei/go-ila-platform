@@ -1,0 +1,93 @@
+package middleware
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+
+	"ila/backend/internal/authstate"
+	"ila/backend/internal/settings"
+)
+
+type stubAccessModeReader struct {
+	mode string
+}
+
+func (s stubAccessModeReader) EffectiveAccessMode(context.Context) string {
+	return s.mode
+}
+
+func TestRequireLaunchedOrBypass(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	cases := []struct {
+		name     string
+		mode     string
+		role     string
+		tier     string
+		wantCode int
+	}{
+		{
+			name:     "menolak user biasa saat pre_register",
+			mode:     settings.AccessModePreRegister,
+			role:     "user",
+			tier:     "free",
+			wantCode: http.StatusForbidden,
+		},
+		{
+			name:     "mengizinkan pioneer saat pre_register",
+			mode:     settings.AccessModePreRegister,
+			role:     "user",
+			tier:     "pioneer",
+			wantCode: http.StatusOK,
+		},
+		{
+			name:     "mengizinkan admin saat pre_register",
+			mode:     settings.AccessModePreRegister,
+			role:     "admin",
+			tier:     "free",
+			wantCode: http.StatusOK,
+		},
+		{
+			name:     "mengizinkan user biasa saat open",
+			mode:     settings.AccessModeOpen,
+			role:     "user",
+			tier:     "free",
+			wantCode: http.StatusOK,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := gin.New()
+			r.Use(ErrorHandler(slog.Default()))
+			r.Use(func(c *gin.Context) {
+				c.Set(ContextUserID, "u1")
+				c.Set(ContextRole, tc.role)
+				c.Set(ctxKeySessionUser, &authstate.User{
+					ID:     "u1",
+					Role:   tc.role,
+					Tier:   tc.tier,
+					Status: authstate.StatusActive,
+				})
+				c.Next()
+			})
+			r.Use(RequireLaunchedOrBypass(stubAccessModeReader{mode: tc.mode}))
+			r.GET("/api/v1/signals", func(c *gin.Context) {
+				c.Status(http.StatusOK)
+			})
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/signals", nil)
+			r.ServeHTTP(rec, req)
+
+			if rec.Code != tc.wantCode {
+				t.Fatalf("status=%d, want %d (body=%s)", rec.Code, tc.wantCode, rec.Body.String())
+			}
+		})
+	}
+}

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, Menu, X } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { publicContentApi } from '@/lib/system-api'
+import { resolveAccessMode } from '@/lib/use-invite-only'
 import { pickLang, usePublicLang } from '@/lib/public-lang'
 import { Logo } from '@/components/brand/Logo'
 import { LanguageToggle } from '@/components/public/LanguageToggle'
@@ -186,9 +187,11 @@ export function PublicLayout() {
   const tampilkanFooter = ruteDikenal(pathname)
   const [homeHeaderTheme, setHomeHeaderTheme] = useState<HeaderTheme>('top')
   const status = useQuery({ queryKey: ['public', 'status'], queryFn: publicContentApi.status })
-  // Default fail-closed: harga dan pendaftaran mandiri disembunyikan saat invite-only aktif.
-  const inviteOnly = status.data ? status.data.invite_only !== false : true
-  const navItems = inviteOnly ? NAV.filter((item) => item.to !== '/harga') : NAV
+  // Default fail-closed: harga hanya tampil saat mode open; pre_register mengarahkan ke pendaftaran.
+  const accessMode = resolveAccessMode(status.data)
+  const inviteOnly = accessMode === 'invite_only'
+  const showPublicPricing = accessMode === 'open'
+  const navItems = showPublicPricing ? NAV : NAV.filter((item) => item.to !== '/harga')
   const socialLinks = status.data?.social_links
 
   useEffect(() => {
@@ -347,6 +350,18 @@ export function PublicLayout() {
               >
                 {pickLang(lang, 'Request Access', 'Ajukan Akses')}
               </Link>
+            ) : accessMode === 'pre_register' ? (
+              <a
+                href="/app/register?from=preregister"
+                className={cn(
+                  'rounded-lg px-4 py-2 text-[13px] font-semibold press',
+                  isLightHeader
+                    ? 'bg-[#09090b] text-white hover:bg-zinc-800'
+                    : 'bg-white text-[#09090b] hover:bg-zinc-200',
+                )}
+              >
+                {pickLang(lang, 'Pre-Register', 'Pre-Register')}
+              </a>
             ) : (
               <a
                 href="/app/register"
@@ -441,6 +456,19 @@ export function PublicLayout() {
                 >
                   {pickLang(lang, 'Request Access', 'Ajukan Akses')}
                 </Link>
+              ) : accessMode === 'pre_register' ? (
+                <a
+                  href="/app/register?from=preregister"
+                  className={cn(
+                    'rounded-lg px-3 py-2 text-center text-[13px] font-semibold',
+                    isLightHeader
+                      ? 'bg-[#09090b] text-white hover:bg-zinc-800'
+                      : 'bg-white text-[#09090b] hover:bg-zinc-200',
+                  )}
+                  onClick={() => setOpen(false)}
+                >
+                  {pickLang(lang, 'Pre-Register', 'Pre-Register')}
+                </a>
               ) : (
                 <a
                   href="/app/register"
@@ -511,7 +539,7 @@ export function PublicLayout() {
                       {pickLang(lang, 'Features', 'Fitur Platform')}
                     </Link>
                   </li>
-                  {!inviteOnly && (
+                  {showPublicPricing && (
                     <li>
                       <Link to="/harga" className="transition-colors hover:text-[#52525b]">
                         {pickLang(lang, 'Plans & Pricing', 'Paket & Harga')}
@@ -541,6 +569,10 @@ export function PublicLayout() {
                       <Link to="/#ajukan-akses" className="transition-colors hover:text-[#52525b]">
                         {pickLang(lang, 'Request Access', 'Ajukan Akses')}
                       </Link>
+                    ) : accessMode === 'pre_register' ? (
+                      <a href="/app/register?from=preregister" className="transition-colors hover:text-[#52525b]">
+                        {pickLang(lang, 'Pre-Register', 'Pre-Register')}
+                      </a>
                     ) : (
                       <a href="/app/register" className="transition-colors hover:text-[#52525b]">
                         {pickLang(lang, 'Get Started', 'Mulai Sekarang')}

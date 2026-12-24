@@ -56,9 +56,18 @@ export const accountApi = {
   update: (id: string, payload: UpdateAccountPayload) =>
     request<BrokerAccount>(`/accounts/${id}`, { method: 'PATCH', body: payload }),
   remove: (id: string) => request<void>(`/accounts/${id}`, { method: 'DELETE' }),
-  ctraderAuthUrl: () => request<{ auth_url: string }>('/accounts/ctrader/auth-url'),
+  ctraderAuthUrl: (clientId?: string) => {
+    const qs = clientId?.trim() ? `?client_id=${encodeURIComponent(clientId.trim())}` : ''
+    return request<{ auth_url: string; redirect_uri?: string }>(`/accounts/ctrader/auth-url${qs}`)
+  },
   cryptoConfig: () => request<CryptoConfig>('/accounts/crypto-config'),
-  ctraderCallback: (payload: { code: string; mode?: string; risk_percent?: number }) =>
+  ctraderCallback: (payload: {
+    code: string
+    mode?: string
+    risk_percent?: number
+    client_id?: string
+    client_secret?: string
+  }) =>
     request<{ total_connected: number; accounts: BrokerAccount[] }>('/accounts/ctrader/callback', {
       method: 'POST',
       body: payload,
