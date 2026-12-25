@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Check, Link2, MailCheck } from 'lucide-react'
+import { AlertTriangle, Check, Copy, Link2, MailCheck } from 'lucide-react'
 import {
   inviteApi,
   inviteRequestApi,
@@ -18,9 +18,9 @@ import {
   type AdminNotice,
 } from '@/features/admin/components/AdminNoticeBanner'
 import { formatDate, formatDateTime } from '@/lib/format'
+import { publicSiteUrl } from '@/lib/platform'
 import { ALL_TIERS, tierLabelAdmin } from '@/lib/tier'
 import {
-  Alert,
   Badge,
   Button,
   Card,
@@ -158,7 +158,7 @@ export default function AdminInvitesPage() {
       }),
   })
 
-  const fullInviteUrl = created ? `${window.location.origin}${created.invite.url}` : ''
+  const fullInviteUrl = created ? publicSiteUrl(created.invite.url) : ''
   const chatTemplate = created
     ? `Halo${created.recipientName ? ` ${created.recipientName}` : ''},\n\nPermohonan akses Anda ke Imaginary Liquidity telah disetujui. Silakan daftar memakai tautan undangan pribadi berikut:\n${fullInviteUrl}\n\nTautan berlaku 1x pakai sampai ${formatDate(created.invite.expires_at)}.`
     : ''
@@ -475,26 +475,26 @@ export default function AdminInvitesPage() {
         title="Salin tautan sekarang"
       >
         {created && (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3.5">
             {created.emailQueued === true && (
-              <Alert>
-                <span className="inline-flex items-center gap-1.5 font-medium">
-                  <MailCheck className="h-4 w-4 shrink-0" />
-                  Email undangan otomatis masuk antrean SMTP ke {created.invite.email}.
-                </span>
-              </Alert>
+              <div className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                <MailCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>Email undangan sedang dikirim ke {created.invite.email}.</span>
+              </div>
             )}
             {created.emailQueued === false && (
-              <Alert variant="warning">
-                SMTP belum aktif di server — kirim tautan atau pesan di bawah secara manual ke
-                pemohon ({created.invite.email}).
-              </Alert>
+              <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  Pengiriman email otomatis nonaktif. Kirim tautan atau pesan di bawah secara
+                  manual ke {created.invite.email}.
+                </span>
+              </div>
             )}
-            <Alert>
-              Tautan ini <strong>tidak bisa dilihat lagi</strong>. Bila hilang, buat undangan
-              baru — kode lama tidak bisa ditampilkan ulang.
-            </Alert>
-            <div className="flex flex-col gap-1">
+            <p className="text-xs text-muted-foreground">
+              Simpan sekarang. Tautan ini tidak dapat ditampilkan ulang setelah jendela ditutup.
+            </p>
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="tautan-undangan">Tautan undangan</Label>
               <div className="flex gap-2">
                 <Input
@@ -502,29 +502,32 @@ export default function AdminInvitesPage() {
                   readOnly
                   value={fullInviteUrl}
                   onFocus={(e) => e.currentTarget.select()}
+                  className="font-mono text-xs"
                 />
                 <TombolSalin teks={fullInviteUrl} label="Salin" />
               </div>
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="template-pesan">Template pesan (Telegram / Discord / Email)</Label>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="template-pesan">
+                Template pesan untuk Telegram, Discord, atau email
+              </Label>
               <textarea
                 id="template-pesan"
                 readOnly
-                rows={4}
+                rows={6}
                 value={chatTemplate}
-                className="w-full rounded-md border border-input bg-secondary/30 px-3 py-2 text-xs text-foreground"
+                className="w-full resize-none rounded-md border border-input bg-secondary/30 px-3 py-2 text-xs leading-relaxed text-foreground"
               />
               <div className="flex justify-end">
                 <TombolSalin teks={chatTemplate} label="Salin Pesan" />
               </div>
             </div>
-            <p className="text-[12px] text-muted-foreground">
-              Kuota {created.invite.max_uses} akun · tier {tierLabelAdmin(created.invite.tier)}
+            <p className="border-t border-border/60 pt-2.5 text-[12px] tabular-nums text-muted-foreground">
+              Kuota {created.invite.max_uses} akun · Paket {tierLabelAdmin(created.invite.tier)}
               {created.invite.tier !== 'free' && created.invite.tier !== 'pioneer'
-                ? ` (${created.invite.tier_duration_days && created.invite.tier_duration_days > 0 ? `aktif ${created.invite.tier_duration_days} hari` : 'tanpa batas'})`
+                ? ` · ${created.invite.tier_duration_days && created.invite.tier_duration_days > 0 ? `Aktif ${created.invite.tier_duration_days} hari` : 'Tanpa batas durasi'}`
                 : ''}{' '}
-              · tautan berlaku sampai {formatDate(created.invite.expires_at)}
+              · Berlaku sampai {formatDate(created.invite.expires_at)}
             </p>
           </div>
         )}
@@ -546,7 +549,13 @@ function TombolSalin({ teks, label = 'Salin' }: { teks: string; label?: string }
     }
   }
   return (
-    <Button type="button" size="sm" variant="outline" onClick={() => void salin()} className="gap-1.5">
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      onClick={() => void salin()}
+      className="gap-1.5 transition-transform active:scale-[0.97]"
+    >
       {tersalin ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
       {tersalin ? 'Tersalin' : label}
     </Button>

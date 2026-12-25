@@ -17,6 +17,8 @@ const (
 	SettingKeyConfig = "DISCORD_SIGNAL_CONFIG"
 	// SettingKeyLastRecapDate mencatat tanggal WIB (YYYY-MM-DD) terakhir rekap terkirim.
 	SettingKeyLastRecapDate = "DISCORD_LAST_RECAP_DATE"
+	// SettingKeyAISessionState menyimpan snapshot jendela sesi kuota ILA AI agar tahan restart runner.
+	SettingKeyAISessionState = "DISCORD_AI_SESSION_STATE"
 
 	// webhookSealOwner mengikat ciphertext webhook URL ke konteks fitur ini.
 	webhookSealOwner = "system:discord_signal_webhook"
@@ -97,6 +99,19 @@ type AIQuotaStatus struct {
 	WindowEndsAt     string `json:"window_ends_at,omitempty"`
 	WindowEndsWIB    string `json:"window_ends_wib,omitempty"`
 	RemainingSeconds int64  `json:"remaining_seconds"`
+}
+
+// AISessionChannelState menyimpan state satu channel aktif untuk persistensi lintas restart runner.
+type AISessionChannelState struct {
+	StartedAt string         `json:"started_at"`
+	EndsAt    string         `json:"ends_at"`
+	Used      int            `json:"used"`
+	UserUsed  map[string]int `json:"user_used,omitempty"`
+}
+
+// AISessionStateSnapshot adalah format JSON yang disimpan pada system_setting DISCORD_AI_SESSION_STATE.
+type AISessionStateSnapshot struct {
+	Channels map[string]AISessionChannelState `json:"channels"`
 }
 
 // DefaultConfig mengembalikan nilai bawaan yang aman (nonaktif, fokus XAUUSD).

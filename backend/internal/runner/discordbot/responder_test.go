@@ -2,6 +2,7 @@ package discordbot
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"strings"
@@ -455,5 +456,95 @@ func TestSanitizePublicSignalText_ReplacesInternalEnums(t *testing.T) {
 	}
 	if !strings.Contains(got, "Model 3") || !strings.Contains(got, "Model 1") || !strings.Contains(got, "Model 2") {
 		t.Fatalf("terjemahan enum tidak sesuai: %s", got)
+	}
+}
+
+func TestResponder_SessionQuotaPersistsAcrossRestart(t *testing.T) {
+	var savedRaw string
+	api := &fakeDiscordAPI{}
+	llm := &fakeLLM{reply: "Siap bro."}
+
+	r1, err := NewResponder(api, nil, llm, testLogger(), Config{
+		AllowedChannels: []string{"ch-1"},
+		Cooldown:        time.Millisecond,
+		WindowHours:     5,
+		WindowLimit:     50,
+		UserWindowLimit: 10,
+		SystemPrompt:    "system",
+		SaveSessionState: func(_ context.Context, raw string) error {
+			savedRaw = raw
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewResponder r1: %v", err)
+	}
+
+	r1.HandleMessage(context.Background(), "BOT1", IncomingMessage{
+		ID: "m1", ChannelID: "ch-1", AuthorID: "U1", AuthorUsername: "user1",
+		Content: "<@BOT1> cek 1", Mentions: []string{"BOT1"},
+	})
+	r1.HandleMessage(context.Background(), "BOT1", IncomingMessage{
+		ID: "m2", ChannelID: "ch-1", AuthorID: "U2", AuthorUsername: "user2",
+		Content: "<@BOT1> cek 2", Mentions: []string{"BOT1"},
+	})
+
+	if savedRaw == "" {
+		t.Fatalf("snapshot sesi seharusnya tersimpan setelah konsumsi kuota")
+	}
+	snapBefore := r1.SessionQuotaSnapshot(context.Background())
+	if snapBefore.WindowUsed != 2 || snapBefore.ActiveUsers != 2 {
+		t.Fatalf("r1 snapshot salah: used=%d users=%d", snapBefore.WindowUsed, snapBefore.ActiveUsers)
+	}
+
+	// Tambahkan satu channel kedaluwarsa ke snapshot untuk memastikan tidak ikut dipulihkan.
+	var parsed discord.AISessionStateSnapshot
+	if err := json.Unmarshal([]byte(savedRaw), &parsed); err != nil {
+		t.Fatalf("unmarshal snapshot: %v", err)
+	}
+	parsed.Channels["ch-expired"] = discord.AISessionChannelState{
+		StartedAt: time.Now().UTC().Add(-10 * time.Hour).Format(time.RFC3339),
+		EndsAt:    time.Now().UTC().Add(-5 * time.Hour).Format(time.RFC3339),
+		Used:      99,
+		UserUsed:  map[string]int{"U9": 99},
+	}
+	withExpired, _ := json.Marshal(parsed)
+
+	// Simulasi restart runner: buat Responder baru dari snapshot yang sama.
+	r2, err := NewResponder(api, nil, llm, testLogger(), Config{
+		AllowedChannels: []string{"ch-1"},
+		Cooldown:        time.Millisecond,
+		WindowHours:     5,
+		WindowLimit:     50,
+		UserWindowLimit: 10,
+		SystemPrompt:    "system",
+		LoadSessionState: func(_ context.Context) (string, error) {
+			return string(withExpired), nil
+		},
+		SaveSessionState: func(_ context.Context, raw string) error {
+			savedRaw = raw
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewResponder r2: %v", err)
+	}
+
+	snapAfter := r2.SessionQuotaSnapshot(context.Background())
+	if !snapAfter.WindowActive || snapAfter.WindowUsed != 2 || snapAfter.ActiveUsers != 2 {
+		t.Fatalf("r2 gagal pulihkan kuota aktif (dan buang yang expired): %+v", snapAfter)
+	}
+	if snapAfter.WindowEndsAt != snapBefore.WindowEndsAt {
+		t.Fatalf("window_ends_at berubah setelah restart: before=%s after=%s", snapBefore.WindowEndsAt, snapAfter.WindowEndsAt)
+	}
+
+	// Pesan baru dari U1 harus melanjutkan counter ke 3 dengan active_users tetap 2.
+	r2.HandleMessage(context.Background(), "BOT1", IncomingMessage{
+		ID: "m3", ChannelID: "ch-1", AuthorID: "U1", AuthorUsername: "user1",
+		Content: "<@BOT1> cek 3", Mentions: []string{"BOT1"},
+	})
+	snapFinal := r2.SessionQuotaSnapshot(context.Background())
+	if snapFinal.WindowUsed != 3 || snapFinal.ActiveUsers != 2 {
+		t.Fatalf("counter setelah restart tidak berlanjut benar: %+v", snapFinal)
 	}
 }

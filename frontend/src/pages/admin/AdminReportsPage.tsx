@@ -362,11 +362,11 @@ export default function AdminReportsPage() {
                             tabIndex={0}
                             role="link"
                             aria-label={`Lihat daftar pengguna paket ${planLabelClean(item.tier)}`}
-                            onClick={() => navigate(`/admin/users?tier=${encodeURIComponent(item.tier)}`)}
+                            onClick={() => navigate(`/admin/pengguna?tier=${encodeURIComponent(item.tier)}`)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault()
-                                navigate(`/admin/users?tier=${encodeURIComponent(item.tier)}`)
+                                navigate(`/admin/pengguna?tier=${encodeURIComponent(item.tier)}`)
                               }
                             }}
                             className="group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

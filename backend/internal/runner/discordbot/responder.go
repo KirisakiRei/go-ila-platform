@@ -138,8 +138,10 @@ type Config struct {
 	WindowHours     int
 	WindowLimit     int
 	UserWindowLimit int // 0 = pakai bawaan (15); nilai < 0 = nonaktif (murni sharing channel).
-	SettingsLoader  func(ctx context.Context) (AIQuotaPolicy, error)
-	LLMTimeout      time.Duration
+	SettingsLoader   func(ctx context.Context) (AIQuotaPolicy, error)
+	LoadSessionState func(ctx context.Context) (string, error)
+	SaveSessionState func(ctx context.Context, raw string) error
+	LLMTimeout       time.Duration
 	SystemPrompt    string // Opsional untuk test; kosong -> muat knowledge/discord/*.md + ila2/*.md.
 
 	// ToolLLM mengaktifkan jalur lengkap: 5 tool read-only ILA 2.0, vision cross-check,
@@ -168,13 +170,15 @@ type Responder struct {
 	allowedCh    map[string]struct{}
 	cooldown     time.Duration
 	llmTimeout   time.Duration
-	basePolicy   AIQuotaPolicy
-	policyLoader func(ctx context.Context) (AIQuotaPolicy, error)
-	queueSem     chan struct{}
-	workerSem    chan struct{}
-	now          func() time.Time
-	wib          *time.Location
+	basePolicy       AIQuotaPolicy
+	policyLoader     func(ctx context.Context) (AIQuotaPolicy, error)
+	saveSessionState func(ctx context.Context, raw string) error
+	queueSem         chan struct{}
+	workerSem        chan struct{}
+	now              func() time.Time
+	wib              *time.Location
 
+	persistMu       sync.Mutex
 	mu              sync.Mutex
 	inFlight        map[string]bool
 	lastReply       map[string]time.Time
@@ -260,34 +264,39 @@ func NewResponder(api DiscordAPI, signals SignalLookup, llm LLMClient, logger *s
 		toolDefs = discordToolDefinitions()
 	}
 
-	return &Responder{
-		discord:      api,
-		signals:      signals,
-		llm:          llm,
-		toolLLM:      cfg.ToolLLM,
-		modelName:    strings.TrimSpace(cfg.Model),
-		compactModel: compactModel,
-		tools:        toolExec,
-		toolDefs:     toolDefs,
-		memory:       newChannelMemoryStore(maxHistoryBuckets, channelIdleReset, wib, nowFn),
-		imageHTTP:    newSafeImageHTTPClient(),
-		logger:       logger,
-		systemPrompt: sysPrompt,
-		allowedCh:    allowed,
-		cooldown:     cooldown,
-		llmTimeout:   llmTimeout,
-		basePolicy:   basePolicy,
-		policyLoader: cfg.SettingsLoader,
-		queueSem:     make(chan struct{}, concurrency+queueSize),
-		workerSem:    make(chan struct{}, concurrency),
-		now:          nowFn,
-		wib:          wib,
-		inFlight:     make(map[string]bool),
-		lastReply:    make(map[string]time.Time),
-		lastTyping:   make(map[string]time.Time),
-		windows:      make(map[string]*channelWindowState),
-		cachedPolicy: basePolicy,
-	}, nil
+	r := &Responder{
+		discord:          api,
+		signals:          signals,
+		llm:              llm,
+		toolLLM:          cfg.ToolLLM,
+		modelName:        strings.TrimSpace(cfg.Model),
+		compactModel:     compactModel,
+		tools:            toolExec,
+		toolDefs:         toolDefs,
+		memory:           newChannelMemoryStore(maxHistoryBuckets, channelIdleReset, wib, nowFn),
+		imageHTTP:        newSafeImageHTTPClient(),
+		logger:           logger,
+		systemPrompt:     sysPrompt,
+		allowedCh:        allowed,
+		cooldown:         cooldown,
+		llmTimeout:       llmTimeout,
+		basePolicy:       basePolicy,
+		policyLoader:     cfg.SettingsLoader,
+		saveSessionState: cfg.SaveSessionState,
+		queueSem:         make(chan struct{}, concurrency+queueSize),
+		workerSem:        make(chan struct{}, concurrency),
+		now:              nowFn,
+		wib:              wib,
+		inFlight:         make(map[string]bool),
+		lastReply:        make(map[string]time.Time),
+		lastTyping:       make(map[string]time.Time),
+		windows:          make(map[string]*channelWindowState),
+		cachedPolicy:     basePolicy,
+	}
+	if cfg.LoadSessionState != nil {
+		r.restoreSessionState(cfg.LoadSessionState)
+	}
+	return r, nil
 }
 
 // HandleMessage mengevaluasi satu pesan Discord dan membalas jika lolos seluruh gerbang.
@@ -934,6 +943,14 @@ func (r *Responder) releaseUserSlot(userID string) {
 }
 
 func (r *Responder) consumeSessionQuota(channelID, userID string, policy AIQuotaPolicy) (string, time.Time, bool) {
+	reason, endsAt, shouldReply, consumed := r.consumeSessionQuotaLocked(channelID, userID, policy)
+	if consumed {
+		r.persistSessionState()
+	}
+	return reason, endsAt, shouldReply
+}
+
+func (r *Responder) consumeSessionQuotaLocked(channelID, userID string, policy AIQuotaPolicy) (string, time.Time, bool, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -963,7 +980,7 @@ func (r *Responder) consumeSessionQuota(channelID, userID string, policy AIQuota
 		if shouldReply {
 			st.lastChannelNotice = now
 		}
-		return "channel_window_limit", st.endsAt, shouldReply
+		return "channel_window_limit", st.endsAt, shouldReply, false
 	}
 
 	if policy.UserWindowLimit > 0 && st.userUsed[userID] >= policy.UserWindowLimit {
@@ -971,12 +988,113 @@ func (r *Responder) consumeSessionQuota(channelID, userID string, policy AIQuota
 		if shouldReply {
 			st.userNoticeSent[userID] = true
 		}
-		return "user_window_limit", st.endsAt, shouldReply
+		return "user_window_limit", st.endsAt, shouldReply, false
 	}
 
 	st.used++
 	st.userUsed[userID]++
-	return "", st.endsAt, false
+	return "", st.endsAt, false, true
+}
+
+func (r *Responder) restoreSessionState(loader func(ctx context.Context) (string, error)) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	raw, err := loader(ctx)
+	if err != nil {
+		r.logger.Warn("gagal memuat snapshot kuota sesi discord ai", "error", err.Error())
+		return
+	}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return
+	}
+
+	var snap discord.AISessionStateSnapshot
+	if err := json.Unmarshal([]byte(raw), &snap); err != nil {
+		r.logger.Warn("snapshot kuota sesi discord ai tidak valid, diabaikan", "error", err.Error())
+		return
+	}
+
+	now := r.now()
+	restored := 0
+	r.mu.Lock()
+	for chID, ch := range snap.Channels {
+		if strings.TrimSpace(chID) == "" || ch.Used <= 0 {
+			continue
+		}
+		startedAt, errStart := time.Parse(time.RFC3339, ch.StartedAt)
+		endsAt, errEnd := time.Parse(time.RFC3339, ch.EndsAt)
+		if errStart != nil || errEnd != nil || !now.Before(endsAt) {
+			continue
+		}
+		users := make(map[string]int, len(ch.UserUsed))
+		for uid, cnt := range ch.UserUsed {
+			if strings.TrimSpace(uid) != "" && cnt > 0 {
+				users[uid] = cnt
+			}
+		}
+		r.windows[chID] = &channelWindowState{
+			startedAt:      startedAt,
+			endsAt:         endsAt,
+			used:           ch.Used,
+			userUsed:       users,
+			userNoticeSent: make(map[string]bool),
+		}
+		restored++
+	}
+	r.mu.Unlock()
+
+	if restored > 0 {
+		r.logger.Info("snapshot kuota sesi discord ai dipulihkan", "channels", restored)
+	}
+}
+
+func (r *Responder) persistSessionState() {
+	if r.saveSessionState == nil {
+		return
+	}
+
+	// Serialisasi penulisan agar snapshot terbaru tidak tertimpa goroutine yang lebih lama.
+	r.persistMu.Lock()
+	defer r.persistMu.Unlock()
+
+	now := r.now()
+	snap := discord.AISessionStateSnapshot{
+		Channels: make(map[string]discord.AISessionChannelState),
+	}
+
+	r.mu.Lock()
+	for chID, st := range r.windows {
+		if st == nil || st.used <= 0 || !now.Before(st.endsAt) {
+			continue
+		}
+		users := make(map[string]int, len(st.userUsed))
+		for uid, cnt := range st.userUsed {
+			if cnt > 0 {
+				users[uid] = cnt
+			}
+		}
+		snap.Channels[chID] = discord.AISessionChannelState{
+			StartedAt: st.startedAt.UTC().Format(time.RFC3339),
+			EndsAt:    st.endsAt.UTC().Format(time.RFC3339),
+			Used:      st.used,
+			UserUsed:  users,
+		}
+	}
+	r.mu.Unlock()
+
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		r.logger.Warn("gagal menyusun snapshot kuota sesi discord ai", "error", err.Error())
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := r.saveSessionState(ctx, string(raw)); err != nil {
+		r.logger.Warn("gagal menyimpan snapshot kuota sesi discord ai", "error", err.Error())
+	}
 }
 
 // SessionQuotaSnapshot mengembalikan status real-time kuota sesi ILA AI untuk panel Admin.

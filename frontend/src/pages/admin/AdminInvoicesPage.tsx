@@ -414,7 +414,7 @@ function InvoiceDetailDrawer({
       footer={
         <div className="flex items-center justify-between gap-2">
           <Link
-            to={`/admin/users/${invoice.user_id}`}
+            to={`/admin/pengguna/${invoice.user_id}`}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground underline-offset-4 hover:underline"
           >
             <span>Buka profil pengguna</span>

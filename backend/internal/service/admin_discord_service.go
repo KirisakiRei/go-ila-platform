@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ type AdminDiscordService interface {
 	UpdateConfig(ctx context.Context, actor AdminActor, req dto.UpdateDiscordSignalConfigRequest) (*dto.DiscordSignalConfigResponse, error)
 	SendTestSignal(ctx context.Context, actor AdminActor) error
 	SendTestRecap(ctx context.Context, actor AdminActor) error
+	BroadcastsPaged(ctx context.Context, filter repository.DiscordBroadcastFilter) ([]dto.DiscordBroadcastItem, dto.PaginationMeta, error)
 }
 
 // DiscordStore adalah kontrak data yang dibutuhkan AdminDiscordService.
@@ -37,6 +39,7 @@ type DiscordStore interface {
 	CountSentByCycleOnDate(ctx context.Context, dateWIB string) (map[string]int64, error)
 	ListForRecapDate(ctx context.Context, dateWIB string) ([]repository.DiscordBroadcastView, error)
 	ListRecent(ctx context.Context, limit int) ([]repository.DiscordBroadcastView, error)
+	ListBroadcastsPaged(ctx context.Context, filter repository.DiscordBroadcastFilter) ([]repository.DiscordBroadcastView, int64, error)
 }
 
 // DiscordPairLister mengambil daftar pair aktif dari katalog untuk pilihan filter.
@@ -145,31 +148,14 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 	if err != nil {
 		return nil, err
 	}
-	recent := make([]dto.DiscordBroadcastItem, 0, len(recentRows))
-	for _, r := range recentRows {
-		recent = append(recent, dto.DiscordBroadcastItem{
-			ID:              r.ID,
-			SignalID:        r.SignalID,
-			Symbol:          r.Symbol,
-			FeedSource:      r.FeedSource,
-			StrategyVersion: r.StrategyVersion,
-			Htf:             r.Htf,
-			Ltf:             r.Ltf,
-			Direction:       r.Direction,
-			EntryPrice:      r.EntryPrice,
-			StopLoss:        r.StopLoss,
-			TakeProfit:      r.TakeProfit,
-			RiskReward:      r.RiskReward,
-			SentDate:        r.SentDate,
-			SentAt:          r.SentAt.UTC().Format(time.RFC3339),
-			EvalStatus:      r.EvalStatus,
-			EvalRLower:      r.EvalRLower,
-		})
-	}
+	recent := toDiscordBroadcastItems(recentRows)
 
 	var aiStatus *discord.AIQuotaStatus
 	if s.aiQuota != nil {
-		if st, stErr := s.aiQuota.DiscordAIQuota(ctx); stErr == nil && st != nil {
+		st, stErr := s.aiQuota.DiscordAIQuota(ctx)
+		if stErr != nil {
+			slog.Warn("gagal membaca status kuota ILA AI dari runner", "error", stErr.Error())
+		} else if st != nil {
 			aiStatus = st
 		}
 	}
@@ -201,6 +187,52 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 		AvailableCycles:     discord.KnownCycles,
 		RecentBroadcasts:    recent,
 	}, nil
+}
+
+func toDiscordBroadcastItems(rows []repository.DiscordBroadcastView) []dto.DiscordBroadcastItem {
+	items := make([]dto.DiscordBroadcastItem, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, dto.DiscordBroadcastItem{
+			ID:              r.ID,
+			SignalID:        r.SignalID,
+			Symbol:          r.Symbol,
+			FeedSource:      r.FeedSource,
+			StrategyVersion: r.StrategyVersion,
+			Htf:             r.Htf,
+			Ltf:             r.Ltf,
+			Direction:       r.Direction,
+			EntryPrice:      r.EntryPrice,
+			StopLoss:        r.StopLoss,
+			TakeProfit:      r.TakeProfit,
+			RiskReward:      r.RiskReward,
+			SentDate:        r.SentDate,
+			SentAt:          r.SentAt.UTC().Format(time.RFC3339),
+			EvalStatus:      r.EvalStatus,
+			EvalRLower:      r.EvalRLower,
+		})
+	}
+	return items
+}
+
+func (s *adminDiscordService) BroadcastsPaged(ctx context.Context, filter repository.DiscordBroadcastFilter) ([]dto.DiscordBroadcastItem, dto.PaginationMeta, error) {
+	if filter.Page < 1 {
+		filter.Page = 1
+	}
+	if filter.PerPage < 1 {
+		filter.PerPage = 10
+	}
+	if filter.PerPage > 100 {
+		filter.PerPage = 100
+	}
+	rows, total, err := s.store.ListBroadcastsPaged(ctx, filter)
+	if err != nil {
+		return nil, dto.PaginationMeta{}, err
+	}
+	meta := dto.NewPaginationMeta(dto.PaginationQuery{
+		Page:    filter.Page,
+		PerPage: filter.PerPage,
+	}, total)
+	return toDiscordBroadcastItems(rows), meta, nil
 }
 
 func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor, req dto.UpdateDiscordSignalConfigRequest) (*dto.DiscordSignalConfigResponse, error) {

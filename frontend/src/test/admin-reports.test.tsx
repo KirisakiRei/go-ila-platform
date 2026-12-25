@@ -21,7 +21,7 @@ function renderReports(permissions: string[] = ['billing.view', 'billing.export'
         <AdminAuthProvider>
           <Routes>
             <Route path="/admin/reports" element={<AdminReportsPage />} />
-            <Route path="/admin/users" element={<div>Halaman Pengguna</div>} />
+            <Route path="/admin/pengguna" element={<div>Halaman Pengguna</div>} />
           </Routes>
         </AdminAuthProvider>
       </MemoryRouter>

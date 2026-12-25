@@ -382,6 +382,12 @@ func main() {
 					Cooldown:        time.Duration(parsed.AIUserCooldownSec) * time.Second,
 				}, nil
 			},
+			LoadSessionState: func(lctx context.Context) (string, error) {
+				return discordRepo.LoadSetting(lctx, discord.SettingKeyAISessionState)
+			},
+			SaveSessionState: func(sctx context.Context, raw string) error {
+				return discordRepo.SaveSetting(sctx, discord.SettingKeyAISessionState, raw, "auto-sync kuota sesi ILA AI", "system:runner")
+			},
 			ToolLLM:      toolLLM,
 			Model:           cfg.AIModel,
 			CompactModel:    cfg.AICompactModel,

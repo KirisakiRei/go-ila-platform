@@ -1,7 +1,8 @@
-import { request } from './http'
+import { request, requestList } from './http'
 import type {
   AnnouncementItem,
   BrokerHealth,
+  DiscordBroadcastItem,
   DiscordSignalConfig,
   EngineOverview,
   FaqItem,
@@ -45,6 +46,17 @@ export const adminSystemApi = {
     confirm?: string
   }) => request<MaintenanceState>(`${ADMIN}/system/mode`, { method: 'PUT', body: payload }),
   discordConfig: () => request<DiscordSignalConfig>(`${ADMIN}/system/discord`),
+  discordBroadcasts: (
+    params: { page?: number; per_page?: number; symbol?: string; status?: string } = {},
+  ) =>
+    requestList<DiscordBroadcastItem>(`${ADMIN}/system/discord/broadcasts`, {
+      query: {
+        page: params.page,
+        per_page: params.per_page,
+        symbol: params.symbol || undefined,
+        status: params.status || undefined,
+      },
+    }),
   updateDiscordConfig: (payload: UpdateDiscordSignalConfigPayload) =>
     request<DiscordSignalConfig>(`${ADMIN}/system/discord`, { method: 'PUT', body: payload }),
   testDiscordSignal: () =>

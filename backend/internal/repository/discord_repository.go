@@ -232,6 +232,70 @@ func (r *DiscordRepository) ListRecent(ctx context.Context, limit int) ([]Discor
 	return rows, nil
 }
 
+// DiscordBroadcastFilter menyaring riwayat siaran Discord dengan paginasi server.
+type DiscordBroadcastFilter struct {
+	Symbol     string
+	EvalStatus string
+	Page       int
+	PerPage    int
+}
+
+// ListBroadcastsPaged mengambil riwayat kiriman Discord terpaginasi beserta total baris.
+func (r *DiscordRepository) ListBroadcastsPaged(ctx context.Context, filter DiscordBroadcastFilter) ([]DiscordBroadcastView, int64, error) {
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	perPage := filter.PerPage
+	if perPage < 1 {
+		perPage = 10
+	}
+	if perPage > 100 {
+		perPage = 100
+	}
+
+	base := r.db.WithContext(ctx).
+		Table("discord_broadcast AS db").
+		Joins("LEFT JOIN signal AS s ON s.signal_id = db.signal_id")
+
+	if sym := strings.ToUpper(strings.TrimSpace(filter.Symbol)); sym != "" {
+		base = base.Where("UPPER(db.symbol) = ?", sym)
+	}
+	switch status := strings.ToUpper(strings.TrimSpace(filter.EvalStatus)); status {
+	case "TP", "SL", "NO_ENTRY":
+		base = base.Where("UPPER(COALESCE(s.setup_eval_status, '')) = ?", status)
+	case "RUNNING":
+		base = base.Where("UPPER(COALESCE(s.setup_eval_status, '')) NOT IN ('TP', 'SL', 'NO_ENTRY')")
+	}
+
+	var total int64
+	if err := base.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("menghitung riwayat siaran discord: %w", err)
+	}
+	if total == 0 {
+		return []DiscordBroadcastView{}, 0, nil
+	}
+
+	var rows []DiscordBroadcastView
+	err := base.
+		Select(`db.id, db.signal_id, db.symbol, db.feed_source, db.strategy_version,
+			db.htf, db.ltf, db.direction, db.entry_price, db.stop_loss, db.take_profit,
+			db.risk_reward, db.daily_seq, db.cycle_seq, db.cycle_limit,
+			db.message_id, db.channel_id, db.guild_id, db.outcome_status, db.outcome_notified_at,
+			db.sent_date, db.sent_at,
+			COALESCE(s.setup_eval_status, '') AS eval_status,
+			COALESCE(s.setup_eval_r_lower, 0) AS eval_r_lower,
+			s.setup_eval_at AS eval_at`).
+		Order("db.sent_at DESC").
+		Limit(perPage).
+		Offset((page - 1) * perPage).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, 0, fmt.Errorf("membaca riwayat siaran discord terpaginasi: %w", err)
+	}
+	return rows, total, nil
+}
+
 // ListPendingOutcomeAlerts mengambil siaran Discord terbaru yang sinyal aslinya
 // sudah berstatus TP atau SL namun alert hasilnya belum pernah dikirim.
 func (r *DiscordRepository) ListPendingOutcomeAlerts(ctx context.Context, since time.Time, limit int) ([]DiscordBroadcastView, error) {

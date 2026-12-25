@@ -8,6 +8,7 @@ import (
 	"ila/backend/internal/authz"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/middleware"
+	"ila/backend/internal/repository"
 	"ila/backend/internal/service"
 	"ila/backend/pkg/httpx"
 )
@@ -56,6 +57,7 @@ func (h *AdminSystemHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 
 	if h.discord != nil {
 		g.GET("/system/discord", guard(http.MethodGet, "/system/discord", authz.SystemSettings), h.DiscordConfig)
+		g.GET("/system/discord/broadcasts", guard(http.MethodGet, "/system/discord/broadcasts", authz.SystemSettings), h.DiscordBroadcasts)
 		g.PUT("/system/discord", guard(http.MethodPut, "/system/discord", authz.SystemSettings), h.UpdateDiscordConfig)
 		g.POST("/system/discord/test-signal", guard(http.MethodPost, "/system/discord/test-signal", authz.SystemSettings), h.TestDiscordSignal)
 		g.POST("/system/discord/test-recap", guard(http.MethodPost, "/system/discord/test-recap", authz.SystemSettings), h.TestDiscordRecap)
@@ -177,6 +179,22 @@ func (h *AdminSystemHandler) DiscordConfig(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Pengaturan siaran Discord", result)
+}
+
+// DiscordBroadcasts menangani GET /api/v1/admin/system/discord/broadcasts.
+func (h *AdminSystemHandler) DiscordBroadcasts(c *gin.Context) {
+	q := parseAdminPagination(c)
+	items, meta, err := h.discord.BroadcastsPaged(c.Request.Context(), repository.DiscordBroadcastFilter{
+		Symbol:     c.Query("symbol"),
+		EvalStatus: c.Query("status"),
+		Page:       q.Page,
+		PerPage:    q.PerPage,
+	})
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OKWithMeta(c, "Riwayat siaran Discord", items, meta)
 }
 
 // UpdateDiscordConfig menangani PUT /api/v1/admin/system/discord.

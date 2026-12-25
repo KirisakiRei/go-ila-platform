@@ -43,6 +43,39 @@ func (m *memDiscordStore) ListRecent(_ context.Context, _ int) ([]repository.Dis
 	return m.recent, nil
 }
 
+func (m *memDiscordStore) ListBroadcastsPaged(_ context.Context, filter repository.DiscordBroadcastFilter) ([]repository.DiscordBroadcastView, int64, error) {
+	filtered := make([]repository.DiscordBroadcastView, 0, len(m.recent))
+	sym := strings.ToUpper(strings.TrimSpace(filter.Symbol))
+	st := strings.ToUpper(strings.TrimSpace(filter.EvalStatus))
+	for _, r := range m.recent {
+		if sym != "" && strings.ToUpper(r.Symbol) != sym {
+			continue
+		}
+		ev := strings.ToUpper(strings.TrimSpace(r.EvalStatus))
+		switch st {
+		case "TP", "SL", "NO_ENTRY":
+			if ev != st {
+				continue
+			}
+		case "RUNNING":
+			if ev == "TP" || ev == "SL" || ev == "NO_ENTRY" {
+				continue
+			}
+		}
+		filtered = append(filtered, r)
+	}
+	total := int64(len(filtered))
+	start := (filter.Page - 1) * filter.PerPage
+	if start < 0 || start >= len(filtered) {
+		return []repository.DiscordBroadcastView{}, total, nil
+	}
+	end := start + filter.PerPage
+	if end > len(filtered) {
+		end = len(filtered)
+	}
+	return filtered[start:end], total, nil
+}
+
 type fakeDiscordSender struct {
 	embeds []discord.Embed
 }
@@ -216,5 +249,47 @@ func TestAdminDiscordService_AIQuotaSettingsDefaultsAndUpdates(t *testing.T) {
 	}
 	if preserved.AIWindowHours != 4 || preserved.AIWindowLimit != 150 || preserved.AIUserWindowLimit != 0 || preserved.AIUserCooldownSec != 30 {
 		t.Fatalf("nilai kuota AI tertimpa saat field di-omit: %+v", preserved)
+	}
+}
+
+func TestAdminDiscordService_BroadcastsPaged(t *testing.T) {
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	store := &memDiscordStore{
+		settings: map[string]string{},
+		recent: []repository.DiscordBroadcastView{
+			{ID: "b1", SignalID: "s1", Symbol: "XAUUSD", EvalStatus: "TP", EvalRLower: 2.0, SentAt: now},
+			{ID: "b2", SignalID: "s2", Symbol: "XAUUSD", EvalStatus: "", SentAt: now.Add(-time.Hour)},
+			{ID: "b3", SignalID: "s3", Symbol: "EURUSD", EvalStatus: "SL", SentAt: now.Add(-2 * time.Hour)},
+			{ID: "b4", SignalID: "s4", Symbol: "XAUUSD", EvalStatus: "TP", EvalRLower: 2.5, SentAt: now.Add(-3 * time.Hour)},
+		},
+	}
+	svc := NewAdminDiscordService(store, nil, &fakeDiscordSender{}, nil, nil)
+
+	items, meta, err := svc.BroadcastsPaged(context.Background(), repository.DiscordBroadcastFilter{
+		Symbol:     "xauusd",
+		EvalStatus: "TP",
+		Page:       1,
+		PerPage:    1,
+	})
+	if err != nil {
+		t.Fatalf("BroadcastsPaged gagal: %v", err)
+	}
+	if len(items) != 1 || items[0].ID != "b1" {
+		t.Fatalf("hasil halaman 1 tidak sesuai: %+v", items)
+	}
+	if meta.TotalItems != 2 || meta.TotalPages != 2 || meta.CurrentPage != 1 || meta.PerPage != 1 {
+		t.Fatalf("metadata paginasi tidak sesuai: %+v", meta)
+	}
+
+	running, runMeta, err := svc.BroadcastsPaged(context.Background(), repository.DiscordBroadcastFilter{
+		EvalStatus: "RUNNING",
+		Page:       1,
+		PerPage:    10,
+	})
+	if err != nil {
+		t.Fatalf("BroadcastsPaged RUNNING gagal: %v", err)
+	}
+	if len(running) != 1 || running[0].ID != "b2" || runMeta.TotalItems != 1 {
+		t.Fatalf("filter RUNNING tidak sesuai: items=%+v meta=%+v", running, runMeta)
 	}
 }
