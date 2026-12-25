@@ -81,6 +81,8 @@ type SignalResponse struct {
 	RejectReason string          `json:"reject_reason,omitempty"`
 	HtfSweep     *SignalHtfSweep `json:"htf_sweep,omitempty"`
 	Cisd         *SignalCISD     `json:"cisd,omitempty"`
+	QuarterInfo  string          `json:"quarter_info,omitempty"`
+	SSMTResult   string          `json:"ssmt_result,omitempty"`
 	PublishedAt  time.Time       `json:"published_at"`
 	// UpdatedAt adalah kapan baris sinyal terakhir diperbarui (mis. ringkasan
 	// dan masa berlaku disegarkan engine). UI memakainya untuk label "Update"

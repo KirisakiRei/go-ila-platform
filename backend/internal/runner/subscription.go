@@ -78,11 +78,9 @@ type Requirement struct {
 }
 
 // smtStrategies adalah strategi yang evaluasinya membandingkan instrumen
-// korelasi (Smart Money Technique). Hanya strategi ini yang membuat Runner
-// meminta feed tambahan ke engine; strategi lain cukup simbol yang dilanggan.
-var smtStrategies = map[string]bool{
-	"ila-3.0": true,
-}
+// korelasi (Smart Money Technique). New ILA 3.0 menggunakan Quarterly Theory
+// SSMT mandiri pada satu simbol sehingga tidak menarik feed korelasi tambahan.
+var smtStrategies = map[string]bool{}
 
 // ComputeRequirements menyusun daftar (symbol, strategy) yang perlu dihitung
 // engine, berdasarkan user aktif, tier, dan pilihan strategi mereka.

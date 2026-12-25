@@ -180,7 +180,7 @@ func (r *runnerRepository) UpsertSignal(ctx context.Context, signal *model.Signa
 	// konteks struktur (HTF sweep, CISD, versi engine) wajib ikut diperbarui
 	// agar tidak macet di arah setup lama.
 	cols := []string{
-		"summary", "next_action", "expires_at", "feed_source", "updated_at",
+		"summary", "next_action", "expires_at", "feed_source", "quarter_info", "ssmt_result", "updated_at",
 	}
 	if model.IsWaitingSignalStatus(signal.Status) {
 		cols = append(cols,

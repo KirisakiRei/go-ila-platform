@@ -6,9 +6,10 @@ export const SIGNAL_LABEL: Record<SignalStatus, string> = {
   WAIT_HTF_SWEEP: 'Pantau HTF',
   WAIT_HTF_CANDLE_CLOSE: 'Konfirmasi HTF',
   WAIT_LTF_CISD: 'Menunggu CISD',
-  // Tahapan ILA 3.0. Tanpa label ini badge status tampil kosong karena engine
-  // mengirim nilai baru yang belum dikenal frontend.
+  // Tahapan ILA 3.0 (New ILA 3.0: HTF Key Level -> SSMT -> LTF CISD, plus legacy).
   WAIT_ILA3_HTF_KEY_LEVEL: 'Pantau key level HTF',
+  WAIT_ILA3_SSMT: 'Menunggu SSMT',
+  WAIT_ILA3_CISD: 'Menunggu CISD',
   WAIT_ILA3_MTF_REVERSAL: 'Menunggu reversal MTF',
   WAIT_ILA3_LTF_CISD_1: 'Menunggu CISD LTF (1)',
   ILA3_EXPANSION_1_ACTIVE: 'Ekspansi 1 aktif',
@@ -37,6 +38,8 @@ export const SIGNAL_TONE: Record<SignalStatus, 'solid' | 'outline' | 'neutral' |
   WAIT_HTF_CANDLE_CLOSE: 'outline',
   WAIT_LTF_CISD: 'outline',
   WAIT_ILA3_HTF_KEY_LEVEL: 'neutral',
+  WAIT_ILA3_SSMT: 'outline',
+  WAIT_ILA3_CISD: 'outline',
   WAIT_ILA3_MTF_REVERSAL: 'outline',
   WAIT_ILA3_LTF_CISD_1: 'outline',
   ILA3_EXPANSION_1_ACTIVE: 'outline',
@@ -78,25 +81,17 @@ export function getCycleBadge(strategy: string, htf: string, ltf: string): strin
     return null
   }
   if (strategy !== 'ila-3.0') return null
-  if ((h === '4H' || h === 'H4') && (l === '5M' || l === 'M5')) return 'Daily · New Day'
-  if ((h === 'D' || h === 'D1' || h === '1D') && (l === '15M' || l === 'M15')) return 'Weekly · New Week'
-  if ((h === '1H' || h === 'H1') && (l === '5M' || l === 'M5')) return '90M · Intraday'
-  if ((h === 'W' || h === 'W1' || h === '1W') && (l === '1H' || l === 'H1')) return 'Monthly · New Month'
+  if ((h === 'Q' || h === 'Q1') && (l === 'W' || l === 'W1' || l === '1W')) return 'Yearly Cycle'
+  if ((h === 'MN' || h === 'MN1') && (l === 'D' || l === 'D1' || l === '1D')) return 'Quarterly Cycle'
+  if ((h === 'W' || h === 'W1' || h === '1W') && (l === '4H' || l === 'H4')) return 'Monthly Cycle'
+  if ((h === 'D' || h === 'D1' || h === '1D') && (l === '1H' || l === 'H1')) return 'Weekly Cycle'
+  if ((h === '4H' || h === 'H4') && (l === '15M' || l === 'M15')) return 'Daily Cycle'
+  if ((h === '1H' || h === 'H1') && (l === '5M' || l === 'M5')) return '90M Cycle'
+  if ((h === '15M' || h === 'M15') && (l === '1M' || l === 'M1')) return 'Micro Cycle'
   return null
 }
 
-/** Menentukan timeframe medium (MTF) dari ILA 3.0 berdasarkan HTF dan LTF */
-export function getIla3Mtf(htf: string, ltf: string): string {
-  const h = (htf || '').toUpperCase().replace(/\s+/g, '')
-  const l = (ltf || '').toUpperCase().replace(/\s+/g, '')
-  if ((h === '4H' || h === 'H4') && (l === '5M' || l === 'M5')) return '1H'
-  if ((h === 'D' || h === 'D1' || h === '1D') && (l === '15M' || l === 'M15')) return '4H'
-  if ((h === '1H' || h === 'H1') && (l === '5M' || l === 'M5')) return '15M'
-  if ((h === 'W' || h === 'W1' || h === '1W') && (l === '1H' || l === 'H1')) return '4H'
-  return 'MTF'
-}
-
-/** Menghitung progres langkah ILA 3.0 dari status sinyal */
+/** Menghitung progres langkah New ILA 3.0 (HTF Key Level -> SSMT -> LTF CISD) */
 export function getIla3Progress(status: string): { step: number; label: string } {
   const s = (status || '').toUpperCase()
   if (
@@ -110,11 +105,11 @@ export function getIla3Progress(status: string): { step: number; label: string }
   ) {
     return { step: 3, label: '3 / 3 Selesai (Setup Ready)' }
   }
-  if (s.includes('LTF') || s.includes('CISD')) {
-    return { step: 2, label: '2 / 3 Terkonfirmasi (LTF Trigger Phase)' }
+  if (s === 'WAIT_ILA3_CISD' || s.includes('LTF') || s.includes('CISD')) {
+    return { step: 2, label: '2 / 3 Terkonfirmasi (Menunggu CISD LTF)' }
   }
-  if (s.includes('MTF') || s.includes('REVERSAL') || s.includes('RETR')) {
-    return { step: 1, label: '1 / 3 Terkonfirmasi (MTF Alignment Phase)' }
+  if (s === 'WAIT_ILA3_SSMT' || s.includes('MTF') || s.includes('REVERSAL') || s.includes('RETR')) {
+    return { step: 1, label: '1 / 3 Asumsi Manipulasi (Menunggu SSMT)' }
   }
-  return { step: 0, label: '0 / 3 Memantau (HTF Key Level Phase)' }
+  return { step: 0, label: '0 / 3 Memantau (HTF Key Level)' }
 }

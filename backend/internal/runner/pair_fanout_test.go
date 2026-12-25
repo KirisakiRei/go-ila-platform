@@ -251,8 +251,9 @@ func newCorrelationService(store *fakeStore, gate runner.CorrelationGate) *runne
 	})
 }
 
-// Strategi SMT harus meminta feed instrumen pembanding ke engine.
-func TestComputeRequirements_Ila3MintaKorelasi(t *testing.T) {
+// New ILA 3.0 memakai Quarterly Theory SSMT pada satu simbol mandiri sehingga
+// tidak boleh menarik feed korelasi instrumen lain ke engine.
+func TestComputeRequirements_Ila3TidakMintaKorelasi(t *testing.T) {
 	store := newFakeStore()
 	store.users["u1"] = &model.User{Base: model.Base{ID: "u1"}, Tier: "plus", Status: "active"}
 	store.accounts["acct-u1"] = &model.BrokerAccount{
@@ -261,7 +262,6 @@ func TestComputeRequirements_Ila3MintaKorelasi(t *testing.T) {
 	store.subs = append(store.subs, model.Subscription{
 		UserID: "u1", Symbol: "XAUUSD", IsActive: true,
 	})
-	// Metode dipilih per akun; korelasi diuji lewat saklar ILA 3.0.
 	store.switches["XAUUSD|acct-u1"] = map[string]bool{"ila-2.0": true, "ila-3.0": true}
 	store.correlations["XAUUSD"] = []string{"XAGUSD", "XAUEUR"}
 
@@ -274,8 +274,8 @@ func TestComputeRequirements_Ila3MintaKorelasi(t *testing.T) {
 	}
 
 	got := reqs["ila-3.0"]
-	if strings.Join(got, ",") != "XAGUSD,XAUEUR,XAUUSD" {
-		t.Fatalf("ila-3.0 = %v, ingin XAGUSD,XAUEUR,XAUUSD", got)
+	if strings.Join(got, ",") != "XAUUSD" {
+		t.Fatalf("ila-3.0 = %v, ingin hanya XAUUSD", got)
 	}
 }
 
@@ -331,8 +331,8 @@ func TestComputeRequirements_KorelasiNonaktifDisaring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ComputeRequirements: %v", err)
 	}
-	if got := reqs["ila-3.0"]; strings.Join(got, ",") != "XAUEUR,XAUUSD" {
-		t.Fatalf("ila-3.0 = %v, ingin XAUEUR,XAUUSD", got)
+	if got := reqs["ila-3.0"]; strings.Join(got, ",") != "XAUUSD" {
+		t.Fatalf("ila-3.0 = %v, ingin hanya XAUUSD (tanpa korelasi)", got)
 	}
 }
 

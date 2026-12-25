@@ -13,7 +13,7 @@ import { priceDigits } from '@/lib/pricePrecision'
 import { useAccounts, useConfirmApproval, useDeclineApproval, useIssueApproval } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import type { Signal } from '@/types/api'
-import { getCycleBadge, getIla3Mtf } from '../lib/status'
+import { getCycleBadge } from '../lib/status'
 import { TimeframeBadge } from './TimeframeBadge'
 
 const CRYPTO_BASES = [
@@ -181,8 +181,6 @@ function SingleCallEntryCard({
   const sibuk = issue.isPending || konfirmasi.isPending || tolak.isPending
   const bisaDieksekusi = signal.can_confirm && !sisa.habis
 
-  const isILA3 = signal.strategy_version === 'ila-3.0'
-  const mtf = isILA3 ? getIla3Mtf(signal.htf, signal.ltf) : undefined
   const cycle = getCycleBadge(signal.strategy_version, signal.htf, signal.ltf)
   const digits = priceDigits(signal.symbol, signal.entry_price)
 
@@ -246,7 +244,7 @@ function SingleCallEntryCard({
             {signal.symbol}
           </span>
 
-          <TimeframeBadge htf={signal.htf} mtf={mtf} ltf={signal.ltf} />
+          <TimeframeBadge htf={signal.htf} ltf={signal.ltf} />
 
           <Badge variant="outline" className="font-mono text-[10px]">
             {signal.strategy_version}

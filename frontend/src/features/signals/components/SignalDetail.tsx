@@ -30,7 +30,8 @@ import {
   type Ila2StepState,
   type Ila2Substep,
 } from '../lib/ila2-progress'
-import { SIGNAL_LABEL, SIGNAL_TONE, getCycleBadge, getIla3Mtf, getIla3Progress } from '../lib/status'
+import { buildIla3Timeline } from '../lib/ila3-progress'
+import { SIGNAL_LABEL, SIGNAL_TONE, getCycleBadge } from '../lib/status'
 import { TimeframeBadge } from './TimeframeBadge'
 import { TombolEksekusi } from './TombolEksekusi'
 
@@ -212,9 +213,8 @@ function StepMarker({ state }: { state: Ila2StepState }) {
  */
 export function SignalDetail({ signal }: { signal: Signal }) {
   const isILA3 = signal.strategy_version === 'ila-3.0'
-  const ila3Mtf = isILA3 ? getIla3Mtf(signal.htf, signal.ltf) : undefined
   const cycleName = getCycleBadge(signal.strategy_version, signal.htf, signal.ltf)
-  const ila3Prog = isILA3 ? getIla3Progress(signal.status) : null
+  const ila3 = isILA3 ? buildIla3Timeline(signal) : null
   const ila2 = isILA3 ? null : buildIla2Timeline(signal)
   const digits = priceDigits(signal.symbol, signal.entry_price || signal.cisd?.cisd_level)
 
@@ -254,7 +254,7 @@ export function SignalDetail({ signal }: { signal: Signal }) {
             )}
           </div>
           <div className="flex items-center gap-2">
-            <TimeframeBadge htf={signal.htf} mtf={ila3Mtf} ltf={signal.ltf} />
+            <TimeframeBadge htf={signal.htf} ltf={signal.ltf} />
             <StatusPill tone={SIGNAL_TONE[signal.status]}>
               {SIGNAL_LABEL[signal.status]}
             </StatusPill>
@@ -272,147 +272,69 @@ export function SignalDetail({ signal }: { signal: Signal }) {
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {isILA3 ? 'Progres Radar Analisis' : `Progres ${cycleName ?? 'Time Cycle'}`}
+              {isILA3 ? `Progres Quarterly (${cycleName ?? 'Time Cycle'})` : `Progres ${cycleName ?? 'Time Cycle'}`}
             </span>
             <span className="text-[11px] text-muted-foreground">
-              {isILA3 ? ila3Prog?.label : `${ila2?.completedSteps ?? 0} / 3 Tahap`}
+              {isILA3 ? ila3?.label : `${ila2?.completedSteps ?? 0} / 3 Tahap`}
             </span>
           </div>
 
-          {isILA3 ? (
-            /* Layout Khusus ILA 3.0: 3 Steppers (HTF, MTF, LTF) */
+          {isILA3 && ila3 ? (
+            /* Layout Khusus New ILA 3.0: 3 Tahap (HTF Key Level -> Quarterly SSMT -> LTF CISD) */
             <div className="grid gap-3 sm:grid-cols-3">
-              {/* Step 1: HTF Macro Bias */}
-              <div
-                className={cn(
-                  'rounded-xl border p-3.5 transition-all',
-                  (ila3Prog?.step ?? 0) >= 1
-                    ? 'border-border bg-card'
-                    : 'border-border/80 bg-muted/20',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-semibold text-xs">
-                    {(ila3Prog?.step ?? 0) >= 1 ? (
-                      <CheckCircle2 className="h-4 w-4 text-foreground" />
-                    ) : (
-                      <Clock className="h-4 w-4 text-muted-foreground animate-pulse" />
-                    )}
-                    <span>HTF ({signal.htf || 'HTF'})</span>
+              {ila3.steps.map((step) => (
+                <div
+                  key={step.id}
+                  className={cn(
+                    'rounded-xl border p-3.5 transition-all',
+                    step.state === 'done'
+                      ? 'border-border bg-card'
+                      : step.state === 'active'
+                        ? 'border-border/80 bg-muted/20'
+                        : step.state === 'invalid'
+                          ? 'border-destructive/40 bg-destructive/5'
+                          : 'border-border/50 bg-muted/10 opacity-60',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-semibold text-xs">
+                      {step.state === 'done' ? (
+                        <CheckCircle2 className="h-4 w-4 text-foreground" />
+                      ) : step.state === 'active' ? (
+                        <Clock className="h-4 w-4 text-muted-foreground animate-pulse" />
+                      ) : (
+                        <Layers className="h-4 w-4 text-muted-foreground" />
+                      )}
+                      <span>{step.title}</span>
+                    </div>
+                    <Badge
+                      variant={step.state === 'done' ? 'default' : 'outline'}
+                      className="text-[10px] font-mono"
+                    >
+                      {step.badge}
+                    </Badge>
                   </div>
-                  <Badge
-                    variant={(ila3Prog?.step ?? 0) >= 1 ? 'default' : 'outline'}
-                    className="text-[10px] font-mono"
-                  >
-                    {(ila3Prog?.step ?? 0) >= 1 ? 'Valid (Reached)' : 'Monitoring Level'}
-                  </Badge>
+                  <p className="mt-2 text-[12px] font-medium leading-snug text-foreground">
+                    {step.headline}
+                  </p>
+                  <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
+                    {step.detail}
+                  </p>
+                  {step.meta && (
+                    <div className="mt-2.5 border-t border-border/50 pt-2 text-[11px] font-mono text-foreground/90">
+                      {step.meta}
+                    </div>
+                  )}
+                  {step.id === 'cisd' && signal.cisd && signal.cisd.cisd_level > 0 && (
+                    <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2 text-[11px] font-mono">
+                      <span className="text-muted-foreground">CISD Level:</span>
+                      <span className="font-semibold tabular-nums">
+                        {formatNumber(signal.cisd.cisd_level, 5)}
+                      </span>
+                    </div>
+                  )}
                 </div>
-                <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
-                  {(ila3Prog?.step ?? 0) >= 1
-                    ? 'HTF Key Level (ERL/Liquidity) valid disentuh/disapu. Macro bias aktif.'
-                    : 'Menunggu harga berinteraksi dengan Key Level HTF atau kondisi Q1 exception.'}
-                </p>
-                {signal.htf_sweep && signal.htf_sweep.target_dol > 0 && (
-                  <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2 text-[11px] font-mono">
-                    <span className="text-muted-foreground">Target DOL:</span>
-                    <span className="font-semibold tabular-nums">
-                      {formatNumber(signal.htf_sweep.target_dol, 5)}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Step 2: MTF Structure Alignment */}
-              <div
-                className={cn(
-                  'rounded-xl border p-3.5 transition-all',
-                  (ila3Prog?.step ?? 0) >= 2
-                    ? 'border-border bg-card'
-                    : (ila3Prog?.step ?? 0) === 1
-                      ? 'border-border/80 bg-muted/20'
-                      : 'border-border/50 bg-muted/10 opacity-60',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-semibold text-xs">
-                    {(ila3Prog?.step ?? 0) >= 2 ? (
-                      <CheckCircle2 className="h-4 w-4 text-foreground" />
-                    ) : (ila3Prog?.step ?? 0) === 1 ? (
-                      <Clock className="h-4 w-4 text-muted-foreground animate-pulse" />
-                    ) : (
-                      <Layers className="h-4 w-4 text-muted-foreground" />
-                    )}
-                    <span>MTF ({ila3Mtf})</span>
-                  </div>
-                  <Badge
-                    variant={(ila3Prog?.step ?? 0) >= 2 ? 'default' : 'outline'}
-                    className="text-[10px] font-mono"
-                  >
-                    {(ila3Prog?.step ?? 0) >= 2
-                      ? 'Valid (Aligned)'
-                      : (ila3Prog?.step ?? 0) === 1
-                        ? 'Waiting Reversal/Retr'
-                        : 'Pending HTF'}
-                  </Badge>
-                </div>
-                <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
-                  {(ila3Prog?.step ?? 0) >= 2
-                    ? 'Struktur internal MTF & SMT terkonfirmasi selaras dengan bias HTF.'
-                    : (ila3Prog?.step ?? 0) === 1
-                      ? 'HTF selesai. Menunggu konfirmasi MTF reversal (Entry 1) atau FVG retracement (Entry 2).'
-                      : 'Fase MTF dimulai setelah harga berinteraksi dengan key level HTF.'}
-                </p>
-              </div>
-
-              {/* Step 3: LTF Trigger */}
-              <div
-                className={cn(
-                  'rounded-xl border p-3.5 transition-all',
-                  (ila3Prog?.step ?? 0) >= 3
-                    ? 'border-border bg-card'
-                    : (ila3Prog?.step ?? 0) === 2
-                      ? 'border-border/80 bg-muted/20'
-                      : 'border-border/50 bg-muted/10 opacity-60',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-semibold text-xs">
-                    {(ila3Prog?.step ?? 0) >= 3 ? (
-                      <CheckCircle2 className="h-4 w-4 text-foreground" />
-                    ) : (ila3Prog?.step ?? 0) === 2 ? (
-                      <Clock className="h-4 w-4 text-muted-foreground animate-pulse" />
-                    ) : (
-                      <Layers className="h-4 w-4 text-muted-foreground" />
-                    )}
-                    <span>LTF ({signal.ltf || 'LTF'})</span>
-                  </div>
-                  <Badge
-                    variant={(ila3Prog?.step ?? 0) >= 3 ? 'default' : 'outline'}
-                    className="text-[10px] font-mono"
-                  >
-                    {(ila3Prog?.step ?? 0) >= 3
-                      ? 'Setup Ready'
-                      : (ila3Prog?.step ?? 0) === 2
-                        ? 'Waiting CISD Close'
-                        : 'Pending MTF'}
-                  </Badge>
-                </div>
-                <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
-                  {(ila3Prog?.step ?? 0) >= 3
-                    ? 'Konfirmasi CISD body-break-body pada LTF valid. Setup siap dieksekusi.'
-                    : (ila3Prog?.step ?? 0) === 2
-                      ? 'Struktur HTF & MTF valid. Menunggu candle LTF body close menembus CISD origin.'
-                      : 'Fase trigger LTF dimulai setelah struktur MTF terkonfirmasi.'}
-                </p>
-                {signal.cisd && signal.cisd.cisd_level > 0 && (
-                  <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2 text-[11px] font-mono">
-                    <span className="text-muted-foreground">CISD Level:</span>
-                    <span className="font-semibold tabular-nums">
-                      {formatNumber(signal.cisd.cisd_level, 5)}
-                    </span>
-                  </div>
-                )}
-              </div>
+              ))}
             </div>
           ) : ila2 ? (
             /* Layout Vertical Stepper (Left Alignment) untuk New ILA 2.0 */

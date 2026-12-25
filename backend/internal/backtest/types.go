@@ -44,9 +44,12 @@ const (
 // sebagai angka bebas hanya akan menghasilkan nol trade karena semua setup
 // gagal saringan PassedMinRR.
 type Params struct {
-	Symbol string
-	HTF    string
-	LTF    string
+	// Strategy memilih mesin simulasi: kosong atau "ila-2.0" memakai ILA 2.0,
+	// "ila-3.0" memakai New ILA 3.0 (Quarterly Theory + SSMT + CISD).
+	Strategy string
+	Symbol   string
+	HTF      string
+	LTF      string
 
 	// From dan To membatasi rentang yang dievaluasi. Keduanya inklusif.
 	From time.Time

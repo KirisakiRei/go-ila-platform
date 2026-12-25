@@ -200,8 +200,8 @@ func TestTimeframeMatrix_MenampilkanPasanganKatalogDanSinyal(t *testing.T) {
 	}
 
 	daftar3 := matrix.Tersedia["ila-3.0"]
-	if len(daftar3) != 4 {
-		t.Fatalf("pasangan ILA 3.0 tersedia = %d, ingin 4", len(daftar3))
+	if len(daftar3) != 5 {
+		t.Fatalf("pasangan ILA 3.0 tersedia = %d, ingin 5", len(daftar3))
 	}
 }
 
@@ -214,7 +214,7 @@ func TestTimeframeMatrix_MemakaiKatalogBakuBilaEngineBelumKirim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Matrix: %v", err)
 	}
-	if len(matrix.Tersedia["ila-2.0"]) != 5 || len(matrix.Tersedia["ila-3.0"]) != 4 {
+	if len(matrix.Tersedia["ila-2.0"]) != 5 || len(matrix.Tersedia["ila-3.0"]) != 5 {
 		t.Fatalf("pasangan katalog baku harus tetap tampil saat belum ada sinyal, dapat: %v", matrix.Tersedia)
 	}
 }

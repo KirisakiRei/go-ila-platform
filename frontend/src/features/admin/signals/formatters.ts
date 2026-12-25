@@ -338,16 +338,16 @@ export function parseCleanAnalysisPoints(
   const isIla3 = (strategyVersion ?? '').toLowerCase() === 'ila-3.0'
   return parts.map((detail, idx) => {
     if (isIla3) {
-      if (/htf|macro|q1/i.test(detail)) {
-        return { id: `htf-${idx}`, title: 'Arah HTF & Level Utama', detail, kind: 'sweep' }
+      if (/ssmt|quarter|\bq[1-4]\b/i.test(detail)) {
+        return { id: `ssmt-${idx}`, title: 'Quarterly SSMT', detail, kind: 'sweep' }
       }
-      if (/mtf|reversal|retrace|internal|smt/i.test(detail)) {
-        return { id: `mtf-${idx}`, title: 'Struktur MTF', detail, kind: 'trigger' }
+      if (/htf|sibi|bisi|swing|erl|irl|key level/i.test(detail)) {
+        return { id: `htf-${idx}`, title: 'Key Level HTF', detail, kind: 'sweep' }
       }
-      if (/ltf|cisd|entry\s*1|entry\s*2|trigger|break/i.test(detail)) {
+      if (/ltf|cisd|model\s*[1-3]|trigger|break/i.test(detail)) {
         return { id: `ltf-${idx}`, title: 'Konfirmasi CISD (LTF)', detail, kind: 'trigger' }
       }
-      if (/stdev|target|tp\s*1|dol|proyeksi|fibo/i.test(detail)) {
+      if (/target|rr|1:2|sl|stop loss/i.test(detail)) {
         return { id: `target-${idx}`, title: 'Target & Risk-Reward', detail, kind: 'target' }
       }
       return { id: `ctx-${idx}`, title: 'Konteks Pasar', detail, kind: 'context' }

@@ -47,11 +47,37 @@ describe('mapSignalsToSlots', () => {
     expect(slots.some((s) => s.htf === 'M15' && s.ltf === 'M1')).toBe(true)
   })
 
-  it('ILA 3.0 menghasilkan 4 siklus dengan MTF terisi', () => {
+  it('ILA 3.0 menghasilkan 5 siklus 2-TF mandiri tanpa MTF', () => {
     const slots = mapSignalsToSlots([], 'ila-3.0')
-    expect(slots).toHaveLength(4)
-    expect(slots.every((s) => Boolean(s.mtf))).toBe(true)
+    expect(slots).toHaveLength(5)
+    expect(slots.every((s) => s.mtf === undefined)).toBe(true)
     expect(slots.every((s) => Boolean(s.cycle))).toBe(true)
+    expect(slots.some((s) => s.htf === 'M15' && s.ltf === 'M1')).toBe(true)
+  })
+
+  it('memetakan status WAIT_ILA3_SSMT dan WAIT_ILA3_CISD dengan label tepat', () => {
+    const ssmtSig = sinyal({
+      signal_id: 'status-ila3-ssmt',
+      strategy_version: 'ila-3.0',
+      htf: 'H4',
+      ltf: 'M15',
+      status: 'WAIT_ILA3_SSMT',
+    })
+    const cisdSig = sinyal({
+      signal_id: 'status-ila3-cisd',
+      strategy_version: 'ila-3.0',
+      htf: 'H1',
+      ltf: 'M5',
+      status: 'WAIT_ILA3_CISD',
+    })
+    const slots = mapSignalsToSlots([ssmtSig, cisdSig], 'ila-3.0')
+    const daily = slots.find((s) => s.key === 'H4-M15')
+    const m90 = slots.find((s) => s.key === 'H1-M5')
+
+    expect(daily?.status).toBe('WAIT_SWEEP')
+    expect(daily?.statusLabel).toBe('Wait SSMT')
+    expect(m90?.status).toBe('WAIT_CISD')
+    expect(m90?.statusLabel).toBe('Wait CISD')
   })
 
   it('tidak mencampur sinyal ILA 3.0 ke dalam slot ILA 2.0', () => {

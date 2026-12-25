@@ -70,6 +70,9 @@ func (e *Engine) Run(params Params, htfCandles, ltfCandles []indicators.Candle) 
 	if len(htfCandles) == 0 || len(ltfCandles) == 0 {
 		return nil, nil, fmt.Errorf("candle kosong: htf=%d ltf=%d", len(htfCandles), len(ltfCandles))
 	}
+	if params.Strategy == "ila-3.0" {
+		return e.runILA3(params, htfCandles, ltfCandles)
+	}
 
 	penjaga := aturanHarian{
 		maksTrade:    params.MaxTradesPerDay,

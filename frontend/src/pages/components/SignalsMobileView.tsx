@@ -26,7 +26,7 @@ import {
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import { cn } from '@/lib/utils'
-import { getIla3Mtf, isFinal } from '@/features/signals/lib/status'
+import { isFinal } from '@/features/signals/lib/status'
 import {
   OUTCOME_BADGE_CLASS,
   dedupeSetupSignals,
@@ -365,15 +365,7 @@ export function SignalsMobileView({
                         <span className="text-[13px] font-bold tracking-tight text-foreground">
                           {signal.symbol}
                         </span>
-                        <TimeframeBadge
-                          htf={signal.htf}
-                          mtf={
-                            signal.strategy_version === 'ila-3.0'
-                              ? getIla3Mtf(signal.htf, signal.ltf)
-                              : undefined
-                          }
-                          ltf={signal.ltf}
-                        />
+                        <TimeframeBadge htf={signal.htf} ltf={signal.ltf} />
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground">
                         <Badge variant="outline" className="px-1.5 py-0 text-[9.5px]">

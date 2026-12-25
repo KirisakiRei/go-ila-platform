@@ -242,6 +242,12 @@ func mergeSetupCohort(root, newer *dto.SignalResponse, now time.Time) {
 	if root.Cisd == nil && newer.Cisd != nil {
 		root.Cisd = newer.Cisd
 	}
+	if root.QuarterInfo == "" && newer.QuarterInfo != "" {
+		root.QuarterInfo = newer.QuarterInfo
+	}
+	if root.SSMTResult == "" && newer.SSMTResult != "" {
+		root.SSMTResult = newer.SSMTResult
+	}
 
 	// Bila terbitan baru masih aktif siap dikonfirmasi/dieksekusi dan belum ada
 	// posisi yang berjalan dari kohort ini, pertahankan identitas sinyal aktifnya
@@ -327,6 +333,8 @@ func applyFreeSignalDailyLock(items []dto.SignalResponse, maxPerCyclePerDay int)
 			s.NextAction = ""
 			s.HtfSweep = nil
 			s.Cisd = nil
+			s.QuarterInfo = ""
+			s.SSMTResult = ""
 			s.CanConfirm = false
 			s.EvalPrice = 0
 			s.EvalNote = ""

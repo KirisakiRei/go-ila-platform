@@ -368,10 +368,11 @@ var DefaultTimeframeCatalog = map[string][]dto.TimeframePair{
 		{Htf: "M15", Ltf: "M1", Label: "M15 · M1"},
 	},
 	"ila-3.0": {
-		{Htf: "4H", Ltf: "5M", Label: "4H · 1H · 5M"},
-		{Htf: "D", Ltf: "15M", Label: "D · 4H · 15M"},
-		{Htf: "1H", Ltf: "5M", Label: "1H · 15M · 5M"},
-		{Htf: "W", Ltf: "1H", Label: "W · 4H · 1H"},
+		{Htf: "W", Ltf: "H4", Label: "W · H4"},
+		{Htf: "D1", Ltf: "H1", Label: "D1 · H1"},
+		{Htf: "H4", Ltf: "M15", Label: "H4 · M15"},
+		{Htf: "H1", Ltf: "M5", Label: "H1 · M5"},
+		{Htf: "M15", Ltf: "M1", Label: "M15 · M1"},
 	},
 }
 
@@ -432,6 +433,9 @@ func (s *timeframeSwitchService) pasanganTersedia(ctx context.Context) (map[stri
 		}
 		for _, pair := range pairs {
 			key := normPair(pair.Htf, pair.Ltf)
+			if strategy == "ila-3.0" && isLegacyILA3Pair(key) {
+				continue
+			}
 			if _, dup := seen[strategy][key]; !dup {
 				seen[strategy][key] = struct{}{}
 				out[strategy] = append(out[strategy], dto.TimeframePair{
@@ -444,6 +448,15 @@ func (s *timeframeSwitchService) pasanganTersedia(ctx context.Context) (map[stri
 	}
 
 	return out, nil
+}
+
+func isLegacyILA3Pair(normKey string) bool {
+	switch normKey {
+	case "4H|5M", "D|15M", "W|1H":
+		return true
+	default:
+		return false
+	}
 }
 
 // metodePerAkun mengembalikan metode yang menyala pada minimal satu akun.

@@ -1,5 +1,5 @@
 import { Badge, Card, CardContent, Skeleton, Switch } from '@/components/ui'
-import { getCycleBadge, getIla3Mtf } from '@/features/signals/lib/status'
+import { getCycleBadge } from '@/features/signals/lib/status'
 import { useSetTimeframeSwitch, useTimeframeSwitchMatrix } from '@/lib/queries'
 import { useIsMobile } from '@/lib/use-mobile-viewport'
 import type { StrategyVersion, TimeframeSwitchItem } from '@/types/api'
@@ -99,10 +99,7 @@ export function SaklarTimeframeAkun({
                     </div>
                     <div className="divide-y divide-border/70">
                       {account.pairs.map((pair) => {
-                        const tfLabel =
-                          group.strategy === 'ila-3.0'
-                            ? `${pair.htf} · ${getIla3Mtf(pair.htf, pair.ltf)} · ${pair.ltf}`
-                            : `${pair.htf} · ${pair.ltf}`
+                        const tfLabel = `${pair.htf} · ${pair.ltf}`
                         const cycle = getCycleBadge(group.strategy, pair.htf, pair.ltf)
 
                         return (
@@ -212,13 +209,7 @@ export function SaklarTimeframeAkun({
                           <td className="px-3.5 py-2.5">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-mono text-[11.5px] font-medium text-foreground">
-                                {(() => {
-                                  if (group.strategy === 'ila-3.0') {
-                                    const mtf = getIla3Mtf(pair.htf, pair.ltf)
-                                    return `${pair.htf} · ${mtf} · ${pair.ltf}`
-                                  }
-                                  return `${pair.htf} · ${pair.ltf}`
-                                })()}
+                                {`${pair.htf} · ${pair.ltf}`}
                               </span>
                               {(() => {
                                 const cycle = getCycleBadge(group.strategy, pair.htf, pair.ltf)

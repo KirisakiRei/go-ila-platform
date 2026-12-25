@@ -73,6 +73,8 @@ func ConvertSignal(in *enginev1.Signal) (*model.Signal, bool) {
 		NextAction:      in.GetNextAction(),
 		HtfSweepJSON:    htfSweepJSON,
 		CisdJSON:        cisdJSON,
+		QuarterInfo:     in.GetQuarterInfo(),
+		SSMTResult:      in.GetSsmtResult(),
 		PublishedAt:     publishedAt,
 		ExpiresAt:       expiresAt,
 	}, true
@@ -108,7 +110,11 @@ func statusName(s enginev1.SignalStatus) string {
 	case enginev1.SignalStatus_READY_ENTRY_1, enginev1.SignalStatus_READY_ENTRY_2:
 		return model.SignalStatusReadyToEntry
 	case enginev1.SignalStatus_WAIT_ILA3_HTF_KEY_LEVEL:
-		return "WAIT_ILA3_HTF_KEY_LEVEL"
+		return model.SignalStatusWaitILA3HTFKeyLevel
+	case enginev1.SignalStatus_WAIT_ILA3_SSMT:
+		return model.SignalStatusWaitILA3SSMT
+	case enginev1.SignalStatus_WAIT_ILA3_CISD:
+		return model.SignalStatusWaitILA3CISD
 	case enginev1.SignalStatus_WAIT_ILA3_MTF_REVERSAL:
 		return "WAIT_ILA3_MTF_REVERSAL"
 	case enginev1.SignalStatus_WAIT_ILA3_LTF_CISD_1:

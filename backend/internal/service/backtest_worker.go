@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"ila-strategy/ila3"
 	"ila-strategy/indicators"
 
 	"ila/backend/internal/backtest"
@@ -130,7 +131,7 @@ func (s *BacktestService) jalankanSatu(ctx context.Context, run *model.BacktestR
 	s.logger.Info("backtest mulai", "run", run.ID, "symbol", run.Symbol, "htf", run.HTF, "ltf", run.LTF)
 
 	if run.EngineVersion == "" {
-		run.EngineVersion = s.versiEngine()
+		run.EngineVersion = s.versiEngineUntuk(run.Strategy)
 	}
 
 	// Lapisan Cache 1: exact-match untuk rentang historis final (RangeTo <= 00:00 WIB hari ini).
@@ -150,6 +151,7 @@ func (s *BacktestService) jalankanSatu(ctx context.Context, run *model.BacktestR
 	}
 
 	params := backtest.Params{
+		Strategy:    run.Strategy,
 		Symbol:      run.Symbol,
 		HTF:         run.HTF,
 		LTF:         run.LTF,
@@ -313,7 +315,7 @@ func (s *BacktestService) TryFillFromCache(ctx context.Context, userID, runID st
 		return nil, false, nil
 	}
 	if run.EngineVersion == "" {
-		run.EngineVersion = s.versiEngine()
+		run.EngineVersion = s.versiEngineUntuk(run.Strategy)
 	}
 	hit, err := s.cobaIsiDariCache(ctx, run)
 	if err != nil || !hit {
@@ -321,6 +323,13 @@ func (s *BacktestService) TryFillFromCache(ctx context.Context, userID, runID st
 	}
 	res := s.ringkas(run, backtest.Result{})
 	return &res, true, nil
+}
+
+func (s *BacktestService) versiEngineUntuk(strategy string) string {
+	if strategy == "ila-3.0" {
+		return ila3.EngineVersion
+	}
+	return s.versiEngine()
 }
 
 func (s *BacktestService) susunTrade(run *model.BacktestRun, hasil *backtest.Result, jendela []backtest.CandleWindow) []model.BacktestTrade {

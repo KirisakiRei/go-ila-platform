@@ -43,7 +43,6 @@ import {
 import { formatDateTime, formatMoney, formatNumber, formatPrice, formatR } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import { cn } from '@/lib/utils'
-import { getIla3Mtf } from '@/features/signals/lib/status'
 import {
   OUTCOME_BADGE_CLASS,
   dedupeSetupSignals,
@@ -766,15 +765,7 @@ export default function SignalsPage() {
                                   <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
                                   <span>Setup baru terdeteksi</span>
                                 </span>
-                                <TimeframeBadge
-                                  htf={signal.htf}
-                                  mtf={
-                                    signal.strategy_version === 'ila-3.0'
-                                      ? getIla3Mtf(signal.htf, signal.ltf)
-                                      : undefined
-                                  }
-                                  ltf={signal.ltf}
-                                />
+                                <TimeframeBadge htf={signal.htf} ltf={signal.ltf} />
                               </div>
                               <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
                                 {formatDateTime(signal.published_at)}
@@ -858,15 +849,7 @@ export default function SignalsPage() {
                                 ) : null}
                                 {signal.direction}
                               </span>
-                              <TimeframeBadge
-                                htf={signal.htf}
-                                mtf={
-                                  signal.strategy_version === 'ila-3.0'
-                                    ? getIla3Mtf(signal.htf, signal.ltf)
-                                    : undefined
-                                }
-                                ltf={signal.ltf}
-                              />
+                              <TimeframeBadge htf={signal.htf} ltf={signal.ltf} />
                               {signal.feed_source && (
                                 <span className="inline-flex items-center gap-1 rounded border border-border/80 bg-secondary/40 px-1.5 py-0.5 font-mono text-[11px] font-semibold uppercase text-muted-foreground">
                                   {getFeedLogo(signal.feed_source) && (

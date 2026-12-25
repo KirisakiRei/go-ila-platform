@@ -16,6 +16,9 @@ func TestTahapTidakMelompat(t *testing.T) {
 		{model.SignalStatusWaitHTFSweep, TahapArah},
 		{model.SignalStatusWaitHTFCandleClose, TahapSweep},
 		{model.SignalStatusWaitLTFCISD, TahapTrigger},
+		{model.SignalStatusWaitILA3HTFKeyLevel, TahapArah},
+		{model.SignalStatusWaitILA3SSMT, TahapSweep},
+		{model.SignalStatusWaitILA3CISD, TahapTrigger},
 		{model.SignalStatusReadyToEntry, TahapSiap},
 		{"WAIT_ILA3_LTF_CISD_1", TahapTrigger},
 	}

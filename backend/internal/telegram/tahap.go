@@ -49,11 +49,11 @@ func angka(n int) string {
 // Status kosong atau bukan status menunggu berarti bukan tahap radar.
 func TahapDariStatusRadar(status string) Tahap {
 	switch status {
-	case model.SignalStatusWaitHTFSweep:
+	case model.SignalStatusWaitHTFSweep, model.SignalStatusWaitILA3HTFKeyLevel:
 		return TahapArah
-	case model.SignalStatusWaitHTFCandleClose:
+	case model.SignalStatusWaitHTFCandleClose, model.SignalStatusWaitILA3SSMT:
 		return TahapSweep
-	case model.SignalStatusWaitLTFCISD:
+	case model.SignalStatusWaitLTFCISD, model.SignalStatusWaitILA3CISD:
 		return TahapTrigger
 	case model.SignalStatusReadyToEntry, model.SignalStatusOpportunity:
 		return TahapSiap

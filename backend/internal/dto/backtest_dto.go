@@ -50,9 +50,10 @@ type BacktestQuotaResponse struct {
 
 // BacktestCreateRequest adalah permintaan menjalankan satu backtest.
 type BacktestCreateRequest struct {
-	Symbol string `json:"symbol" binding:"required"`
-	HTF    string `json:"htf" binding:"required"`
-	LTF    string `json:"ltf" binding:"required"`
+	Strategy string `json:"strategy,omitempty"`
+	Symbol   string `json:"symbol" binding:"required"`
+	HTF      string `json:"htf" binding:"required"`
+	LTF      string `json:"ltf" binding:"required"`
 	// Dari dan Sampai adalah Unix detik UTC. Keduanya inklusif.
 	Dari   int64   `json:"dari" binding:"required"`
 	Sampai int64   `json:"sampai" binding:"required"`

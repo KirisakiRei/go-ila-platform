@@ -31,6 +31,10 @@ enum SignalStatus {
   READY_ENTRY_2           = 13;
   ILA3_EXPANSION_2_ACTIVE = 14;
   ILA3_TARGET_REACHED     = 15;
+
+  // New ILA 3.0 (Quarterly Theory + SSMT + CISD, 2 timeframe).
+  WAIT_ILA3_SSMT          = 16;
+  WAIT_ILA3_CISD          = 17;
 }
 
 enum SignalAction {

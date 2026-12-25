@@ -1,5 +1,4 @@
 import type { Signal } from '@/types/api'
-import { getIla3Mtf } from './status'
 
 export type TimeframeSlot = {
   key: string
@@ -23,12 +22,13 @@ export const ILA2_SLOTS: Array<{ htf: string; ltf: string; cycle: string; label:
   { htf: 'M15', ltf: 'M1', cycle: 'Micro Cycle', label: 'M15 · M1' },
 ]
 
-/** 4 Siklus Quarterly Baku untuk ILA 3.0 */
-export const ILA3_SLOTS: Array<{ htf: string; mtf: string; ltf: string; cycle: string; label: string }> = [
-  { htf: 'W', mtf: '4H', ltf: '1H', cycle: 'Monthly Cycle', label: 'W · 4H · 1H' },
-  { htf: 'D', mtf: '4H', ltf: '15M', cycle: 'Weekly Cycle', label: 'D · 4H · 15M' },
-  { htf: '4H', mtf: '1H', ltf: '5M', cycle: 'Daily Cycle', label: '4H · 1H · 5M' },
-  { htf: '1H', mtf: '15M', ltf: '5M', cycle: '90M Cycle', label: '1H · 15M · 5M' },
+/** 5 Time Cycle Baku untuk New ILA 3.0 (Quarterly Theory, 2-TF mandiri) */
+export const ILA3_SLOTS: Array<{ htf: string; ltf: string; cycle: string; label: string }> = [
+  { htf: 'W', ltf: 'H4', cycle: 'Monthly Cycle', label: 'W · H4' },
+  { htf: 'D1', ltf: 'H1', cycle: 'Weekly Cycle', label: 'D1 · H1' },
+  { htf: 'H4', ltf: 'M15', cycle: 'Daily Cycle', label: 'H4 · M15' },
+  { htf: 'H1', ltf: 'M5', cycle: '90M Cycle', label: 'H1 · M5' },
+  { htf: 'M15', ltf: 'M1', cycle: 'Micro Cycle', label: 'M15 · M1' },
 ]
 
 function normTF(s: string): string {
@@ -162,7 +162,6 @@ export function mapSignalsToSlots(
         label: slot.label,
         cycle: slot.cycle,
         htf: slot.htf,
-        mtf: slot.mtf,
         ltf: slot.ltf,
         signal: matched,
       })
@@ -230,7 +229,7 @@ function buildSlot({
       label,
       cycle,
       htf,
-      mtf: mtf || (signal.strategy_version === 'ila-3.0' ? getIla3Mtf(signal.htf, signal.ltf) : undefined),
+      mtf,
       ltf,
       latestSignal: signal,
       status: 'READY',
@@ -239,17 +238,32 @@ function buildSlot({
     }
   }
 
-  if (s.includes('CISD') || s === 'WAIT_LTF_CISD') {
+  if (s === 'WAIT_ILA3_CISD' || s.includes('CISD') || s === 'WAIT_LTF_CISD') {
     return {
       key,
       label,
       cycle,
       htf,
-      mtf: mtf || (signal.strategy_version === 'ila-3.0' ? getIla3Mtf(signal.htf, signal.ltf) : undefined),
+      mtf,
       ltf,
       latestSignal: signal,
       status: 'WAIT_CISD',
       statusLabel: 'Wait CISD',
+      statusTone: 'outline',
+    }
+  }
+
+  if (s === 'WAIT_ILA3_SSMT') {
+    return {
+      key,
+      label,
+      cycle,
+      htf,
+      mtf,
+      ltf,
+      latestSignal: signal,
+      status: 'WAIT_SWEEP',
+      statusLabel: 'Wait SSMT',
       statusTone: 'outline',
     }
   }
@@ -260,11 +274,11 @@ function buildSlot({
       label,
       cycle,
       htf,
-      mtf: mtf || (signal.strategy_version === 'ila-3.0' ? getIla3Mtf(signal.htf, signal.ltf) : undefined),
+      mtf,
       ltf,
       latestSignal: signal,
       status: 'WAIT_SWEEP',
-      statusLabel: 'Wait Sweep',
+      statusLabel: s === 'WAIT_ILA3_HTF_KEY_LEVEL' ? 'Wait Key Lvl' : 'Wait Sweep',
       statusTone: 'neutral',
     }
   }
@@ -275,7 +289,7 @@ function buildSlot({
       label,
       cycle,
       htf,
-      mtf: mtf || (signal.strategy_version === 'ila-3.0' ? getIla3Mtf(signal.htf, signal.ltf) : undefined),
+      mtf,
       ltf,
       latestSignal: signal,
       status: 'INVALIDATED',
@@ -289,7 +303,7 @@ function buildSlot({
     label,
     cycle,
     htf,
-    mtf: mtf || (signal.strategy_version === 'ila-3.0' ? getIla3Mtf(signal.htf, signal.ltf) : undefined),
+    mtf,
     ltf,
     latestSignal: signal,
     status: 'SCANNING',

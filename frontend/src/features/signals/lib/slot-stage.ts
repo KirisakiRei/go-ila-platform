@@ -38,15 +38,13 @@ const ILA2_STAGE: Record<string, SlotStage> = {
 }
 
 /**
- * Tahap ILA 3.0: Key Level -> Reversal -> CISD 1 -> Ready 1 ->
- * Expansi 1 -> Retrace -> CISD 2 -> Ready 2.
- *
- * Dua titik entry berbagi cukup satu label `Ready`, karena backend sudah
- * memetakan READY_ENTRY_1/2 ke READY_TO_ENTRY. Entri READY_ENTRY_* tetap
- * disediakan sebagai jaring pengaman bila engine mengirim nilai aslinya.
+ * Tahap ILA 3.0 (New ILA 3.0: Key Lvl -> SSMT -> CISD -> Ready).
+ * Status legacy tetap disimpan agar riwayat sinyal lama tidak jatuh ke Scan.
  */
 const ILA3_STAGE: Record<string, SlotStage> = {
   WAIT_ILA3_HTF_KEY_LEVEL: { label: 'Key Lvl', rank: 70, ready: false },
+  WAIT_ILA3_SSMT: { label: 'SSMT', rank: 55, ready: false },
+  WAIT_ILA3_CISD: { label: 'CISD', rank: 30, ready: false },
   WAIT_ILA3_MTF_REVERSAL: { label: 'Reversal', rank: 60, ready: false },
   WAIT_ILA3_LTF_CISD_1: { label: 'CISD 1', rank: 50, ready: false },
   READY_ENTRY_1: { label: 'Ready', rank: 0, ready: true },

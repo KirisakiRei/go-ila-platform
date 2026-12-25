@@ -219,6 +219,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	legacyILA3TFDihapus, err := repository.CleanupLegacyILA3Timeframes(ctx, db)
+	if err != nil {
+		logger.Error("bersihkan legacy timeframe ila-3.0 gagal", "error", err.Error())
+		os.Exit(1)
+	}
+
 	// Akun support lama dan akun admin tanpa role RBAC dipindahkan ke model baru.
 	moved, err := roles.MigrateLegacySupport(ctx)
 	if err != nil {
@@ -281,6 +287,7 @@ func main() {
 		"pair_disiapkan", pairsSeeded,
 		"saklar_metode_disalin", saklarDisalin,
 		"kolom_strategy_dihapus", kolomDihapus,
+		"legacy_ila3_tf_dihapus", legacyILA3TFDihapus,
 		"superadmin_dikunci", superadminDikunci,
 		"pioneer_dipromosikan", pioneerPromoted,
 	)

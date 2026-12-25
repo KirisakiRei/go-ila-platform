@@ -28,7 +28,7 @@ import {
   normalizeBiasFilter,
   normalizeHTFTypeFilter,
 } from '@/features/signals/lib/cycle-filter'
-import { getCycleBadge, getIla3Mtf } from '@/features/signals/lib/status'
+import { getCycleBadge } from '@/features/signals/lib/status'
 import {
   useAccounts,
   useSetPairTimeframeTradeManagement,
@@ -195,10 +195,7 @@ export function PengaturanPairModal({
     )
     if (!matched) return null
     const cycle = getCycleBadge(tab, matched.htf, matched.ltf)
-    const tfLabel =
-      tab === 'ila-3.0'
-        ? `${matched.htf} · ${getIla3Mtf(matched.htf, matched.ltf)} · ${matched.ltf}`
-        : `${matched.htf} · ${matched.ltf}`
+    const tfLabel = `${matched.htf} · ${matched.ltf}`
     return {
       accountId: onlyAcc.account_id,
       accountLabel: onlyAcc.label || accountLabel || 'Akun Broker',
@@ -426,10 +423,7 @@ export function PengaturanPairModal({
 
                       {tfAccount.pairs.map((pair) => {
                         const cycle = getCycleBadge(tab, pair.htf, pair.ltf)
-                        const tfLabel =
-                          tab === 'ila-3.0'
-                            ? `${pair.htf} · ${getIla3Mtf(pair.htf, pair.ltf)} · ${pair.ltf}`
-                            : `${pair.htf} · ${pair.ltf}`
+                        const tfLabel = `${pair.htf} · ${pair.ltf}`
                         const hasOverride = !isVirtualWatch && Boolean(pair.has_trade_management_override)
                         const bias = normalizeBiasFilter(pair.bias_filter)
                         const htfType = normalizeHTFTypeFilter(pair.htf_type_filter)

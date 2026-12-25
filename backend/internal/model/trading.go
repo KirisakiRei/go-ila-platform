@@ -8,10 +8,13 @@ import (
 // Status sinyal mengikuti state machine di plans/07 dan disimpan apa adanya
 // di kolom signal.status.
 const (
-	SignalStatusWaitHTFSweep       = "WAIT_HTF_SWEEP"
-	SignalStatusWaitHTFCandleClose = "WAIT_HTF_CANDLE_CLOSE"
-	SignalStatusWaitLTFCISD        = "WAIT_LTF_CISD"
-	SignalStatusReadyToEntry       = "READY_TO_ENTRY"
+	SignalStatusWaitHTFSweep        = "WAIT_HTF_SWEEP"
+	SignalStatusWaitHTFCandleClose  = "WAIT_HTF_CANDLE_CLOSE"
+	SignalStatusWaitLTFCISD         = "WAIT_LTF_CISD"
+	SignalStatusWaitILA3HTFKeyLevel = "WAIT_ILA3_HTF_KEY_LEVEL"
+	SignalStatusWaitILA3SSMT        = "WAIT_ILA3_SSMT"
+	SignalStatusWaitILA3CISD        = "WAIT_ILA3_CISD"
+	SignalStatusReadyToEntry        = "READY_TO_ENTRY"
 	SignalStatusInvalidated        = "INVALIDATED"
 	SignalStatusAcked              = "ACKED"
 	SignalStatusConsumed           = "CONSUMED"
@@ -82,6 +85,8 @@ type Signal struct {
 	NextAction   string    `gorm:"type:text" json:"next_action"`
 	HtfSweepJSON string    `gorm:"type:text" json:"htf_sweep_json,omitempty"`
 	CisdJSON     string    `gorm:"type:text" json:"cisd_json,omitempty"`
+	QuarterInfo  string    `gorm:"type:varchar(255);not null;default:''" json:"quarter_info,omitempty"`
+	SSMTResult   string    `gorm:"type:varchar(255);not null;default:''" json:"ssmt_result,omitempty"`
 	PublishedAt  time.Time `json:"published_at"`
 	ExpiresAt    time.Time `gorm:"index" json:"expires_at"`
 	SupersededBy string    `gorm:"type:varchar(64)" json:"superseded_by"`

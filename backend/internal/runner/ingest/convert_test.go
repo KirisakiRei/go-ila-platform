@@ -155,11 +155,15 @@ func TestConvertSignalILA3(t *testing.T) {
 		status enginev1.SignalStatus
 		want   string
 	}{
-		{"entry 1 reversal", enginev1.SignalStatus_READY_ENTRY_1, model.SignalStatusReadyToEntry},
-		{"entry 2 retrace", enginev1.SignalStatus_READY_ENTRY_2, model.SignalStatusReadyToEntry},
-		{"menunggu reversal", enginev1.SignalStatus_WAIT_ILA3_MTF_REVERSAL, "WAIT_ILA3_MTF_REVERSAL"},
-		{"menunggu fvg retrace", enginev1.SignalStatus_WAIT_ILA3_MTF_FVG_RETR, "WAIT_ILA3_MTF_FVG_RETR"},
-		{"target tercapai", enginev1.SignalStatus_ILA3_TARGET_REACHED, "ILA3_TARGET_REACHED"},
+		{"wait htf key level", enginev1.SignalStatus_WAIT_ILA3_HTF_KEY_LEVEL, model.SignalStatusWaitILA3HTFKeyLevel},
+		{"wait ssmt", enginev1.SignalStatus_WAIT_ILA3_SSMT, model.SignalStatusWaitILA3SSMT},
+		{"wait cisd", enginev1.SignalStatus_WAIT_ILA3_CISD, model.SignalStatusWaitILA3CISD},
+		{"ready to entry", enginev1.SignalStatus_READY_TO_ENTRY, model.SignalStatusReadyToEntry},
+		{"entry 1 reversal legacy", enginev1.SignalStatus_READY_ENTRY_1, model.SignalStatusReadyToEntry},
+		{"entry 2 retrace legacy", enginev1.SignalStatus_READY_ENTRY_2, model.SignalStatusReadyToEntry},
+		{"menunggu reversal legacy", enginev1.SignalStatus_WAIT_ILA3_MTF_REVERSAL, "WAIT_ILA3_MTF_REVERSAL"},
+		{"menunggu fvg retrace legacy", enginev1.SignalStatus_WAIT_ILA3_MTF_FVG_RETR, "WAIT_ILA3_MTF_FVG_RETR"},
+		{"target tercapai legacy", enginev1.SignalStatus_ILA3_TARGET_REACHED, "ILA3_TARGET_REACHED"},
 	}
 
 	for _, c := range cases {
@@ -167,6 +171,8 @@ func TestConvertSignalILA3(t *testing.T) {
 		in.Status = c.status
 		in.StrategyVersion = "ila-3.0"
 		in.SequenceState = c.want
+		in.QuarterInfo = "Daily Cycle · Q2 (00:00–06:00 NY)"
+		in.SsmtResult = "Daily Cycle SSMT Q1-Q2"
 
 		got, ok := ConvertSignal(in)
 		if !ok {
@@ -174,6 +180,12 @@ func TestConvertSignalILA3(t *testing.T) {
 		}
 		if got.Status != c.want {
 			t.Errorf("%s: status = %q, ingin %q", c.name, got.Status, c.want)
+		}
+		if got.QuarterInfo != in.QuarterInfo {
+			t.Errorf("%s: QuarterInfo = %q, ingin %q", c.name, got.QuarterInfo, in.QuarterInfo)
+		}
+		if got.SSMTResult != in.SsmtResult {
+			t.Errorf("%s: SSMTResult = %q, ingin %q", c.name, got.SSMTResult, in.SsmtResult)
 		}
 	}
 }

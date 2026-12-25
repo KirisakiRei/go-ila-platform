@@ -408,6 +408,8 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 			Status:          signal.Status,
 			Summary:         signal.Summary,
 			NextAction:      signal.NextAction,
+			QuarterInfo:     signal.QuarterInfo,
+			SSMTResult:      signal.SSMTResult,
 			PublishedAt:     waktuTerjadi(signal),
 			UpdatedAt:       signal.UpdatedAt,
 			ExpiresAt:       signal.ExpiresAt,

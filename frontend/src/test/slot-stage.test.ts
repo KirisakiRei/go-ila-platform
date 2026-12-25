@@ -57,6 +57,8 @@ describe('stageILA2', () => {
 describe('stageILA3', () => {
   it('memetakan tiap status ke label pendek', () => {
     expect(stageILA3('WAIT_ILA3_HTF_KEY_LEVEL').label).toBe('Key Lvl')
+    expect(stageILA3('WAIT_ILA3_SSMT').label).toBe('SSMT')
+    expect(stageILA3('WAIT_ILA3_CISD').label).toBe('CISD')
     expect(stageILA3('WAIT_ILA3_MTF_REVERSAL').label).toBe('Reversal')
     expect(stageILA3('WAIT_ILA3_LTF_CISD_1').label).toBe('CISD 1')
     expect(stageILA3('WAIT_ILA3_MTF_FVG_RETR').label).toBe('Retrace')
@@ -74,13 +76,13 @@ describe('stageILA3', () => {
 
   it('mengurutkan fase sesuai alur trading', () => {
     const keyLevel = stageILA3('WAIT_ILA3_HTF_KEY_LEVEL').rank
-    const reversal = stageILA3('WAIT_ILA3_MTF_REVERSAL').rank
-    const cisd1 = stageILA3('WAIT_ILA3_LTF_CISD_1').rank
+    const ssmt = stageILA3('WAIT_ILA3_SSMT').rank
+    const cisd = stageILA3('WAIT_ILA3_CISD').rank
     const ready = stageILA3('READY_TO_ENTRY').rank
 
-    expect(reversal).toBeLessThan(keyLevel)
-    expect(cisd1).toBeLessThan(reversal)
-    expect(ready).toBeLessThan(cisd1)
+    expect(ssmt).toBeLessThan(keyLevel)
+    expect(cisd).toBeLessThan(ssmt)
+    expect(ready).toBeLessThan(cisd)
   })
 
   it('status ILA 2.0 tidak dikenali oleh tabel ILA 3.0', () => {

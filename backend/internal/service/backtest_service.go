@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ila-strategy/ila"
+	"ila-strategy/ila3"
 	"ila-strategy/indicators"
 
 	"ila/backend/internal/backtest"
@@ -393,6 +394,22 @@ func (s *BacktestService) Buat(ctx context.Context, userID string, req dto.Backt
 		}
 	}
 
+	strategyName := strings.ToLower(strings.TrimSpace(req.Strategy))
+	if strategyName == "" {
+		strategyName = "ila-2.0"
+	}
+	var strategyVer, engineVer string
+	switch strategyName {
+	case "ila-2.0":
+		strategyVer = ila.Version
+		engineVer = s.versiEngine()
+	case "ila-3.0":
+		strategyVer = ila3.Version
+		engineVer = ila3.EngineVersion
+	default:
+		return dto.BacktestRunResponse{}, fmt.Errorf("%w: strategi %q tidak didukung", apperror.ErrBadRequest, req.Strategy)
+	}
+
 	run := &model.BacktestRun{
 		UserID:        userID,
 		Symbol:        symbol,
@@ -402,9 +419,9 @@ func (s *BacktestService) Buat(ctx context.Context, userID string, req dto.Backt
 		RangeTo:       sampai,
 		Equity:        equity,
 		RiskPercent:   risk,
-		Strategy:      "ila-2.0",
-		StrategyVer:   ila.Version,
-		EngineVersion: s.versiEngine(),
+		Strategy:      strategyName,
+		StrategyVer:   strategyVer,
+		EngineVersion: engineVer,
 		Status:        model.BacktestStatusQueued,
 	}
 	if err := s.runs.Buat(ctx, run); err != nil {

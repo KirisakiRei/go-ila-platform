@@ -7,7 +7,7 @@ import { formatDateTime, formatPrice } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import { cn } from '@/lib/utils'
 import type { Signal } from '@/types/api'
-import { SIGNAL_LABEL, getIla3Mtf, isFinal } from '@/features/signals/lib/status'
+import { SIGNAL_LABEL, isFinal } from '@/features/signals/lib/status'
 import { mapSignalsToSlots } from '@/features/signals/lib/signal-slots'
 import { OUTCOME_BADGE_CLASS, describeSignalOutcome } from '@/features/signals/lib/outcome'
 import { ChartTimezoneSwitcher } from './ChartTimezoneSwitcher'
@@ -140,10 +140,8 @@ export function TradingRadarChart({
       const htf = snapshotSignal.htf?.toUpperCase() || ''
       const ltf = snapshotSignal.ltf?.toUpperCase() || ''
       if (snapshotSignal.strategy_version === 'ila-3.0') {
-        const mtf = getIla3Mtf(htf, ltf)
         return rapikanTab([
-          { timeframe: htf, label: `${htf} Macro` },
-          { timeframe: mtf, label: `${mtf} Alignment` },
+          { timeframe: htf, label: `${htf} Key Level` },
           { timeframe: ltf, label: `${ltf} Trigger` },
         ])
       }
@@ -158,10 +156,8 @@ export function TradingRadarChart({
     const ltf = activeSlot.ltf.toUpperCase()
 
     if (strategy === 'ila-3.0') {
-      const mtf = (activeSlot.mtf || getIla3Mtf(htf, ltf)).toUpperCase()
       return rapikanTab([
-        { timeframe: htf, label: `${htf} Macro` },
-        { timeframe: mtf, label: `${mtf} Alignment` },
+        { timeframe: htf, label: `${htf} Key Level` },
         { timeframe: ltf, label: `${ltf} Trigger` },
       ])
     }

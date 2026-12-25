@@ -814,14 +814,20 @@ func pushCycleLabel(strategy, htf, ltf string) string {
 		}
 	case "ila-3.0":
 		switch {
-		case (h == "4H" || h == "H4") && (l == "5M" || l == "M5"):
-			return "Daily Cycle"
-		case (h == "D" || h == "D1" || h == "1D") && (l == "15M" || l == "M15"):
+		case (h == "Q" || h == "Q1") && (l == "W" || l == "W1" || l == "1W"):
+			return "Yearly Cycle"
+		case (h == "MN" || h == "MN1") && (l == "D" || l == "D1" || l == "1D"):
+			return "Quarterly Cycle"
+		case (h == "W" || h == "W1" || h == "1W") && (l == "4H" || l == "H4"):
+			return "Monthly Cycle"
+		case (h == "D" || h == "D1" || h == "1D") && (l == "1H" || l == "H1"):
 			return "Weekly Cycle"
+		case (h == "4H" || h == "H4") && (l == "15M" || l == "M15"):
+			return "Daily Cycle"
 		case (h == "1H" || h == "H1") && (l == "5M" || l == "M5"):
 			return "90M Cycle"
-		case (h == "W" || h == "W1" || h == "1W") && (l == "1H" || l == "H1"):
-			return "Monthly Cycle"
+		case (h == "15M" || h == "M15") && (l == "1M" || l == "M1"):
+			return "Micro Cycle"
 		}
 	}
 	if h != "" && l != "" {

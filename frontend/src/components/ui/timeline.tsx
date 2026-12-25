@@ -61,9 +61,9 @@ export const DEFAULT_ILA_MILESTONES_EN: TimelineMilestone[] = [
     id: 'ila-3-0',
     version: 'ILA 3.0',
     dateLabel: 'September 2026',
-    keywords: 'Nested MTF & Quarterly Theory',
+    keywords: 'Quarterly Theory · SSMT · CISD',
     content:
-      'Macro multi-timeframe architecture combining Quarterly Theory, nested LTF-to-HTF entries, and Standard Deviation expansion targets.',
+      'Two-timeframe Quarterly Theory framework: valid HTF key level, sequential quarterly SSMT confirmation inside the cycle, and LTF ERL CISD entry with fixed 1:2 RR.',
     side: 'bottom',
   },
 ]
@@ -100,9 +100,9 @@ export const DEFAULT_ILA_MILESTONES: TimelineMilestone[] = [
     id: 'ila-3-0',
     version: 'ILA 3.0',
     dateLabel: 'September 2026',
-    keywords: 'Nested MTF & Quarterly Theory',
+    keywords: 'Quarterly Theory · SSMT · CISD',
     content:
-      'Kerangka makro multi-timeframe yang menggabungkan Quarterly Theory, nested entry LTF ke HTF, dan target ekspansi Standard Deviation.',
+      'Kerangka dua timeframe berbasis Quarterly Theory: key level HTF valid, konfirmasi SSMT antar quarter di dalam cycle, dan eksekusi CISD ERL di LTF dengan target RR 1:2.',
     side: 'bottom',
   },
 ]

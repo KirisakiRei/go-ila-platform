@@ -608,8 +608,10 @@ export type SignalStatus =
   | 'WAIT_HTF_SWEEP'
   | 'WAIT_HTF_CANDLE_CLOSE'
   | 'WAIT_LTF_CISD'
-  /** Status kemajuan ILA 3.0 dari engine (tahap HTF → MTF → LTF). */
+  /** Status kemajuan ILA 3.0 dari engine (HTF Key Level → SSMT → LTF CISD). */
   | 'WAIT_ILA3_HTF_KEY_LEVEL'
+  | 'WAIT_ILA3_SSMT'
+  | 'WAIT_ILA3_CISD'
   | 'WAIT_ILA3_MTF_REVERSAL'
   | 'WAIT_ILA3_LTF_CISD_1'
   | 'ILA3_EXPANSION_1_ACTIVE'
@@ -703,6 +705,10 @@ export type Signal = {
   reject_reason: string
   htf_sweep?: SignalHtfSweep
   cisd?: SignalCISD
+  /** Ringkasan posisi Quarterly Theory (khusus ILA 3.0). */
+  quarter_info?: string
+  /** Ringkasan hasil SSMT di dalam cycle (khusus ILA 3.0). */
+  ssmt_result?: string
   /**
    * Sumber candle yang dipakai engine saat sinyal ini dihitung, mis.
    * "FOREXCOM" atau "ICMARKETS". Chart dashboard memakai nilai ini sebagai

@@ -54,9 +54,6 @@ var KnownCycles = []CycleOption{
 	{Key: "M15/M1", Label: "Micro Cycle (M15 / M1)"},
 	{Key: "D/H1", Label: "Weekly Cycle (D / H1)"},
 	{Key: "W/H4", Label: "Monthly Cycle (W / H4)"},
-	{Key: "H4/M5", Label: "ILA 3.0 Daily (H4 / M5)"},
-	{Key: "D/M15", Label: "ILA 3.0 Weekly (D / M15)"},
-	{Key: "W/H1", Label: "ILA 3.0 Monthly (W / H1)"},
 }
 
 // StringSealer mengenkripsi/membuka rahasia dengan cryptox.Sealer.
@@ -352,14 +349,20 @@ func CycleDisplayName(strategy, htf, ltf string) string {
 		}
 	case "ila-3.0":
 		switch c {
-		case "H4/M5":
-			return "Daily · New Day (H4 → M5)"
-		case "D/M15":
-			return "Weekly · New Week (D → M15)"
+		case "Q/W":
+			return "Yearly Cycle (Q → W)"
+		case "MN/D":
+			return "Quarterly Cycle (MN → D)"
+		case "W/H4":
+			return "Monthly Cycle (W → H4)"
+		case "D/H1":
+			return "Weekly Cycle (D → H1)"
+		case "H4/M15":
+			return "Daily Cycle (H4 → M15)"
 		case "H1/M5":
-			return "90M · Intraday (H1 → M5)"
-		case "W/H1":
-			return "Monthly · New Month (W → H1)"
+			return "90M Cycle (H1 → M5)"
+		case "M15/M1":
+			return "Micro Cycle (M15 → M1)"
 		}
 	}
 	return strings.Replace(c, "/", " → ", 1)
