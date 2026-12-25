@@ -48,7 +48,20 @@ type discordLinkService struct {
 	users          DiscordLinkStore
 	oauth          DiscordOAuthClient
 	inviteResolver DiscordInviteURLResolver
+	roleSync       DiscordRoleSyncer
 	now            func() time.Time
+}
+
+// SetDiscordRoleSync memasang penyinkron role tier Discord (opsional).
+func (s *discordLinkService) SetDiscordRoleSync(syncer DiscordRoleSyncer) {
+	s.roleSync = syncer
+}
+
+// SetDiscordLinkRoleSync memasang penyinkron role Discord ke DiscordLinkService.
+func SetDiscordLinkRoleSync(svc DiscordLinkService, syncer DiscordRoleSyncer) {
+	if setter, ok := svc.(interface{ SetDiscordRoleSync(DiscordRoleSyncer) }); ok {
+		setter.SetDiscordRoleSync(syncer)
+	}
 }
 
 // NewDiscordLinkService merangkai layanan tautan akun Discord.
@@ -85,7 +98,11 @@ func (s *discordLinkService) Status(ctx context.Context, userID string, forceChe
 	if err != nil {
 		return nil, err
 	}
-	return s.buildStatus(ctx, user, forceCheckMember), nil
+	out := s.buildStatus(ctx, user, forceCheckMember)
+	if forceCheckMember && out.IsGuildMember && s.roleSync != nil {
+		s.roleSync.SyncUser(ctx, user.ID)
+	}
+	return out, nil
 }
 
 func (s *discordLinkService) CompleteLink(ctx context.Context, userID, code string) (*dto.DiscordLinkStatus, error) {
@@ -122,7 +139,11 @@ func (s *discordLinkService) CompleteLink(ctx context.Context, userID, code stri
 		return nil, err
 	}
 	s.oauth.InvalidateMemberCache(dcID)
-	return s.buildStatus(ctx, user, true), nil
+	out := s.buildStatus(ctx, user, true)
+	if out.IsGuildMember && s.roleSync != nil {
+		s.roleSync.SyncUser(ctx, user.ID)
+	}
+	return out, nil
 }
 
 func (s *discordLinkService) Unlink(ctx context.Context, userID string) error {
@@ -130,13 +151,23 @@ func (s *discordLinkService) Unlink(ctx context.Context, userID string) error {
 	if err != nil {
 		return err
 	}
-	if user.DiscordUserID != nil && s.oauth != nil {
-		s.oauth.InvalidateMemberCache(*user.DiscordUserID)
+	var oldDiscordID string
+	if user.DiscordUserID != nil {
+		oldDiscordID = strings.TrimSpace(*user.DiscordUserID)
+		if s.oauth != nil {
+			s.oauth.InvalidateMemberCache(oldDiscordID)
+		}
 	}
 	user.DiscordUserID = nil
 	user.DiscordUsername = ""
 	user.DiscordLinkedAt = nil
-	return s.users.Update(ctx, user)
+	if err := s.users.Update(ctx, user); err != nil {
+		return err
+	}
+	if oldDiscordID != "" && s.roleSync != nil {
+		s.roleSync.RevokeDiscordUser(ctx, oldDiscordID)
+	}
+	return nil
 }
 
 func (s *discordLinkService) CheckMember(ctx context.Context, discordUserID string, forceRefresh bool) (bool, error) {

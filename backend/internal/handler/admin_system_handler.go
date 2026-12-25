@@ -61,6 +61,7 @@ func (h *AdminSystemHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 		g.PUT("/system/discord", guard(http.MethodPut, "/system/discord", authz.SystemSettings), h.UpdateDiscordConfig)
 		g.POST("/system/discord/test-signal", guard(http.MethodPost, "/system/discord/test-signal", authz.SystemSettings), h.TestDiscordSignal)
 		g.POST("/system/discord/test-recap", guard(http.MethodPost, "/system/discord/test-recap", authz.SystemSettings), h.TestDiscordRecap)
+		g.POST("/system/discord/sync-roles", guard(http.MethodPost, "/system/discord/sync-roles", authz.SystemSettings), h.SyncDiscordRoles)
 	}
 
 	g.GET("/users/:id/support-notes", guard(http.MethodGet, "/users/:id/support-notes", authz.UserView), h.SupportNotes)
@@ -228,6 +229,16 @@ func (h *AdminSystemHandler) TestDiscordRecap(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Rekap harian terkirim ke Discord", nil)
+}
+
+// SyncDiscordRoles menangani POST /api/v1/admin/system/discord/sync-roles.
+func (h *AdminSystemHandler) SyncDiscordRoles(c *gin.Context) {
+	report, err := h.discord.SyncDiscordRoles(c.Request.Context(), actorOf(c))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Sinkronisasi role Discord selesai", report)
 }
 
 // SupportNotes menangani GET /api/v1/admin/users/:id/support-notes.

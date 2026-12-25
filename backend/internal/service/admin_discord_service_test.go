@@ -293,3 +293,82 @@ func TestAdminDiscordService_BroadcastsPaged(t *testing.T) {
 		t.Fatalf("filter RUNNING tidak sesuai: items=%+v meta=%+v", running, runMeta)
 	}
 }
+
+type fakeDiscordRoleBulkSyncer struct {
+	report *dto.DiscordRoleSyncReport
+	called int
+}
+
+func (f *fakeDiscordRoleBulkSyncer) SyncUser(context.Context, string)          {}
+func (f *fakeDiscordRoleBulkSyncer) RevokeDiscordUser(context.Context, string) {}
+func (f *fakeDiscordRoleBulkSyncer) SyncAllLinked(context.Context) (*dto.DiscordRoleSyncReport, error) {
+	f.called++
+	return f.report, nil
+}
+
+func TestAdminDiscordService_RoleSyncConfigAndBulkSync(t *testing.T) {
+	store := &memDiscordStore{settings: map[string]string{}}
+	svc := NewAdminDiscordService(store, nil, &fakeDiscordSender{}, nil, nil)
+	actor := AdminActor{ID: "admin-1", RequestID: "req-role-1"}
+
+	// Role ID tidak valid (bukan snowflake 17-20 digit) harus ditolak.
+	enabled := true
+	if _, err := svc.UpdateConfig(context.Background(), actor, dto.UpdateDiscordSignalConfigRequest{
+		MaxDailySignals: 3,
+		RecapHourWIB:    6,
+		RoleSyncEnabled: &enabled,
+		TierRoleIDs: map[string]string{
+			"plus": "abc-not-snowflake",
+		},
+	}); err == nil {
+		t.Fatal("Role ID bukan snowflake seharusnya ditolak")
+	}
+
+	// Simpan role_sync_enabled dan tier_role_ids yang valid.
+	res, err := svc.UpdateConfig(context.Background(), actor, dto.UpdateDiscordSignalConfigRequest{
+		MaxDailySignals: 3,
+		RecapHourWIB:    6,
+		RoleSyncEnabled: &enabled,
+		TierRoleIDs: map[string]string{
+			"basic":   "1585961424872542308",
+			"plus":    "1585961421177364511",
+			"pioneer": "1544667738411372565",
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateConfig role tier gagal: %v", err)
+	}
+	if !res.RoleSyncEnabled || res.TierRoleIDs["plus"] != "1585961421177364511" || res.TierRoleIDs["basic"] != "1585961424872542308" {
+		t.Fatalf("role tier tidak tersimpan dengan benar: %+v", res)
+	}
+
+	// Update field lain tanpa mengirim role_sync_enabled/tier_role_ids harus mempertahankan nilai lama.
+	preserved, err := svc.UpdateConfig(context.Background(), actor, dto.UpdateDiscordSignalConfigRequest{
+		MaxDailySignals: 5,
+		RecapHourWIB:    7,
+	})
+	if err != nil {
+		t.Fatalf("UpdateConfig preserve role tier gagal: %v", err)
+	}
+	if !preserved.RoleSyncEnabled || preserved.TierRoleIDs["pioneer"] != "1544667738411372565" {
+		t.Fatalf("role tier hilang saat field di-omit: %+v", preserved)
+	}
+
+	// Tanpa roleSyncer terpasang, SyncDiscordRoles mengembalikan error.
+	if _, err := svc.SyncDiscordRoles(context.Background(), actor); err == nil {
+		t.Fatal("seharusnya gagal bila roleSyncer belum dipasang")
+	}
+
+	// Pasang fake bulk syncer dan pastikan laporan diteruskan.
+	fakeSyncer := &fakeDiscordRoleBulkSyncer{
+		report: &dto.DiscordRoleSyncReport{TotalLinked: 10, Synced: 8, Updated: 3, SkippedNotMember: 2},
+	}
+	svc.(interface{ SetRoleSyncer(DiscordRoleBulkSyncer) }).SetRoleSyncer(fakeSyncer)
+	report, err := svc.SyncDiscordRoles(context.Background(), actor)
+	if err != nil {
+		t.Fatalf("SyncDiscordRoles gagal: %v", err)
+	}
+	if fakeSyncer.called != 1 || report.TotalLinked != 10 || report.Updated != 3 {
+		t.Fatalf("laporan sync massal tidak sesuai: %+v", report)
+	}
+}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -16,6 +17,7 @@ import (
 	"ila/backend/internal/market"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
+	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/httpx"
 )
 
@@ -29,6 +31,7 @@ type AdminDiscordService interface {
 	SendTestSignal(ctx context.Context, actor AdminActor) error
 	SendTestRecap(ctx context.Context, actor AdminActor) error
 	BroadcastsPaged(ctx context.Context, filter repository.DiscordBroadcastFilter) ([]dto.DiscordBroadcastItem, dto.PaginationMeta, error)
+	SyncDiscordRoles(ctx context.Context, actor AdminActor) (*dto.DiscordRoleSyncReport, error)
 }
 
 // DiscordStore adalah kontrak data yang dibutuhkan AdminDiscordService.
@@ -78,12 +81,18 @@ type adminDiscordService struct {
 	audit         AdminAudit
 	candleFetcher DiscordCandleFetcher
 	aiQuota       DiscordAIQuotaReader
+	roleSync      DiscordRoleBulkSyncer
 	clock         func() time.Time
 }
 
 // SetAIQuotaReader memasang pembaca status live sesi ILA AI dari Runner (opsional).
 func (s *adminDiscordService) SetAIQuotaReader(r DiscordAIQuotaReader) {
 	s.aiQuota = r
+}
+
+// SetRoleSyncer memasang layanan sinkronisasi massal role tier Discord (opsional).
+func (s *adminDiscordService) SetRoleSyncer(r DiscordRoleBulkSyncer) {
+	s.roleSync = r
 }
 
 // NewAdminDiscordService merangkai service pengelolaan Discord Signal.
@@ -160,6 +169,11 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 		}
 	}
 
+	tierRoleIDs := cfg.TierRoleIDs
+	if tierRoleIDs == nil {
+		tierRoleIDs = map[string]string{}
+	}
+
 	return &dto.DiscordSignalConfigResponse{
 		Enabled:             cfg.Enabled,
 		HasWebhook:          hasWebhook,
@@ -181,6 +195,8 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 		AIUserWindowLimit:   cfg.AIUserWindowLimit,
 		AIUserCooldownSec:   cfg.AIUserCooldownSec,
 		AIQuotaStatus:       aiStatus,
+		RoleSyncEnabled:     cfg.RoleSyncEnabled,
+		TierRoleIDs:         tierRoleIDs,
 		LastRecapDate:       strings.TrimSpace(lastRecap),
 		AvailableSymbols:    availSymbols,
 		AvailableFeeds:      availFeeds,
@@ -258,6 +274,8 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 		AIWindowLimit:       existing.AIWindowLimit,
 		AIUserWindowLimit:   existing.AIUserWindowLimit,
 		AIUserCooldownSec:   existing.AIUserCooldownSec,
+		RoleSyncEnabled:     existing.RoleSyncEnabled,
+		TierRoleIDs:         existing.TierRoleIDs,
 	}
 	if req.AIWindowHours != nil {
 		next.AIWindowHours = *req.AIWindowHours
@@ -270,6 +288,27 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 	}
 	if req.AIUserCooldownSec != nil {
 		next.AIUserCooldownSec = *req.AIUserCooldownSec
+	}
+	if req.RoleSyncEnabled != nil {
+		next.RoleSyncEnabled = *req.RoleSyncEnabled
+	}
+	if req.TierRoleIDs != nil {
+		validatedRoles := make(map[string]string, len(req.TierRoleIDs))
+		for rawKey, rawID := range req.TierRoleIDs {
+			key := discord.CanonicalTierRoleKey(rawKey)
+			if key == "" {
+				continue
+			}
+			trimmedID := strings.TrimSpace(rawID)
+			if trimmedID == "" {
+				continue
+			}
+			if !discord.IsValidSnowflake(trimmedID) {
+				return nil, httpx.WrapValidation(fmt.Sprintf("Role ID Discord untuk tier %s harus berupa angka snowflake 17-20 digit.", key))
+			}
+			validatedRoles[key] = trimmedID
+		}
+		next.TierRoleIDs = validatedRoles
 	}
 
 	if req.ClearWebhook {
@@ -317,6 +356,8 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 				"ai_window_limit":       existing.AIWindowLimit,
 				"ai_user_window_limit":  existing.AIUserWindowLimit,
 				"ai_user_cooldown_sec":  existing.AIUserCooldownSec,
+				"role_sync_enabled":     existing.RoleSyncEnabled,
+				"tier_role_ids":         existing.TierRoleIDs,
 			},
 			After: map[string]any{
 				"enabled":               next.Enabled,
@@ -332,11 +373,41 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 				"ai_window_limit":       next.AIWindowLimit,
 				"ai_user_window_limit":  next.AIUserWindowLimit,
 				"ai_user_cooldown_sec":  next.AIUserCooldownSec,
+				"role_sync_enabled":     next.RoleSyncEnabled,
+				"tier_role_ids":         next.TierRoleIDs,
 			},
 		})
 	}
 
 	return s.GetConfig(ctx)
+}
+
+func (s *adminDiscordService) SyncDiscordRoles(ctx context.Context, actor AdminActor) (*dto.DiscordRoleSyncReport, error) {
+	if s.roleSync == nil {
+		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("sinkronisasi role Discord belum dikonfigurasi di server"))
+	}
+	report, err := s.roleSync.SyncAllLinked(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.audit != nil {
+		_ = s.audit.Record(ctx, AuditEntry{
+			ActorID:    actor.ID,
+			Action:     audit.SystemFlagChange,
+			TargetType: "system_setting",
+			TargetID:   discord.SettingKeyConfig,
+			Reason:     "sinkronisasi massal role tier Discord",
+			RequestID:  actor.RequestID,
+			After: map[string]any{
+				"total_linked":       report.TotalLinked,
+				"synced":             report.Synced,
+				"updated":            report.Updated,
+				"skipped_not_member": report.SkippedNotMember,
+				"failed":             report.Failed,
+			},
+		})
+	}
+	return report, nil
 }
 
 func (s *adminDiscordService) SendTestSignal(ctx context.Context, _ AdminActor) error {

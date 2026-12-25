@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -272,4 +273,93 @@ func (c *OAuthClient) IsGuildMember(ctx context.Context, discordUserID string, f
 	}
 	c.mu.Unlock()
 	return member, nil
+}
+
+// GetGuildMemberRoles membaca daftar role ID milik anggota server saat ini.
+// Mengembalikan (nil, false, nil) bila user belum bergabung di server.
+func (c *OAuthClient) GetGuildMemberRoles(ctx context.Context, discordUserID string) ([]string, bool, error) {
+	uid := strings.TrimSpace(discordUserID)
+	if uid == "" || !c.GuildConfigured() {
+		return nil, false, nil
+	}
+
+	endpoint := fmt.Sprintf("%s/guilds/%s/members/%s",
+		strings.TrimRight(c.cfg.APIBase, "/"),
+		url.PathEscape(strings.TrimSpace(c.cfg.GuildID)),
+		url.PathEscape(uid),
+	)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	req.Header.Set("Authorization", "Bot "+strings.TrimSpace(c.cfg.BotToken))
+	req.Header.Set("User-Agent", "ILATradingPlatform/1.0")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, false, fmt.Errorf("membaca role anggota server Discord: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, false, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, false, fmt.Errorf("discord mengembalikan status %d saat membaca role anggota: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var member struct {
+		Roles []string `json:"roles"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&member); err != nil {
+		return nil, true, fmt.Errorf("mengurai role anggota Discord: %w", err)
+	}
+	return member.Roles, true, nil
+}
+
+// AddGuildMemberRole memasang satu role Discord kepada anggota server.
+func (c *OAuthClient) AddGuildMemberRole(ctx context.Context, discordUserID, roleID, auditReason string) error {
+	return c.mutateGuildMemberRole(ctx, http.MethodPut, discordUserID, roleID, auditReason)
+}
+
+// RemoveGuildMemberRole mencopot satu role Discord dari anggota server.
+func (c *OAuthClient) RemoveGuildMemberRole(ctx context.Context, discordUserID, roleID, auditReason string) error {
+	return c.mutateGuildMemberRole(ctx, http.MethodDelete, discordUserID, roleID, auditReason)
+}
+
+func (c *OAuthClient) mutateGuildMemberRole(ctx context.Context, method, discordUserID, roleID, auditReason string) error {
+	uid := strings.TrimSpace(discordUserID)
+	rid := strings.TrimSpace(roleID)
+	if uid == "" || rid == "" || !c.GuildConfigured() {
+		return nil
+	}
+
+	endpoint := fmt.Sprintf("%s/guilds/%s/members/%s/roles/%s",
+		strings.TrimRight(c.cfg.APIBase, "/"),
+		url.PathEscape(strings.TrimSpace(c.cfg.GuildID)),
+		url.PathEscape(uid),
+		url.PathEscape(rid),
+	)
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bot "+strings.TrimSpace(c.cfg.BotToken))
+	req.Header.Set("User-Agent", "ILATradingPlatform/1.0")
+	if reason := strings.TrimSpace(auditReason); reason != "" {
+		req.Header.Set("X-Audit-Log-Reason", url.PathEscape(reason))
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("memperbarui role anggota Discord: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return fmt.Errorf("discord mengembalikan status %d saat %s role %s: %s", resp.StatusCode, method, rid, strings.TrimSpace(string(body)))
 }

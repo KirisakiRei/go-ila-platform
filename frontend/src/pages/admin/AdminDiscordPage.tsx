@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { RotateCcw, Save, Search } from 'lucide-react'
+import { RefreshCw, RotateCcw, Save, Search } from 'lucide-react'
 import {
   Button,
   Card,
@@ -40,7 +40,30 @@ const DAILY_LIMIT_PRESETS = [
   { value: 0, label: 'Tanpa batas' },
 ] as const
 
-type DiscordTabId = 'siaran' | 'filter' | 'ai'
+type DiscordTabId = 'siaran' | 'filter' | 'ai' | 'roles'
+
+const TIER_ROLE_FIELDS = [
+  {
+    key: 'basic',
+    label: 'Role ID Tier Basic',
+    hint: 'Dipasang otomatis untuk anggota aktif dengan paket Basic.',
+  },
+  {
+    key: 'plus',
+    label: 'Role ID Tier Plus',
+    hint: 'Mencakup paket Plus, Plus 3, Plus 5, Plus 10, dan Ultimate.',
+  },
+  {
+    key: 'pioneer',
+    label: 'Role ID Tier Pioneer',
+    hint: 'Dipasang otomatis untuk anggota aktif dengan paket Pioneer.',
+  },
+] as const
+
+function isSnowflakeOrEmpty(value: string): boolean {
+  const trimmed = value.trim()
+  return trimmed === '' || /^\d{17,20}$/.test(trimmed)
+}
 
 function toggleItem(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
@@ -95,6 +118,8 @@ export default function AdminDiscordPage() {
     awl: data.ai_window_limit,
     auw: data.ai_user_window_limit,
     auc: data.ai_user_cooldown_sec,
+    rse: data.role_sync_enabled,
+    tri: data.tier_role_ids,
   })
 
   return (
@@ -132,6 +157,12 @@ function DiscordWorkspace({
     return init
   }
 
+  const buildInitialTierRoles = () => ({
+    basic: config.tier_role_ids?.basic ?? '',
+    plus: config.tier_role_ids?.plus ?? '',
+    pioneer: config.tier_role_ids?.pioneer ?? '',
+  })
+
   const [activeTab, setActiveTab] = useState<DiscordTabId>('siaran')
   const [enabled, setEnabled] = useState(config.enabled)
   const [webhookURL, setWebhookURL] = useState('')
@@ -154,9 +185,11 @@ function DiscordWorkspace({
   const [aiUserCooldownSec, setAiUserCooldownSec] = useState(
     String(config.ai_user_cooldown_sec ?? 20),
   )
+  const [roleSyncEnabled, setRoleSyncEnabled] = useState(config.role_sync_enabled ?? false)
+  const [tierRoleIDs, setTierRoleIDs] = useState<Record<string, string>>(buildInitialTierRoles)
   const [pairSearch, setPairSearch] = useState('')
   const [notice, setNotice] = useState<AdminNotice | null>(null)
-  const [pendingTest, setPendingTest] = useState<'signal' | 'recap' | null>(null)
+  const [pendingAction, setPendingAction] = useState<'signal' | 'recap' | 'sync-roles' | null>(null)
 
   const initialSnapshot = useMemo(
     () =>
@@ -175,6 +208,8 @@ function DiscordWorkspace({
         aiWindowLimit: String(config.ai_window_limit ?? 200),
         aiUserWindowLimit: String(config.ai_user_window_limit ?? 15),
         aiUserCooldownSec: String(config.ai_user_cooldown_sec ?? 20),
+        roleSyncEnabled: config.role_sync_enabled ?? false,
+        tierRoleIDs: buildInitialTierRoles(),
       }),
     [config],
   )
@@ -196,6 +231,8 @@ function DiscordWorkspace({
         aiWindowLimit,
         aiUserWindowLimit,
         aiUserCooldownSec,
+        roleSyncEnabled,
+        tierRoleIDs,
       }),
     [
       enabled,
@@ -212,6 +249,8 @@ function DiscordWorkspace({
       aiWindowLimit,
       aiUserWindowLimit,
       aiUserCooldownSec,
+      roleSyncEnabled,
+      tierRoleIDs,
     ],
   )
 
@@ -233,6 +272,8 @@ function DiscordWorkspace({
     setAiWindowLimit(String(config.ai_window_limit ?? 200))
     setAiUserWindowLimit(String(config.ai_user_window_limit ?? 15))
     setAiUserCooldownSec(String(config.ai_user_cooldown_sec ?? 20))
+    setRoleSyncEnabled(config.role_sync_enabled ?? false)
+    setTierRoleIDs(buildInitialTierRoles())
     setNotice(null)
   }
 
@@ -300,9 +341,19 @@ function DiscordWorkspace({
     })
   }, [cycleLimits])
 
+  const tierRolesValid = TIER_ROLE_FIELDS.every((f) => isSnowflakeOrEmpty(tierRoleIDs[f.key] ?? ''))
+  const hasAnyTierRoleID = TIER_ROLE_FIELDS.some(
+    (f) => (tierRoleIDs[f.key] ?? '').trim().length > 0,
+  )
+
   const save = useMutation({
-    mutationFn: () =>
-      adminSystemApi.updateDiscordConfig({
+    mutationFn: () => {
+      const cleanedRoles: Record<string, string> = {}
+      for (const f of TIER_ROLE_FIELDS) {
+        const trimmed = (tierRoleIDs[f.key] ?? '').trim()
+        if (trimmed !== '') cleanedRoles[f.key] = trimmed
+      }
+      return adminSystemApi.updateDiscordConfig({
         enabled,
         webhook_url: webhookURL.trim() || undefined,
         max_daily_signals: limitValid ? parsedLimit : 3,
@@ -318,7 +369,10 @@ function DiscordWorkspace({
         ai_window_limit: aiWindowLimitValid ? parsedAIWindowLimit : 200,
         ai_user_window_limit: aiUserWindowLimitValid ? parsedAIUserWindowLimit : 15,
         ai_user_cooldown_sec: aiUserCooldownSecValid ? parsedAIUserCooldownSec : 20,
-      }),
+        role_sync_enabled: roleSyncEnabled,
+        tier_role_ids: cleanedRoles,
+      })
+    },
     onSuccess: (updated) => {
       queryClient.setQueryData(['admin', 'system', 'discord'], updated)
       setWebhookURL('')
@@ -338,11 +392,11 @@ function DiscordWorkspace({
   const testSignal = useMutation({
     mutationFn: () => adminSystemApi.testDiscordSignal(),
     onSuccess: () => {
-      setPendingTest(null)
+      setPendingAction(null)
       setNotice({ kind: 'success', text: 'Contoh sinyal terkirim ke channel Discord.' })
     },
     onError: (err) => {
-      setPendingTest(null)
+      setPendingAction(null)
       setNotice({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Gagal mengirim contoh sinyal.',
@@ -353,14 +407,40 @@ function DiscordWorkspace({
   const testRecap = useMutation({
     mutationFn: () => adminSystemApi.testDiscordRecap(),
     onSuccess: () => {
-      setPendingTest(null)
+      setPendingAction(null)
       setNotice({ kind: 'success', text: 'Rekap harian terkirim ke channel Discord.' })
     },
     onError: (err) => {
-      setPendingTest(null)
+      setPendingAction(null)
       setNotice({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Gagal mengirim rekap harian.',
+      })
+    },
+  })
+
+  const syncRoles = useMutation({
+    mutationFn: () => adminSystemApi.syncDiscordRoles(),
+    onSuccess: (report) => {
+      setPendingAction(null)
+      const parts = [
+        `Sinkronisasi role selesai`,
+        `${report.total_linked} akun tertaut`,
+        `${report.synced} disinkronkan`,
+        `${report.updated} diperbarui`,
+        `${report.skipped_not_member} belum di server`,
+      ]
+      if (report.failed > 0) parts.push(`${report.failed} gagal`)
+      setNotice({
+        kind: report.failed > 0 ? 'error' : 'success',
+        text: `${parts.join(' · ')}.`,
+      })
+    },
+    onError: (err) => {
+      setPendingAction(null)
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Gagal menjalankan sinkronisasi role Discord.',
       })
     },
   })
@@ -374,6 +454,13 @@ function DiscordWorkspace({
     }
     if (!cycleLimitsValid) {
       setNotice({ kind: 'error', text: 'Batas sinyal per cycle harus angka bulat 0 sampai 50.' })
+      return
+    }
+    if (!tierRolesValid) {
+      setNotice({
+        kind: 'error',
+        text: 'Role ID Discord harus berupa angka snowflake 17 sampai 20 digit.',
+      })
       return
     }
     if (enabled && !config.has_webhook && !webhookURL.trim()) {
@@ -394,11 +481,11 @@ function DiscordWorkspace({
         onRefreshQuota={onRefreshQuota}
         onTriggerTestSignal={() => {
           setNotice(null)
-          setPendingTest('signal')
+          setPendingAction('signal')
         }}
         onTriggerTestRecap={() => {
           setNotice(null)
-          setPendingTest('recap')
+          setPendingAction('recap')
         }}
         isTestingSignal={testSignal.isPending}
         isTestingRecap={testRecap.isPending}
@@ -423,6 +510,7 @@ function DiscordWorkspace({
                 { id: 'siaran', label: 'Siaran & Webhook' },
                 { id: 'filter', label: 'Filter Sinyal' },
                 { id: 'ai', label: 'Kuota ILA AI' },
+                { id: 'roles', label: 'Role Tier' },
               ]}
             >
             {activeTab === 'siaran' && (
@@ -904,6 +992,92 @@ function DiscordWorkspace({
                 </div>
               </div>
             )}
+
+            {activeTab === 'roles' && (
+              <div className="divide-y divide-border/60">
+                <div className="flex items-center justify-between gap-4 pb-5">
+                  <div>
+                    <Label
+                      htmlFor="discord-role-sync-enabled"
+                      className="cursor-pointer text-xs font-medium"
+                    >
+                      Aktifkan Sinkronisasi Role Otomatis
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      Pasang dan copot role tier Discord secara otomatis saat pengguna klaim akses,
+                      pembayaran lunas, masa aktif berakhir, atau tautan Discord diputus.
+                    </p>
+                  </div>
+                  <Switch
+                    id="discord-role-sync-enabled"
+                    checked={roleSyncEnabled}
+                    onCheckedChange={setRoleSyncEnabled}
+                    aria-label="Aktifkan sinkronisasi role Discord otomatis"
+                  />
+                </div>
+
+                <div className="grid gap-5 py-5 sm:grid-cols-3">
+                  {TIER_ROLE_FIELDS.map((field) => {
+                    const value = tierRoleIDs[field.key] ?? ''
+                    const valid = isSnowflakeOrEmpty(value)
+                    return (
+                      <div key={field.key} className="space-y-1.5">
+                        <Label htmlFor={`discord-role-${field.key}`} className="text-xs font-medium">
+                          {field.label}
+                        </Label>
+                        <Input
+                          id={`discord-role-${field.key}`}
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="1585961421177364511"
+                          value={value}
+                          onChange={(e) =>
+                            setTierRoleIDs((prev) => ({
+                              ...prev,
+                              [field.key]: e.target.value,
+                            }))
+                          }
+                          className="h-9 font-mono text-xs tabular-nums"
+                        />
+                        <p className="text-[11px] text-muted-foreground">{field.hint}</p>
+                        {!valid && (
+                          <p className="text-[11px] text-destructive">
+                            Isi 17 sampai 20 digit angka Role ID Discord.
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-4 pt-5">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-medium text-foreground">
+                      Sinkronisasi Massal Anggota Tertaut
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Samakan role seluruh pengguna yang sudah menautkan Discord dengan status tier
+                      aktif saat ini. Hanya role tier di atas yang diubah.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    isLoading={syncRoles.isPending}
+                    disabled={isDirty || !hasAnyTierRoleID || !tierRolesValid}
+                    onClick={() => {
+                      setNotice(null)
+                      setPendingAction('sync-roles')
+                    }}
+                    className="gap-1.5 transition-transform active:scale-[0.97]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Sinkronkan Semua Member
+                  </Button>
+                </div>
+              </div>
+            )}
             </AdminTabs>
           </CardContent>
         </Card>
@@ -929,7 +1103,7 @@ function DiscordWorkspace({
                 type="submit"
                 size="sm"
                 isLoading={save.isPending}
-                disabled={!limitValid || !cycleLimitsValid || !aiQuotaValid}
+                disabled={!limitValid || !cycleLimitsValid || !aiQuotaValid || !tierRolesValid}
                 className="gap-1.5 transition-transform active:scale-[0.97]"
               >
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
@@ -941,25 +1115,36 @@ function DiscordWorkspace({
       </form>
 
       <ConfirmReasonModal
-        open={pendingTest !== null}
-        onClose={() => setPendingTest(null)}
+        open={pendingAction !== null}
+        onClose={() => setPendingAction(null)}
         onConfirm={() => {
-          if (pendingTest === 'signal') testSignal.mutate()
-          else if (pendingTest === 'recap') testRecap.mutate()
+          if (pendingAction === 'signal') testSignal.mutate()
+          else if (pendingAction === 'recap') testRecap.mutate()
+          else if (pendingAction === 'sync-roles') syncRoles.mutate()
         }}
         mode="simple"
         title={
-          pendingTest === 'signal'
+          pendingAction === 'signal'
             ? 'Kirim Contoh Sinyal ke Discord?'
-            : 'Kirim Uji Rekap Harian ke Discord?'
+            : pendingAction === 'recap'
+              ? 'Kirim Uji Rekap Harian ke Discord?'
+              : 'Sinkronkan Role Semua Member Tertaut?'
         }
         description={
-          pendingTest === 'signal'
+          pendingAction === 'signal'
             ? 'Pesan contoh sinyal akan langsung muncul di channel Discord webhook aktif dan terlihat oleh anggota komunitas.'
-            : 'Pesan rekap harian akan langsung dikirim ke channel Discord webhook aktif.'
+            : pendingAction === 'recap'
+              ? 'Pesan rekap harian akan langsung dikirim ke channel Discord webhook aktif.'
+              : 'Sistem akan mencocokkan role Basic, Plus, dan Pioneer seluruh anggota yang sudah menautkan akun Discord. Role admin dan komunitas lain tidak diubah.'
         }
-        confirmLabel={pendingTest === 'signal' ? 'Kirim Uji Sinyal' : 'Kirim Uji Rekap'}
-        pending={testSignal.isPending || testRecap.isPending}
+        confirmLabel={
+          pendingAction === 'signal'
+            ? 'Kirim Uji Sinyal'
+            : pendingAction === 'recap'
+              ? 'Kirim Uji Rekap'
+              : 'Mulai Sinkronisasi'
+        }
+        pending={testSignal.isPending || testRecap.isPending || syncRoles.isPending}
       />
 
       {/* Zona 3: Riwayat Kiriman Terpaginasi */}

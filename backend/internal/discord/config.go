@@ -75,10 +75,12 @@ type SignalConfig struct {
 	OutcomeAlertEnabled bool           `json:"outcome_alert_enabled"`
 	RecapEnabled        bool           `json:"recap_enabled"`
 	RecapHourWIB        int            `json:"recap_hour_wib"`
-	AIWindowHours       int            `json:"ai_window_hours"`
-	AIWindowLimit       int            `json:"ai_window_limit"`
-	AIUserWindowLimit   int            `json:"ai_user_window_limit"`
-	AIUserCooldownSec   int            `json:"ai_user_cooldown_sec"`
+	AIWindowHours       int               `json:"ai_window_hours"`
+	AIWindowLimit       int               `json:"ai_window_limit"`
+	AIUserWindowLimit   int               `json:"ai_user_window_limit"`
+	AIUserCooldownSec   int               `json:"ai_user_cooldown_sec"`
+	RoleSyncEnabled     bool              `json:"role_sync_enabled"`
+	TierRoleIDs         map[string]string `json:"tier_role_ids,omitempty"`
 }
 
 // AIQuotaStatus merepresentasikan status pemakaian kuota sesi ILA AI Discord secara real-time.
@@ -128,6 +130,8 @@ func DefaultConfig() SignalConfig {
 		AIWindowLimit:       DefaultAIWindowLimit,
 		AIUserWindowLimit:   DefaultAIUserWindowLimit,
 		AIUserCooldownSec:   DefaultAIUserCooldownSec,
+		RoleSyncEnabled:     false,
+		TierRoleIDs:         map[string]string{},
 	}
 }
 
@@ -186,6 +190,52 @@ func (c *SignalConfig) Normalize() {
 	c.FeedSources = normalizeUniqueUpper(c.FeedSources)
 	c.Cycles = normalizeCycles(c.Cycles)
 	c.CycleLimits = normalizeCycleLimits(c.CycleLimits)
+	c.TierRoleIDs = NormalizeTierRoleIDs(c.TierRoleIDs)
+}
+
+// CanonicalTierRoleKey memetakan kode tier web (termasuk varian plus_3/5/10 & ultimate)
+// ke kunci role Discord baku: "basic", "plus", "pioneer", atau "" untuk non-berbayar.
+func CanonicalTierRoleKey(tier string) string {
+	switch strings.ToLower(strings.TrimSpace(tier)) {
+	case "pioneer":
+		return "pioneer"
+	case "plus", "plus_3", "plus_5", "plus_10", "ultimate":
+		return "plus"
+	case "basic":
+		return "basic"
+	default:
+		return ""
+	}
+}
+
+// IsValidSnowflake memeriksa apakah ID Discord berupa angka snowflake 17-22 digit.
+func IsValidSnowflake(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if len(s) < 17 || len(s) > 22 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// NormalizeTierRoleIDs merapikan peta role ID khusus kunci yang valid (basic, plus, pioneer).
+func NormalizeTierRoleIDs(in map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range in {
+		key := CanonicalTierRoleKey(k)
+		if key == "" {
+			continue
+		}
+		id := strings.TrimSpace(v)
+		if IsValidSnowflake(id) {
+			out[key] = id
+		}
+	}
+	return out
 }
 
 // LimitForCycle mengembalikan kuota harian khusus untuk pasangan HTF/LTF,

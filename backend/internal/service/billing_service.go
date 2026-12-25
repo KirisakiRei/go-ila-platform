@@ -80,8 +80,9 @@ type billingService struct {
 	fx       fx.RateProvider
 	audit    AdminAudit
 	// gate nil berarti pintar terbuka (perilaku lama).
-	gate     AccessGate
-	now      func() time.Time
+	gate         AccessGate
+	discordRoles DiscordRoleSyncer
+	now          func() time.Time
 	syncMu   sync.Mutex
 	lastSync map[string]time.Time
 }
@@ -119,6 +120,24 @@ func (s *billingService) SetPaymentRegistry(reg *payment.Registry) {
 // SetFXProvider memasang penyedia kurs USD->IDR untuk konversi rail fiat.
 func (s *billingService) SetFXProvider(provider fx.RateProvider) {
 	s.fx = provider
+}
+
+// SetDiscordRoleSync memasang penyinkron role tier Discord (opsional).
+func (s *billingService) SetDiscordRoleSync(syncer DiscordRoleSyncer) {
+	s.discordRoles = syncer
+}
+
+// SetBillingDiscordRoleSync memasang penyinkron role Discord ke BillingService.
+func SetBillingDiscordRoleSync(b BillingService, syncer DiscordRoleSyncer) {
+	if setter, ok := b.(interface{ SetDiscordRoleSync(DiscordRoleSyncer) }); ok {
+		setter.SetDiscordRoleSync(syncer)
+	}
+}
+
+func (s *billingService) syncDiscordRole(ctx context.Context, userID string) {
+	if s.discordRoles != nil && strings.TrimSpace(userID) != "" {
+		s.discordRoles.SyncUser(ctx, userID)
+	}
 }
 
 // SetBillingRegistry memasang registry rail ke BillingService.
@@ -492,6 +511,9 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 			return nil, err
 		}
 	}
+	if quote.TotalUSDCents == 0 {
+		s.syncDiscordRole(ctx, userID)
+	}
 
 	return &dto.CheckoutResult{
 		InvoiceNumber:   number,
@@ -550,8 +572,9 @@ func (s *billingService) HandleWebhookForRail(ctx context.Context, rail string, 
 // webhook maupun active status sync dalam satu transaksi DB berkunci FOR UPDATE.
 func (s *billingService) processGatewayEvent(ctx context.Context, rail, gwName string, event *payment.WebhookEvent, body []byte) error {
 	var (
-		auditEntry   *AuditEntry
-		cancelAudits []AuditEntry
+		auditEntry      *AuditEntry
+		cancelAudits    []AuditEntry
+		activatedUserID string
 	)
 	if err := s.runBillingTx(ctx, func(store BillingStore, _ couponLookup) error {
 		// 3. Temukan & kunci baris invoice (FOR UPDATE) agar eksklusif.
@@ -642,6 +665,7 @@ func (s *billingService) processGatewayEvent(ctx context.Context, rail, gwName s
 			return err
 		}
 		auditEntry = entry
+		activatedUserID = invoice.UserID
 
 		// Bersihkan sisa tagihan pending lain milik pengguna agar tidak tertinggal "Menunggu".
 		superseded, err := s.cancelOtherPendingInvoices(ctx, store, invoice.UserID, invoice.ID, now, "tagihan "+invoice.Number+" sudah lunas")
@@ -660,7 +684,12 @@ func (s *billingService) processGatewayEvent(ctx context.Context, rail, gwName s
 		}
 	}
 	if auditEntry != nil {
-		return s.audit.Record(ctx, *auditEntry)
+		if err := s.audit.Record(ctx, *auditEntry); err != nil {
+			return err
+		}
+	}
+	if activatedUserID != "" {
+		s.syncDiscordRole(ctx, activatedUserID)
 	}
 	return nil
 }
@@ -852,11 +881,15 @@ func (s *billingService) ActivatePlan(ctx context.Context, userID, planCode stri
 		return err
 	}
 	now := s.now()
-	return s.store.UpsertSubscription(ctx, &model.SubscriptionRecord{
+	if err := s.store.UpsertSubscription(ctx, &model.SubscriptionRecord{
 		UserID: userID, PlanCode: planCode, Status: model.SubStatusActive,
 		CurrentPeriodStart: start, CurrentPeriodEnd: end,
 		CreatedAt: now, UpdatedAt: now,
-	})
+	}); err != nil {
+		return err
+	}
+	s.syncDiscordRole(ctx, userID)
+	return nil
 }
 
 // Invoices menampilkan tagihan milik pengguna.
@@ -962,6 +995,9 @@ func (s *billingService) RunGraceSweep(ctx context.Context) (int, error) {
 	downgraded, err := s.store.DowngradeExpired(ctx, now)
 	if err != nil {
 		return 0, err
+	}
+	for _, uid := range downgraded {
+		s.syncDiscordRole(ctx, uid)
 	}
 	return int(expired) + len(started) + len(downgraded), nil
 }

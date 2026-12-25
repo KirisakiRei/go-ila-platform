@@ -43,6 +43,12 @@ const SAMPLE_CONFIG: DiscordSignalConfig = {
     window_ends_wib: '17:13 WIB',
     remaining_seconds: 9000,
   },
+  role_sync_enabled: true,
+  tier_role_ids: {
+    basic: '1585961424872542308',
+    plus: '1585961421177364511',
+    pioneer: '1544667738411372565',
+  },
   last_recap_date: '2026-12-24',
   available_symbols: ['XAUUSD', 'EURUSD'],
   available_feeds: ['FOREXCOM'],
@@ -143,5 +149,35 @@ describe('AdminDiscordPage — 3 Zona & Paginasi Riwayat', () => {
         status: '',
       })
     })
+  })
+
+  it('mengelola tab Role Tier dan menjalankan sinkronisasi massal via konfirmasi modal', async () => {
+    const syncSpy = vi.spyOn(adminSystemApi, 'syncDiscordRoles').mockResolvedValue({
+      total_linked: 12,
+      synced: 10,
+      updated: 4,
+      skipped_not_member: 2,
+      failed: 0,
+    })
+
+    renderDiscordPage()
+    expect(await screen.findByText('Siaran Sinyal Hari Ini')).toBeInTheDocument()
+
+    // Pindah ke tab Role Tier dan pastikan nilai Role ID tampil
+    fireEvent.click(screen.getByRole('tab', { name: 'Role Tier' }))
+    const plusInput = screen.getByLabelText('Role ID Tier Plus') as HTMLInputElement
+    expect(plusInput.value).toBe('1585961421177364511')
+
+    // Klik Sinkronkan Semua Member -> konfirmasi di modal -> laporan muncul
+    fireEvent.click(screen.getByRole('button', { name: /Sinkronkan Semua Member/i }))
+    expect(screen.getByText('Sinkronkan Role Semua Member Tertaut?')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Mulai Sinkronisasi' }))
+
+    await waitFor(() => {
+      expect(syncSpy).toHaveBeenCalledTimes(1)
+    })
+    expect(
+      await screen.findByText(/12 akun tertaut · 10 disinkronkan · 4 diperbarui · 2 belum di server/),
+    ).toBeInTheDocument()
   })
 })

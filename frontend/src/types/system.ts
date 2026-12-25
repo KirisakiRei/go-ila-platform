@@ -372,6 +372,8 @@ export type DiscordSignalConfig = {
   ai_user_window_limit: number
   ai_user_cooldown_sec: number
   ai_quota_status?: DiscordAIQuotaStatus
+  role_sync_enabled: boolean
+  tier_role_ids: Record<string, string>
   last_recap_date: string
   available_symbols: string[]
   available_feeds: string[]
@@ -396,4 +398,14 @@ export type UpdateDiscordSignalConfigPayload = {
   ai_window_limit: number
   ai_user_window_limit: number
   ai_user_cooldown_sec: number
+  role_sync_enabled: boolean
+  tier_role_ids: Record<string, string>
+}
+
+export type DiscordRoleSyncReport = {
+  total_linked: number
+  synced: number
+  updated: number
+  skipped_not_member: number
+  failed: number
 }

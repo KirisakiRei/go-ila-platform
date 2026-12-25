@@ -94,3 +94,59 @@ func TestOAuthClient_ExchangeFetchAndGuildMember(t *testing.T) {
 		t.Fatalf("IsGuildMember(non-member) = %v, err=%v", notOk, err)
 	}
 }
+
+func TestOAuthClient_GuildMemberRoleOperations(t *testing.T) {
+	var added, removed bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bot bot-sec" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/guilds/999/members/1001":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"roles":["1585961424872542308","999999999999999999"]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/guilds/999/members/4040":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodPut && r.URL.Path == "/guilds/999/members/1001/roles/1585961421177364511":
+			added = true
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete && r.URL.Path == "/guilds/999/members/1001/roles/1585961424872542308":
+			removed = true
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPut && r.URL.Path == "/guilds/999/members/1001/roles/1544667738411372565":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"Missing Permissions","code":50013}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewOAuthClient(OAuthConfig{
+		GuildID:  "999",
+		BotToken: "bot-sec",
+		APIBase:  srv.URL,
+	}, srv.Client())
+
+	roles, isMember, err := c.GetGuildMemberRoles(context.Background(), "1001")
+	if err != nil || !isMember || len(roles) != 2 {
+		t.Fatalf("GetGuildMemberRoles(member) = (%v, %v, %v)", roles, isMember, err)
+	}
+	roles404, isMember404, err := c.GetGuildMemberRoles(context.Background(), "4040")
+	if err != nil || isMember404 || len(roles404) != 0 {
+		t.Fatalf("GetGuildMemberRoles(non-member) = (%v, %v, %v)", roles404, isMember404, err)
+	}
+	if err := c.AddGuildMemberRole(context.Background(), "1001", "1585961421177364511", "sync plus"); err != nil {
+		t.Fatalf("AddGuildMemberRole error: %v", err)
+	}
+	if err := c.RemoveGuildMemberRole(context.Background(), "1001", "1585961424872542308", "upgrade"); err != nil {
+		t.Fatalf("RemoveGuildMemberRole error: %v", err)
+	}
+	if !added || !removed {
+		t.Fatalf("expected added=true, removed=true, got %v/%v", added, removed)
+	}
+	if err := c.AddGuildMemberRole(context.Background(), "1001", "1544667738411372565", "pioneer"); err == nil {
+		t.Fatal("expected error on 403 Missing Permissions")
+	}
+}

@@ -61,6 +61,16 @@ func Billing(cfg *config.Config, db *gorm.DB, logger *slog.Logger) service.Billi
 	svc := service.NewBillingService(userRepo, billingRepo, pricing, billingRepo, registry.Fiat, adminAudit, repository.NewCreditCodeRepository(db))
 	service.SetBillingRegistry(svc, registry)
 	service.SetBillingFX(svc, fxService)
+	discordOAuth := discord.NewOAuthClient(discord.OAuthConfig{
+		ClientID:        cfg.DiscordClientID,
+		ClientSecret:    cfg.DiscordClientSecret,
+		RedirectURI:     cfg.DiscordRedirectURI,
+		GuildID:         cfg.DiscordGuildID,
+		BotToken:        cfg.DiscordBotToken,
+		ServerInviteURL: cfg.DiscordServerInviteURL,
+	}, nil)
+	discordRoleSync := service.NewDiscordRoleSyncService(repository.NewDiscordRepository(db), userRepo, discordOAuth)
+	service.SetBillingDiscordRoleSync(svc, discordRoleSync)
 	return svc
 }
 
@@ -329,16 +339,28 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// agar invoice dan dokumen legal yang menunjuknya tetap utuh.
 	roleService := service.NewRoleService(roleRepo, userRepo, auditRepo, permCache, repository.NewAdminUserRepository(db))
 
+	discordRepo := repository.NewDiscordRepository(db)
+	discordOAuthClient := discord.NewOAuthClient(discord.OAuthConfig{
+		ClientID:        cfg.DiscordClientID,
+		ClientSecret:    cfg.DiscordClientSecret,
+		RedirectURI:     cfg.DiscordRedirectURI,
+		GuildID:         cfg.DiscordGuildID,
+		BotToken:        cfg.DiscordBotToken,
+		ServerInviteURL: cfg.DiscordServerInviteURL,
+	}, nil)
+	discordRoleSyncSvc := service.NewDiscordRoleSyncService(discordRepo, userRepo, discordOAuthClient)
+
 	// Manajemen pelanggan: seluruh aksinya lewat perekam audit standar.
 	adminAudit := service.NewAuditRecorder(auditRepo)
 	adminUserService := service.NewAdminUserService(
 		repository.NewAdminUserRepository(db),
 		service.AdminUserExtras{
-			Accounts:  repository.NewAdminAccountRepository(db),
-			Positions: repository.NewAdminPositionRepository(db),
-			Legal:     repository.NewAdminLegalRepository(db),
-			Notes:     repository.NewAdminNoteRepository(db),
-			Insights:  repository.NewAdminUserInsightRepository(db),
+			Accounts:     repository.NewAdminAccountRepository(db),
+			Positions:    repository.NewAdminPositionRepository(db),
+			Legal:        repository.NewAdminLegalRepository(db),
+			Notes:        repository.NewAdminNoteRepository(db),
+			Insights:     repository.NewAdminUserInsightRepository(db),
+			DiscordRoles: discordRoleSyncSvc,
 		},
 		adminAudit,
 		userRepo,
@@ -564,7 +586,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	adminSignalHandler := handler.NewAdminSignalHandler(adminSignalService)
 	adminDiscordClient := discord.NewClient(nil).WithBotToken(cfg.DiscordBotToken)
 	adminDiscordService := service.NewAdminDiscordService(
-		repository.NewDiscordRepository(db),
+		discordRepo,
 		pairRepo,
 		adminDiscordClient,
 		sealer,
@@ -575,6 +597,11 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		SetAIQuotaReader(service.DiscordAIQuotaReader)
 	}); ok {
 		setter.SetAIQuotaReader(runnerAPI)
+	}
+	if setter, ok := adminDiscordService.(interface {
+		SetRoleSyncer(service.DiscordRoleBulkSyncer)
+	}); ok {
+		setter.SetRoleSyncer(discordRoleSyncSvc)
 	}
 	serverMetricSvc := service.NewServerMetricService(repository.NewServerMetricRepository(db))
 	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).
@@ -590,17 +617,10 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		service.NewPublicSignalService(repository.NewPublicSignalStore(db), systemOpsService),
 	)
 	socialLinksService := service.NewSocialLinksService(settingsService, settingsRepo, adminAudit)
-	discordOAuthClient := discord.NewOAuthClient(discord.OAuthConfig{
-		ClientID:        cfg.DiscordClientID,
-		ClientSecret:    cfg.DiscordClientSecret,
-		RedirectURI:     cfg.DiscordRedirectURI,
-		GuildID:         cfg.DiscordGuildID,
-		BotToken:        cfg.DiscordBotToken,
-		ServerInviteURL: cfg.DiscordServerInviteURL,
-	}, nil)
 	discordLinkService := service.NewDiscordLinkService(userRepo, discordOAuthClient, func(ctx context.Context) string {
 		return socialLinksService.Get(ctx).Discord
 	})
+	service.SetDiscordLinkRoleSync(discordLinkService, discordRoleSyncSvc)
 	discordLinkHandler := handler.NewDiscordLinkHandler(discordLinkService, cfg.IsProduction())
 	service.SetPricingUserReader(pricingService, userRepo)
 	service.SetPricingDiscordChecker(pricingService, discordLinkService)
@@ -628,6 +648,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	billingService := service.NewBillingService(userRepo, billingRepo, pricingService, billingRepo, registry.Fiat, adminAudit, billingRepo)
 	service.SetBillingRegistry(billingService, registry)
 	service.SetBillingFX(billingService, fxService)
+	service.SetBillingDiscordRoleSync(billingService, discordRoleSyncSvc)
 	// Pembayaran ditutup selama mode undangan, memakai gerbang yang sama
 	// dengan pendaftaran dan uji coba.
 	service.SetBillingAccessGate(billingService, accessGate)

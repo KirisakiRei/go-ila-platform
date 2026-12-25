@@ -87,11 +87,24 @@ type adminUserService struct {
 
 // AdminUserExtras adalah kebutuhan pendukung: akun, posisi, legal, catatan, insight.
 type AdminUserExtras struct {
-	Accounts  AdminAccountStore
-	Positions AdminPositionStore
-	Legal     AdminLegalStore
-	Notes     AdminNoteStore
-	Insights  AdminUserInsightStore
+	Accounts     AdminAccountStore
+	Positions    AdminPositionStore
+	Legal        AdminLegalStore
+	Notes        AdminNoteStore
+	Insights     AdminUserInsightStore
+	DiscordRoles DiscordRoleSyncer
+}
+
+func (s *adminUserService) syncDiscordRole(ctx context.Context, userID string) {
+	if s.extras.DiscordRoles != nil && strings.TrimSpace(userID) != "" {
+		s.extras.DiscordRoles.SyncUser(ctx, userID)
+	}
+}
+
+func (s *adminUserService) revokeDiscordRole(ctx context.Context, discordUserID *string) {
+	if s.extras.DiscordRoles != nil && discordUserID != nil && strings.TrimSpace(*discordUserID) != "" {
+		s.extras.DiscordRoles.RevokeDiscordUser(ctx, *discordUserID)
+	}
 }
 
 // NewAdminUserService merangkai manajemen pelanggan.
@@ -538,6 +551,7 @@ func (s *adminUserService) Suspend(ctx context.Context, actor AdminActor, userID
 		return err
 	}
 	s.revoke(ctx, userID)
+	s.syncDiscordRole(ctx, userID)
 
 	return s.audit.Record(ctx, AuditEntry{
 		ActorID: actor.ID, Action: audit.UserSuspend,
@@ -559,6 +573,7 @@ func (s *adminUserService) Unsuspend(ctx context.Context, actor AdminActor, user
 	if err := s.store.UpdateStatus(ctx, userID, model.UserStatusActive, map[string]any{"suspended_at": nil}); err != nil {
 		return err
 	}
+	s.syncDiscordRole(ctx, userID)
 
 	return s.audit.Record(ctx, AuditEntry{
 		ActorID: actor.ID, Action: audit.UserUnsuspend,
@@ -604,6 +619,7 @@ func (s *adminUserService) Ban(ctx context.Context, actor AdminActor, userID str
 	}
 	// Ban memutus seluruh sesi: token lama langsung gugur.
 	s.revoke(ctx, userID)
+	s.syncDiscordRole(ctx, userID)
 
 	return s.audit.Record(ctx, AuditEntry{
 		ActorID: actor.ID, Action: audit.UserBan,
@@ -626,6 +642,7 @@ func (s *adminUserService) Unban(ctx context.Context, actor AdminActor, userID s
 	if err := s.store.UpdateStatus(ctx, userID, model.UserStatusActive, updates); err != nil {
 		return err
 	}
+	s.syncDiscordRole(ctx, userID)
 
 	return s.audit.Record(ctx, AuditEntry{
 		ActorID: actor.ID, Action: audit.UserUnban,
@@ -665,6 +682,7 @@ func (s *adminUserService) ChangeTier(ctx context.Context, actor AdminActor, use
 	if err := s.store.UpdateTier(ctx, userID, req.Tier, startedAt, expiresAt); err != nil {
 		return err
 	}
+	s.syncDiscordRole(ctx, userID)
 
 	return s.audit.Record(ctx, AuditEntry{
 		ActorID: actor.ID, Action: audit.UserTierChange,
@@ -720,6 +738,7 @@ func (s *adminUserService) Delete(ctx context.Context, actor AdminActor, userID 
 	if err := s.store.Anonymize(ctx, userID); err != nil {
 		return err
 	}
+	s.revokeDiscordRole(ctx, row.DiscordUserID)
 
 	return s.audit.Record(ctx, AuditEntry{
 		ActorID: actor.ID, Action: audit.UserDelete,

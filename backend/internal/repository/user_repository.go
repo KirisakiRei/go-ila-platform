@@ -61,6 +61,28 @@ func (r *userRepository) FindByDiscordID(ctx context.Context, discordID string) 
 	return r.findOne(ctx, "discord_user_id = ?", discordID)
 }
 
+// ListDiscordLinked mengambil daftar akun aktif/nonaktif yang memiliki tautan Discord secara berpaginasi.
+func (r *userRepository) ListDiscordLinked(ctx context.Context, limit, offset int) ([]model.User, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var rows []model.User
+	err := r.db.WithContext(ctx).
+		Model(&model.User{}).
+		Where("discord_user_id IS NOT NULL AND discord_user_id <> ''").
+		Order("created_at ASC").
+		Limit(limit).
+		Offset(offset).
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca daftar akun tertaut Discord: %w", err)
+	}
+	return rows, nil
+}
+
 func (r *userRepository) findOne(ctx context.Context, query string, args ...any) (*model.User, error) {
 	var user model.User
 	err := r.db.WithContext(ctx).Where(query, args...).First(&user).Error

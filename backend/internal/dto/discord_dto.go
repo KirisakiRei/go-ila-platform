@@ -44,6 +44,8 @@ type DiscordSignalConfigResponse struct {
 	AIUserWindowLimit   int                    `json:"ai_user_window_limit"`
 	AIUserCooldownSec   int                    `json:"ai_user_cooldown_sec"`
 	AIQuotaStatus       *discord.AIQuotaStatus `json:"ai_quota_status,omitempty"`
+	RoleSyncEnabled     bool                   `json:"role_sync_enabled"`
+	TierRoleIDs         map[string]string      `json:"tier_role_ids"`
 	LastRecapDate       string                 `json:"last_recap_date"`
 	AvailableSymbols    []string               `json:"available_symbols"`
 	AvailableFeeds      []string               `json:"available_feeds"`
@@ -65,8 +67,19 @@ type UpdateDiscordSignalConfigRequest struct {
 	OutcomeAlertEnabled bool           `json:"outcome_alert_enabled"`
 	RecapEnabled        bool           `json:"recap_enabled"`
 	RecapHourWIB        int            `json:"recap_hour_wib" binding:"min=0,max=23"`
-	AIWindowHours       *int           `json:"ai_window_hours" binding:"omitempty,min=1,max=24"`
-	AIWindowLimit       *int           `json:"ai_window_limit" binding:"omitempty,min=10,max=2000"`
-	AIUserWindowLimit   *int           `json:"ai_user_window_limit" binding:"omitempty,min=0,max=500"`
-	AIUserCooldownSec   *int           `json:"ai_user_cooldown_sec" binding:"omitempty,min=5,max=300"`
+	AIWindowHours       *int              `json:"ai_window_hours" binding:"omitempty,min=1,max=24"`
+	AIWindowLimit       *int              `json:"ai_window_limit" binding:"omitempty,min=10,max=2000"`
+	AIUserWindowLimit   *int              `json:"ai_user_window_limit" binding:"omitempty,min=0,max=500"`
+	AIUserCooldownSec   *int              `json:"ai_user_cooldown_sec" binding:"omitempty,min=5,max=300"`
+	RoleSyncEnabled     *bool             `json:"role_sync_enabled"`
+	TierRoleIDs         map[string]string `json:"tier_role_ids"`
+}
+
+// DiscordRoleSyncReport merangkum hasil sinkronisasi massal role tier Discord dari panel Admin.
+type DiscordRoleSyncReport struct {
+	TotalLinked      int `json:"total_linked"`
+	Synced           int `json:"synced"`
+	Updated          int `json:"updated"`
+	SkippedNotMember int `json:"skipped_not_member"`
+	Failed           int `json:"failed"`
 }

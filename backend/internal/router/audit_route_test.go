@@ -80,6 +80,7 @@ var harapanAksiAudit = map[string]audit.Action{
 	"PUT /api/v1/admin/system/discord":              audit.SystemFlagChange,
 	"POST /api/v1/admin/system/discord/test-signal": audit.SystemFlagChange,
 	"POST /api/v1/admin/system/discord/test-recap":  audit.SystemFlagChange,
+	"POST /api/v1/admin/system/discord/sync-roles":  audit.SystemFlagChange,
 	"POST /api/v1/admin/users/:id/support-notes":    audit.SupportNoteAdd,
 
 	// Undangan komunitas: membuat tautan berarti memberi akses masuk, jadi

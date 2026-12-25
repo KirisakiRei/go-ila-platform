@@ -3,6 +3,7 @@ import type {
   AnnouncementItem,
   BrokerHealth,
   DiscordBroadcastItem,
+  DiscordRoleSyncReport,
   DiscordSignalConfig,
   EngineOverview,
   FaqItem,
@@ -63,6 +64,8 @@ export const adminSystemApi = {
     request<void>(`${ADMIN}/system/discord/test-signal`, { method: 'POST' }),
   testDiscordRecap: () =>
     request<void>(`${ADMIN}/system/discord/test-recap`, { method: 'POST' }),
+  syncDiscordRoles: () =>
+    request<DiscordRoleSyncReport>(`${ADMIN}/system/discord/sync-roles`, { method: 'POST' }),
   supportNotes: (userID: string) =>
     request<SupportNoteItem[]>(`${ADMIN}/users/${userID}/support-notes`),
   addSupportNote: (
