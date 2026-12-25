@@ -141,7 +141,10 @@ type Coupon struct {
 	// ActivationStartsAt menunda mulainya masa aktif paket saat kupon gratis diklaim
 	// di fase pre-register (mis. 2027-01-01 00:00 WIB -> aktif 1 Jan s.d. 1 Feb).
 	ActivationStartsAt *time.Time `gorm:"column:activation_starts_at" json:"activation_starts_at,omitempty"`
-	StartsAt           time.Time  `json:"starts_at"`
+	// ActivationEndsAt mengunci batas akhir masa aktif paket secara serentak
+	// (mis. 2027-02-01 00:00 WIB -> klaim 27 Des maupun 15 Jan sama-sama berakhir 1 Feb).
+	ActivationEndsAt *time.Time `gorm:"column:activation_ends_at" json:"activation_ends_at,omitempty"`
+	StartsAt         time.Time  `json:"starts_at"`
 	EndsAt             time.Time  `json:"ends_at"`
 	MaxRedemptions     int        `gorm:"not null;default:0" json:"max_redemptions"`
 	MaxPerUser         int        `gorm:"not null;default:1" json:"max_per_user"`

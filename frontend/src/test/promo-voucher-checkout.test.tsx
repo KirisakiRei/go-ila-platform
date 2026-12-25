@@ -90,22 +90,34 @@ describe('Plan 37 Frontend Flows', () => {
     wrap(<AdminCouponsPage />)
 
     await user.click(await screen.findByRole('button', { name: 'Buat Voucher Baru' }))
-    expect(await screen.findByText('Identitas & Masa Berlaku')).toBeInTheDocument()
+    expect(await screen.findByText('Identitas & Jadwal')).toBeInTheDocument()
     expect(screen.getByText('Potongan & Target Paket')).toBeInTheDocument()
     expect(screen.getByText('Kuota & Pembatasan')).toBeInTheDocument()
-    expect(screen.getByText('Syarat Verifikasi & Tampilan Pricing')).toBeInTheDocument()
+    expect(screen.getByText('Syarat Verifikasi & Tampilan Harga')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText('Kode Voucher'), 'januariplus')
-    await user.type(screen.getByLabelText('Mulai Berlaku'), '2026-01-01T00:00')
-    await user.type(screen.getByLabelText('Berakhir Pada'), '2026-01-31T23:59')
 
-    await user.click(screen.getByLabelText(/Izinkan Checkout Gratis/i))
-    await user.click(screen.getByLabelText('Plus 2 Akun'))
-    await user.click(screen.getByLabelText('Plus 3 Akun'))
-    await user.click(screen.getByLabelText(/Hanya untuk pembelian pertama/i))
-    await user.click(screen.getByLabelText(/Wajib tautkan akun Discord/i))
-    await user.click(screen.getByLabelText(/Wajib anggota server Discord/i))
-    await user.click(screen.getByLabelText(/Tampilkan otomatis di halaman Paket/i))
+    // Pilih rentang Masa Berlaku Voucher lewat DateTimeRangePicker (tgl 1 s.d. tgl 15)
+    await user.click(screen.getByLabelText('Masa Berlaku Voucher'))
+    const dayButtons = screen.getAllByRole('button', { name: /^\d+ [A-Za-z]+ \d{4}$/ })
+    await user.click(dayButtons[0]!)
+    await user.click(dayButtons[14]!)
+    await user.click(screen.getByRole('button', { name: 'Selesai' }))
+
+    // Pilih rentang Masa Aktif Paket (activation_starts_at tgl 1 & activation_ends_at akhir bulan)
+    await user.click(screen.getByLabelText('Masa Aktif Paket · Opsional'))
+    const actDayButtons = screen.getAllByRole('button', { name: /^\d+ [A-Za-z]+ \d{4}$/ })
+    await user.click(actDayButtons[0]!)
+    await user.click(actDayButtons[actDayButtons.length - 1]!)
+    await user.click(screen.getByRole('button', { name: 'Selesai' }))
+
+    await user.click(screen.getByRole('checkbox', { name: /Izinkan checkout gratis/i }))
+    await user.click(screen.getByRole('checkbox', { name: 'Plus 2 Akun' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Plus 3 Akun' }))
+    await user.click(screen.getByRole('checkbox', { name: /Hanya untuk pembelian pertama/i }))
+    await user.click(screen.getByRole('checkbox', { name: /Wajib tautkan akun Discord/i }))
+    await user.click(screen.getByRole('checkbox', { name: /Wajib anggota server Discord/i }))
+    await user.click(screen.getByRole('checkbox', { name: /Tampilkan di halaman Paket/i }))
 
     await user.click(screen.getByRole('button', { name: 'Simpan Voucher' }))
 
@@ -125,6 +137,8 @@ describe('Plan 37 Frontend Flows', () => {
         prevent_repeat_free_promo: true,
         show_on_pricing: true,
         max_redemptions: 100,
+        activation_starts_at: expect.any(String),
+        activation_ends_at: expect.any(String),
       }),
     )
   })

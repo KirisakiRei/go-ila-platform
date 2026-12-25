@@ -107,6 +107,61 @@ func TestCheckoutScheduledPreRegisterCouponSetsFuturePeriod(t *testing.T) {
 	}
 }
 
+func TestCheckoutFixedEndDateCouponCapsMidMonthClaimToSameEndDate(t *testing.T) {
+	launchAt := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	fixedEnd := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	midMonth := time.Date(2027, 1, 15, 10, 0, 0, 0, time.UTC)
+	afterEnd := time.Date(2027, 2, 2, 0, 0, 0, 0, time.UTC)
+
+	pricingStore := newFakePricingStore()
+	pricingStore.plans["plus"] = model.Plan{
+		Code: "plus", Name: "Plus", PriceUSDCents: 2900,
+		Interval: "month", IsActive: true, IsPublic: true,
+	}
+	coupon := &model.Coupon{
+		Base:               model.Base{ID: "cpn-fixed-end"},
+		Code:               "LAUNCHJAN",
+		Description:        "Gratis hingga 1 Feb",
+		DiscountType:       model.DiscountPercent,
+		DiscountValue:      100,
+		AppliesToPlans:     "plus",
+		AllowFreeCheckout:  true,
+		ActivationStartsAt: &launchAt,
+		ActivationEndsAt:   &fixedEnd,
+		StartsAt:           launchAt.Add(-10 * 24 * time.Hour),
+		EndsAt:             afterEnd.Add(24 * time.Hour),
+		MaxRedemptions:     100,
+		MaxPerUser:         1,
+		IsActive:           true,
+	}
+	pricingStore.coupons["LAUNCHJAN"] = *coupon
+
+	// 1. Klaim 15 Jan -> periodStart = 15 Jan, periodEnd = 1 Feb (bukan 15 Feb)
+	pricingSvc := NewPricingService(pricingStore).(*pricingService)
+	pricingSvc.now = func() time.Time { return midMonth }
+	pricingSvc.users = verifiedUsers{}
+	bStore := newFakeBillingStore()
+	svc := NewBillingService(verifiedUsers{}, bStore, pricingSvc, scheduledCouponLookup{coupon: coupon}, payment.NewManual(), &fakeAdminAudit{}, nil).(*billingService)
+	svc.now = func() time.Time { return midMonth }
+
+	if _, err := svc.Checkout(context.Background(), "user-jan-15", dto.CheckoutRequest{PlanCode: "plus", CouponCode: "LAUNCHJAN"}); err != nil {
+		t.Fatalf("checkout 15 Jan gagal: %v", err)
+	}
+	if !bStore.sub.CurrentPeriodStart.Equal(midMonth) {
+		t.Fatalf("period_start = %s, ingin %s", bStore.sub.CurrentPeriodStart, midMonth)
+	}
+	if !bStore.sub.CurrentPeriodEnd.Equal(fixedEnd) {
+		t.Fatalf("period_end = %s, ingin %s (fixed end)", bStore.sub.CurrentPeriodEnd, fixedEnd)
+	}
+
+	// 2. Klaim 2 Feb (lewat fixedEnd) -> harus ditolak
+	pricingSvc.now = func() time.Time { return afterEnd }
+	svc.now = func() time.Time { return afterEnd }
+	if _, err := svc.Checkout(context.Background(), "user-feb-2", dto.CheckoutRequest{PlanCode: "plus", CouponCode: "LAUNCHJAN"}); err == nil {
+		t.Fatal("checkout setelah activation_ends_at seharusnya ditolak")
+	}
+}
+
 func TestPreRegisterServiceClaimRejectsDisallowedPlan(t *testing.T) {
 	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 	launchAt := time.Date(2026, 12, 31, 17, 0, 0, 0, time.UTC)

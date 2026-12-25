@@ -114,6 +114,10 @@ func (s *preRegisterService) Status(ctx context.Context, userID string, refreshD
 				p := dto.NewTimePair(*found.ActivationStartsAt)
 				resp.ActivationStartsAt = &p
 			}
+			if found.ActivationEndsAt != nil && !found.ActivationEndsAt.IsZero() {
+				p := dto.NewTimePair(*found.ActivationEndsAt)
+				resp.ActivationEndsAt = &p
+			}
 			if found.MaxRedemptions > 0 {
 				if used, uErr := s.store.CountRedemptions(ctx, found.ID); uErr == nil {
 					rem := found.MaxRedemptions - int(used)

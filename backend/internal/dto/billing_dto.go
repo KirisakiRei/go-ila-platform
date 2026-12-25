@@ -131,6 +131,7 @@ type CouponRequest struct {
 	ShowOnPricing          bool    `json:"show_on_pricing"`
 	PromoBadge             string  `json:"promo_badge" binding:"max=60"`
 	ActivationStartsAt     *string `json:"activation_starts_at,omitempty"`
+	ActivationEndsAt       *string `json:"activation_ends_at,omitempty"`
 	StartsAt               string  `json:"starts_at" binding:"required"`
 	EndsAt                 string  `json:"ends_at" binding:"required"`
 	MaxRedemptions         int     `json:"max_redemptions" binding:"omitempty,min=0"`
@@ -158,6 +159,7 @@ type CouponItem struct {
 	ShowOnPricing          bool      `json:"show_on_pricing"`
 	PromoBadge             string    `json:"promo_badge,omitempty"`
 	ActivationStartsAt     *TimePair `json:"activation_starts_at,omitempty"`
+	ActivationEndsAt       *TimePair `json:"activation_ends_at,omitempty"`
 	StartsAt               TimePair  `json:"starts_at"`
 	EndsAt                 TimePair  `json:"ends_at"`
 	MaxRedemptions         int       `json:"max_redemptions"`

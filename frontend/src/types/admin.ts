@@ -421,6 +421,7 @@ export type CouponItem = {
   show_on_pricing: boolean
   promo_badge?: string
   activation_starts_at?: TimePair
+  activation_ends_at?: TimePair
   starts_at: TimePair
   ends_at: TimePair
   max_redemptions: number

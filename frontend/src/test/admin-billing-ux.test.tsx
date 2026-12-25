@@ -199,10 +199,26 @@ describe('Admin Billing & Tab UX overhaul', () => {
     fireEvent.click(moreBtn)
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Semua syarat klaim · 5')
     expect(screen.getByRole('tooltip')).toHaveTextContent('Member Discord')
+    fireEvent.keyDown(document, { key: 'Escape' })
 
     // Buka form buat voucher di Drawer
     fireEvent.click(screen.getByRole('button', { name: 'Buat Voucher Baru' }))
     const dialog = await screen.findByRole('dialog')
     expect(dialog.querySelector('.ui-drawer-panel')).not.toBeNull()
+
+    // Subtitle checkbox dipindah ke InfoTooltip, tidak lagi mengotori baris form
+    expect(
+      screen.queryByText('Berlaku hanya bagi pengguna yang belum pernah memiliki tagihan lunas.'),
+    ).not.toBeInTheDocument()
+    const infoBtn = screen.getByRole('button', { name: 'Informasi Hanya untuk pembelian pertama' })
+    fireEvent.click(infoBtn)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      'Berlaku hanya bagi pengguna yang belum pernah memiliki tagihan lunas.',
+    )
+
+    // DateTimeRangePicker untuk Masa Berlaku Voucher & Masa Aktif Paket tersedia
+    const validityTrigger = screen.getByLabelText('Masa Berlaku Voucher')
+    fireEvent.click(validityTrigger)
+    expect(await screen.findByRole('dialog', { name: 'Pilih rentang tanggal dan jam' })).toBeInTheDocument()
   })
 })

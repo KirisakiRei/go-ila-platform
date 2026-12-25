@@ -25,6 +25,7 @@ type PreRegisterStatusResponse struct {
 	MaxRedemptions     int                     `json:"max_redemptions"`
 	RemainingQuota     int                     `json:"remaining_quota"`
 	ActivationStartsAt *TimePair               `json:"activation_starts_at,omitempty"`
+	ActivationEndsAt   *TimePair               `json:"activation_ends_at,omitempty"`
 	EmailVerified      bool                    `json:"email_verified"`
 	Discord            *DiscordLinkStatus      `json:"discord,omitempty"`
 	Claimed            bool                    `json:"claimed"`

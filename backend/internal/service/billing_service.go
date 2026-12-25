@@ -290,16 +290,29 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 			periodStart = sub.CurrentPeriodEnd
 		}
 	}
-	// Kupon pra-peluncuran dapat menjadwalkan mulainya paket gratis 1 bulan
-	// (mis. 1 Jan 2027 00:00 WIB -> aktif 1 Jan s.d. 1 Feb) tanpa mengaktifkan
-	// akses trading sebelum tanggal peluncuran.
-	if quote.TotalUSDCents == 0 && quote.AllowFreeCheckout && quote.CouponCode != "" && s.coupons != nil {
-		if coupon, cErr := s.coupons.FindCouponByCode(ctx, quote.CouponCode); cErr == nil &&
-			coupon != nil && coupon.ActivationStartsAt != nil && coupon.ActivationStartsAt.After(now) {
-			periodStart = coupon.ActivationStartsAt.UTC()
+	// Kupon pra-peluncuran/promo dapat menjadwalkan mulainya paket (ActivationStartsAt)
+	// dan/atau mengunci tanggal berakhir serentak (ActivationEndsAt), misalnya
+	// klaim 27 Des aktif 1 Jan-1 Feb dan klaim 15 Jan aktif 15 Jan-1 Feb.
+	var couponFixedEnd *time.Time
+	if quote.CouponCode != "" && s.coupons != nil {
+		if coupon, cErr := s.coupons.FindCouponByCode(ctx, quote.CouponCode); cErr == nil && coupon != nil {
+			if quote.TotalUSDCents == 0 && quote.AllowFreeCheckout &&
+				coupon.ActivationStartsAt != nil && coupon.ActivationStartsAt.After(now) {
+				periodStart = coupon.ActivationStartsAt.UTC()
+			}
+			if coupon.ActivationEndsAt != nil && !coupon.ActivationEndsAt.IsZero() {
+				fixedEnd := coupon.ActivationEndsAt.UTC()
+				couponFixedEnd = &fixedEnd
+			}
 		}
 	}
 	periodEnd := periodStart.AddDate(0, 1, 0)
+	if couponFixedEnd != nil {
+		if !couponFixedEnd.After(periodStart) {
+			return nil, validation("masa aktif paket dari kupon ini sudah berakhir")
+		}
+		periodEnd = *couponFixedEnd
+	}
 	expiresAt := now.Add(24 * time.Hour)
 	number, err := s.store.NextInvoiceNumber(ctx, now)
 	if err != nil {

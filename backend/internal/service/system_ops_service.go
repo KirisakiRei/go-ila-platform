@@ -384,6 +384,11 @@ func (s *systemOpsService) loadPreRegisterPromo(ctx context.Context, now time.Ti
 		p := dto.NewTimePair(*coupon.ActivationStartsAt)
 		activationPair = &p
 	}
+	var activationEndPair *dto.TimePair
+	if coupon.ActivationEndsAt != nil && !coupon.ActivationEndsAt.IsZero() {
+		p := dto.NewTimePair(*coupon.ActivationEndsAt)
+		activationEndPair = &p
+	}
 	return &dto.PreRegisterPromoSummary{
 		Code:               coupon.Code,
 		Badge:              coupon.PromoBadge,
@@ -392,6 +397,7 @@ func (s *systemOpsService) loadPreRegisterPromo(ctx context.Context, now time.Ti
 		MaxRedemptions:     coupon.MaxRedemptions,
 		RemainingQuota:     remaining,
 		ActivationStartsAt: activationPair,
+		ActivationEndsAt:   activationEndPair,
 	}
 }
 

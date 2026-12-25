@@ -226,6 +226,7 @@ export type PreRegisterPromoSummary = {
   max_redemptions: number
   remaining_quota: number
   activation_starts_at?: { wib: string; ny: string; utc: string }
+  activation_ends_at?: { wib: string; ny: string; utc: string }
 }
 
 export type PublicStatus = {
@@ -283,6 +284,7 @@ export type PreRegisterStatusResponse = {
   max_redemptions: number
   remaining_quota: number
   activation_starts_at?: { wib: string; ny: string; utc: string }
+  activation_ends_at?: { wib: string; ny: string; utc: string }
   email_verified: boolean
   discord?: {
     configured: boolean

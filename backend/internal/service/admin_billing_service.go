@@ -403,6 +403,24 @@ func (s *adminBillingService) buildCoupon(req dto.CouponRequest) (model.Coupon, 
 		utcAct := parsedAct.UTC()
 		activationStartsAt = &utcAct
 	}
+	var activationEndsAt *time.Time
+	if req.ActivationEndsAt != nil && strings.TrimSpace(*req.ActivationEndsAt) != "" {
+		parsedActEnd, err := time.Parse(time.RFC3339, strings.TrimSpace(*req.ActivationEndsAt))
+		if err != nil {
+			return model.Coupon{}, validation("tanggal akhir aktivasi paket harus format RFC3339")
+		}
+		utcActEnd := parsedActEnd.UTC()
+		if activationStartsAt != nil && !utcActEnd.After(*activationStartsAt) {
+			return model.Coupon{}, validation("batas akhir masa aktif paket harus setelah tanggal mulai aktivasi")
+		}
+		if !utcActEnd.After(startsAt) {
+			return model.Coupon{}, validation("batas akhir masa aktif paket harus setelah tanggal mulai voucher")
+		}
+		if endsAt.After(utcActEnd) {
+			return model.Coupon{}, validation("batas klaim voucher tidak boleh melewati batas akhir masa aktif paket")
+		}
+		activationEndsAt = &utcActEnd
+	}
 
 	maxPerUser := req.MaxPerUser
 	if maxPerUser <= 0 {
@@ -427,6 +445,7 @@ func (s *adminBillingService) buildCoupon(req dto.CouponRequest) (model.Coupon, 
 		ShowOnPricing:          req.ShowOnPricing,
 		PromoBadge:             strings.TrimSpace(req.PromoBadge),
 		ActivationStartsAt:     activationStartsAt,
+		ActivationEndsAt:       activationEndsAt,
 		StartsAt:               startsAt.UTC(),
 		EndsAt:                 endsAt.UTC(),
 		MaxRedemptions:         req.MaxRedemptions,
@@ -453,6 +472,11 @@ func toCouponItem(row model.Coupon, used int64, now time.Time) dto.CouponItem {
 		p := dto.NewTimePair(*row.ActivationStartsAt)
 		activationPair = &p
 	}
+	var activationEndPair *dto.TimePair
+	if row.ActivationEndsAt != nil && !row.ActivationEndsAt.IsZero() {
+		p := dto.NewTimePair(*row.ActivationEndsAt)
+		activationEndPair = &p
+	}
 	return dto.CouponItem{
 		ID: row.ID, Code: row.Code, Description: row.Description,
 		DiscountType: row.DiscountType, DiscountValue: row.DiscountValue,
@@ -463,6 +487,7 @@ func toCouponItem(row model.Coupon, used int64, now time.Time) dto.CouponItem {
 		MinDiscordAgeDays: row.MinDiscordAgeDays, PreventRepeatFreePromo: row.PreventRepeatFreePromo,
 		ShowOnPricing: row.ShowOnPricing, PromoBadge: row.PromoBadge,
 		ActivationStartsAt: activationPair,
+		ActivationEndsAt:   activationEndPair,
 		StartsAt:           dto.NewTimePair(row.StartsAt), EndsAt: dto.NewTimePair(row.EndsAt),
 		MaxRedemptions: row.MaxRedemptions, MaxPerUser: row.MaxPerUser,
 		IsActive: row.IsActive, Redeemed: used, Status: status,

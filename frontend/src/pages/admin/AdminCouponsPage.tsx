@@ -15,6 +15,8 @@ import {
   AdminNoticeBanner,
   type AdminNotice,
 } from '@/features/admin/components/AdminNoticeBanner'
+import { DateTimeRangePicker } from '@/features/admin/components/DateTimeRangePicker'
+import { InfoTooltip } from '@/features/admin/components/InfoTooltip'
 import {
   Badge,
   Button,
@@ -366,9 +368,13 @@ export default function AdminCouponsPage() {
                     <TableCell className="whitespace-nowrap tabular-nums">
                       <div className="text-xs font-medium text-foreground">{validity.primary}</div>
                       <div className="text-[11px] text-muted-foreground">{validity.secondary}</div>
-                      {row.activation_starts_at?.utc && (
+                      {(row.activation_starts_at?.utc || row.activation_ends_at?.utc) && (
                         <div className="mt-0.5 text-[10.5px] text-muted-foreground">
-                          Aktif mulai {formatDateWIB(row.activation_starts_at.utc)}
+                          {row.activation_starts_at?.utc && row.activation_ends_at?.utc
+                            ? `Paket ${formatDateWIB(row.activation_starts_at.utc)} – ${formatDateWIB(row.activation_ends_at.utc)}`
+                            : row.activation_starts_at?.utc
+                              ? `Paket mulai ${formatDateWIB(row.activation_starts_at.utc)}`
+                              : `Paket berakhir ${formatDateWIB(row.activation_ends_at!.utc)}`}
                         </div>
                       )}
                     </TableCell>
@@ -579,14 +585,29 @@ function RequirementsOverflowBadge({
   )
 }
 
-function SectionHeading({ step, title, desc }: { step: string; title: string; desc: string }) {
+function SectionHeading({ title }: { title: string }) {
   return (
-    <div className="border-b border-border pb-2">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-        Bagian {step}
-      </p>
-      <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-      <p className="text-[12px] text-muted-foreground">{desc}</p>
+    <div className="border-b border-border/70 pb-1.5">
+      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        {title}
+      </h3>
+    </div>
+  )
+}
+
+function FieldLabel({
+  htmlFor,
+  children,
+  tooltip,
+}: {
+  htmlFor?: string
+  children: string
+  tooltip?: string
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <Label htmlFor={htmlFor}>{children}</Label>
+      {tooltip && <InfoTooltip content={tooltip} label={children} />}
     </div>
   )
 }
@@ -605,22 +626,19 @@ function CheckboxRow({
   hint?: string
 }) {
   return (
-    <label
-      htmlFor={id}
-      className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/80 bg-secondary/15 px-3 py-2.5 transition-colors hover:bg-secondary/35"
-    >
-      <input
-        id={id}
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-4 w-4 rounded border-border accent-foreground"
-      />
-      <span className="min-w-0 flex-1">
-        <span className="block text-xs font-medium text-foreground">{label}</span>
-        {hint && <span className="mt-0.5 block text-[11px] text-muted-foreground">{hint}</span>}
-      </span>
-    </label>
+    <div className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-secondary/15 px-3 py-2.5 transition-colors hover:bg-secondary/35">
+      <label htmlFor={id} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+        <input
+          id={id}
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className="h-4 w-4 shrink-0 rounded border-border accent-foreground"
+        />
+        <span className="truncate text-xs font-medium text-foreground">{label}</span>
+      </label>
+      {hint && <InfoTooltip content={hint} label={label} />}
+    </div>
   )
 }
 
@@ -637,7 +655,7 @@ function CouponEditorDrawer({
 }) {
   const isEdit = Boolean(initial)
 
-  // 1. Identitas & Jadwal
+  // Identitas & Jadwal
   const [code, setCode] = useState(initial?.code ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
   const [startsAt, setStartsAt] = useState(toDatetimeLocalValue(initial?.starts_at.utc))
@@ -645,8 +663,11 @@ function CouponEditorDrawer({
   const [activationStartsAt, setActivationStartsAt] = useState(
     toDatetimeLocalValue(initial?.activation_starts_at?.utc),
   )
+  const [activationEndsAt, setActivationEndsAt] = useState(
+    toDatetimeLocalValue(initial?.activation_ends_at?.utc),
+  )
 
-  // 2. Potongan & Target Paket
+  // Potongan & Target Paket
   const [type, setType] = useState<'percent' | 'fixed'>(initial?.discount_type ?? 'percent')
   const [value, setValue] = useState(() => {
     if (!initial) return ''
@@ -663,7 +684,7 @@ function CouponEditorDrawer({
     initial ? parsePlanCodes(initial.applies_to_plans) : [],
   )
 
-  // 3. Kuota & Pembatasan
+  // Kuota & Pembatasan
   const [maxRedemptions, setMaxRedemptions] = useState(
     initial ? String(initial.max_redemptions) : '100',
   )
@@ -675,7 +696,7 @@ function CouponEditorDrawer({
     initial?.prevent_repeat_free_promo ?? false,
   )
 
-  // 4. Syarat Verifikasi Discord & Tampilan Publik
+  // Syarat Verifikasi & Tampilan Harga
   const [requireVerifiedEmail, setRequireVerifiedEmail] = useState(
     initial?.require_verified_email ?? true,
   )
@@ -713,6 +734,23 @@ function CouponEditorDrawer({
     }
   }
 
+  const validityError =
+    startsAt && endsAt && new Date(endsAt).getTime() <= new Date(startsAt).getTime()
+      ? 'Waktu berakhir voucher harus lebih lambat dari waktu mulai.'
+      : null
+
+  const activationError = (() => {
+    if (!activationEndsAt) return null
+    const endMs = new Date(activationEndsAt).getTime()
+    if (activationStartsAt && endMs <= new Date(activationStartsAt).getTime()) {
+      return 'Batas akhir masa aktif paket harus setelah tanggal mulai aktivasi.'
+    }
+    if (endsAt && new Date(endsAt).getTime() > endMs) {
+      return 'Batas klaim voucher tidak boleh melewati batas akhir masa aktif paket.'
+    }
+    return null
+  })()
+
   const save = useMutation({
     mutationFn: async () => {
       const payload: Record<string, unknown> = {
@@ -734,6 +772,9 @@ function CouponEditorDrawer({
         promo_badge: promoBadge.trim(),
         ...(activationStartsAt.trim()
           ? { activation_starts_at: new Date(activationStartsAt).toISOString() }
+          : {}),
+        ...(activationEndsAt.trim()
+          ? { activation_ends_at: new Date(activationEndsAt).toISOString() }
           : {}),
         starts_at: new Date(startsAt).toISOString(),
         ends_at: new Date(endsAt).toISOString(),
@@ -766,6 +807,8 @@ function CouponEditorDrawer({
     value.trim() !== '' &&
     startsAt !== '' &&
     endsAt !== '' &&
+    !validityError &&
+    !activationError &&
     (!isEdit || reason.trim().length > 0)
 
   return (
@@ -774,10 +817,17 @@ function CouponEditorDrawer({
       onClose={save.isPending ? () => {} : onClose}
       size="xl"
       title={initial ? `Ubah Voucher ${initial.code}` : 'Buat Voucher Baru'}
-      description="Atur potongan, target paket, kuota, dan syarat klaim voucher. Perubahan tidak memengaruhi tagihan lama."
+      description="Perubahan hanya berlaku untuk klaim baru dan tidak mengubah tagihan yang sudah terbit."
       footer={
         <div className="flex items-center justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={save.isPending}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onClose}
+            disabled={save.isPending}
+            className="transition-transform active:scale-[0.97]"
+          >
             Batal
           </Button>
           <Button
@@ -786,6 +836,7 @@ function CouponEditorDrawer({
             disabled={!ready}
             isLoading={save.isPending}
             onClick={() => save.mutate()}
+            className="transition-transform active:scale-[0.97]"
           >
             {isEdit ? 'Simpan Perubahan' : 'Simpan Voucher'}
           </Button>
@@ -793,76 +844,87 @@ function CouponEditorDrawer({
       }
     >
       <div className="space-y-6">
-        {/* Bagian 1: Identitas & Masa Berlaku */}
-        <section className="space-y-3">
-          <SectionHeading
-            step="1"
-            title="Identitas & Masa Berlaku"
-            desc="Tetapkan kode voucher dan jadwal aktif promo."
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="coupon-code">Kode Voucher</Label>
+        {/* Identitas & Jadwal */}
+        <section className="space-y-3.5">
+          <SectionHeading title="Identitas & Jadwal" />
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <FieldLabel htmlFor="coupon-code">Kode Voucher</FieldLabel>
               <Input
                 id="coupon-code"
-                placeholder="Contoh: JANUARIPLUS"
+                placeholder="Contoh: LAUNCH2027"
                 value={code}
                 className="font-mono uppercase"
                 onChange={(event) => setCode(event.target.value.toUpperCase())}
               />
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="coupon-desc">Deskripsi Ringkas</Label>
+            <div className="flex flex-col gap-1.5">
+              <FieldLabel htmlFor="coupon-desc">Deskripsi Ringkas</FieldLabel>
               <Input
                 id="coupon-desc"
-                placeholder="Contoh: Promo Plus gratis 1 bulan pertama"
+                placeholder="Contoh: Promo Plus gratis 1 bulan"
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
               />
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="coupon-start">Mulai Berlaku</Label>
-              <Input
-                id="coupon-start"
-                type="datetime-local"
-                value={startsAt}
-                onChange={(event) => setStartsAt(event.target.value)}
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <FieldLabel
+                htmlFor="coupon-validity-range"
+                tooltip="Rentang waktu voucher dapat diklaim oleh pengguna di halaman checkout atau Pre-Register."
+              >
+                Masa Berlaku Voucher
+              </FieldLabel>
+              <DateTimeRangePicker
+                id="coupon-validity-range"
+                startValue={startsAt}
+                endValue={endsAt}
+                onChange={({ start, end }) => {
+                  setStartsAt(start)
+                  setEndsAt(end)
+                }}
+                placeholder="Pilih tanggal mulai dan berakhir voucher"
+                emptyStartLabel="Belum dipilih"
+                emptyEndLabel="Pilih tanggal berakhir"
+                defaultStartTime="00:00"
+                defaultEndTime="23:59"
               />
+              {validityError && <p className="text-[11px] text-destructive">{validityError}</p>}
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="coupon-end">Berakhir Pada</Label>
-              <Input
-                id="coupon-end"
-                type="datetime-local"
-                value={endsAt}
-                onChange={(event) => setEndsAt(event.target.value)}
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <FieldLabel
+                htmlFor="coupon-activation-range"
+                tooltip="Kosongkan agar paket langsung aktif 1 bulan sejak diklaim. Isi tanggal mulai untuk menunda aktivasi Pre-Register, dan isi batas akhir agar semua klaim berakhir serentak di tanggal yang sama."
+              >
+                Masa Aktif Paket · Opsional
+              </FieldLabel>
+              <DateTimeRangePicker
+                id="coupon-activation-range"
+                startValue={activationStartsAt}
+                endValue={activationEndsAt}
+                onChange={({ start, end }) => {
+                  setActivationStartsAt(start)
+                  setActivationEndsAt(end)
+                }}
+                placeholder="Langsung aktif saat diklaim · durasi 1 bulan"
+                emptyStartLabel="Langsung aktif"
+                emptyEndLabel="Durasi 1 bulan"
+                defaultStartTime="00:00"
+                defaultEndTime="00:00"
+                clearable
               />
-            </div>
-            <div className="flex flex-col gap-1 sm:col-span-2">
-              <Label htmlFor="coupon-activation-start">Jadwal Aktivasi Paket · Opsional</Label>
-              <Input
-                id="coupon-activation-start"
-                type="datetime-local"
-                value={activationStartsAt}
-                onChange={(event) => setActivationStartsAt(event.target.value)}
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Kosongkan agar paket langsung aktif saat diklaim. Isi tanggal peluncuran jika voucher dipakai untuk kampanye Pre-Register.
-              </p>
+              {activationError && (
+                <p className="text-[11px] text-destructive">{activationError}</p>
+              )}
             </div>
           </div>
         </section>
 
-        {/* Bagian 2: Potongan & Target Paket */}
-        <section className="space-y-3">
-          <SectionHeading
-            step="2"
-            title="Potongan & Target Paket"
-            desc="Tentukan besar potongan, izin checkout gratis, dan daftar paket yang berhak memakai voucher."
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="coupon-type">Jenis Potongan</Label>
+        {/* Potongan & Target Paket */}
+        <section className="space-y-3.5">
+          <SectionHeading title="Potongan & Target Paket" />
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <FieldLabel htmlFor="coupon-type">Jenis Potongan</FieldLabel>
               <Select
                 id="coupon-type"
                 value={type}
@@ -872,35 +934,48 @@ function CouponEditorDrawer({
                 <option value="fixed">Nominal Tetap USD</option>
               </Select>
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="coupon-value">
+            <div className="flex flex-col gap-1.5">
+              <FieldLabel htmlFor="coupon-value">
                 {type === 'fixed' ? 'Nilai Potongan USD' : 'Nilai Potongan Persen'}
-              </Label>
+              </FieldLabel>
               <Input
                 id="coupon-value"
                 placeholder={type === 'fixed' ? 'Contoh: 10.00' : 'Contoh: 100'}
                 value={value}
                 inputMode={type === 'fixed' ? 'decimal' : 'numeric'}
+                className="tabular-nums"
                 onChange={(event) => setValue(event.target.value)}
               />
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="coupon-max-disc">Batas Potongan Maksimal USD</Label>
+            <div className="flex flex-col gap-1.5">
+              <FieldLabel
+                htmlFor="coupon-max-disc"
+                tooltip="Kosongkan bila tidak ada batas maksimal potongan untuk voucher persentase."
+              >
+                Batas Potongan Maksimal USD
+              </FieldLabel>
               <Input
                 id="coupon-max-disc"
-                placeholder="Opsional · kosongkan bila tanpa batas"
+                placeholder="Tanpa batas"
                 value={maxDiscount}
                 inputMode="decimal"
+                className="tabular-nums"
                 onChange={(event) => setMaxDiscount(event.target.value)}
               />
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="coupon-min-amt">Minimum Belanja USD</Label>
+            <div className="flex flex-col gap-1.5">
+              <FieldLabel
+                htmlFor="coupon-min-amt"
+                tooltip="Minimum subtotal paket sebelum diskon agar voucher bisa dipakai."
+              >
+                Minimum Belanja USD
+              </FieldLabel>
               <Input
                 id="coupon-min-amt"
-                placeholder="Opsional · 0.00"
+                placeholder="0.00"
                 value={minAmount}
                 inputMode="decimal"
+                className="tabular-nums"
                 onChange={(event) => setMinAmount(event.target.value)}
               />
             </div>
@@ -911,14 +986,13 @@ function CouponEditorDrawer({
             checked={allowFreeCheckout}
             onChange={handleToggleFreeCheckout}
             label="Izinkan checkout gratis $0"
-            hint="Melewati batas bawah harga dan langsung mengaktifkan paket tanpa payment gateway saat total menjadi $0."
+            hint="Langsung mengaktifkan paket tanpa payment gateway saat total tagihan mencapai $0."
           />
 
-          <div className="space-y-1.5">
-            <Label>Target Paket</Label>
-            <p className="text-[11px] text-muted-foreground">
-              Kosongkan semua pilihan agar voucher berlaku untuk seluruh paket berbayar.
-            </p>
+          <div className="space-y-2">
+            <FieldLabel tooltip="Kosongkan semua pilihan agar voucher berlaku untuk seluruh paket berbayar.">
+              Target Paket
+            </FieldLabel>
             <div className="grid gap-2 sm:grid-cols-3">
               {PLAN_OPTIONS.map((plan) => {
                 const checked = selectedPlans.includes(plan.code)
@@ -941,34 +1015,34 @@ function CouponEditorDrawer({
           </div>
         </section>
 
-        {/* Bagian 3: Kuota & Pembatasan */}
-        <section className="space-y-3">
-          <SectionHeading
-            step="3"
-            title="Kuota & Pembatasan"
-            desc="Batasi jumlah klaim global dan kelayakan transaksi pengguna."
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="coupon-max-redemptions">Kuota Global</Label>
+        {/* Kuota & Pembatasan */}
+        <section className="space-y-3.5">
+          <SectionHeading title="Kuota & Pembatasan" />
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <FieldLabel
+                htmlFor="coupon-max-redemptions"
+                tooltip="Jumlah klaim maksimal di seluruh platform. Isi 0 untuk kuota tanpa batas."
+              >
+                Kuota Global
+              </FieldLabel>
               <Input
                 id="coupon-max-redemptions"
                 type="number"
                 min={0}
                 value={maxRedemptions}
+                className="tabular-nums"
                 onChange={(event) => setMaxRedemptions(event.target.value)}
               />
-              <span className="text-[11px] text-muted-foreground">
-                Isi 0 untuk kuota tanpa batas.
-              </span>
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor="coupon-max-user">Maksimal Klaim per Akun</Label>
+            <div className="flex flex-col gap-1.5">
+              <FieldLabel htmlFor="coupon-max-user">Maksimal Klaim per Akun</FieldLabel>
               <Input
                 id="coupon-max-user"
                 type="number"
                 min={1}
                 value={maxPerUser}
+                className="tabular-nums"
                 onChange={(event) => setMaxPerUser(event.target.value)}
               />
             </div>
@@ -986,18 +1060,14 @@ function CouponEditorDrawer({
               checked={preventRepeatFreePromo}
               onChange={setPreventRepeatFreePromo}
               label="Cegah klaim ulang promo gratis"
-              hint="Akun atau Discord ID yang pernah klaim promo $0 tidak dapat mengklaim promo $0 lain."
+              hint="Akun atau Discord ID yang pernah mengklaim promo $0 tidak dapat mengklaim promo $0 lain."
             />
           </div>
         </section>
 
-        {/* Bagian 4: Syarat Verifikasi & Tampilan Publik */}
-        <section className="space-y-3">
-          <SectionHeading
-            step="4"
-            title="Syarat Verifikasi & Tampilan Harga"
-            desc="Syarat anti penyalahgunaan yang diperiksa backend saat cek harga dan checkout."
-          />
+        {/* Syarat Verifikasi & Tampilan Harga */}
+        <section className="space-y-3.5">
+          <SectionHeading title="Syarat Verifikasi & Tampilan Harga" />
           <div className="grid gap-2 sm:grid-cols-2">
             <CheckboxRow
               id="coupon-req-email"
@@ -1019,39 +1089,48 @@ function CouponEditorDrawer({
                 checked={requireDiscordMember}
                 onChange={setRequireDiscordMember}
                 label="Wajib anggota server Discord"
-                hint="Bot memeriksa keanggotaan pengguna langsung di server komunitas."
+                hint="Bot memeriksa keanggotaan pengguna langsung di server komunitas sebelum klaim."
               />
             )}
             {requireDiscordLink && (
-              <div className="flex flex-col justify-center gap-1 rounded-lg border border-border/80 bg-secondary/15 px-3 py-2.5">
-                <Label htmlFor="coupon-discord-age" className="text-xs">
-                  Usia Minimum Akun Discord · Hari
-                </Label>
+              <div className="flex flex-col justify-center gap-1.5 rounded-lg border border-border/80 bg-secondary/15 px-3 py-2.5">
+                <FieldLabel
+                  htmlFor="coupon-discord-age"
+                  tooltip="Usia minimal akun Discord dihitung dari tanggal pembuatan akun. Isi 0 untuk menonaktifkan batas usia."
+                >
+                  Usia Minimum Discord · Hari
+                </FieldLabel>
                 <Input
                   id="coupon-discord-age"
                   type="number"
                   min={0}
                   max={3650}
                   value={minDiscordAgeDays}
+                  className="tabular-nums"
                   onChange={(event) => setMinDiscordAgeDays(event.target.value)}
                 />
               </div>
             )}
           </div>
 
-          <div className="grid gap-3 pt-1 sm:grid-cols-2">
+          <div className="grid gap-3.5 pt-1 sm:grid-cols-2">
             <CheckboxRow
               id="coupon-show-pricing"
               checked={showOnPricing}
               onChange={setShowOnPricing}
               label="Tampilkan di halaman Paket & Harga"
-              hint="Menampilkan harga coret dan tombol klaim voucher langsung pada kartu paket yang cocok."
+              hint="Menampilkan harga coret dan tombol klaim langsung pada kartu paket yang cocok."
             />
-            <div className="flex flex-col justify-center gap-1">
-              <Label htmlFor="coupon-badge">Label Badge Promo</Label>
+            <div className="flex flex-col justify-center gap-1.5">
+              <FieldLabel
+                htmlFor="coupon-badge"
+                tooltip="Teks singkat yang muncul sebagai badge di atas kartu paket saat voucher ditampilkan."
+              >
+                Label Badge Promo
+              </FieldLabel>
               <Input
                 id="coupon-badge"
-                placeholder="Opsional · contoh: Promo Bulan Pertama Gratis"
+                placeholder="Contoh: Gratis Bulan Pertama"
                 value={promoBadge}
                 onChange={(event) => setPromoBadge(event.target.value)}
               />
@@ -1060,11 +1139,16 @@ function CouponEditorDrawer({
         </section>
 
         {isEdit && (
-          <div className="flex flex-col gap-1 border-t border-border pt-3">
-            <Label htmlFor="coupon-reason">Alasan Perubahan</Label>
+          <div className="flex flex-col gap-1.5 border-t border-border pt-3.5">
+            <FieldLabel
+              htmlFor="coupon-reason"
+              tooltip="Dicatat pada log audit perubahan pengaturan voucher."
+            >
+              Alasan Perubahan
+            </FieldLabel>
             <Input
               id="coupon-reason"
-              placeholder="Wajib diisi untuk catatan audit · contoh: Tambah kuota jadi 150"
+              placeholder="Contoh: Tambah kuota jadi 150"
               value={reason}
               onChange={(event) => setReason(event.target.value)}
             />
