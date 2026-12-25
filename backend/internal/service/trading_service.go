@@ -176,16 +176,17 @@ func (b *TradingServiceBuilder) WithILA3UnderDev(fn func(ctx context.Context) bo
 }
 
 func (s *tradingService) canAccessILA3(ctx context.Context, user *model.User, now time.Time) bool {
-	if s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
-		return false
-	}
 	if user == nil {
 		return false
+	}
+	tier := effectiveTier(user, now)
+	if s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
+		return model.UserCanBypassILA3UnderDev(user.Role, tier)
 	}
 	if user.Role == "admin" || user.Role == "superadmin" {
 		return true
 	}
-	return model.TierAllowsILA3(effectiveTier(user, now))
+	return model.TierAllowsILA3(tier)
 }
 
 func (s *tradingService) SignalCandleSnapshot(ctx context.Context, userID, signalID string) (*dto.SignalCandleSnapshotResponse, error) {

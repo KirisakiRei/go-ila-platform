@@ -1103,7 +1103,7 @@ func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.C
 		if !isAdmin && !model.TierAllowsILA3(tier) {
 			return nil, fmt.Errorf("%w: ILA 3.0 tersedia mulai paket Plus", apperror.ErrForbidden)
 		}
-		if s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
+		if s.ila3UnderDev != nil && s.ila3UnderDev(ctx) && !model.UserCanBypassILA3UnderDev(user.Role, tier) {
 			return nil, fmt.Errorf("%w: ILA 3.0 sedang dalam tahap pengembangan", apperror.ErrForbidden)
 		}
 		if !isAdmin && !s.strategies.StrategySelectable("ila-3.0") {
@@ -1238,12 +1238,13 @@ func (s *accountService) Strategies(ctx context.Context, userID string) ([]dto.S
 		{"ila-3.0", "ILA 3.0", "Strategi lanjutan (1 pair di Basic, penuh mulai Plus)."},
 	}
 
+	isAdmin := strings.EqualFold(user.Role, "admin") || strings.EqualFold(user.Role, "superadmin")
 	out := make([]dto.StrategyResponse, 0, len(definitions))
 	for _, def := range definitions {
-		allowed := strategyAllowedForTier(tier, def.version)
+		allowed := isAdmin || strategyAllowedForTier(tier, def.version)
 		available := s.strategies.StrategySelectable(def.version)
 		status := s.strategies.StrategyStatus(def.version)
-		if def.version == "ila-3.0" && s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
+		if def.version == "ila-3.0" && s.ila3UnderDev != nil && s.ila3UnderDev(ctx) && !model.UserCanBypassILA3UnderDev(user.Role, tier) {
 			status = "under_development"
 			available = false
 		}

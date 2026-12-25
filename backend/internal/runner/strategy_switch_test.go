@@ -46,7 +46,8 @@ func newSwitchServiceDenganFlag(store *fakeStore, pub *fakePublisher, aktif bool
 		MarketOpenCheck: false,
 		Settings:        ila3General(),
 		Flags: &toggleFlags{values: map[string]bool{
-			settings.KeyPairSwitch: aktif,
+			settings.KeyPairSwitch:           aktif,
+			settings.KeyILA3UnderDevelopment: false,
 		}},
 	})
 }

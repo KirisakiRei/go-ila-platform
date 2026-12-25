@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Status akun pengguna. Nilainya dipakai middleware sesi dan Runner.
 const (
@@ -110,6 +113,16 @@ func TierAllowsAutoExecute(tier string) bool {
 // TierAllowsILA3 menandai tier yang dapat memilih strategi ILA 3.0.
 func TierAllowsILA3(tier string) bool {
 	return IsPlusTier(tier) || tier == TierUltimate || tier == TierPioneer
+}
+
+// UserCanBypassILA3UnderDev menandai pengguna yang tetap boleh mengakses ILA 3.0
+// saat flag ILA3_UNDER_DEVELOPMENT aktif (Pioneer, Admin, dan Superadmin).
+func UserCanBypassILA3UnderDev(role, tier string) bool {
+	r := strings.ToLower(strings.TrimSpace(role))
+	if r == "admin" || r == "superadmin" {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(tier), TierPioneer)
 }
 
 // DefaultTierAccountLimit mengembalikan cadangan batas slot akun broker per tier.

@@ -853,6 +853,9 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 	if signal.StrategyVersion == "ila-3.0" && !s.opts.Settings.StrategySelectable("ila-3.0") {
 		return false
 	}
+	if signal.StrategyVersion == "ila-3.0" && s.ila3BlockedForUser(ctx, user, tier) {
+		return false
+	}
 
 	accounts, err := s.store.ListBrokerAccountsByUser(ctx, userID)
 	if err != nil {
@@ -1024,10 +1027,10 @@ func (s *Service) fanOutWatchOnlyUsers(
 		if !s.userWantsSignal(ctx, user.ID, signal) {
 			continue
 		}
-		if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) {
+		tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
+		if signal.StrategyVersion == "ila-3.0" && s.ila3BlockedForUser(ctx, user, tier) {
 			continue
 		}
-		tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 		if maxPerCycle := s.tierMaxDailySignalsPerCycle(ctx, tier); maxPerCycle > 0 {
 			if !s.allowFreeCycleSignal(ctx, user.ID, signal, now, maxPerCycle) {
 				s.logger.Info("kuota sinyal harian per cycle tier free tercapai",
@@ -1069,7 +1072,7 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 	now := s.opts.Clock()
 	tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 
-	if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) {
+	if signal.StrategyVersion == "ila-3.0" && s.ila3BlockedForUser(ctx, user, tier) {
 		return nil
 	}
 	if !s.accountWithinTierSlotLimit(ctx, user.ID, account.ID, tier) {
@@ -2370,7 +2373,7 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 	if tierMaxTrades == 0 {
 		return RejectEntitlement, nil
 	}
-	if signal.StrategyVersion == "ila-3.0" && s.ila3UnderDevelopment(ctx) {
+	if signal.StrategyVersion == "ila-3.0" && s.ila3BlockedForUser(ctx, user, tier) {
 		return RejectEntitlement, nil
 	}
 	if !s.accountWithinTierSlotLimit(ctx, userID, account.ID, tier) {

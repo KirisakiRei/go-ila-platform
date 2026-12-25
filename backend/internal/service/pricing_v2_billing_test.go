@@ -81,6 +81,23 @@ func TestPricingV2_CompareAtDiscountAndILA3Badge(t *testing.T) {
 	if !foundBasic || !foundPlus {
 		t.Fatalf("Basic=%v Plus=%v harus ada di katalog publik", foundBasic, foundPlus)
 	}
+
+	// Pastikan Pioneer tidak ditandai ILA3ComingSoon walau flag aktif.
+	store.plans[model.TierPioneer] = model.Plan{
+		Code: model.TierPioneer, Name: "Pioneer", IsActive: true, IsPublic: true,
+	}
+	store.features[model.TierPioneer] = map[string]string{
+		model.FeatureILA3Status: "general",
+	}
+	plansWithPioneer, err := svc.Plans(context.Background())
+	if err != nil {
+		t.Fatalf("Plans with pioneer gagal: %v", err)
+	}
+	for _, p := range plansWithPioneer {
+		if p.Code == model.TierPioneer && p.ILA3ComingSoon {
+			t.Fatal("Pioneer tidak boleh bertanda ILA3ComingSoon saat flag aktif")
+		}
+	}
 }
 
 func TestPricingV2_UpgradeProrationAndAntiArbitrage(t *testing.T) {

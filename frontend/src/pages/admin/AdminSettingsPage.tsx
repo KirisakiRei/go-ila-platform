@@ -551,8 +551,9 @@ function Ila3UnderDevToggleCard({
               </div>
               <CardDescription className="mt-1 text-xs leading-relaxed">
                 Saat aktif, tab ILA 3.0 di Radar &amp; Sinyal menampilkan halaman Dalam Pengembangan
-                untuk seluruh pengguna &amp; admin, saklar ILA 3.0 dikunci, dan eksekusi Runner
-                ditahan. Matikan untuk membuka ILA 3.0 ke paket Plus &amp; Pioneer.
+                untuk pelanggan Plus ke bawah, saklar ILA 3.0 dikunci, dan eksekusi Runner ditahan.
+                Akun Pioneer, Admin, dan Superadmin tetap dapat mengakses ILA 3.0. Matikan untuk
+                membuka ILA 3.0 ke seluruh pelanggan Plus.
               </CardDescription>
             </div>
           </div>
@@ -574,8 +575,8 @@ function Ila3UnderDevToggleCard({
           <div className="space-y-3">
             <p className="text-xs text-foreground">
               {pendingNext
-                ? 'Konfirmasi: ILA 3.0 akan dikunci ke mode Under Development paling lama dalam 10 detik tanpa restart server.'
-                : 'Konfirmasi: ILA 3.0 akan langsung dibuka di Radar & Sinyal, saklar metode, serta Runner untuk pelanggan Plus/Pioneer.'}
+                ? 'Konfirmasi: ILA 3.0 akan dikunci ke mode Under Development untuk pelanggan Plus ke bawah paling lama dalam 10 detik tanpa restart server. Pioneer dan Admin tetap dapat mengaksesnya.'
+                : 'Konfirmasi: ILA 3.0 akan langsung dibuka di Radar & Sinyal, saklar metode, serta Runner untuk seluruh pelanggan Plus.'}
             </p>
             <div>
               <Label htmlFor="ila3-toggle-reason">Alasan perubahan (tercatat di audit log)</Label>

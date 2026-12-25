@@ -611,6 +611,67 @@ func TestStrategiesMenampilkanStatus(t *testing.T) {
 	}
 }
 
+func TestILA3UnderDevelopmentBlocksPlusAllowsPioneerAndAdmin(t *testing.T) {
+	makeSvc := func(u *model.User) AccountService {
+		users := newFakeUserRepo()
+		users.users[u.Email] = u
+		return NewAccountService(AccountServiceDeps{
+			Users:         users,
+			Accounts:      &fakeAccountRepo{accounts: map[string]*model.BrokerAccount{}},
+			Credentials:   &fakeCredRepo{creds: map[string]*model.Credential{}},
+			Subscriptions: &fakeSubRepo{},
+			Audit:         &fakeAuditRepo{},
+			Sealer:        testKeyring(t),
+			Strategies:    &fakeStrategies{ila3: "general"},
+			ILA3UnderDev:  func(context.Context) bool { return true },
+		})
+	}
+
+	// 1. User Plus harus lihat status under_development dan ditolak saat Subscribe ila-3.0.
+	svcPlus := makeSvc(newTestUser("plus"))
+	listPlus, err := svcPlus.Strategies(context.Background(), userIDTest)
+	if err != nil {
+		t.Fatalf("strategies plus: %v", err)
+	}
+	for _, st := range listPlus {
+		if st.Version == "ila-3.0" && (st.Status != "under_development" || st.Available) {
+			t.Fatalf("Plus saat under dev harus under_development & unavailable, dapat %+v", st)
+		}
+	}
+	if _, err := svcPlus.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{
+		Symbol: "XAUUSD", Strategy: "ila-3.0",
+	}); !errors.Is(err, apperror.ErrForbidden) {
+		t.Fatalf("Plus subscribe ila-3.0 saat under dev harus Forbidden, dapat %v", err)
+	}
+
+	// 2. Pioneer & Admin tetap dapat status aktif dan boleh Subscribe ila-3.0.
+	adminUser := newTestUser("plus")
+	adminUser.Role = "admin"
+	for _, tc := range []struct {
+		name string
+		user *model.User
+	}{
+		{"pioneer", newTestUser("pioneer")},
+		{"admin", adminUser},
+	} {
+		svc := makeSvc(tc.user)
+		list, err := svc.Strategies(context.Background(), userIDTest)
+		if err != nil {
+			t.Fatalf("strategies %s: %v", tc.name, err)
+		}
+		for _, st := range list {
+			if st.Version == "ila-3.0" && (st.Status == "under_development" || !st.Available) {
+				t.Fatalf("%s saat under dev tetap harus available, dapat %+v", tc.name, st)
+			}
+		}
+		if _, err := svc.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{
+			Symbol: "XAUUSD", Strategy: "ila-3.0",
+		}); err != nil {
+			t.Fatalf("%s subscribe ila-3.0 saat under dev harus berhasil, dapat %v", tc.name, err)
+		}
+	}
+}
+
 func TestHapusAkunMenghapusKredensial(t *testing.T) {
 	user := newTestUser("basic")
 	svc, _, creds := newTestAccountService(t, user, &fakeStrategies{ila3: "off"})

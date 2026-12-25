@@ -732,7 +732,7 @@ func (s *pricingService) listPlans(ctx context.Context, publicOnly bool) ([]dto.
 			compareAtIDR = fx.ConvertUSDCentsToIDR(plan.CompareAtUSDCents, fxRate, 500)
 		}
 		ila3ComingSoon := strings.EqualFold(features[model.FeatureILA3Status], "coming_soon")
-		if model.TierAllowsILA3(plan.Code) && s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
+		if model.TierAllowsILA3(plan.Code) && plan.Code != model.TierPioneer && s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
 			ila3ComingSoon = true
 		}
 		var activePromo *dto.PublicPlanPromo

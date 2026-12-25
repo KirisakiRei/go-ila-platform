@@ -591,7 +591,35 @@ func TestSignalsBlokirILA3UntukFreeBasicDanSaatUnderDev(t *testing.T) {
 		t.Fatalf("under dev signals: %v", err)
 	}
 	if len(listDev) != 1 || listDev[0].SignalID != "sig-ila2" {
-		t.Fatalf("saat ILA3_UNDER_DEVELOPMENT aktif, ila-3.0 wajib disembunyikan, dapat %+v", listDev)
+		t.Fatalf("saat ILA3_UNDER_DEVELOPMENT aktif, ila-3.0 wajib disembunyikan untuk Plus, dapat %+v", listDev)
+	}
+
+	// Pioneer dan Admin/Superadmin tetap melihat sinyal & radar ILA 3.0 saat mode pengembangan aktif.
+	for _, tc := range []struct {
+		name string
+		user *model.User
+	}{
+		{"pioneer", newTestUser("pioneer")},
+		{"admin", func() *model.User { u := newTestUser("plus"); u.Role = "admin"; return u }()},
+		{"superadmin", func() *model.User { u := newTestUser("free"); u.Role = "superadmin"; return u }()},
+	} {
+		bypassUsers := newFakeUserRepo()
+		bypassUsers.users["u1@contoh.id"] = tc.user
+		svcBypass := NewTradingService(
+			bypassUsers,
+			&fakeSignalLister{signals: []model.Signal{sigILA2, sigILA3}, radar: []model.Signal{radarILA3}},
+			&fakePositionLister{},
+			&fakeUserSignalReader{status: map[string]*model.UserSignal{}},
+		).WithILA3UnderDev(func(context.Context) bool { return true })
+		svcBypass.clock = func() time.Time { return now }
+
+		listBypass, bypassErr := svcBypass.Build().Signals(context.Background(), userIDTest, 50)
+		if bypassErr != nil {
+			t.Fatalf("%s under dev signals: %v", tc.name, bypassErr)
+		}
+		if len(listBypass) != 3 {
+			t.Fatalf("%s harus tetap melihat 3 item saat ILA3_UNDER_DEVELOPMENT aktif, dapat %d", tc.name, len(listBypass))
+		}
 	}
 }
 

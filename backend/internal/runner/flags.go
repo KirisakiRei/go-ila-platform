@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"ila/backend/internal/model"
 	"ila/backend/internal/settings"
 )
 
@@ -66,6 +67,18 @@ func (s *Service) ila3UnderDevelopment(ctx context.Context) bool {
 		return false
 	}
 	return s.opts.Flags.Bool(ctx, settings.KeyILA3UnderDevelopment, true)
+}
+
+// ila3BlockedForUser menahan strategi ILA 3.0 bagi pengguna biasa saat mode
+// pengembangan aktif, sambil tetap meloloskan Pioneer, Admin, dan Superadmin.
+func (s *Service) ila3BlockedForUser(ctx context.Context, user *model.User, tier string) bool {
+	if !s.ila3UnderDevelopment(ctx) {
+		return false
+	}
+	if user == nil {
+		return true
+	}
+	return !model.UserCanBypassILA3UnderDev(user.Role, tier)
 }
 
 // policy membaca pagar aturan harian yang berlaku saat ini.

@@ -147,6 +147,9 @@ func (s *Service) ComputeRequirements(ctx context.Context, available []StrategyL
 			if strategy == "ila-3.0" && !s.opts.Settings.StrategySelectable("ila-3.0") {
 				continue
 			}
+			if strategy == "ila-3.0" && s.ila3BlockedForUser(ctx, user, tier) {
+				continue
+			}
 			if byStrategy[strategy] == nil {
 				byStrategy[strategy] = make(map[string]bool)
 			}
