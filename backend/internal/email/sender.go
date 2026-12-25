@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"mime"
 	"net"
 	"net/mail"
@@ -54,6 +55,40 @@ type SMTPSender struct {
 // NewSMTPSender membuat pengirim SMTP. Timeout mencegah worker menggantung.
 func NewSMTPSender(cfg Config) *SMTPSender {
 	return &SMTPSender{cfg: cfg, timeout: 15 * time.Second}
+}
+
+// FallbackSender mengirim lewat SMTP utama dan langsung mengalihkan pesan yang
+// sama ke SMTP cadangan bila pengiriman utama gagal (mis. kuota harian habis).
+type FallbackSender struct {
+	primary  Sender
+	fallback Sender
+	logger   *slog.Logger
+}
+
+// NewFallbackSender merangkai pengirim utama dan cadangan.
+func NewFallbackSender(primary, fallback Sender, logger *slog.Logger) Sender {
+	if fallback == nil {
+		return primary
+	}
+	if primary == nil {
+		return fallback
+	}
+	return &FallbackSender{primary: primary, fallback: fallback, logger: logger}
+}
+
+// Send mencoba SMTP utama; jika gagal, pesan yang sama segera dikirim lewat SMTP cadangan.
+func (f *FallbackSender) Send(ctx context.Context, msg Message) error {
+	primaryErr := f.primary.Send(ctx, msg)
+	if primaryErr == nil {
+		return nil
+	}
+	if f.logger != nil {
+		f.logger.Warn("SMTP utama gagal, mengalihkan pengiriman ke SMTP cadangan", "error", primaryErr.Error())
+	}
+	if fallbackErr := f.fallback.Send(ctx, msg); fallbackErr != nil {
+		return fmt.Errorf("SMTP utama gagal (%v); SMTP cadangan gagal: %w", primaryErr, fallbackErr)
+	}
+	return nil
 }
 
 // envelopeFrom mengekstrak alamat surel murni dari format "Nama <email@domain>"

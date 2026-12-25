@@ -68,12 +68,24 @@ func main() {
 		Host: cfg.SMTPHost, Port: cfg.SMTPPort,
 		Username: cfg.SMTPUser, Password: cfg.SMTPPass, From: cfg.SMTPFrom,
 	}
+	fallbackFrom := cfg.SMTPFallbackFrom
+	if fallbackFrom == "" {
+		fallbackFrom = cfg.SMTPFrom
+	}
+	fallbackMailCfg := email.Config{
+		Host: cfg.SMTPFallbackHost, Port: cfg.SMTPFallbackPort,
+		Username: cfg.SMTPFallbackUser, Password: cfg.SMTPFallbackPass, From: fallbackFrom,
+	}
 	var emailWake func()
 	if mailCfg.Enabled() {
-		worker := email.NewWorker(repository.NewEmailRepository(db), email.NewSMTPSender(mailCfg), logger)
+		var sender email.Sender = email.NewSMTPSender(mailCfg)
+		if fallbackMailCfg.Enabled() {
+			sender = email.NewFallbackSender(sender, email.NewSMTPSender(fallbackMailCfg), logger)
+		}
+		worker := email.NewWorker(repository.NewEmailRepository(db), sender, logger)
 		emailWake = worker.Wake
 		go worker.Run(ctx, 30*time.Second)
-		logger.Info("pengirim surel aktif", "host", mailCfg.Host)
+		logger.Info("pengirim surel aktif", "host", mailCfg.Host, "fallback_host", fallbackMailCfg.Host)
 	} else {
 		// Tanpa SMTP, pesan tetap masuk antrean sehingga tidak ada yang hilang.
 		logger.Warn("SMTP belum dikonfigurasi; surel menumpuk di antrean")

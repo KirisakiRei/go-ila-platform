@@ -191,6 +191,13 @@ type Config struct {
 	SMTPPass string
 	SMTPFrom string
 
+	// SMTP cadangan (mis. Brevo) dipakai otomatis saat SMTP utama gagal/limit.
+	SMTPFallbackHost string
+	SMTPFallbackPort int
+	SMTPFallbackUser string
+	SMTPFallbackPass string
+	SMTPFallbackFrom string
+
 	// cTrader Open API credentials (OAuth & Socket)
 	CTraderClientID     string
 	CTraderClientSecret string
@@ -329,6 +336,11 @@ func Load(service string) (*Config, error) {
 		SMTPUser:                 env("SMTP_USER", ""),
 		SMTPPass:                 env("SMTP_PASS", ""),
 		SMTPFrom:                 env("SMTP_FROM", ""),
+		SMTPFallbackHost:         env("SMTP_FALLBACK_HOST", ""),
+		SMTPFallbackPort:         envInt("SMTP_FALLBACK_PORT", 587),
+		SMTPFallbackUser:         env("SMTP_FALLBACK_USER", ""),
+		SMTPFallbackPass:         env("SMTP_FALLBACK_PASS", ""),
+		SMTPFallbackFrom:         env("SMTP_FALLBACK_FROM", ""),
 		CTraderClientID:          env("CTRADER_CLIENT_ID", ""),
 		CTraderClientSecret:      env("CTRADER_CLIENT_SECRET", ""),
 		CTraderRedirectURI:       env("CTRADER_REDIRECT_URI", ""),
@@ -373,6 +385,9 @@ func (c *Config) validate() error {
 	// akan gagal dikirim tanpa alasan yang jelas saat dibaca log.
 	if (c.SMTPHost == "") != (c.SMTPFrom == "") {
 		return fmt.Errorf("SMTP_HOST dan SMTP_FROM harus diisi bersama")
+	}
+	if c.SMTPFallbackHost != "" && c.SMTPFallbackFrom == "" && c.SMTPFrom == "" {
+		return fmt.Errorf("SMTP_FALLBACK_FROM atau SMTP_FROM wajib diisi saat SMTP_FALLBACK_HOST aktif")
 	}
 	if c.SMTPPort < 1 || c.SMTPPort > 65535 {
 		return fmt.Errorf("SMTP_PORT tidak sah (sekarang %d)", c.SMTPPort)

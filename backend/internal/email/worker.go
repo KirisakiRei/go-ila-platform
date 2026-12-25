@@ -103,7 +103,7 @@ func (w *Worker) Drain(ctx context.Context) {
 				w.logger.Error("menandai surel gagal", "error", markErr.Error())
 			}
 			w.logger.Warn("pengiriman surel gagal",
-				"template", row.Template, "attempt", row.Attempts+1, "final", final)
+				"template", row.Template, "attempt", row.Attempts+1, "final", final, "error", err.Error())
 			continue
 		}
 		if err := w.store.MarkSent(ctx, row.ID); err != nil {

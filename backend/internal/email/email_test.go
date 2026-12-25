@@ -1,6 +1,8 @@
 package email
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -98,4 +100,55 @@ func TestSMTPSenderMultipartAndEnvelopeFrom(t *testing.T) {
 	if strings.Contains(raw, "\r\nBcc: evil@example.com") {
 		t.Fatalf("header injection CRLF harus disanitasi")
 	}
+}
+
+type stubSender struct {
+	err  error
+	sent []Message
+}
+
+func (s *stubSender) Send(_ context.Context, msg Message) error {
+	s.sent = append(s.sent, msg)
+	return s.err
+}
+
+func TestFallbackSenderResendsImmediatelyOnPrimaryError(t *testing.T) {
+	msg := Message{To: "trader@example.com", Subject: "Kode Verifikasi", Body: "OTP: 123456"}
+
+	t.Run("utama sukses tidak memanggil cadangan", func(t *testing.T) {
+		primary := &stubSender{}
+		fallback := &stubSender{}
+		s := NewFallbackSender(primary, fallback, nil)
+		if err := s.Send(context.Background(), msg); err != nil {
+			t.Fatalf("tidak boleh error: %v", err)
+		}
+		if len(primary.sent) != 1 || len(fallback.sent) != 0 {
+			t.Fatalf("jumlah kirim salah: primary=%d fallback=%d", len(primary.sent), len(fallback.sent))
+		}
+	})
+
+	t.Run("utama limit langsung kirim ulang pesan sama lewat cadangan", func(t *testing.T) {
+		primary := &stubSender{err: errors.New("450 daily sending quota exceeded")}
+		fallback := &stubSender{}
+		s := NewFallbackSender(primary, fallback, nil)
+		if err := s.Send(context.Background(), msg); err != nil {
+			t.Fatalf("fallback sukses harus return nil, dapat: %v", err)
+		}
+		if len(primary.sent) != 1 || len(fallback.sent) != 1 {
+			t.Fatalf("jumlah kirim salah: primary=%d fallback=%d", len(primary.sent), len(fallback.sent))
+		}
+		if fallback.sent[0] != msg {
+			t.Fatalf("pesan fallback tidak identik: got %+v want %+v", fallback.sent[0], msg)
+		}
+	})
+
+	t.Run("keduanya gagal mengembalikan error gabungan", func(t *testing.T) {
+		primary := &stubSender{err: errors.New("resend quota exceeded")}
+		fallback := &stubSender{err: errors.New("brevo auth failed")}
+		s := NewFallbackSender(primary, fallback, nil)
+		err := s.Send(context.Background(), msg)
+		if err == nil || !strings.Contains(err.Error(), "resend quota exceeded") || !strings.Contains(err.Error(), "brevo auth failed") {
+			t.Fatalf("error gabungan tidak sesuai: %v", err)
+		}
+	})
 }
