@@ -27,26 +27,47 @@ import (
 )
 
 const (
-	defaultCooldown       = 10 * time.Second
-	defaultConcurrency    = 5
-	defaultQueueSize      = 20
-	defaultDailyBudget    = 500
-	defaultLLMTimeout     = 75 * time.Second
-	maxDiscordToolRounds  = 3
-	maxToolCallsPerRound  = 3
-	maxImagesPerRequest   = 2
-	maxImageBytes         = 5 * 1024 * 1024 // 5 MB
-	maxUserTextRunes      = 1500
-	maxReplyTextRunes     = 800
-	maxDiscordReplyRunes  = 1900
-	maxSignalJSONRunes    = 1200
-	maxHistoryBuckets     = 64
-	maxCooldownBuckets    = 1024
-	typingRefreshEvery    = 8 * time.Second
-	cooldownWaitReaction  = "⏱️" // Di-drop karena cooldown / request masih berjalan (user perlu kirim ulang).
-	queueWaitingReaction  = "⏳"  // Lolos masuk antrean, pasti dibalas otomatis (dihapus saat selesai).
-	queueFullDropReaction = "🚦"  // Di-drop karena antrean penuh (user perlu coba lagi sebentar lagi).
+	defaultCooldown            = 20 * time.Second
+	defaultConcurrency         = 5
+	defaultQueueSize           = 20
+	defaultWindowHours         = discord.DefaultAIWindowHours
+	defaultWindowLimit         = discord.DefaultAIWindowLimit
+	defaultUserWindowLimit     = discord.DefaultAIUserWindowLimit
+	channelLimitNoticeCooldown = 3 * time.Minute
+	policyCacheTTL             = 30 * time.Second
+	defaultLLMTimeout          = 75 * time.Second
+	maxDiscordToolRounds       = 3
+	maxToolCallsPerRound       = 3
+	maxImagesPerRequest        = 2
+	maxImageBytes              = 5 * 1024 * 1024 // 5 MB
+	maxUserTextRunes           = 1500
+	maxReplyTextRunes          = 800
+	maxDiscordReplyRunes       = 1200
+	maxSignalJSONRunes         = 1200
+	maxHistoryBuckets          = 64
+	maxCooldownBuckets         = 1024
+	typingRefreshEvery         = 8 * time.Second
+	cooldownWaitReaction       = "⏱️" // Di-drop karena cooldown / request masih berjalan (user perlu kirim ulang).
+	queueWaitingReaction       = "⏳"  // Lolos masuk antrean atau sesi sedang jeda limit.
+	queueFullDropReaction      = "🚦"  // Di-drop karena antrean penuh (user perlu coba lagi sebentar lagi).
 )
+
+// AIQuotaPolicy menyimpan kebijakan kuota sesi & cooldown Discord ILA AI yang aktif.
+type AIQuotaPolicy struct {
+	WindowHours     int
+	WindowLimit     int
+	UserWindowLimit int // 0 = nonaktif (murni sharing channel)
+	Cooldown        time.Duration
+}
+
+type channelWindowState struct {
+	startedAt         time.Time
+	endsAt            time.Time
+	used              int
+	userUsed          map[string]int
+	lastChannelNotice time.Time
+	userNoticeSent    map[string]bool
+}
 
 // DiscordAPI adalah subset operasi REST Discord yang dibutuhkan responder.
 type DiscordAPI interface {
@@ -113,7 +134,11 @@ type Config struct {
 	Cooldown        time.Duration
 	MaxConcurrency  int
 	MaxQueueSize    int
-	DailyBudget     int
+	DailyBudget     int // Fallback lama bila WindowLimit belum diset.
+	WindowHours     int
+	WindowLimit     int
+	UserWindowLimit int // 0 = pakai bawaan (15); nilai < 0 = nonaktif (murni sharing channel).
+	SettingsLoader  func(ctx context.Context) (AIQuotaPolicy, error)
 	LLMTimeout      time.Duration
 	SystemPrompt    string // Opsional untuk test; kosong -> muat knowledge/discord/*.md + ila2/*.md.
 
@@ -143,18 +168,20 @@ type Responder struct {
 	allowedCh    map[string]struct{}
 	cooldown     time.Duration
 	llmTimeout   time.Duration
-	dailyBudget  int
+	basePolicy   AIQuotaPolicy
+	policyLoader func(ctx context.Context) (AIQuotaPolicy, error)
 	queueSem     chan struct{}
 	workerSem    chan struct{}
 	now          func() time.Time
 	wib          *time.Location
 
-	mu         sync.Mutex
-	inFlight   map[string]bool
-	lastReply  map[string]time.Time
-	lastTyping map[string]time.Time
-	budgetDate string
-	budgetUsed int
+	mu              sync.Mutex
+	inFlight        map[string]bool
+	lastReply       map[string]time.Time
+	lastTyping      map[string]time.Time
+	windows         map[string]*channelWindowState
+	cachedPolicy    AIQuotaPolicy
+	cachedPolicyExp time.Time
 }
 
 // NewResponder membuat responder komunitas Discord ILA AI.
@@ -190,9 +217,29 @@ func NewResponder(api DiscordAPI, signals SignalLookup, llm LLMClient, logger *s
 	if queueSize <= 0 {
 		queueSize = defaultQueueSize
 	}
-	budget := cfg.DailyBudget
-	if budget <= 0 {
-		budget = defaultDailyBudget
+	windowHours := cfg.WindowHours
+	if windowHours <= 0 {
+		windowHours = defaultWindowHours
+	}
+	windowLimit := cfg.WindowLimit
+	if windowLimit <= 0 {
+		if cfg.DailyBudget > 0 {
+			windowLimit = cfg.DailyBudget
+		} else {
+			windowLimit = defaultWindowLimit
+		}
+	}
+	userWindowLimit := defaultUserWindowLimit
+	if cfg.UserWindowLimit > 0 {
+		userWindowLimit = cfg.UserWindowLimit
+	} else if cfg.UserWindowLimit < 0 {
+		userWindowLimit = 0
+	}
+	basePolicy := AIQuotaPolicy{
+		WindowHours:     windowHours,
+		WindowLimit:     windowLimit,
+		UserWindowLimit: userWindowLimit,
+		Cooldown:        cooldown,
 	}
 	llmTimeout := cfg.LLMTimeout
 	if llmTimeout <= 0 {
@@ -229,7 +276,8 @@ func NewResponder(api DiscordAPI, signals SignalLookup, llm LLMClient, logger *s
 		allowedCh:    allowed,
 		cooldown:     cooldown,
 		llmTimeout:   llmTimeout,
-		dailyBudget:  budget,
+		basePolicy:   basePolicy,
+		policyLoader: cfg.SettingsLoader,
 		queueSem:     make(chan struct{}, concurrency+queueSize),
 		workerSem:    make(chan struct{}, concurrency),
 		now:          nowFn,
@@ -237,6 +285,8 @@ func NewResponder(api DiscordAPI, signals SignalLookup, llm LLMClient, logger *s
 		inFlight:     make(map[string]bool),
 		lastReply:    make(map[string]time.Time),
 		lastTyping:   make(map[string]time.Time),
+		windows:      make(map[string]*channelWindowState),
+		cachedPolicy: basePolicy,
 	}, nil
 }
 
@@ -257,9 +307,10 @@ func (r *Responder) HandleMessage(ctx context.Context, botUserID string, msg Inc
 	}
 
 	startedAt := r.now()
+	policy := r.resolvePolicy(ctx)
 
 	// Gerbang anti-spam per user: cooldown + maksimal 1 request in-flight per user.
-	if reason, ok := r.acquireUserSlot(msg.AuthorID); !ok {
+	if reason, ok := r.acquireUserSlot(msg.AuthorID, policy.Cooldown); !ok {
 		r.logger.Warn("mention discord ai ditolak gerbang user",
 			"evt", "discord.ai.dropped",
 			"channel_id", msg.ChannelID,
@@ -300,16 +351,35 @@ func (r *Responder) HandleMessage(ctx context.Context, botUserID string, msg Inc
 		return
 	}
 
-	if !r.consumeDailyBudget() {
-		r.logger.Warn("kuota harian discord ai habis",
+	if limitReason, endsAt, shouldReply := r.consumeSessionQuota(msg.ChannelID, msg.AuthorID, policy); limitReason != "" {
+		r.logger.Warn("kuota sesi discord ai habis",
 			"evt", "discord.ai.dropped",
 			"channel_id", msg.ChannelID,
 			"msg_id", msg.ID,
 			"author", msg.AuthorUsername,
-			"reason", "daily_budget",
+			"reason", limitReason,
+			"window_ends_wib", endsAt.In(r.wib).Format("15:04 WIB"),
+			"replied", shouldReply,
 		)
-		reply := "Lagi rame banget nih bro, kuota harian ILA AI hari ini udah mentok. Lanjut besok lagi ya!"
-		_ = r.discord.SendChannelReply(ctx, msg.ChannelID, msg.ID, reply)
+		if shouldReply {
+			openAtWIB := endsAt.In(r.wib).Format("15:04")
+			remText := formatRemainingDurationID(endsAt.Sub(r.now()))
+			var reply string
+			if limitReason == "user_window_limit" {
+				reply = fmt.Sprintf(
+					"Santai dulu bro, jatah %d pertanyaanmu di sesi ini udah habis biar member lain juga kebagian. Kamu bisa lanjut lagi pas sesi baru buka jam **%s WIB** (sekitar %s lagi).",
+					policy.UserWindowLimit, openAtWIB, remText,
+				)
+			} else {
+				reply = fmt.Sprintf(
+					"Waduh, channel lagi rame banget nih bro. Jatah %d pesan untuk sesi %d jam ini udah kepakai habis. Sesi baru buka lagi jam **%s WIB** (sekitar %s lagi) ya.",
+					policy.WindowLimit, policy.WindowHours, openAtWIB, remText,
+				)
+			}
+			_ = r.discord.SendChannelReply(ctx, msg.ChannelID, msg.ID, reply)
+		} else {
+			r.reactMessage(ctx, msg.ChannelID, msg.ID, queueWaitingReaction)
+		}
 		return
 	}
 
@@ -790,18 +860,62 @@ func (r *Responder) executeAsyncCompaction(job *compactionJob) {
 	)
 }
 
-func (r *Responder) acquireUserSlot(userID string) (string, bool) {
+func (r *Responder) resolvePolicy(ctx context.Context) AIQuotaPolicy {
+	if r.policyLoader == nil {
+		return r.basePolicy
+	}
+	now := r.now()
+	r.mu.Lock()
+	if !r.cachedPolicyExp.IsZero() && now.Before(r.cachedPolicyExp) {
+		p := r.cachedPolicy
+		r.mu.Unlock()
+		return p
+	}
+	fallback := r.cachedPolicy
+	r.mu.Unlock()
+
+	loadCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	loaded, err := r.policyLoader(loadCtx)
+	if err != nil {
+		r.logger.Debug("gagal memuat kebijakan kuota discord ai dari admin, pakai cache", "error", err.Error())
+		return fallback
+	}
+	if loaded.WindowHours <= 0 {
+		loaded.WindowHours = r.basePolicy.WindowHours
+	}
+	if loaded.WindowLimit <= 0 {
+		loaded.WindowLimit = r.basePolicy.WindowLimit
+	}
+	if loaded.UserWindowLimit < 0 {
+		loaded.UserWindowLimit = 0
+	}
+	if loaded.Cooldown <= 0 {
+		loaded.Cooldown = r.basePolicy.Cooldown
+	}
+
+	r.mu.Lock()
+	r.cachedPolicy = loaded
+	r.cachedPolicyExp = now.Add(policyCacheTTL)
+	r.mu.Unlock()
+	return loaded
+}
+
+func (r *Responder) acquireUserSlot(userID string, cooldown time.Duration) (string, bool) {
+	if cooldown <= 0 {
+		cooldown = r.cooldown
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.now()
 	if r.inFlight[userID] {
 		return "in_flight", false
 	}
-	if last, ok := r.lastReply[userID]; ok && now.Sub(last) < r.cooldown {
+	if last, ok := r.lastReply[userID]; ok && now.Sub(last) < cooldown {
 		return "cooldown", false
 	}
 	if len(r.lastReply) >= maxCooldownBuckets {
-		cutoff := now.Add(-r.cooldown * 4)
+		cutoff := now.Add(-cooldown * 4)
 		for k, ts := range r.lastReply {
 			if ts.Before(cutoff) && !r.inFlight[k] {
 				delete(r.lastReply, k)
@@ -819,19 +933,69 @@ func (r *Responder) releaseUserSlot(userID string) {
 	delete(r.inFlight, userID)
 }
 
-func (r *Responder) consumeDailyBudget() bool {
+func (r *Responder) consumeSessionQuota(channelID, userID string, policy AIQuotaPolicy) (string, time.Time, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	today := r.now().In(r.wib).Format("2006-01-02")
-	if r.budgetDate != today {
-		r.budgetDate = today
-		r.budgetUsed = 0
+
+	now := r.now()
+	winDur := time.Duration(policy.WindowHours) * time.Hour
+	if winDur <= 0 {
+		winDur = time.Duration(defaultWindowHours) * time.Hour
 	}
-	if r.budgetUsed >= r.dailyBudget {
-		return false
+
+	st := r.windows[channelID]
+	if st != nil {
+		// Menyesuaikan akhir sesi bila admin mengubah durasi window di tengah sesi.
+		st.endsAt = st.startedAt.Add(winDur)
 	}
-	r.budgetUsed++
-	return true
+	if st == nil || !now.Before(st.endsAt) {
+		st = &channelWindowState{
+			startedAt:      now,
+			endsAt:         now.Add(winDur),
+			userUsed:       make(map[string]int),
+			userNoticeSent: make(map[string]bool),
+		}
+		r.windows[channelID] = st
+	}
+
+	if st.used >= policy.WindowLimit {
+		shouldReply := st.lastChannelNotice.IsZero() || now.Sub(st.lastChannelNotice) >= channelLimitNoticeCooldown
+		if shouldReply {
+			st.lastChannelNotice = now
+		}
+		return "channel_window_limit", st.endsAt, shouldReply
+	}
+
+	if policy.UserWindowLimit > 0 && st.userUsed[userID] >= policy.UserWindowLimit {
+		shouldReply := !st.userNoticeSent[userID]
+		if shouldReply {
+			st.userNoticeSent[userID] = true
+		}
+		return "user_window_limit", st.endsAt, shouldReply
+	}
+
+	st.used++
+	st.userUsed[userID]++
+	return "", st.endsAt, false
+}
+
+func formatRemainingDurationID(d time.Duration) string {
+	if d <= 0 {
+		return "sebentar"
+	}
+	mins := int((d + time.Minute - 1) / time.Minute)
+	if mins < 1 {
+		mins = 1
+	}
+	if mins < 60 {
+		return fmt.Sprintf("%d menit", mins)
+	}
+	h := mins / 60
+	m := mins % 60
+	if m == 0 {
+		return fmt.Sprintf("%d jam", h)
+	}
+	return fmt.Sprintf("%d jam %d menit", h, m)
 }
 
 func (r *Responder) reactCooldown(ctx context.Context, channelID, messageID string) {

@@ -927,12 +927,12 @@ func (e *discordToolExecutor) toolGetSignalDetail(ctx context.Context, rawArgs s
 		res["sl"] = sig.StopLoss
 		res["tp"] = sig.TakeProfit
 		res["rr"] = sig.RiskReward
-		res["summary"] = trimRunes(strings.TrimSpace(sig.Summary), 600)
+		res["summary"] = sanitizePublicSignalText(trimRunes(strings.TrimSpace(sig.Summary), 600))
 		if j := strings.TrimSpace(sig.HtfSweepJSON); j != "" {
-			res["htf_sweep"] = trimRunes(j, maxSignalJSONRunes)
+			res["htf_sweep"] = sanitizePublicSignalText(trimRunes(j, maxSignalJSONRunes))
 		}
 		if j := strings.TrimSpace(sig.CisdJSON); j != "" {
-			res["cisd"] = trimRunes(j, maxSignalJSONRunes)
+			res["cisd"] = sanitizePublicSignalText(trimRunes(j, maxSignalJSONRunes))
 		}
 	}
 
@@ -1144,8 +1144,8 @@ func (e *discordToolExecutor) toolEvaluateILA2Setup(ctx context.Context, rawArgs
 		"time_cycle":  formatCycleLabel(htfCanon, ltfCanon),
 		"status":      setup.Status,
 		"bias":        setup.Bias,
-		"summary":     setup.Summary,
-		"next_action": setup.NextAction,
+		"summary":     sanitizePublicSignalText(setup.Summary),
+		"next_action": sanitizePublicSignalText(setup.NextAction),
 		"entry":       setup.EntryPrice,
 		"sl":          setup.StopLoss,
 		"tp":          setup.TakeProfit,
@@ -1190,15 +1190,30 @@ func (e *discordToolExecutor) toolEvaluateILA2Setup(ctx context.Context, rawArgs
 		res["cisd"] = map[string]any{
 			"detected":       setup.CISD.Detected,
 			"direction":      setup.CISD.Direction,
-			"condition":      setup.CISD.Condition,
+			"condition":      sanitizePublicSignalText(string(setup.CISD.Condition)),
 			"cisd_level":     setup.CISD.CISDLevel,
 			"entry_price":    setup.CISD.EntryPrice,
 			"extreme_sl":     setup.CISD.ExtremeSL,
 			"break_time_wib": setup.CISD.BreakTime.In(e.wib).Format("2006-01-02 15:04 WIB"),
-			"details":        setup.CISD.Details,
+			"details":        sanitizePublicSignalText(setup.CISD.Details),
 		}
 	}
 	return res, cacheHit, nil
+}
+
+var publicSignalEnumReplacer = strings.NewReplacer(
+	"KONDISI_1", "Model 1",
+	"KONDISI_2", "Model 2",
+	"KONDISI_3", "Model 3",
+	"kondisi_1", "Model 1",
+	"kondisi_2", "Model 2",
+	"kondisi_3", "Model 3",
+)
+
+// sanitizePublicSignalText menerjemahkan kode enum internal engine menjadi
+// istilah trading publik sebelum data tool dibaca LLM.
+func sanitizePublicSignalText(s string) string {
+	return publicSignalEnumReplacer.Replace(s)
 }
 
 func (e *discordToolExecutor) toolGetSupportedPairs(ctx context.Context, rawArgs string) (any, bool, error) {

@@ -172,6 +172,10 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 		OutcomeAlertEnabled: cfg.OutcomeAlertEnabled,
 		RecapEnabled:        cfg.RecapEnabled,
 		RecapHourWIB:        cfg.RecapHourWIB,
+		AIWindowHours:       cfg.AIWindowHours,
+		AIWindowLimit:       cfg.AIWindowLimit,
+		AIUserWindowLimit:   cfg.AIUserWindowLimit,
+		AIUserCooldownSec:   cfg.AIUserCooldownSec,
 		LastRecapDate:       strings.TrimSpace(lastRecap),
 		AvailableSymbols:    availSymbols,
 		AvailableFeeds:      availFeeds,
@@ -199,6 +203,22 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 		OutcomeAlertEnabled: req.OutcomeAlertEnabled,
 		RecapEnabled:        req.RecapEnabled,
 		RecapHourWIB:        req.RecapHourWIB,
+		AIWindowHours:       existing.AIWindowHours,
+		AIWindowLimit:       existing.AIWindowLimit,
+		AIUserWindowLimit:   existing.AIUserWindowLimit,
+		AIUserCooldownSec:   existing.AIUserCooldownSec,
+	}
+	if req.AIWindowHours != nil {
+		next.AIWindowHours = *req.AIWindowHours
+	}
+	if req.AIWindowLimit != nil {
+		next.AIWindowLimit = *req.AIWindowLimit
+	}
+	if req.AIUserWindowLimit != nil {
+		next.AIUserWindowLimit = *req.AIUserWindowLimit
+	}
+	if req.AIUserCooldownSec != nil {
+		next.AIUserCooldownSec = *req.AIUserCooldownSec
 	}
 
 	if req.ClearWebhook {
@@ -242,6 +262,10 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 				"outcome_alert_enabled": existing.OutcomeAlertEnabled,
 				"recap_enabled":         existing.RecapEnabled,
 				"recap_hour_wib":        existing.RecapHourWIB,
+				"ai_window_hours":       existing.AIWindowHours,
+				"ai_window_limit":       existing.AIWindowLimit,
+				"ai_user_window_limit":  existing.AIUserWindowLimit,
+				"ai_user_cooldown_sec":  existing.AIUserCooldownSec,
 			},
 			After: map[string]any{
 				"enabled":               next.Enabled,
@@ -253,6 +277,10 @@ func (s *adminDiscordService) UpdateConfig(ctx context.Context, actor AdminActor
 				"outcome_alert_enabled": next.OutcomeAlertEnabled,
 				"recap_enabled":         next.RecapEnabled,
 				"recap_hour_wib":        next.RecapHourWIB,
+				"ai_window_hours":       next.AIWindowHours,
+				"ai_window_limit":       next.AIWindowLimit,
+				"ai_user_window_limit":  next.AIUserWindowLimit,
+				"ai_user_cooldown_sec":  next.AIUserCooldownSec,
 			},
 		})
 	}

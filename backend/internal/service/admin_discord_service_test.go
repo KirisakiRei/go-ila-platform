@@ -168,3 +168,53 @@ func TestAdminDiscordTestSignalSendsChartAndRunningReaction(t *testing.T) {
 		t.Fatalf("reaction running tidak dipasang pada test signal: %v", sender.reacted)
 	}
 }
+
+func TestAdminDiscordService_AIQuotaSettingsDefaultsAndUpdates(t *testing.T) {
+	// Config lama tanpa field ai_* harus otomatis mendapat nilai bawaan (5 jam / 200 / 15 / 20s).
+	store := &memDiscordStore{settings: map[string]string{
+		discord.SettingKeyConfig: `{"enabled":false,"max_daily_signals":3,"symbols":["XAUUSD"],"recap_enabled":true,"recap_hour_wib":6}`,
+	}}
+	svc := NewAdminDiscordService(store, nil, &fakeDiscordSender{}, nil, nil)
+	actor := AdminActor{ID: "admin-1", RequestID: "req-ai-1"}
+
+	got, err := svc.GetConfig(context.Background())
+	if err != nil {
+		t.Fatalf("GetConfig gagal: %v", err)
+	}
+	if got.AIWindowHours != 5 || got.AIWindowLimit != 200 || got.AIUserWindowLimit != 15 || got.AIUserCooldownSec != 20 {
+		t.Fatalf("default kuota AI tidak sesuai: %+v", got)
+	}
+
+	// Admin bisa mengubah ke nilai baru termasuk ai_user_window_limit = 0 (nonaktif batas pribadi).
+	hours, limit, userLimit, cooldown := 4, 150, 0, 30
+	updated, err := svc.UpdateConfig(context.Background(), actor, dto.UpdateDiscordSignalConfigRequest{
+		Enabled:           false,
+		MaxDailySignals:   3,
+		RecapEnabled:      true,
+		RecapHourWIB:      6,
+		AIWindowHours:     &hours,
+		AIWindowLimit:     &limit,
+		AIUserWindowLimit: &userLimit,
+		AIUserCooldownSec: &cooldown,
+	})
+	if err != nil {
+		t.Fatalf("UpdateConfig kuota AI gagal: %v", err)
+	}
+	if updated.AIWindowHours != 4 || updated.AIWindowLimit != 150 || updated.AIUserWindowLimit != 0 || updated.AIUserCooldownSec != 30 {
+		t.Fatalf("hasil update kuota AI tidak sesuai: %+v", updated)
+	}
+
+	// Update field lain tanpa mengirim field ai_* harus mempertahankan nilai terakhir.
+	preserved, err := svc.UpdateConfig(context.Background(), actor, dto.UpdateDiscordSignalConfigRequest{
+		Enabled:         false,
+		MaxDailySignals: 4,
+		RecapEnabled:    true,
+		RecapHourWIB:    7,
+	})
+	if err != nil {
+		t.Fatalf("UpdateConfig preserve gagal: %v", err)
+	}
+	if preserved.AIWindowHours != 4 || preserved.AIWindowLimit != 150 || preserved.AIUserWindowLimit != 0 || preserved.AIUserCooldownSec != 30 {
+		t.Fatalf("nilai kuota AI tertimpa saat field di-omit: %+v", preserved)
+	}
+}

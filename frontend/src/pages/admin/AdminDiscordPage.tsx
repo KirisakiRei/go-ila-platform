@@ -109,6 +109,10 @@ export default function AdminDiscordPage() {
     oa: data.outcome_alert_enabled,
     re: data.recap_enabled,
     rh: data.recap_hour_wib,
+    awh: data.ai_window_hours,
+    awl: data.ai_window_limit,
+    auw: data.ai_user_window_limit,
+    auc: data.ai_user_cooldown_sec,
   })
 
   return (
@@ -144,6 +148,10 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
   const [outcomeAlertEnabled, setOutcomeAlertEnabled] = useState(config.outcome_alert_enabled ?? false)
   const [recapEnabled, setRecapEnabled] = useState(config.recap_enabled)
   const [recapHour, setRecapHour] = useState(config.recap_hour_wib)
+  const [aiWindowHours, setAiWindowHours] = useState(String(config.ai_window_hours ?? 5))
+  const [aiWindowLimit, setAiWindowLimit] = useState(String(config.ai_window_limit ?? 200))
+  const [aiUserWindowLimit, setAiUserWindowLimit] = useState(String(config.ai_user_window_limit ?? 15))
+  const [aiUserCooldownSec, setAiUserCooldownSec] = useState(String(config.ai_user_cooldown_sec ?? 20))
   const [pairSearch, setPairSearch] = useState('')
   const [notice, setNotice] = useState<AdminNotice | null>(null)
   const [pendingTest, setPendingTest] = useState<'signal' | 'recap' | null>(null)
@@ -161,6 +169,10 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
         outcomeAlertEnabled: config.outcome_alert_enabled ?? false,
         recapEnabled: config.recap_enabled,
         recapHour: config.recap_hour_wib,
+        aiWindowHours: String(config.ai_window_hours ?? 5),
+        aiWindowLimit: String(config.ai_window_limit ?? 200),
+        aiUserWindowLimit: String(config.ai_user_window_limit ?? 15),
+        aiUserCooldownSec: String(config.ai_user_cooldown_sec ?? 20),
       }),
     [config],
   )
@@ -178,6 +190,10 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
         outcomeAlertEnabled,
         recapEnabled,
         recapHour,
+        aiWindowHours,
+        aiWindowLimit,
+        aiUserWindowLimit,
+        aiUserCooldownSec,
       }),
     [
       enabled,
@@ -190,6 +206,10 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
       outcomeAlertEnabled,
       recapEnabled,
       recapHour,
+      aiWindowHours,
+      aiWindowLimit,
+      aiUserWindowLimit,
+      aiUserCooldownSec,
     ],
   )
 
@@ -207,12 +227,47 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
     setOutcomeAlertEnabled(config.outcome_alert_enabled ?? false)
     setRecapEnabled(config.recap_enabled)
     setRecapHour(config.recap_hour_wib)
+    setAiWindowHours(String(config.ai_window_hours ?? 5))
+    setAiWindowLimit(String(config.ai_window_limit ?? 200))
+    setAiUserWindowLimit(String(config.ai_user_window_limit ?? 15))
+    setAiUserCooldownSec(String(config.ai_user_cooldown_sec ?? 20))
     setNotice(null)
   }
 
   const parsedLimit = Number(maxDaily)
   const limitValid =
     maxDaily.trim() !== '' && Number.isInteger(parsedLimit) && parsedLimit >= 0 && parsedLimit <= 50
+
+  const parsedAIWindowHours = Number(aiWindowHours)
+  const aiWindowHoursValid =
+    aiWindowHours.trim() !== '' &&
+    Number.isInteger(parsedAIWindowHours) &&
+    parsedAIWindowHours >= 1 &&
+    parsedAIWindowHours <= 24
+
+  const parsedAIWindowLimit = Number(aiWindowLimit)
+  const aiWindowLimitValid =
+    aiWindowLimit.trim() !== '' &&
+    Number.isInteger(parsedAIWindowLimit) &&
+    parsedAIWindowLimit >= 10 &&
+    parsedAIWindowLimit <= 2000
+
+  const parsedAIUserWindowLimit = Number(aiUserWindowLimit)
+  const aiUserWindowLimitValid =
+    aiUserWindowLimit.trim() !== '' &&
+    Number.isInteger(parsedAIUserWindowLimit) &&
+    parsedAIUserWindowLimit >= 0 &&
+    parsedAIUserWindowLimit <= 500
+
+  const parsedAIUserCooldownSec = Number(aiUserCooldownSec)
+  const aiUserCooldownSecValid =
+    aiUserCooldownSec.trim() !== '' &&
+    Number.isInteger(parsedAIUserCooldownSec) &&
+    parsedAIUserCooldownSec >= 5 &&
+    parsedAIUserCooldownSec <= 300
+
+  const aiQuotaValid =
+    aiWindowHoursValid && aiWindowLimitValid && aiUserWindowLimitValid && aiUserCooldownSecValid
 
   const filteredSymbols = useMemo(() => {
     const q = pairSearch.trim().toUpperCase()
@@ -257,13 +312,17 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
         outcome_alert_enabled: outcomeAlertEnabled,
         recap_enabled: recapEnabled,
         recap_hour_wib: recapHour,
+        ai_window_hours: aiWindowHoursValid ? parsedAIWindowHours : 5,
+        ai_window_limit: aiWindowLimitValid ? parsedAIWindowLimit : 200,
+        ai_user_window_limit: aiUserWindowLimitValid ? parsedAIUserWindowLimit : 15,
+        ai_user_cooldown_sec: aiUserCooldownSecValid ? parsedAIUserCooldownSec : 20,
       }),
     onSuccess: (updated) => {
       queryClient.setQueryData(['admin', 'system', 'discord'], updated)
       setWebhookURL('')
       setNotice({
         kind: 'success',
-        text: 'Pengaturan Discord disimpan. Berlaku di Runner maksimal 10 detik tanpa restart.',
+        text: 'Pengaturan Discord disimpan. Berlaku di Runner maksimal 30 detik tanpa restart.',
       })
     },
     onError: (err) => {
@@ -767,6 +826,107 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
           </CardContent>
         </Card>
 
+        {/* Kuota Sesi ILA AI (Discord) */}
+        <Card>
+          <CardHeader className="border-b border-border/70 pb-4">
+            <CardTitle className="text-sm">Kuota Sesi ILA AI (Discord)</CardTitle>
+            <CardDescription className="text-xs">
+              Batasi jumlah balasan ILA AI di channel komunitas per jendela sesi bergulir. Jendela dimulai saat pesan pertama masuk dan otomatis reset setelah durasi sesi selesai.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="pt-5">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="discord-ai-window-hours" className="text-xs font-medium">
+                  Durasi Sesi (Jam)
+                </Label>
+                <Input
+                  id="discord-ai-window-hours"
+                  type="number"
+                  min={1}
+                  max={24}
+                  step={1}
+                  value={aiWindowHours}
+                  onChange={(e) => setAiWindowHours(e.target.value)}
+                  className="h-9 text-xs tabular-nums"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Rentang 1–24 jam (bawaan: 5 jam per sesi).
+                </p>
+                {!aiWindowHoursValid && (
+                  <p className="text-[11px] text-destructive">Isi bilangan bulat 1 sampai 24.</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="discord-ai-window-limit" className="text-xs font-medium">
+                  Kuota Channel per Sesi (Pesan)
+                </Label>
+                <Input
+                  id="discord-ai-window-limit"
+                  type="number"
+                  min={10}
+                  max={2000}
+                  step={1}
+                  value={aiWindowLimit}
+                  onChange={(e) => setAiWindowLimit(e.target.value)}
+                  className="h-9 text-xs tabular-nums"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Kuota bersama seluruh member di 1 channel (10–2000, bawaan: 200).
+                </p>
+                {!aiWindowLimitValid && (
+                  <p className="text-[11px] text-destructive">Isi bilangan bulat 10 sampai 2000.</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="discord-ai-user-window-limit" className="text-xs font-medium">
+                  Batas per User per Sesi (Pesan)
+                </Label>
+                <Input
+                  id="discord-ai-user-window-limit"
+                  type="number"
+                  min={0}
+                  max={500}
+                  step={1}
+                  value={aiUserWindowLimit}
+                  onChange={(e) => setAiUserWindowLimit(e.target.value)}
+                  className="h-9 text-xs tabular-nums"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Isi 0 untuk menonaktifkan batas pribadi dan murni berbagi kuota channel (bawaan: 15).
+                </p>
+                {!aiUserWindowLimitValid && (
+                  <p className="text-[11px] text-destructive">Isi bilangan bulat 0 sampai 500.</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="discord-ai-user-cooldown" className="text-xs font-medium">
+                  Cooldown per User (Detik)
+                </Label>
+                <Input
+                  id="discord-ai-user-cooldown"
+                  type="number"
+                  min={5}
+                  max={300}
+                  step={1}
+                  value={aiUserCooldownSec}
+                  onChange={(e) => setAiUserCooldownSec(e.target.value)}
+                  className="h-9 text-xs tabular-nums"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Jeda minimum antar pertanyaan dari user yang sama (5–300 detik, bawaan: 20).
+                </p>
+                {!aiUserCooldownSecValid && (
+                  <p className="text-[11px] text-destructive">Isi bilangan bulat 5 sampai 300.</p>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Sticky action bar agar tombol Simpan selalu terjangkau dari bagian mana pun */}
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-md backdrop-blur">
           <p className="text-xs text-muted-foreground">
@@ -785,7 +945,7 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
               type="submit"
               size="sm"
               isLoading={save.isPending}
-              disabled={!isDirty || !limitValid || !cycleLimitsValid}
+              disabled={!isDirty || !limitValid || !cycleLimitsValid || !aiQuotaValid}
               className="gap-1.5"
             >
               <Save className="h-3.5 w-3.5" aria-hidden="true" />

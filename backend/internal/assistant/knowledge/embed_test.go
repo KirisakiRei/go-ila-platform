@@ -73,10 +73,15 @@ func TestDiscordSystemPromptLoadsPublicKnowledgeWithoutPrivateTools(t *testing.T
 		"subscribe_pair",
 		"run_backtest",
 		"get_positions_and_journal",
+		"9 dokumen referensi",
+		"key-level-erl.md",
+		"c2-closure-erl.md",
+		"time-cycle.md",
+		"cisd.md",
 	}
 	for _, s := range mustNotContain {
 		if strings.Contains(prompt, s) {
-			t.Fatalf("DiscordSystemPrompt tidak boleh memuat tool privat web assistant: %q", s)
+			t.Fatalf("DiscordSystemPrompt tidak boleh memuat tool privat atau metadata dokumen internal: %q", s)
 		}
 	}
 }

@@ -347,3 +347,97 @@ func TestAssistantLLMClientAdapter_PreservesMultimodalParts(t *testing.T) {
 		t.Fatalf("multimodal user message tidak diteruskan dengan benar: %+v", userMsg)
 	}
 }
+
+func TestResponder_SessionWindowChannelAndPerUserQuota(t *testing.T) {
+	api := &fakeDiscordAPI{}
+	llm := &fakeLLM{reply: "Siap bro."}
+	// 2026-12-25 00:00 UTC = 07:00 WIB -> sesi 5 jam berakhir 12:00 WIB.
+	now := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+
+	r, err := NewResponder(api, nil, llm, testLogger(), Config{
+		AllowedChannels: []string{"CH1"},
+		Cooldown:        time.Second,
+		WindowHours:     5,
+		WindowLimit:     3,
+		UserWindowLimit: 2,
+		SystemPrompt:    "system",
+	})
+	if err != nil {
+		t.Fatalf("NewResponder: %v", err)
+	}
+	r.now = func() time.Time { return now }
+
+	send := func(id, user string) {
+		r.HandleMessage(context.Background(), "BOT1", IncomingMessage{
+			ID: id, ChannelID: "CH1", AuthorID: user, AuthorUsername: user,
+			Content: "<@BOT1> cek XAUUSD", Mentions: []string{"BOT1"},
+		})
+	}
+
+	// User A: 2 pesan lolos, pesan ke-3 kena batas per-user (reply teks 1x).
+	send("m1", "UA")
+	now = now.Add(2 * time.Second)
+	send("m2", "UA")
+	now = now.Add(2 * time.Second)
+	send("m3", "UA")
+	if len(llm.calls) != 2 {
+		t.Fatalf("expected 2 LLM calls untuk UA, got %d", len(llm.calls))
+	}
+	if len(api.replies) != 3 || !strings.Contains(api.replies[2], "12:00 WIB") || !strings.Contains(api.replies[2], "2 pertanyaanmu") {
+		t.Fatalf("balasan batas per-user tidak sesuai: %v", api.replies)
+	}
+
+	// User A mention lagi di sesi sama -> tidak spam teks, cukup reaction ⏳.
+	now = now.Add(2 * time.Second)
+	send("m4", "UA")
+	if len(api.replies) != 3 || len(api.reactions) != 1 || api.reactions[0] != queueWaitingReaction {
+		t.Fatalf("expected reaction ⏳ tanpa spam teks: replies=%d reactions=%v", len(api.replies), api.reactions)
+	}
+
+	// User B masih bisa masuk 1 pesan (total channel jadi 3/3).
+	send("m5", "UB")
+	if len(llm.calls) != 3 {
+		t.Fatalf("UB seharusnya tetap dilayani (slot channel ke-3), got %d", len(llm.calls))
+	}
+
+	// User C kena limit channel -> dapat reply teks 1x dengan jam buka 12:00 WIB.
+	send("m6", "UC")
+	if len(llm.calls) != 3 {
+		t.Fatalf("UC tidak boleh memanggil LLM saat kuota channel habis")
+	}
+	if len(api.replies) != 5 || !strings.Contains(api.replies[4], "12:00 WIB") || !strings.Contains(api.replies[4], "3 pesan") {
+		t.Fatalf("balasan batas channel tidak sesuai: %v", api.replies)
+	}
+
+	// User D mention 30 detik kemudian (masih dalam throttle 3 menit) -> hanya reaction ⏳.
+	now = now.Add(30 * time.Second)
+	send("m7", "UD")
+	if len(api.replies) != 5 || len(api.reactions) != 2 || api.reactions[1] != queueWaitingReaction {
+		t.Fatalf("throttle notice channel gagal: replies=%d reactions=%v", len(api.replies), api.reactions)
+	}
+
+	// Lewat 3 menit -> User E mendapat notice teks lagi.
+	now = now.Add(3 * time.Minute)
+	send("m8", "UE")
+	if len(api.replies) != 6 {
+		t.Fatalf("setelah 3 menit seharusnya kirim notice teks lagi, got %d", len(api.replies))
+	}
+
+	// Lewat 5 jam -> window reset otomatis, User A bisa bertanya lagi.
+	now = now.Add(5 * time.Hour)
+	send("m9", "UA")
+	if len(llm.calls) != 4 {
+		t.Fatalf("setelah 5 jam sesi seharusnya reset dan memanggil LLM, got %d", len(llm.calls))
+	}
+}
+
+func TestSanitizePublicSignalText_ReplacesInternalEnums(t *testing.T) {
+	in := `{"condition":"-CISD KONDISI_3","note":"valid KONDISI_1 dan kondisi_2"}`
+	got := sanitizePublicSignalText(in)
+	if strings.Contains(got, "KONDISI_") || strings.Contains(got, "kondisi_") {
+		t.Fatalf("enum internal masih bocor: %s", got)
+	}
+	if !strings.Contains(got, "Model 3") || !strings.Contains(got, "Model 1") || !strings.Contains(got, "Model 2") {
+		t.Fatalf("terjemahan enum tidak sesuai: %s", got)
+	}
+}

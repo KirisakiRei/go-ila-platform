@@ -351,6 +351,10 @@ export type DiscordSignalConfig = {
   outcome_alert_enabled: boolean
   recap_enabled: boolean
   recap_hour_wib: number
+  ai_window_hours: number
+  ai_window_limit: number
+  ai_user_window_limit: number
+  ai_user_cooldown_sec: number
   last_recap_date: string
   available_symbols: string[]
   available_feeds: string[]
@@ -371,4 +375,8 @@ export type UpdateDiscordSignalConfigPayload = {
   outcome_alert_enabled: boolean
   recap_enabled: boolean
   recap_hour_wib: number
+  ai_window_hours: number
+  ai_window_limit: number
+  ai_user_window_limit: number
+  ai_user_cooldown_sec: number
 }

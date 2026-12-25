@@ -368,7 +368,20 @@ func main() {
 			AllowedChannels: cfg.DiscordAIAllowedChannels,
 			Cooldown:        cfg.DiscordAICooldown,
 			LLMTimeout:      cfg.AITimeout,
-			ToolLLM:         toolLLM,
+			SettingsLoader: func(lctx context.Context) (discordbot.AIQuotaPolicy, error) {
+				raw, loadErr := discordRepo.LoadSetting(lctx, discord.SettingKeyConfig)
+				if loadErr != nil {
+					return discordbot.AIQuotaPolicy{}, loadErr
+				}
+				parsed := discord.ParseConfig(raw)
+				return discordbot.AIQuotaPolicy{
+					WindowHours:     parsed.AIWindowHours,
+					WindowLimit:     parsed.AIWindowLimit,
+					UserWindowLimit: parsed.AIUserWindowLimit,
+					Cooldown:        time.Duration(parsed.AIUserCooldownSec) * time.Second,
+				}, nil
+			},
+			ToolLLM:      toolLLM,
 			Model:           cfg.AIModel,
 			CompactModel:    cfg.AICompactModel,
 			CandleFetcher: func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {

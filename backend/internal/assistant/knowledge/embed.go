@@ -42,6 +42,29 @@ var (
 	cachedDiscErr error
 )
 
+// discordDocFilenameMask menyamarkan nama berkas internal .md di prompt Discord
+// agar LLM tidak dapat mengutip nama file referensi ke channel publik.
+var discordDocFilenameMask = strings.NewReplacer(
+	"`key-level-irl.md`", "panduan IRL",
+	"`key-level-erl.md`", "panduan ERL",
+	"`c2-closure-irl.md`", "panduan C2 Closure IRL",
+	"`c2-closure-erl.md`", "panduan C2 Closure ERL",
+	"`cisd.md`", "panduan CISD",
+	"`time-cycle.md`", "panduan Time Cycle",
+	"`alur-entry.md`", "panduan Alur Entry",
+	"`diagram.md`", "panduan diagram",
+	"`README.md`", "ringkasan panduan",
+	"key-level-irl.md", "panduan IRL",
+	"key-level-erl.md", "panduan ERL",
+	"c2-closure-irl.md", "panduan C2 Closure IRL",
+	"c2-closure-erl.md", "panduan C2 Closure ERL",
+	"cisd.md", "panduan CISD",
+	"time-cycle.md", "panduan Time Cycle",
+	"alur-entry.md", "panduan Alur Entry",
+	"diagram.md", "panduan diagram",
+	"README.md", "ringkasan panduan",
+)
+
 // DiscordSystemPrompt mengembalikan gabungan persona/skill/memory publik khusus
 // Discord bot dan seluruh dokumen baku New ILA 2.0 (100% statis untuk prompt cache).
 func DiscordSystemPrompt() (string, error) {
@@ -57,7 +80,7 @@ func DiscordSystemPrompt() (string, error) {
 			if i > 0 {
 				b.WriteString("\n\n---\n\n")
 			}
-			b.WriteString(strings.TrimSpace(string(raw)))
+			b.WriteString(discordDocFilenameMask.Replace(strings.TrimSpace(string(raw))))
 		}
 		cachedDiscord = b.String()
 	})

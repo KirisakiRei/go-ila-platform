@@ -22,6 +22,18 @@ const (
 	webhookSealOwner = "system:discord_signal_webhook"
 
 	MaxDailySignalsCap = 50
+
+	DefaultAIWindowHours     = 5
+	MinAIWindowHours         = 1
+	MaxAIWindowHours         = 24
+	DefaultAIWindowLimit     = 200
+	MinAIWindowLimit         = 10
+	MaxAIWindowLimit         = 2000
+	DefaultAIUserWindowLimit = 15
+	MaxAIUserWindowLimit     = 500
+	DefaultAIUserCooldownSec = 20
+	MinAIUserCooldownSec     = 5
+	MaxAIUserCooldownSec     = 300
 )
 
 // WIBLocation memakai offset tetap UTC+7 agar tidak bergantung tzdata OS.
@@ -64,6 +76,10 @@ type SignalConfig struct {
 	OutcomeAlertEnabled bool           `json:"outcome_alert_enabled"`
 	RecapEnabled        bool           `json:"recap_enabled"`
 	RecapHourWIB        int            `json:"recap_hour_wib"`
+	AIWindowHours       int            `json:"ai_window_hours"`
+	AIWindowLimit       int            `json:"ai_window_limit"`
+	AIUserWindowLimit   int            `json:"ai_user_window_limit"`
+	AIUserCooldownSec   int            `json:"ai_user_cooldown_sec"`
 }
 
 // DefaultConfig mengembalikan nilai bawaan yang aman (nonaktif, fokus XAUUSD).
@@ -79,6 +95,10 @@ func DefaultConfig() SignalConfig {
 		OutcomeAlertEnabled: false,
 		RecapEnabled:        true,
 		RecapHourWIB:        6,
+		AIWindowHours:       DefaultAIWindowHours,
+		AIWindowLimit:       DefaultAIWindowLimit,
+		AIUserWindowLimit:   DefaultAIUserWindowLimit,
+		AIUserCooldownSec:   DefaultAIUserCooldownSec,
 	}
 }
 
@@ -105,6 +125,32 @@ func (c *SignalConfig) Normalize() {
 	}
 	if c.RecapHourWIB < 0 || c.RecapHourWIB > 23 {
 		c.RecapHourWIB = 6
+	}
+	if c.AIWindowHours <= 0 {
+		c.AIWindowHours = DefaultAIWindowHours
+	} else if c.AIWindowHours < MinAIWindowHours {
+		c.AIWindowHours = MinAIWindowHours
+	} else if c.AIWindowHours > MaxAIWindowHours {
+		c.AIWindowHours = MaxAIWindowHours
+	}
+	if c.AIWindowLimit <= 0 {
+		c.AIWindowLimit = DefaultAIWindowLimit
+	} else if c.AIWindowLimit < MinAIWindowLimit {
+		c.AIWindowLimit = MinAIWindowLimit
+	} else if c.AIWindowLimit > MaxAIWindowLimit {
+		c.AIWindowLimit = MaxAIWindowLimit
+	}
+	if c.AIUserWindowLimit < 0 {
+		c.AIUserWindowLimit = 0
+	} else if c.AIUserWindowLimit > MaxAIUserWindowLimit {
+		c.AIUserWindowLimit = MaxAIUserWindowLimit
+	}
+	if c.AIUserCooldownSec <= 0 {
+		c.AIUserCooldownSec = DefaultAIUserCooldownSec
+	} else if c.AIUserCooldownSec < MinAIUserCooldownSec {
+		c.AIUserCooldownSec = MinAIUserCooldownSec
+	} else if c.AIUserCooldownSec > MaxAIUserCooldownSec {
+		c.AIUserCooldownSec = MaxAIUserCooldownSec
 	}
 	c.Symbols = normalizeUniqueUpper(c.Symbols)
 	c.Strategies = normalizeUniqueLower(c.Strategies)

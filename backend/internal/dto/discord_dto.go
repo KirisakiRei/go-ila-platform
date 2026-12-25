@@ -39,6 +39,10 @@ type DiscordSignalConfigResponse struct {
 	OutcomeAlertEnabled bool                   `json:"outcome_alert_enabled"`
 	RecapEnabled        bool                   `json:"recap_enabled"`
 	RecapHourWIB        int                    `json:"recap_hour_wib"`
+	AIWindowHours       int                    `json:"ai_window_hours"`
+	AIWindowLimit       int                    `json:"ai_window_limit"`
+	AIUserWindowLimit   int                    `json:"ai_user_window_limit"`
+	AIUserCooldownSec   int                    `json:"ai_user_cooldown_sec"`
 	LastRecapDate       string                 `json:"last_recap_date"`
 	AvailableSymbols    []string               `json:"available_symbols"`
 	AvailableFeeds      []string               `json:"available_feeds"`
@@ -60,4 +64,8 @@ type UpdateDiscordSignalConfigRequest struct {
 	OutcomeAlertEnabled bool           `json:"outcome_alert_enabled"`
 	RecapEnabled        bool           `json:"recap_enabled"`
 	RecapHourWIB        int            `json:"recap_hour_wib" binding:"min=0,max=23"`
+	AIWindowHours       *int           `json:"ai_window_hours" binding:"omitempty,min=1,max=24"`
+	AIWindowLimit       *int           `json:"ai_window_limit" binding:"omitempty,min=10,max=2000"`
+	AIUserWindowLimit   *int           `json:"ai_user_window_limit" binding:"omitempty,min=0,max=500"`
+	AIUserCooldownSec   *int           `json:"ai_user_cooldown_sec" binding:"omitempty,min=5,max=300"`
 }
