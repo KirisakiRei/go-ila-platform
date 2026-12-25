@@ -36,10 +36,13 @@ web/out/
 web/next-env.d.ts
 *.tsbuildinfo
 
-# Database lokal
+# Database lokal & backup dump
 *.db
 *.sqlite
 *.sqlite3
+backups/
+*.sql.gz
+*.dump
 
 # IDE & OS
 .DS_Store
