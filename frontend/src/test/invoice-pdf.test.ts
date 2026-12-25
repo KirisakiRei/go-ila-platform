@@ -56,7 +56,7 @@ describe('invoice-pdf generator (Editorial Stripe-style A4 PDF)', () => {
     expect(receiptPdf).toContain('(Promotion ILAEARLYACCESS2027)')
     expect(receiptPdf).toContain('(Payment history)')
     expect(receiptPdf).toContain('(RCP-20261225-B8FE58)')
-    expect(receiptPdf).toContain('(ILA Plus, 2 MT5 accounts)')
+    expect(receiptPdf).toContain('(ILA Plus, 2 broker accounts)')
     expect(receiptPdf).toContain('(Jan 1, 2027 to Jan 31, 2027)')
     expect(receiptPdf).toContain('(Page 1 of 1)')
 

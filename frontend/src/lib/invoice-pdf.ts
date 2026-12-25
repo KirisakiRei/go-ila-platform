@@ -516,7 +516,7 @@ export function buildInvoicePdfBytes(
   const maxAccounts = tierMaxAccounts(invoice.plan_code)
   const itemTitle =
     maxAccounts > 0
-      ? `${planTitle}, ${maxAccounts === 1 ? '1 MT5 account' : `${maxAccounts} MT5 accounts`}`
+      ? `${planTitle}, ${maxAccounts === 1 ? '1 broker account' : `${maxAccounts} broker accounts`}`
       : planTitle
   const actionLabel = resolveEnglishActionLabel(invoice.billing_action)
   const periodLabel = formatPeriodRangeEn(invoice.period_start, invoice.period_end)
