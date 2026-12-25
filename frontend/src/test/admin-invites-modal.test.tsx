@@ -42,9 +42,9 @@ describe('AdminInvitesPage — Modal Salin tautan sekarang', () => {
     vi.restoreAllMocks()
   })
 
-  it('memakai origin publik ilatrading.com bukan admin-app dan menampilkan status rapi tanpa tanda kurung', async () => {
-    vi.spyOn(platform, 'publicSiteUrl').mockImplementation(
-      (path) => `https://ilatrading.com${path.startsWith('/') ? path : `/${path}`}`,
+  it('memakai origin app.ilatrading.com bukan admin-app dan menampilkan status rapi tanpa tanda kurung', async () => {
+    vi.spyOn(platform, 'appSiteUrl').mockImplementation(
+      (path) => `https://app.ilatrading.com${path.startsWith('/') ? path : `/${path}`}`,
     )
     vi.spyOn(inviteApi, 'create').mockResolvedValue({
       id: 'inv-1',
@@ -76,7 +76,7 @@ describe('AdminInvitesPage — Modal Salin tautan sekarang', () => {
     })
 
     const urlInput = screen.getByLabelText('Tautan undangan') as HTMLInputElement
-    expect(urlInput.value).toBe('https://ilatrading.com/daftar?invite=ABC123')
+    expect(urlInput.value).toBe('https://app.ilatrading.com/daftar?invite=ABC123')
     expect(urlInput.value).not.toContain('admin-app.')
 
     expect(

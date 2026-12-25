@@ -71,6 +71,40 @@ export function publicSiteUrl(path: string): string {
 }
 
 /**
+ * Mengembalikan asal (origin) panel pelanggan untuk tautan aplikasi seperti `/daftar?invite=...`:
+ * - Dapat ditimpa lewat `VITE_APP_URL`
+ * - Di `app.ilatrading.com` -> origin saat ini (`https://app.ilatrading.com`)
+ * - Di `admin-app.ilatrading.com` / `admin.ilatrading.com` -> `https://app.ilatrading.com`
+ * - Di apex non-lokal (`ilatrading.com`) -> `https://app.ilatrading.com`
+ * - Di lokal (`localhost`, `127.0.0.1`) -> origin saat ini.
+ */
+export function getAppSiteOrigin(): string {
+  const envOrigin = (import.meta.env.VITE_APP_URL as string | undefined)?.trim()
+  if (envOrigin) return envOrigin.replace(/\/+$/, '')
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase()
+    if (host.startsWith('app.')) {
+      return window.location.origin
+    }
+    if (host.startsWith('admin-app.') || host.startsWith('admin.')) {
+      const rootDomain = host.replace(/^(admin-app|admin)\./, '')
+      return `${window.location.protocol}//app.${rootDomain}`
+    }
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return window.location.origin
+    }
+    return `${window.location.protocol}//app.${host.replace(/^www\./, '')}`
+  }
+  return 'https://app.ilatrading.com'
+}
+
+/** Menyusun URL penuh ke halaman panel pelanggan (mis. `/daftar?invite=KODE`). */
+export function appSiteUrl(path: string): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`
+  return `${getAppSiteOrigin()}${cleanPath}`
+}
+
+/**
  * Menentukan URL redirect lintas-domain antara rekavia.com (domain lama) dan
  * ilatrading.com (domain baru):
  * - Browser biasa di rekavia.com/app/* langsung dialihkan ke ilatrading.com.

@@ -18,7 +18,7 @@ import {
   type AdminNotice,
 } from '@/features/admin/components/AdminNoticeBanner'
 import { formatDate, formatDateTime } from '@/lib/format'
-import { publicSiteUrl } from '@/lib/platform'
+import { appSiteUrl } from '@/lib/platform'
 import { ALL_TIERS, tierLabelAdmin } from '@/lib/tier'
 import {
   Badge,
@@ -159,7 +159,7 @@ export default function AdminInvitesPage() {
       }),
   })
 
-  const fullInviteUrl = created ? publicSiteUrl(created.invite.url) : ''
+  const fullInviteUrl = created ? appSiteUrl(created.invite.url) : ''
   const chatTemplate = created
     ? `Halo${created.recipientName ? ` ${created.recipientName}` : ''},\n\nPermohonan akses Anda ke Imaginary Liquidity telah disetujui. Silakan daftar memakai tautan undangan pribadi berikut:\n${fullInviteUrl}\n\nTautan berlaku 1x pakai sampai ${formatDate(created.invite.expires_at)}.`
     : ''

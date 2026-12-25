@@ -9,8 +9,8 @@ import * as platform from '@/lib/platform'
 
 function renderUserInvites(opts: { canGenerateInvites: boolean; nativeApp?: boolean }) {
   vi.spyOn(platform, 'isNativeConnectorApp').mockReturnValue(Boolean(opts.nativeApp))
-  vi.spyOn(platform, 'publicSiteUrl').mockImplementation(
-    (path) => `https://ilatrading.com${path.startsWith('/') ? path : `/${path}`}`,
+  vi.spyOn(platform, 'appSiteUrl').mockImplementation(
+    (path) => `https://app.ilatrading.com${path.startsWith('/') ? path : `/${path}`}`,
   )
 
   const authValue: AuthContextValue = {
@@ -140,7 +140,7 @@ describe('UserInvitesPage — Generator tautan undangan pengguna khusus web', ()
 
     await waitFor(() => {
       expect(createSpy).toHaveBeenCalledTimes(1)
-      expect(screen.getByDisplayValue('https://ilatrading.com/daftar?invite=WXYZ1234567890')).toBeTruthy()
+      expect(screen.getByDisplayValue('https://app.ilatrading.com/daftar?invite=WXYZ1234567890')).toBeTruthy()
     })
   })
 })

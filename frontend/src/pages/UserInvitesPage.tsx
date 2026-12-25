@@ -10,7 +10,7 @@ import {
   type InviteItem,
 } from '@/lib/invite-api'
 import { formatDate, formatDateTime } from '@/lib/format'
-import { isNativeConnectorApp, publicSiteUrl } from '@/lib/platform'
+import { appSiteUrl, isNativeConnectorApp } from '@/lib/platform'
 import { ALL_TIERS, tierLabelAdmin } from '@/lib/tier'
 import {
   Alert,
@@ -107,7 +107,7 @@ export default function UserInvitesPage() {
   const totalInvites = meta?.total_items ?? meta?.total ?? rows.length
   const totalPages = Math.max(1, meta?.total_pages ?? 1)
 
-  const fullInviteUrl = created ? publicSiteUrl(created.url) : ''
+  const fullInviteUrl = created ? appSiteUrl(created.url) : ''
   const durationSummary =
     created && created.tier !== 'free' && created.tier !== 'pioneer'
       ? created.tier_duration_days && created.tier_duration_days > 0
