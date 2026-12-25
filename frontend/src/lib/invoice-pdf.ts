@@ -1,3 +1,8 @@
+import {
+  ILA_LOGO_PDF_HEIGHT,
+  ILA_LOGO_PDF_JPEG_BASE64,
+  ILA_LOGO_PDF_WIDTH,
+} from '@/lib/ila-logo-pdf'
 import { tierLabel, tierMaxAccounts } from '@/lib/tier'
 import type { TimePair } from '@/types/api'
 
@@ -44,26 +49,15 @@ type PdfFont = 'F1' | 'F2' | 'F3'
 const PAGE_W = 595.28
 const PAGE_H = 841.89
 const MARGIN_X = 48
-const CONTENT_W = PAGE_W - MARGIN_X * 2
+const RIGHT_X = PAGE_W - MARGIN_X
+const TOTALS_X = 295
 
 const COLOR = {
-  ink: [15 / 255, 23 / 255, 42 / 255] as RGB,
-  slate700: [51 / 255, 65 / 255, 85 / 255] as RGB,
-  slate500: [100 / 255, 116 / 255, 139 / 255] as RGB,
-  slate400: [148 / 255, 163 / 255, 184 / 255] as RGB,
-  border: [226 / 255, 232 / 255, 240 / 255] as RGB,
-  borderStrong: [203 / 255, 213 / 255, 225 / 255] as RGB,
-  surface: [248 / 255, 250 / 255, 252 / 255] as RGB,
-  white: [1, 1, 1] as RGB,
-  emeraldText: [4 / 255, 120 / 255, 87 / 255] as RGB,
-  emeraldBg: [236 / 255, 253 / 255, 245 / 255] as RGB,
-  emeraldBorder: [167 / 255, 243 / 255, 208 / 255] as RGB,
-  amberText: [180 / 255, 83 / 255, 9 / 255] as RGB,
-  amberBg: [255 / 255, 251 / 255, 235 / 255] as RGB,
-  amberBorder: [253 / 255, 230 / 255, 138 / 255] as RGB,
-  redText: [185 / 255, 28 / 255, 28 / 255] as RGB,
-  redBg: [254 / 255, 242 / 255, 242 / 255] as RGB,
-  redBorder: [254 / 255, 202 / 255, 202 / 255] as RGB,
+  ink: [10 / 255, 10 / 255, 10 / 255] as RGB,
+  body: [55 / 255, 65 / 255, 81 / 255] as RGB,
+  muted: [107 / 255, 114 / 255, 128 / 255] as RGB,
+  ruleStrong: [17 / 255, 24 / 255, 39 / 255] as RGB,
+  ruleLight: [229 / 255, 231 / 255, 235 / 255] as RGB,
 }
 
 // Standard AFM glyph widths (per 1000 em) for ASCII 32..126 so right-aligned columns stay exact.
@@ -93,22 +87,19 @@ const KNOWN_EN_METHOD_NAMES: Record<string, string> = {
   M2: 'Mandiri Virtual Account',
   DA: 'DANA',
   SA: 'ShopeePay',
-  CRYPTO_USDT_BEP20: 'USDT (BEP20)',
-  USDT_BEP20: 'USDT (BEP20)',
-  USDT: 'USDT (BEP20)',
+  CRYPTO_USDT_BEP20: 'USDT BEP20',
+  USDT_BEP20: 'USDT BEP20',
+  USDT: 'USDT BEP20',
 }
 
-const DATE_TIME_WIB = new Intl.DateTimeFormat('en-US', {
+const DATE_LONG_WIB = new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Jakarta',
-  month: 'short',
+  month: 'long',
   day: 'numeric',
   year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
 })
 
-const DATE_ONLY_WIB = new Intl.DateTimeFormat('en-US', {
+const DATE_SHORT_WIB = new Intl.DateTimeFormat('en-US', {
   timeZone: 'Asia/Jakarta',
   month: 'short',
   day: 'numeric',
@@ -123,6 +114,25 @@ const USD_FORMAT = new Intl.NumberFormat('en-US', {
 const IDR_FORMAT = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 0,
 })
+
+let cachedLogoJpegBytes: Uint8Array | null = null
+
+function getLogoJpegBytes(): Uint8Array {
+  if (cachedLogoJpegBytes) return cachedLogoJpegBytes
+  const b64 = ILA_LOGO_PDF_JPEG_BASE64
+  if (typeof atob === 'function') {
+    const bin = atob(b64)
+    const out = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i += 1) {
+      out[i] = bin.charCodeAt(i)
+    }
+    cachedLogoJpegBytes = out
+    return out
+  }
+  const buf = Buffer.from(b64, 'base64')
+  cachedLogoJpegBytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+  return cachedLogoJpegBytes
+}
 
 export function isInvoicePaid(status?: string | null): boolean {
   const s = (status ?? '').trim().toLowerCase()
@@ -145,7 +155,7 @@ function sanitizePdfText(raw: string): string {
     .replace(/[\u2013\u2014]/g, '-')
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
-    .replace(/\u2022|\u00B7/g, ' | ')
+    .replace(/\u2022|\u00B7/g, ' - ')
     .replace(/\u2026/g, '...')
     .replace(/\s+/g, ' ')
     .trim()
@@ -217,133 +227,130 @@ function formatIdrEn(amount: number): string {
   return amount < 0 ? `-IDR ${IDR_FORMAT.format(abs)}` : `IDR ${IDR_FORMAT.format(abs)}`
 }
 
-function formatDateTimeEn(pair?: TimePair | null): string {
+function formatLongDateEn(pair?: TimePair | null): string {
   if (!pair) return '-'
   if (pair.utc) {
     const d = new Date(pair.utc)
     if (!Number.isNaN(d.getTime())) {
-      return `${DATE_TIME_WIB.format(d)} WIB`
+      return DATE_LONG_WIB.format(d)
     }
   }
-  return pair.wib ? `${sanitizePdfText(pair.wib)} WIB` : '-'
+  return pair.wib ? sanitizePdfText(pair.wib) : '-'
 }
 
-function formatDateOnlyEn(pair?: TimePair | null): string {
+function formatShortDateEn(pair?: TimePair | null): string {
   if (!pair) return ''
   if (pair.utc) {
     const d = new Date(pair.utc)
     if (!Number.isNaN(d.getTime())) {
-      return DATE_ONLY_WIB.format(d)
+      return DATE_SHORT_WIB.format(d)
     }
   }
   return pair.wib ? sanitizePdfText(pair.wib) : ''
 }
 
 function formatPeriodRangeEn(start?: TimePair | null, end?: TimePair | null): string {
-  const s = formatDateOnlyEn(start)
-  const e = formatDateOnlyEn(end)
-  if (s && e) return `${s} - ${e}`
-  return '30 Days'
+  const s = formatShortDateEn(start)
+  const e = formatShortDateEn(end)
+  if (s && e) return `${s} to ${e}`
+  return '30-day billing period'
 }
 
 function resolveEnglishActionLabel(action?: string): string {
   switch ((action ?? '').trim().toLowerCase()) {
     case 'upgrade':
-      return 'Plan Upgrade'
+      return 'Plan upgrade'
     case 'extend':
-      return '30-Day Renewal'
+      return 'Monthly renewal'
     case 'downgrade':
-      return 'Plan Change'
+      return 'Plan change'
     default:
-      return 'Monthly Subscription (30 Days)'
+      return ''
   }
 }
 
-function resolveEnglishMethodLabel(
-  invoice: InvoiceDocumentData,
-  methodFallbackName?: string,
-): string {
-  if (invoice.total_usd_cents === 0) {
-    if (invoice.coupon_code) return `Promo Voucher (${invoice.coupon_code})`
-    if ((invoice.credit_usd_cents ?? 0) > 0) return 'Account Credit'
-    return 'Complimentary Activation'
-  }
-  const code = (invoice.payment_method ?? '').trim().toUpperCase()
-  if (code && KNOWN_EN_METHOD_NAMES[code]) {
-    return KNOWN_EN_METHOD_NAMES[code]
-  }
-  if (methodFallbackName && methodFallbackName.trim()) {
-    return sanitizePdfText(methodFallbackName)
-  }
-  if (invoice.rail === 'crypto' || invoice.payable_currency === 'USD') {
-    return 'USDT (BEP20)'
-  }
-  return sanitizePdfText(invoice.payment_method || 'Online Payment')
-}
-
-function resolveEnglishGatewayLabel(invoice: InvoiceDocumentData): string {
-  if (invoice.total_usd_cents === 0) {
-    if (invoice.coupon_code) return 'Internal Promo Activation (Free)'
-    if ((invoice.credit_usd_cents ?? 0) > 0) return 'Internal Account Credit'
-    return 'Internal Billing Activation'
-  }
-  const gw = (invoice.gateway ?? '').trim().toLowerCase()
-  if (gw === 'oxapay' || invoice.rail === 'crypto' || invoice.payable_currency === 'USD') {
-    return 'OxaPay (Crypto - USDT BEP20)'
-  }
-  if (gw === 'duitku' || invoice.rail === 'fiat') {
-    return 'Duitku (Fiat - IDR)'
-  }
-  if (gw) {
-    return `${gw.charAt(0).toUpperCase()}${gw.slice(1)}`
-  }
-  return 'ILA Platform Billing'
-}
-
-function resolveEnglishStatusStyle(status: string): {
-  label: string
-  bg: RGB
-  border: RGB
-  text: RGB
-} {
+function resolveEnglishStatusText(status: string): string {
   switch (status.trim().toLowerCase()) {
     case 'paid':
     case 'success':
-      return {
-        label: 'PAID',
-        bg: COLOR.emeraldBg,
-        border: COLOR.emeraldBorder,
-        text: COLOR.emeraldText,
-      }
+      return 'Paid'
     case 'pending':
-      return {
-        label: 'PENDING PAYMENT',
-        bg: COLOR.amberBg,
-        border: COLOR.amberBorder,
-        text: COLOR.amberText,
-      }
+      return 'Pending payment'
     case 'cancelled':
-      return {
-        label: 'CANCELLED',
-        bg: COLOR.redBg,
-        border: COLOR.redBorder,
-        text: COLOR.redText,
-      }
+      return 'Cancelled'
     case 'refunded':
-      return {
-        label: 'REFUNDED',
-        bg: COLOR.surface,
-        border: COLOR.borderStrong,
-        text: COLOR.slate700,
-      }
+      return 'Refunded'
     case 'expired':
+      return 'Expired'
     default:
+      return status ? status.charAt(0).toUpperCase() + status.slice(1).toLowerCase() : 'Open'
+  }
+}
+
+function resolvePaymentHistoryEntry(
+  invoice: InvoiceDocumentData,
+  hasIdrTotals: boolean,
+  grandTotalIDR: number,
+  methodFallbackName?: string,
+): { method: string; detail: string } {
+  const isFree = invoice.total_usd_cents === 0
+  if (isFree) {
+    if (invoice.coupon_code) {
       return {
-        label: status.trim().toLowerCase() === 'expired' ? 'EXPIRED' : (status.toUpperCase() || 'PROCESSED'),
-        bg: COLOR.surface,
-        border: COLOR.borderStrong,
-        text: COLOR.slate500,
+        method: `Promotion ${invoice.coupon_code}`,
+        detail: 'Settled in full with promotional code. No charge applied.',
       }
+    }
+    if ((invoice.credit_usd_cents ?? 0) > 0) {
+      return {
+        method: 'Account credit',
+        detail: 'Settled in full with account credit balance.',
+      }
+    }
+    return {
+      method: 'Complimentary',
+      detail: 'Complimentary plan activation. No charge applied.',
+    }
+  }
+
+  const code = (invoice.payment_method ?? '').trim().toUpperCase()
+  const baseMethod =
+    (code && KNOWN_EN_METHOD_NAMES[code]) ||
+    (methodFallbackName?.trim() ? sanitizePdfText(methodFallbackName) : '') ||
+    (invoice.rail === 'crypto' || invoice.payable_currency === 'USD'
+      ? 'USDT BEP20'
+      : sanitizePdfText(invoice.payment_method || 'Online payment'))
+
+  const gwRaw = (invoice.gateway ?? '').trim().toLowerCase()
+  const gatewayName =
+    gwRaw === 'oxapay' || invoice.rail === 'crypto' || invoice.payable_currency === 'USD'
+      ? 'OxaPay'
+      : gwRaw === 'duitku' || invoice.rail === 'fiat'
+        ? 'Duitku'
+        : gwRaw
+          ? `${gwRaw.charAt(0).toUpperCase()}${gwRaw.slice(1)}`
+          : ''
+
+  const method = gatewayName ? `${baseMethod} via ${gatewayName}` : baseMethod
+  const ref = invoice.gateway_ref || invoice.payment_id
+  const detailParts: string[] = []
+
+  if (hasIdrTotals) {
+    if (invoice.fx_rate && invoice.fx_rate > 0) {
+      detailParts.push(
+        `Charged ${formatIdrEn(grandTotalIDR)} at 1 USD = ${IDR_FORMAT.format(Math.round(invoice.fx_rate))} IDR`,
+      )
+    } else {
+      detailParts.push(`Charged ${formatIdrEn(grandTotalIDR)}`)
+    }
+  }
+  if (ref) {
+    detailParts.push(`Ref. ${ref}`)
+  }
+
+  return {
+    method,
+    detail: detailParts.join(', '),
   }
 }
 
@@ -362,50 +369,15 @@ class PdfPageBuilder {
     return PAGE_H - topY
   }
 
-  fillRect(x: number, topY: number, w: number, h: number, fill: RGB) {
-    this.ops.push(`${rgbOps(fill)} rg ${fmtNum(x)} ${fmtNum(this.y(topY + h))} ${fmtNum(w)} ${fmtNum(h)} re f`)
-  }
-
-  roundedRect(
-    x: number,
-    topY: number,
-    w: number,
-    h: number,
-    r: number,
-    fill?: RGB,
-    stroke?: RGB,
-    lineWidth = 0.8,
-  ) {
-    const radius = Math.min(r, w / 2, h / 2)
-    const k = radius * 0.55228475
-    const x0 = x
-    const x1 = x + w
-    const yBottom = this.y(topY + h)
-    const yTop = this.y(topY)
-
-    const path = [
-      `${fmtNum(x0 + radius)} ${fmtNum(yTop)} m`,
-      `${fmtNum(x1 - radius)} ${fmtNum(yTop)} l`,
-      `${fmtNum(x1 - radius + k)} ${fmtNum(yTop)} ${fmtNum(x1)} ${fmtNum(yTop - radius + k)} ${fmtNum(x1)} ${fmtNum(yTop - radius)} c`,
-      `${fmtNum(x1)} ${fmtNum(yBottom + radius)} l`,
-      `${fmtNum(x1)} ${fmtNum(yBottom + radius - k)} ${fmtNum(x1 - radius + k)} ${fmtNum(yBottom)} ${fmtNum(x1 - radius)} ${fmtNum(yBottom)} c`,
-      `${fmtNum(x0 + radius)} ${fmtNum(yBottom)} l`,
-      `${fmtNum(x0 + radius - k)} ${fmtNum(yBottom)} ${fmtNum(x0)} ${fmtNum(yBottom + radius - k)} ${fmtNum(x0)} ${fmtNum(yBottom + radius)} c`,
-      `${fmtNum(x0)} ${fmtNum(yTop - radius)} l`,
-      `${fmtNum(x0)} ${fmtNum(yTop - radius + k)} ${fmtNum(x0 + radius - k)} ${fmtNum(yTop)} ${fmtNum(x0 + radius)} ${fmtNum(yTop)} c`,
-      'h',
-    ].join(' ')
-
-    const styleParts: string[] = []
-    if (fill) styleParts.push(`${rgbOps(fill)} rg`)
-    if (stroke) styleParts.push(`${rgbOps(stroke)} RG ${fmtNum(lineWidth)} w`)
-    const paintOp = fill && stroke ? 'B' : fill ? 'f' : 'S'
-    this.ops.push(`${styleParts.join(' ')} ${path} ${paintOp}`)
-  }
-
-  line(x1: number, topY1: number, x2: number, topY2: number, stroke: RGB, lineWidth = 0.75) {
+  line(x1: number, topY1: number, x2: number, topY2: number, stroke: RGB, lineWidth = 0.6) {
     this.ops.push(
       `${rgbOps(stroke)} RG ${fmtNum(lineWidth)} w ${fmtNum(x1)} ${fmtNum(this.y(topY1))} m ${fmtNum(x2)} ${fmtNum(this.y(topY2))} l S`,
+    )
+  }
+
+  image(name: string, x: number, topY: number, w: number, h: number) {
+    this.ops.push(
+      `q ${fmtNum(w)} 0 0 ${fmtNum(h)} ${fmtNum(x)} ${fmtNum(this.y(topY + h))} cm /${name} Do Q`,
     )
   }
 
@@ -443,43 +415,79 @@ function encodeLatin1(str: string): Uint8Array {
   return bytes
 }
 
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+  let total = 0
+  for (const part of parts) total += part.length
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const part of parts) {
+    out.set(part, offset)
+    offset += part.length
+  }
+  return out
+}
+
 function assembleSinglePagePdf(contentStream: string, metadataTitle: string): Uint8Array {
   const safeTitle = escapePdfLiteral(sanitizePdfText(metadataTitle))
-  const objects = [
+  const logoBytes = getLogoJpegBytes()
+
+  const textObjects = [
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
     '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${fmtNum(PAGE_W)} ${fmtNum(PAGE_H)}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>\nendobj\n`,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${fmtNum(PAGE_W)} ${fmtNum(PAGE_H)}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> /XObject << /Im1 9 0 R >> >> /Contents 7 0 R >>\nendobj\n`,
     '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n',
     '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n',
     '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>\nendobj\n',
     `7 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`,
-    `8 0 obj\n<< /Title (${safeTitle}) /Producer (ILA Platform Billing) /Creator (ILA Platform) >>\nendobj\n`,
+    `8 0 obj\n<< /Title (${safeTitle}) /Producer (Imaginary Liquidity Billing) /Creator (ILA Platform) >>\nendobj\n`,
   ]
 
-  const header = '%PDF-1.4\n'
-  const offsets: number[] = []
-  let body = header
+  const imageObjPrefix =
+    `9 0 obj\n<< /Type /XObject /Subtype /Image /Width ${ILA_LOGO_PDF_WIDTH} /Height ${ILA_LOGO_PDF_HEIGHT} ` +
+    `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${logoBytes.length} >>\nstream\n`
+  const imageObjSuffix = '\nendstream\nendobj\n'
 
-  for (const obj of objects) {
-    offsets.push(body.length)
-    body += obj
+  // PDF 1.4 header + binary marker bytes.
+  const headerBytes = new Uint8Array([
+    0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a,
+    0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a,
+  ])
+
+  const chunks: Uint8Array[] = [headerBytes]
+  let byteOffset = headerBytes.length
+  const offsets: number[] = []
+
+  for (const objStr of textObjects) {
+    offsets.push(byteOffset)
+    const objBytes = encodeLatin1(objStr)
+    chunks.push(objBytes)
+    byteOffset += objBytes.length
   }
 
-  const xrefStart = body.length
-  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  // Object 9: embedded ILA logo JPEG XObject
+  offsets.push(byteOffset)
+  const imgPrefixBytes = encodeLatin1(imageObjPrefix)
+  const imgSuffixBytes = encodeLatin1(imageObjSuffix)
+  chunks.push(imgPrefixBytes, logoBytes, imgSuffixBytes)
+  byteOffset += imgPrefixBytes.length + logoBytes.length + imgSuffixBytes.length
+
+  const xrefStart = byteOffset
+  let xref = `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`
   for (const offset of offsets) {
     xref += `${String(offset).padStart(10, '0')} 00000 n \n`
   }
 
   const trailer =
-    `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 8 0 R >>\n` +
+    `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R /Info 8 0 R >>\n` +
     `startxref\n${xrefStart}\n%%EOF\n`
 
-  return encodeLatin1(body + xref + trailer)
+  chunks.push(encodeLatin1(xref + trailer))
+  return concatBytes(chunks)
 }
 
 /**
- * Generates a crisp, vector A4 PDF (in English) for either an Invoice or a Payment Receipt.
+ * Generates a clean, editorial A4 PDF (English, Stripe-style typography & rules)
+ * for either an Invoice or a Payment Receipt, with the official ILA hourglass logo.
  */
 export function buildInvoicePdfBytes(
   invoice: InvoiceDocumentData,
@@ -506,15 +514,19 @@ export function buildInvoicePdfBytes(
   const planBase = tierLabel(invoice.plan_code)
   const planTitle = planBase.toLowerCase().startsWith('ila') ? planBase : `ILA ${planBase}`
   const maxAccounts = tierMaxAccounts(invoice.plan_code)
-  const accountsLabel = maxAccounts === 1 ? '1 MT5 Account' : `${maxAccounts} MT5 Accounts`
+  const itemTitle =
+    maxAccounts > 0
+      ? `${planTitle}, ${maxAccounts === 1 ? '1 MT5 account' : `${maxAccounts} MT5 accounts`}`
+      : planTitle
   const actionLabel = resolveEnglishActionLabel(invoice.billing_action)
   const periodLabel = formatPeriodRangeEn(invoice.period_start, invoice.period_end)
-  const methodLabel = resolveEnglishMethodLabel(invoice, methodFallbackName)
-  const gatewayLabel = resolveEnglishGatewayLabel(invoice)
   const receiptNumber = formatReceiptNumber(invoice.number)
-  const statusStyle = resolveEnglishStatusStyle(isReceipt ? 'paid' : invoice.status)
 
-  const primaryAmount = isFree
+  const issueDateLong = formatLongDateEn(invoice.created_at)
+  const dueDateLong = formatLongDateEn(invoice.expires_at ?? invoice.created_at)
+  const paidDateLong = formatLongDateEn(invoice.paid_at ?? invoice.created_at)
+
+  const displayTotal = isFree
     ? '$0.00'
     : isCrypto
       ? `${formatUsdExact(invoice.total_usd_cents)} USDT`
@@ -522,290 +534,240 @@ export function buildInvoicePdfBytes(
         ? formatIdrEn(grandTotalIDR)
         : formatUsdExact(invoice.total_usd_cents)
 
-  // 1. Top accent bar
-  page.fillRect(0, 0, PAGE_W, 6, COLOR.ink)
+  // 1. Header: Title (left) + Official ILA Hourglass Logo (right)
+  page.text(isReceipt ? 'Receipt' : 'Invoice', MARGIN_X, 66, 'F2', 22, COLOR.ink)
 
-  // 2. Header: Brand (left) + Document title & status (right)
-  page.roundedRect(MARGIN_X, 34, 38, 38, 8, COLOR.ink)
-  page.text('ILA', MARGIN_X + 19, 57, 'F2', 13, COLOR.white, 'center')
+  const logoH = 54
+  const logoW = (logoH * ILA_LOGO_PDF_WIDTH) / ILA_LOGO_PDF_HEIGHT
+  page.image('Im1', RIGHT_X - logoW, 36, logoW, logoH)
 
-  page.text('ILA PLATFORM', MARGIN_X + 50, 48, 'F2', 14, COLOR.ink)
-  page.text('Imaginary Liquidity  |  ilatrading.com', MARGIN_X + 50, 62, 'F1', 9, COLOR.slate500)
-  page.text('support@ilatrading.com', MARGIN_X + 50, 74, 'F1', 9, COLOR.slate500)
-
-  const rightEdge = PAGE_W - MARGIN_X
-  page.text(isReceipt ? 'PAYMENT RECEIPT' : 'INVOICE', rightEdge, 48, 'F2', 19, COLOR.ink, 'right')
-  page.text(
-    isReceipt ? receiptNumber : `#${invoice.number}`,
-    rightEdge,
-    64,
-    'F3',
-    10.5,
-    COLOR.slate700,
-    'right',
-  )
-
-  const pillTextW = measureText(statusStyle.label, 'F2', 8)
-  const pillW = pillTextW + 20
-  const pillH = 19
-  page.roundedRect(rightEdge - pillW, 73, pillW, pillH, 9.5, statusStyle.bg, statusStyle.border, 0.8)
-  page.text(statusStyle.label, rightEdge - pillW / 2, 85.5, 'F2', 8, statusStyle.text, 'center')
-
-  // Header divider
-  page.line(MARGIN_X, 108, rightEdge, 108, COLOR.border, 0.8)
-
-  // 3. Metadata 2-column grid
-  const metaTop = 128
-  page.text(isReceipt ? 'RECEIVED FROM' : 'BILL TO', MARGIN_X, metaTop, 'F2', 8, COLOR.slate500)
-  const customerName = truncateText(
-    customer?.name?.trim() || 'ILA Platform Member',
-    'F2',
-    11,
-    220,
-  )
-  const customerEmail = truncateText(customer?.email?.trim() || '-', 'F1', 9.5, 220)
-  page.text(customerName, MARGIN_X, metaTop + 17, 'F2', 11, COLOR.ink)
-  page.text(customerEmail, MARGIN_X, metaTop + 32, 'F1', 9.5, COLOR.slate500)
-
-  // Right metadata column
-  const metaLabelX = 316
-  const metaRows: Array<{ label: string; value: string; mono?: boolean }> = isReceipt
+  // 2. Document identifiers directly beneath title (tight, scannable)
+  const metaRows: Array<{ label: string; value: string; boldValue?: boolean }> = isReceipt
     ? [
-        { label: 'Receipt Number', value: receiptNumber, mono: true },
-        { label: 'Invoice Reference', value: `#${invoice.number}`, mono: true },
-        { label: 'Payment Date', value: formatDateTimeEn(invoice.paid_at ?? invoice.created_at) },
-        { label: 'Service Period', value: periodLabel },
+        { label: 'Invoice number', value: invoice.number, boldValue: true },
+        { label: 'Receipt number', value: receiptNumber },
+        { label: 'Date paid', value: paidDateLong },
       ]
     : [
-        { label: 'Invoice Number', value: `#${invoice.number}`, mono: true },
-        { label: 'Issue Date', value: formatDateTimeEn(invoice.created_at) },
-        { label: 'Due Date', value: formatDateTimeEn(invoice.expires_at ?? invoice.created_at) },
-        { label: 'Service Period', value: periodLabel },
+        { label: 'Invoice number', value: invoice.number, boldValue: true },
+        { label: 'Date of issue', value: issueDateLong },
+        { label: 'Date due', value: dueDateLong },
+        { label: 'Status', value: resolveEnglishStatusText(invoice.status) },
       ]
 
-  let metaY = metaTop
+  let y = 94
   for (const row of metaRows) {
-    page.text(row.label, metaLabelX, metaY, 'F1', 9, COLOR.slate500)
-    page.text(
-      truncateText(row.value, row.mono ? 'F3' : 'F2', 9, 152),
-      rightEdge,
-      metaY,
-      row.mono ? 'F3' : 'F2',
-      9,
-      COLOR.ink,
-      'right',
-    )
-    metaY += 16
+    page.text(row.label, MARGIN_X, y, 'F2', 9, COLOR.ink)
+    page.text(row.value, MARGIN_X + 86, y, row.boldValue ? 'F2' : 'F1', 9, COLOR.ink)
+    y += 14.5
   }
 
-  // 4. Line Items Table
-  const tableTop = Math.max(metaTop + 56, metaY + 12)
-  const tableHeaderH = 26
-  const tableRowH = 54
-  page.roundedRect(MARGIN_X, tableTop, CONTENT_W, tableHeaderH + tableRowH, 6, COLOR.white, COLOR.border, 0.8)
-  page.fillRect(MARGIN_X + 0.5, tableTop + 0.5, CONTENT_W - 1, tableHeaderH, COLOR.surface)
-  page.line(MARGIN_X, tableTop + tableHeaderH, rightEdge, tableTop + tableHeaderH, COLOR.border, 0.8)
+  // 3. Issuer (left) & Bill to (right, aligned with totals column)
+  const partyTop = y + 20
+  page.text('Imaginary Liquidity', MARGIN_X, partyTop, 'F2', 9.5, COLOR.ink)
+  page.text('ilatrading.com', MARGIN_X, partyTop + 14.5, 'F1', 9, COLOR.body)
+  page.text('support@ilatrading.com', MARGIN_X, partyTop + 28.5, 'F1', 9, COLOR.body)
 
-  page.text('DESCRIPTION', MARGIN_X + 14, tableTop + 16.5, 'F2', 8, COLOR.slate500)
-  page.text('SERVICE PERIOD', MARGIN_X + 270, tableTop + 16.5, 'F2', 8, COLOR.slate500)
-  page.text('AMOUNT', rightEdge - 14, tableTop + 16.5, 'F2', 8, COLOR.slate500, 'right')
-
-  const rowBaseY = tableTop + tableHeaderH + 20
+  page.text('Bill to', TOTALS_X, partyTop, 'F2', 9.5, COLOR.ink)
+  const customerName = customer?.name?.trim()
+  const customerEmail = customer?.email?.trim()
+  let billY = partyTop + 14.5
+  if (customerName) {
+    page.text(truncateText(customerName, 'F1', 9, RIGHT_X - TOTALS_X), TOTALS_X, billY, 'F1', 9, COLOR.body)
+    billY += 14
+  }
   page.text(
-    truncateText(`${planTitle} (${accountsLabel})`, 'F2', 10.5, 244),
-    MARGIN_X + 14,
-    rowBaseY,
-    'F2',
-    10.5,
-    COLOR.ink,
-  )
-  page.text(
-    truncateText(actionLabel, 'F1', 8.8, 244),
-    MARGIN_X + 14,
-    rowBaseY + 15,
-    'F1',
-    8.8,
-    COLOR.slate500,
-  )
-
-  page.text(
-    truncateText(periodLabel, 'F1', 9, 130),
-    MARGIN_X + 270,
-    rowBaseY + 2,
+    truncateText(customerEmail || 'ILA Platform Member', 'F1', 9, RIGHT_X - TOTALS_X),
+    TOTALS_X,
+    billY,
     'F1',
     9,
-    COLOR.slate700,
+    COLOR.body,
   )
 
-  page.text(formatUsdExact(subtotalUsdCents), rightEdge - 14, rowBaseY + 2, 'F2', 10.5, COLOR.ink, 'right')
+  // 4. Primary Statement Headline (single most important fact)
+  const headlineY = partyTop + 68
+  let headline: string
+  if (isReceipt || paid) {
+    headline = `${displayTotal} paid on ${paidDateLong}`
+  } else if (invoice.status.trim().toLowerCase() === 'pending') {
+    headline = `${displayTotal} due ${dueDateLong}`
+  } else if (invoice.status.trim().toLowerCase() === 'expired') {
+    headline = `${displayTotal} expired on ${dueDateLong}`
+  } else {
+    headline = `${displayTotal} ${resolveEnglishStatusText(invoice.status).toLowerCase()}`
+  }
+  page.text(headline, MARGIN_X, headlineY, 'F2', 15.5, COLOR.ink)
 
-  // 5. Right-aligned breakdown rows
-  let cursorY = tableTop + tableHeaderH + tableRowH + 22
-  const sumLabelX = 290
+  // 5. Line Items Table (open editorial table with crisp rules, zero boxes)
+  const tableHeaderY = headlineY + 34
+  const qtyColX = 412
+  const unitColX = 476
 
-  const breakdownRows: Array<{ label: string; value: string; accent?: RGB }> = [
+  page.text('Description', MARGIN_X, tableHeaderY, 'F1', 8.5, COLOR.body)
+  page.text('Qty', qtyColX, tableHeaderY, 'F1', 8.5, COLOR.body, 'right')
+  page.text('Unit price', unitColX, tableHeaderY, 'F1', 8.5, COLOR.body, 'right')
+  page.text('Amount', RIGHT_X, tableHeaderY, 'F1', 8.5, COLOR.body, 'right')
+  page.line(MARGIN_X, tableHeaderY + 7, RIGHT_X, tableHeaderY + 7, COLOR.ruleStrong, 0.85)
+
+  const itemY = tableHeaderY + 24
+  page.text(
+    truncateText(itemTitle, 'F1', 9.5, 320),
+    MARGIN_X,
+    itemY,
+    'F1',
+    9.5,
+    COLOR.ink,
+  )
+  page.text('1', qtyColX, itemY, 'F1', 9.5, COLOR.ink, 'right')
+  page.text(formatUsdExact(subtotalUsdCents), unitColX, itemY, 'F1', 9.5, COLOR.ink, 'right')
+  page.text(formatUsdExact(subtotalUsdCents), RIGHT_X, itemY, 'F1', 9.5, COLOR.ink, 'right')
+
+  const itemSubtitle = actionLabel ? `${actionLabel}, ${periodLabel}` : periodLabel
+  page.text(
+    truncateText(itemSubtitle, 'F1', 8.5, 340),
+    MARGIN_X,
+    itemY + 14,
+    'F1',
+    8.5,
+    COLOR.muted,
+  )
+
+  const itemBottomY = itemY + 26
+  page.line(MARGIN_X, itemBottomY, RIGHT_X, itemBottomY, COLOR.ruleLight, 0.6)
+
+  // 6. Right-aligned Totals Stack (no background fill, crisp hairlines between rows)
+  const totalRows: Array<{ label: string; value: string; bold?: boolean }> = [
     { label: 'Subtotal', value: formatUsdExact(subtotalUsdCents) },
   ]
 
   if ((invoice.discount_usd_cents ?? 0) > 0) {
-    breakdownRows.push({
-      label: invoice.coupon_code ? `Promo Discount (${invoice.coupon_code})` : 'Promo Discount',
+    totalRows.push({
+      label: invoice.coupon_code ? `Promotion ${invoice.coupon_code}` : 'Promotion',
       value: formatUsdExact(-(invoice.discount_usd_cents ?? 0)),
-      accent: COLOR.emeraldText,
     })
   }
   if ((invoice.proration_usd_cents ?? 0) > 0) {
-    breakdownRows.push({
-      label: 'Proration Adjustment',
+    totalRows.push({
+      label: 'Proration credit',
       value: formatUsdExact(-(invoice.proration_usd_cents ?? 0)),
-      accent: COLOR.emeraldText,
     })
   }
   if ((invoice.credit_usd_cents ?? 0) > 0) {
-    breakdownRows.push({
-      label: 'Account Credit Applied',
+    totalRows.push({
+      label: 'Account credit',
       value: formatUsdExact(-(invoice.credit_usd_cents ?? 0)),
-      accent: COLOR.emeraldText,
     })
   }
-
-  breakdownRows.push({
-    label: 'Net Total (USD)',
-    value: formatUsdExact(invoice.total_usd_cents),
-  })
 
   if (hasIdrTotals) {
-    if (invoice.fx_rate && invoice.fx_rate > 0) {
-      breakdownRows.push({
-        label: 'Reference FX Rate',
-        value: `1 USD = ${formatIdrEn(invoice.fx_rate)}`,
-      })
-    }
+    totalRows.push({ label: 'Total in USD', value: formatUsdExact(invoice.total_usd_cents) })
     if ((invoice.fee_idr ?? 0) > 0) {
-      breakdownRows.push({
-        label: 'Payment Channel Fee',
-        value: formatIdrEn(invoice.fee_idr ?? 0),
-      })
+      totalRows.push({ label: 'Payment channel fee', value: formatIdrEn(invoice.fee_idr ?? 0) })
     }
-    breakdownRows.push({
-      label: 'Total Payable (IDR)',
-      value: formatIdrEn(grandTotalIDR),
-    })
-  }
-
-  for (const item of breakdownRows) {
-    page.text(item.label, sumLabelX, cursorY, 'F1', 9.2, COLOR.slate500)
-    page.text(item.value, rightEdge, cursorY, 'F2', 9.2, item.accent ?? COLOR.ink, 'right')
-    cursorY += 17
-  }
-
-  // 6. Highlighted Total Box
-  cursorY += 4
-  const boxX = sumLabelX - 12
-  const boxW = rightEdge - boxX
-  const showBalanceRow = isReceipt || paid
-  const totalBoxH = showBalanceRow ? 58 : 38
-  page.roundedRect(boxX, cursorY, boxW, totalBoxH, 6, COLOR.surface, COLOR.borderStrong, 0.8)
-
-  const primaryLabel = isReceipt ? 'AMOUNT PAID' : 'TOTAL DUE'
-  page.text(primaryLabel, boxX + 12, cursorY + 23, 'F2', 9.5, COLOR.slate700)
-  page.text(
-    primaryAmount,
-    rightEdge - 12,
-    cursorY + 24,
-    'F2',
-    13.5,
-    isFree || isReceipt ? COLOR.emeraldText : COLOR.ink,
-    'right',
-  )
-
-  if (showBalanceRow) {
-    page.line(boxX + 12, cursorY + 34, rightEdge - 12, cursorY + 34, COLOR.border, 0.6)
-    page.text('Balance Due', boxX + 12, cursorY + 49, 'F1', 8.8, COLOR.slate500)
-    page.text('$0.00', rightEdge - 12, cursorY + 49, 'F2', 9.5, COLOR.emeraldText, 'right')
-  }
-
-  // 7. Payment Information Card
-  const cardTop = cursorY + totalBoxH + 24
-  const referenceVal = invoice.gateway_ref || invoice.payment_id || invoice.number
-
-  let noteText: string
-  if (isFree) {
-    noteText = invoice.coupon_code
-      ? `Settled in full via promotional voucher (${invoice.coupon_code}). No additional charge required.`
-      : 'Settled in full with zero balance due. No additional charge required.'
-  } else if (isReceipt || paid) {
-    noteText = `Payment confirmed. Your ${planTitle} subscription is active for the service period shown above.`
-  } else if (invoice.status.toLowerCase() === 'pending') {
-    noteText = 'Please complete payment before the due date to activate your subscription plan.'
-  } else if (invoice.status.toLowerCase() === 'refunded') {
-    noteText = 'This invoice has been refunded. Please contact support@ilatrading.com for assistance.'
+    totalRows.push({ label: 'Total', value: formatIdrEn(grandTotalIDR) })
   } else {
-    noteText = 'This invoice is no longer payable. Create a new checkout in ILA Platform if needed.'
+    totalRows.push({ label: 'Total', value: displayTotal })
   }
 
-  const noteLines = wrapText(noteText, 'F1', 8.8, CONTENT_W - 28)
-  const cardH = 84 + Math.max(1, noteLines.length) * 13
+  if (isReceipt) {
+    totalRows.push({ label: 'Amount paid', value: displayTotal, bold: true })
+  } else if (paid) {
+    totalRows.push({ label: 'Amount paid', value: displayTotal })
+    totalRows.push({ label: 'Amount due', value: '$0.00', bold: true })
+  } else {
+    totalRows.push({ label: 'Amount due', value: displayTotal, bold: true })
+  }
 
-  page.roundedRect(MARGIN_X, cardTop, CONTENT_W, cardH, 6, COLOR.surface, COLOR.border, 0.8)
-  page.text(
-    isReceipt ? 'PAYMENT DETAILS' : 'BILLING & PAYMENT INFORMATION',
-    MARGIN_X + 14,
-    cardTop + 18,
-    'F2',
-    8,
-    COLOR.slate500,
-  )
+  let sumY = itemBottomY + 18
+  for (let i = 0; i < totalRows.length; i += 1) {
+    const row = totalRows[i]!
+    const font: PdfFont = row.bold ? 'F2' : 'F1'
+    page.text(row.label, TOTALS_X, sumY, font, 9.2, COLOR.ink)
+    page.text(row.value, RIGHT_X, sumY, font, 9.2, COLOR.ink, 'right')
+    if (i < totalRows.length - 1) {
+      page.line(TOTALS_X, sumY + 7, RIGHT_X, sumY + 7, COLOR.ruleLight, 0.6)
+    }
+    sumY += 20
+  }
 
-  const infoRows: Array<{ label: string; value: string; mono?: boolean }> = [
-    { label: 'Payment Method', value: methodLabel },
-    { label: 'Channel / Gateway', value: gatewayLabel },
-    { label: 'Transaction Reference', value: referenceVal, mono: true },
-  ]
+  // 7. Payment history (for Receipt or Paid Invoice) OR concise Payment notes (Unpaid Invoice)
+  const history = resolvePaymentHistoryEntry(invoice, hasIdrTotals, grandTotalIDR, methodFallbackName)
+  const sectionTop = sumY + 30
 
-  let infoY = cardTop + 36
-  for (const row of infoRows) {
-    page.text(row.label, MARGIN_X + 14, infoY, 'F1', 9, COLOR.slate500)
+  if (isReceipt || paid) {
+    page.text('Payment history', MARGIN_X, sectionTop, 'F2', 13, COLOR.ink)
+
+    const histHeaderY = sectionTop + 26
+    const dateColX = 252
+    const amountColX = 418
+
+    page.text('Payment method', MARGIN_X, histHeaderY, 'F1', 8.5, COLOR.body)
+    page.text('Date', dateColX, histHeaderY, 'F1', 8.5, COLOR.body)
+    page.text('Amount paid', amountColX, histHeaderY, 'F1', 8.5, COLOR.body, 'right')
+    page.text('Receipt number', RIGHT_X, histHeaderY, 'F1', 8.5, COLOR.body, 'right')
+    page.line(MARGIN_X, histHeaderY + 7, RIGHT_X, histHeaderY + 7, COLOR.ruleStrong, 0.85)
+
+    const histRowY = histHeaderY + 23
     page.text(
-      truncateText(row.value, row.mono ? 'F3' : 'F2', 9, 310),
-      MARGIN_X + 165,
-      infoY,
-      row.mono ? 'F3' : 'F2',
-      9,
+      truncateText(history.method, 'F1', 9.2, 196),
+      MARGIN_X,
+      histRowY,
+      'F1',
+      9.2,
       COLOR.ink,
     )
-    infoY += 15
+    page.text(paidDateLong, dateColX, histRowY, 'F1', 9.2, COLOR.ink)
+    page.text(displayTotal, amountColX, histRowY, 'F1', 9.2, COLOR.ink, 'right')
+    page.text(receiptNumber, RIGHT_X, histRowY, 'F1', 9.2, COLOR.ink, 'right')
+
+    let nextLineY = histRowY + 14
+    if (history.detail) {
+      const detailLines = wrapText(history.detail, 'F1', 8.2, 340)
+      for (const line of detailLines) {
+        page.text(line, MARGIN_X, nextLineY, 'F1', 8.2, COLOR.muted)
+        nextLineY += 12
+      }
+    }
+    page.line(MARGIN_X, nextLineY + 6, RIGHT_X, nextLineY + 6, COLOR.ruleLight, 0.6)
+  } else {
+    page.text('Payment instructions', MARGIN_X, sectionTop, 'F2', 12, COLOR.ink)
+    page.line(MARGIN_X, sectionTop + 8, RIGHT_X, sectionTop + 8, COLOR.ruleStrong, 0.85)
+
+    let noteY = sectionTop + 24
+    page.text(`Payment method: ${history.method}`, MARGIN_X, noteY, 'F1', 9, COLOR.ink)
+    noteY += 15
+
+    const statusLower = invoice.status.trim().toLowerCase()
+    const statusNote =
+      statusLower === 'pending'
+        ? `Please complete payment before ${dueDateLong} to activate your subscription.`
+        : statusLower === 'refunded'
+          ? 'This invoice has been refunded. Contact support@ilatrading.com for assistance.'
+          : 'This invoice is closed and no longer payable. Start a new checkout in ILA Platform if needed.'
+
+    for (const line of wrapText(statusNote, 'F1', 8.8, RIGHT_X - MARGIN_X)) {
+      page.text(line, MARGIN_X, noteY, 'F1', 8.8, COLOR.muted)
+      noteY += 13
+    }
   }
 
-  page.line(MARGIN_X + 14, infoY - 3, rightEdge - 14, infoY - 3, COLOR.border, 0.6)
-  let noteY = infoY + 11
-  for (const line of noteLines) {
-    page.text(line, MARGIN_X + 14, noteY, 'F1', 8.8, COLOR.slate700)
-    noteY += 13
-  }
-
-  // 8. Official Footer
-  const footerLineY = PAGE_H - 64
-  page.line(MARGIN_X, footerLineY, rightEdge, footerLineY, COLOR.border, 0.75)
-
-  const footerPrimary = isReceipt
-    ? 'This receipt is an official proof of payment automatically issued by ILA Platform and requires no signature.'
-    : 'This invoice was automatically generated by ILA Platform. For billing inquiries, contact support@ilatrading.com.'
-
-  page.text(footerPrimary, PAGE_W / 2, footerLineY + 16, 'F1', 8.2, COLOR.slate500, 'center')
+  // 8. Minimal Official Footer
+  const footerRuleY = PAGE_H - 54
+  page.line(MARGIN_X, footerRuleY, RIGHT_X, footerRuleY, COLOR.ruleLight, 0.6)
   page.text(
-    'ILA Platform (Imaginary Liquidity)  |  https://ilatrading.com',
-    PAGE_W / 2,
-    footerLineY + 30,
+    'Imaginary Liquidity, ilatrading.com',
+    MARGIN_X,
+    footerRuleY + 16,
     'F1',
     8,
-    COLOR.slate400,
-    'center',
+    COLOR.muted,
   )
+  page.text('Page 1 of 1', RIGHT_X, footerRuleY + 16, 'F1', 8, COLOR.muted, 'right')
 
   const docTitle = isReceipt
-    ? `ILA Platform Receipt ${receiptNumber}`
-    : `ILA Platform Invoice ${invoice.number}`
+    ? `Imaginary Liquidity Receipt ${receiptNumber}`
+    : `Imaginary Liquidity Invoice ${invoice.number}`
 
   return assembleSinglePagePdf(page.buildStream(), docTitle)
 }
