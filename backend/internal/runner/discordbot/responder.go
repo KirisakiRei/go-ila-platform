@@ -979,6 +979,67 @@ func (r *Responder) consumeSessionQuota(channelID, userID string, policy AIQuota
 	return "", st.endsAt, false
 }
 
+// SessionQuotaSnapshot mengembalikan status real-time kuota sesi ILA AI untuk panel Admin.
+func (r *Responder) SessionQuotaSnapshot(ctx context.Context) discord.AIQuotaStatus {
+	policy := r.resolvePolicy(ctx)
+	winDur := time.Duration(policy.WindowHours) * time.Hour
+	if winDur <= 0 {
+		winDur = time.Duration(defaultWindowHours) * time.Hour
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := r.now()
+	out := discord.AIQuotaStatus{
+		BotActive:       true,
+		WindowActive:    false,
+		WindowHours:     policy.WindowHours,
+		WindowLimit:     policy.WindowLimit,
+		WindowUsed:      0,
+		WindowRemaining: policy.WindowLimit,
+		UserWindowLimit: policy.UserWindowLimit,
+		UserCooldownSec: int(policy.Cooldown / time.Second),
+		ActiveUsers:     0,
+	}
+
+	var best *channelWindowState
+	for _, st := range r.windows {
+		if st == nil {
+			continue
+		}
+		endsAt := st.startedAt.Add(winDur)
+		if !now.Before(endsAt) {
+			continue
+		}
+		st.endsAt = endsAt
+		if best == nil || st.used > best.used || (st.used == best.used && st.endsAt.After(best.endsAt)) {
+			best = st
+		}
+	}
+	if best == nil {
+		return out
+	}
+
+	rem := policy.WindowLimit - best.used
+	if rem < 0 {
+		rem = 0
+	}
+	remSec := int64(best.endsAt.Sub(now).Seconds())
+	if remSec < 0 {
+		remSec = 0
+	}
+	out.WindowActive = true
+	out.WindowUsed = best.used
+	out.WindowRemaining = rem
+	out.ActiveUsers = len(best.userUsed)
+	out.WindowStartedAt = best.startedAt.UTC().Format(time.RFC3339)
+	out.WindowEndsAt = best.endsAt.UTC().Format(time.RFC3339)
+	out.WindowEndsWIB = best.endsAt.In(r.wib).Format("15:04 WIB")
+	out.RemainingSeconds = remSec
+	return out
+}
+
 func formatRemainingDurationID(d time.Duration) string {
 	if d <= 0 {
 		return "sebentar"

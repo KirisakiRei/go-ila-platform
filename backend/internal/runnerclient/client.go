@@ -13,6 +13,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"ila/backend/internal/discord"
 )
 
 // Client adalah klien ke API internal Runner.
@@ -128,4 +130,39 @@ func (c *Client) RevokeAccount(ctx context.Context, accountID string) error {
 // terlihat mati sampai Runner restart (plans/12 §3.4).
 func (c *Client) ReloadAccount(ctx context.Context, accountID string) error {
 	return c.post(ctx, "/internal/account/reload", revokeRequest{AccountID: accountID}, nil)
+}
+
+// DiscordAIQuota menarik status real-time jendela sesi kuota ILA AI Discord dari Runner.
+func (c *Client) DiscordAIQuota(ctx context.Context) (*discord.AIQuotaStatus, error) {
+	if !c.Enabled() {
+		return nil, nil
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, c.baseURL+"/internal/discord-ai/quota", nil)
+	if err != nil {
+		return nil, fmt.Errorf("membuat permintaan kuota discord ai: %w", err)
+	}
+	if c.secret != "" {
+		req.Header.Set("X-Internal-Secret", c.secret)
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("menghubungi runner kuota discord ai: %w", err)
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("runner menolak permintaan kuota discord ai: %s", resp.Status)
+	}
+	var out discord.AIQuotaStatus
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, fmt.Errorf("membaca status kuota discord ai: %w", err)
+	}
+	return &out, nil
 }

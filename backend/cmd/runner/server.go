@@ -10,22 +10,33 @@ import (
 	"os"
 	"time"
 
+	"ila/backend/internal/discord"
 	"ila/backend/internal/runner"
 )
+
+// discordAIQuotaProvider menyediakan snapshot kuota sesi ILA AI Discord secara real-time.
+type discordAIQuotaProvider interface {
+	SessionQuotaSnapshot(ctx context.Context) discord.AIQuotaStatus
+}
 
 // internalServer menerima permintaan dari backend-api.
 //
 // Port-nya tidak pernah dibuka ke publik; hanya di jaringan container
 // (plans/09 §5). Setiap permintaan wajib membawa secret bersama.
 type internalServer struct {
-	svc    *runner.Service
-	secret string
-	logger *slog.Logger
+	svc        *runner.Service
+	discordAI  discordAIQuotaProvider
+	secret     string
+	logger     *slog.Logger
 }
 
 // newInternalServer menyiapkan mux endpoint internal.
-func newInternalServer(svc *runner.Service, secret string, logger *slog.Logger) *http.Server {
-	handler := &internalServer{svc: svc, secret: secret, logger: logger}
+func newInternalServer(svc *runner.Service, secret string, logger *slog.Logger, discordAI ...discordAIQuotaProvider) *http.Server {
+	var aiProv discordAIQuotaProvider
+	if len(discordAI) > 0 {
+		aiProv = discordAI[0]
+	}
+	handler := &internalServer{svc: svc, discordAI: aiProv, secret: secret, logger: logger}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", handler.health)
@@ -34,6 +45,7 @@ func newInternalServer(svc *runner.Service, secret string, logger *slog.Logger) 
 	mux.HandleFunc("/internal/skip", handler.authenticate(handler.skip))
 	mux.HandleFunc("/internal/account/revoke", handler.authenticate(handler.revokeAccount))
 	mux.HandleFunc("/internal/account/reload", handler.authenticate(handler.reloadAccount))
+	mux.HandleFunc("/internal/discord-ai/quota", handler.authenticate(handler.discordAIQuota))
 
 	return &http.Server{
 		Addr:              ":" + envOr("RUNNER_HTTP_PORT", "8081"),
@@ -145,6 +157,15 @@ func (s *internalServer) reloadAccount(w http.ResponseWriter, r *http.Request) {
 
 	s.svc.DropClient(payload.AccountID)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// discordAIQuota melaporkan status real-time jendela sesi kuota ILA AI Discord.
+func (s *internalServer) discordAIQuota(w http.ResponseWriter, r *http.Request) {
+	if s.discordAI == nil {
+		writeJSON(w, http.StatusOK, discord.AIQuotaStatus{BotActive: false})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.discordAI.SessionQuotaSnapshot(r.Context()))
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

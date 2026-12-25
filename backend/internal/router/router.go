@@ -570,6 +570,11 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		adminAudit,
 		marketProvider.FetchCandles,
 	)
+	if setter, ok := adminDiscordService.(interface {
+		SetAIQuotaReader(service.DiscordAIQuotaReader)
+	}); ok {
+		setter.SetAIQuotaReader(runnerAPI)
+	}
 	serverMetricSvc := service.NewServerMetricService(repository.NewServerMetricRepository(db))
 	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).
 		WithDiscord(adminDiscordService).

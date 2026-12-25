@@ -335,6 +335,22 @@ export type DiscordBroadcastItem = {
   eval_r_lower: number
 }
 
+export type DiscordAIQuotaStatus = {
+  bot_active: boolean
+  window_active: boolean
+  window_hours: number
+  window_limit: number
+  window_used: number
+  window_remaining: number
+  user_window_limit: number
+  user_cooldown_sec: number
+  active_users: number
+  window_started_at?: string
+  window_ends_at?: string
+  window_ends_wib?: string
+  remaining_seconds: number
+}
+
 export type DiscordSignalConfig = {
   enabled: boolean
   has_webhook: boolean
@@ -355,6 +371,7 @@ export type DiscordSignalConfig = {
   ai_window_limit: number
   ai_user_window_limit: number
   ai_user_cooldown_sec: number
+  ai_quota_status?: DiscordAIQuotaStatus
   last_recap_date: string
   available_symbols: string[]
   available_feeds: string[]

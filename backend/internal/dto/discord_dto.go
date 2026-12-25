@@ -43,6 +43,7 @@ type DiscordSignalConfigResponse struct {
 	AIWindowLimit       int                    `json:"ai_window_limit"`
 	AIUserWindowLimit   int                    `json:"ai_user_window_limit"`
 	AIUserCooldownSec   int                    `json:"ai_user_cooldown_sec"`
+	AIQuotaStatus       *discord.AIQuotaStatus `json:"ai_quota_status,omitempty"`
 	LastRecapDate       string                 `json:"last_recap_date"`
 	AvailableSymbols    []string               `json:"available_symbols"`
 	AvailableFeeds      []string               `json:"available_feeds"`

@@ -429,6 +429,22 @@ func TestResponder_SessionWindowChannelAndPerUserQuota(t *testing.T) {
 	if len(llm.calls) != 4 {
 		t.Fatalf("setelah 5 jam sesi seharusnya reset dan memanggil LLM, got %d", len(llm.calls))
 	}
+
+	// Snapshot real-time untuk panel Admin harus mencerminkan sesi aktif baru (1/3, 1 user aktif).
+	snap := r.SessionQuotaSnapshot(context.Background())
+	if !snap.BotActive || !snap.WindowActive || snap.WindowUsed != 1 || snap.WindowRemaining != 2 || snap.ActiveUsers != 1 {
+		t.Fatalf("snapshot sesi aktif tidak sesuai: %+v", snap)
+	}
+	if snap.RemainingSeconds <= 0 || snap.WindowEndsWIB == "" {
+		t.Fatalf("snapshot waktu reset kosong: %+v", snap)
+	}
+
+	// Setelah sesi selesai tanpa pesan baru, snapshot kembali idle (0/3).
+	now = now.Add(5*time.Hour + time.Second)
+	idleSnap := r.SessionQuotaSnapshot(context.Background())
+	if idleSnap.WindowActive || idleSnap.WindowUsed != 0 || idleSnap.WindowRemaining != 3 || idleSnap.ActiveUsers != 0 {
+		t.Fatalf("snapshot idle tidak sesuai: %+v", idleSnap)
+	}
 }
 
 func TestSanitizePublicSignalText_ReplacesInternalEnums(t *testing.T) {

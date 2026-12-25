@@ -356,6 +356,7 @@ func main() {
 	}()
 
 	// Bot komunitas Discord @ILA AI (hanya aktif bila token, AI, dan whitelist channel diset).
+	var discordAIResponder *discordbot.Responder
 	if cfg.DiscordBotToken != "" && cfg.IsAIConfigured() && len(cfg.DiscordAIAllowedChannels) > 0 {
 		toolLLM := assistant.NewClient(assistant.ClientConfig{
 			Provider:           cfg.AIProvider,
@@ -392,6 +393,7 @@ func main() {
 		if err != nil {
 			logger.Error("gagal menyiapkan responder Discord ILA AI", "error", err.Error())
 		} else {
+			discordAIResponder = aiResponder
 			gw := discordbot.NewGateway(cfg.DiscordBotToken, aiResponder, logger)
 			wg.Add(1)
 			go func() {
@@ -438,7 +440,11 @@ func main() {
 	}
 
 	// Server internal: hanya backend-api yang memanggilnya.
-	internalSrv := newInternalServer(svc, cfg.InternalSecret, logger)
+	var aiQuotaProv discordAIQuotaProvider
+	if discordAIResponder != nil {
+		aiQuotaProv = discordAIResponder
+	}
+	internalSrv := newInternalServer(svc, cfg.InternalSecret, logger, aiQuotaProv)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

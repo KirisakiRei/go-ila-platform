@@ -62,6 +62,11 @@ type discordStructuredSignalFinder interface {
 	FindLatestStructuredSignal(ctx context.Context, symbols, strategies []string) (*model.Signal, error)
 }
 
+// DiscordAIQuotaReader menarik status pemakaian kuota sesi ILA AI Discord dari Runner.
+type DiscordAIQuotaReader interface {
+	DiscordAIQuota(ctx context.Context) (*discord.AIQuotaStatus, error)
+}
+
 type adminDiscordService struct {
 	store         DiscordStore
 	pairs         DiscordPairLister
@@ -69,7 +74,13 @@ type adminDiscordService struct {
 	sealer        discord.StringSealer
 	audit         AdminAudit
 	candleFetcher DiscordCandleFetcher
+	aiQuota       DiscordAIQuotaReader
 	clock         func() time.Time
+}
+
+// SetAIQuotaReader memasang pembaca status live sesi ILA AI dari Runner (opsional).
+func (s *adminDiscordService) SetAIQuotaReader(r DiscordAIQuotaReader) {
+	s.aiQuota = r
 }
 
 // NewAdminDiscordService merangkai service pengelolaan Discord Signal.
@@ -156,6 +167,13 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 		})
 	}
 
+	var aiStatus *discord.AIQuotaStatus
+	if s.aiQuota != nil {
+		if st, stErr := s.aiQuota.DiscordAIQuota(ctx); stErr == nil && st != nil {
+			aiStatus = st
+		}
+	}
+
 	return &dto.DiscordSignalConfigResponse{
 		Enabled:             cfg.Enabled,
 		HasWebhook:          hasWebhook,
@@ -176,6 +194,7 @@ func (s *adminDiscordService) GetConfig(ctx context.Context) (*dto.DiscordSignal
 		AIWindowLimit:       cfg.AIWindowLimit,
 		AIUserWindowLimit:   cfg.AIUserWindowLimit,
 		AIUserCooldownSec:   cfg.AIUserCooldownSec,
+		AIQuotaStatus:       aiStatus,
 		LastRecapDate:       strings.TrimSpace(lastRecap),
 		AvailableSymbols:    availSymbols,
 		AvailableFeeds:      availFeeds,

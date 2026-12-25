@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BarChart3, RotateCcw, Save, Search, Send } from 'lucide-react'
+import { BarChart3, Clock, RefreshCw, RotateCcw, Save, Search, Send, Users } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -72,10 +72,20 @@ function evalBadge(item: DiscordBroadcastItem) {
   return <Badge variant="muted">Running</Badge>
 }
 
+function formatRemainingSecondsID(sec: number): string {
+  if (sec <= 0) return 'sebentar lagi'
+  const mins = Math.max(1, Math.ceil(sec / 60))
+  if (mins < 60) return `${mins} menit lagi`
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  return m === 0 ? `${h} jam lagi` : `${h} jam ${m} menit lagi`
+}
+
 export default function AdminDiscordPage() {
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: ['admin', 'system', 'discord'],
     queryFn: adminSystemApi.discordConfig,
+    refetchInterval: 30_000,
   })
 
   if (isLoading) {
@@ -119,14 +129,27 @@ export default function AdminDiscordPage() {
     <>
       <PageHeader
         title="Siaran Discord"
-        description="Atur webhook, kuota harian, filter strategi/cycle/pair, alert hasil TP/SL, dan rekap harian otomatis ke channel komunitas."
+        description="Atur webhook, kuota sinyal, filter strategi/cycle/pair, alert hasil TP/SL, rekap harian, dan kuota sesi ILA AI Discord."
       />
-      <DiscordConfigForm key={formKey} config={data} />
+      <DiscordConfigForm
+        key={formKey}
+        config={data}
+        isRefreshingQuota={isFetching}
+        onRefreshQuota={() => void refetch()}
+      />
     </>
   )
 }
 
-function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
+function DiscordConfigForm({
+  config,
+  isRefreshingQuota,
+  onRefreshQuota,
+}: {
+  config: DiscordSignalConfig
+  isRefreshingQuota: boolean
+  onRefreshQuota: () => void
+}) {
   const queryClient = useQueryClient()
 
   const buildInitialCycleLimits = () => {
@@ -829,13 +852,183 @@ function DiscordConfigForm({ config }: { config: DiscordSignalConfig }) {
         {/* Kuota Sesi ILA AI (Discord) */}
         <Card>
           <CardHeader className="border-b border-border/70 pb-4">
-            <CardTitle className="text-sm">Kuota Sesi ILA AI (Discord)</CardTitle>
-            <CardDescription className="text-xs">
-              Batasi jumlah balasan ILA AI di channel komunitas per jendela sesi bergulir. Jendela dimulai saat pesan pertama masuk dan otomatis reset setelah durasi sesi selesai.
-            </CardDescription>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm">Kuota Sesi ILA AI (Discord)</CardTitle>
+                <CardDescription className="text-xs">
+                  Pantau pemakaian sesi aktif secara real-time dan atur batas pesan per jendela sesi bergulir untuk channel komunitas.
+                </CardDescription>
+              </div>
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const st = config.ai_quota_status
+                  if (!st) {
+                    return <Badge variant="muted">Menunggu Runner</Badge>
+                  }
+                  if (!st.bot_active) {
+                    return <Badge variant="muted">Bot Tidak Aktif</Badge>
+                  }
+                  if (st.window_active && st.window_remaining <= 0) {
+                    return (
+                      <Badge
+                        variant="outline"
+                        className="border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                      >
+                        Kuota Penuh
+                      </Badge>
+                    )
+                  }
+                  if (st.window_active) {
+                    return (
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                      >
+                        Sesi Aktif
+                      </Badge>
+                    )
+                  }
+                  return <Badge variant="muted">Siap Mulai</Badge>
+                })()}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onRefreshQuota}
+                  disabled={isRefreshingQuota}
+                  aria-label="Segarkan status kuota sesi ILA AI"
+                  className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${isRefreshingQuota ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                </Button>
+              </div>
+            </div>
           </CardHeader>
-          <CardContent className="pt-5">
-            <div className="grid gap-4 sm:grid-cols-2">
+
+          <CardContent className="divide-y divide-border/70 pt-0">
+            {/* Ringkasan Progress Sesi Live */}
+            <div className="space-y-4 py-5">
+              {(() => {
+                const st = config.ai_quota_status
+                if (!st) {
+                  return (
+                    <p className="text-xs text-muted-foreground">
+                      Status pemakaian sesi live belum terbaca dari Runner. Pengaturan di bawah tetap bisa diubah.
+                    </p>
+                  )
+                }
+                if (!st.bot_active) {
+                  return (
+                    <p className="text-xs text-muted-foreground">
+                      Bot Discord ILA AI sedang nonaktif di Runner. Aktifkan token bot dan whitelist channel untuk mulai menghitung sesi.
+                    </p>
+                  )
+                }
+
+                const limit = Math.max(1, st.window_limit)
+                const used = Math.max(0, st.window_used)
+                const remaining = Math.max(0, st.window_remaining)
+                const pct = Math.min(100, Math.round((used / limit) * 100))
+                const barTone =
+                  pct >= 100
+                    ? 'bg-rose-500'
+                    : pct >= 80
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                const pctTone =
+                  pct >= 100
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : pct >= 80
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-foreground'
+
+                return (
+                  <>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-base font-semibold tracking-tight tabular-nums text-foreground">
+                            {used} / {limit}
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            pesan terpakai di sesi {st.window_hours} jam ini
+                          </span>
+                        </div>
+                        <div className="flex items-baseline gap-2 text-xs tabular-nums">
+                          <span className="text-muted-foreground">Sisa {remaining} pesan</span>
+                          <span className={`font-semibold ${pctTone}`}>{pct}%</span>
+                        </div>
+                      </div>
+
+                      <div
+                        role="progressbar"
+                        aria-label="Pemakaian kuota sesi ILA AI Discord"
+                        aria-valuenow={used}
+                        aria-valuemin={0}
+                        aria-valuemax={limit}
+                        className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                      >
+                        <div
+                          className={`h-full rounded-full transition-[width] duration-200 ease-out ${barTone}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 pt-1 sm:grid-cols-3">
+                      <div className="flex items-start gap-2.5">
+                        <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="text-[11px] text-muted-foreground">Reset Sesi</p>
+                          {st.window_active ? (
+                            <p className="text-xs font-medium tabular-nums text-foreground">
+                              {st.window_ends_wib}{' '}
+                              <span className="font-normal text-muted-foreground">
+                                ({formatRemainingSecondsID(st.remaining_seconds)})
+                              </span>
+                            </p>
+                          ) : (
+                            <p className="text-xs font-medium text-foreground">
+                              Menunggu pesan pertama
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-2.5">
+                        <Users className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="text-[11px] text-muted-foreground">Member Aktif Sesi Ini</p>
+                          <p className="text-xs font-medium tabular-nums text-foreground">
+                            {st.active_users} user{' '}
+                            <span className="font-normal text-muted-foreground">
+                              · {st.user_window_limit > 0 ? `maks ${st.user_window_limit}/user` : 'tanpa batas pribadi'}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-2.5">
+                        <RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="text-[11px] text-muted-foreground">Cooldown Aktif</p>
+                          <p className="text-xs font-medium tabular-nums text-foreground">
+                            {st.user_cooldown_sec} detik{' '}
+                            <span className="font-normal text-muted-foreground">/ user</span>
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )
+              })()}
+            </div>
+
+            {/* Form Pengaturan Kuota Sesi */}
+            <div className="grid gap-4 py-5 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="discord-ai-window-hours" className="text-xs font-medium">
                   Durasi Sesi (Jam)

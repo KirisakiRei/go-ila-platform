@@ -82,6 +82,23 @@ type SignalConfig struct {
 	AIUserCooldownSec   int            `json:"ai_user_cooldown_sec"`
 }
 
+// AIQuotaStatus merepresentasikan status pemakaian kuota sesi ILA AI Discord secara real-time.
+type AIQuotaStatus struct {
+	BotActive        bool   `json:"bot_active"`
+	WindowActive     bool   `json:"window_active"`
+	WindowHours      int    `json:"window_hours"`
+	WindowLimit      int    `json:"window_limit"`
+	WindowUsed       int    `json:"window_used"`
+	WindowRemaining  int    `json:"window_remaining"`
+	UserWindowLimit  int    `json:"user_window_limit"`
+	UserCooldownSec  int    `json:"user_cooldown_sec"`
+	ActiveUsers      int    `json:"active_users"`
+	WindowStartedAt  string `json:"window_started_at,omitempty"`
+	WindowEndsAt     string `json:"window_ends_at,omitempty"`
+	WindowEndsWIB    string `json:"window_ends_wib,omitempty"`
+	RemainingSeconds int64  `json:"remaining_seconds"`
+}
+
 // DefaultConfig mengembalikan nilai bawaan yang aman (nonaktif, fokus XAUUSD).
 func DefaultConfig() SignalConfig {
 	return SignalConfig{
