@@ -141,7 +141,9 @@ func (s *discordLinkService) CompleteLink(ctx context.Context, userID, code stri
 	s.oauth.InvalidateMemberCache(dcID)
 	out := s.buildStatus(ctx, user, true)
 	if out.IsGuildMember && s.roleSync != nil {
-		s.roleSync.SyncUser(ctx, user.ID)
+		// Jalankan sinkronisasi role di latar belakang agar callback OAuth segera selesai
+		// dan tidak rentan putus koneksi di jaringan seluler.
+		go s.roleSync.SyncUser(context.WithoutCancel(ctx), user.ID)
 	}
 	return out, nil
 }

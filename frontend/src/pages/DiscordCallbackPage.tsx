@@ -4,8 +4,19 @@ import { useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 import { Button, Card, CardContent } from '@/components/ui'
 import { discordLinkApi } from '@/lib/api'
+import { ApiError } from '@/lib/api-error'
 import { queryKeys } from '@/lib/queries'
 import { useAccessMode } from '@/lib/use-invite-only'
+import type { DiscordLinkStatus } from '@/types/api'
+
+const RECENT_LINK_WINDOW_MS = 60_000
+
+function isRecentlyLinked(status: Pick<DiscordLinkStatus, 'linked' | 'linked_at'>): boolean {
+  if (!status.linked || !status.linked_at?.utc) return false
+  const linkedAtMs = Date.parse(status.linked_at.utc)
+  if (Number.isNaN(linkedAtMs)) return false
+  return Math.abs(Date.now() - linkedAtMs) <= RECENT_LINK_WINDOW_MS
+}
 
 function normalizeAppRoute(raw: string | undefined, fallback: string): string {
   const value = (raw ?? '').trim()
@@ -51,17 +62,30 @@ export default function DiscordCallbackPage() {
     if (ranRef.current || oauthError || !code || !state) return
     ranRef.current = true
 
+    const finishSuccess = async (nextRoute?: string) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.discordStatus })
+      await queryClient.invalidateQueries({ queryKey: ['billing', 'quote'] })
+      await queryClient.invalidateQueries({ queryKey: ['pre-register', 'status'] })
+      setStatus('success')
+      const target = normalizeAppRoute(nextRoute, fallbackRoute)
+      navigate(target, { replace: true })
+    }
+
     discordLinkApi
       .completeCallback({ code, state })
-      .then(async (res) => {
-        await queryClient.invalidateQueries({ queryKey: queryKeys.discordStatus })
-        await queryClient.invalidateQueries({ queryKey: ['billing', 'quote'] })
-        await queryClient.invalidateQueries({ queryKey: ['pre-register', 'status'] })
-        setStatus('success')
-        const target = normalizeAppRoute(res.next, fallbackRoute)
-        navigate(target, { replace: true })
-      })
-      .catch((err) => {
+      .then((res) => finishSuccess(res.next))
+      .catch(async (err) => {
+        if (err instanceof ApiError && err.isNetworkProblem) {
+          try {
+            const latest = await discordLinkApi.status()
+            if (isRecentlyLinked(latest)) {
+              await finishSuccess(undefined)
+              return
+            }
+          } catch {
+            // Biarkan jatuh ke pesan error asli bila cek ulang status juga gagal.
+          }
+        }
         setStatus('error')
         setErrorMessage(
           err instanceof Error
