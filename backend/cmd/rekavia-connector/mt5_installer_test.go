@@ -57,6 +57,18 @@ func TestParseBridgeRequestSecurityBoundary(t *testing.T) {
 	if req.Method != "POST" || req.DeviceName != "MT5-680526" || req.TimeoutMS != 5000 {
 		t.Fatalf("unexpected parsed request: %+v", req)
 	}
+	if req.BaseURL != "https://api.ilatrading.com" {
+		t.Fatalf("expected legacy host to be rewritten to https://api.ilatrading.com, got %q", req.BaseURL)
+	}
+
+	localRaw := "POST\nhttp://127.0.0.1:8080\n/api/v1/connector/heartbeat\nrkv_secret_token_1234\ndev-1\nMT5-680526\n5000\n{}"
+	localReq, err := parseBridgeRequest([]byte(localRaw), "ilatrading.com")
+	if err != nil {
+		t.Fatalf("expected local bridge request to succeed, got err: %v", err)
+	}
+	if localReq.BaseURL != "http://127.0.0.1:8080" {
+		t.Fatalf("local host should stay untouched, got %q", localReq.BaseURL)
+	}
 
 	cases := []struct {
 		name string

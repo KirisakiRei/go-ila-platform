@@ -6,6 +6,13 @@
     "directory": "./out",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/app", "/app/*", "/api", "/api/*"]
+    "run_worker_first": [
+      "/app",
+      "/app/*",
+      "/daftar",
+      "/login",
+      "/api/v1/connector/*",
+      "/api/v1/connectors/*"
+    ]
   }
 }

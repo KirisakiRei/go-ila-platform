@@ -411,10 +411,24 @@ func isTrustedConnectorHost(rawURL, allowedHost string) bool {
 	if scheme != "https" {
 		return false
 	}
-	if host == "api.ilatrading.com" || host == "app.ilatrading.com" || host == "ilatrading.com" || host == "rekavia.com" || (allowedHost != "" && host == strings.ToLower(allowedHost)) {
+	if host == "api.ilatrading.com" || host == "app.ilatrading.com" || host == "ilatrading.com" || host == "www.ilatrading.com" || host == "rekavia.com" || host == "www.rekavia.com" || (allowedHost != "" && host == strings.ToLower(allowedHost)) {
 		return true
 	}
 	return false
+}
+
+func canonicalBridgeBaseURL(rawURL string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(rawURL), "/")
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" || !strings.EqualFold(u.Scheme, "https") || u.Port() != "" {
+		return trimmed
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "ilatrading.com", "www.ilatrading.com", "app.ilatrading.com", "rekavia.com", "www.rekavia.com":
+		return "https://api.ilatrading.com"
+	default:
+		return trimmed
+	}
 }
 
 func parseBridgeRequest(raw []byte, allowedHost string) (*mt5BridgeReq, error) {
@@ -436,6 +450,7 @@ func parseBridgeRequest(raw []byte, allowedHost string) (*mt5BridgeReq, error) {
 	if !isTrustedConnectorHost(baseURL, allowedHost) {
 		return nil, errors.New("tujuan server tidak tepercaya")
 	}
+	baseURL = canonicalBridgeBaseURL(baseURL)
 	path := strings.TrimSpace(parts[2])
 	if !strings.HasPrefix(path, "/api/v1/connector/") || strings.Contains(path, "..") {
 		return nil, errors.New("path endpoint tidak diizinkan")

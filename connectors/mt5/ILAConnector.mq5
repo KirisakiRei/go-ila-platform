@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.26"
+#property version   "1.27"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -13,8 +13,8 @@
 #include "include\LotCalculator.mqh"
 #include "include\HttpClient.mqh"
 
-input string InpConnectorToken          = "";                       // Connector Token dari ilatrading.com/app/akun
-input string InpServerURL               = "https://ilatrading.com"; // URL Server ILA Platform
+input string InpConnectorToken          = "";                           // Connector Token dari app.ilatrading.com/akun
+input string InpServerURL               = "https://api.ilatrading.com"; // URL Server ILA Platform
 input long   InpMagicNumber             = 0;                     // Magic Number unik akun (dari file .set)
 input int    InpMaxJitterMs             = 300;                   // Jeda acak ringan (ms) anti-serempak (0..3000)
 input bool   InpAllowCustomPrefixSuffix = true;                  // Cocokkan suffix simbol broker otomatis (.r, .raw, GOLD, dll.)
@@ -50,8 +50,12 @@ string     g_baseURL       = "";
 datetime   g_lastHeartbeat        = 0;
 datetime   g_lastHeartbeatAttempt = 0;
 int        g_heartbeatBackoffSec  = 0;
+datetime   g_authBackoffUntil     = 0;
+int        g_authErrorStreak      = 0;
 bool       g_initialSynced        = false;
 datetime   g_lastSync             = 0;
+datetime   g_lastSyncAttempt      = 0;
+datetime   g_pollBackoffUntil     = 0;
 int        g_lastLatencyMS = 0;
 bool       g_inTimer       = false;
 
@@ -260,6 +264,34 @@ void UntrackPosition(const ulong ticket)
    }
 }
 
+void ResetAuthBackoff()
+{
+   g_authErrorStreak = 0;
+   g_authBackoffUntil = 0;
+   g_heartbeatBackoffSec = 0;
+}
+
+void ApplyAuthBackoff(const int code)
+{
+   g_authErrorStreak++;
+   int waitSec = 10;
+   if(g_authErrorStreak == 2)
+      waitSec = 30;
+   else if(g_authErrorStreak == 3)
+      waitSec = 60;
+   else if(g_authErrorStreak >= 4)
+      waitSec = 300;
+   g_heartbeatBackoffSec = waitSec;
+   g_authBackoffUntil = TimeGMT() + waitSec;
+   g_initialSynced = false;
+   if(code == 409)
+      Print("[ILA] KONFLIK LEASE: token akun ini sudah aktif di chart/PC lain. Lepas salah satu EA. Coba lagi dalam ", waitSec, "d.");
+   else if(code == 403)
+      Print("[ILA] TOKEN TERIKAT: token ini sudah dikunci ke nomor akun MT5 lain. Coba lagi dalam ", waitSec, "d.");
+   else if(code == 401)
+      Print("[ILA] TOKEN TIDAK SAH: periksa InpConnectorToken di app.ilatrading.com/akun. Coba lagi dalam ", waitSec, "d.");
+}
+
 //+------------------------------------------------------------------+
 //| Heartbeat berkala (20 detik)                                     |
 //+------------------------------------------------------------------+
@@ -288,25 +320,14 @@ void SendHeartbeat(const bool includeSymbols)
    {
       g_lastLatencyMS = lat;
       g_lastHeartbeat = TimeGMT();
-      g_heartbeatBackoffSec = 0;
+      ResetAuthBackoff();
       if(login > 0)
          g_initialSynced = true;
       RehydrateTrackedFromHeartbeat(resp);
    }
-   else if(code == 409)
+   else if(code == 409 || code == 403 || code == 401)
    {
-      g_heartbeatBackoffSec = 10;
-      Print("[ILA] KONFLIK LEASE: token akun ini sudah aktif di chart/PC lain. Lepas salah satu EA.");
-   }
-   else if(code == 403)
-   {
-      g_heartbeatBackoffSec = 10;
-      Print("[ILA] TOKEN TERIKAT: token ini sudah dikunci ke nomor akun MT5 lain.");
-   }
-   else if(code == 401)
-   {
-      g_heartbeatBackoffSec = 10;
-      Print("[ILA] TOKEN TIDAK SAH: periksa InpConnectorToken di ilatrading.com/app/akun.");
+      ApplyAuthBackoff(code);
    }
    else if(code == -1)
    {
@@ -392,11 +413,14 @@ void SendPositionsSync()
    closedArr += "]";
 
    string body = "{\"open_tickets\":" + openArr + ",\"closed\":" + closedArr + "}";
+   g_lastSyncAttempt = TimeGMT();
    string resp = "";
    int lat = 0;
    int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/positions/sync", body, 5000, resp, lat);
    if(code >= 200 && code < 300)
       g_lastSync = TimeGMT();
+   else if(code == 401 || code == 403 || code == 409)
+      ApplyAuthBackoff(code);
 }
 
 //+------------------------------------------------------------------+
@@ -663,10 +687,24 @@ void PollServerCommands()
    int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "GET", "/api/v1/connector/poll?wait=12", "", 15000, resp, lat);
    if(code == 200 && StringLen(resp) > 2)
    {
+      g_pollBackoffUntil = 0;
       string items[];
       int n = JsonSplitDataArray(resp, items, 10);
       for(int i = 0; i < n; i++)
          HandleOpenCommand(items[i]);
+   }
+   else if(code == 200 || code == 204)
+   {
+      g_pollBackoffUntil = 0;
+   }
+   else if(code == 401 || code == 403 || code == 409)
+   {
+      ApplyAuthBackoff(code);
+   }
+   else
+   {
+      // Hindari tight-loop 500ms saat jaringan/server tidak merespons long-poll.
+      g_pollBackoffUntil = TimeGMT() + 5;
    }
 }
 
@@ -794,7 +832,7 @@ int OnInit()
 {
    if(StringLen(InpConnectorToken) < 10)
    {
-      Print("[ILA] InpConnectorToken kosong. Tempel token dari https://ilatrading.com/app/akun atau Load file .set.");
+      Print("[ILA] InpConnectorToken kosong. Tempel token dari https://app.ilatrading.com/akun atau Load file .set.");
       return INIT_PARAMETERS_INCORRECT;
    }
    if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
@@ -813,7 +851,8 @@ int OnInit()
    InitRetryQueue();
 
    SendHeartbeat(true);
-   SendPositionsSync();
+   if(g_initialSynced)
+      SendPositionsSync();
    EventSetMillisecondTimer(500);
    Print("[ILA] Konektor MT5 aktif. DeviceID=", g_deviceID, " Server=", g_baseURL);
    return INIT_SUCCEEDED;
@@ -839,9 +878,17 @@ void OnTimer()
 
    // Evaluasi proteksi multi-pair tiap 500ms agar tetap berjalan meski simbol chart tempat EA nempel sedang tidak ada tick.
    EvaluateLocalProtection();
-   FlushRetryQueue(g_baseURL, InpConnectorToken, g_deviceID);
 
    datetime now = TimeGMT();
+   if(now < g_authBackoffUntil)
+   {
+      g_inTimer = false;
+      return;
+   }
+
+   if(g_initialSynced)
+      FlushRetryQueue(g_baseURL, InpConnectorToken, g_deviceID);
+
    int retryWait = (g_heartbeatBackoffSec > 3 ? g_heartbeatBackoffSec : 3);
    if(!g_initialSynced)
    {
@@ -853,10 +900,15 @@ void OnTimer()
    {
       SendHeartbeat(false);
    }
-   if(now - g_lastSync >= 60)
-      SendPositionsSync();
 
-   PollServerCommands();
+   if(g_initialSynced && TimeGMT() >= g_authBackoffUntil)
+   {
+      datetime nowAfterHB = TimeGMT();
+      if(nowAfterHB - g_lastSync >= 60 && nowAfterHB - g_lastSyncAttempt >= 15)
+         SendPositionsSync();
+      if(TimeGMT() >= g_authBackoffUntil && TimeGMT() >= g_pollBackoffUntil)
+         PollServerCommands();
+   }
    g_inTimer = false;
 }
 

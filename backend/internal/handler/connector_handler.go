@@ -384,7 +384,7 @@ func (h *ConnectorHandler) GetHealth(c *gin.Context) {
 func (h *ConnectorHandler) DownloadMT5Set(c *gin.Context) {
 	serverURL := h.publicBaseURL
 	if serverURL == "" {
-		serverURL = "https://ilatrading.com"
+		serverURL = "https://api.ilatrading.com"
 	}
 	filename, content, err := h.svc.BuildMT5SetContent(
 		c.Request.Context(),

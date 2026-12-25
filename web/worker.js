@@ -1,9 +1,10 @@
 /**
  * Worker tipis di atas Cloudflare Workers Static Assets (`web/out`).
  *
- * Hanya dieksekusi untuk rute transisi `/app/*` dan `/api/*` (via `run_worker_first`
- * di `wrangler.jsonc`), sehingga seluruh trafik halaman publik tetap dilayani langsung
- * oleh edge static assets tanpa konsumsi kuota Worker.
+ * Hanya dieksekusi untuk rute transisi `/app*`, `/daftar`, `/login`, dan proxy
+ * kompatibilitas konektor (`/api/v1/connector/*`, `/api/v1/connectors/*`) via
+ * `run_worker_first` di `wrangler.jsonc`. Rute lain (termasuk `/api/*` dashboard
+ * lama) dilayani langsung oleh edge static assets tanpa konsumsi kuota Worker.
  */
 export default {
   async fetch(request, env) {
@@ -15,10 +16,18 @@ export default {
       return Response.redirect(`https://app.ilatrading.com${rest}${url.search}`, 301)
     }
 
-    // 2. Proxy transparan `/api/*` ke `api.ilatrading.com` agar EA MT5 lama
-    // (`InpServerURL=https://ilatrading.com`) serta auto-updater Desktop/Android lama
+    // 2. Tautan undangan / masuk lama di apex (`/daftar`, `/login`) -> 301 ke `app.ilatrading.com`.
+    if (url.pathname === '/daftar' || url.pathname === '/login') {
+      return Response.redirect(`https://app.ilatrading.com${url.pathname}${url.search}`, 301)
+    }
+
+    // 3. Proxy transparan khusus protokol konektor & auto-updater lama ke `api.ilatrading.com`
+    // agar EA MT5 lama (`InpServerURL=https://ilatrading.com`) serta Desktop/Android lama
     // tetap berjalan mulus dan bisa menerima pembaruan otomatis tanpa unduh manual.
-    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+    if (
+      url.pathname.startsWith('/api/v1/connector/') ||
+      url.pathname.startsWith('/api/v1/connectors/')
+    ) {
       const target = new URL(`${url.pathname}${url.search}`, 'https://api.ilatrading.com')
       const headers = new Headers(request.headers)
       headers.set('host', 'api.ilatrading.com')
