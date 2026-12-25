@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '@/app/AppRoutes'
 import { TierLockPanel } from '@/components/ui/tier-lock'
+import { QuotaProgressBar, quotaUrgencyLevel } from '@/components/ui/quota-progress'
 import { AdminAuthContext, type AdminAuthContextValue } from '@/features/admin/admin-auth-context'
 import { AuthContext, type AuthContextValue } from '@/features/auth/auth-context'
 import { preRegisterApi, publicContentApi } from '@/lib/system-api'
@@ -139,7 +140,7 @@ describe('resolveAccessMode & Track A/B UI', () => {
     const opt3 = await screen.findByRole('radio', { name: /3 Akun/i })
     expect(screen.getByLabelText(/Harga normal \$35/i)).toBeTruthy()
     expect(screen.getByText(/2 akun broker aktif sekaligus/i)).toBeTruthy()
-    expect(screen.getByText(/Sisa 42 \/ 100 slot/i)).toBeTruthy()
+    expect(screen.getByText(/Sisa 42 slot dari 100/i)).toBeTruthy()
 
     fireEvent.click(opt3)
     expect(screen.getByLabelText(/Harga normal \$49/i)).toBeTruthy()
@@ -392,5 +393,23 @@ describe('resolveAccessMode & Track A/B UI', () => {
     const cta = screen.getByRole('link', { name: /Upgrade ke Plus/i })
     expect(cta.getAttribute('href')).toBe('/langganan?paket=plus&dari=ila3')
     expect(screen.queryByText(/Chart Setup/i)).toBeNull()
+  })
+
+  it('QuotaProgressBar memetakan 4 tingkat urgensi warna dan label sisa slot dengan benar', () => {
+    expect(quotaUrgencyLevel(80, 100)).toBe('high')
+    expect(quotaUrgencyLevel(40, 100)).toBe('medium')
+    expect(quotaUrgencyLevel(20, 100)).toBe('low')
+    expect(quotaUrgencyLevel(1, 100)).toBe('critical')
+    expect(quotaUrgencyLevel(0, 100)).toBe('critical')
+
+    const { rerender, container } = render(<QuotaProgressBar remaining={1} max={100} />)
+    expect(container.querySelector('[data-urgency="critical"]')).toBeTruthy()
+    expect(screen.getByText('Sisa 1 slot dari 100')).toBeTruthy()
+    expect(screen.getByText('99% terisi')).toBeTruthy()
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('99')
+
+    rerender(<QuotaProgressBar remaining={0} max={100} />)
+    expect(screen.getByText('Kuota penuh · 0 dari 100 slot')).toBeTruthy()
+    expect(screen.getByText('100% terisi')).toBeTruthy()
   })
 })

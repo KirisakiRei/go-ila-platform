@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Calendar, Check, ShieldAlert } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { QuotaProgressBar } from '@/components/ui/quota-progress'
 import { pickLang, usePublicLang } from '@/lib/public-lang'
 import type { PreRegisterPromoSummary, SocialLinks } from '@/types/system'
 
@@ -179,24 +180,25 @@ export function PreRegisterSection({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-300">
-              {formatLaunchWIBWithYear(launchAt, lang) && (
+            {formatLaunchWIBWithYear(launchAt, lang) && (
+              <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-300">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 tabular-nums">
                   <Calendar className="h-3.5 w-3.5 text-zinc-400" aria-hidden="true" />
                   {pickLang(lang, 'Launch:', 'Peluncuran:')}{' '}
                   {formatLaunchWIBWithYear(launchAt, lang)}
                 </span>
-              )}
-              {promo && promo.max_redemptions > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-400/10 px-3 py-1 font-medium tabular-nums text-emerald-300">
-                  {pickLang(
-                    lang,
-                    `${promo.remaining_quota} of ${promo.max_redemptions} free slots left`,
-                    `Sisa ${promo.remaining_quota} dari ${promo.max_redemptions} slot gratis`,
-                  )}
-                </span>
-              )}
-            </div>
+              </div>
+            )}
+
+            {promo && promo.max_redemptions > 0 && (
+              <QuotaProgressBar
+                remaining={promo.remaining_quota}
+                max={promo.max_redemptions}
+                variant="dark"
+                lang={lang}
+                className="max-w-md"
+              />
+            )}
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <a

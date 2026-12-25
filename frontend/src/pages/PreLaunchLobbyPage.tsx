@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import { Alert, Badge, Button, Skeleton } from '@/components/ui'
+import { QuotaProgressBar } from '@/components/ui/quota-progress'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { discordLinkApi } from '@/lib/api'
 import { preRegisterApi } from '@/lib/system-api'
@@ -240,27 +241,29 @@ export default function PreLaunchLobbyPage() {
 
             {/* Hero ringkas + Countdown */}
             <section className="space-y-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="max-w-xl space-y-1.5">
-                  <h1 className="text-balance text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
-                    {isClaimed ? 'Slot Pre-Register Anda sudah terkunci.' : singlePlanTitle}
-                  </h1>
-                  <p className="text-sm leading-relaxed text-muted-foreground">
-                    {isClaimed
-                      ? `Notifikasi pembukaan akses akan kami kirim ke ${user?.email ?? 'email Anda'}.`
+              <div className="max-w-xl space-y-1.5">
+                <h1 className="text-balance text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
+                  {isClaimed
+                    ? 'Slot Pre-Register Anda sudah terkunci.'
+                    : quotaExhausted
+                      ? 'Kuota Pre-Register telah penuh.'
+                      : singlePlanTitle}
+                </h1>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {isClaimed
+                    ? `Notifikasi pembukaan akses akan kami kirim ke ${user?.email ?? 'email Anda'}.`
+                    : quotaExhausted
+                      ? 'Slot gratis 1 bulan sudah habis. Akun Anda tetap siap masuk dashboard saat peluncuran.'
                       : 'Selesaikan verifikasi Discord untuk mengunci akses gratis bulan pertama mulai 1 Januari.'}
-                  </p>
-                </div>
-
-                {!isClaimed && data && data.max_redemptions > 0 && (
-                  <Badge
-                    variant="outline"
-                    className="border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-medium tabular-nums text-emerald-700 dark:text-emerald-400"
-                  >
-                    Sisa {data.remaining_quota} / {data.max_redemptions} slot
-                  </Badge>
-                )}
+                </p>
               </div>
+
+              {!isClaimed && data && data.max_redemptions > 0 && (
+                <QuotaProgressBar
+                  remaining={data.remaining_quota}
+                  max={data.max_redemptions}
+                />
+              )}
 
               {countdown && !countdown.reached && (
                 <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
