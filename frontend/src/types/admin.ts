@@ -297,6 +297,7 @@ export type PublicPlan = {
   description: string
   price_usd_cents: number
   compare_at_usd_cents?: number
+  min_price_usd_cents?: number
   discount_percent?: number
   fx_rate?: number
   estimated_idr?: number
@@ -352,20 +353,31 @@ export type AdminInvoiceItem = {
   id: string
   number: string
   user_id: string
+  user_name?: string
   user_email: string
   plan_code: string
+  billing_action?: string
+  replaced_plan_code?: string
   rail?: 'fiat' | 'crypto' | string
   payable_currency?: string
   amount_usd_cents: number
+  proration_usd_cents?: number
   discount_usd_cents: number
   credit_usd_cents: number
   total_usd_cents: number
   fx_rate?: number
+  amount_idr?: number
+  discount_idr?: number
+  credit_idr?: number
+  fee_idr?: number
   total_idr?: number
   status: 'pending' | 'paid' | 'expired' | 'cancelled' | 'refunded'
   coupon_code?: string
   gateway?: string
+  gateway_ref?: string
   payment_method?: string
+  payment_url?: string
+  va_number?: string
   payment_id?: string
   period_start: TimePair
   period_end: TimePair
@@ -433,28 +445,92 @@ export type CreditSummary = {
   history: CreditEntry[]
 }
 
+export type RevenueDay = {
+  date: string
+  paid_usd_cents: number
+  refund_usd_cents: number
+  net_usd_cents?: number
+  count: number
+}
+
+export type RevenuePlanRow = {
+  plan_code: string
+  count: number
+  paid_usd_cents: number
+  total_idr: number
+}
+
+export type RevenueActionRow = {
+  action: string
+  count: number
+  paid_usd_cents: number
+}
+
+export type RevenueRailRow = {
+  rail: string
+  count: number
+  paid_usd_cents: number
+  total_idr: number
+}
+
 export type RevenueReport = {
   from: TimePair
   to: TimePair
   gross_usd_cents: number
   refund_usd_cents: number
   net_usd_cents: number
-  daily: { date: string; paid_usd_cents: number; refund_usd_cents: number; count: number }[]
+  gross_idr?: number
+  refund_idr?: number
+  net_idr?: number
+  paid_invoice_count?: number
+  free_promo_count?: number
+  daily: RevenueDay[]
+  by_plan?: RevenuePlanRow[]
+  by_action?: RevenueActionRow[]
+  by_rail?: RevenueRailRow[]
+}
+
+export type TierBreakdownItem = {
+  tier: string
+  total: number
+  billing_active: number
+  invite_or_manual: number
+}
+
+export type RegistrationSourceBreakdown = {
+  pre_register: number
+  pre_register_claimed: number
+  invite: number
+  public: number
+}
+
+export type SubscriptionHealthBreakdown = {
+  active: number
+  scheduled: number
+  grace: number
+  scheduled_downgrade: number
+  not_renewed: number
+  not_renewed_in_period: number
+  churn_rate_percent: number
 }
 
 export type CustomerReport = {
   from: TimePair
   to: TimePair
+  total_users?: number
   new_users: number
   paid_users: number
   canceled: number
   trial_started: number
+  tier_breakdown?: TierBreakdownItem[]
+  sources?: RegistrationSourceBreakdown
+  subscriptions?: SubscriptionHealthBreakdown
 }
 
 export type CouponReport = {
   from: TimePair
   to: TimePair
-  items: { code: string; uses: number; discount_usd_cents: number }[]
+  items: { code: string; uses: number; free_uses?: number; discount_usd_cents: number }[]
 }
 
 export type OperationReport = {

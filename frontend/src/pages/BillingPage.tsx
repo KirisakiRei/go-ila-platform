@@ -157,6 +157,7 @@ export default function BillingPage() {
       {/* Tampilan Mobile (< lg) */}
       <BillingMobileView
         currentTier={currentTier}
+        tierExpiresAt={user?.tier_expires_at ?? null}
         plans={visiblePlans}
         plansLoading={plans.isLoading}
         subscription={subscription.data ?? null}
@@ -265,6 +266,45 @@ export default function BillingPage() {
             </CardContent>
           </Card>
         )}
+
+        {/* Status Tier Undangan / Manual (tanpa record langganan berbayar) */}
+        {!isPioneer && !isFreeTier && !subscription.data && (() => {
+          const activeAccounts = tierMaxAccounts(currentTier)
+          const endDate = user?.tier_expires_at ? formatDateWIB(user.tier_expires_at) : null
+          return (
+            <Card className="border-border bg-card">
+              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold tracking-tight text-foreground">
+                      Paket {tierLabel(currentTier)}
+                      {activeAccounts > 0 ? ` (${activeAccounts} akun)` : ''}
+                    </h3>
+                    <Badge
+                      variant="outline"
+                      className="border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300"
+                    >
+                      Aktif
+                    </Badge>
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {endDate
+                      ? `Aktif hingga ${endDate}. Setelah berakhir, perpanjang dari pilihan paket di bawah.`
+                      : 'Akses aktif tanpa batas waktu.'}
+                  </p>
+                </div>
+                {endDate && (
+                  <Button size="sm" asChild className="shrink-0 gap-1.5 text-xs font-semibold active:scale-[0.97]">
+                    <Link to={`/langganan/bayar?paket=${encodeURIComponent(currentTier)}`}>
+                      Perpanjang Paket
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          )
+        })()}
 
         {/* Langganan Aktif */}
         {!isPioneer && subscription.data && (() => {

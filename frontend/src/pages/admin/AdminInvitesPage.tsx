@@ -348,7 +348,14 @@ export default function AdminInvitesPage() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="text-xs uppercase">{row.tier}</TableCell>
+                      <TableCell className="text-xs">
+                        <span className="uppercase">{tierLabelAdmin(row.tier)}</span>
+                        {row.tier !== 'free' && row.tier !== 'pioneer' && (
+                          <span className="ml-1.5 text-[11px] text-muted-foreground">
+                            · {row.tier_duration_days && row.tier_duration_days > 0 ? `${row.tier_duration_days} hari` : 'Permanen'}
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="text-xs">
                         {row.used_count}/{row.max_uses}
                       </TableCell>
@@ -513,8 +520,11 @@ export default function AdminInvitesPage() {
               </div>
             </div>
             <p className="text-[12px] text-muted-foreground">
-              Kuota {created.invite.max_uses} akun · tier {created.invite.tier} · berlaku sampai{' '}
-              {formatDate(created.invite.expires_at)}
+              Kuota {created.invite.max_uses} akun · tier {tierLabelAdmin(created.invite.tier)}
+              {created.invite.tier !== 'free' && created.invite.tier !== 'pioneer'
+                ? ` (${created.invite.tier_duration_days && created.invite.tier_duration_days > 0 ? `aktif ${created.invite.tier_duration_days} hari` : 'tanpa batas'})`
+                : ''}{' '}
+              · tautan berlaku sampai {formatDate(created.invite.expires_at)}
             </p>
           </div>
         )}
@@ -556,14 +566,20 @@ function SetujuiPermohonanModal({
   onError: (msg: string) => void
 }) {
   const [tier, setTier] = useState('plus')
+  const [tierDurationDays, setTierDurationDays] = useState('30')
   const [expiresDays, setExpiresDays] = useState('7')
   const [note, setNote] = useState('')
+  const durationDisabled = tier === 'free' || tier === 'pioneer'
 
   const approve = useMutation({
     mutationFn: () => {
       if (!item) return Promise.reject(new Error('Permohonan tidak ditemukan'))
+      const parsedDuration = durationDisabled
+        ? 0
+        : Math.max(0, Math.min(365, Number.parseInt(tierDurationDays, 10) || 0))
       return inviteRequestApi.approve(item.id, {
         tier,
+        tier_duration_days: parsedDuration,
         expires_days: Math.max(1, Number(expiresDays) || 7),
         note: note.trim() || undefined,
       })
@@ -602,7 +618,20 @@ function SetujuiPermohonanModal({
               </Select>
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="approve-days">Berlaku (hari)</Label>
+              <Label htmlFor="approve-tier-duration">Durasi aktif tier (hari)</Label>
+              <Input
+                id="approve-tier-duration"
+                type="number"
+                min={0}
+                max={365}
+                disabled={durationDisabled}
+                placeholder="0 = permanen"
+                value={durationDisabled ? '0' : tierDurationDays}
+                onChange={(e) => setTierDurationDays(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="approve-days">Masa berlaku tautan (hari)</Label>
               <Input
                 id="approve-days"
                 type="number"
@@ -612,16 +641,21 @@ function SetujuiPermohonanModal({
                 onChange={(e) => setExpiresDays(e.target.value)}
               />
             </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="approve-note">Catatan internal (opsional)</Label>
+              <Input
+                id="approve-note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Kosong = nama pemohon"
+              />
+            </div>
           </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="approve-note">Catatan internal (opsional)</Label>
-            <Input
-              id="approve-note"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Kosong = otomatis pakai nama pemohon"
-            />
-          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {durationDisabled
+              ? 'Tier Free/Pioneer tidak memakai batas durasi.'
+              : 'Isi 30 untuk 1 bulan aktif (otomatis turun ke Free saat habis agar user berlangganan). Isi 0 untuk tanpa batas.'}
+          </p>
           <p className="text-[11px] text-muted-foreground">
             Tautan akan dikunci 1× pakai khusus untuk <span className="font-mono">{item.email}</span>{' '}
             dan otomatis masuk antrean email bila SMTP server aktif.
@@ -653,18 +687,24 @@ function BuatUndanganModal({
   onError: (pesan: string) => void
 }) {
   const [tier, setTier] = useState('plus')
+  const [tierDurationDays, setTierDurationDays] = useState('30')
   const [maxUses, setMaxUses] = useState('1')
   const [hari, setHari] = useState('7')
   const [email, setEmail] = useState('')
   const [note, setNote] = useState('')
+  const durationDisabled = tier === 'free' || tier === 'pioneer'
 
   const buat = useMutation({
     mutationFn: () => {
       const kuota = Number.parseInt(maxUses, 10)
       const masaHari = Number.parseInt(hari, 10)
+      const parsedDuration = durationDisabled
+        ? 0
+        : Math.max(0, Math.min(365, Number.parseInt(tierDurationDays, 10) || 0))
       const expires = new Date(Date.now() + masaHari * 24 * 60 * 60 * 1000).toISOString()
       return inviteApi.create({
         tier,
+        tier_duration_days: parsedDuration,
         max_uses: Number.isFinite(kuota) ? kuota : 1,
         expires_at: expires,
         email: email.trim() || undefined,
@@ -694,6 +734,19 @@ function BuatUndanganModal({
             </Select>
           </div>
           <div className="flex flex-col gap-1">
+            <Label htmlFor="durasi-tier-undangan">Durasi aktif tier (hari)</Label>
+            <Input
+              id="durasi-tier-undangan"
+              type="number"
+              min={0}
+              max={365}
+              disabled={durationDisabled}
+              placeholder="0 = permanen"
+              value={durationDisabled ? '0' : tierDurationDays}
+              onChange={(e) => setTierDurationDays(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
             <Label htmlFor="kuota-undangan">Kuota akun</Label>
             <Input
               id="kuota-undangan"
@@ -704,7 +757,7 @@ function BuatUndanganModal({
             />
           </div>
           <div className="flex flex-col gap-1">
-            <Label htmlFor="hari-undangan">Berlaku (hari)</Label>
+            <Label htmlFor="hari-undangan">Masa berlaku tautan (hari)</Label>
             <Input
               id="hari-undangan"
               type="number"
@@ -714,7 +767,7 @@ function BuatUndanganModal({
               onChange={(e) => setHari(e.target.value)}
             />
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="col-span-2 flex flex-col gap-1">
             <Label htmlFor="email-undangan">Khusus surel (opsional)</Label>
             <Input
               id="email-undangan"
@@ -725,6 +778,11 @@ function BuatUndanganModal({
             />
           </div>
         </div>
+        <p className="text-[11px] text-muted-foreground">
+          {durationDisabled
+            ? 'Tier Free/Pioneer tidak memakai batas durasi.'
+            : 'Durasi tier dihitung sejak akun mendaftar (mis. 30 hari → otomatis turun ke Free saat habis agar user berlangganan). Isi 0 untuk tanpa batas.'}
+        </p>
         <div className="flex flex-col gap-1">
           <Label htmlFor="catatan-undangan">Catatan (opsional)</Label>
           <Input

@@ -403,6 +403,36 @@ func (r *billingRepository) DowngradeExpired(ctx context.Context, at time.Time) 
 			ids = append(ids, row.UserID)
 		}
 	}
+
+	// Turunkan juga akun dengan tier berdurasi (mis. undangan atau ubah tier manual)
+	// yang tidak terikat langganan aktif/tenggang saat tier_expires_at sudah lewat.
+	var expiredUsers []model.User
+	subActiveOrGrace := r.db.WithContext(ctx).Model(&model.SubscriptionRecord{}).
+		Select("user_id").
+		Where("status IN ?", []string{model.SubStatusActive, model.SubStatusGrace})
+	if err := r.db.WithContext(ctx).
+		Select("id").
+		Where("tier NOT IN ? AND tier_expires_at IS NOT NULL AND tier_expires_at <= ? AND id NOT IN (?)",
+			[]string{model.TierFree, model.TierPioneer}, at, subActiveOrGrace).
+		Find(&expiredUsers).Error; err != nil {
+		return nil, fmt.Errorf("membaca akun tier kedaluwarsa: %w", err)
+	}
+	for _, u := range expiredUsers {
+		res := r.db.WithContext(ctx).Model(&model.User{}).
+			Where("id = ? AND tier NOT IN ?", u.ID, []string{model.TierFree, model.TierPioneer}).
+			Updates(map[string]any{
+				"tier":            model.TierFree,
+				"tier_expires_at": nil,
+				"grace_until":     nil,
+				"runner_dirty_at": time.Now().UTC(),
+			})
+		if res.Error != nil {
+			return nil, fmt.Errorf("menurunkan tier akun kedaluwarsa: %w", res.Error)
+		}
+		if res.RowsAffected > 0 {
+			ids = append(ids, u.ID)
+		}
+	}
 	return ids, nil
 }
 
@@ -447,8 +477,26 @@ func (r *billingRepository) FindCouponByCode(ctx context.Context, code string) (
 	return &row, nil
 }
 
+// InvoiceUserBrief adalah identitas ringkas pemilik tagihan untuk daftar invoice admin.
+type InvoiceUserBrief struct {
+	ID    string `gorm:"column:id"`
+	Name  string `gorm:"column:name"`
+	Email string `gorm:"column:email"`
+}
+
+func (r *billingRepository) applyAdminInvoiceSearch(ctx context.Context, query *gorm.DB, q string) *gorm.DB {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return query
+	}
+	like := "%" + strings.ToLower(q) + "%"
+	userSubquery := r.db.WithContext(ctx).Model(&model.User{}).Select("id").
+		Where("LOWER(email) LIKE ? OR LOWER(name) LIKE ?", like, like)
+	return query.Where("LOWER(number) LIKE ? OR user_id = ? OR user_id IN (?)", like, q, userSubquery)
+}
+
 // ListInvoicesByStatus membaca tagihan lintas pengguna untuk panel admin.
-// q mencocokkan nomor invoice atau id pengguna.
+// q mencocokkan nomor invoice, id pengguna, email, atau nama pengguna.
 func (r *billingRepository) ListInvoicesByStatus(ctx context.Context, status, q string, limit int) ([]model.Invoice, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
@@ -457,10 +505,7 @@ func (r *billingRepository) ListInvoicesByStatus(ctx context.Context, status, q 
 	if status != "" {
 		query = query.Where("status = ?", status)
 	}
-	if q = strings.TrimSpace(q); q != "" {
-		like := "%" + q + "%"
-		query = query.Where("number LIKE ? OR user_id = ?", like, q)
-	}
+	query = r.applyAdminInvoiceSearch(ctx, query, q)
 
 	var rows []model.Invoice
 	if err := query.Order("created_at DESC").Limit(limit).Find(&rows).Error; err != nil {
@@ -481,10 +526,7 @@ func (r *billingRepository) ListInvoicesByStatusPaged(ctx context.Context, statu
 	if status != "" {
 		query = query.Where("status = ?", status)
 	}
-	if q = strings.TrimSpace(q); q != "" {
-		like := "%" + q + "%"
-		query = query.Where("number LIKE ? OR user_id = ?", like, q)
-	}
+	query = r.applyAdminInvoiceSearch(ctx, query, q)
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -496,6 +538,26 @@ func (r *billingRepository) ListInvoicesByStatusPaged(ctx context.Context, statu
 		return nil, 0, fmt.Errorf("membaca daftar invoice: %w", err)
 	}
 	return rows, total, nil
+}
+
+// FindInvoiceUsersByIDs membaca nama dan email pemilik tagihan dalam satu query batch.
+func (r *billingRepository) FindInvoiceUsersByIDs(ctx context.Context, userIDs []string) (map[string]InvoiceUserBrief, error) {
+	out := make(map[string]InvoiceUserBrief, len(userIDs))
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	var rows []InvoiceUserBrief
+	err := r.db.WithContext(ctx).Model(&model.User{}).
+		Select("id, name, email").
+		Where("id IN ?", userIDs).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca pemilik invoice: %w", err)
+	}
+	for _, row := range rows {
+		out[row.ID] = row
+	}
+	return out, nil
 }
 
 // FindLatestPaymentsByInvoiceIDs mengambil ID pembayaran terbaru untuk tiap invoice

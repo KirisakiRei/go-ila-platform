@@ -52,7 +52,7 @@ export function AdminTabs<T extends string>({
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="flex flex-wrap items-center gap-1 border-b border-border"
+        className="flex flex-wrap items-center gap-1 overflow-y-hidden scrollbar-none shadow-[inset_0_-1px_0_hsl(var(--border))]"
       >
         {tabs.map((tab, idx) => {
           const active = tab.id === activeTab
@@ -73,7 +73,7 @@ export function AdminTabs<T extends string>({
               onClick={() => onChange(tab.id)}
               onKeyDown={(e) => onKeyDown(e, idx)}
               className={cn(
-                '-mb-px inline-flex min-h-[44px] items-center gap-2 border-b-2 px-3.5 py-2.5 text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'inline-flex min-h-[44px] items-center gap-2 border-b-2 px-3.5 py-2.5 text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 active
                   ? 'border-foreground text-foreground'
                   : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',

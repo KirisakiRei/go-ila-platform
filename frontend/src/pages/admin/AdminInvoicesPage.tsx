@@ -1,7 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronDown, ExternalLink, ReceiptText, RotateCcw } from 'lucide-react'
 import { adminInvoiceApi } from '@/lib/admin-api'
-import { dollarsToCents, formatIDR, formatInvoice, formatUSD } from '@/features/admin/lib/format'
+import {
+  dollarsToCents,
+  formatDateWIB,
+  formatIDR,
+  formatInvoice,
+  formatUSD,
+} from '@/features/admin/lib/format'
 import { useDebouncedValue } from '@/features/admin/hooks/use-debounce'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import {
@@ -12,10 +20,10 @@ import {
   Badge,
   Button,
   Card,
+  Drawer,
   EmptyState,
   Input,
   Label,
-  Modal,
   PageHeader,
   Pagination,
   Select,
@@ -37,13 +45,49 @@ const STATUS_TEXT: Record<string, string> = {
   refunded: 'Direfund',
 }
 
+const PLAN_LABELS: Record<string, string> = {
+  free: 'Free',
+  basic: 'Basic',
+  plus: 'Plus 2 Akun',
+  plus_3: 'Plus 3 Akun',
+  plus_5: 'Plus 5 Akun',
+  plus_10: 'Plus 10 Akun',
+  pro: 'Pro',
+  ultimate: 'Ultimate',
+  pioneer: 'Pioneer',
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  new: 'Langganan baru',
+  renew: 'Perpanjangan',
+  upgrade: 'Upgrade paket',
+  downgrade: 'Turun paket',
+}
+
+function formatPlanLabel(code: string | undefined): string {
+  if (!code) return '—'
+  return PLAN_LABELS[code.toLowerCase()] ?? code.toUpperCase()
+}
+
+function formatActionLabel(invoice: AdminInvoiceItem): string {
+  const action = invoice.billing_action || 'new'
+  if (action === 'upgrade' && invoice.replaced_plan_code) {
+    return `Upgrade dari ${formatPlanLabel(invoice.replaced_plan_code)}`
+  }
+  return ACTION_LABELS[action] ?? action
+}
+
+function formatRailLabel(invoice: AdminInvoiceItem): string {
+  if (invoice.total_usd_cents === 0 && invoice.coupon_code) return 'Promo gratis'
+  if (invoice.rail === 'crypto') return 'Crypto · USDT'
+  if (invoice.rail === 'fiat') return 'Fiat · IDR'
+  return invoice.rail || '—'
+}
+
 /**
- * AdminInvoicesPage adalah buku tagihan.
- *
- * Dua kekuasaan ada di sini: mencatat pembayaran manual (transfer bank) dan
- * mencatat refund. Keduanya mengubah uang, jadi keduanya wajib beralasan dan
- * tercatat di jejak audit. Refund tidak menurunkan tier otomatis; mencabut
- * akses adalah keputusan bisnis terpisah.
+ * AdminInvoicesPage menampilkan daftar tagihan lintas pengguna dengan drawer
+ * rincian lengkap. Aksi pelunasan manual dan pencatatan refund diletakkan di
+ * dalam drawer detail agar admin memeriksa isi tagihan terlebih dahulu.
  */
 export default function AdminInvoicesPage() {
   const queryClient = useQueryClient()
@@ -79,7 +123,7 @@ export default function AdminInvoicesPage() {
     onSuccess: () => {
       setNotice({
         kind: 'success',
-        text: 'Pembayaran manual dicatat. Hak paket diberikan sesuai periode invoice.',
+        text: 'Pembayaran manual dicatat. Paket aktif sesuai periode tagihan.',
       })
       setSelected(null)
       invalidate()
@@ -101,7 +145,7 @@ export default function AdminInvoicesPage() {
     onSuccess: () => {
       setNotice({
         kind: 'success',
-        text: 'Refund dicatat. Tier tidak berubah otomatis.',
+        text: 'Refund dicatat di pembukuan. Tier pengguna tidak berubah otomatis.',
       })
       setSelected(null)
       invalidate()
@@ -117,7 +161,7 @@ export default function AdminInvoicesPage() {
     <>
       <PageHeader
         title="Tagihan"
-        description="Pembayaran manual dan refund dicatat di sini; keduanya meninggalkan jejak audit."
+        description="Periksa rincian transaksi, status pembayaran, kupon, dan periode aktif setiap tagihan pengguna."
       />
 
       <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
@@ -125,17 +169,17 @@ export default function AdminInvoicesPage() {
       <Card className="p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Input
-            placeholder="Cari nomor invoice atau ID pengguna"
-            aria-label="Cari invoice"
+            placeholder="Cari nomor tagihan, nama, email, atau ID pengguna"
+            aria-label="Cari tagihan"
             value={search}
             onChange={(event) => {
               setSearch(event.target.value)
               setPage(1)
             }}
-            className="min-w-[200px] flex-1"
+            className="min-w-[220px] flex-1"
           />
           <Select
-            aria-label="Filter status invoice"
+            aria-label="Filter status tagihan"
             value={status}
             onChange={(event) => {
               setStatus(event.target.value)
@@ -147,6 +191,7 @@ export default function AdminInvoicesPage() {
             <option value="pending">Menunggu bayar</option>
             <option value="paid">Lunas</option>
             <option value="expired">Kedaluwarsa</option>
+            <option value="cancelled">Dibatalkan</option>
             <option value="refunded">Direfund</option>
           </Select>
           {hasFilter && (
@@ -173,8 +218,8 @@ export default function AdminInvoicesPage() {
           title="Belum ada tagihan"
           description={
             hasFilter
-              ? 'Tidak ada invoice yang cocok dengan filter saat ini.'
-              : 'Invoice muncul setelah pengguna checkout.'
+              ? 'Tidak ada tagihan yang cocok dengan filter saat ini.'
+              : 'Tagihan muncul setelah pengguna membuat pesanan paket.'
           }
         />
       )}
@@ -184,49 +229,77 @@ export default function AdminInvoicesPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nomor</TableHead>
+                <TableHead>Tagihan</TableHead>
+                <TableHead>Pengguna</TableHead>
                 <TableHead>Paket</TableHead>
                 <TableHead className="text-right">Total</TableHead>
-                <TableHead className="hidden md:table-cell">Periode</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">Tindakan</TableHead>
+                <TableHead className="text-right">Aksi</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell className="text-xs font-medium">{row.number}</TableCell>
-                  <TableCell className="text-xs uppercase">{row.plan_code}</TableCell>
-                  <TableCell className="text-right text-xs tabular-nums">
-                    <span>{formatUSD(row.total_usd_cents)}</span>
-                    {row.rail === 'fiat' && row.total_idr ? (
-                      <span className="block text-[11px] text-muted-foreground">
-                        Fiat · {formatIDR(row.total_idr)}
+                <TableRow
+                  key={row.id}
+                  onClick={() => setSelected(row)}
+                  className="cursor-pointer transition-colors hover:bg-secondary/40"
+                >
+                  <TableCell className="whitespace-nowrap">
+                    <span className="font-mono text-xs font-semibold text-foreground">
+                      {row.number}
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground tabular-nums">
+                      {formatInvoice(row.created_at.wib)}
+                    </span>
+                  </TableCell>
+                  <TableCell className="max-w-[220px]">
+                    <span className="block truncate text-xs font-medium text-foreground">
+                      {row.user_name || row.user_email || row.user_id}
+                    </span>
+                    {row.user_name && row.user_email ? (
+                      <span className="block truncate text-[11px] text-muted-foreground">
+                        {row.user_email}
                       </span>
-                    ) : row.rail === 'crypto' ? (
-                      <span className="block text-[11px] text-muted-foreground">Crypto · USDT</span>
                     ) : null}
                   </TableCell>
-                  <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
-                    {formatInvoice(row.period_start.wib)} → {formatInvoice(row.period_end.wib)}
+                  <TableCell className="whitespace-nowrap">
+                    <span className="text-xs font-medium text-foreground">
+                      {formatPlanLabel(row.plan_code)}
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      {formatActionLabel(row)}
+                    </span>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
+                    <span className="font-medium text-foreground">
+                      {formatUSD(row.total_usd_cents)}
+                    </span>
+                    {row.rail === 'fiat' && row.total_idr ? (
+                      <span className="block text-[11px] text-muted-foreground">
+                        {formatIDR(row.total_idr)}
+                      </span>
+                    ) : row.coupon_code && row.total_usd_cents === 0 ? (
+                      <span className="block text-[11px] text-muted-foreground">
+                        Kupon {row.coupon_code}
+                      </span>
+                    ) : (
+                      <span className="block text-[11px] text-muted-foreground">
+                        {formatRailLabel(row)}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Badge variant={row.status === 'paid' ? 'solid' : 'default'}>
                       {STATUS_TEXT[row.status] ?? row.status}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-right">
-                    {row.status === 'pending' && can('billing.manual') ? (
-                      <Button size="sm" variant="outline" onClick={() => setSelected(row)}>
-                        Catat pembayaran
-                      </Button>
-                    ) : row.status === 'paid' && can('billing.refund') ? (
-                      <Button size="sm" variant="outline" onClick={() => setSelected(row)}>
-                        Refund
-                      </Button>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    )}
+                  <TableCell
+                    className="whitespace-nowrap text-right"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <Button size="sm" variant="outline" onClick={() => setSelected(row)}>
+                      Detail
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -239,7 +312,7 @@ export default function AdminInvoicesPage() {
                 totalPages={totalPages}
                 shown={rows.length}
                 total={totalItems}
-                unit="invoice"
+                unit="tagihan"
                 pageSize={perPage}
                 onPageChange={setPage}
                 onPageSizeChange={(next) => {
@@ -252,23 +325,17 @@ export default function AdminInvoicesPage() {
         </Card>
       )}
 
-      {selected?.status === 'pending' && (
-        <MarkPaidModal
+      {selected && (
+        <InvoiceDetailDrawer
           key={selected.id}
           invoice={selected}
-          pending={markPaid.isPending}
+          canMarkPaid={can('billing.manual')}
+          canRefund={can('billing.refund')}
+          markPaidPending={markPaid.isPending}
+          refundPending={refund.isPending}
           onClose={() => setSelected(null)}
-          onSubmit={(amount, note) => markPaid.mutate({ id: selected.id, amount, note })}
-        />
-      )}
-
-      {selected?.status === 'paid' && (
-        <RefundModal
-          key={selected.id}
-          invoice={selected}
-          pending={refund.isPending}
-          onClose={() => setSelected(null)}
-          onSubmit={(amount, reason, paymentId) =>
+          onMarkPaid={(amount, note) => markPaid.mutate({ id: selected.id, amount, note })}
+          onRefund={(amount, reason, paymentId) =>
             refund.mutate({ id: selected.id, amount, reason, paymentId })
           }
         />
@@ -277,128 +344,361 @@ export default function AdminInvoicesPage() {
   )
 }
 
-function MarkPaidModal({
-  invoice,
-  pending,
-  onClose,
-  onSubmit,
-}: {
-  invoice: AdminInvoiceItem
-  pending: boolean
-  onClose: () => void
-  onSubmit: (amount: number, note: string) => void
-}) {
-  const [amount, setAmount] = useState(String(invoice.total_usd_cents / 100))
-  const [note, setNote] = useState('')
-
+function DetailRow({ label, value, mono }: { label: string; value: ReactNode; mono?: boolean }) {
   return (
-    <Modal
-      open
-      onClose={pending ? () => {} : onClose}
-      title={`Catat pembayaran manual — ${invoice.number}`}
-      description="Hanya untuk transfer yang sudah masuk. Nominal di bawah total tagihan akan ditolak."
-      size="md"
-    >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="manual-amount">Nominal diterima (USD, contoh: 3 atau 5)</Label>
-          <Input
-            id="manual-amount"
-            value={amount}
-            inputMode="decimal"
-            onChange={(event) => setAmount(event.target.value)}
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="manual-note">Catatan / bukti transfer</Label>
-          <Input id="manual-note" value={note} onChange={(event) => setNote(event.target.value)} />
-        </div>
-      </div>
-      <div className="flex justify-end gap-2 border-t border-border pt-4">
-        <Button size="sm" variant="outline" onClick={onClose} disabled={pending}>
-          Batal
-        </Button>
-        <Button
-          size="sm"
-          disabled={pending || note.trim().length < 3 || dollarsToCents(amount) <= 0}
-          onClick={() => onSubmit(dollarsToCents(amount), note)}
-        >
-          {pending ? 'Menyimpan...' : 'Tandai lunas'}
-        </Button>
-      </div>
-    </Modal>
+    <div className="flex items-start justify-between gap-4 py-1.5 text-xs">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd
+        className={`min-w-0 text-right font-medium text-foreground break-all tabular-nums ${
+          mono ? 'font-mono text-[11.5px]' : ''
+        }`}
+      >
+        {value}
+      </dd>
+    </div>
   )
 }
 
-function RefundModal({
+function InvoiceDetailDrawer({
   invoice,
-  pending,
+  canMarkPaid,
+  canRefund,
+  markPaidPending,
+  refundPending,
   onClose,
-  onSubmit,
+  onMarkPaid,
+  onRefund,
 }: {
   invoice: AdminInvoiceItem
-  pending: boolean
+  canMarkPaid: boolean
+  canRefund: boolean
+  markPaidPending: boolean
+  refundPending: boolean
   onClose: () => void
-  onSubmit: (amount: number, reason: string, paymentId: string) => void
+  onMarkPaid: (amount: number, note: string) => void
+  onRefund: (amount: number, reason: string, paymentId: string) => void
 }) {
-  const [amount, setAmount] = useState(String(invoice.total_usd_cents / 100))
-  const [reason, setReason] = useState('')
-  const [paymentId, setPaymentId] = useState(invoice.payment_id ?? '')
+  const [manualOpen, setManualOpen] = useState(false)
+  const [manualAmount, setManualAmount] = useState(String(invoice.total_usd_cents / 100))
+  const [manualNote, setManualNote] = useState('')
+
+  const [refundOpen, setRefundOpen] = useState(false)
+  const [refundAmount, setRefundAmount] = useState(String(invoice.total_usd_cents / 100))
+  const [refundReason, setRefundReason] = useState('')
+  const [refundPaymentId, setRefundPaymentId] = useState(invoice.payment_id ?? '')
+
+  const busy = markPaidPending || refundPending
+  const showManualSection = invoice.status === 'pending' && canMarkPaid
+  const showRefundSection =
+    invoice.status === 'paid' && invoice.total_usd_cents > 0 && canRefund
+
+  const hasFiatBreakdown =
+    invoice.rail === 'fiat' &&
+    Boolean(invoice.total_idr || invoice.amount_idr || invoice.fx_rate)
 
   return (
-    <Modal
+    <Drawer
       open
-      onClose={pending ? () => {} : onClose}
-      title={`Catat refund — ${invoice.number}`}
-      description="Refund tidak menurunkan tier secara otomatis. Total refund tidak boleh melebihi nilai pembayaran."
-      size="md"
+      onClose={busy ? () => {} : onClose}
+      size="lg"
+      title={
+        <div className="flex flex-wrap items-center gap-2">
+          <ReceiptText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <span className="font-mono">{invoice.number}</span>
+          <Badge variant={invoice.status === 'paid' ? 'solid' : 'default'}>
+            {STATUS_TEXT[invoice.status] ?? invoice.status}
+          </Badge>
+        </div>
+      }
+      description={`${formatPlanLabel(invoice.plan_code)} · ${formatActionLabel(invoice)}`}
+      footer={
+        <div className="flex items-center justify-between gap-2">
+          <Link
+            to={`/admin/users/${invoice.user_id}`}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground underline-offset-4 hover:underline"
+          >
+            <span>Buka profil pengguna</span>
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+          <Button type="button" size="sm" variant="outline" onClick={onClose} disabled={busy}>
+            Tutup
+          </Button>
+        </div>
+      }
     >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="refund-amount">Nominal refund (USD, contoh: 3)</Label>
-          <Input
-            id="refund-amount"
-            value={amount}
-            inputMode="decimal"
-            onChange={(event) => setAmount(event.target.value)}
-          />
+      <div className="space-y-5">
+        {/* Ringkasan nominal utama */}
+        <div className="rounded-xl border border-border bg-secondary/30 p-4">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            Total tagihan
+          </p>
+          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+              {formatUSD(invoice.total_usd_cents)}
+            </p>
+            {invoice.rail === 'fiat' && invoice.total_idr ? (
+              <p className="text-sm font-medium text-muted-foreground tabular-nums">
+                {formatIDR(invoice.total_idr)}
+              </p>
+            ) : (
+              <Badge variant="outline" className="text-[11px]">
+                {formatRailLabel(invoice)}
+              </Badge>
+            )}
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Periode aktif: {formatDateWIB(invoice.period_start.utc)} –{' '}
+            {formatDateWIB(invoice.period_end.utc)}
+          </p>
         </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="refund-payment">ID pembayaran</Label>
-          <Input
-            id="refund-payment"
-            value={paymentId}
-            placeholder={invoice.payment_id ? undefined : 'Masukkan ID pembayaran'}
-            onChange={(event) => setPaymentId(event.target.value)}
-            className="font-mono text-xs"
-          />
-          {invoice.payment_id && (
-            <span className="text-xs text-muted-foreground">Terisi otomatis dari transaksi lunas.</span>
-          )}
-        </div>
-        <div className="flex flex-col gap-1 sm:col-span-2">
-          <Label htmlFor="refund-reason">Alasan (minimal 5 karakter)</Label>
-          <Input id="refund-reason" value={reason} onChange={(event) => setReason(event.target.value)} />
-        </div>
+
+        {/* Pemilik tagihan */}
+        <section className="space-y-1.5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Pemilik tagihan
+          </h3>
+          <dl className="divide-y divide-border/60 rounded-lg border border-border px-3.5 py-1">
+            <DetailRow label="Nama" value={invoice.user_name || '—'} />
+            <DetailRow label="Email" value={invoice.user_email || '—'} />
+            <DetailRow label="ID pengguna" value={invoice.user_id} mono />
+          </dl>
+        </section>
+
+        {/* Rincian harga */}
+        <section className="space-y-1.5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Rincian harga
+          </h3>
+          <dl className="divide-y divide-border/60 rounded-lg border border-border px-3.5 py-1">
+            <DetailRow label="Harga dasar paket" value={formatUSD(invoice.amount_usd_cents)} />
+            {invoice.discount_usd_cents > 0 && (
+              <DetailRow
+                label={invoice.coupon_code ? `Diskon kupon ${invoice.coupon_code}` : 'Diskon kupon'}
+                value={`-${formatUSD(invoice.discount_usd_cents)}`}
+              />
+            )}
+            {invoice.proration_usd_cents && invoice.proration_usd_cents > 0 ? (
+              <DetailRow
+                label="Potongan prorata"
+                value={`-${formatUSD(invoice.proration_usd_cents)}`}
+              />
+            ) : null}
+            {invoice.credit_usd_cents > 0 && (
+              <DetailRow
+                label="Pemakaian saldo kredit"
+                value={`-${formatUSD(invoice.credit_usd_cents)}`}
+              />
+            )}
+            <DetailRow label="Total akhir USD" value={formatUSD(invoice.total_usd_cents)} />
+            {hasFiatBreakdown && (
+              <>
+                {invoice.fx_rate ? (
+                  <DetailRow
+                    label="Kurs acuan"
+                    value={`1 USD = ${formatIDR(Math.round(invoice.fx_rate))}`}
+                  />
+                ) : null}
+                {invoice.amount_idr ? (
+                  <DetailRow label="Subtotal IDR" value={formatIDR(invoice.amount_idr)} />
+                ) : null}
+                {invoice.discount_idr ? (
+                  <DetailRow label="Diskon IDR" value={`-${formatIDR(invoice.discount_idr)}`} />
+                ) : null}
+                {invoice.credit_idr ? (
+                  <DetailRow label="Saldo kredit IDR" value={`-${formatIDR(invoice.credit_idr)}`} />
+                ) : null}
+                {invoice.fee_idr ? (
+                  <DetailRow label="Biaya pembayaran" value={formatIDR(invoice.fee_idr)} />
+                ) : null}
+                {invoice.total_idr ? (
+                  <DetailRow label="Total akhir IDR" value={formatIDR(invoice.total_idr)} />
+                ) : null}
+              </>
+            )}
+          </dl>
+        </section>
+
+        {/* Pembayaran dan jadwal */}
+        <section className="space-y-1.5">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Pembayaran dan waktu
+          </h3>
+          <dl className="divide-y divide-border/60 rounded-lg border border-border px-3.5 py-1">
+            <DetailRow label="Kanal" value={formatRailLabel(invoice)} />
+            <DetailRow label="Metode bayar" value={invoice.payment_method || '—'} />
+            <DetailRow label="Penyedia gateway" value={invoice.gateway || '—'} />
+            {invoice.gateway_ref && (
+              <DetailRow label="Referensi gateway" value={invoice.gateway_ref} mono />
+            )}
+            {invoice.va_number && <DetailRow label="Nomor VA" value={invoice.va_number} mono />}
+            {invoice.coupon_code && (
+              <DetailRow label="Kode kupon" value={invoice.coupon_code} mono />
+            )}
+            {invoice.payment_id && (
+              <DetailRow label="ID pembayaran" value={invoice.payment_id} mono />
+            )}
+            <DetailRow label="Dibuat pada" value={`${formatInvoice(invoice.created_at.wib)} WIB`} />
+            <DetailRow label="Batas bayar" value={`${formatInvoice(invoice.expires_at.wib)} WIB`} />
+            {invoice.paid_at && (
+              <DetailRow label="Lunas pada" value={`${formatInvoice(invoice.paid_at.wib)} WIB`} />
+            )}
+            <DetailRow
+              label="Masa aktif paket"
+              value={`${formatInvoice(invoice.period_start.wib)} – ${formatInvoice(invoice.period_end.wib)}`}
+            />
+          </dl>
+        </section>
+
+        {/* Pelunasan manual untuk tagihan pending */}
+        {showManualSection && (
+          <section className="rounded-lg border border-border bg-secondary/20">
+            <button
+              type="button"
+              aria-expanded={manualOpen}
+              onClick={() => setManualOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left text-xs font-semibold text-foreground transition-colors hover:bg-secondary/40"
+            >
+              <span>Catat pembayaran manual</span>
+              <ChevronDown
+                className={`h-4 w-4 text-muted-foreground transition-transform ${manualOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+            {manualOpen && (
+              <div className="space-y-3 border-t border-border px-3.5 py-3">
+                <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                  Gunakan hanya jika dana transfer sudah masuk. Nominal di bawah total tagihan akan ditolak sistem.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="manual-amount" className="text-xs">
+                      Nominal diterima USD
+                    </Label>
+                    <Input
+                      id="manual-amount"
+                      value={manualAmount}
+                      inputMode="decimal"
+                      placeholder="Contoh: 3 atau 5"
+                      onChange={(event) => setManualAmount(event.target.value)}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="manual-note" className="text-xs">
+                      Catatan bukti transfer
+                    </Label>
+                    <Input
+                      id="manual-note"
+                      value={manualNote}
+                      placeholder="Nomor referensi atau nama pengirim"
+                      onChange={(event) => setManualNote(event.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={
+                      markPaidPending ||
+                      manualNote.trim().length < 3 ||
+                      dollarsToCents(manualAmount) <= 0
+                    }
+                    onClick={() => onMarkPaid(dollarsToCents(manualAmount), manualNote.trim())}
+                  >
+                    {markPaidPending ? 'Menyimpan…' : 'Tandai lunas'}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Pencatatan refund manual — terlipat sebagai aksi sekunder */}
+        {showRefundSection && (
+          <section className="rounded-lg border border-border/80 bg-secondary/15">
+            <button
+              type="button"
+              aria-expanded={refundOpen}
+              onClick={() => setRefundOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary/40 hover:text-foreground"
+            >
+              <span className="flex items-center gap-2">
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Pencatatan refund manual</span>
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${refundOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+            {refundOpen && (
+              <div className="space-y-3 border-t border-border px-3.5 py-3">
+                <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                  Mencatat pengembalian dana pada pembukuan admin. Aksi ini tidak mengirim dana otomatis ke gateway dan tidak mengubah tier pengguna secara otomatis.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="refund-amount" className="text-xs">
+                      Nominal refund USD
+                    </Label>
+                    <Input
+                      id="refund-amount"
+                      value={refundAmount}
+                      inputMode="decimal"
+                      onChange={(event) => setRefundAmount(event.target.value)}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor="refund-payment" className="text-xs">
+                      ID pembayaran
+                    </Label>
+                    <Input
+                      id="refund-payment"
+                      value={refundPaymentId}
+                      placeholder={invoice.payment_id ? undefined : 'Masukkan ID pembayaran'}
+                      onChange={(event) => setRefundPaymentId(event.target.value)}
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1 sm:col-span-2">
+                    <Label htmlFor="refund-reason" className="text-xs">
+                      Alasan pencatatan refund
+                    </Label>
+                    <Input
+                      id="refund-reason"
+                      value={refundReason}
+                      placeholder="Minimal 5 karakter untuk jejak audit"
+                      onChange={(event) => setRefundReason(event.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={
+                      refundPending ||
+                      refundReason.trim().length < 5 ||
+                      refundPaymentId.trim() === '' ||
+                      dollarsToCents(refundAmount) <= 0
+                    }
+                    onClick={() =>
+                      onRefund(
+                        dollarsToCents(refundAmount),
+                        refundReason.trim(),
+                        refundPaymentId.trim(),
+                      )
+                    }
+                  >
+                    {refundPending ? 'Memproses…' : 'Catat refund'}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
       </div>
-      <div className="flex justify-end gap-2 border-t border-border pt-4">
-        <Button size="sm" variant="outline" onClick={onClose} disabled={pending}>
-          Batal
-        </Button>
-        <Button
-          size="sm"
-          variant="destructive"
-          disabled={
-            pending ||
-            reason.trim().length < 5 ||
-            paymentId.trim() === '' ||
-            dollarsToCents(amount) <= 0
-          }
-          onClick={() => onSubmit(dollarsToCents(amount), reason, paymentId.trim())}
-        >
-          {pending ? 'Memproses...' : 'Catat refund'}
-        </Button>
-      </div>
-    </Modal>
+    </Drawer>
   )
 }

@@ -364,7 +364,7 @@ export default function AdminSignalPairDetailPage() {
                       )
                     }
                     className={cn(
-                      'relative -mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors',
+                      'relative inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors',
                       isSelected
                         ? 'border-foreground text-foreground'
                         : 'border-transparent text-muted-foreground hover:text-foreground',

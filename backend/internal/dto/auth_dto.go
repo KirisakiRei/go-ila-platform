@@ -82,6 +82,7 @@ type UserResponse struct {
 	Phone              string  `json:"phone"`
 	Role               string  `json:"role"`
 	Tier               string  `json:"tier"`
+	TierExpiresAt      *string `json:"tier_expires_at,omitempty"`
 	RegistrationSource string  `json:"registration_source,omitempty"`
 	// IdleWarning memutuskan apakah modal "masih di sini?" ditampilkan.
 	// Batas diam di server tidak terpengaruh nilai ini (plans/23 §5).

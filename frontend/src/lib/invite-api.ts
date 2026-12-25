@@ -7,6 +7,7 @@ import type { Tier } from '@/types/api'
 export type InvitePublic = {
   valid: boolean
   tier: Tier
+  tier_duration_days?: number
   expires_at: string
   sisa_kuota: number
   email_terkunci: boolean
@@ -18,6 +19,7 @@ export type InviteItem = {
   prefix: string
   email: string
   tier: Tier
+  tier_duration_days?: number
   max_uses: number
   used_count: number
   sisa_kuota: number
@@ -76,6 +78,7 @@ export const inviteApi = {
     requestList<InviteItem>('/admin/invites', { query }),
   create: (payload: {
     tier?: string
+    tier_duration_days?: number
     max_uses: number
     expires_at?: string
     email?: string
@@ -98,7 +101,10 @@ export const inviteRequestApi = {
         ...(params?.per_page ? { per_page: params.per_page } : {}),
       },
     }),
-  approve: (id: string, payload?: { tier?: string; expires_days?: number; note?: string }) =>
+  approve: (
+    id: string,
+    payload?: { tier?: string; tier_duration_days?: number; expires_days?: number; note?: string },
+  ) =>
     request<ApprovedInviteRequestResult>(`/admin/invite-requests/${id}/approve`, {
       method: 'POST',
       body: payload ?? {},

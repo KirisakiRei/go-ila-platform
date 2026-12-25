@@ -197,3 +197,64 @@ func TestPromoteActiveUsersToPioneerAndProtectDowngrade(t *testing.T) {
 		t.Fatalf("tier u-active-1 berubah jadi %s setelah DowngradeExpired", u1After.Tier)
 	}
 }
+
+func TestDowngradeExpiredHandlesTimeLimitedInviteUsers(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("buka sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&model.User{}, &model.SubscriptionRecord{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+
+	now := time.Now().UTC()
+	past := now.Add(-time.Hour)
+	future := now.Add(24 * time.Hour)
+
+	users := []model.User{
+		// Undangan Plus 30 hari yang sudah lewat -> harus turun ke free.
+		{Base: model.Base{ID: "u-exp"}, Email: "exp@test.id", Username: "uexp", PasswordHash: "x", Name: "Exp", Role: "user", Status: model.UserStatusActive, Tier: model.TierPlus, TierExpiresAt: &past},
+		// Undangan Plus yang masih aktif -> tetap plus.
+		{Base: model.Base{ID: "u-ok"}, Email: "ok@test.id", Username: "uok", PasswordHash: "x", Name: "Ok", Role: "user", Status: model.UserStatusActive, Tier: model.TierPlus, TierExpiresAt: &future},
+		// Undangan Plus permanen (TierExpiresAt nil) -> tetap plus.
+		{Base: model.Base{ID: "u-perm"}, Email: "perm@test.id", Username: "uperm", PasswordHash: "x", Name: "Perm", Role: "user", Status: model.UserStatusActive, Tier: model.TierPlus},
+		// User dengan langganan masih dalam grace 1 hari -> tidak boleh langsung diturunkan.
+		{Base: model.Base{ID: "u-grace"}, Email: "grace@test.id", Username: "ugrace", PasswordHash: "x", Name: "Grace", Role: "user", Status: model.UserStatusActive, Tier: model.TierPlus, TierExpiresAt: &past},
+	}
+	for i := range users {
+		if err := db.Create(&users[i]).Error; err != nil {
+			t.Fatalf("create user: %v", err)
+		}
+	}
+	if err := db.Create(&model.SubscriptionRecord{
+		ID:                 "sub-grace-1",
+		UserID:             "u-grace",
+		PlanCode:           model.TierPlus,
+		Status:             model.SubStatusGrace,
+		CurrentPeriodStart: now.AddDate(0, -1, 0),
+		CurrentPeriodEnd:   now.Add(-24 * time.Hour),
+	}).Error; err != nil {
+		t.Fatalf("create grace sub: %v", err)
+	}
+
+	repo := NewBillingRepository(db)
+	ids, err := repo.DowngradeExpired(context.Background(), now)
+	if err != nil {
+		t.Fatalf("DowngradeExpired error: %v", err)
+	}
+	if len(ids) != 1 || ids[0] != "u-exp" {
+		t.Fatalf("downgraded ids = %v, ingin [u-exp]", ids)
+	}
+
+	var expAfter, okAfter, permAfter, graceAfter model.User
+	_ = db.Where("id = ?", "u-exp").First(&expAfter).Error
+	_ = db.Where("id = ?", "u-ok").First(&okAfter).Error
+	_ = db.Where("id = ?", "u-perm").First(&permAfter).Error
+	_ = db.Where("id = ?", "u-grace").First(&graceAfter).Error
+	if expAfter.Tier != model.TierFree || expAfter.TierExpiresAt != nil {
+		t.Fatalf("u-exp harus free tanpa expiry, dapat tier=%s exp=%v", expAfter.Tier, expAfter.TierExpiresAt)
+	}
+	if okAfter.Tier != model.TierPlus || permAfter.Tier != model.TierPlus || graceAfter.Tier != model.TierPlus {
+		t.Fatalf("user aktif/permanen/grace tidak boleh turun: ok=%s perm=%s grace=%s", okAfter.Tier, permAfter.Tier, graceAfter.Tier)
+	}
+}

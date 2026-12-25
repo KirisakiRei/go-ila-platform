@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Eye } from 'lucide-react'
+import { ChevronDown, Eye, ShieldCheck } from 'lucide-react'
 import { computeDiscountPercent, PricingCardGrid } from '@/components/pricing/PricingCardGrid'
 import { adminPlanApi } from '@/lib/admin-api'
 import { dollarsToCents, formatIDR, formatUSD } from '@/features/admin/lib/format'
@@ -39,7 +39,13 @@ export default function AdminPlansPage() {
   const [compareAt, setCompareAt] = useState('')
   const [reason, setReason] = useState('')
   const [guard, setGuard] = useState('')
+  const [guardOpen, setGuardOpen] = useState(false)
   const [notice, setNotice] = useState<AdminNotice | null>(null)
+
+  const editingPlan = useMemo(
+    () => (editing ? data?.find((plan) => plan.code === editing) ?? null : null),
+    [data, editing],
+  )
 
   const parsedPriceCents = useMemo(() => (price.trim() ? dollarsToCents(price) : 0), [price])
   const parsedCompareAtCents = useMemo(
@@ -80,6 +86,7 @@ export default function AdminPlansPage() {
       setPrice('')
       setCompareAt('')
       setGuard('')
+      setGuardOpen(false)
       setReason('')
       void queryClient.invalidateQueries({ queryKey: ['admin', 'plans'] })
       void queryClient.invalidateQueries({ queryKey: ['public', 'plans'] })
@@ -117,7 +124,7 @@ export default function AdminPlansPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Eye className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                <CardTitle className="text-sm">Pratinjau Kartu Pricing (Tampilan User)</CardTitle>
+                <CardTitle className="text-sm">Pratinjau Kartu Harga · Tampilan Pengguna</CardTitle>
               </div>
               <Badge variant="outline" className="text-[11px]">
                 Interaktif · klik 2 / 3 / 5 / 10 Akun
@@ -247,7 +254,7 @@ export default function AdminPlansPage() {
                       <dd>
                         {maxIla3Num < 0
                           ? plan.ila3_coming_soon
-                            ? 'Semua pair (Under Dev)'
+                            ? 'Semua pair · Segera'
                             : 'Tanpa batas'
                           : maxIla3Num > 0
                             ? `${maxIla3Num} pair`
@@ -270,6 +277,7 @@ export default function AdminPlansPage() {
                             : '',
                         )
                         setGuard('')
+                        setGuardOpen(false)
                         setReason('')
                       }}
                     >
@@ -285,36 +293,38 @@ export default function AdminPlansPage() {
 
       <Modal
         open={Boolean(editing)}
-        onClose={() => setEditing(null)}
+        onClose={() => {
+          setEditing(null)
+          setGuardOpen(false)
+        }}
         title={
           editing
-            ? `Ubah Harga Paket ${data.find((p) => p.code === editing)?.name ?? editing}`
+            ? `Ubah Harga Paket ${editingPlan?.name ?? editing}`
             : 'Ubah Harga'
         }
-        description="Harga di sini menjadi acuan katalog publik dan invoice berikutnya. Invoice yang sudah terbit tidak berubah."
+        description="Harga baru langsung berlaku di katalog publik dan tagihan berikutnya. Tagihan lama tidak berubah."
         size="md"
       >
         {editing && (
           <div className="space-y-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`price-${editing}`}>Harga jual (USD, contoh: 3 atau 5.50)</Label>
+              <Label htmlFor={`price-${editing}`}>Harga jual USD</Label>
               <Input
                 id={`price-${editing}`}
                 value={price}
                 inputMode="decimal"
+                placeholder="Contoh: 3 atau 5.50"
                 onChange={(event) => setPrice(event.target.value)}
               />
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`compare-${editing}`}>
-                Harga coret / sebelum diskon (USD, opsional — kosongkan atau 0 untuk nonaktif)
-              </Label>
+              <Label htmlFor={`compare-${editing}`}>Harga coret sebelum diskon USD</Label>
               <Input
                 id={`compare-${editing}`}
                 value={compareAt}
                 inputMode="decimal"
-                placeholder="Contoh: 9"
+                placeholder="Opsional · kosongkan atau isi 0 untuk nonaktif"
                 onChange={(event) => setCompareAt(event.target.value)}
               />
               {compareAtInvalid ? (
@@ -337,30 +347,72 @@ export default function AdminPlansPage() {
               ) : null}
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`guard-${editing}`}>
-                Batas bawah harga (USD, opsional — contoh: 1.50)
-              </Label>
-              <Input
-                id={`guard-${editing}`}
-                value={guard}
-                inputMode="decimal"
-                placeholder="Kosongkan jika tidak mengubah batas bawah"
-                onChange={(event) => setGuard(event.target.value)}
-              />
+            <div className="rounded-lg border border-border bg-secondary/25">
+              <button
+                type="button"
+                aria-expanded={guardOpen}
+                onClick={() => setGuardOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-secondary/50"
+              >
+                <span className="flex items-center gap-2">
+                  <ShieldCheck className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>Pengaman harga minimum</span>
+                  {editingPlan?.min_price_usd_cents ? (
+                    <Badge variant="outline" className="text-[10.5px] font-normal tabular-nums">
+                      Aktif {formatUSD(editingPlan.min_price_usd_cents)}
+                    </Badge>
+                  ) : null}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${guardOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+              {guardOpen && (
+                <div className="space-y-2 border-t border-border px-3 py-3">
+                  <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                    Menahan harga jual dan total setelah diskon agar tidak turun di bawah nominal ini. Voucher dengan izin checkout gratis tetap dapat melewati batas ini.
+                  </p>
+                  <div className="flex flex-col gap-1">
+                    <Label htmlFor={`guard-${editing}`} className="text-xs">
+                      Batas bawah baru USD
+                    </Label>
+                    <Input
+                      id={`guard-${editing}`}
+                      value={guard}
+                      inputMode="decimal"
+                      placeholder={
+                        editingPlan?.min_price_usd_cents
+                          ? `Biarkan kosong untuk tetap ${formatUSD(editingPlan.min_price_usd_cents)}`
+                          : 'Contoh: 1.50 · biarkan kosong bila tidak diubah'
+                      }
+                      onChange={(event) => setGuard(event.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`reason-${editing}`}>Alasan perubahan (min. 10 karakter)</Label>
+              <Label htmlFor={`reason-${editing}`}>Alasan perubahan</Label>
               <Input
                 id={`reason-${editing}`}
                 value={reason}
+                placeholder="Minimal 10 karakter untuk catatan audit"
                 onChange={(event) => setReason(event.target.value)}
               />
             </div>
 
             <div className="flex justify-end gap-2 border-t border-border pt-4">
-              <Button variant="outline" size="sm" type="button" onClick={() => setEditing(null)}>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={() => {
+                  setEditing(null)
+                  setGuardOpen(false)
+                }}
+              >
                 Batal
               </Button>
               <Button

@@ -210,11 +210,12 @@ func (s *inviteRequestService) Approve(ctx context.Context, actor AdminActor, id
 	}
 
 	created, err := s.invites.Create(ctx, actor, dto.CreateInviteRequest{
-		Tier:      tier,
-		MaxUses:   1,
-		ExpiresAt: now.Add(time.Duration(expiresDays) * 24 * time.Hour),
-		Email:     row.Email,
-		Note:      note,
+		Tier:             tier,
+		TierDurationDays: req.TierDurationDays,
+		MaxUses:          1,
+		ExpiresAt:        now.Add(time.Duration(expiresDays) * 24 * time.Hour),
+		Email:            row.Email,
+		Note:             note,
 	})
 	if err != nil {
 		return nil, err
@@ -252,10 +253,11 @@ func (s *inviteRequestService) Approve(ctx context.Context, actor AdminActor, id
 			TargetType: "invite_request", TargetID: row.ID,
 			RequestID: actor.RequestID,
 			After: map[string]any{
-				"email":        row.Email,
-				"invite_id":    created.ID,
-				"tier":         tier,
-				"email_queued": emailQueued,
+				"email":              row.Email,
+				"invite_id":          created.ID,
+				"tier":               tier,
+				"tier_duration_days": created.TierDurationDays,
+				"email_queued":       emailQueued,
 			},
 		}); err != nil {
 			return nil, err

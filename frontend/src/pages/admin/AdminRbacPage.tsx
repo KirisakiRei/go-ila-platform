@@ -73,7 +73,7 @@ export default function AdminRbacPage() {
         description="Atur kewenangan tiap role dan tugaskan role ke akun pengelola. Perubahan berlaku seketika untuk sesi berikutnya."
       />
 
-      <div role="tablist" aria-label="Kelola RBAC" className="flex gap-1 border-b border-border">
+      <div role="tablist" aria-label="Kelola RBAC" className="flex gap-1 overflow-x-auto overflow-y-hidden scrollbar-none shadow-[inset_0_-1px_0_hsl(var(--border))]">
         {TABS.map((item) => {
           const active = tab === item.key
           return (
@@ -86,7 +86,7 @@ export default function AdminRbacPage() {
               id={`rbac-tab-${item.key}`}
               onClick={() => switchTab(item.key)}
               className={cn(
-                '-mb-px inline-flex items-center gap-2 border-b-2 px-3 py-2 text-[13px] transition-colors',
+                'inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] transition-colors',
                 active
                   ? 'border-foreground font-semibold text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground',

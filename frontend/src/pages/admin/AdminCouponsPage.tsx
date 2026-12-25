@@ -1,7 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminCouponApi } from '@/lib/admin-api'
-import { dollarsToCents, formatInvoice, formatPercent, formatUSD } from '@/features/admin/lib/format'
+import {
+  dollarsToCents,
+  formatDateWIB,
+  formatInvoice,
+  formatPercent,
+  formatUSD,
+} from '@/features/admin/lib/format'
 import { useDebouncedValue } from '@/features/admin/hooks/use-debounce'
 import { Can } from '@/features/admin/components/Can'
 import {
@@ -12,10 +19,10 @@ import {
   Badge,
   Button,
   Card,
+  Drawer,
   EmptyState,
   Input,
   Label,
-  Modal,
   PageHeader,
   Pagination,
   Select,
@@ -49,6 +56,11 @@ const PLAN_LABEL: Record<string, string> = Object.fromEntries(
   PLAN_OPTIONS.map((p) => [p.code, p.label]),
 )
 
+type RequirementEntry = {
+  short: string
+  detail: string
+}
+
 function parsePlanCodes(raw: string): string[] {
   return raw
     .split(',')
@@ -67,6 +79,80 @@ function toDatetimeLocalValue(iso?: string): string {
 function centsToDollarString(cents?: number): string {
   if (!cents || cents <= 0) return ''
   return (cents / 100).toFixed(2)
+}
+
+function buildRequirements(row: CouponItem): RequirementEntry[] {
+  const list: RequirementEntry[] = []
+  if (row.first_purchase_only) {
+    list.push({ short: 'Pembelian ke-1', detail: 'Khusus transaksi berbayar pertama' })
+  }
+  if (row.require_verified_email) {
+    list.push({ short: 'Email terverifikasi', detail: 'Email akun harus sudah terverifikasi' })
+  }
+  if (row.require_discord_link) {
+    list.push(
+      row.min_discord_age_days > 0
+        ? {
+            short: `Discord ≥${row.min_discord_age_days} hari`,
+            detail: `Akun Discord tertaut dengan usia minimal ${row.min_discord_age_days} hari`,
+          }
+        : {
+            short: 'Akun Discord',
+            detail: 'Wajib menautkan akun Discord',
+          },
+    )
+  }
+  if (row.require_discord_member) {
+    list.push({ short: 'Member Discord', detail: 'Wajib menjadi anggota server Discord komunitas' })
+  }
+  if (row.prevent_repeat_free_promo) {
+    list.push({
+      short: 'Anti klaim ulang',
+      detail: 'Akun atau Discord ID yang pernah klaim promo $0 tidak bisa mengulang',
+    })
+  }
+  return list
+}
+
+function formatWIBParts(utcIso?: string): { dayMonth: string; year: string; time: string } | null {
+  if (!utcIso) return null
+  const date = new Date(utcIso)
+  if (Number.isNaN(date.getTime())) return null
+  const parts = new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Jakarta',
+  }).formatToParts(date)
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+  return {
+    dayMonth: `${get('day')} ${get('month')}`,
+    year: get('year'),
+    time: `${get('hour')}:${get('minute')}`,
+  }
+}
+
+function formatValidityRange(row: CouponItem): { primary: string; secondary: string } {
+  const start = formatWIBParts(row.starts_at.utc)
+  const end = formatWIBParts(row.ends_at.utc)
+  if (!start || !end) {
+    return {
+      primary: formatInvoice(row.starts_at.wib),
+      secondary: `sampai ${formatInvoice(row.ends_at.wib)}`,
+    }
+  }
+  const sameDay = start.dayMonth === end.dayMonth && start.year === end.year
+  const sameYear = start.year === end.year
+  const primary = sameDay
+    ? `${start.dayMonth} ${start.year}`
+    : sameYear
+      ? `${start.dayMonth} – ${end.dayMonth} ${end.year}`
+      : `${start.dayMonth} ${start.year} – ${end.dayMonth} ${end.year}`
+  const secondary = `${start.time} – ${end.time} WIB`
+  return { primary, secondary }
 }
 
 export default function AdminCouponsPage() {
@@ -106,11 +192,16 @@ export default function AdminCouponsPage() {
       }),
   })
 
+  const closeEditor = () => {
+    setCreating(false)
+    setEditing(null)
+  }
+
   return (
     <>
       <PageHeader
         title="Kupon & Voucher Promo"
-        description="Atur voucher diskon, promo gratis bersyarat Discord, batas stok, dan target paket. Perubahan tidak memengaruhi invoice yang sudah terbit."
+        description="Atur voucher diskon, promo gratis bersyarat Discord, batas stok, dan target paket. Perubahan tidak memengaruhi tagihan yang sudah terbit."
         actions={
           <Can permission="billing.voucher">
             <Button size="sm" onClick={() => setCreating(true)}>
@@ -122,32 +213,19 @@ export default function AdminCouponsPage() {
 
       <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
-      <Modal
-        open={creating || editing !== null}
-        onClose={() => {
-          setCreating(false)
-          setEditing(null)
-        }}
-        title={editing ? `Ubah Voucher ${editing.code}` : 'Buat Voucher Baru'}
-        description="Atur potongan, target paket, kuota, dan syarat verifikasi akun secara terpisah."
-        size="xl"
-      >
-        <CouponForm
+      {(creating || editing !== null) && (
+        <CouponEditorDrawer
           key={editing?.id ?? 'new'}
           initial={editing}
+          onClose={closeEditor}
           onDone={(msg) => {
-            setCreating(false)
-            setEditing(null)
+            closeEditor()
             setNotice({ kind: 'success', text: msg })
             invalidate()
           }}
-          onCancel={() => {
-            setCreating(false)
-            setEditing(null)
-          }}
           onError={(message) => setNotice({ kind: 'error', text: message })}
         />
-      </Modal>
+      )}
 
       <Card className="mb-4 p-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -189,149 +267,143 @@ export default function AdminCouponsPage() {
         />
       ) : (
         <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Voucher</TableHead>
-                  <TableHead>Potongan</TableHead>
-                  <TableHead>Target Paket</TableHead>
-                  <TableHead>Syarat</TableHead>
-                  <TableHead className="text-right">Kuota</TableHead>
-                  <TableHead>Masa Berlaku</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row) => {
-                  const planCodes = parsePlanCodes(row.applies_to_plans)
-                  const reqChips: string[] = []
-                  if (row.first_purchase_only) reqChips.push('Pembelian ke-1')
-                  if (row.require_verified_email) reqChips.push('Email')
-                  if (row.require_discord_link) {
-                    reqChips.push(
-                      row.min_discord_age_days > 0
-                        ? `Discord >=${row.min_discord_age_days}h`
-                        : 'Discord',
-                    )
-                  }
-                  if (row.require_discord_member) reqChips.push('Member Server')
-                  if (row.prevent_repeat_free_promo) reqChips.push('Anti Klaim Ulang')
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Voucher</TableHead>
+                <TableHead>Potongan</TableHead>
+                <TableHead>Target Paket</TableHead>
+                <TableHead>Syarat</TableHead>
+                <TableHead className="text-right">Kuota</TableHead>
+                <TableHead>Masa Berlaku</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Aksi</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => {
+                const planCodes = parsePlanCodes(row.applies_to_plans)
+                const reqs = buildRequirements(row)
+                const visibleReqs = reqs.slice(0, 2)
+                const hiddenCount = reqs.length - visibleReqs.length
+                const validity = formatValidityRange(row)
 
-                  return (
-                    <TableRow key={row.id}>
-                      <TableCell className="max-w-[220px]">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-xs font-semibold text-foreground">
-                            {row.code}
-                          </span>
-                          {row.allow_free_checkout && (
-                            <Badge
-                              variant="outline"
-                              className="border-emerald-500/40 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-400"
-                            >
-                              $0 Gratis
-                            </Badge>
-                          )}
-                          {row.show_on_pricing && (
-                            <Badge variant="outline" className="text-[10px]">
-                              Tampil di Pricing
-                            </Badge>
-                          )}
-                        </div>
-                        {row.description && (
-                          <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
-                            {row.description}
-                          </p>
-                        )}
-                      </TableCell>
-
-                      <TableCell className="whitespace-nowrap font-medium tabular-nums">
-                        {row.discount_type === 'percent'
-                          ? formatPercent(row.discount_value)
-                          : formatUSD(row.discount_value)}
-                      </TableCell>
-
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {planCodes.length === 0 ? (
-                            <Badge variant="muted" className="text-[10.5px]">
-                              Semua Paket
-                            </Badge>
-                          ) : (
-                            planCodes.map((code) => (
-                              <Badge key={code} variant="outline" className="text-[10.5px]">
-                                {PLAN_LABEL[code] ?? code}
-                              </Badge>
-                            ))
-                          )}
-                        </div>
-                      </TableCell>
-
-                      <TableCell>
-                        {reqChips.length === 0 ? (
-                          <span className="text-[11.5px] text-muted-foreground">Umum</span>
-                        ) : (
-                          <div className="flex flex-wrap gap-1">
-                            {reqChips.map((chip) => (
-                              <Badge key={chip} variant="muted" className="text-[10px]">
-                                {chip}
-                              </Badge>
-                            ))}
-                          </div>
-                        )}
-                      </TableCell>
-
-                      <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
-                        <span className="font-semibold text-foreground">{row.redeemed}</span>
-                        <span className="text-muted-foreground">
-                          {' '}
-                          / {row.max_redemptions > 0 ? row.max_redemptions : 'Tanpa batas'}
+                return (
+                  <TableRow key={row.id}>
+                    <TableCell className="max-w-[220px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-xs font-semibold text-foreground">
+                          {row.code}
                         </span>
-                      </TableCell>
+                        {row.allow_free_checkout && (
+                          <Badge
+                            variant="outline"
+                            className="border-emerald-500/40 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-400"
+                          >
+                            $0 Gratis
+                          </Badge>
+                        )}
+                        {row.show_on_pricing && (
+                          <Badge variant="outline" className="text-[10px]">
+                            Tampil di Harga
+                          </Badge>
+                        )}
+                      </div>
+                      {row.description && (
+                        <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
+                          {row.description}
+                        </p>
+                      )}
+                    </TableCell>
 
-                      <TableCell className="whitespace-nowrap text-[11.5px] text-muted-foreground">
-                        <div>{formatInvoice(row.starts_at.wib)}</div>
-                        <div>s/d {formatInvoice(row.ends_at.wib)}</div>
-                      </TableCell>
+                    <TableCell className="whitespace-nowrap font-medium tabular-nums">
+                      {row.discount_type === 'percent'
+                        ? formatPercent(row.discount_value)
+                        : formatUSD(row.discount_value)}
+                    </TableCell>
 
-                      <TableCell>
-                        <Badge variant={row.status === 'active' ? 'solid' : 'default'}>
-                          {STATUS_TEXT[row.status] ?? row.status}
-                        </Badge>
-                      </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {planCodes.length === 0 ? (
+                          <Badge variant="muted" className="text-[10.5px]">
+                            Semua Paket
+                          </Badge>
+                        ) : (
+                          planCodes.map((code) => (
+                            <Badge key={code} variant="outline" className="text-[10.5px]">
+                              {PLAN_LABEL[code] ?? code}
+                            </Badge>
+                          ))
+                        )}
+                      </div>
+                    </TableCell>
 
-                      <TableCell className="whitespace-nowrap text-right">
-                        <Can permission="billing.voucher">
-                          <div className="flex justify-end gap-1.5">
+                    <TableCell className="whitespace-nowrap">
+                      {reqs.length === 0 ? (
+                        <span className="text-[11.5px] text-muted-foreground">Umum</span>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          {visibleReqs.map((req) => (
+                            <Badge key={req.short} variant="muted" className="text-[10.5px]">
+                              {req.short}
+                            </Badge>
+                          ))}
+                          {hiddenCount > 0 && (
+                            <RequirementsOverflowBadge count={hiddenCount} items={reqs} />
+                          )}
+                        </div>
+                      )}
+                    </TableCell>
+
+                    <TableCell className="whitespace-nowrap text-right text-xs tabular-nums">
+                      <span className="font-semibold text-foreground">{row.redeemed}</span>
+                      <span className="text-muted-foreground">
+                        {' '}
+                        / {row.max_redemptions > 0 ? row.max_redemptions : 'Tanpa batas'}
+                      </span>
+                    </TableCell>
+
+                    <TableCell className="whitespace-nowrap tabular-nums">
+                      <div className="text-xs font-medium text-foreground">{validity.primary}</div>
+                      <div className="text-[11px] text-muted-foreground">{validity.secondary}</div>
+                      {row.activation_starts_at?.utc && (
+                        <div className="mt-0.5 text-[10.5px] text-muted-foreground">
+                          Aktif mulai {formatDateWIB(row.activation_starts_at.utc)}
+                        </div>
+                      )}
+                    </TableCell>
+
+                    <TableCell className="whitespace-nowrap">
+                      <Badge variant={row.status === 'active' ? 'solid' : 'default'}>
+                        {STATUS_TEXT[row.status] ?? row.status}
+                      </Badge>
+                    </TableCell>
+
+                    <TableCell className="whitespace-nowrap text-right">
+                      <Can permission="billing.voucher">
+                        <div className="flex justify-end gap-1.5">
+                          <Button size="sm" variant="outline" onClick={() => setEditing(row)}>
+                            Ubah
+                          </Button>
+                          {(row.status === 'active' || row.status === 'scheduled') && (
                             <Button
                               size="sm"
-                              variant="outline"
-                              onClick={() => setEditing(row)}
+                              variant="ghost"
+                              className="text-destructive hover:text-destructive"
+                              isLoading={disable.isPending}
+                              onClick={() => disable.mutate(row.id)}
                             >
-                              Ubah
+                              Hentikan
                             </Button>
-                            {(row.status === 'active' || row.status === 'scheduled') && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="text-destructive hover:text-destructive"
-                                isLoading={disable.isPending}
-                                onClick={() => disable.mutate(row.id)}
-                              >
-                                Hentikan
-                              </Button>
-                            )}
-                          </div>
-                        </Can>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
+                          )}
+                        </div>
+                      </Can>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
           {totalItems > 0 && (
             <div className="border-t border-border px-4 py-3">
               <Pagination
@@ -351,6 +423,158 @@ export default function AdminCouponsPage() {
           )}
         </Card>
       )}
+    </>
+  )
+}
+
+function RequirementsOverflowBadge({
+  count,
+  items,
+}: {
+  count: number
+  items: RequirementEntry[]
+}) {
+  const [open, setOpen] = useState(false)
+  const [coords, setCoords] = useState<{ top: number; left: number; placeAbove: boolean }>({
+    top: 0,
+    left: 0,
+    placeAbove: false,
+  })
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
+  const openTimerRef = useRef<number | null>(null)
+  const closeTimerRef = useRef<number | null>(null)
+  const popoverId = useId()
+
+  const clearTimers = () => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current)
+      openTimerRef.current = null
+    }
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }
+
+  const updateCoords = () => {
+    const el = triggerRef.current
+    if (!el || typeof window === 'undefined') return
+    const rect = el.getBoundingClientRect()
+    const popoverWidth = 272
+    const placeAbove = window.innerHeight - rect.bottom < 200 && rect.top > 200
+    const left = Math.min(
+      Math.max(12, rect.left),
+      Math.max(12, window.innerWidth - popoverWidth - 12),
+    )
+    const top = placeAbove ? rect.top - 8 : rect.bottom + 8
+    setCoords({ top, left, placeAbove })
+  }
+
+  const openNow = () => {
+    clearTimers()
+    updateCoords()
+    setOpen(true)
+  }
+
+  const scheduleOpen = () => {
+    clearTimers()
+    if (open) return
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null
+      updateCoords()
+      setOpen(true)
+    }, 250)
+  }
+
+  const scheduleClose = () => {
+    clearTimers()
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null
+      setOpen(false)
+    }, 140)
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (
+        triggerRef.current &&
+        !triggerRef.current.contains(target) &&
+        (!popoverRef.current || !popoverRef.current.contains(target))
+      ) {
+        setOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    const handleScrollOrResize = () => setOpen(false)
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('scroll', handleScrollOrResize, true)
+    window.addEventListener('resize', handleScrollOrResize)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('scroll', handleScrollOrResize, true)
+      window.removeEventListener('resize', handleScrollOrResize)
+    }
+  }, [open])
+
+  useEffect(() => () => clearTimers(), [])
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
+        aria-label={`Lihat semua ${items.length} syarat voucher`}
+        onMouseEnter={scheduleOpen}
+        onMouseLeave={scheduleClose}
+        onFocus={openNow}
+        onBlur={scheduleClose}
+        onClick={() => (open ? setOpen(false) : openNow())}
+        className="inline-flex h-5 items-center rounded-full border border-border bg-secondary/70 px-1.5 text-[10.5px] font-semibold text-foreground tabular-nums transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        +{count}
+      </button>
+
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            id={popoverId}
+            role="tooltip"
+            onMouseEnter={clearTimers}
+            onMouseLeave={scheduleClose}
+            style={{
+              position: 'fixed',
+              top: coords.top,
+              left: coords.left,
+              transform: coords.placeAbove ? 'translateY(-100%)' : undefined,
+            }}
+            className="ui-tooltip-enter z-[60] w-[272px] rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-lg"
+          >
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Semua syarat klaim · {items.length}
+            </p>
+            <ul className="mt-2 space-y-1.5">
+              {items.map((item) => (
+                <li key={item.short} className="text-xs leading-snug">
+                  <span className="font-medium text-foreground">{item.short}</span>
+                  <span className="block text-[11px] text-muted-foreground">{item.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </div>,
+          document.body,
+        )}
     </>
   )
 }
@@ -400,15 +624,15 @@ function CheckboxRow({
   )
 }
 
-function CouponForm({
+function CouponEditorDrawer({
   initial,
+  onClose,
   onDone,
-  onCancel,
   onError,
 }: {
   initial: CouponItem | null
+  onClose: () => void
   onDone: (message: string) => void
-  onCancel?: () => void
   onError: (message: string) => void
 }) {
   const isEdit = Boolean(initial)
@@ -545,291 +769,308 @@ function CouponForm({
     (!isEdit || reason.trim().length > 0)
 
   return (
-    <div className="space-y-6">
-      {/* Bagian 1: Identitas & Masa Berlaku */}
-      <section className="space-y-3">
-        <SectionHeading
-          step="1"
-          title="Identitas & Masa Berlaku"
-          desc="Kode voucher dan rentang waktu aktifnya promo."
-        />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="coupon-code">Kode Voucher</Label>
-            <Input
-              id="coupon-code"
-              placeholder="Contoh: JANUARIPLUS"
-              value={code}
-              className="font-mono uppercase"
-              onChange={(event) => setCode(event.target.value.toUpperCase())}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="coupon-desc">Deskripsi Internal / Ringkas</Label>
-            <Input
-              id="coupon-desc"
-              placeholder="Contoh: Promo Plus gratis 1 bulan pertama"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="coupon-start">Mulai Berlaku</Label>
-            <Input
-              id="coupon-start"
-              type="datetime-local"
-              value={startsAt}
-              onChange={(event) => setStartsAt(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="coupon-end">Berakhir Pada</Label>
-            <Input
-              id="coupon-end"
-              type="datetime-local"
-              value={endsAt}
-              onChange={(event) => setEndsAt(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1 sm:col-span-2">
-            <Label htmlFor="coupon-activation-start">
-              Jadwal Mulai Aktif Paket (opsional · Pre-Register)
-            </Label>
-            <Input
-              id="coupon-activation-start"
-              type="datetime-local"
-              value={activationStartsAt}
-              onChange={(event) => setActivationStartsAt(event.target.value)}
-            />
-            <p className="text-[11px] text-muted-foreground">
-              Kosongkan untuk aktif langsung saat klaim. Isi mis. 1 Jan 2027 00:00 agar paket gratis 1 bulan dari Pre-Register mulai aktif tepat pada tanggal peluncuran.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Bagian 2: Potongan & Target Paket */}
-      <section className="space-y-3">
-        <SectionHeading
-          step="2"
-          title="Potongan & Target Paket"
-          desc="Atur besaran diskon, izin checkout gratis $0, serta paket mana saja yang boleh memakai voucher ini."
-        />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="coupon-type">Jenis Potongan</Label>
-            <Select
-              id="coupon-type"
-              value={type}
-              onChange={(event) => setType(event.target.value as 'percent' | 'fixed')}
-            >
-              <option value="percent">Persen (%)</option>
-              <option value="fixed">Nominal Tetap (USD)</option>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="coupon-value">
-              {type === 'fixed' ? 'Nilai Potongan (USD, mis. 15.00)' : 'Nilai Potongan (%)'}
-            </Label>
-            <Input
-              id="coupon-value"
-              placeholder={type === 'fixed' ? '10.00' : '100'}
-              value={value}
-              inputMode={type === 'fixed' ? 'decimal' : 'numeric'}
-              onChange={(event) => setValue(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="coupon-max-disc">Batas Potongan Maksimal (USD, opsional)</Label>
-            <Input
-              id="coupon-max-disc"
-              placeholder="Kosongkan bila tanpa batas"
-              value={maxDiscount}
-              inputMode="decimal"
-              onChange={(event) => setMaxDiscount(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="coupon-min-amt">Minimum Belanja (USD, opsional)</Label>
-            <Input
-              id="coupon-min-amt"
-              placeholder="0.00"
-              value={minAmount}
-              inputMode="decimal"
-              onChange={(event) => setMinAmount(event.target.value)}
-            />
-          </div>
-        </div>
-
-        <CheckboxRow
-          id="coupon-allow-free"
-          checked={allowFreeCheckout}
-          onChange={handleToggleFreeCheckout}
-          label="Izinkan Checkout Gratis ($0)"
-          hint="Melewati batas harga minimum (pricing guard) dan langsung mengaktifkan paket tanpa payment gateway saat total menjadi $0."
-        />
-
-        <div className="space-y-1.5">
-          <Label>Target Paket (kosongkan semua untuk berlaku di seluruh paket berbayar)</Label>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {PLAN_OPTIONS.map((plan) => {
-              const checked = selectedPlans.includes(plan.code)
-              return (
-                <label
-                  key={plan.code}
-                  className="flex cursor-pointer items-center gap-2 rounded-lg border border-border/80 px-3 py-2 text-xs font-medium transition-colors hover:bg-secondary/35"
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => togglePlan(plan.code)}
-                    className="h-4 w-4 rounded border-border accent-foreground"
-                  />
-                  <span>{plan.label}</span>
-                </label>
-              )
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Bagian 3: Kuota & Pembatasan */}
-      <section className="space-y-3">
-        <SectionHeading
-          step="3"
-          title="Kuota & Pembatasan"
-          desc="Kendalikan jumlah klaim global dan aturan kelayakan transaksi."
-        />
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="coupon-max-redemptions">Kuota Global (0 = tanpa batas)</Label>
-            <Input
-              id="coupon-max-redemptions"
-              type="number"
-              min={0}
-              value={maxRedemptions}
-              onChange={(event) => setMaxRedemptions(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="coupon-max-user">Maksimal Klaim per Akun</Label>
-            <Input
-              id="coupon-max-user"
-              type="number"
-              min={1}
-              value={maxPerUser}
-              onChange={(event) => setMaxPerUser(event.target.value)}
-            />
-          </div>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <CheckboxRow
-            id="coupon-first-only"
-            checked={firstPurchaseOnly}
-            onChange={setFirstPurchaseOnly}
-            label="Hanya untuk pembelian pertama"
-            hint="Hanya pengguna yang belum pernah memiliki tagihan lunas."
-          />
-          <CheckboxRow
-            id="coupon-prevent-repeat"
-            checked={preventRepeatFreePromo}
-            onChange={setPreventRepeatFreePromo}
-            label="Cegah klaim ulang promo gratis"
-            hint="Akun atau Discord ID yang pernah klaim promo $0 tidak bisa mengklaim promo $0 lain."
-          />
-        </div>
-      </section>
-
-      {/* Bagian 4: Syarat Verifikasi Discord & Tampilan Publik */}
-      <section className="space-y-3">
-        <SectionHeading
-          step="4"
-          title="Syarat Verifikasi & Tampilan Pricing"
-          desc="Syarat anti-abuse yang divalidasi langsung oleh backend saat pengguna cek harga dan checkout."
-        />
-        <div className="grid gap-2 sm:grid-cols-2">
-          <CheckboxRow
-            id="coupon-req-email"
-            checked={requireVerifiedEmail}
-            onChange={setRequireVerifiedEmail}
-            label="Wajib email terverifikasi"
-            hint="Menolak klaim bila email pengguna belum diverifikasi."
-          />
-          <CheckboxRow
-            id="coupon-req-discord"
-            checked={requireDiscordLink}
-            onChange={handleToggleDiscordLink}
-            label="Wajib tautkan akun Discord"
-            hint="Pengguna harus menautkan akun Discord via OAuth2. Satu Discord ID hanya bisa dipakai sekali."
-          />
-          {requireDiscordLink && (
-            <CheckboxRow
-              id="coupon-req-member"
-              checked={requireDiscordMember}
-              onChange={setRequireDiscordMember}
-              label="Wajib anggota server Discord"
-              hint="Bot memeriksa keanggotaan pengguna secara langsung di server komunitas."
-            />
-          )}
-          {requireDiscordLink && (
-            <div className="flex flex-col justify-center gap-1 rounded-lg border border-border/80 bg-secondary/15 px-3 py-2.5">
-              <Label htmlFor="coupon-discord-age" className="text-xs">
-                Usia Minimum Akun Discord (hari)
-              </Label>
-              <Input
-                id="coupon-discord-age"
-                type="number"
-                min={0}
-                max={3650}
-                value={minDiscordAgeDays}
-                onChange={(event) => setMinDiscordAgeDays(event.target.value)}
-              />
-            </div>
-          )}
-        </div>
-
-        <div className="grid gap-3 pt-1 sm:grid-cols-2">
-          <CheckboxRow
-            id="coupon-show-pricing"
-            checked={showOnPricing}
-            onChange={setShowOnPricing}
-            label="Tampilkan otomatis di halaman Paket & Harga"
-            hint="Menampilkan harga coret dan tombol klaim voucher langsung pada kartu paket yang cocok."
-          />
-          <div className="flex flex-col justify-center gap-1">
-            <Label htmlFor="coupon-badge">Label Badge Promo (opsional)</Label>
-            <Input
-              id="coupon-badge"
-              placeholder="Contoh: Promo Bulan Pertama Gratis"
-              value={promoBadge}
-              onChange={(event) => setPromoBadge(event.target.value)}
-            />
-          </div>
-        </div>
-      </section>
-
-      {isEdit && (
-        <div className="flex flex-col gap-1 border-t border-border pt-3">
-          <Label htmlFor="coupon-reason">Alasan Perubahan (wajib untuk jejak audit)</Label>
-          <Input
-            id="coupon-reason"
-            placeholder="Contoh: Tambah kuota menjadi 150 pengguna"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-          />
-        </div>
-      )}
-
-      <div className="flex justify-end gap-2 border-t border-border pt-3">
-        {onCancel && (
-          <Button type="button" variant="outline" onClick={onCancel}>
+    <Drawer
+      open
+      onClose={save.isPending ? () => {} : onClose}
+      size="xl"
+      title={initial ? `Ubah Voucher ${initial.code}` : 'Buat Voucher Baru'}
+      description="Atur potongan, target paket, kuota, dan syarat klaim voucher. Perubahan tidak memengaruhi tagihan lama."
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={save.isPending}>
             Batal
           </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!ready}
+            isLoading={save.isPending}
+            onClick={() => save.mutate()}
+          >
+            {isEdit ? 'Simpan Perubahan' : 'Simpan Voucher'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-6">
+        {/* Bagian 1: Identitas & Masa Berlaku */}
+        <section className="space-y-3">
+          <SectionHeading
+            step="1"
+            title="Identitas & Masa Berlaku"
+            desc="Tetapkan kode voucher dan jadwal aktif promo."
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="coupon-code">Kode Voucher</Label>
+              <Input
+                id="coupon-code"
+                placeholder="Contoh: JANUARIPLUS"
+                value={code}
+                className="font-mono uppercase"
+                onChange={(event) => setCode(event.target.value.toUpperCase())}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="coupon-desc">Deskripsi Ringkas</Label>
+              <Input
+                id="coupon-desc"
+                placeholder="Contoh: Promo Plus gratis 1 bulan pertama"
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="coupon-start">Mulai Berlaku</Label>
+              <Input
+                id="coupon-start"
+                type="datetime-local"
+                value={startsAt}
+                onChange={(event) => setStartsAt(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="coupon-end">Berakhir Pada</Label>
+              <Input
+                id="coupon-end"
+                type="datetime-local"
+                value={endsAt}
+                onChange={(event) => setEndsAt(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1 sm:col-span-2">
+              <Label htmlFor="coupon-activation-start">Jadwal Aktivasi Paket · Opsional</Label>
+              <Input
+                id="coupon-activation-start"
+                type="datetime-local"
+                value={activationStartsAt}
+                onChange={(event) => setActivationStartsAt(event.target.value)}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Kosongkan agar paket langsung aktif saat diklaim. Isi tanggal peluncuran jika voucher dipakai untuk kampanye Pre-Register.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Bagian 2: Potongan & Target Paket */}
+        <section className="space-y-3">
+          <SectionHeading
+            step="2"
+            title="Potongan & Target Paket"
+            desc="Tentukan besar potongan, izin checkout gratis, dan daftar paket yang berhak memakai voucher."
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="coupon-type">Jenis Potongan</Label>
+              <Select
+                id="coupon-type"
+                value={type}
+                onChange={(event) => setType(event.target.value as 'percent' | 'fixed')}
+              >
+                <option value="percent">Persentase %</option>
+                <option value="fixed">Nominal Tetap USD</option>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="coupon-value">
+                {type === 'fixed' ? 'Nilai Potongan USD' : 'Nilai Potongan Persen'}
+              </Label>
+              <Input
+                id="coupon-value"
+                placeholder={type === 'fixed' ? 'Contoh: 10.00' : 'Contoh: 100'}
+                value={value}
+                inputMode={type === 'fixed' ? 'decimal' : 'numeric'}
+                onChange={(event) => setValue(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="coupon-max-disc">Batas Potongan Maksimal USD</Label>
+              <Input
+                id="coupon-max-disc"
+                placeholder="Opsional · kosongkan bila tanpa batas"
+                value={maxDiscount}
+                inputMode="decimal"
+                onChange={(event) => setMaxDiscount(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="coupon-min-amt">Minimum Belanja USD</Label>
+              <Input
+                id="coupon-min-amt"
+                placeholder="Opsional · 0.00"
+                value={minAmount}
+                inputMode="decimal"
+                onChange={(event) => setMinAmount(event.target.value)}
+              />
+            </div>
+          </div>
+
+          <CheckboxRow
+            id="coupon-allow-free"
+            checked={allowFreeCheckout}
+            onChange={handleToggleFreeCheckout}
+            label="Izinkan checkout gratis $0"
+            hint="Melewati batas bawah harga dan langsung mengaktifkan paket tanpa payment gateway saat total menjadi $0."
+          />
+
+          <div className="space-y-1.5">
+            <Label>Target Paket</Label>
+            <p className="text-[11px] text-muted-foreground">
+              Kosongkan semua pilihan agar voucher berlaku untuk seluruh paket berbayar.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {PLAN_OPTIONS.map((plan) => {
+                const checked = selectedPlans.includes(plan.code)
+                return (
+                  <label
+                    key={plan.code}
+                    className="flex cursor-pointer items-center gap-2 rounded-lg border border-border/80 px-3 py-2 text-xs font-medium transition-colors hover:bg-secondary/35"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => togglePlan(plan.code)}
+                      className="h-4 w-4 rounded border-border accent-foreground"
+                    />
+                    <span>{plan.label}</span>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* Bagian 3: Kuota & Pembatasan */}
+        <section className="space-y-3">
+          <SectionHeading
+            step="3"
+            title="Kuota & Pembatasan"
+            desc="Batasi jumlah klaim global dan kelayakan transaksi pengguna."
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="coupon-max-redemptions">Kuota Global</Label>
+              <Input
+                id="coupon-max-redemptions"
+                type="number"
+                min={0}
+                value={maxRedemptions}
+                onChange={(event) => setMaxRedemptions(event.target.value)}
+              />
+              <span className="text-[11px] text-muted-foreground">
+                Isi 0 untuk kuota tanpa batas.
+              </span>
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="coupon-max-user">Maksimal Klaim per Akun</Label>
+              <Input
+                id="coupon-max-user"
+                type="number"
+                min={1}
+                value={maxPerUser}
+                onChange={(event) => setMaxPerUser(event.target.value)}
+              />
+            </div>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <CheckboxRow
+              id="coupon-first-only"
+              checked={firstPurchaseOnly}
+              onChange={setFirstPurchaseOnly}
+              label="Hanya untuk pembelian pertama"
+              hint="Berlaku hanya bagi pengguna yang belum pernah memiliki tagihan lunas."
+            />
+            <CheckboxRow
+              id="coupon-prevent-repeat"
+              checked={preventRepeatFreePromo}
+              onChange={setPreventRepeatFreePromo}
+              label="Cegah klaim ulang promo gratis"
+              hint="Akun atau Discord ID yang pernah klaim promo $0 tidak dapat mengklaim promo $0 lain."
+            />
+          </div>
+        </section>
+
+        {/* Bagian 4: Syarat Verifikasi & Tampilan Publik */}
+        <section className="space-y-3">
+          <SectionHeading
+            step="4"
+            title="Syarat Verifikasi & Tampilan Harga"
+            desc="Syarat anti penyalahgunaan yang diperiksa backend saat cek harga dan checkout."
+          />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <CheckboxRow
+              id="coupon-req-email"
+              checked={requireVerifiedEmail}
+              onChange={setRequireVerifiedEmail}
+              label="Wajib email terverifikasi"
+              hint="Menolak klaim bila alamat email pengguna belum terverifikasi."
+            />
+            <CheckboxRow
+              id="coupon-req-discord"
+              checked={requireDiscordLink}
+              onChange={handleToggleDiscordLink}
+              label="Wajib tautkan akun Discord"
+              hint="Pengguna wajib menautkan akun Discord via OAuth2. Satu Discord ID hanya berlaku satu kali."
+            />
+            {requireDiscordLink && (
+              <CheckboxRow
+                id="coupon-req-member"
+                checked={requireDiscordMember}
+                onChange={setRequireDiscordMember}
+                label="Wajib anggota server Discord"
+                hint="Bot memeriksa keanggotaan pengguna langsung di server komunitas."
+              />
+            )}
+            {requireDiscordLink && (
+              <div className="flex flex-col justify-center gap-1 rounded-lg border border-border/80 bg-secondary/15 px-3 py-2.5">
+                <Label htmlFor="coupon-discord-age" className="text-xs">
+                  Usia Minimum Akun Discord · Hari
+                </Label>
+                <Input
+                  id="coupon-discord-age"
+                  type="number"
+                  min={0}
+                  max={3650}
+                  value={minDiscordAgeDays}
+                  onChange={(event) => setMinDiscordAgeDays(event.target.value)}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-3 pt-1 sm:grid-cols-2">
+            <CheckboxRow
+              id="coupon-show-pricing"
+              checked={showOnPricing}
+              onChange={setShowOnPricing}
+              label="Tampilkan di halaman Paket & Harga"
+              hint="Menampilkan harga coret dan tombol klaim voucher langsung pada kartu paket yang cocok."
+            />
+            <div className="flex flex-col justify-center gap-1">
+              <Label htmlFor="coupon-badge">Label Badge Promo</Label>
+              <Input
+                id="coupon-badge"
+                placeholder="Opsional · contoh: Promo Bulan Pertama Gratis"
+                value={promoBadge}
+                onChange={(event) => setPromoBadge(event.target.value)}
+              />
+            </div>
+          </div>
+        </section>
+
+        {isEdit && (
+          <div className="flex flex-col gap-1 border-t border-border pt-3">
+            <Label htmlFor="coupon-reason">Alasan Perubahan</Label>
+            <Input
+              id="coupon-reason"
+              placeholder="Wajib diisi untuk catatan audit · contoh: Tambah kuota jadi 150"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </div>
         )}
-        <Button type="button" disabled={!ready} isLoading={save.isPending} onClick={() => save.mutate()}>
-          {isEdit ? 'Simpan Perubahan' : 'Simpan Voucher'}
-        </Button>
       </div>
-    </div>
+    </Drawer>
   )
 }

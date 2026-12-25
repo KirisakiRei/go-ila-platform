@@ -10,6 +10,7 @@ import type { BillingSubscription, PublicPlan, PublicPlanPromo } from '@/types/a
 
 type BillingMobileViewProps = {
   currentTier: string
+  tierExpiresAt?: string | null
   plans: PublicPlan[]
   plansLoading: boolean
   subscription?: BillingSubscription | null
@@ -29,6 +30,7 @@ type BillingMobileViewProps = {
 
 export function BillingMobileView({
   currentTier,
+  tierExpiresAt = null,
   plans,
   plansLoading,
   subscription,
@@ -47,11 +49,12 @@ export function BillingMobileView({
 }: BillingMobileViewProps) {
   const tierName = tierLabel(currentTier)
   const isPioneer = currentTier === 'pioneer'
+  const isPaidWithoutSub = !isPioneer && !subscription && currentTier !== 'free'
   const visiblePlans = plans.filter((p) => p.code !== 'pioneer' && p.code !== 'ultimate')
   const activePlanCode = isPioneer ? 'pioneer' : subscription?.plan_code ?? currentTier
   const activeAccounts = tierMaxAccounts(activePlanCode)
-  const activeEndDate = formatDateWIB(subscription?.period_end?.utc)
-  const statusLabel = isPioneer
+  const activeEndDate = formatDateWIB(subscription?.period_end?.utc ?? tierExpiresAt ?? undefined)
+  const statusLabel = isPioneer || isPaidWithoutSub
     ? 'Aktif'
     : subscription
       ? subscription.status === 'active'
@@ -117,13 +120,15 @@ export function BillingMobileView({
                 ? `Paket Pioneer (${activeAccounts} akun)`
                 : subscription
                   ? `Paket ${tierLabel(subscription.plan_code)}${activeAccounts > 0 ? ` (${activeAccounts} akun)` : ''}`
-                  : `Paket ${tierName}`}
+                  : isPaidWithoutSub
+                    ? `Paket ${tierName}${activeAccounts > 0 ? ` (${activeAccounts} akun)` : ''}`
+                    : `Paket ${tierName}`}
             </span>
           </div>
           <span
             className={cn(
               'shrink-0 rounded-lg border px-2 py-0.5 text-[10px] font-medium',
-              isPioneer || subscription
+              isPioneer || subscription || isPaidWithoutSub
                 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                 : 'border-border bg-secondary text-muted-foreground',
             )}
@@ -137,7 +142,11 @@ export function BillingMobileView({
             ? 'Akses permanen'
             : subscription
               ? `Aktif hingga ${activeEndDate}`
-              : 'Paket gratis aktif'}
+              : isPaidWithoutSub
+                ? tierExpiresAt
+                  ? `Aktif hingga ${activeEndDate}`
+                  : 'Akses aktif tanpa batas waktu'
+                : 'Paket gratis aktif'}
         </p>
 
         {!isPioneer &&

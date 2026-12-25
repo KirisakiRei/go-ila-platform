@@ -4,8 +4,11 @@ import "time"
 
 // CreateInviteRequest adalah payload pembuatan tautan undangan.
 type CreateInviteRequest struct {
-	// Tier bawaan plus. Boleh diubah admin per undangan (termasuk ultimate & pioneer).
-	Tier string `json:"tier" binding:"omitempty,oneof=free basic plus ultimate pioneer"`
+	// Tier bawaan plus. Boleh diubah admin per undangan (termasuk varian plus & pioneer).
+	Tier string `json:"tier" binding:"omitempty,oneof=free basic plus plus_3 plus_5 plus_10 ultimate pioneer"`
+	// TierDurationDays mengatur masa aktif tier (hari) sejak akun mendaftar lewat tautan ini.
+	// Nilai 0 berarti tanpa batas waktu; diabaikan untuk tier free dan pioneer.
+	TierDurationDays int `json:"tier_duration_days" binding:"omitempty,min=0,max=365"`
 	// MaxUses wajib >= 1; tidak ada nilai yang berarti tanpa batas.
 	MaxUses int `json:"max_uses" binding:"required,min=1,max=10000"`
 	// ExpiresAt kosong berarti 7 hari sejak dibuat.
@@ -21,9 +24,10 @@ type CreateInviteRequest struct {
 type InviteItem struct {
 	ID        string    `json:"id"`
 	Prefix    string    `json:"prefix"`
-	Email     string    `json:"email"`
-	Tier      string    `json:"tier"`
-	MaxUses   int       `json:"max_uses"`
+	Email            string    `json:"email"`
+	Tier             string    `json:"tier"`
+	TierDurationDays int       `json:"tier_duration_days"`
+	MaxUses          int       `json:"max_uses"`
 	UsedCount int       `json:"used_count"`
 	SisaKuota int       `json:"sisa_kuota"`
 	ExpiresAt time.Time `json:"expires_at"`
@@ -47,9 +51,10 @@ type CreatedInvite struct {
 // Sengaja tidak memuat alamat surel tujuan: tautan bisa disebar, dan alamat
 // orang lain tidak boleh tampil di halaman publik.
 type InvitePublic struct {
-	Valid         bool      `json:"valid"`
-	Tier          string    `json:"tier"`
-	ExpiresAt     time.Time `json:"expires_at"`
+	Valid            bool      `json:"valid"`
+	Tier             string    `json:"tier"`
+	TierDurationDays int       `json:"tier_duration_days"`
+	ExpiresAt        time.Time `json:"expires_at"`
 	SisaKuota     int       `json:"sisa_kuota"`
 	EmailTerkunci bool      `json:"email_terkunci"`
 }
@@ -88,9 +93,10 @@ type InviteRequestList struct {
 
 // ApproveInviteRequestBody adalah opsi saat admin menyetujui permohonan akses.
 type ApproveInviteRequestBody struct {
-	Tier        string `json:"tier" binding:"omitempty,oneof=free basic plus ultimate pioneer"`
-	ExpiresDays int    `json:"expires_days" binding:"omitempty,min=1,max=365"`
-	Note        string `json:"note" binding:"omitempty,max=255"`
+	Tier             string `json:"tier" binding:"omitempty,oneof=free basic plus plus_3 plus_5 plus_10 ultimate pioneer"`
+	TierDurationDays int    `json:"tier_duration_days" binding:"omitempty,min=0,max=365"`
+	ExpiresDays      int    `json:"expires_days" binding:"omitempty,min=1,max=365"`
+	Note             string `json:"note" binding:"omitempty,max=255"`
 }
 
 // RejectInviteRequestBody adalah payload penolakan permohonan akses.

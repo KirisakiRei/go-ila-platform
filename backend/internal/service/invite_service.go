@@ -140,6 +140,13 @@ func (s *inviteService) Create(ctx context.Context, actor AdminActor, req dto.Cr
 	if !tierDikenal(tier) {
 		return nil, validation("tier tidak dikenal")
 	}
+	if req.TierDurationDays < 0 || req.TierDurationDays > 365 {
+		return nil, validation("durasi tier harus antara 0 hingga 365 hari")
+	}
+	tierDurationDays := req.TierDurationDays
+	if tier == model.TierFree || tier == model.TierPioneer {
+		tierDurationDays = 0
+	}
 
 	// Kuota wajib >= 1. Tidak ada nilai yang berarti "tanpa batas": kuota adalah
 	// satu-satunya batas nyata selain masa berlaku.
@@ -173,15 +180,16 @@ func (s *inviteService) Create(ctx context.Context, actor AdminActor, req dto.Cr
 	}
 
 	invite := &model.InviteCode{
-		CodeHash:    HashInviteCode(code),
-		Prefix:      PrefixUndangan(code),
-		EmailTujuan: email,
-		Tier:        tier,
-		MaxUses:     req.MaxUses,
-		ExpiresAt:   expires,
-		IsActive:    true,
-		Note:        strings.TrimSpace(req.Note),
-		CreatedBy:   actor.ID,
+		CodeHash:         HashInviteCode(code),
+		Prefix:           PrefixUndangan(code),
+		EmailTujuan:      email,
+		Tier:             tier,
+		TierDurationDays: tierDurationDays,
+		MaxUses:          req.MaxUses,
+		ExpiresAt:        expires,
+		IsActive:         true,
+		Note:             strings.TrimSpace(req.Note),
+		CreatedBy:        actor.ID,
 	}
 	if err := s.store.Create(ctx, invite); err != nil {
 		return nil, err
@@ -193,7 +201,7 @@ func (s *inviteService) Create(ctx context.Context, actor AdminActor, req dto.Cr
 			ActorID: actor.ID, Action: audit.InviteCreate,
 			TargetType: "invite", TargetID: invite.ID,
 			RequestID: actor.RequestID,
-			After:     map[string]any{"tier": tier, "max_uses": req.MaxUses, "email": email},
+			After:     map[string]any{"tier": tier, "tier_duration_days": tierDurationDays, "max_uses": req.MaxUses, "email": email},
 		}); err != nil {
 			return nil, err
 		}
@@ -309,11 +317,12 @@ func (s *inviteService) Periksa(ctx context.Context, code string) (*dto.InvitePu
 	// Email tujuan tidak pernah dikirim ke publik: tautan bisa disebar, dan
 	// menampilkan alamat orang lain di halaman publik membocorkan data pribadi.
 	return &dto.InvitePublic{
-		Valid:         true,
-		Tier:          invite.Tier,
-		ExpiresAt:     invite.ExpiresAt,
-		SisaKuota:     invite.SisaKuota(),
-		EmailTerkunci: invite.EmailTujuan != "",
+		Valid:            true,
+		Tier:             invite.Tier,
+		TierDurationDays: invite.TierDurationDays,
+		ExpiresAt:        invite.ExpiresAt,
+		SisaKuota:        invite.SisaKuota(),
+		EmailTerkunci:    invite.EmailTujuan != "",
 	}, nil
 }
 
@@ -384,24 +393,28 @@ func (s *inviteService) Klaim(ctx context.Context, code string, req dto.Register
 	// pengguna yang baru saja masuk lewat undangan plus.
 	user.Tier = invite.Tier
 	user.RegistrationSource = model.RegistrationSourceInvite
+	if invite.TierDurationDays > 0 && invite.Tier != model.TierFree && invite.Tier != model.TierPioneer {
+		exp := s.clock().AddDate(0, 0, invite.TierDurationDays).UTC().Format(time.RFC3339)
+		user.TierExpiresAt = &exp
+	}
 
 	if s.audit != nil {
 		_ = s.audit.Record(ctx, AuditEntry{
 			ActorID: user.ID, Action: audit.InviteRedeem,
 			TargetType: "invite", TargetID: invite.ID,
-			After: map[string]any{"user_id": user.ID, "tier": invite.Tier},
+			After: map[string]any{"user_id": user.ID, "tier": invite.Tier, "tier_duration_days": invite.TierDurationDays},
 		})
 	}
 
 	return user, nil
 }
 
-// terapkanHakUndangan menulis tier, verifikasi surel, dan catatan pemakaian.
+// terapkanHakUndangan menulis tier, masa aktif tier, verifikasi surel, dan catatan pemakaian.
 func (s *inviteService) terapkanHakUndangan(ctx context.Context, userID string, invite *model.InviteCode) error {
 	if updater, ok := s.auth.(interface {
-		TerapkanUndangan(ctx context.Context, userID, tier string, at time.Time) error
+		TerapkanUndangan(ctx context.Context, userID, tier string, durationDays int, at time.Time) error
 	}); ok {
-		if err := updater.TerapkanUndangan(ctx, userID, invite.Tier, s.clock()); err != nil {
+		if err := updater.TerapkanUndangan(ctx, userID, invite.Tier, invite.TierDurationDays, s.clock()); err != nil {
 			return err
 		}
 	}
@@ -427,17 +440,18 @@ func tierDikenal(tier string) bool {
 
 func toInviteItem(invite model.InviteCode, now time.Time) dto.InviteItem {
 	return dto.InviteItem{
-		ID:        invite.ID,
-		Prefix:    invite.Prefix,
-		Email:     invite.EmailTujuan,
-		Tier:      invite.Tier,
-		MaxUses:   invite.MaxUses,
-		UsedCount: invite.UsedCount,
-		SisaKuota: invite.SisaKuota(),
-		ExpiresAt: invite.ExpiresAt,
-		Status:    invite.Status(now),
-		Note:      invite.Note,
-		CreatedAt: invite.CreatedAt,
+		ID:               invite.ID,
+		Prefix:           invite.Prefix,
+		Email:            invite.EmailTujuan,
+		Tier:             invite.Tier,
+		TierDurationDays: invite.TierDurationDays,
+		MaxUses:          invite.MaxUses,
+		UsedCount:        invite.UsedCount,
+		SisaKuota:        invite.SisaKuota(),
+		ExpiresAt:        invite.ExpiresAt,
+		Status:           invite.Status(now),
+		Note:             invite.Note,
+		CreatedAt:        invite.CreatedAt,
 	}
 }
 

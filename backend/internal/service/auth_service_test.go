@@ -280,3 +280,40 @@ func TestLoginRememberMeExtendsSessionTo30Days(t *testing.T) {
 		t.Fatalf("sesi remember_me seharusnya ~30 hari lebih lama dari standar: std=%s rem=%s", stdClaims.ExpiresAt, remClaims.ExpiresAt)
 	}
 }
+
+func TestTerapkanUndanganBerbatasDurasiDanOtomatisFreeSaatHabis(t *testing.T) {
+	repo := newFakeUserRepo()
+	audit := &fakeAuditRepo{}
+	issuer := utils.NewJWTIssuer("test-secret-invite-dur", 12*time.Hour)
+	svc := NewAuthService(repo, audit, issuer).(*authService)
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+
+	ctx := context.Background()
+	reg, err := svc.Register(ctx, dto.RegisterRequest{Name: "Andi", Email: "andi@example.com", Password: "rahasia-panjang-123"})
+	if err != nil {
+		t.Fatalf("register gagal: %v", err)
+	}
+	if err := svc.TerapkanUndangan(ctx, reg.ID, model.TierPlus, 30, now); err != nil {
+		t.Fatalf("TerapkanUndangan gagal: %v", err)
+	}
+
+	// Selama 30 hari masih Plus dan tier_expires_at terisi.
+	prof, err := svc.Profile(ctx, reg.ID)
+	if err != nil {
+		t.Fatalf("Profile gagal: %v", err)
+	}
+	if prof.Tier != model.TierPlus || prof.TierExpiresAt == nil {
+		t.Fatalf("selama aktif harus plus dengan tier_expires_at, dapat tier=%s exp=%v", prof.Tier, prof.TierExpiresAt)
+	}
+
+	// Hari ke-31 otomatis kembali ke free di /auth/me.
+	svc.now = func() time.Time { return now.AddDate(0, 0, 31) }
+	profExpired, err := svc.Profile(ctx, reg.ID)
+	if err != nil {
+		t.Fatalf("Profile setelah habis gagal: %v", err)
+	}
+	if profExpired.Tier != model.TierFree || profExpired.TierExpiresAt != nil {
+		t.Fatalf("setelah durasi habis harus free tanpa expiry, dapat tier=%s exp=%v", profExpired.Tier, profExpired.TierExpiresAt)
+	}
+}

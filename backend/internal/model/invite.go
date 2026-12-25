@@ -20,6 +20,9 @@ type InviteCode struct {
 	EmailTujuan string `gorm:"type:varchar(150);not null;default:''" json:"email"`
 	// Tier menentukan tingkat akun yang lahir dari undangan ini.
 	Tier string `gorm:"type:varchar(20);not null;default:'plus'" json:"tier"`
+	// TierDurationDays adalah masa aktif tier dalam hari sejak tautan diklaim.
+	// Nilai 0 berarti tanpa batas waktu (permanen, mis. free atau pioneer).
+	TierDurationDays int `gorm:"not null;default:0" json:"tier_duration_days"`
 	// MaxUses selalu >= 1. Tidak ada keadaan "0 berarti tanpa batas": kuota adalah
 	// satu-satunya batas nyata selain masa berlaku, jadi ia wajib ada.
 	MaxUses int `gorm:"not null;default:1" json:"max_uses"`

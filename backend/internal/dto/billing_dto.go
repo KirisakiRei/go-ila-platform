@@ -74,6 +74,7 @@ type PublicPlan struct {
 	PriceUSDCents         int64             `json:"price_usd_cents"`
 	CompareAtUSDCents     int64             `json:"compare_at_usd_cents"`
 	CompareAtEstimatedIDR int64             `json:"compare_at_estimated_idr,omitempty"`
+	MinPriceUSDCents      int64             `json:"min_price_usd_cents,omitempty"`
 	DiscountPercent       int               `json:"discount_percent"`
 	FXRate                float64           `json:"fx_rate,omitempty"`
 	EstimatedIDR          int64             `json:"estimated_idr,omitempty"`

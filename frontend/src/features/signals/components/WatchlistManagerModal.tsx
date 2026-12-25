@@ -757,7 +757,7 @@ export function MethodGuideModal({
       ) : (
         <div className="space-y-4">
           {metodeTampil.length > 1 && (
-            <div className="flex items-center gap-1 border-b border-border">
+            <div className="flex items-center gap-1 overflow-x-auto overflow-y-hidden scrollbar-none shadow-[inset_0_-1px_0_hsl(var(--border))]">
               {metodeTampil.map((s) => {
                 const aktif = activeVersion === s.version
                 return (
@@ -766,7 +766,7 @@ export function MethodGuideModal({
                     type="button"
                     onClick={() => setSelected(s.version)}
                     className={cn(
-                      '-mb-px border-b-2 px-4 py-2 text-xs font-semibold transition-colors',
+                      'shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-xs font-semibold transition-colors',
                       aktif
                         ? 'border-foreground text-foreground'
                         : 'border-transparent text-muted-foreground hover:text-foreground',

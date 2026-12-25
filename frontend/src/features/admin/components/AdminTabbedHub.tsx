@@ -84,7 +84,7 @@ export function AdminTabbedHub({ title, description, tabs }: AdminTabbedHubProps
             <div
               role="tablist"
               aria-label={`Bagian ${title}`}
-              className="-mx-1 flex items-center gap-1 overflow-x-auto border-b border-border px-1"
+              className="-mx-1 flex items-center gap-1 overflow-x-auto overflow-y-hidden scrollbar-none px-1 shadow-[inset_0_-1px_0_hsl(var(--border))]"
             >
               {allowedTabs.map((tab, index) => {
                 const selected = tab.id === activeTab.id
@@ -100,7 +100,7 @@ export function AdminTabbedHub({ title, description, tabs }: AdminTabbedHubProps
                     onClick={() => selectTab(tab.id)}
                     onKeyDown={(e) => handleKeyDown(e, index)}
                     className={cn(
-                      'relative -mb-px inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap border-b-2 px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[13px]',
+                      'relative inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap border-b-2 px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[13px]',
                       selected
                         ? 'border-foreground text-foreground'
                         : 'border-transparent text-muted-foreground hover:text-foreground',

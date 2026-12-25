@@ -136,7 +136,16 @@ func NewAdminBillingService(store billingStore, recorder AdminAudit, subs Subscr
 func (s *adminBillingService) Plans(ctx context.Context) ([]dto.PublicPlan, error) {
 	p := NewPricingService(s.store)
 	SetPricingFX(p, s.fx)
-	return p.AllPlans(ctx)
+	plans, err := p.AllPlans(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range plans {
+		if guard, gErr := s.store.FindGuard(ctx, plans[i].Code); gErr == nil && guard != nil {
+			plans[i].MinPriceUSDCents = guard.MinPriceUSDCents
+		}
+	}
+	return plans, nil
 }
 
 func (s *adminBillingService) UpdatePlan(ctx context.Context, actor AdminActor, code string, req dto.PlanRequest) error {

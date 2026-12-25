@@ -94,29 +94,40 @@ type RefundRequest struct {
 
 // AdminInvoiceItem adalah tagihan sebagaimana dilihat admin.
 type AdminInvoiceItem struct {
-	ID               string    `json:"id"`
-	Number           string    `json:"number"`
-	UserID           string    `json:"user_id"`
-	UserEmail        string    `json:"user_email"`
-	PlanCode         string    `json:"plan_code"`
-	Rail             string    `json:"rail"`
-	PayableCurrency  string    `json:"payable_currency"`
-	AmountUSDCents   int64     `json:"amount_usd_cents"`
-	DiscountUSDCents int64     `json:"discount_usd_cents"`
-	CreditUSDCents   int64     `json:"credit_usd_cents"`
-	TotalUSDCents    int64     `json:"total_usd_cents"`
-	FXRate           float64   `json:"fx_rate,omitempty"`
-	TotalIDR         int64     `json:"total_idr,omitempty"`
-	Status           string    `json:"status"`
-	CouponCode       string    `json:"coupon_code,omitempty"`
-	Gateway          string    `json:"gateway,omitempty"`
-	PaymentMethod    string    `json:"payment_method,omitempty"`
-	PaymentID        string    `json:"payment_id,omitempty"`
-	PeriodStart      TimePair  `json:"period_start"`
-	PeriodEnd        TimePair  `json:"period_end"`
-	CreatedAt        TimePair  `json:"created_at"`
-	PaidAt           *TimePair `json:"paid_at,omitempty"`
-	ExpiresAt        TimePair  `json:"expires_at"`
+	ID                string    `json:"id"`
+	Number            string    `json:"number"`
+	UserID            string    `json:"user_id"`
+	UserName          string    `json:"user_name,omitempty"`
+	UserEmail         string    `json:"user_email"`
+	PlanCode          string    `json:"plan_code"`
+	BillingAction     string    `json:"billing_action,omitempty"`
+	ReplacedPlanCode  string    `json:"replaced_plan_code,omitempty"`
+	Rail              string    `json:"rail"`
+	PayableCurrency   string    `json:"payable_currency"`
+	AmountUSDCents    int64     `json:"amount_usd_cents"`
+	ProrationUSDCents int64     `json:"proration_usd_cents,omitempty"`
+	DiscountUSDCents  int64     `json:"discount_usd_cents"`
+	CreditUSDCents    int64     `json:"credit_usd_cents"`
+	TotalUSDCents     int64     `json:"total_usd_cents"`
+	FXRate            float64   `json:"fx_rate,omitempty"`
+	AmountIDR         int64     `json:"amount_idr,omitempty"`
+	DiscountIDR       int64     `json:"discount_idr,omitempty"`
+	CreditIDR         int64     `json:"credit_idr,omitempty"`
+	FeeIDR            int64     `json:"fee_idr,omitempty"`
+	TotalIDR          int64     `json:"total_idr,omitempty"`
+	Status            string    `json:"status"`
+	CouponCode        string    `json:"coupon_code,omitempty"`
+	Gateway           string    `json:"gateway,omitempty"`
+	GatewayRef        string    `json:"gateway_ref,omitempty"`
+	PaymentMethod     string    `json:"payment_method,omitempty"`
+	PaymentURL        string    `json:"payment_url,omitempty"`
+	VANumber          string    `json:"va_number,omitempty"`
+	PaymentID         string    `json:"payment_id,omitempty"`
+	PeriodStart       TimePair  `json:"period_start"`
+	PeriodEnd         TimePair  `json:"period_end"`
+	CreatedAt         TimePair  `json:"created_at"`
+	PaidAt            *TimePair `json:"paid_at,omitempty"`
+	ExpiresAt         TimePair  `json:"expires_at"`
 }
 
 // AdminRailStatus menampilkan status satu rail pembayaran (fiat atau crypto).

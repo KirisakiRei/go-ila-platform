@@ -83,13 +83,14 @@ func TestInviteRequestSubmitAndApprove(t *testing.T) {
 	// Approve membuat undangan terkunci email + mengantrekan email outbox.
 	actor := service.AdminActor{ID: "admin-1", RequestID: "req-1"}
 	approved, err := svc.Approve(ctx, actor, listed.Items[0].ID, dto.ApproveInviteRequestBody{
-		Tier:        model.TierPlus,
-		ExpiresDays: 7,
+		Tier:             model.TierPlus,
+		TierDurationDays: 30,
+		ExpiresDays:      7,
 	})
 	if err != nil {
 		t.Fatalf("approve gagal: %v", err)
 	}
-	if approved.Invite.Code == "" || approved.Invite.Email != "budi@example.com" || approved.Invite.MaxUses != 1 {
+	if approved.Invite.Code == "" || approved.Invite.Email != "budi@example.com" || approved.Invite.MaxUses != 1 || approved.Invite.TierDurationDays != 30 {
 		t.Fatalf("invite hasil approve tidak sesuai: %+v", approved.Invite)
 	}
 	if !approved.EmailQueued {

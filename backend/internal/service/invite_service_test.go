@@ -151,10 +151,14 @@ func (a *authTiruan) SetIdleWarning(context.Context, string, bool) error { retur
 func (a *authTiruan) VerifyTwoFactor(context.Context, dto.VerifyTwoFactorRequest, LoginContext) (*dto.LoginResponse, error) {
 	return nil, nil
 }
-func (a *authTiruan) TerapkanUndangan(_ context.Context, userID, tier string, _ time.Time) error {
+func (a *authTiruan) TerapkanUndangan(_ context.Context, userID, tier string, durationDays int, _ time.Time) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.diterapkan = append(a.diterapkan, userID+":"+tier)
+	if durationDays > 0 {
+		a.diterapkan = append(a.diterapkan, fmt.Sprintf("%s:%s:%d", userID, tier, durationDays))
+	} else {
+		a.diterapkan = append(a.diterapkan, userID+":"+tier)
+	}
 	return nil
 }
 
@@ -418,7 +422,59 @@ func TestUndanganTierPioneerDanUltimate(t *testing.T) {
 			t.Fatalf("Klaim tier %s gagal: %v", tier, err)
 		}
 		if user.Tier != tier {
-			t.Fatalf("tier = %q, ingin %q", user.Tier, tier)
+			t.Fatalf("tier hasil klaim = %q, ingin %q", user.Tier, tier)
 		}
+	}
+}
+
+func TestUndanganDenganDurasiTier(t *testing.T) {
+	store := newInviteStoreTiruan()
+	auth := &authTiruan{}
+	svc := NewInviteService(store, auth, nil)
+	fixed := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	svc.clock = func() time.Time { return fixed }
+
+	// Plus 30 hari -> durasi tersimpan, tampil di Periksa, dan diteruskan saat Klaim.
+	created := buatUndangan(t, svc, dto.CreateInviteRequest{
+		MaxUses:          1,
+		Tier:             model.TierPlus,
+		TierDurationDays: 30,
+	})
+	if created.TierDurationDays != 30 {
+		t.Fatalf("TierDurationDays = %d, ingin 30", created.TierDurationDays)
+	}
+	info, err := svc.Periksa(context.Background(), created.Code)
+	if err != nil || info.TierDurationDays != 30 {
+		t.Fatalf("Periksa TierDurationDays = %d (err=%v), ingin 30", info.TierDurationDays, err)
+	}
+	user, err := svc.Klaim(context.Background(), created.Code, payloadDaftar("durasi@contoh.id"))
+	if err != nil {
+		t.Fatalf("Klaim gagal: %v", err)
+	}
+	if len(auth.diterapkan) != 1 || auth.diterapkan[0] != "user-1:plus:30" {
+		t.Fatalf("diterapkan = %v, ingin [user-1:plus:30]", auth.diterapkan)
+	}
+	wantExp := fixed.AddDate(0, 0, 30).Format(time.RFC3339)
+	if user.TierExpiresAt == nil || *user.TierExpiresAt != wantExp {
+		t.Fatalf("user.TierExpiresAt = %v, ingin %s", user.TierExpiresAt, wantExp)
+	}
+
+	// Pioneer dan Free tidak boleh punya durasi kadaluarsa (dipaksa 0).
+	pioneer := buatUndangan(t, svc, dto.CreateInviteRequest{
+		MaxUses:          1,
+		Tier:             model.TierPioneer,
+		TierDurationDays: 30,
+	})
+	if pioneer.TierDurationDays != 0 {
+		t.Fatalf("pioneer TierDurationDays = %d, ingin 0", pioneer.TierDurationDays)
+	}
+
+	// Durasi di luar rentang ditolak.
+	if _, err := svc.Create(context.Background(), AdminActor{ID: "a"}, dto.CreateInviteRequest{
+		MaxUses:          1,
+		Tier:             model.TierPlus,
+		TierDurationDays: 400,
+	}); err == nil {
+		t.Fatal("durasi > 365 seharusnya ditolak")
 	}
 }

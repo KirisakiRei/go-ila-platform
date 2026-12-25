@@ -139,28 +139,44 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Gulir tipis agar area yang bisa digeser terlihat jelas tanpa memakan ruang. */
-  .scrollbar-thin {
+  /* Bilah gulir seragam mengikuti tema agar browser Windows tidak menampilkan panah gulir klasik. */
+  * {
     scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
   }
 
-  .scrollbar-thin::-webkit-scrollbar {
-    height: 4px;
-    width: 4px;
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
   }
 
-  .scrollbar-thin::-webkit-scrollbar-thumb {
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
     border-radius: 9999px;
     background-color: hsl(var(--border));
   }
 
-  /* Sembunyikan bilah gulir bawaan pada strip horizontal mobile. */
-  .scrollbar-none {
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.55);
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  /* Strip tab tidak pernah menampilkan bilah gulir vertikal maupun bilah gulir bawaan. */
+  [role='tablist'] {
+    overflow-y: hidden;
     scrollbar-width: none;
     -ms-overflow-style: none;
   }
 
-  .scrollbar-none::-webkit-scrollbar {
+  [role='tablist']::-webkit-scrollbar {
     display: none;
   }
 
@@ -495,5 +511,32 @@
     .ui-tooltip-enter {
       animation: ui-fade-in 120ms ease backwards;
     }
+  }
+}
+
+@layer utilities {
+  /* Gulir tipis agar area yang bisa digeser terlihat jelas tanpa memakan ruang. */
+  .scrollbar-thin {
+    scrollbar-width: thin;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar {
+    height: 4px;
+    width: 4px;
+  }
+
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: hsl(var(--border));
+  }
+
+  /* Sembunyikan bilah gulir bawaan pada strip horizontal dan tablist. */
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
   }
 }

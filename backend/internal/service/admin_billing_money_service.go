@@ -161,17 +161,45 @@ func (s *adminBillingService) mapAdminInvoices(ctx context.Context, rows []model
 			paymentByInvoice = loaded
 		}
 	}
+
+	userByID := map[string]repository.InvoiceUserBrief{}
+	if loader, ok := s.store.(interface {
+		FindInvoiceUsersByIDs(ctx context.Context, userIDs []string) (map[string]repository.InvoiceUserBrief, error)
+	}); ok && len(rows) > 0 {
+		seen := make(map[string]struct{}, len(rows))
+		userIDs := make([]string, 0, len(rows))
+		for _, row := range rows {
+			if row.UserID == "" {
+				continue
+			}
+			if _, exists := seen[row.UserID]; !exists {
+				seen[row.UserID] = struct{}{}
+				userIDs = append(userIDs, row.UserID)
+			}
+		}
+		if loaded, err := loader.FindInvoiceUsersByIDs(ctx, userIDs); err == nil {
+			userByID = loaded
+		}
+	}
+
 	out := make([]dto.AdminInvoiceItem, 0, len(rows))
 	for _, row := range rows {
+		owner := userByID[row.UserID]
 		item := dto.AdminInvoiceItem{
-			ID: row.ID, Number: row.Number, UserID: row.UserID, PlanCode: row.PlanCode,
+			ID: row.ID, Number: row.Number, UserID: row.UserID,
+			UserName: owner.Name, UserEmail: owner.Email,
+			PlanCode: row.PlanCode, BillingAction: row.BillingAction,
+			ReplacedPlanCode: row.ReplacedPlanCode,
 			Rail: row.Rail, PayableCurrency: row.PayableCurrency,
-			AmountUSDCents: row.AmountUSDCents, DiscountUSDCents: row.DiscountUSDCents,
-			CreditUSDCents: row.CreditUSDCents, TotalUSDCents: row.TotalUSDCents,
-			FXRate: row.FXRate, TotalIDR: row.TotalIDR,
+			AmountUSDCents: row.AmountUSDCents, ProrationUSDCents: row.ProrationUSDCents,
+			DiscountUSDCents: row.DiscountUSDCents, CreditUSDCents: row.CreditUSDCents,
+			TotalUSDCents: row.TotalUSDCents, FXRate: row.FXRate,
+			AmountIDR: row.AmountIDR, DiscountIDR: row.DiscountIDR,
+			CreditIDR: row.CreditIDR, FeeIDR: row.FeeIDR, TotalIDR: row.TotalIDR,
 			Status: row.Status, CouponCode: row.CouponCode,
-			Gateway: row.Gateway, PaymentMethod: row.PaymentMethod,
-			PaymentID:   paymentByInvoice[row.ID],
+			Gateway: row.Gateway, GatewayRef: row.GatewayRef,
+			PaymentMethod: row.PaymentMethod, PaymentURL: row.PaymentURL,
+			VANumber: row.VANumber, PaymentID: paymentByInvoice[row.ID],
 			PeriodStart: dto.NewTimePair(row.PeriodStart),
 			PeriodEnd:   dto.NewTimePair(row.PeriodEnd), CreatedAt: dto.NewTimePair(row.CreatedAt),
 			ExpiresAt: dto.NewTimePair(row.ExpiresAt),

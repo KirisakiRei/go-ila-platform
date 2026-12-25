@@ -280,7 +280,7 @@ func (s *authService) Register(ctx context.Context, req dto.RegisterRequest) (*d
 		}
 	}
 
-	return toUserResponse(user), nil
+	return toUserResponseAt(user, s.now()), nil
 }
 
 // RememberMeSessionTTL adalah masa berlaku sesi saat user mencentang
@@ -325,7 +325,7 @@ func (s *authService) LoginWithDevice(ctx context.Context, req dto.LoginRequest,
 			ChallengeID: detail.ChallengeID,
 			ExpiresAt:   detail.ExpiresAt,
 			ExpiresIn:   detail.ExpiresIn,
-			User:        *toUserResponse(user),
+			User:        *toUserResponseAt(user, s.now()),
 		}, nil
 	}
 
@@ -433,7 +433,7 @@ func (s *authService) issueSession(ctx context.Context, user *model.User, device
 		Token:     token,
 		SessionID: sessionID,
 		ExpiresAt: expiresAt.Format(time.RFC3339),
-		User:      *toUserResponse(user),
+		User:      *toUserResponseAt(user, s.now()),
 	}, nil
 }
 
@@ -442,7 +442,7 @@ func (s *authService) Profile(ctx context.Context, userID string) (*dto.UserResp
 	if err != nil {
 		return nil, err
 	}
-	return toUserResponse(user), nil
+	return toUserResponseAt(user, s.now()), nil
 }
 
 func (s *authService) UpdateProfile(ctx context.Context, userID string, req dto.UpdateProfileRequest) (*dto.UserResponse, error) {
@@ -459,7 +459,7 @@ func (s *authService) UpdateProfile(ctx context.Context, userID string, req dto.
 		return nil, validation("nama pengguna harus 3-32 karakter (huruf kecil, angka, titik, garis bawah, atau strip)")
 	}
 	if username == user.Username {
-		return toUserResponse(user), nil
+		return toUserResponseAt(user, s.now()), nil
 	}
 
 	now := s.now()
@@ -488,7 +488,7 @@ func (s *authService) UpdateProfile(ctx context.Context, userID string, req dto.
 	}
 
 	s.recordAudit(ctx, user.ID, "user.username_updated", "user", user.ID)
-	return toUserResponse(user), nil
+	return toUserResponseAt(user, now), nil
 }
 
 // SetIdleWarning hanya mengubah tampilan peringatan. Batas diam di server
@@ -565,7 +565,7 @@ func normalizePhone(phone string) string {
 	return b.String()
 }
 
-func toUserResponse(user *model.User) *dto.UserResponse {
+func toUserResponseAt(user *model.User, now time.Time) *dto.UserResponse {
 	var emailVerifiedAt *string
 	if user.EmailVerifiedAt != nil {
 		formatted := user.EmailVerifiedAt.UTC().Format(time.RFC3339)
@@ -576,6 +576,12 @@ func toUserResponse(user *model.User) *dto.UserResponse {
 		formatted := user.UsernameUpdatedAt.UTC().Format(time.RFC3339)
 		usernameUpdatedAt = &formatted
 	}
+	tier := effectiveTier(user, now)
+	var tierExpiresAt *string
+	if tier != model.TierFree && tier != model.TierPioneer && user.TierExpiresAt != nil && user.TierExpiresAt.After(now) {
+		formatted := user.TierExpiresAt.UTC().Format(time.RFC3339)
+		tierExpiresAt = &formatted
+	}
 	return &dto.UserResponse{
 		ID:                 user.ID,
 		Name:               user.Name,
@@ -584,7 +590,8 @@ func toUserResponse(user *model.User) *dto.UserResponse {
 		Email:              user.Email,
 		Phone:              user.Phone,
 		Role:               user.Role,
-		Tier:               user.Tier,
+		Tier:               tier,
+		TierExpiresAt:      tierExpiresAt,
 		RegistrationSource: user.RegistrationSource,
 		IdleWarning:        user.IdleWarning,
 		EmailVerifiedAt:    emailVerifiedAt,
@@ -649,13 +656,25 @@ func (s *authService) LogoutAll(ctx context.Context, userID string) error {
 // dipilih admin saat membuat undangan, dan kepemilikan alamat surel sudah
 // dibuktikan dengan memegang tautan yang dikirim ke alamat itu. Karena itu
 // verifikasi surel dan onboarding ditandai selesai sekaligus.
-func (s *authService) TerapkanUndangan(ctx context.Context, userID, tier string, at time.Time) error {
+func (s *authService) TerapkanUndangan(ctx context.Context, userID, tier string, durationDays int, at time.Time) error {
 	user, err := s.userRepo.FindByID(ctx, userID)
 	if err != nil {
 		return err
 	}
 	user.Tier = tier
 	user.RegistrationSource = model.RegistrationSourceInvite
+	if tier != model.TierFree && tier != model.TierPioneer {
+		started := at
+		user.TierStartedAt = &started
+		if durationDays > 0 {
+			expires := at.AddDate(0, 0, durationDays)
+			user.TierExpiresAt = &expires
+		} else {
+			user.TierExpiresAt = nil
+		}
+	} else {
+		user.TierExpiresAt = nil
+	}
 	if user.EmailVerifiedAt == nil {
 		user.EmailVerifiedAt = &at
 	}

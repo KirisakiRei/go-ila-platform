@@ -365,6 +365,12 @@ export const adminReportApi = {
     request<CouponReport>(`${ADMIN}/reports/coupons`, { query: { from, to } }),
   operations: (from?: string, to?: string) =>
     request<OperationReport>(`${ADMIN}/reports/operations`, { query: { from, to } }),
+  exportUrl: (kind: 'revenue' | 'customers' | 'coupons', from?: string, to?: string) => {
+    const params = new URLSearchParams({ kind })
+    if (from) params.set('from', from)
+    if (to) params.set('to', to)
+    return `/api/v1${ADMIN}/reports-export?${params.toString()}`
+  },
 }
 
 /** Paket publik (tanpa sesi) dan paket khusus pengguna login (selalu terbuka meski invite-only). */
