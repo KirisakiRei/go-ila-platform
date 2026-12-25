@@ -312,6 +312,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		WithTimeframeFilter(accountPairTimeframeRepo, accountRepo).
 		WithAccountStates(stateRepo).
 		WithSignalSnapshots(signalSnapshotRepo).
+		WithILA3UnderDev(ila3UnderDevFn).
 		Build()
 	systemService := service.NewSystemService(service.SystemServiceDeps{
 		Accounts:  accountRepo,

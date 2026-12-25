@@ -89,7 +89,7 @@ type TradingService interface {
 	// Journal menyusun jurnal eksekusi: posisi, ringkasan, dan peluang terlewat.
 	Journal(ctx context.Context, userID string, query JournalQuery) (*dto.JournalResponse, error)
 	// SignalCandleSnapshot membaca arsip candle HTF+LTF terkompresi untuk 1 setup sinyal.
-	SignalCandleSnapshot(ctx context.Context, signalID string) (*dto.SignalCandleSnapshotResponse, error)
+	SignalCandleSnapshot(ctx context.Context, userID, signalID string) (*dto.SignalCandleSnapshotResponse, error)
 }
 
 type tradingService struct {
@@ -108,6 +108,7 @@ type tradingService struct {
 	accounts      switchAccountReader
 	accountStates repository.BrokerAccountStateRepository
 	snapshots     SignalSnapshotReader
+	ila3UnderDev  func(ctx context.Context) bool
 }
 
 // NewTradingService membuat service tampilan trading.
@@ -167,7 +168,27 @@ func (b *TradingServiceBuilder) WithSignalSnapshots(snapshots SignalSnapshotRead
 	return b
 }
 
-func (s *tradingService) SignalCandleSnapshot(ctx context.Context, signalID string) (*dto.SignalCandleSnapshotResponse, error) {
+// WithILA3UnderDev memasang pembaca flag global ILA3_UNDER_DEVELOPMENT agar
+// sinyal & radar ILA 3.0 tidak bocor saat mode pengembangan aktif.
+func (b *TradingServiceBuilder) WithILA3UnderDev(fn func(ctx context.Context) bool) *TradingServiceBuilder {
+	b.ila3UnderDev = fn
+	return b
+}
+
+func (s *tradingService) canAccessILA3(ctx context.Context, user *model.User, now time.Time) bool {
+	if s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
+		return false
+	}
+	if user == nil {
+		return false
+	}
+	if user.Role == "admin" || user.Role == "superadmin" {
+		return true
+	}
+	return model.TierAllowsILA3(effectiveTier(user, now))
+}
+
+func (s *tradingService) SignalCandleSnapshot(ctx context.Context, userID, signalID string) (*dto.SignalCandleSnapshotResponse, error) {
 	signalID = strings.TrimSpace(signalID)
 	if signalID == "" || s.snapshots == nil {
 		return &dto.SignalCandleSnapshotResponse{Available: false}, nil
@@ -175,6 +196,15 @@ func (s *tradingService) SignalCandleSnapshot(ctx context.Context, signalID stri
 	var canonicalID string
 	if s.signalDetail != nil {
 		if sig, err := s.signalDetail.FindSignal(ctx, signalID); err == nil && sig != nil {
+			if sig.StrategyVersion == "ila-3.0" && s.users != nil && strings.TrimSpace(userID) != "" {
+				user, uErr := s.users.FindByID(ctx, userID)
+				if uErr != nil {
+					return nil, uErr
+				}
+				if !s.canAccessILA3(ctx, user, s.clock()) {
+					return &dto.SignalCandleSnapshotResponse{Available: false}, nil
+				}
+			}
 			canonicalID = strings.TrimSpace(sig.SetupCanonicalID)
 		}
 	}
@@ -232,6 +262,7 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 
 	now := s.clock()
 	tier := effectiveTier(user, now)
+	canViewILA3 := s.canAccessILA3(ctx, user, now)
 
 	filter := repository.SignalListFilter{
 		Symbol:     strings.ToUpper(strings.TrimSpace(query.Symbol)),
@@ -383,6 +414,10 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 			if p, ok := posByID[us.PositionID]; ok {
 				matchedPos = &p
 			}
+		}
+
+		if matchedPos == nil && signal.StrategyVersion == "ila-3.0" && !canViewILA3 {
+			continue
 		}
 
 		// Filter Bias & Tipe HTF per cycle: setup yang tidak cocok disembunyikan

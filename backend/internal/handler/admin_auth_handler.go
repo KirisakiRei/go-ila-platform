@@ -193,6 +193,10 @@ func (h *AdminAuthHandler) Heartbeat(c *gin.Context) {
 		}
 	}
 	h.cookies.SetSession(c, raw, expiresAt)
+	if _, err := h.cookies.ExtendCSRF(c, expiresAt); err != nil {
+		c.Error(err)
+		return
+	}
 	httpx.OK(c, "Sesi diperpanjang", gin.H{
 		"expires_at":   expiresAt.Format(time.RFC3339),
 		"idle_minutes": h.idle.Minutes(),
@@ -231,6 +235,13 @@ func (h *AdminAuthHandler) Profile(c *gin.Context) {
 	if err != nil {
 		c.Error(err)
 		return
+	}
+	// Pulihkan cookie CSRF jika sesi admin masih sah namun cookie CSRF hilang/kedaluwarsa.
+	if session.CookieValue(c, h.cookies.CSRFName) == "" {
+		if _, err := h.cookies.RotateCSRF(c, time.Now().UTC().Add(h.expiry)); err != nil {
+			c.Error(err)
+			return
+		}
 	}
 	httpx.OK(c, "Profil admin", result)
 }

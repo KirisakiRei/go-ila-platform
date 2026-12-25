@@ -9,6 +9,7 @@ import { AuthContext, type AuthContextValue } from '@/features/auth/auth-context
 import { preRegisterApi, publicContentApi } from '@/lib/system-api'
 import { resolveAccessMode } from '@/lib/use-invite-only'
 import PreLaunchLobbyPage from '@/pages/PreLaunchLobbyPage'
+import { SignalsMobileView } from '@/pages/components/SignalsMobileView'
 import type { PublicStatus } from '@/types/system'
 
 function mockAuthValue(): AuthContextValue {
@@ -360,5 +361,36 @@ describe('resolveAccessMode & Track A/B UI', () => {
 
     publicStatusSpy.mockRestore()
     lobbyStatusSpy.mockRestore()
+  })
+
+  it('SignalsMobileView menampilkan tab ILA 3.0 terkunci dengan TierLockPanel ke paket Plus', () => {
+    const onSelectStrategy = vi.fn()
+    render(
+      <MemoryRouter>
+        <SignalsMobileView
+          signals={[]}
+          allPairs={['XAUUSD']}
+          activePair="XAUUSD"
+          onSelectPair={vi.fn()}
+          onBackToPairs={vi.fn()}
+          isLoading={false}
+          isFetching={false}
+          refetch={() => Promise.resolve()}
+          adaIla3={false}
+          ila3UnderDev={false}
+          ila3TierLocked={true}
+          activeStrategyFilter="ila-3.0"
+          onSelectStrategy={onSelectStrategy}
+          filteredSignals={[]}
+          filteredPositions={[]}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('tab', { name: /ILA 3\.0/i })).toBeTruthy()
+    expect(screen.getByText(/Strategi ILA 3\.0 tersedia mulai paket Plus/i)).toBeTruthy()
+    const cta = screen.getByRole('link', { name: /Upgrade ke Plus/i })
+    expect(cta.getAttribute('href')).toBe('/langganan?paket=plus&dari=ila3')
+    expect(screen.queryByText(/Chart Setup/i)).toBeNull()
   })
 })

@@ -49,7 +49,7 @@ func (h *TradingHandler) Signals(c *gin.Context) {
 
 // SignalCandleSnapshot menangani GET /api/v1/signals/:id/candle-snapshot.
 func (h *TradingHandler) SignalCandleSnapshot(c *gin.Context) {
-	res, err := h.trading.SignalCandleSnapshot(c.Request.Context(), c.Param("id"))
+	res, err := h.trading.SignalCandleSnapshot(c.Request.Context(), middleware.CurrentUserID(c), c.Param("id"))
 	if err != nil {
 		c.Error(err)
 		return

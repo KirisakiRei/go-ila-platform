@@ -16,7 +16,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
-import { buildUpgradeHref } from '@/components/ui/tier-lock'
+import { buildUpgradeHref, TierLockPanel } from '@/components/ui/tier-lock'
 import { isNativeConnectorApp } from '@/lib/platform'
 import {
   Badge,
@@ -126,7 +126,8 @@ export default function SignalsPage() {
     () => Boolean(ila3Strategy?.allowed && ila3Strategy?.available && !ila3UnderDev),
     [ila3Strategy, ila3UnderDev],
   )
-  const showIla3Tab = Boolean(ila3UnderDev || adaIla3)
+  const ila3TierLocked = Boolean(ila3Strategy && !ila3UnderDev && !adaIla3)
+  const showIla3Tab = Boolean(ila3UnderDev || adaIla3 || ila3TierLocked)
   const [activeStrategyFilter, setActiveStrategyFilter] = useState<'ila-2.0' | 'ila-3.0'>('ila-2.0')
   const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(null)
   const [snapshotSignal, setSnapshotSignal] = useState<Signal | null>(null)
@@ -183,6 +184,8 @@ export default function SignalsPage() {
     [showIla3Tab],
   )
   const showIla3UnderDevPanel = activeStrategyFilter === 'ila-3.0' && ila3UnderDev
+  const showIla3TierLockPanel = activeStrategyFilter === 'ila-3.0' && ila3TierLocked
+  const hideIla3Content = showIla3UnderDevPanel || showIla3TierLockPanel
 
   // Hanya ambil pair dari subscription aktif di watchlist agar sinkron dengan watchlist
   const allPairs = useMemo(() => {
@@ -286,7 +289,7 @@ export default function SignalsPage() {
   // Riwayat setup khusus untuk pair + feed + metode + Time Cycle yang sedang dibuka,
   // diambil langsung dari server agar cycle swing (W/H4, D1/H1) tidak tergeser limit global.
   const historyQuery = useMemo(() => {
-    if (!activePair || !activeSlot || showIla3UnderDevPanel) return null
+    if (!activePair || !activeSlot || hideIla3Content) return null
     return {
       symbol: activePair,
       feedSource: activeFeed ?? undefined,
@@ -295,7 +298,7 @@ export default function SignalsPage() {
       ltf: activeSlot.ltf,
       limit: 24,
     }
-  }, [activePair, activeFeed, activeStrategyFilter, activeSlot, showIla3UnderDevPanel])
+  }, [activePair, activeFeed, activeStrategyFilter, activeSlot, hideIla3Content])
 
   const {
     data: cycleHistoryRaw,
@@ -311,17 +314,17 @@ export default function SignalsPage() {
   // Daftar riwayat hanya berisi setup sungguhan sesuai tab Time Cycle yang aktif,
   // bukan baris pantauan radar (`status-*` / `WAIT_*` berharga 0).
   const signalsRiwayat = useMemo(() => {
-    if (showIla3UnderDevPanel) return []
+    if (hideIla3Content) return []
     const source = cycleHistorySignals ?? filteredSignals
     return source
       .filter((s) => !isRadarProgressSignal(s) && (!activeSlot || signalMatchesSlot(s, activeSlot)))
       .sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime())
-  }, [cycleHistorySignals, filteredSignals, activeSlot, showIla3UnderDevPanel])
+  }, [cycleHistorySignals, filteredSignals, activeSlot, hideIla3Content])
 
   const filteredPositions = useMemo(() => {
-    if (showIla3UnderDevPanel) return []
+    if (hideIla3Content) return []
     return pairPositions.filter((p) => p.strategy_version === activeStrategyFilter)
-  }, [pairPositions, activeStrategyFilter, showIla3UnderDevPanel])
+  }, [pairPositions, activeStrategyFilter, hideIla3Content])
 
   // Pagination untuk riwayat setup sinyal agar tidak melar panjang ke bawah
   const [historyPage, setHistoryPage] = useState(1)
@@ -415,6 +418,7 @@ export default function SignalsPage() {
           initialStrategy={activeStrategyFilter}
           adaIla3={adaIla3}
           ila3UnderDev={ila3UnderDev}
+          ila3TierLocked={ila3TierLocked}
           initialCycle={drawerInitialCycle}
         />
       )}
@@ -439,6 +443,7 @@ export default function SignalsPage() {
           }
           adaIla3={adaIla3}
           ila3UnderDev={ila3UnderDev}
+          ila3TierLocked={ila3TierLocked}
           activeStrategyFilter={activeStrategyFilter}
           onSelectStrategy={(strat) => {
             setActiveStrategyFilter(strat)
@@ -588,10 +593,18 @@ export default function SignalsPage() {
                     )}
                   >
                     <span className="inline-flex items-center gap-1.5">
+                      {strat === 'ila-3.0' && ila3TierLocked && (
+                        <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                      )}
                       <span>{strat === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}</span>
                       {strat === 'ila-3.0' && ila3UnderDev && (
                         <Badge variant="outline" className="px-1.5 py-0 text-[11px] font-medium">
                           Dev
+                        </Badge>
+                      )}
+                      {strat === 'ila-3.0' && ila3TierLocked && (
+                        <Badge variant="outline" className="px-1.5 py-0 text-[10.5px] font-medium">
+                          Plus
                         </Badge>
                       )}
                     </span>
@@ -599,7 +612,7 @@ export default function SignalsPage() {
                 )
               })}
             </div>
-            {!showIla3UnderDevPanel && (
+            {!hideIla3Content && (
               <div className="flex flex-wrap items-center gap-2 pb-2 text-xs text-muted-foreground">
                 <span>
                   {activeStrategyFilter === 'ila-2.0' ? 'New ILA 2.0 · Time Cycle' : 'ILA 3.0'} ·{' '}
@@ -625,6 +638,20 @@ export default function SignalsPage() {
                 setHistoryPage(1)
               }}
             />
+          ) : showIla3TierLockPanel ? (
+            <div
+              id="strategy-panel-ila-3.0"
+              role="tabpanel"
+              aria-labelledby="strategy-tab-ila-3.0"
+            >
+              <TierLockPanel
+                title="Strategi ILA 3.0 tersedia mulai paket Plus"
+                description="Akses radar New ILA 3.0 berbasis Quarterly Theory (HTF Key Level → SSMT → CISD) dengan pemantauan pair unlimited dan dukungan multi-akun."
+                ctaLabel="Upgrade ke Plus"
+                targetPlan="plus"
+                from="ila3"
+              />
+            </div>
           ) : (
           <div
             id={`strategy-panel-${activeStrategyFilter}`}

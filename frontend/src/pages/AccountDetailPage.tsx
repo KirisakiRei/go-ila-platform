@@ -134,6 +134,13 @@ export default function AccountDetailPage() {
       ),
     [strategies],
   )
+  const ila3TierLocked = useMemo(
+    () =>
+      Boolean(
+        (strategies ?? []).some((s) => s.version === 'ila-3.0') && !ila3UnderDev && !adaIla3,
+      ),
+    [strategies, ila3UnderDev, adaIla3],
+  )
   const activeTab = parseDesktopTab(searchParams.get('tab'), searchParams.get('sub'))
   const setActiveTab = (next: DesktopAccountTab) => {
     const params = new URLSearchParams(searchParams)
@@ -295,6 +302,7 @@ export default function AccountDetailPage() {
               accountLabel={account.label}
               adaIla3={adaIla3}
               ila3UnderDev={ila3UnderDev}
+              ila3TierLocked={ila3TierLocked}
               initialConfigPair={deepLinkPair}
               initialConfigStrategy={deepLinkStrategy}
               onCloseDeepLinkPair={clearDeepLinkPair}
@@ -657,6 +665,7 @@ export default function AccountDetailPage() {
           accountLabel={account.label}
           adaIla3={adaIla3}
           ila3UnderDev={ila3UnderDev}
+          ila3TierLocked={ila3TierLocked}
           initialConfigPair={deepLinkPair}
           initialConfigStrategy={deepLinkStrategy}
           onCloseDeepLinkPair={clearDeepLinkPair}
@@ -1667,6 +1676,7 @@ function TabPairFilter({
   accountLabel,
   adaIla3,
   ila3UnderDev = false,
+  ila3TierLocked = false,
   initialConfigPair,
   initialConfigStrategy = 'ila-2.0',
   onCloseDeepLinkPair,
@@ -1675,6 +1685,7 @@ function TabPairFilter({
   accountLabel: string
   adaIla3: boolean
   ila3UnderDev?: boolean
+  ila3TierLocked?: boolean
   initialConfigPair?: string | null
   initialConfigStrategy?: 'ila-2.0' | 'ila-3.0'
   onCloseDeepLinkPair?: () => void
@@ -1921,6 +1932,7 @@ function TabPairFilter({
           initialStrategy={initialConfigStrategy}
           adaIla3={adaIla3}
           ila3UnderDev={ila3UnderDev}
+          ila3TierLocked={ila3TierLocked}
           accountId={accountId}
           accountLabel={accountLabel}
         />

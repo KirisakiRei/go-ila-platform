@@ -4,6 +4,7 @@ import {
   ArrowUpDown,
   ChevronRight,
   Layers,
+  Lock,
   RotateCcw,
   Save,
   SlidersHorizontal,
@@ -117,6 +118,7 @@ export function PengaturanPairModal({
   initialStrategy,
   adaIla3,
   ila3UnderDev = false,
+  ila3TierLocked = false,
   accountId,
   accountLabel,
   initialCycle,
@@ -127,6 +129,7 @@ export function PengaturanPairModal({
   initialStrategy: Metode
   adaIla3: boolean
   ila3UnderDev?: boolean
+  ila3TierLocked?: boolean
   accountId?: string
   accountLabel?: string
   /** Opsional: langsung buka sub-panel Advanced untuk cycle ini (mis. dari tombol gear di radar). */
@@ -161,7 +164,8 @@ export function PengaturanPairModal({
   const ubahTf = useSetTimeframeSwitch(symbol)
   const mutasiError = ubahTf.error ?? ubahMetode.error
 
-  const tabs: Metode[] = ila3Selectable || ila3UnderDev ? ['ila-2.0', 'ila-3.0'] : ['ila-2.0']
+  const tabs: Metode[] =
+    ila3Selectable || ila3UnderDev || ila3TierLocked ? ['ila-2.0', 'ila-3.0'] : ['ila-2.0']
   const allAccounts = useMemo(() => stratMatrix?.accounts ?? [], [stratMatrix])
   const accounts = useMemo(
     () => (accountId ? allAccounts.filter((a) => a.account_id === accountId) : allAccounts),
@@ -281,7 +285,9 @@ export function PengaturanPairModal({
           >
             {tabs.map((m) => {
               const aktif = tab === m
-              const isLockedIla3 = m === 'ila-3.0' && ila3UnderDev
+              const isLockedDev = m === 'ila-3.0' && ila3UnderDev
+              const isLockedTier = m === 'ila-3.0' && !ila3UnderDev && ila3TierLocked
+              const isLockedIla3 = isLockedDev || isLockedTier
               return (
                 <button
                   key={m}
@@ -289,7 +295,13 @@ export function PengaturanPairModal({
                   role="tab"
                   aria-selected={aktif}
                   disabled={isLockedIla3}
-                  title={isLockedIla3 ? 'ILA 3.0 sedang dalam tahap pengembangan' : undefined}
+                  title={
+                    isLockedDev
+                      ? 'ILA 3.0 sedang dalam tahap pengembangan'
+                      : isLockedTier
+                        ? 'ILA 3.0 tersedia mulai paket Plus'
+                        : undefined
+                  }
                   onClick={() => {
                     if (!isLockedIla3) setSelectedTab(m)
                   }}
@@ -302,10 +314,16 @@ export function PengaturanPairModal({
                         : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
+                  {isLockedTier && <Lock className="h-3 w-3" aria-hidden="true" />}
                   <span>{METODE_LABEL[m]}</span>
-                  {isLockedIla3 && (
+                  {isLockedDev && (
                     <Badge variant="outline" className="px-1 py-0 text-[10px] font-medium">
                       Dev
+                    </Badge>
+                  )}
+                  {isLockedTier && (
+                    <Badge variant="outline" className="px-1 py-0 text-[10px] font-medium">
+                      Plus
                     </Badge>
                   )}
                 </button>

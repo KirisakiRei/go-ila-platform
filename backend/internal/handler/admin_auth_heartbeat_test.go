@@ -102,3 +102,64 @@ func TestHeartbeatMemperpanjangCookie(t *testing.T) {
 		t.Fatalf("idle_minutes = %v; ingin 10", body.Data.IdleMinutes)
 	}
 }
+
+func TestHeartbeatMemperpanjangCookieCSRFTanpaMenggantiNilai(t *testing.T) {
+	cfg := session.NewConfig("ila_admin_session", "ila_admin_csrf", false, "")
+	r := newHeartbeatRouter(cfg)
+
+	req := httptest.NewRequest(http.MethodPost, "/heartbeat", nil)
+	req.AddCookie(&http.Cookie{Name: cfg.SessionName, Value: "token-lama"})
+	req.AddCookie(&http.Cookie{Name: cfg.CSRFName, Value: "csrf-tetap-sama"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d; ingin 200 (%s)", w.Code, w.Body.String())
+	}
+
+	var csrfCookie *http.Cookie
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == cfg.CSRFName {
+			csrfCookie = cookie
+		}
+	}
+	if csrfCookie == nil {
+		t.Fatal("cookie CSRF admin harus ikut diperpanjang saat heartbeat")
+	}
+	if csrfCookie.Value != "csrf-tetap-sama" {
+		t.Fatalf("nilai CSRF berubah: dapat %q, ingin %q", csrfCookie.Value, "csrf-tetap-sama")
+	}
+	if csrfCookie.HttpOnly {
+		t.Fatal("cookie CSRF tidak boleh HttpOnly agar frontend bisa membacanya")
+	}
+	if time.Until(csrfCookie.Expires) < 90*time.Minute {
+		t.Fatalf("umur cookie CSRF terlalu pendek: %v", time.Until(csrfCookie.Expires))
+	}
+}
+
+func TestAdminProfilePulihkanCookieCSRFJikaKosong(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := session.NewConfig("ila_admin_session", "ila_admin_csrf", false, "")
+	r := gin.New()
+	r.Use(middleware.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	h := handler.NewAdminAuthHandler(stubAdminAuth{}, nil, cfg, "ila_admin_csrf", 2*time.Hour, 10*time.Minute)
+	r.GET("/me", h.Profile)
+
+	req := httptest.NewRequest(http.MethodGet, "/me", nil)
+	req.AddCookie(&http.Cookie{Name: cfg.SessionName, Value: "token-sah"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d; ingin 200 (%s)", w.Code, w.Body.String())
+	}
+	var csrfCookie *http.Cookie
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == cfg.CSRFName {
+			csrfCookie = cookie
+		}
+	}
+	if csrfCookie == nil || csrfCookie.Value == "" {
+		t.Fatal("GET /admin/auth/me harus memulihkan cookie CSRF jika kosong")
+	}
+}

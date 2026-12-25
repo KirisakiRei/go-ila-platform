@@ -533,6 +533,68 @@ func TestCanConfirmSaatBaruAktifkanCycleSetelahSinyalTerbit(t *testing.T) {
 	}
 }
 
+func TestSignalsBlokirILA3UntukFreeBasicDanSaatUnderDev(t *testing.T) {
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+
+	sigILA2 := newSignal("sig-ila2", now.Add(-5*time.Minute), now.Add(30*time.Minute))
+	sigILA2.StrategyVersion = "ila-2.0"
+
+	sigILA3 := newSignal("sig-ila3", now.Add(-4*time.Minute), now.Add(30*time.Minute))
+	sigILA3.StrategyVersion = "ila-3.0"
+	sigILA3.Htf, sigILA3.Ltf = "M15", "M1"
+
+	radarILA3 := newSignal("status-XAUUSD-M15-M1", now.Add(-2*time.Minute), now.Add(time.Hour))
+	radarILA3.StrategyVersion = "ila-3.0"
+	radarILA3.Status = model.SignalStatusWaitILA3CISD
+	radarILA3.Htf, radarILA3.Ltf = "M15", "M1"
+
+	for _, tier := range []string{"free", "basic"} {
+		svc := newTradingServiceRadar(t, newTestUser(tier), []model.Signal{sigILA2, sigILA3}, []model.Signal{radarILA3}, now)
+		list, err := svc.Signals(context.Background(), userIDTest, 50)
+		if err != nil {
+			t.Fatalf("tier %s signals: %v", tier, err)
+		}
+		for _, item := range list {
+			if item.StrategyVersion == "ila-3.0" {
+				t.Fatalf("tier %s tidak boleh menerima sinyal/radar ila-3.0, dapat %+v", tier, item)
+			}
+		}
+		if len(list) != 1 || list[0].SignalID != "sig-ila2" {
+			t.Fatalf("tier %s seharusnya tetap menerima sig-ila2, dapat %+v", tier, list)
+		}
+	}
+
+	// Tier Plus menerima ILA 3.0 saat mode pengembangan mati, dan ditahan saat mode pengembangan aktif.
+	for _, tier := range []string{"plus", "pioneer"} {
+		svc := newTradingServiceRadar(t, newTestUser(tier), []model.Signal{sigILA2, sigILA3}, []model.Signal{radarILA3}, now)
+		list, err := svc.Signals(context.Background(), userIDTest, 50)
+		if err != nil {
+			t.Fatalf("tier %s signals: %v", tier, err)
+		}
+		if len(list) != 3 {
+			t.Fatalf("tier %s harus menerima 3 item (ila-2.0 + ila-3.0 + radar), dapat %d", tier, len(list))
+		}
+	}
+
+	users := newFakeUserRepo()
+	users.users["u1@contoh.id"] = newTestUser("plus")
+	svcUnderDev := NewTradingService(
+		users,
+		&fakeSignalLister{signals: []model.Signal{sigILA2, sigILA3}, radar: []model.Signal{radarILA3}},
+		&fakePositionLister{},
+		&fakeUserSignalReader{status: map[string]*model.UserSignal{}},
+	).WithILA3UnderDev(func(context.Context) bool { return true })
+	svcUnderDev.clock = func() time.Time { return now }
+
+	listDev, err := svcUnderDev.Build().Signals(context.Background(), userIDTest, 50)
+	if err != nil {
+		t.Fatalf("under dev signals: %v", err)
+	}
+	if len(listDev) != 1 || listDev[0].SignalID != "sig-ila2" {
+		t.Fatalf("saat ILA3_UNDER_DEVELOPMENT aktif, ila-3.0 wajib disembunyikan, dapat %+v", listDev)
+	}
+}
+
 func TestApproveService_MultiAccountSkipsRejectedAccountAndHonorsExplicit(t *testing.T) {
 	now := time.Now().UTC()
 	sig := model.Signal{

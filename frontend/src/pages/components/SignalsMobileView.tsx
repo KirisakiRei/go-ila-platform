@@ -6,6 +6,7 @@ import {
   Clock,
   Info,
   Layers,
+  Lock,
   Plus,
   Radio,
   RotateCw,
@@ -35,6 +36,7 @@ import {
 } from '@/features/signals/lib/outcome'
 import { mapSignalsToSlots, signalMatchesSlot } from '@/features/signals/lib/signal-slots'
 import type { ActiveCycleFilterBadge } from '@/features/signals/lib/cycle-filter'
+import { TierLockPanel } from '@/components/ui/tier-lock'
 import { CallEntryAlertBanner } from '@/features/signals/components/CallEntryAlertBanner'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
 import { Ila3UnderDevState } from '@/features/signals/components/Ila3UnderDevState'
@@ -57,6 +59,7 @@ type SignalsMobileViewProps = {
   refetch: () => Promise<unknown>
   adaIla3: boolean
   ila3UnderDev?: boolean
+  ila3TierLocked?: boolean
   activeStrategyFilter: 'ila-2.0' | 'ila-3.0'
   onSelectStrategy: (strat: 'ila-2.0' | 'ila-3.0') => void
   filteredSignals: Signal[]
@@ -88,6 +91,7 @@ export function SignalsMobileView({
   refetch,
   adaIla3,
   ila3UnderDev = false,
+  ila3TierLocked = false,
   activeStrategyFilter,
   onSelectStrategy,
   filteredSignals,
@@ -655,7 +659,10 @@ export function SignalsMobileView({
           {allPairs.map((pair) => {
             const isPairActive = activePair === pair
             const pairSignalCount = signals.filter(
-              (s) => s.symbol.toUpperCase() === pair && !isFinal(s.status),
+              (s) =>
+                s.symbol.toUpperCase() === pair &&
+                s.strategy_version === activeStrategyFilter &&
+                !isFinal(s.status),
             ).length
 
             return (
@@ -695,7 +702,7 @@ export function SignalsMobileView({
       )}
 
       {/* 3. Tab Utama Pemisah Metode: ILA 2.0 vs ILA 3.0 */}
-      {(adaIla3 || ila3UnderDev) && (
+      {(adaIla3 || ila3UnderDev || ila3TierLocked) && (
         <div
           role="tablist"
           aria-label="Metode analisis"
@@ -733,10 +740,18 @@ export function SignalsMobileView({
                 )}
               >
                 <span className="inline-flex items-center justify-center gap-1.5">
+                  {strat === 'ila-3.0' && ila3TierLocked && (
+                    <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  )}
                   <span>{strat === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}</span>
                   {strat === 'ila-3.0' && ila3UnderDev && (
                     <Badge variant="outline" className="px-1.5 py-0 text-[11px] font-medium">
                       Dev
+                    </Badge>
+                  )}
+                  {strat === 'ila-3.0' && ila3TierLocked && (
+                    <Badge variant="outline" className="px-1.5 py-0 text-[10.5px] font-medium">
+                      Plus
                     </Badge>
                   )}
                 </span>
@@ -752,6 +767,20 @@ export function SignalsMobileView({
           labelledBy="mobile-strategy-tab-ila-3.0"
           onBackToIla2={() => onSelectStrategy('ila-2.0')}
         />
+      ) : activeStrategyFilter === 'ila-3.0' && ila3TierLocked ? (
+        <div
+          id="mobile-strategy-panel-ila-3.0"
+          role="tabpanel"
+          aria-labelledby="mobile-strategy-tab-ila-3.0"
+        >
+          <TierLockPanel
+            title="Strategi ILA 3.0 tersedia mulai paket Plus"
+            description="Akses radar New ILA 3.0 berbasis Quarterly Theory (HTF Key Level → SSMT → CISD) dengan pemantauan pair unlimited dan dukungan multi-akun."
+            ctaLabel="Upgrade ke Plus"
+            targetPlan="plus"
+            from="ila3"
+          />
+        </div>
       ) : (
       <div
         id={`mobile-strategy-panel-${activeStrategyFilter}`}

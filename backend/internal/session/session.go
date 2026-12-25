@@ -82,7 +82,22 @@ func (c Config) RotateCSRF(ctx *gin.Context, expiresAt time.Time) (string, error
 	if err != nil {
 		return "", err
 	}
+	c.writeCSRF(ctx, value, expiresAt)
+	return value, nil
+}
 
+// ExtendCSRF memperpanjang masa berlaku cookie CSRF tanpa mengganti nilainya
+// agar tab lain dalam sesi yang sama tidak gagal validasi. Bila cookie belum
+// ada, token baru diterbitkan otomatis.
+func (c Config) ExtendCSRF(ctx *gin.Context, expiresAt time.Time) (string, error) {
+	if existing := CookieValue(ctx, c.CSRFName); existing != "" {
+		c.writeCSRF(ctx, existing, expiresAt)
+		return existing, nil
+	}
+	return c.RotateCSRF(ctx, expiresAt)
+}
+
+func (c Config) writeCSRF(ctx *gin.Context, value string, expiresAt time.Time) {
 	// Cookie CSRF sengaja tidak HttpOnly: frontend harus membacanya untuk
 	// mengirim header yang cocok (double-submit).
 	http.SetCookie(ctx.Writer, &http.Cookie{
@@ -96,7 +111,6 @@ func (c Config) RotateCSRF(ctx *gin.Context, expiresAt time.Time) (string, error
 		Secure:   c.Secure,
 		SameSite: c.SameSite,
 	})
-	return value, nil
 }
 
 // Clear menghapus kedua cookie, dipakai saat keluar atau sesi ditolak.
