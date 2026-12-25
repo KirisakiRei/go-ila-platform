@@ -392,6 +392,20 @@ export function CheckoutMobileView({
                     </div>
                   )
                 })}
+                {!methods.some((m) => m.category !== 'crypto' && m.rail !== 'crypto') && (
+                  <div className="rounded-xl border border-border/80 bg-secondary/30 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                    Pembayaran Rupiah (QRIS &amp; Virtual Account) sedang dalam pemeliharaan.
+                    Pembayaran otomatis saat ini tersedia via <span className="font-medium text-foreground">USDT (BEP20)</span>.
+                    Untuk pembayaran transfer Rupiah manual, hubungi{' '}
+                    <a
+                      href="mailto:support@ilatrading.com"
+                      className="font-medium text-foreground underline underline-offset-2"
+                    >
+                      support@ilatrading.com
+                    </a>{' '}
+                    atau admin di Discord resmi.
+                  </div>
+                )}
               </div>
             </div>
           )}

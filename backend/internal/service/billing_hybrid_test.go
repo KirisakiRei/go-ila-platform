@@ -291,3 +291,50 @@ func TestCryptoWebhookSecurityGuards(t *testing.T) {
 		t.Fatalf("invoice refunded tidak boleh berubah status, dapat %s", store.invoices["ILA-INV-REFUNDED"].Status)
 	}
 }
+
+func TestBlockSandboxCheckoutInProduction(t *testing.T) {
+	fiatSandbox := payment.NewDuitku("sandbox", "http://127.0.0.1:1", "DS123", "key", "", "")
+	cryptoLive := payment.NewOxaPay("http://127.0.0.1:1", "OXA-LIVE-KEY", "", "", "BSC", false, 1, 1)
+	cryptoSandbox := payment.NewOxaPay("http://127.0.0.1:1", "OXA-SBX-KEY", "", "", "BSC", true, 1, 1)
+
+	store := newFakeBillingStore()
+	pricingSvc := NewPricingService(newFakePricingStore())
+
+	// Kasus 1: Fiat sandbox + Crypto live -> PaymentMethods hanya tampilkan Crypto live, checkout Fiat ditolak.
+	svc := NewBillingService(verifiedUsers{}, store, pricingSvc, fakeCouponLookup{}, fiatSandbox, &fakeAdminAudit{}, nil)
+	SetBillingRegistry(svc, &payment.Registry{Fiat: fiatSandbox, Crypto: cryptoLive})
+	SetBillingBlockSandboxCheckout(svc, true)
+
+	methods, err := svc.PaymentMethods(context.Background(), 300)
+	if err != nil {
+		t.Fatalf("PaymentMethods gagal: %v", err)
+	}
+	if len(methods) != 1 || methods[0].Code != payment.MethodCryptoUSDTBEP20 {
+		t.Fatalf("seharusnya hanya 1 metode crypto live, dapat %+v", methods)
+	}
+	if _, err := svc.Checkout(context.Background(), "u-prod", dto.CheckoutRequest{
+		PlanCode:      model.TierBasic,
+		PaymentMethod: "SP",
+	}); err == nil {
+		t.Fatal("checkout fiat sandbox di produksi seharusnya ditolak")
+	}
+
+	// Kasus 2: Crypto sandbox di produksi -> checkout Crypto juga ditolak & PaymentMethods kosong.
+	svc2 := NewBillingService(verifiedUsers{}, store, pricingSvc, fakeCouponLookup{}, payment.NewManual(), &fakeAdminAudit{}, nil)
+	SetBillingRegistry(svc2, &payment.Registry{Fiat: payment.NewManual(), Crypto: cryptoSandbox})
+	SetBillingBlockSandboxCheckout(svc2, true)
+
+	methods2, err := svc2.PaymentMethods(context.Background(), 300)
+	if err != nil {
+		t.Fatalf("PaymentMethods2 gagal: %v", err)
+	}
+	if len(methods2) != 0 {
+		t.Fatalf("seharusnya tidak ada metode aktif saat fiat off & crypto sandbox, dapat %+v", methods2)
+	}
+	if _, err := svc2.Checkout(context.Background(), "u-prod", dto.CheckoutRequest{
+		PlanCode:      model.TierBasic,
+		PaymentMethod: payment.MethodCryptoUSDTBEP20,
+	}); err == nil {
+		t.Fatal("checkout crypto sandbox di produksi seharusnya ditolak")
+	}
+}

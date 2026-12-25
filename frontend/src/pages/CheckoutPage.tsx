@@ -291,6 +291,7 @@ export default function CheckoutPage() {
   }, [activeInvoice?.payment_method, paymentMethods, currentMethod])
 
   const isCryptoSelected = currentMethod.category === 'crypto' || currentMethod.rail === 'crypto'
+  const hasFiatMethod = paymentMethods.some((m) => m.category !== 'crypto' && m.rail !== 'crypto')
   const estimatedSubtotalIDR = estimateIDRFromUSDCents(finalPrice, fxRate)
   const estimatedTotal = finalPrice
   const estimatedTotalIDR =
@@ -312,7 +313,7 @@ export default function CheckoutPage() {
                 ? coupon.trim().toUpperCase()
                 : undefined,
           use_credit: useCredit,
-          payment_method: isFreeCheckout ? undefined : selectedMethod,
+          payment_method: isFreeCheckout ? undefined : currentMethod.code,
         },
       }),
     onSuccess: (result) => {
@@ -334,7 +335,7 @@ export default function CheckoutPage() {
         fee_idr: result.fee_idr ?? 0,
         status: result.status,
         coupon_code: appliedCoupon ?? undefined,
-        payment_method: isFreeRes ? undefined : (result.payment_method ?? selectedMethod),
+        payment_method: isFreeRes ? undefined : (result.payment_method ?? currentMethod.code),
         reference: result.reference,
         payment_url: result.payment_url,
         va_number: result.va_number,
@@ -543,7 +544,7 @@ export default function CheckoutPage() {
         plansLoading={plans.isLoading}
         customer={customerInfo}
         methods={paymentMethods}
-        selectedMethod={selectedMethod}
+        selectedMethod={currentMethod.code}
         onSelectMethod={setSelectedMethod}
         currentMethod={currentMethod}
         invoiceMethod={invoiceMethod}
@@ -744,7 +745,7 @@ export default function CheckoutPage() {
                           </p>
                           <div className="grid grid-cols-2 gap-2.5">
                             {items.map((method) => {
-                              const isSelected = selectedMethod === method.code
+                              const isSelected = currentMethod.code === method.code
                               return (
                                 <button
                                   key={method.code}
@@ -777,6 +778,20 @@ export default function CheckoutPage() {
                         </div>
                       )
                     })}
+                    {!hasFiatMethod && (
+                      <div className="rounded-xl border border-border/80 bg-secondary/30 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                        Pembayaran Rupiah (QRIS &amp; Virtual Account) sedang dalam pemeliharaan.
+                        Pembayaran otomatis saat ini tersedia via <span className="font-medium text-foreground">USDT (BEP20)</span>.
+                        Untuk pembayaran transfer Rupiah manual, hubungi{' '}
+                        <a
+                          href="mailto:support@ilatrading.com"
+                          className="font-medium text-foreground underline underline-offset-2"
+                        >
+                          support@ilatrading.com
+                        </a>{' '}
+                        atau admin di Discord resmi.
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               )}

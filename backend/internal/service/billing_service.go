@@ -80,11 +80,12 @@ type billingService struct {
 	fx       fx.RateProvider
 	audit    AdminAudit
 	// gate nil berarti pintar terbuka (perilaku lama).
-	gate         AccessGate
-	discordRoles DiscordRoleSyncer
-	now          func() time.Time
-	syncMu   sync.Mutex
-	lastSync map[string]time.Time
+	gate                 AccessGate
+	discordRoles         DiscordRoleSyncer
+	blockSandboxCheckout bool
+	now                  func() time.Time
+	syncMu               sync.Mutex
+	lastSync             map[string]time.Time
 }
 
 // couponLookup membaca id kupon berdasarkan kode untuk dicatat pemakaiannya.
@@ -145,6 +146,28 @@ func SetBillingRegistry(b BillingService, reg *payment.Registry) {
 	if setter, ok := b.(interface{ SetPaymentRegistry(*payment.Registry) }); ok {
 		setter.SetPaymentRegistry(reg)
 	}
+}
+
+// SetBlockSandboxCheckout mencegah pengguna biasa melakukan checkout pada gateway sandbox di produksi.
+func (s *billingService) SetBlockSandboxCheckout(block bool) {
+	s.blockSandboxCheckout = block
+}
+
+// SetBillingBlockSandboxCheckout memasang penjaga anti-sandbox ke BillingService.
+func SetBillingBlockSandboxCheckout(b BillingService, block bool) {
+	if setter, ok := b.(interface{ SetBlockSandboxCheckout(bool) }); ok {
+		setter.SetBlockSandboxCheckout(block)
+	}
+}
+
+func isGatewaySandbox(gw payment.Gateway) bool {
+	if gw == nil {
+		return false
+	}
+	if s, ok := gw.(interface{ IsSandbox() bool }); ok {
+		return s.IsSandbox()
+	}
+	return false
 }
 
 // SetBillingFX memasang penyedia kurs ke BillingService.
@@ -244,6 +267,16 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 	methodCode := strings.ToUpper(strings.TrimSpace(req.PaymentMethod))
 	rail := s.resolveRail(methodCode)
 	gw := s.gatewayForRail(rail)
+	if quote.TotalUSDCents > 0 {
+		if gw == nil {
+			return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("gateway pembayaran sedang tidak tersedia"))
+		}
+		if s.blockSandboxCheckout && isGatewaySandbox(gw) {
+			return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("metode pembayaran ini sedang dalam pemeliharaan"))
+		}
+	} else if gw == nil {
+		gw = payment.NewManual()
+	}
 	if methodCode == "" && rail == payment.RailFiat {
 		if _, ok := gw.(payment.DirectGateway); ok {
 			methodCode = "SP"
@@ -1228,13 +1261,32 @@ func (s *billingService) PaymentMethods(ctx context.Context, amountUSDCents int6
 			amountIDR = fx.ConvertUSDCentsToIDR(amountUSDCents, q.Rate, 500)
 		}
 	}
+	var (
+		methods []payment.PaymentMethodOption
+		err     error
+	)
 	if s.registry != nil {
-		return s.registry.ListPaymentMethods(ctx, amountIDR)
+		methods, err = s.registry.ListPaymentMethods(ctx, amountIDR)
+	} else if lister, ok := s.gateway.(payment.MethodLister); ok {
+		methods, err = lister.ListPaymentMethods(ctx, amountIDR)
+	} else {
+		return []payment.PaymentMethodOption{}, nil
 	}
-	if lister, ok := s.gateway.(payment.MethodLister); ok {
-		return lister.ListPaymentMethods(ctx, amountIDR)
+	if err != nil || !s.blockSandboxCheckout {
+		return methods, err
 	}
-	return []payment.PaymentMethodOption{}, nil
+	filtered := make([]payment.PaymentMethodOption, 0, len(methods))
+	for _, m := range methods {
+		rail := m.Rail
+		if rail == "" {
+			rail = payment.ResolveRail(m.Code)
+		}
+		if isGatewaySandbox(s.gatewayForRail(rail)) {
+			continue
+		}
+		filtered = append(filtered, m)
+	}
+	return filtered, nil
 }
 
 func toInvoiceItem(row model.Invoice) dto.InvoiceItem {

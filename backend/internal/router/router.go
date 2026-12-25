@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -61,6 +62,7 @@ func Billing(cfg *config.Config, db *gorm.DB, logger *slog.Logger) service.Billi
 	svc := service.NewBillingService(userRepo, billingRepo, pricing, billingRepo, registry.Fiat, adminAudit, repository.NewCreditCodeRepository(db))
 	service.SetBillingRegistry(svc, registry)
 	service.SetBillingFX(svc, fxService)
+	service.SetBillingBlockSandboxCheckout(svc, strings.EqualFold(strings.TrimSpace(cfg.AppEnv), "production"))
 	discordOAuth := discord.NewOAuthClient(discord.OAuthConfig{
 		ClientID:        cfg.DiscordClientID,
 		ClientSecret:    cfg.DiscordClientSecret,
@@ -648,6 +650,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	billingService := service.NewBillingService(userRepo, billingRepo, pricingService, billingRepo, registry.Fiat, adminAudit, billingRepo)
 	service.SetBillingRegistry(billingService, registry)
 	service.SetBillingFX(billingService, fxService)
+	service.SetBillingBlockSandboxCheckout(billingService, strings.EqualFold(strings.TrimSpace(cfg.AppEnv), "production"))
 	service.SetBillingDiscordRoleSync(billingService, discordRoleSyncSvc)
 	// Pembayaran ditutup selama mode undangan, memakai gerbang yang sama
 	// dengan pendaftaran dan uji coba.
