@@ -113,7 +113,7 @@ export function PreRegisterSection({
           },
           {
             title: `Claim ${singlePlusLabel} for $0`,
-            body: 'Your first month runs free from Jan 1 to Feb 1. Launch reminder is sent via email.',
+            body: 'Your first month runs free from Jan 1 to Feb 1. Launch announcements are posted in Discord.',
           },
         ]
       : [
@@ -127,7 +127,7 @@ export function PreRegisterSection({
           },
           {
             title: `Klaim ${singlePlusLabel} seharga $0`,
-            body: 'Gratis 1 bulan mulai 1 Jan hingga 1 Feb. Pengingat akses dibuka dikirim via email.',
+            body: 'Gratis 1 bulan mulai 1 Jan hingga 1 Feb. Kabar pembukaan akses diumumkan di Discord.',
           },
         ]
 

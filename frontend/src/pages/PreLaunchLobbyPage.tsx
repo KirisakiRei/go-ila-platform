@@ -591,10 +591,10 @@ export default function PreLaunchLobbyPage() {
               </div>
             )}
 
-            {/* Info email + panduan konektor di situs publik (buka tab baru) */}
+            {/* Info Discord + panduan konektor di situs publik */}
             <section className="flex flex-col justify-between gap-3 border-t border-border/80 pt-5 sm:flex-row sm:items-center">
               <p className="text-xs text-muted-foreground">
-                Kabar pembukaan akses akan dikirim via email. Sambil menunggu, Anda dapat membaca panduan koneksi MT5.
+                Kabar pembukaan akses akan diumumkan di server Discord komunitas. Sambil menunggu, Anda dapat membaca panduan koneksi MT5.
               </p>
               <Button
                 size="sm"
