@@ -42,12 +42,14 @@ func RequireLaunchedOrBypass(reader AccessModeReader) gin.HandlerFunc {
 		if account, ok := SessionAccount(c); ok && account != nil {
 			accRole := strings.ToLower(strings.TrimSpace(account.Role))
 			accTier := strings.ToLower(strings.TrimSpace(account.Tier))
-			if accRole == "admin" || accRole == "superadmin" || accTier == "pioneer" {
+			accSource := strings.ToLower(strings.TrimSpace(account.RegistrationSource))
+			if accRole == "admin" || accRole == "superadmin" || accTier == "pioneer" ||
+				accSource == model.RegistrationSourceInvite || account.CanGenerateInvites {
 				c.Next()
 				return
 			}
 			if mode == settings.AccessModeInviteOnly &&
-				strings.ToLower(strings.TrimSpace(account.RegistrationSource)) != model.RegistrationSourcePreRegister {
+				accSource != model.RegistrationSourcePreRegister {
 				c.Next()
 				return
 			}

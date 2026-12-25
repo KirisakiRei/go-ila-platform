@@ -18,22 +18,33 @@ type CreateInviteRequest struct {
 	Note  string `json:"note" binding:"omitempty,max=255"`
 }
 
-// InviteItem adalah satu baris daftar undangan untuk admin.
+// InviteRedemptionItem adalah satu catatan pemakaian tautan undangan.
+type InviteRedemptionItem struct {
+	UserID string    `json:"user_id"`
+	Email  string    `json:"email"`
+	UsedAt time.Time `json:"used_at"`
+}
+
+// InviteItem adalah satu baris daftar undangan untuk admin maupun pembuat tautan.
 //
 // Tidak pernah memuat kode mentah; hanya prefix sebagai pengenal tampilan.
 type InviteItem struct {
-	ID        string    `json:"id"`
-	Prefix    string    `json:"prefix"`
-	Email            string    `json:"email"`
-	Tier             string    `json:"tier"`
-	TierDurationDays int       `json:"tier_duration_days"`
-	MaxUses          int       `json:"max_uses"`
-	UsedCount int       `json:"used_count"`
-	SisaKuota int       `json:"sisa_kuota"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Status    string    `json:"status"`
-	Note      string    `json:"note"`
-	CreatedAt time.Time `json:"created_at"`
+	ID               string                 `json:"id"`
+	Prefix           string                 `json:"prefix"`
+	Email            string                 `json:"email"`
+	Tier             string                 `json:"tier"`
+	TierDurationDays int                    `json:"tier_duration_days"`
+	MaxUses          int                    `json:"max_uses"`
+	UsedCount        int                    `json:"used_count"`
+	SisaKuota        int                    `json:"sisa_kuota"`
+	ExpiresAt        time.Time              `json:"expires_at"`
+	Status           string                 `json:"status"`
+	Note             string                 `json:"note"`
+	CreatedBy        string                 `json:"created_by,omitempty"`
+	CreatedByName    string                 `json:"created_by_name,omitempty"`
+	CreatedByEmail   string                 `json:"created_by_email,omitempty"`
+	Redemptions      []InviteRedemptionItem `json:"redemptions,omitempty"`
+	CreatedAt        time.Time              `json:"created_at"`
 }
 
 // CreatedInvite adalah balasan pembuatan undangan.

@@ -54,9 +54,11 @@ export default function RegisterPage() {
         paket,
         ...(voucher ? { voucher } : {}),
       }).toString()}`
-    : isPreRegister
-      ? '/lobby'
-      : undefined
+    : inviteCode
+      ? '/dashboard'
+      : isPreRegister
+        ? '/lobby'
+        : undefined
   const cek = useInviteCheck(inviteCode || null)
 
   // Tanpa kode undangan dan platform tertutup: tidak ada jalan mendaftar.

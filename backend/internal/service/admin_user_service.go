@@ -43,6 +43,7 @@ type AdminUserService interface {
 	Ban(ctx context.Context, actor AdminActor, userID string, req dto.UserActionRequest) error
 	Unban(ctx context.Context, actor AdminActor, userID string, req dto.UserActionRequest) error
 	ChangeTier(ctx context.Context, actor AdminActor, userID string, req dto.UserTierRequest) error
+	SetInviteAccess(ctx context.Context, actor AdminActor, userID string, req dto.UserInviteAccessRequest) error
 	Delete(ctx context.Context, actor AdminActor, userID string, req dto.UserActionRequest) error
 	FreezeAccount(ctx context.Context, actor AdminActor, accountID string, req dto.AccountFreezeRequest) error
 	UnfreezeAccount(ctx context.Context, actor AdminActor, accountID string, req dto.AccountFreezeRequest) error
@@ -70,6 +71,7 @@ type adminUserStore interface {
 	FindRow(ctx context.Context, id string) (*repository.UserRow, error)
 	UpdateStatus(ctx context.Context, id, status string, fields map[string]any) error
 	UpdateTier(ctx context.Context, id, tier string, startedAt, expiresAt *time.Time) error
+	UpdateInviteAccess(ctx context.Context, id string, enabled bool) error
 	Anonymize(ctx context.Context, id string) error
 	CountActiveAdmins(ctx context.Context) (int64, error)
 	Create(ctx context.Context, user *model.User) error
@@ -177,9 +179,10 @@ func (s *adminUserService) Detail(ctx context.Context, actor AdminActor, userID 
 		BanCategory:      row.BanCategory,
 		InternalNote:     row.InternalNote,
 		IdleWarning:      row.IdleWarning,
-		NotifyEnabled:    row.NotifyEnabled,
-		OnboardingDone:   row.OnboardingDone,
-		TelegramLinkedAt: dto.NewTimePairPtr(row.TelegramLinkedAt),
+		NotifyEnabled:      row.NotifyEnabled,
+		OnboardingDone:     row.OnboardingDone,
+		CanGenerateInvites: row.CanGenerateInvites,
+		TelegramLinkedAt:   dto.NewTimePairPtr(row.TelegramLinkedAt),
 	}
 	if s.extras.Insights != nil {
 		if ex, err := s.extras.Insights.ProfileExtras(ctx, userID, s.now()); err == nil && ex != nil {
@@ -689,6 +692,29 @@ func (s *adminUserService) ChangeTier(ctx context.Context, actor AdminActor, use
 		TargetType: "user", TargetID: userID, Reason: reason, RequestID: actor.RequestID,
 		Before: map[string]any{"tier": row.Tier},
 		After:  map[string]any{"tier": req.Tier, "days": req.Days},
+	})
+}
+
+func (s *adminUserService) SetInviteAccess(ctx context.Context, actor AdminActor, userID string, req dto.UserInviteAccessRequest) error {
+	reason := strings.TrimSpace(req.Reason)
+	if len([]rune(reason)) < 3 {
+		return validation("alasan perubahan minimal 3 karakter")
+	}
+	row, err := s.store.FindRow(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if row.Status == model.UserStatusDeleted {
+		return validation("tidak dapat mengubah akses akun yang sudah dihapus")
+	}
+	if err := s.store.UpdateInviteAccess(ctx, userID, req.Enabled); err != nil {
+		return err
+	}
+	return s.audit.Record(ctx, AuditEntry{
+		ActorID: actor.ID, Action: audit.UserInviteAccessChange,
+		TargetType: "user", TargetID: userID, Reason: reason, RequestID: actor.RequestID,
+		Before: map[string]any{"can_generate_invites": row.CanGenerateInvites},
+		After:  map[string]any{"can_generate_invites": req.Enabled},
 	})
 }
 

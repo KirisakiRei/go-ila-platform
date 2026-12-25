@@ -119,6 +119,8 @@ export const adminUserApi = {
     request<void>(`${ADMIN}/users/${id}/delete`, { method: 'POST', body: payload }),
   changeTier: (id: string, payload: { tier: string; reason: string; days?: number }) =>
     request<void>(`${ADMIN}/users/${id}/tier`, { method: 'PATCH', body: payload }),
+  setInviteAccess: (id: string, payload: { enabled: boolean; reason: string }) =>
+    request<void>(`${ADMIN}/users/${id}/invite-access`, { method: 'PATCH', body: payload }),
 
   freezeAccount: (accountID: string, reason: string) =>
     request<void>(`${ADMIN}/accounts/${accountID}/freeze`, { method: 'POST', body: { reason } }),

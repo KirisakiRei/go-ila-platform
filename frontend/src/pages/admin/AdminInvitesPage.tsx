@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Copy, Link2, MailCheck } from 'lucide-react'
+import { AlertTriangle, Check, Copy, Link2, MailCheck, Users } from 'lucide-react'
 import {
   inviteApi,
   inviteRequestApi,
@@ -99,6 +99,7 @@ export default function AdminInvitesPage() {
   const [approving, setApproving] = useState<InviteRequestItem | null>(null)
   const [rejectTarget, setRejectTarget] = useState<InviteRequestItem | null>(null)
   const [revokeTarget, setRevokeTarget] = useState<InviteItem | null>(null)
+  const [redemptionTarget, setRedemptionTarget] = useState<InviteItem | null>(null)
   const [created, setCreated] = useState<CreatedModalState | null>(null)
   const [notice, setNotice] = useState<AdminNotice | null>(null)
 
@@ -330,6 +331,7 @@ export default function AdminInvitesPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Kode</TableHead>
+                    <TableHead>Pembuat</TableHead>
                     <TableHead>Tier</TableHead>
                     <TableHead>Kuota</TableHead>
                     <TableHead>Berlaku s.d.</TableHead>
@@ -338,14 +340,39 @@ export default function AdminInvitesPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rows.map((row) => (
+                  {rows.map((row) => {
+                    const redemptions = row.redemptions ?? []
+                    return (
                     <TableRow key={row.id}>
                       <TableCell className="font-mono text-xs">
-                        {row.prefix}…
-                        {row.email && (
-                          <span className="ml-1 text-[11px] text-muted-foreground">
-                            ({row.email})
-                          </span>
+                        <div>
+                          {row.prefix}…
+                          {row.email && (
+                            <span className="ml-1 text-[11px] text-muted-foreground">
+                              · {row.email}
+                            </span>
+                          )}
+                        </div>
+                        {row.note && (
+                          <div className="mt-0.5 font-sans text-[11px] text-muted-foreground">
+                            {row.note}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {row.created_by_name || row.created_by_email ? (
+                          <div>
+                            <div className="font-medium text-foreground">
+                              {row.created_by_name || '—'}
+                            </div>
+                            {row.created_by_email && (
+                              <div className="font-mono text-[11px] text-muted-foreground">
+                                {row.created_by_email}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
                         )}
                       </TableCell>
                       <TableCell className="text-xs">
@@ -356,8 +383,24 @@ export default function AdminInvitesPage() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="text-xs">
-                        {row.used_count}/{row.max_uses}
+                      <TableCell className="text-xs tabular-nums">
+                        <div className="flex items-center gap-1.5">
+                          <span>
+                            {row.used_count}/{row.max_uses}
+                          </span>
+                          {redemptions.length > 0 && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 text-[11px]"
+                              onClick={() => setRedemptionTarget(row)}
+                            >
+                              <Users className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                              Pemakai
+                            </Button>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="text-xs">{formatDate(row.expires_at)}</TableCell>
                       <TableCell>
@@ -382,7 +425,8 @@ export default function AdminInvitesPage() {
                         )}
                       </TableCell>
                     </TableRow>
-                  ))}
+                    )
+                  })}
                 </TableBody>
               </Table>
               <div className="border-t border-border px-3 py-2">
@@ -441,6 +485,46 @@ export default function AdminInvitesPage() {
         confirmLabel="Cabut undangan"
         pending={revoke.isPending}
       />
+
+      <Modal
+        open={Boolean(redemptionTarget)}
+        onClose={() => setRedemptionTarget(null)}
+        title={
+          redemptionTarget
+            ? `Pemakai tautan ${redemptionTarget.prefix}…`
+            : 'Riwayat pemakaian tautan'
+        }
+      >
+        {redemptionTarget && (
+          <div className="flex flex-col gap-3">
+            <p className="text-xs text-muted-foreground">
+              Terpakai {redemptionTarget.used_count} dari {redemptionTarget.max_uses} kuota.
+              {redemptionTarget.created_by_name
+                ? ` Dibuat oleh ${redemptionTarget.created_by_name}.`
+                : ''}
+            </p>
+            {(redemptionTarget.redemptions ?? []).length === 0 ? (
+              <p className="text-xs text-muted-foreground">Belum ada catatan pemakaian.</p>
+            ) : (
+              <div className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+                {(redemptionTarget.redemptions ?? []).map((rd) => (
+                  <div
+                    key={`${rd.user_id}-${rd.used_at}`}
+                    className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+                  >
+                    <span className="truncate font-mono text-foreground">
+                      {rd.email || rd.user_id}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                      {formatDateTime(rd.used_at)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       <BuatUndanganModal
         open={creating}

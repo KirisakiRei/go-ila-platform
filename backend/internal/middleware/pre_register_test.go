@@ -26,12 +26,13 @@ func TestRequireLaunchedOrBypass(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	cases := []struct {
-		name     string
-		mode     string
-		role     string
-		tier     string
-		source   string
-		wantCode int
+		name               string
+		mode               string
+		role               string
+		tier               string
+		source             string
+		canGenerateInvites bool
+		wantCode           int
 	}{
 		{
 			name:     "menolak user biasa saat pre_register",
@@ -56,6 +57,23 @@ func TestRequireLaunchedOrBypass(t *testing.T) {
 			tier:     "plus",
 			source:   model.RegistrationSourceInvite,
 			wantCode: http.StatusOK,
+		},
+		{
+			name:     "mengizinkan user undangan saat pre_register meski bukan pioneer",
+			mode:     settings.AccessModePreRegister,
+			role:     "user",
+			tier:     "basic",
+			source:   model.RegistrationSourceInvite,
+			wantCode: http.StatusOK,
+		},
+		{
+			name:               "mengizinkan user dengan flag can_generate_invites saat pre_register",
+			mode:               settings.AccessModePreRegister,
+			role:               "user",
+			tier:               "plus",
+			source:             model.RegistrationSourcePreRegister,
+			canGenerateInvites: true,
+			wantCode:           http.StatusOK,
 		},
 		{
 			name:     "mengizinkan pioneer saat pre_register",
@@ -96,6 +114,7 @@ func TestRequireLaunchedOrBypass(t *testing.T) {
 					Tier:               tc.tier,
 					Status:             authstate.StatusActive,
 					RegistrationSource: tc.source,
+					CanGenerateInvites: tc.canGenerateInvites,
 				})
 				c.Next()
 			})

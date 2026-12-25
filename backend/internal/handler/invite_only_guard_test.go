@@ -12,8 +12,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"ila/backend/internal/authstate"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/middleware"
+	"ila/backend/internal/model"
 	"ila/backend/internal/service"
 	"ila/backend/internal/session"
 	"ila/backend/pkg/apperror"
@@ -115,5 +117,109 @@ func TestErrInviteOnlyMemetakan403(t *testing.T) {
 	status, code := apperror.MapHTTPStatus(service.ErrInviteOnly)
 	if status != http.StatusForbidden || code != "FORBIDDEN" {
 		t.Fatalf("peta = %d/%s; ingin 403/FORBIDDEN", status, code)
+	}
+}
+
+type fakeInviteRegistrar struct {
+	klaimDipanggil bool
+	kode           string
+}
+
+func (f *fakeInviteRegistrar) Klaim(_ context.Context, code string, req dto.RegisterRequest) (*dto.UserResponse, error) {
+	f.klaimDipanggil = true
+	f.kode = code
+	return &dto.UserResponse{
+		ID:                 "u-inv",
+		Email:              req.Email,
+		Tier:               model.TierPlus,
+		RegistrationSource: model.RegistrationSourceInvite,
+	}, nil
+}
+
+// TestRegisterDenganInviteCodeTetapDiklaimSaatGerbangTerbuka memastikan saat
+// mode pre_register atau open, pendaftar yang membawa invite_code tetap lewat Klaim.
+func TestRegisterDenganInviteCodeTetapDiklaimSaatGerbangTerbuka(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	svc := &authServiceTiruan{}
+	inv := &fakeInviteRegistrar{}
+	h := NewAuthHandler(svc, nil, nil, session.NewConfig("ila_session", "ila_csrf", false, ""), time.Hour)
+	h.SetAccessGate(gateTetap(false))
+	h.SetInviteRegistrar(inv)
+
+	r := gin.New()
+	r.Use(middleware.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	r.POST("/api/v1/auth/register", h.Register)
+
+	body := `{"name":"Andi","email":"andi@contoh.id","password":"rahasia-panjang-123","accept_terms":true,"invite_code":"KODE1234"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d; ingin 201 (body: %s)", w.Code, w.Body.String())
+	}
+	if !inv.klaimDipanggil || inv.kode != "KODE1234" {
+		t.Fatalf("invites.Klaim tidak dipanggil dengan KODE1234 (dipanggil=%v kode=%q)", inv.klaimDipanggil, inv.kode)
+	}
+	if svc.dipanggil {
+		t.Fatal("authService.Register langsung tidak boleh dipanggil saat invite_code disertakan")
+	}
+}
+
+type fakeUserInviteSvc struct {
+	listDipanggil bool
+}
+
+func (f *fakeUserInviteSvc) Create(context.Context, service.AdminActor, dto.CreateInviteRequest) (*dto.CreatedInvite, error) {
+	return &dto.CreatedInvite{Code: "ABCD", URL: "/daftar?invite=ABCD"}, nil
+}
+func (f *fakeUserInviteSvc) List(context.Context, string) ([]dto.InviteItem, error) { return nil, nil }
+func (f *fakeUserInviteSvc) Revoke(context.Context, service.AdminActor, string, string) error {
+	return nil
+}
+func (f *fakeUserInviteSvc) ListPagedByCreator(context.Context, string, string, dto.PaginationQuery) ([]dto.InviteItem, dto.PaginationMeta, error) {
+	f.listDipanggil = true
+	return []dto.InviteItem{}, dto.PaginationMeta{CurrentPage: 1, PerPage: 20}, nil
+}
+func (f *fakeUserInviteSvc) RevokeOwned(context.Context, service.AdminActor, string, string) error {
+	return nil
+}
+
+// TestUserInviteEndpointsMenjagaFlag memastikan user tanpa can_generate_invites ditolak 403.
+func TestUserInviteEndpointsMenjagaFlag(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, allowed := range []bool{false, true} {
+		fakeSvc := &fakeUserInviteSvc{}
+		ih := NewInviteHandler(fakeSvc, nil)
+		r := gin.New()
+		r.Use(middleware.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil))))
+		r.Use(func(c *gin.Context) {
+			c.Set(middleware.ContextUserID, "u-1")
+			c.Set("session_user", &authstate.User{
+				ID:                 "u-1",
+				Role:               "user",
+				Tier:               "pioneer",
+				Status:             authstate.StatusActive,
+				CanGenerateInvites: allowed,
+			})
+			c.Next()
+		})
+		ih.RegisterUser(r.Group("/api/v1"), nil)
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/me/invites", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+
+		want := http.StatusForbidden
+		if allowed {
+			want = http.StatusOK
+		}
+		if w.Code != want {
+			t.Fatalf("allowed=%v: status=%d, ingin %d (body=%s)", allowed, w.Code, want, w.Body.String())
+		}
+		if fakeSvc.listDipanggil != allowed {
+			t.Fatalf("allowed=%v: listDipanggil=%v", allowed, fakeSvc.listDipanggil)
+		}
 	}
 }

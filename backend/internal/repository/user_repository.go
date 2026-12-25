@@ -209,11 +209,12 @@ func (r *userRepository) FindSessionUser(ctx context.Context, id string) (*auths
 		Tier               string
 		Status             string
 		RegistrationSource string
+		CanGenerateInvites bool
 		SessionVersion     int
 	}
 	err := r.db.WithContext(ctx).
 		Model(&model.User{}).
-		Select("id, role, tier, status, registration_source, session_version").
+		Select("id, role, tier, status, registration_source, can_generate_invites, session_version").
 		Where("id = ?", id).
 		Take(&row).Error
 	if err != nil {
@@ -228,6 +229,7 @@ func (r *userRepository) FindSessionUser(ctx context.Context, id string) (*auths
 		Tier:               row.Tier,
 		Status:             row.Status,
 		RegistrationSource: row.RegistrationSource,
+		CanGenerateInvites: row.CanGenerateInvites,
 		SessionVersion:     row.SessionVersion,
 	}, nil
 }

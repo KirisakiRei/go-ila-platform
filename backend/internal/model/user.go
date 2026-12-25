@@ -103,6 +103,10 @@ type User struct {
 	// Hanya akun superadmin tertua yang ditandai, dan penandanya dipasang
 	// sekali oleh migrasi (lihat ProtectPrimarySuperadmin).
 	IsProtected bool `gorm:"not null;default:false;index" json:"is_protected"`
+
+	// CanGenerateInvites memberi izin khusus agar akun pengguna tertentu dapat
+	// membuat dan mencabut tautan undangan sendiri dari dashboard pengguna.
+	CanGenerateInvites bool `gorm:"not null;default:false" json:"can_generate_invites"`
 }
 
 // TableName menetapkan nama tabel tanpa bentuk jamak.

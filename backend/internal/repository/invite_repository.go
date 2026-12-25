@@ -44,8 +44,39 @@ func (r *InviteRepository) FindByHash(ctx context.Context, hash string) (*model.
 	return &row, nil
 }
 
+// InviteCreator menyimpan ringkasan pembuat tautan undangan untuk tampilan daftar.
+type InviteCreator struct {
+	ID    string
+	Name  string
+	Email string
+}
+
+func (r *InviteRepository) applyStatusFilter(query *gorm.DB, status string) *gorm.DB {
+	switch status {
+	case "aktif":
+		return query.Where("is_active = ? AND expires_at > ? AND used_count < max_uses", true, r.now())
+	case "habis":
+		return query.Where("used_count >= max_uses")
+	case "kedaluwarsa":
+		return query.Where("is_active = ? AND expires_at <= ? AND used_count < max_uses", true, r.now())
+	case "dicabut":
+		return query.Where("is_active = ?", false)
+	default:
+		return query
+	}
+}
+
 // ListPaged membaca daftar undangan dengan COUNT + LIMIT/OFFSET.
 func (r *InviteRepository) ListPaged(ctx context.Context, status string, limit, offset int) ([]model.InviteCode, int64, error) {
+	return r.listPagedFiltered(ctx, "", status, limit, offset)
+}
+
+// ListPagedByCreator membaca daftar undangan milik satu pembuat secara terpaginasi.
+func (r *InviteRepository) ListPagedByCreator(ctx context.Context, createdBy, status string, limit, offset int) ([]model.InviteCode, int64, error) {
+	return r.listPagedFiltered(ctx, createdBy, status, limit, offset)
+}
+
+func (r *InviteRepository) listPagedFiltered(ctx context.Context, createdBy, status string, limit, offset int) ([]model.InviteCode, int64, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
@@ -53,16 +84,10 @@ func (r *InviteRepository) ListPaged(ctx context.Context, status string, limit, 
 		offset = 0
 	}
 	query := r.db.WithContext(ctx).Model(&model.InviteCode{})
-	switch status {
-	case "aktif":
-		query = query.Where("is_active = ? AND expires_at > ? AND used_count < max_uses", true, r.now())
-	case "habis":
-		query = query.Where("used_count >= max_uses")
-	case "kedaluwarsa":
-		query = query.Where("is_active = ? AND expires_at <= ? AND used_count < max_uses", true, r.now())
-	case "dicabut":
-		query = query.Where("is_active = ?", false)
+	if createdBy != "" {
+		query = query.Where("created_by = ?", createdBy)
 	}
+	query = r.applyStatusFilter(query, status)
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("menghitung daftar undangan: %w", err)
@@ -176,6 +201,41 @@ func (r *InviteRepository) ListPemakaian(ctx context.Context, inviteID string) (
 		return nil, fmt.Errorf("membaca pemakaian undangan: %w", err)
 	}
 	return rows, nil
+}
+
+// ListPemakaianByInviteIDs membaca riwayat pemakaian banyak undangan sekaligus (batch, tanpa N+1).
+func (r *InviteRepository) ListPemakaianByInviteIDs(ctx context.Context, inviteIDs []string) ([]model.InviteRedemption, error) {
+	if len(inviteIDs) == 0 {
+		return nil, nil
+	}
+	var rows []model.InviteRedemption
+	if err := r.db.WithContext(ctx).
+		Where("invite_id IN ?", inviteIDs).
+		Order("used_at DESC").
+		Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("membaca pemakaian undangan batch: %w", err)
+	}
+	return rows, nil
+}
+
+// FindCreatorsByIDs membaca nama dan email pembuat tautan secara batch (tanpa N+1).
+func (r *InviteRepository) FindCreatorsByIDs(ctx context.Context, userIDs []string) (map[string]InviteCreator, error) {
+	out := make(map[string]InviteCreator, len(userIDs))
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	var rows []InviteCreator
+	if err := r.db.WithContext(ctx).
+		Model(&model.User{}).
+		Select("id, name, email").
+		Where("id IN ?", userIDs).
+		Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("membaca pembuat undangan: %w", err)
+	}
+	for _, row := range rows {
+		out[row.ID] = row
+	}
+	return out, nil
 }
 
 // ErrUndanganDipakai dipakai saat satu akun mencoba memakai undangan kedua kali.

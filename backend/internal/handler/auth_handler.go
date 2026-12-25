@@ -162,9 +162,12 @@ func (h *AuthHandler) RequestRegisterOTP(c *gin.Context) {
 			return
 		}
 	}
-	// Selama mode undangan aktif, verifikasi kode undangan sebelum mengirim OTP
-	// agar alamat email tidak bisa dipakai membanjiri pengiriman tanpa undangan sah.
-	if h.gateTertutup(c.Request.Context()) {
+	// Verifikasi kode undangan sebelum mengirim OTP bila mode invite_only aktif
+	// atau bila pendaftar datang membawa tautan undangan di mode apa pun
+	// (pre_register maupun open), agar kode tidak bisa di-brute-force.
+	gateClosed := h.gateTertutup(c.Request.Context())
+	otpInviteCode := strings.TrimSpace(req.InviteCode)
+	if gateClosed || otpInviteCode != "" {
 		inviteKey := "invite:" + c.ClientIP()
 		if h.inviteFailLimiter != nil && h.inviteFailLimiter.Blocked(inviteKey) {
 			retry := int(h.inviteFailLimiter.RetryAfter(inviteKey).Seconds())
@@ -176,19 +179,29 @@ func (h *AuthHandler) RequestRegisterOTP(c *gin.Context) {
 				errors.New("Terlalu banyak percobaan kode undangan yang gagal. Coba lagi beberapa menit lagi.")))
 			return
 		}
-		code := strings.TrimSpace(req.InviteCode)
-		if code == "" || h.invites == nil {
+		if otpInviteCode == "" {
 			if h.inviteFailLimiter != nil {
 				h.inviteFailLimiter.Fail(inviteKey)
 			}
 			c.Error(ErrPendaftaranTertutup)
 			return
 		}
+		if h.invites == nil {
+			if h.inviteFailLimiter != nil {
+				h.inviteFailLimiter.Fail(inviteKey)
+			}
+			if gateClosed {
+				c.Error(ErrPendaftaranTertutup)
+			} else {
+				c.Error(service.ErrUndanganTidakSah)
+			}
+			return
+		}
 		type inviteChecker interface {
 			Periksa(ctx context.Context, code string) (*dto.InvitePublic, error)
 		}
 		if checker, ok := h.invites.(inviteChecker); ok {
-			if _, err := checker.Periksa(c.Request.Context(), code); err != nil {
+			if _, err := checker.Periksa(c.Request.Context(), otpInviteCode); err != nil {
 				if h.inviteFailLimiter != nil {
 					h.inviteFailLimiter.Fail(inviteKey)
 				}
@@ -244,9 +257,13 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	}
 
 	// Selama gate tertutup, satu-satunya jalan masuk adalah tautan undangan.
+	// Pada mode pre_register atau open, pendaftar yang membawa invite_code tetap
+	// diproses lewat jalur undangan agar tier, durasi, dan bypass Pre-Register berlaku.
 	// Percobaan kode undangan yang gagal dibatasi per IP untuk mencegah brute-force,
 	// sementara anggota komunitas dengan kode sah tetap bisa mendaftar dari satu Wi-Fi.
-	if h.gateTertutup(c.Request.Context()) {
+	gateClosed := h.gateTertutup(c.Request.Context())
+	code := strings.TrimSpace(req.InviteCode)
+	if gateClosed || code != "" {
 		inviteKey := "invite:" + c.ClientIP()
 		if h.inviteFailLimiter != nil && h.inviteFailLimiter.Blocked(inviteKey) {
 			retry := int(h.inviteFailLimiter.RetryAfter(inviteKey).Seconds())
@@ -258,7 +275,6 @@ func (h *AuthHandler) Register(c *gin.Context) {
 				errors.New("Terlalu banyak percobaan kode undangan yang gagal. Coba lagi beberapa menit lagi.")))
 			return
 		}
-		code := strings.TrimSpace(req.InviteCode)
 		if code == "" {
 			if h.inviteFailLimiter != nil {
 				h.inviteFailLimiter.Fail(inviteKey)
@@ -267,7 +283,11 @@ func (h *AuthHandler) Register(c *gin.Context) {
 			return
 		}
 		if h.invites == nil {
-			c.Error(ErrPendaftaranTertutup)
+			if gateClosed {
+				c.Error(ErrPendaftaranTertutup)
+			} else {
+				c.Error(service.ErrUndanganTidakSah)
+			}
 			return
 		}
 		result, err := h.invites.Klaim(c.Request.Context(), code, req)

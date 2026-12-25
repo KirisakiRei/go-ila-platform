@@ -69,6 +69,8 @@ function PublicRoutes() {
             tidak dialihkan karena sudah tertutup dan tautan undangan menang. */}
         <Route path="login" element={<RedirectTo to="/app/login" />} />
         <Route path="register" element={<RedirectTo to="/app/register" />} />
+        <Route path="dashboard" element={<RedirectTo to="/app/dashboard" />} />
+        <Route path="lobby" element={<RedirectTo to="/app/lobby" />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

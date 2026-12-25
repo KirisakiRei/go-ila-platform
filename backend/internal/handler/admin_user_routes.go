@@ -41,6 +41,7 @@ func (h *AdminUserHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 	g.POST("/users/:id/unban", guard(http.MethodPost, "/users/:id/unban", authz.UserBan), h.Unban)
 	g.POST("/users/:id/delete", guard(http.MethodPost, "/users/:id/delete", authz.UserDelete), h.Delete)
 	g.PATCH("/users/:id/tier", guard(http.MethodPatch, "/users/:id/tier", authz.UserTier), h.ChangeTier)
+	g.PATCH("/users/:id/invite-access", guard(http.MethodPatch, "/users/:id/invite-access", authz.UserTier), h.SetInviteAccess)
 
 	// Akun broker: pembekuan, label, dan penghapusan. Menutup posisi atau
 	// mengambil alih kredensial bukan kewenangan admin.

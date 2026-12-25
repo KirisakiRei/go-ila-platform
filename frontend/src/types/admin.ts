@@ -53,6 +53,7 @@ export type AdminUserDetail = AdminUserListItem & {
   idle_warning: boolean
   notify_enabled: boolean
   onboarding_done?: boolean
+  can_generate_invites?: boolean
   telegram_linked_at?: TimePair
   two_factor_enabled: boolean
   recovery_codes_left?: number

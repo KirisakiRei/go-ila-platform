@@ -7,6 +7,7 @@ import {
   CreditCard,
   HelpCircle,
   Info,
+  Link2,
   LogOut,
   MessageSquareText,
   Radio,
@@ -142,6 +143,14 @@ export function MobileMoreDrawer({
                 label="Langganan"
                 description="Kelola paket langganan & riwayat tagihan"
                 onClick={() => go('/langganan')}
+              />
+            )}
+            {!isNativeConnectorApp() && user.can_generate_invites && (
+              <MobileMenuRow
+                icon={Link2}
+                label="Link Undangan"
+                description="Buat, pantau pemakaian, dan cabut tautan undangan"
+                onClick={() => go('/undangan')}
               />
             )}
             <MobileMenuRow

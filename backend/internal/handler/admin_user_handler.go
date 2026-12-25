@@ -248,6 +248,24 @@ func (h *AdminUserHandler) ChangeTier(c *gin.Context) {
 	httpx.OK(c, "Tier diperbarui", nil)
 }
 
+// SetInviteAccess menangani PATCH /api/v1/admin/users/:id/invite-access.
+func (h *AdminUserHandler) SetInviteAccess(c *gin.Context) {
+	var req dto.UserInviteAccessRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	if err := h.users.SetInviteAccess(c.Request.Context(), h.actor(c), c.Param("id"), req); err != nil {
+		c.Error(err)
+		return
+	}
+	msg := "Akses generator undangan dinonaktifkan"
+	if req.Enabled {
+		msg = "Akses generator undangan diaktifkan"
+	}
+	httpx.OK(c, msg, nil)
+}
+
 // FreezeAccount menangani POST /api/v1/admin/accounts/:id/freeze.
 func (h *AdminUserHandler) FreezeAccount(c *gin.Context) {
 	var req dto.AccountFreezeRequest

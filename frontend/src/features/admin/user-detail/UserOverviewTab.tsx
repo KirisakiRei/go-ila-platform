@@ -132,6 +132,10 @@ export function UserOverviewTab({
             />
             <MetaRow label="Notifikasi" value={user.notify_enabled ? 'Aktif' : 'Nonaktif'} />
             <MetaRow label="Onboarding" value={user.onboarding_done ? 'Selesai' : 'Belum selesai'} />
+            <MetaRow
+              label="Generator undangan"
+              value={user.can_generate_invites ? 'Aktif' : 'Nonaktif'}
+            />
             <MetaRow label="Kode undangan" value={user.invite_code_used || '-'} />
             <MetaRow
               label="Login terakhir"

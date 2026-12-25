@@ -593,6 +593,7 @@ func toUserResponseAt(user *model.User, now time.Time) *dto.UserResponse {
 		Tier:               tier,
 		TierExpiresAt:      tierExpiresAt,
 		RegistrationSource: user.RegistrationSource,
+		CanGenerateInvites: user.CanGenerateInvites,
 		IdleWarning:        user.IdleWarning,
 		EmailVerifiedAt:    emailVerifiedAt,
 		CreatedAt:          user.CreatedAt.Format(time.RFC3339),

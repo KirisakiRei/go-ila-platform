@@ -11,6 +11,7 @@ import {
   CreditCard,
   HelpCircle,
   LayoutDashboard,
+  Link2,
   MessageSquareText,
   Radio,
   Settings,
@@ -55,6 +56,7 @@ const TITLES: Record<string, string> = {
   '/pengaturan/perangkat': 'Perangkat & Sesi',
   '/mulai': 'Onboarding',
   '/panduan': 'Pusat Bantuan',
+  '/undangan': 'Link Undangan',
   '/laporkan-bug': 'Laporkan Bug',
   '/laporkan-bug/riwayat': 'Riwayat Laporan',
 }
@@ -100,6 +102,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Akun',
     items: [
       { to: '/langganan', label: 'Langganan', short: 'Billing', icon: CreditCard },
+      { to: '/undangan', label: 'Link Undangan', short: 'Undangan', icon: Link2 },
       { to: '/pengaturan', label: 'Pengaturan', short: 'Pengaturan', icon: Settings },
       {
         to: '/panduan',
@@ -224,12 +227,14 @@ function AppShellInner({ user, children }: AppShellProps) {
   }, [queryClient])
 
   // Sembunyikan menu Langganan pada aplikasi native dan bagi pengguna Pioneer.
-  // Pengguna login (Free, Basic, Plus) tetap dapat mengakses Langganan meski mode invite-only publik aktif.
+  // Menu Link Undangan hanya muncul di web untuk akun yang diberi izin khusus oleh admin.
   const hideBilling = nativeApp || user.tier === 'pioneer'
+  const showWebInvites = !nativeApp && Boolean(user.can_generate_invites)
   const navGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
       if (hideBilling && item.to === '/langganan') return false
+      if (!showWebInvites && item.to === '/undangan') return false
       if (onboardingDone && item.to === '/mulai') return false
       return true
     }),

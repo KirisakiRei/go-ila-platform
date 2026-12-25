@@ -83,7 +83,8 @@ type UserResponse struct {
 	Role               string  `json:"role"`
 	Tier               string  `json:"tier"`
 	TierExpiresAt      *string `json:"tier_expires_at,omitempty"`
-	RegistrationSource string  `json:"registration_source,omitempty"`
+	RegistrationSource string `json:"registration_source,omitempty"`
+	CanGenerateInvites bool   `json:"can_generate_invites"`
 	// IdleWarning memutuskan apakah modal "masih di sini?" ditampilkan.
 	// Batas diam di server tidak terpengaruh nilai ini (plans/23 §5).
 	IdleWarning     bool    `json:"idle_warning"`

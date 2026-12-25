@@ -28,8 +28,9 @@ const (
 	UserBan           Action = "user.ban"
 	UserUnban         Action = "user.unban"
 	UserDelete        Action = "user.delete"
-	UserTierChange    Action = "user.tier.change"
-	UserRoleAssign    Action = "user.role.assign"
+	UserTierChange         Action = "user.tier.change"
+	UserInviteAccessChange Action = "user.invite_access.change"
+	UserRoleAssign         Action = "user.role.assign"
 	UserViewSensitive Action = "user.view.sensitive"
 	UserExport        Action = "user.export"
 	UserNoteAdd       Action = "user.note.add"
@@ -137,6 +138,7 @@ var Catalog = []Entry{
 	{UserUnban, "Pengguna", "Blokir dibuka", true},
 	{UserDelete, "Pengguna", "Akun dihapus", true},
 	{UserTierChange, "Pengguna", "Tier diubah", true},
+	{UserInviteAccessChange, "Pengguna", "Akses generator undangan diubah", true},
 	{UserRoleAssign, "Pengguna", "Role ditugaskan", false},
 	{UserViewSensitive, "Pengguna", "Membuka data sensitif pengguna", true},
 	{UserExport, "Pengguna", "Ekspor data pengguna", true},

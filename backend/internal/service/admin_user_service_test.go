@@ -78,6 +78,14 @@ func (f *fakeUserStore) UpdateTier(ctx context.Context, id, tier string, started
 	return nil
 }
 
+func (f *fakeUserStore) UpdateInviteAccess(ctx context.Context, id string, enabled bool) error {
+	if _, ok := f.rows[id]; !ok {
+		return errors.New("tidak ditemukan")
+	}
+	f.rows[id].CanGenerateInvites = enabled
+	return nil
+}
+
 func (f *fakeUserStore) Anonymize(ctx context.Context, id string) error {
 	f.anonymized[id] = true
 	f.statuses[id] = model.UserStatusDeleted
@@ -380,5 +388,25 @@ func TestTradingEventsRecordsSensitiveAudit(t *testing.T) {
 	}
 	if len(rec.entries) != 1 || rec.entries[0].Action != audit.UserViewSensitive {
 		t.Fatalf("TradingEvents wajib mencatat audit UserViewSensitive, dapat: %+v", rec.entries)
+	}
+}
+
+func TestSetInviteAccessUpdatesFlagAndAudits(t *testing.T) {
+	store := newFakeUserStore()
+	store.put("andrian", "andrian@contoh.id", model.UserStatusActive, model.TierPioneer, "user")
+	rec := &fakeAdminAudit{}
+	svc := newTestUserService(store, rec)
+
+	if err := svc.SetInviteAccess(context.Background(), AdminActor{ID: "adm"}, "andrian", dto.UserInviteAccessRequest{
+		Enabled: true,
+		Reason:  "izin generator undangan untuk co-founder",
+	}); err != nil {
+		t.Fatalf("SetInviteAccess gagal: %v", err)
+	}
+	if !store.rows["andrian"].CanGenerateInvites {
+		t.Fatal("CanGenerateInvites seharusnya true")
+	}
+	if len(rec.entries) != 1 || rec.entries[0].Action != audit.UserInviteAccessChange {
+		t.Fatalf("audit = %+v, ingin UserInviteAccessChange", rec.entries)
 	}
 }

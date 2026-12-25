@@ -46,6 +46,7 @@ type AdminUserRepository interface {
 	// UpdateStatus menyimpan status beserta jejak ban/suspend.
 	UpdateStatus(ctx context.Context, id, status string, fields map[string]any) error
 	UpdateTier(ctx context.Context, id, tier string, startedAt, expiresAt *time.Time) error
+	UpdateInviteAccess(ctx context.Context, id string, enabled bool) error
 	Anonymize(ctx context.Context, id string) error
 	CountActiveAdmins(ctx context.Context) (int64, error)
 	ListAdminIDs(ctx context.Context) ([]string, error)
@@ -217,6 +218,20 @@ func (r *adminUserRepository) UpdateTier(ctx context.Context, id, tier string, s
 	return nil
 }
 
+func (r *adminUserRepository) UpdateInviteAccess(ctx context.Context, id string, enabled bool) error {
+	res := r.db.WithContext(ctx).Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{
+		"can_generate_invites": enabled,
+		"updated_at":           time.Now().UTC(),
+	})
+	if res.Error != nil {
+		return fmt.Errorf("memperbarui akses generator undangan: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return apperror.ErrNotFound
+	}
+	return nil
+}
+
 // Anonymize menghapus data pribadi tetapi mempertahankan baris untuk invoice
 // dan audit (plans/07 §5.1).
 func (r *adminUserRepository) Anonymize(ctx context.Context, id string) error {
@@ -242,6 +257,7 @@ func (r *adminUserRepository) Anonymize(ctx context.Context, id string) error {
 		"flags":                   "",
 		"internal_note":           "",
 		"notify_enabled":          false,
+		"can_generate_invites":    false,
 		"status":                  model.UserStatusDeleted,
 		"deleted_at_user":         now,
 		"banned_at":               nil,

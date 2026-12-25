@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   CreditCard,
+  Link2,
   MoreHorizontal,
   ShieldAlert,
   Sparkles,
@@ -14,6 +15,7 @@ import { adminUserApi } from '@/lib/admin-api'
 import { formatInvoice, formatUSD } from '@/features/admin/lib/format'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import { AdminTabs, type AdminTabItem } from '@/features/admin/components/AdminTabs'
+import { ConfirmReasonModal } from '@/features/admin/components/ConfirmReasonModal'
 import {
   AdminNoticeBanner,
   type AdminNotice,
@@ -74,6 +76,7 @@ export default function AdminUserDetailPage() {
   const menuRef = useRef<HTMLDivElement | null>(null)
   const [tierOpen, setTierOpen] = useState(false)
   const [creditOpen, setCreditOpen] = useState(false)
+  const [inviteAccessOpen, setInviteAccessOpen] = useState(false)
   const [modAction, setModAction] = useState<ModerationAction | null>(null)
   const [inspectedBrokerID, setInspectedBrokerID] = useState<string | null>(null)
 
@@ -155,6 +158,27 @@ export default function AdminUserDetailPage() {
       setNotice({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Tindakan gagal dijalankan.',
+      })
+    },
+  })
+
+  const toggleInviteAccess = useMutation({
+    mutationFn: ({ enabled, reason }: { enabled: boolean; reason: string }) =>
+      adminUserApi.setInviteAccess(id, { enabled, reason }),
+    onSuccess: (_, vars) => {
+      setInviteAccessOpen(false)
+      setNotice({
+        kind: 'success',
+        text: vars.enabled
+          ? 'Akses generator undangan diaktifkan untuk akun ini.'
+          : 'Akses generator undangan dinonaktifkan untuk akun ini.',
+      })
+      refreshAll()
+    },
+    onError: (err) => {
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Gagal mengubah akses generator undangan.',
       })
     },
   })
@@ -282,6 +306,7 @@ export default function AdminUserDetailPage() {
                 </Badge>
                 {user.two_factor_enabled && <Badge variant="default">2FA aktif</Badge>}
                 {user.telegram_linked && <Badge variant="default">Telegram</Badge>}
+                {user.can_generate_invites && <Badge variant="default">Generator Undangan</Badge>}
               </div>
 
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -312,6 +337,16 @@ export default function AdminUserDetailPage() {
                   <Button variant="outline" size="sm" onClick={() => setTierOpen(true)}>
                     <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                     Ubah paket
+                  </Button>
+                )}
+                {can('user.tier') && (
+                  <Button
+                    variant={user.can_generate_invites ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setInviteAccessOpen(true)}
+                  >
+                    <Link2 className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    {user.can_generate_invites ? 'Undangan: Aktif' : 'Izinkan Undangan'}
                   </Button>
                 )}
                 {can('billing.voucher') && (
@@ -546,6 +581,34 @@ export default function AdminUserDetailPage() {
           setNotice({ kind: 'success', text })
           refreshAll()
         }}
+      />
+      <ConfirmReasonModal
+        open={inviteAccessOpen}
+        onClose={() => setInviteAccessOpen(false)}
+        onConfirm={(reason) => {
+          toggleInviteAccess.mutate({ enabled: !user.can_generate_invites, reason })
+        }}
+        mode="reason"
+        destructive={Boolean(user.can_generate_invites)}
+        minReasonLength={3}
+        title={
+          user.can_generate_invites
+            ? `Cabut akses generator undangan ${user.name}?`
+            : `Aktifkan generator undangan untuk ${user.name}?`
+        }
+        description={
+          user.can_generate_invites
+            ? 'Menu Link Undangan di dashboard web akan langsung disembunyikan. Tautan yang sudah dibuat sebelumnya tetap tercatat di panel admin.'
+            : 'Akun ini akan mendapat menu Link Undangan di dashboard web untuk membuat, memantau pemakaian, dan mencabut tautan undangannya sendiri.'
+        }
+        reasonLabel="Alasan perubahan minimal 3 karakter"
+        reasonPlaceholder={
+          user.can_generate_invites
+            ? 'Contoh: akses undangan sudah tidak dibutuhkan'
+            : 'Contoh: akses generator undangan untuk co-founder'
+        }
+        confirmLabel={user.can_generate_invites ? 'Nonaktifkan akses' : 'Aktifkan akses'}
+        pending={toggleInviteAccess.isPending}
       />
     </div>
   )

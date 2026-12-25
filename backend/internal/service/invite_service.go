@@ -14,6 +14,7 @@ import (
 	"ila/backend/internal/audit"
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
+	"ila/backend/internal/repository"
 	"ila/backend/pkg/apperror"
 )
 
@@ -64,11 +65,18 @@ type InviteService interface {
 	Klaim(ctx context.Context, code string, req dto.RegisterRequest) (*dto.UserResponse, error)
 }
 
-// AdminInviteService menangani pembuatan dan pencabutan undangan.
+// AdminInviteService menangani pembuatan dan pencabutan undangan oleh admin.
 type AdminInviteService interface {
 	Create(ctx context.Context, actor AdminActor, req dto.CreateInviteRequest) (*dto.CreatedInvite, error)
 	List(ctx context.Context, status string) ([]dto.InviteItem, error)
 	Revoke(ctx context.Context, actor AdminActor, inviteID, reason string) error
+}
+
+// UserInviteService menangani generator undangan milik pengguna yang diberi akses khusus.
+type UserInviteService interface {
+	Create(ctx context.Context, actor AdminActor, req dto.CreateInviteRequest) (*dto.CreatedInvite, error)
+	ListPagedByCreator(ctx context.Context, creatorID, status string, page dto.PaginationQuery) ([]dto.InviteItem, dto.PaginationMeta, error)
+	RevokeOwned(ctx context.Context, actor AdminActor, inviteID, reason string) error
 }
 
 type inviteService struct {
@@ -246,10 +254,47 @@ func (s *inviteService) ListPaged(ctx context.Context, status string, page dto.P
 		}
 	}
 	now := s.clock()
-	out := make([]dto.InviteItem, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, toInviteItem(row, now))
+	out := s.enrichInviteItems(ctx, rows, now, true)
+	return out, dto.NewPaginationMeta(page, total), nil
+}
+
+// ListPagedByCreator membaca daftar undangan milik satu pengguna secara terpaginasi.
+func (s *inviteService) ListPagedByCreator(ctx context.Context, creatorID, status string, page dto.PaginationQuery) ([]dto.InviteItem, dto.PaginationMeta, error) {
+	var (
+		rows  []model.InviteCode
+		total int64
+		err   error
+	)
+	if paged, ok := s.store.(interface {
+		ListPagedByCreator(ctx context.Context, createdBy, status string, limit, offset int) ([]model.InviteCode, int64, error)
+	}); ok {
+		rows, total, err = paged.ListPagedByCreator(ctx, creatorID, status, page.PerPage, page.Offset())
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+	} else {
+		all, err := s.store.List(ctx, status, 200)
+		if err != nil {
+			return nil, dto.PaginationMeta{}, err
+		}
+		filtered := make([]model.InviteCode, 0, len(all))
+		for _, item := range all {
+			if item.CreatedBy == creatorID {
+				filtered = append(filtered, item)
+			}
+		}
+		total = int64(len(filtered))
+		start := page.Offset()
+		if start < len(filtered) {
+			end := start + page.PerPage
+			if end > len(filtered) {
+				end = len(filtered)
+			}
+			rows = filtered[start:end]
+		}
 	}
+	now := s.clock()
+	out := s.enrichInviteItems(ctx, rows, now, false)
 	return out, dto.NewPaginationMeta(page, total), nil
 }
 
@@ -259,11 +304,7 @@ func (s *inviteService) List(ctx context.Context, status string) ([]dto.InviteIt
 		return nil, err
 	}
 	now := s.clock()
-	out := make([]dto.InviteItem, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, toInviteItem(row, now))
-	}
-	return out, nil
+	return s.enrichInviteItems(ctx, rows, now, true), nil
 }
 
 // Revoke mencabut undangan yang belum atau sudah terpakai sebagian.
@@ -286,6 +327,23 @@ func (s *inviteService) Revoke(ctx context.Context, actor AdminActor, inviteID, 
 		}
 	}
 	return nil
+}
+
+// RevokeOwned mencabut undangan milik pelaku sendiri. Bila undangan milik orang
+// lain, kembalikan ErrNotFound agar eksistensi tautan lain tidak bocor.
+func (s *inviteService) RevokeOwned(ctx context.Context, actor AdminActor, inviteID, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return validation("alasan pencabutan wajib diisi")
+	}
+	invite, err := s.store.FindByID(ctx, inviteID)
+	if err != nil {
+		return err
+	}
+	if invite.CreatedBy != actor.ID {
+		return apperror.ErrNotFound
+	}
+	return s.Revoke(ctx, actor, inviteID, reason)
 }
 
 // ---------------------------------------------------------------------------
@@ -383,7 +441,7 @@ func (s *inviteService) Klaim(ctx context.Context, code string, req dto.Register
 	// Tingkat dan verifikasi surel ditetapkan di sini, bukan saat registrasi
 	// biasa. Memegang tautan undangan membuktikan kepemilikan alamat tujuannya,
 	// jadi verifikasi surel tidak perlu diminta lagi.
-	if err := s.terapkanHakUndangan(ctx, user.ID, invite); err != nil {
+	if err := s.terapkanHakUndangan(ctx, user.ID, user.Email, invite); err != nil {
 		return nil, err
 	}
 
@@ -410,7 +468,7 @@ func (s *inviteService) Klaim(ctx context.Context, code string, req dto.Register
 }
 
 // terapkanHakUndangan menulis tier, masa aktif tier, verifikasi surel, dan catatan pemakaian.
-func (s *inviteService) terapkanHakUndangan(ctx context.Context, userID string, invite *model.InviteCode) error {
+func (s *inviteService) terapkanHakUndangan(ctx context.Context, userID, userEmail string, invite *model.InviteCode) error {
 	if updater, ok := s.auth.(interface {
 		TerapkanUndangan(ctx context.Context, userID, tier string, durationDays int, at time.Time) error
 	}); ok {
@@ -419,12 +477,17 @@ func (s *inviteService) terapkanHakUndangan(ctx context.Context, userID string, 
 		}
 	}
 
+	redeemedEmail := strings.ToLower(strings.TrimSpace(userEmail))
+	if redeemedEmail == "" {
+		redeemedEmail = invite.EmailTujuan
+	}
+
 	// Catatan pemakaian gagal tidak membatalkan akun yang sudah jadi; tetapi
 	// harus terlihat, karena tanpa baris ini admin kehilangan jejak asal akun.
 	_ = s.store.CatatPemakaian(ctx, &model.InviteRedemption{
 		InviteID: invite.ID,
 		UserID:   userID,
-		Email:    invite.EmailTujuan,
+		Email:    redeemedEmail,
 		UsedAt:   s.clock(),
 	})
 	return nil
@@ -436,6 +499,67 @@ func (s *inviteService) terapkanHakUndangan(ctx context.Context, userID string, 
 
 func tierDikenal(tier string) bool {
 	return model.KnownTier(tier)
+}
+
+func (s *inviteService) enrichInviteItems(ctx context.Context, rows []model.InviteCode, now time.Time, includeCreators bool) []dto.InviteItem {
+	out := make([]dto.InviteItem, 0, len(rows))
+	if len(rows) == 0 {
+		return out
+	}
+
+	inviteIDs := make([]string, 0, len(rows))
+	creatorSet := make(map[string]struct{}, len(rows))
+	creatorIDs := make([]string, 0, len(rows))
+	for _, row := range rows {
+		inviteIDs = append(inviteIDs, row.ID)
+		if includeCreators && row.CreatedBy != "" {
+			if _, ok := creatorSet[row.CreatedBy]; !ok {
+				creatorSet[row.CreatedBy] = struct{}{}
+				creatorIDs = append(creatorIDs, row.CreatedBy)
+			}
+		}
+	}
+
+	redemptionsByInvite := make(map[string][]dto.InviteRedemptionItem, len(rows))
+	if batchReader, ok := s.store.(interface {
+		ListPemakaianByInviteIDs(ctx context.Context, inviteIDs []string) ([]model.InviteRedemption, error)
+	}); ok {
+		if redemptions, err := batchReader.ListPemakaianByInviteIDs(ctx, inviteIDs); err == nil {
+			for _, rd := range redemptions {
+				redemptionsByInvite[rd.InviteID] = append(redemptionsByInvite[rd.InviteID], dto.InviteRedemptionItem{
+					UserID: rd.UserID,
+					Email:  rd.Email,
+					UsedAt: rd.UsedAt,
+				})
+			}
+		}
+	}
+
+	var creators map[string]repository.InviteCreator
+	if includeCreators && len(creatorIDs) > 0 {
+		if creatorReader, ok := s.store.(interface {
+			FindCreatorsByIDs(ctx context.Context, userIDs []string) (map[string]repository.InviteCreator, error)
+		}); ok {
+			if found, err := creatorReader.FindCreatorsByIDs(ctx, creatorIDs); err == nil {
+				creators = found
+			}
+		}
+	}
+
+	for _, row := range rows {
+		item := toInviteItem(row, now)
+		if rds := redemptionsByInvite[row.ID]; len(rds) > 0 {
+			item.Redemptions = rds
+		}
+		if includeCreators && creators != nil {
+			if creator, ok := creators[row.CreatedBy]; ok {
+				item.CreatedByName = creator.Name
+				item.CreatedByEmail = creator.Email
+			}
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 func toInviteItem(invite model.InviteCode, now time.Time) dto.InviteItem {
@@ -451,12 +575,14 @@ func toInviteItem(invite model.InviteCode, now time.Time) dto.InviteItem {
 		ExpiresAt:        invite.ExpiresAt,
 		Status:           invite.Status(now),
 		Note:             invite.Note,
+		CreatedBy:        invite.CreatedBy,
 		CreatedAt:        invite.CreatedAt,
 	}
 }
 
-// pastikan inviteService memenuhi kedua antarmuka.
+// pastikan inviteService memenuhi semua antarmuka.
 var (
 	_ InviteService      = (*inviteService)(nil)
 	_ AdminInviteService = (*inviteService)(nil)
+	_ UserInviteService  = (*inviteService)(nil)
 )

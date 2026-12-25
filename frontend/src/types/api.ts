@@ -49,6 +49,7 @@ export type User = {
   tier: Tier
   tier_expires_at?: string | null
   registration_source?: 'public' | 'invite' | 'pre_register' | string
+  can_generate_invites?: boolean
   /** Memutuskan apakah modal "masih di sini?" ditampilkan. */
   idle_warning: boolean
   email_verified_at: string | null

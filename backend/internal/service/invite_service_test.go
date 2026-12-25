@@ -63,8 +63,30 @@ func (s *inviteStoreTiruan) FindByID(_ context.Context, id string) (*model.Invit
 	return &salin, nil
 }
 
-func (s *inviteStoreTiruan) List(context.Context, string, int) ([]model.InviteCode, error) {
-	return nil, nil
+func (s *inviteStoreTiruan) List(_ context.Context, _ string, _ int) ([]model.InviteCode, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]model.InviteCode, 0, len(s.rows))
+	for _, row := range s.rows {
+		out = append(out, *row)
+	}
+	return out, nil
+}
+
+func (s *inviteStoreTiruan) ListPemakaianByInviteIDs(_ context.Context, inviteIDs []string) ([]model.InviteRedemption, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set := make(map[string]struct{}, len(inviteIDs))
+	for _, id := range inviteIDs {
+		set[id] = struct{}{}
+	}
+	var out []model.InviteRedemption
+	for _, p := range s.pemakaian {
+		if _, ok := set[p.InviteID]; ok {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 // KlaimKuota meniru UPDATE ... WHERE used_count < max_uses: satu-satunya titik
@@ -476,5 +498,58 @@ func TestUndanganDenganDurasiTier(t *testing.T) {
 		TierDurationDays: 400,
 	}); err == nil {
 		t.Fatal("durasi > 365 seharusnya ditolak")
+	}
+}
+
+func TestOpenInviteMencatatEmailPendaftarDanIsolasiPemilik(t *testing.T) {
+	store := newInviteStoreTiruan()
+	auth := &authTiruan{}
+	svc := NewInviteService(store, auth, nil)
+	ctx := context.Background()
+
+	andrianInvite, err := svc.Create(ctx, AdminActor{ID: "andrian"}, dto.CreateInviteRequest{
+		MaxUses:          3,
+		Tier:             model.TierPlus,
+		TierDurationDays: 30,
+	})
+	if err != nil {
+		t.Fatalf("create andrian invite: %v", err)
+	}
+	adminInvite, err := svc.Create(ctx, AdminActor{ID: "admin-1"}, dto.CreateInviteRequest{
+		MaxUses: 1,
+		Tier:    model.TierPioneer,
+	})
+	if err != nil {
+		t.Fatalf("create admin invite: %v", err)
+	}
+
+	// Klaim open invite (tanpa EmailTujuan) harus tetap mencatat email pendaftar aktual.
+	if _, err := svc.Klaim(ctx, andrianInvite.Code, payloadDaftar("pendaftar@contoh.id")); err != nil {
+		t.Fatalf("klaim open invite: %v", err)
+	}
+	if len(store.pemakaian) != 1 || store.pemakaian[0].Email != "pendaftar@contoh.id" {
+		t.Fatalf("pemakaian email = %+v, ingin pendaftar@contoh.id", store.pemakaian)
+	}
+
+	// ListPagedByCreator hanya mengembalikan milik andrian beserta catatan pemakaiannya.
+	items, meta, err := svc.ListPagedByCreator(ctx, "andrian", "", dto.PaginationQuery{Page: 1, PerPage: 20})
+	if err != nil {
+		t.Fatalf("ListPagedByCreator: %v", err)
+	}
+	if len(items) != 1 || meta.TotalItems != 1 || items[0].ID != andrianInvite.ID {
+		t.Fatalf("items = %+v (total=%d), ingin hanya %s", items, meta.TotalItems, andrianInvite.ID)
+	}
+	if len(items[0].Redemptions) != 1 || items[0].Redemptions[0].Email != "pendaftar@contoh.id" {
+		t.Fatalf("redemptions = %+v, ingin pendaftar@contoh.id", items[0].Redemptions)
+	}
+
+	// RevokeOwned menolak pencabutan link milik orang lain.
+	if err := svc.RevokeOwned(ctx, AdminActor{ID: "andrian"}, adminInvite.ID, "coba cabut milik admin"); !errors.Is(err, apperror.ErrNotFound) {
+		t.Fatalf("RevokeOwned milik orang lain = %v, ingin ErrNotFound", err)
+	}
+
+	// RevokeOwned berhasil untuk link milik sendiri.
+	if err := svc.RevokeOwned(ctx, AdminActor{ID: "andrian"}, andrianInvite.ID, "sudah tidak dipakai"); err != nil {
+		t.Fatalf("RevokeOwned milik sendiri gagal: %v", err)
 	}
 }

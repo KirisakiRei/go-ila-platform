@@ -13,7 +13,14 @@ export type InvitePublic = {
   email_terkunci: boolean
 }
 
-/** Satu baris daftar undangan di panel admin. Tidak memuat kode mentah. */
+/** Satu catatan akun yang mendaftar memakai tautan undangan. */
+export type InviteRedemptionItem = {
+  user_id: string
+  email: string
+  used_at: string
+}
+
+/** Satu baris daftar undangan di panel admin maupun halaman pengguna khusus. Tidak memuat kode mentah. */
 export type InviteItem = {
   id: string
   prefix: string
@@ -26,7 +33,20 @@ export type InviteItem = {
   expires_at: string
   status: 'aktif' | 'habis' | 'kedaluwarsa' | 'dicabut'
   note: string
+  created_by?: string
+  created_by_name?: string
+  created_by_email?: string
+  redemptions?: InviteRedemptionItem[]
   created_at: string
+}
+
+export type CreateInvitePayload = {
+  tier?: string
+  tier_duration_days?: number
+  max_uses: number
+  expires_at?: string
+  email?: string
+  note?: string
 }
 
 /**
@@ -76,16 +96,20 @@ export const inviteApi = {
   periksa: (code: string) => request<InvitePublic>(`/invites/${encodeURIComponent(code)}`),
   list: (query?: { status?: string; page?: number; per_page?: number }) =>
     requestList<InviteItem>('/admin/invites', { query }),
-  create: (payload: {
-    tier?: string
-    tier_duration_days?: number
-    max_uses: number
-    expires_at?: string
-    email?: string
-    note?: string
-  }) => request<CreatedInvite>('/admin/invites', { method: 'POST', body: payload }),
+  create: (payload: CreateInvitePayload) =>
+    request<CreatedInvite>('/admin/invites', { method: 'POST', body: payload }),
   revoke: (id: string, reason: string) =>
     request<void>(`/admin/invites/${id}/revoke`, { method: 'POST', body: { reason } }),
+}
+
+/** Endpoint generator tautan undangan milik pengguna yang diberi akses khusus oleh admin. */
+export const userInviteApi = {
+  list: (query?: { status?: string; page?: number; per_page?: number }) =>
+    requestList<InviteItem>('/me/invites', { query }),
+  create: (payload: CreateInvitePayload) =>
+    request<CreatedInvite>('/me/invites', { method: 'POST', body: payload }),
+  revoke: (id: string, reason: string) =>
+    request<void>(`/me/invites/${id}/revoke`, { method: 'POST', body: { reason } }),
 }
 
 export const inviteRequestApi = {

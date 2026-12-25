@@ -46,6 +46,7 @@ const BacktestDetailPage = lazy(() => import('@/pages/BacktestDetailPage'))
 const BacktestEntryPage = lazy(() => import('@/pages/BacktestEntryPage'))
 const LegalCenterPage = lazy(() => import('@/pages/public/legal/LegalCenterPage'))
 const HelpPage = lazy(() => import('@/pages/HelpPage'))
+const UserInvitesPage = lazy(() => import('@/pages/UserInvitesPage'))
 const DiscordCallbackPage = lazy(() => import('@/pages/DiscordCallbackPage'))
 const PreLaunchLobbyPage = lazy(() => import('@/pages/PreLaunchLobbyPage'))
 
@@ -153,9 +154,20 @@ function HalamanNonPioneer({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
-function canBypassPreRegister(user: { role?: string; tier?: string } | null | undefined): boolean {
+function canBypassPreRegister(
+  user:
+    | { role?: string; tier?: string; registration_source?: string; can_generate_invites?: boolean }
+    | null
+    | undefined,
+): boolean {
   if (!user) return false
-  return user.role === 'admin' || user.role === 'superadmin' || user.tier === 'pioneer'
+  return (
+    user.role === 'admin' ||
+    user.role === 'superadmin' ||
+    user.tier === 'pioneer' ||
+    user.registration_source === 'invite' ||
+    user.can_generate_invites === true
+  )
 }
 
 function ShellPage({ children }: { children: ReactNode }) {
@@ -383,6 +395,16 @@ export function AppRoutes() {
             <RequireAuth>
               <ShellPage>
                 <AccountDetailPage />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/undangan"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <UserInvitesPage />
               </ShellPage>
             </RequireAuth>
           }

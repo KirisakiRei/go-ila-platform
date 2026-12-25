@@ -960,6 +960,10 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 
 			// ILA AI Assistant (Nanobot ILA 2.0).
 			assistantHandler.Register(launched, assistantChatLimiter)
+
+			// Generator tautan undangan khusus pengguna yang diberi izin oleh admin.
+			userInviteCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(20, time.Hour))
+			inviteHandler.RegisterUser(launched, userInviteCreateLimiter)
 		}
 	}
 

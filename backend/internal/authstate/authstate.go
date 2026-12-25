@@ -16,6 +16,7 @@ type User struct {
 	Tier               string
 	Status             string
 	RegistrationSource string
+	CanGenerateInvites bool
 	SessionVersion     int
 }
 
@@ -54,6 +55,7 @@ func FromUser(u *model.User) *User {
 		Tier:               u.Tier,
 		Status:             u.Status,
 		RegistrationSource: u.RegistrationSource,
+		CanGenerateInvites: u.CanGenerateInvites,
 		SessionVersion:     u.SessionVersion,
 	}
 }

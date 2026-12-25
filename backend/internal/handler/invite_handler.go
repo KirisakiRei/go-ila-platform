@@ -10,18 +10,37 @@ import (
 	"ila/backend/internal/dto"
 	"ila/backend/internal/middleware"
 	"ila/backend/internal/service"
+	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/httpx"
 )
 
-// InviteHandler adalah pintu HTTP undangan: panel admin dan pemeriksaan publik.
+// InviteHandler adalah pintu HTTP undangan: panel admin, generator pengguna khusus, dan pemeriksaan publik.
 type InviteHandler struct {
 	admin  service.AdminInviteService
 	publik service.InviteService
+	user   service.UserInviteService
 }
 
 // NewInviteHandler merangkai handler undangan.
 func NewInviteHandler(admin service.AdminInviteService, publik service.InviteService) *InviteHandler {
-	return &InviteHandler{admin: admin, publik: publik}
+	h := &InviteHandler{admin: admin, publik: publik}
+	if u, ok := admin.(service.UserInviteService); ok {
+		h.user = u
+	} else if u, ok := publik.(service.UserInviteService); ok {
+		h.user = u
+	}
+	return h
+}
+
+// RegisterUser memasang route generator undangan milik pengguna yang diberi flag khusus.
+func (h *InviteHandler) RegisterUser(g *gin.RouterGroup, createLimiter gin.HandlerFunc) {
+	g.GET("/me/invites", h.UserList)
+	if createLimiter != nil {
+		g.POST("/me/invites", createLimiter, h.UserCreate)
+	} else {
+		g.POST("/me/invites", h.UserCreate)
+	}
+	g.POST("/me/invites/:id/revoke", h.UserRevoke)
 }
 
 // Register memasang route admin. Setiap route menyatakan permission-nya di sini.
@@ -109,4 +128,66 @@ func (h *InviteHandler) Periksa(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Undangan berlaku", info)
+}
+
+func (h *InviteHandler) requireInviteGenerator(c *gin.Context) bool {
+	if h.user == nil {
+		c.Error(apperror.ErrNotFound)
+		return false
+	}
+	account, ok := middleware.SessionAccount(c)
+	if !ok || account == nil || !account.CanGenerateInvites {
+		c.Error(apperror.ErrForbidden)
+		return false
+	}
+	return true
+}
+
+// UserList menangani GET /api/v1/me/invites untuk pengguna ber-flag khusus.
+func (h *InviteHandler) UserList(c *gin.Context) {
+	if !h.requireInviteGenerator(c) {
+		return
+	}
+	q := parseAdminPagination(c)
+	items, meta, err := h.user.ListPagedByCreator(c.Request.Context(), middleware.CurrentUserID(c), c.Query("status"), q)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OKWithMeta(c, "Daftar undangan Anda", items, meta)
+}
+
+// UserCreate menangani POST /api/v1/me/invites untuk pengguna ber-flag khusus.
+func (h *InviteHandler) UserCreate(c *gin.Context) {
+	if !h.requireInviteGenerator(c) {
+		return
+	}
+	var req dto.CreateInviteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	created, err := h.user.Create(c.Request.Context(), h.actor(c), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.Created(c, "Undangan dibuat. Salin tautannya sekarang, tidak bisa dilihat lagi.", created)
+}
+
+// UserRevoke menangani POST /api/v1/me/invites/:id/revoke hanya untuk undangan milik sendiri.
+func (h *InviteHandler) UserRevoke(c *gin.Context) {
+	if !h.requireInviteGenerator(c) {
+		return
+	}
+	var req RevokeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	if err := h.user.RevokeOwned(c.Request.Context(), h.actor(c), c.Param("id"), req.Reason); err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Undangan dicabut", nil)
 }

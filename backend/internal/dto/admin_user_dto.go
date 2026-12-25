@@ -41,6 +41,7 @@ type UserDetail struct {
 	IdleWarning        bool                    `json:"idle_warning"`
 	NotifyEnabled      bool                    `json:"notify_enabled"`
 	OnboardingDone     bool                    `json:"onboarding_done"`
+	CanGenerateInvites bool                    `json:"can_generate_invites"`
 	TelegramLinkedAt   *TimePair               `json:"telegram_linked_at,omitempty"`
 	TwoFactorOn        bool                    `json:"two_factor_enabled"`
 	RecoveryCodesLeft  int64                   `json:"recovery_codes_left"`
@@ -263,6 +264,12 @@ type UserTierRequest struct {
 	Reason string `json:"reason" binding:"required,max=500"`
 	// Days mengisi masa berlaku bila tier bukan free. 0 berarti tanpa batas.
 	Days int `json:"days" binding:"omitempty,min=0,max=3650"`
+}
+
+// UserInviteAccessRequest mengatur hak akses generator tautan undangan untuk satu pengguna.
+type UserInviteAccessRequest struct {
+	Enabled bool   `json:"enabled"`
+	Reason  string `json:"reason" binding:"required,min=3,max=500"`
 }
 
 // UserNoteRequest menambah catatan internal.
