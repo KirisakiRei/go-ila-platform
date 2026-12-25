@@ -162,4 +162,56 @@ describe('ServerMonitoringPanel (VPS 1 & VPS 2)', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'CPU' }))
     expect(await screen.findByText(/Grafik Pemakaian CPU — 30 Hari Terakhir/i)).toBeInTheDocument()
   })
+
+  it('menjaga kurva kontinu dan akurasi hover saat timestamp VPS 1 & VPS 2 selisih beberapa detik', async () => {
+    const payload = mockPayload('1d')
+    // Buat timestamp VPS 2 bergeser 18 detik dari VPS 1 (kondisi produksi nyata)
+    payload.nodes[0]!.series = [
+      { timestamp: '2026-12-24T08:00:00Z', cpu_percent: 10, ram_percent: 40.0, ram_used_mb: 384, disk_percent: 32, disk_used_gb: 8.1, load_1: 0.1 },
+      { timestamp: '2026-12-24T08:05:00Z', cpu_percent: 12, ram_percent: 45.0, ram_used_mb: 432, disk_percent: 32, disk_used_gb: 8.1, load_1: 0.1 },
+      { timestamp: '2026-12-24T08:10:00Z', cpu_percent: 14, ram_percent: 50.0, ram_used_mb: 480, disk_percent: 32, disk_used_gb: 8.1, load_1: 0.1 },
+    ]
+    payload.nodes[1]!.series = [
+      { timestamp: '2026-12-24T08:00:18Z', cpu_percent: 20, ram_percent: 70.0, ram_used_mb: 636, disk_percent: 45, disk_used_gb: 11.3, load_1: 0.3 },
+      { timestamp: '2026-12-24T08:05:18Z', cpu_percent: 22, ram_percent: 75.0, ram_used_mb: 682, disk_percent: 45, disk_used_gb: 11.3, load_1: 0.3 },
+      { timestamp: '2026-12-24T08:10:18Z', cpu_percent: 24, ram_percent: 82.0, ram_used_mb: 745, disk_percent: 45, disk_used_gb: 11.3, load_1: 0.3 },
+    ]
+    vi.spyOn(adminSystemApi, 'servers').mockResolvedValue(payload)
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <ServerMonitoringPanel />
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText(/Grafik Pemakaian RAM — 1 Hari Terakhir/i)).toBeInTheDocument()
+
+    const svg = container.querySelector('svg[role="img"]') as SVGSVGElement
+    expect(svg).toBeTruthy()
+    // Setiap seri harus membentuk path garis kontinu (2 area + 2 garis = 4 path), bukan scatter circle
+    const paths = svg.querySelectorAll('path')
+    expect(paths.length).toBe(4)
+
+    // Simulasi hover di sisi paling kiri plot -> tampilkan titik awal VPS 1 (40.0%) DAN VPS 2 (70.0%) bersamaan
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 760,
+      bottom: 248,
+      width: 760,
+      height: 248,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    fireEvent.pointerMove(svg, { clientX: 42, clientY: 120 })
+    expect(screen.getAllByText('40.0% (384 MB)').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('70.0% (636 MB)').length).toBeGreaterThanOrEqual(1)
+
+    // Simulasi hover di sisi paling kanan plot -> tampilkan titik akhir VPS 1 (50.0%) DAN VPS 2 (82.0%)
+    fireEvent.pointerMove(svg, { clientX: 720, clientY: 120 })
+    expect(screen.getAllByText('50.0% (480 MB)').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('82.0% (745 MB)').length).toBeGreaterThanOrEqual(1)
+  })
 })

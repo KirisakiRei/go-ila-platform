@@ -1,9 +1,18 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Lock, Wrench } from 'lucide-react'
 import {
-  Alert,
-  Badge,
+  AlertTriangle,
+  ArrowRight,
+  CalendarClock,
+  Check,
+  Lock,
+  RotateCcw,
+  ShieldAlert,
+  SlidersHorizontal,
+  Ticket,
+  Wrench,
+} from 'lucide-react'
+import {
   Button,
   Card,
   CardContent,
@@ -13,17 +22,19 @@ import {
   EmptyState,
   Input,
   Label,
+  Modal,
   PageHeader,
   Select,
   Skeleton,
-  Switch,
 } from '@/components/ui'
 import {
   AdminNoticeBanner,
   type AdminNotice,
 } from '@/features/admin/components/AdminNoticeBanner'
 import { adminCouponApi } from '@/lib/admin-api'
+import { formatDateTime } from '@/lib/format'
 import { adminSystemApi } from '@/lib/system-api'
+import { cn } from '@/lib/utils'
 import type { SettingRow } from '@/types/system'
 
 const ILA3_FLAG_KEY = 'ILA3_UNDER_DEVELOPMENT'
@@ -31,18 +42,59 @@ const INVITE_ONLY_FLAG_KEY = 'INVITE_ONLY'
 const ACCESS_MODE_FLAG_KEY = 'ACCESS_MODE'
 const LAUNCH_AT_FLAG_KEY = 'LAUNCH_AT'
 const PRE_REGISTER_COUPON_KEY = 'PRE_REGISTER_COUPON_CODE'
+const AUTO_EXECUTE_FLAG_KEY = 'AUTO_EXECUTE'
+
+const MIN_REASON_LENGTH = 10
+
+type AccessModeValue = 'invite_only' | 'pre_register' | 'open'
+
+const ACCESS_MODE_OPTIONS: {
+  value: AccessModeValue
+  label: string
+  shortDesc: string
+  detailDesc: string
+}[] = [
+  {
+    value: 'invite_only',
+    label: 'Invite-Only',
+    shortDesc: 'Tertutup untuk umum',
+    detailDesc:
+      'Pendaftaran mandiri dan halaman harga publik ditutup. Akun baru hanya dapat mendaftar lewat tautan undangan.',
+  },
+  {
+    value: 'pre_register',
+    label: 'Pre-Register',
+    shortDesc: 'Lobby pra-peluncuran',
+    detailDesc:
+      'Pengguna dapat mendaftar dan masuk Pre-Launch Lobby untuk mengunci slot gratis 1 bulan. Berubah otomatis ke Open saat jadwal peluncuran tiba.',
+  },
+  {
+    value: 'open',
+    label: 'Open (Publik)',
+    shortDesc: 'Terbuka penuh',
+    detailDesc:
+      'Pendaftaran mandiri, dashboard penuh, dan halaman harga publik terbuka untuk seluruh pengunjung.',
+  },
+]
+
+type ActiveModalState =
+  | { kind: 'access-mode' }
+  | { kind: 'launch-schedule' }
+  | { kind: 'ila3-release' }
+  | { kind: 'flag'; key: string }
+  | null
 
 /**
- * AdminSettingsPage mengatur flag operasional.
+ * AdminSettingsPage mengatur konfigurasi operasional sensitif (read-only by default).
  *
- * Tabel ini murni override: baris yang dihapus membuat nilai environment
- * berlaku kembali. Setiap perubahan wajib menyebut alasan dan mengetik ulang
- * nama flag, karena flag di sini menyentuh jalur eksekusi (plans/11 I3–I4).
+ * Tidak ada toggle atau input langsung di permukaan kartu agar mencegah salah klik.
+ * Seluruh perubahan wajib melalui modal konfirmasi dengan pratinjau Sebelum -> Sesudah,
+ * alasan audit manual minimal 10 karakter, dan pengetikan ulang nama flag untuk kontrol kritis.
  */
 export default function AdminSettingsPage() {
   const queryClient = useQueryClient()
   const [notice, setNotice] = useState<AdminNotice | null>(null)
-  const [editing, setEditing] = useState<string | null>(null)
+  const [activeModal, setActiveModal] = useState<ActiveModalState>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin', 'system', 'settings'],
@@ -59,33 +111,69 @@ export default function AdminSettingsPage() {
 
   const save = useMutation({
     mutationFn: (payload: { key: string; value: string; reason: string; confirm: string }) =>
-      adminSystemApi.updateSetting(payload.key, payload),
+      adminSystemApi.updateSetting(payload.key, {
+        value: payload.value,
+        reason: payload.reason,
+        confirm: payload.confirm,
+      }),
     onSuccess: () => {
-      setNotice({ kind: 'success', text: 'Flag diperbarui. Nilai berlaku paling lama 10 detik.' })
-      setEditing(null)
+      setNotice({ kind: 'success', text: 'Pengaturan diperbarui. Nilai aktif paling lama dalam 10 detik.' })
+      setActiveModal(null)
       invalidate()
     },
     onError: (error) =>
       setNotice({
         kind: 'error',
-        text: error instanceof Error ? error.message : 'Gagal menyimpan flag.',
+        text: error instanceof Error ? error.message : 'Gagal menyimpan pengaturan.',
+      }),
+  })
+
+  const saveBatch = useMutation({
+    mutationFn: async (
+      updates: Array<{ key: string; value: string; reason: string; confirm: string }>,
+    ) => {
+      for (const item of updates) {
+        await adminSystemApi.updateSetting(item.key, {
+          value: item.value,
+          reason: item.reason,
+          confirm: item.confirm,
+        })
+      }
+    },
+    onSuccess: () => {
+      setNotice({
+        kind: 'success',
+        text: 'Jadwal peluncuran dan voucher diperbarui. Nilai aktif paling lama dalam 10 detik.',
+      })
+      setActiveModal(null)
+      invalidate()
+    },
+    onError: (error) =>
+      setNotice({
+        kind: 'error',
+        text: error instanceof Error ? error.message : 'Gagal memperbarui jadwal peluncuran.',
       }),
   })
 
   const reset = useMutation({
     mutationFn: (payload: { key: string; reason: string; confirm: string }) =>
-      adminSystemApi.resetSetting(payload.key, payload),
+      adminSystemApi.resetSetting(payload.key, {
+        reason: payload.reason,
+        confirm: payload.confirm,
+      }),
     onSuccess: () => {
-      setNotice({ kind: 'success', text: 'Flag dikembalikan ke nilai bawaan (environment).' })
-      setEditing(null)
+      setNotice({ kind: 'success', text: 'Pengaturan dikembalikan ke nilai bawaan server.' })
+      setActiveModal(null)
       invalidate()
     },
     onError: (error) =>
       setNotice({
         kind: 'error',
-        text: error instanceof Error ? error.message : 'Gagal mengembalikan flag.',
+        text: error instanceof Error ? error.message : 'Gagal mengembalikan pengaturan.',
       }),
   })
+
+  const busy = save.isPending || saveBatch.isPending || reset.isPending
 
   const rows: SettingRow[] = data ?? []
   const inviteOnlyRow = rows.find((row) => row.key === INVITE_ONLY_FLAG_KEY) ?? null
@@ -93,109 +181,217 @@ export default function AdminSettingsPage() {
   const launchAtRow = rows.find((row) => row.key === LAUNCH_AT_FLAG_KEY) ?? null
   const preRegisterCouponRow = rows.find((row) => row.key === PRE_REGISTER_COUPON_KEY) ?? null
   const ila3Row = rows.find((row) => row.key === ILA3_FLAG_KEY) ?? null
-  const handledKeys = new Set([
-    ILA3_FLAG_KEY,
-    INVITE_ONLY_FLAG_KEY,
-    ACCESS_MODE_FLAG_KEY,
-    LAUNCH_AT_FLAG_KEY,
-    PRE_REGISTER_COUPON_KEY,
-  ])
-  const otherRows = rows.filter((row) => !handledKeys.has(row.key))
+
+  const handledKeys = useMemo(
+    () =>
+      new Set([
+        ILA3_FLAG_KEY,
+        INVITE_ONLY_FLAG_KEY,
+        ACCESS_MODE_FLAG_KEY,
+        LAUNCH_AT_FLAG_KEY,
+        PRE_REGISTER_COUPON_KEY,
+      ]),
+    [],
+  )
+  const executionRows = useMemo(
+    () => rows.filter((row) => !handledKeys.has(row.key)),
+    [rows, handledKeys],
+  )
+  const overrideCount = useMemo(
+    () => rows.filter((row) => row.source === 'database').length,
+    [rows],
+  )
+
+  const currentAccessMode: AccessModeValue =
+    accessModeRow?.value === 'pre_register' ||
+    accessModeRow?.value === 'open' ||
+    accessModeRow?.value === 'invite_only'
+      ? accessModeRow.value
+      : inviteOnlyRow?.value === 'false'
+        ? 'open'
+        : 'invite_only'
+
+  const activeFlagRow =
+    activeModal?.kind === 'flag'
+      ? executionRows.find((r) => r.key === activeModal.key) ?? null
+      : null
+
   return (
-    <>
+    <div className="space-y-6">
       <PageHeader
         title="Pengaturan Sistem"
-        description="Perubahan berlaku untuk seluruh pengguna platform. Nilai dari database menimpa konfigurasi bawaan."
+        description="Perubahan berlaku global paling lama 10 detik tanpa restart server. Setiap perubahan dikonfirmasi lewat dialog dan dicatat di jejak audit."
+        actions={
+          !isLoading && rows.length > 0 ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/40 px-3 py-1 text-xs font-medium text-muted-foreground tabular-nums">
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  overrideCount > 0 ? 'bg-amber-500' : 'bg-emerald-500',
+                )}
+                aria-hidden="true"
+              />
+              {overrideCount > 0 ? `${overrideCount} override aktif` : 'Semua bawaan server'}
+            </span>
+          ) : undefined
+        }
       />
+
       <AdminNoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
-      {(accessModeRow || inviteOnlyRow) && (
-        <AccessModeLaunchCard
-          accessModeRow={accessModeRow}
-          inviteOnlyRow={inviteOnlyRow}
-          launchAtRow={launchAtRow}
-          couponRow={preRegisterCouponRow}
-          busy={save.isPending || reset.isPending}
-          onSaveFlag={(key, value, reason) =>
-            save.mutate({
-              key,
-              value,
-              reason,
-              confirm: key,
-            })
-          }
-        />
-      )}
-      {ila3Row && (
-        <Ila3UnderDevToggleCard
-          row={ila3Row}
-          busy={save.isPending || reset.isPending}
-          onConfirm={(nextVal, reason) =>
-            save.mutate({
-              key: ILA3_FLAG_KEY,
-              value: nextVal ? 'true' : 'false',
-              reason,
-              confirm: ILA3_FLAG_KEY,
-            })
-          }
-        />
-      )}
-      <Alert variant="warning">
-        Mengubah flag saat pasar berjalan memengaruhi sinyal berikutnya. Posisi yang sudah terbuka tidak
-        tersentuh: batas harian dan berhenti-setelah-menang hanya menahan entry baru.
-      </Alert>
+
       {isLoading && (
-        <div className="space-y-2">
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
+        <div className="grid gap-4 md:grid-cols-2">
+          <Skeleton className="h-44 w-full rounded-xl" />
+          <Skeleton className="h-44 w-full rounded-xl" />
+          <Skeleton className="h-36 w-full rounded-xl" />
+          <Skeleton className="h-36 w-full rounded-xl" />
         </div>
       )}
-      {!isLoading && rows.length === 0 && (
-        <EmptyState title="Belum ada flag" description="Katalog flag kosong pada build ini." />
-      )}
-      <div className="space-y-3">
-        {otherRows.map((row) => (
-          <Card key={row.key}>
-            <CardHeader>
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <CardTitle className="text-sm">{row.label}</CardTitle>
-                  <CardDescription className="mt-1 text-xs">{row.help}</CardDescription>
-                </div>
-                <div className="flex items-center gap-2">
-                  {row.danger && <Badge variant="solid">Berisiko</Badge>}
-                  <Badge variant={row.source === 'database' ? 'outline' : 'default'}>
-                    {row.source === 'database' ? 'Dari database' : 'Bawaan env'}
-                  </Badge>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-baseline gap-2">
-                  <code className="text-[11px] uppercase tracking-wider text-muted-foreground">{row.key}</code>
-                  <span className="text-lg font-semibold tabular-nums">{row.value}</span>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => setEditing(editing === row.key ? null : row.key)}>
-                  {editing === row.key ? 'Tutup' : 'Ubah'}
-                </Button>
-              </div>
 
-              {editing === row.key && (
-                <FlagForm
-                  row={row}
-                  busy={save.isPending || reset.isPending}
-                  onSubmit={(value, reason, confirm) => save.mutate({ key: row.key, value, reason, confirm })}
-                  onReset={(reason, confirm) => reset.mutate({ key: row.key, reason, confirm })}
-                />
-              )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-    </>
+      {!isLoading && rows.length === 0 && (
+        <EmptyState
+          title="Belum ada konfigurasi"
+          description="Katalog pengaturan sistem belum tersedia pada build ini."
+        />
+      )}
+
+      {/* Bagian 1: Akses Platform & Rilis Fitur */}
+      {!isLoading && (accessModeRow || inviteOnlyRow || ila3Row) && (
+        <section aria-labelledby="section-access-release" className="space-y-3">
+          <div>
+            <h2 id="section-access-release" className="text-sm font-semibold text-foreground">
+              Akses Platform &amp; Rilis Fitur
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Mengontrol gerbang pendaftaran pengunjung, jadwal peluncuran otomatis, dan ketersediaan strategi ILA 3.0.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {(accessModeRow || inviteOnlyRow) && (
+              <AccessModeSummaryCard
+                currentMode={currentAccessMode}
+                accessModeRow={accessModeRow}
+                launchAtRow={launchAtRow}
+                couponRow={preRegisterCouponRow}
+                disabled={busy}
+                onOpenModeModal={() => setActiveModal({ kind: 'access-mode' })}
+                onOpenScheduleModal={() => setActiveModal({ kind: 'launch-schedule' })}
+              />
+            )}
+
+            {ila3Row && (
+              <Ila3ReleaseSummaryCard
+                row={ila3Row}
+                disabled={busy}
+                onOpenModal={() => setActiveModal({ kind: 'ila3-release' })}
+              />
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Bagian 2: Eksekusi & Batas Risiko Global */}
+      {!isLoading && executionRows.length > 0 && (
+        <section aria-labelledby="section-execution-flags" className="space-y-3">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 id="section-execution-flags" className="text-sm font-semibold text-foreground">
+                Eksekusi &amp; Batas Risiko Global
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Berlaku untuk sinyal berikutnya saat pasar berjalan. Posisi yang sudah terbuka tidak ditutup atau diubah.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {executionRows.map((row) => (
+              <ExecutionFlagCard
+                key={row.key}
+                row={row}
+                disabled={busy}
+                onEdit={() => setActiveModal({ kind: 'flag', key: row.key })}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Modal 1: Ubah Mode Akses */}
+      {activeModal?.kind === 'access-mode' && (
+        <AccessModeModal
+          key={`access-${currentAccessMode}`}
+          open
+          currentMode={currentAccessMode}
+          busy={busy}
+          onClose={() => !busy && setActiveModal(null)}
+          onSubmit={(nextMode, reason, confirm) =>
+            save.mutate({
+              key: ACCESS_MODE_FLAG_KEY,
+              value: nextMode,
+              reason,
+              confirm,
+            })
+          }
+        />
+      )}
+
+      {/* Modal 2: Ubah Jadwal Auto-Launch & Voucher Pre-Register */}
+      {activeModal?.kind === 'launch-schedule' && (launchAtRow || preRegisterCouponRow) && (
+        <LaunchScheduleModal
+          key={`schedule-${launchAtRow?.value ?? ''}-${preRegisterCouponRow?.value ?? ''}`}
+          open
+          launchAtRow={launchAtRow}
+          couponRow={preRegisterCouponRow}
+          busy={busy}
+          onClose={() => !busy && setActiveModal(null)}
+          onSubmit={(updates) => saveBatch.mutate(updates)}
+        />
+      )}
+
+      {/* Modal 3: Ubah Status Rilis ILA 3.0 */}
+      {activeModal?.kind === 'ila3-release' && ila3Row && (
+        <Ila3ReleaseModal
+          key={`ila3-${ila3Row.value}`}
+          open
+          row={ila3Row}
+          busy={busy}
+          onClose={() => !busy && setActiveModal(null)}
+          onSubmit={(nextUnderDev, reason, confirm) =>
+            save.mutate({
+              key: ILA3_FLAG_KEY,
+              value: nextUnderDev ? 'true' : 'false',
+              reason,
+              confirm,
+            })
+          }
+        />
+      )}
+
+      {/* Modal 4: Ubah Flag Eksekusi / Risiko */}
+      {activeFlagRow && (
+        <FlagEditModal
+          key={`flag-${activeFlagRow.key}-${activeFlagRow.value}`}
+          open
+          row={activeFlagRow}
+          busy={busy}
+          onClose={() => !busy && setActiveModal(null)}
+          onSubmit={(value, reason, confirm) =>
+            save.mutate({ key: activeFlagRow.key, value, reason, confirm })
+          }
+          onReset={(reason, confirm) =>
+            reset.mutate({ key: activeFlagRow.key, reason, confirm })
+          }
+        />
+      )}
+    </div>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/* Helpers tampilan & waktu                                                   */
+/* -------------------------------------------------------------------------- */
 
 function toWibDatetimeLocal(rfc3339?: string): string {
   if (!rfc3339) return ''
@@ -221,492 +417,1062 @@ function wibDatetimeLocalToRFC3339(localVal: string): string {
   return trimmed.length === 16 ? `${trimmed}:00+07:00` : `${trimmed}+07:00`
 }
 
-const ACCESS_MODE_OPTIONS = [
-  {
-    value: 'invite_only',
-    label: 'Invite-Only',
-    desc: 'Pendaftaran mandiri & harga publik ditutup. Akun baru hanya dari Undangan Admin.',
-  },
-  {
-    value: 'pre_register',
-    label: 'Pre-Register',
-    desc: 'User bisa daftar akun + masuk Pre-Launch Lobby untuk kunci slot gratis 1 bulan. Otomatis jadi Open saat waktu peluncuran tiba.',
-  },
-  {
-    value: 'open',
-    label: 'Open (Publik)',
-    desc: 'Pendaftaran mandiri, dashboard penuh, dan halaman harga publik terbuka untuk umum.',
-  },
-] as const
+function flagUnitLabel(key: string): string {
+  switch (key) {
+    case 'MAX_DAILY_TRADES':
+      return 'trade / hari'
+    case 'MAX_DAILY_LOSSES':
+      return 'loss / hari'
+    default:
+      return ''
+  }
+}
 
-function AccessModeLaunchCard({
+function formatFlagDisplayValue(row: Pick<SettingRow, 'key' | 'kind'>, raw: string): string {
+  if (row.kind === 'bool') {
+    return raw === 'true' ? 'Aktif' : 'Nonaktif'
+  }
+  const unit = flagUnitLabel(row.key)
+  return unit ? `${raw} ${unit}` : raw
+}
+
+function SourcePill({ source }: { source: SettingRow['source'] }) {
+  const isOverride = source === 'database'
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium',
+        isOverride
+          ? 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400'
+          : 'border-border bg-secondary/40 text-muted-foreground',
+      )}
+    >
+      {isOverride ? 'Override' : 'Bawaan'}
+    </span>
+  )
+}
+
+function SensitivePill() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+      <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+      Sensitif
+    </span>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Kartu Read-Only di Halaman Utama                                           */
+/* -------------------------------------------------------------------------- */
+
+function AccessModeSummaryCard({
+  currentMode,
   accessModeRow,
-  inviteOnlyRow,
+  launchAtRow,
+  couponRow,
+  disabled,
+  onOpenModeModal,
+  onOpenScheduleModal,
+}: {
+  currentMode: AccessModeValue
+  accessModeRow: SettingRow | null
+  launchAtRow: SettingRow | null
+  couponRow: SettingRow | null
+  disabled: boolean
+  onOpenModeModal: () => void
+  onOpenScheduleModal: () => void
+}) {
+  const activeMeta =
+    ACCESS_MODE_OPTIONS.find((item) => item.value === currentMode) ?? ACCESS_MODE_OPTIONS[0]!
+
+  const modeBadgeClass =
+    currentMode === 'open'
+      ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+      : currentMode === 'pre_register'
+        ? 'border-sky-500/35 bg-sky-500/10 text-sky-600 dark:text-sky-400'
+        : 'border-amber-500/35 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+
+  const formattedLaunch = launchAtRow?.value ? formatDateTime(launchAtRow.value) : '—'
+
+  return (
+    <Card className="flex flex-col justify-between">
+      <CardHeader className="pb-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary/50 text-foreground">
+              <Lock className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <CardTitle className="text-sm font-semibold">Mode Akses &amp; Peluncuran</CardTitle>
+              <CardDescription className="mt-1 text-xs leading-relaxed">
+                {activeMeta.detailDesc}
+              </CardDescription>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+            <span
+              className={cn(
+                'inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold',
+                modeBadgeClass,
+              )}
+            >
+              {activeMeta.label}
+            </span>
+            {accessModeRow && <SourcePill source={accessModeRow.source} />}
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="space-y-4">
+        {(launchAtRow || couponRow) && (
+          <div className="grid grid-cols-1 gap-2 rounded-lg border border-border/70 bg-secondary/20 p-3 text-xs sm:grid-cols-2">
+            {launchAtRow && (
+              <div className="flex items-start gap-2">
+                <CalendarClock
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="text-[11px] text-muted-foreground">Auto-Launch (WIB)</p>
+                  <p className="mt-0.5 truncate font-medium text-foreground tabular-nums">
+                    {formattedLaunch}
+                  </p>
+                </div>
+              </div>
+            )}
+            {couponRow && (
+              <div className="flex items-start gap-2">
+                <Ticket
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <p className="text-[11px] text-muted-foreground">Voucher Pre-Register</p>
+                  <p className="mt-0.5 truncate font-mono font-semibold text-foreground">
+                    {couponRow.value || '—'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+          <code className="text-[11px] uppercase tracking-wider text-muted-foreground">
+            {ACCESS_MODE_FLAG_KEY}
+          </code>
+          <div className="flex flex-wrap items-center gap-2">
+            {(launchAtRow || couponRow) && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={onOpenScheduleModal}
+                className="transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
+              >
+                Jadwal &amp; Voucher
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              onClick={onOpenModeModal}
+              className="transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
+            >
+              Ubah Mode Akses
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function Ila3ReleaseSummaryCard({
+  row,
+  disabled,
+  onOpenModal,
+}: {
+  row: SettingRow
+  disabled: boolean
+  onOpenModal: () => void
+}) {
+  const isUnderDev = row.value === 'true'
+
+  return (
+    <Card className="flex flex-col justify-between">
+      <CardHeader className="pb-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary/50 text-foreground">
+              <Wrench className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <CardTitle className="text-sm font-semibold">Rilis Strategi ILA 3.0</CardTitle>
+              <CardDescription className="mt-1 text-xs leading-relaxed">
+                {isUnderDev
+                  ? 'Hanya Pioneer, Admin, dan Superadmin yang dapat mengakses ILA 3.0. Pelanggan Plus ke bawah melihat status Dalam Pengembangan dan eksekusi Runner ditahan.'
+                  : 'ILA 3.0 terbuka di Radar & Sinyal, saklar metode, serta eksekusi otomatis Runner untuk seluruh pelanggan Plus ke atas.'}
+              </CardDescription>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold',
+                isUnderDev
+                  ? 'border-amber-500/35 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+              )}
+            >
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  isUnderDev ? 'bg-amber-500' : 'bg-emerald-500',
+                )}
+                aria-hidden="true"
+              />
+              {isUnderDev ? 'Mode Dev' : 'Rilis Publik'}
+            </span>
+            <SourcePill source={row.source} />
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="space-y-4">
+        <div className="rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">Akses pelanggan Plus</span>
+            <span className="font-medium text-foreground">
+              {isUnderDev ? 'Dikunci (Dalam Pengembangan)' : 'Terbuka penuh'}
+            </span>
+          </div>
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">Akses Pioneer &amp; Admin</span>
+            <span className="font-medium text-emerald-600 dark:text-emerald-400">Selalu aktif</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+          <code className="text-[11px] uppercase tracking-wider text-muted-foreground">
+            {row.key}
+          </code>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={onOpenModal}
+            className="transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
+          >
+            Ubah Status Rilis
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function ExecutionFlagCard({
+  row,
+  disabled,
+  onEdit,
+}: {
+  row: SettingRow
+  disabled: boolean
+  onEdit: () => void
+}) {
+  const isBool = row.kind === 'bool'
+  const boolOn = row.value === 'true'
+  const isAutoExecutePaused = row.key === AUTO_EXECUTE_FLAG_KEY && !boolOn
+  const unit = flagUnitLabel(row.key)
+
+  return (
+    <Card
+      className={cn(
+        'flex flex-col justify-between transition-colors',
+        isAutoExecutePaused && 'border-amber-500/45 bg-amber-500/[0.03]',
+      )}
+    >
+      <CardHeader className="pb-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <CardTitle className="text-sm font-semibold text-foreground">{row.label}</CardTitle>
+            <CardDescription className="mt-1 text-xs leading-relaxed">{row.help}</CardDescription>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+            {row.danger && <SensitivePill />}
+            <SourcePill source={row.source} />
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent>
+        <div className="flex items-end justify-between gap-3 border-t border-border/70 pt-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-baseline gap-2">
+              {isBool ? (
+                <span className="inline-flex items-center gap-2 text-base font-semibold text-foreground">
+                  <span
+                    className={cn(
+                      'h-2 w-2 rounded-full',
+                      boolOn
+                        ? 'bg-emerald-500'
+                        : isAutoExecutePaused
+                          ? 'bg-amber-500'
+                          : 'bg-muted-foreground/60',
+                    )}
+                    aria-hidden="true"
+                  />
+                  {boolOn ? 'Aktif' : 'Nonaktif'}
+                </span>
+              ) : (
+                <span className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+                  {row.value}
+                  {unit && (
+                    <span className="ml-1.5 text-xs font-normal text-muted-foreground">{unit}</span>
+                  )}
+                </span>
+              )}
+            </div>
+            <code className="block truncate text-[11px] uppercase tracking-wider text-muted-foreground">
+              {row.key}
+            </code>
+          </div>
+
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={onEdit}
+            className="shrink-0 gap-1.5 transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            Ubah
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modal Konfirmasi Perubahan                                                 */
+/* -------------------------------------------------------------------------- */
+
+function ChangePreviewRow({ before, after }: { before: string; after: string }) {
+  const changed = before !== after
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/25 px-3 py-2.5 text-xs">
+      <div className="flex items-center gap-2">
+        <span className="text-muted-foreground">Saat ini:</span>
+        <span className="font-semibold text-foreground tabular-nums">{before}</span>
+      </div>
+      <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="flex items-center gap-2">
+        <span className="text-muted-foreground">Menjadi:</span>
+        <span
+          className={cn(
+            'font-semibold tabular-nums',
+            changed ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground',
+          )}
+        >
+          {after}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function AuditReasonField({
+  id,
+  value,
+  onChange,
+  placeholder,
+}: {
+  id: string
+  value: string
+  onChange: (next: string) => void
+  placeholder: string
+}) {
+  const len = value.trim().length
+  const ok = len >= MIN_REASON_LENGTH
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor={id} className="text-xs">
+          Alasan perubahan <span className="text-destructive">*</span>
+        </Label>
+        <span
+          className={cn(
+            'text-[11px] tabular-nums',
+            ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground',
+          )}
+        >
+          {len}/{MIN_REASON_LENGTH} karakter min.
+        </span>
+      </div>
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="text-xs"
+      />
+      <p className="text-[11px] text-muted-foreground">
+        Wajib diisi manual dan akan tercatat permanen di Jejak Audit.
+      </p>
+    </div>
+  )
+}
+
+function FlagConfirmField({
+  id,
+  flagKey,
+  value,
+  onChange,
+}: {
+  id: string
+  flagKey: string
+  value: string
+  onChange: (next: string) => void
+}) {
+  const matched = value.trim() === flagKey
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Label htmlFor={id} className="text-xs">
+          Ketik ulang <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground">{flagKey}</code>
+        </Label>
+        {matched && (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+            <Check className="h-3 w-3" aria-hidden="true" />
+            Cocok
+          </span>
+        )}
+      </div>
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={flagKey}
+        autoComplete="off"
+        spellCheck={false}
+        className="font-mono text-xs"
+      />
+    </div>
+  )
+}
+
+function FlagEditModal({
+  open,
+  row,
+  busy,
+  onClose,
+  onSubmit,
+  onReset,
+}: {
+  open: boolean
+  row: SettingRow
+  busy: boolean
+  onClose: () => void
+  onSubmit: (value: string, reason: string, confirm: string) => void
+  onReset: (reason: string, confirm: string) => void
+}) {
+  const [value, setValue] = useState(row.value)
+  const [reason, setReason] = useState('')
+  const [confirm, setConfirm] = useState('')
+
+  const trimmedValue = value.trim()
+  const numericValue = Number(trimmedValue)
+  const intValid =
+    row.kind !== 'int' ||
+    (trimmedValue !== '' &&
+      Number.isInteger(numericValue) &&
+      (row.min === undefined || numericValue >= row.min) &&
+      (row.max === undefined || numericValue <= row.max))
+
+  const valueChanged = trimmedValue !== row.value
+  const auditReady = reason.trim().length >= MIN_REASON_LENGTH && confirm.trim() === row.key
+  const canSave = auditReady && valueChanged && intValid && !busy
+  const canReset = auditReady && row.source === 'database' && !busy
+
+  const beforeLabel = formatFlagDisplayValue(row, row.value)
+  const afterLabel = formatFlagDisplayValue(row, trimmedValue || row.value)
+  const isCriticalTurnOff = row.key === AUTO_EXECUTE_FLAG_KEY && trimmedValue === 'false'
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="lg"
+      title={
+        <div className="flex flex-wrap items-center gap-2">
+          <span>Ubah {row.label}</span>
+          {row.danger && <SensitivePill />}
+        </div>
+      }
+      description={row.help}
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <div>
+            {row.source === 'database' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!canReset}
+                onClick={() => onReset(reason.trim(), confirm.trim())}
+                className="gap-1.5"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Kembalikan Bawaan
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>
+              Batal
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={isCriticalTurnOff ? 'destructive' : 'default'}
+              disabled={!canSave}
+              isLoading={busy}
+              onClick={() => onSubmit(trimmedValue, reason.trim(), confirm.trim())}
+            >
+              {isCriticalTurnOff ? 'Matikan Eksekusi Otomatis' : 'Terapkan Perubahan'}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div
+        className={cn(
+          'flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs leading-relaxed',
+          row.danger
+            ? 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+            : 'border-border bg-secondary/25 text-muted-foreground',
+        )}
+      >
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          {row.key === AUTO_EXECUTE_FLAG_KEY
+            ? 'Mematikan Eksekusi Otomatis langsung menahan seluruh eksekusi akun auto paling lama 10 detik. Posisi terbuka tidak ditutup.'
+            : 'Perubahan berlaku global untuk sinyal berikutnya dalam ≤10 detik. Posisi yang sudah terbuka tidak tersentuh.'}
+        </span>
+      </div>
+
+      <ChangePreviewRow before={beforeLabel} after={afterLabel} />
+
+      <div className="space-y-1.5">
+        <Label htmlFor={`modal-value-${row.key}`} className="text-xs">
+          Nilai baru
+        </Label>
+        {row.kind === 'bool' ? (
+          <div
+            role="radiogroup"
+            aria-label={`Nilai baru untuk ${row.label}`}
+            className="grid grid-cols-2 gap-2.5"
+          >
+            {(
+              [
+                { val: 'true', label: 'Aktif', desc: 'Mengizinkan perilaku flag ini berjalan.' },
+                { val: 'false', label: 'Nonaktif', desc: 'Menahan atau menonaktifkan flag ini.' },
+              ] as const
+            ).map((opt) => {
+              const selected = value === opt.val
+              return (
+                <button
+                  key={opt.val}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setValue(opt.val)}
+                  className={cn(
+                    'flex flex-col items-start rounded-lg border p-3 text-left transition-[border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98]',
+                    selected
+                      ? 'border-foreground bg-secondary/50 ring-1 ring-foreground/20'
+                      : 'border-border bg-card hover:bg-secondary/25',
+                  )}
+                >
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
+                      <span
+                        className={cn(
+                          'h-2 w-2 rounded-full',
+                          opt.val === 'true' ? 'bg-emerald-500' : 'bg-amber-500',
+                        )}
+                        aria-hidden="true"
+                      />
+                      {opt.label}
+                    </span>
+                    <code className="text-[10px] text-muted-foreground">{opt.val}</code>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                    {opt.desc}
+                  </p>
+                </button>
+              )
+            })}
+          </div>
+        ) : row.kind === 'int' ? (
+          <div>
+            <Input
+              id={`modal-value-${row.key}`}
+              type="number"
+              min={row.min ?? 1}
+              max={row.max ?? 20}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              className="font-mono text-sm tabular-nums"
+            />
+            <p
+              className={cn(
+                'mt-1 text-[11px]',
+                intValid ? 'text-muted-foreground' : 'text-destructive',
+              )}
+            >
+              Rentang yang diizinkan: {row.min ?? 1} sampai {row.max ?? 20}.
+            </p>
+          </div>
+        ) : (
+          <Input
+            id={`modal-value-${row.key}`}
+            type="text"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className="font-mono text-xs"
+          />
+        )}
+      </div>
+
+      <AuditReasonField
+        id={`modal-reason-${row.key}`}
+        value={reason}
+        onChange={setReason}
+        placeholder="Contoh: menahan entry sementara karena jadwal rilis berita besar"
+      />
+
+      <FlagConfirmField
+        id={`modal-confirm-${row.key}`}
+        flagKey={row.key}
+        value={confirm}
+        onChange={setConfirm}
+      />
+    </Modal>
+  )
+}
+
+function AccessModeModal({
+  open,
+  currentMode,
+  busy,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean
+  currentMode: AccessModeValue
+  busy: boolean
+  onClose: () => void
+  onSubmit: (nextMode: AccessModeValue, reason: string, confirm: string) => void
+}) {
+  const [selectedMode, setSelectedMode] = useState<AccessModeValue>(currentMode)
+  const [reason, setReason] = useState('')
+  const [confirm, setConfirm] = useState('')
+
+  const currentMeta =
+    ACCESS_MODE_OPTIONS.find((item) => item.value === currentMode) ?? ACCESS_MODE_OPTIONS[0]!
+  const targetMeta =
+    ACCESS_MODE_OPTIONS.find((item) => item.value === selectedMode) ?? ACCESS_MODE_OPTIONS[0]!
+
+  const changed = selectedMode !== currentMode
+  const canSubmit =
+    changed &&
+    reason.trim().length >= MIN_REASON_LENGTH &&
+    confirm.trim() === ACCESS_MODE_FLAG_KEY &&
+    !busy
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="lg"
+      title={
+        <div className="flex flex-wrap items-center gap-2">
+          <span>Ubah Mode Akses Platform</span>
+          <SensitivePill />
+        </div>
+      }
+      description="Menentukan siapa yang boleh mendaftar, melihat halaman harga, dan masuk ke dashboard."
+      footer={
+        <>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>
+            Batal
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!canSubmit}
+            isLoading={busy}
+            onClick={() => onSubmit(selectedMode, reason.trim(), confirm.trim())}
+          >
+            Terapkan Mode {targetMeta.label}
+          </Button>
+        </>
+      }
+    >
+      <ChangePreviewRow before={currentMeta.label} after={targetMeta.label} />
+
+      <div role="radiogroup" aria-label="Pilih mode akses baru" className="space-y-2">
+        {ACCESS_MODE_OPTIONS.map((opt) => {
+          const selected = selectedMode === opt.value
+          const isCurrent = currentMode === opt.value
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => setSelectedMode(opt.value)}
+              className={cn(
+                'flex w-full items-start justify-between gap-3 rounded-lg border p-3 text-left transition-[border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.99]',
+                selected
+                  ? 'border-foreground bg-secondary/50 ring-1 ring-foreground/20'
+                  : 'border-border bg-card hover:bg-secondary/25',
+              )}
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-foreground">{opt.label}</span>
+                  {isCurrent && (
+                    <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      Aktif saat ini
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                  {opt.detailDesc}
+                </p>
+              </div>
+              <span
+                className={cn(
+                  'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                  selected
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-muted-foreground/40',
+                )}
+              >
+                {selected && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      <AuditReasonField
+        id="modal-access-mode-reason"
+        value={reason}
+        onChange={setReason}
+        placeholder="Contoh: membuka fase Pre-Register menjelang peluncuran 1 Januari"
+      />
+
+      <FlagConfirmField
+        id="modal-access-mode-confirm"
+        flagKey={ACCESS_MODE_FLAG_KEY}
+        value={confirm}
+        onChange={setConfirm}
+      />
+    </Modal>
+  )
+}
+
+function LaunchScheduleModal({
+  open,
   launchAtRow,
   couponRow,
   busy,
-  onSaveFlag,
+  onClose,
+  onSubmit,
 }: {
-  accessModeRow: SettingRow | null
-  inviteOnlyRow: SettingRow | null
+  open: boolean
   launchAtRow: SettingRow | null
   couponRow: SettingRow | null
   busy: boolean
-  onSaveFlag: (key: string, value: string, reason: string) => void
+  onClose: () => void
+  onSubmit: (
+    updates: Array<{ key: string; value: string; reason: string; confirm: string }>,
+  ) => void
 }) {
-  const currentMode =
-    accessModeRow?.value === 'pre_register' ||
-    accessModeRow?.value === 'open' ||
-    accessModeRow?.value === 'invite_only'
-      ? accessModeRow.value
-      : inviteOnlyRow?.value === 'false'
-        ? 'open'
-        : 'invite_only'
-
   const initialLaunchLocal = toWibDatetimeLocal(launchAtRow?.value ?? '2027-01-01T00:00:00+07:00')
-  const [pendingMode, setPendingMode] = useState<string | null>(null)
-  const [modeReason, setModeReason] = useState('')
+  const initialCoupon = (couponRow?.value ?? '').trim().toUpperCase()
+
   const [launchValue, setLaunchValue] = useState(initialLaunchLocal)
-  const [couponValue, setCouponValue] = useState(couponRow?.value ?? 'LAUNCH2027')
-  const [scheduleReason, setScheduleReason] = useState('')
+  const [couponValue, setCouponValue] = useState(initialCoupon || 'LAUNCH2027')
+  const [reason, setReason] = useState('')
 
   const couponsQuery = useQuery({
     queryKey: ['admin', 'coupons', 'pre-register-picker'],
     queryFn: () => adminCouponApi.list({ per_page: 100 }),
-    enabled: Boolean(couponRow),
+    enabled: open && Boolean(couponRow),
     retry: false,
     staleTime: 60_000,
   })
   const eligibleCoupons = (couponsQuery.data?.data ?? []).filter(
     (c) => c.allow_free_checkout && (c.status === 'active' || c.status === 'scheduled'),
   )
-  const hasCurrentInOptions = eligibleCoupons.some((c) => c.code === couponValue.trim().toUpperCase())
+  const normalizedCoupon = couponValue.trim().toUpperCase()
+  const hasCurrentInOptions = eligibleCoupons.some((c) => c.code === normalizedCoupon)
 
-  const activeMeta =
-    ACCESS_MODE_OPTIONS.find((item) => item.value === currentMode) ?? ACCESS_MODE_OPTIONS[0]
+  const launchChanged = Boolean(launchAtRow && launchValue && launchValue !== initialLaunchLocal)
+  const couponChanged = Boolean(couponRow && normalizedCoupon && normalizedCoupon !== initialCoupon)
+  const hasAnyChange = launchChanged || couponChanged
+  const canSubmit = hasAnyChange && reason.trim().length >= MIN_REASON_LENGTH && !busy
 
-  const selectMode = (next: string) => {
-    if (next === currentMode) {
-      setPendingMode(null)
-      return
+  const handleSave = () => {
+    const updates: Array<{ key: string; value: string; reason: string; confirm: string }> = []
+    const trimmedReason = reason.trim()
+    if (launchChanged) {
+      updates.push({
+        key: LAUNCH_AT_FLAG_KEY,
+        value: wibDatetimeLocalToRFC3339(launchValue),
+        reason: trimmedReason,
+        confirm: LAUNCH_AT_FLAG_KEY,
+      })
     }
-    setPendingMode(next)
-    if (next === 'invite_only') {
-      setModeReason('Mengaktifkan kembali mode Invite-Only untuk menutup pendaftaran publik')
-    } else if (next === 'pre_register') {
-      setModeReason('Membuka fase Pre-Register dan Pre-Launch Lobby menjelang peluncuran 1 Januari')
-    } else {
-      setModeReason('Membuka akses publik (Open) untuk pendaftaran mandiri dan pricing')
+    if (couponChanged) {
+      updates.push({
+        key: PRE_REGISTER_COUPON_KEY,
+        value: normalizedCoupon,
+        reason: trimmedReason,
+        confirm: PRE_REGISTER_COUPON_KEY,
+      })
+    }
+    if (updates.length > 0) {
+      onSubmit(updates)
     }
   }
 
   return (
-    <Card className="mb-4 border-foreground/20">
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary/70 text-foreground">
-              <Lock className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-sm">Mode Akses &amp; Jadwal Peluncuran</CardTitle>
-                <Badge variant={currentMode === 'invite_only' ? 'solid' : 'outline'}>
-                  {activeMeta.label}
-                </Badge>
-                {accessModeRow && (
-                  <Badge variant={accessModeRow.source === 'database' ? 'outline' : 'muted'}>
-                    {accessModeRow.source === 'database' ? 'Dari database' : 'Bawaan env'}
-                  </Badge>
-                )}
-              </div>
-              <CardDescription className="mt-1 text-xs leading-relaxed">
-                {activeMeta.desc}
-              </CardDescription>
-            </div>
-          </div>
-
-          <div
-            role="radiogroup"
-            aria-label="Pilih mode akses platform"
-            className="inline-flex rounded-lg border border-border bg-secondary/40 p-1"
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="lg"
+      title="Ubah Jadwal Peluncuran & Voucher"
+      description="Menentukan kapan fase Pre-Register otomatis berpindah ke Open dan kode voucher gratis yang diklaim di Lobby."
+      footer={
+        <>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>
+            Batal
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!canSubmit}
+            isLoading={busy}
+            onClick={handleSave}
           >
-            {ACCESS_MODE_OPTIONS.map((opt) => {
-              const selected = (pendingMode ?? currentMode) === opt.value
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  disabled={busy}
-                  onClick={() => selectMode(opt.value)}
-                  className={
-                    selected
-                      ? 'rounded-md bg-background px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs transition-colors'
-                      : 'rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground'
-                  }
-                >
-                  {opt.label}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      </CardHeader>
-
-      {pendingMode !== null && pendingMode !== currentMode && (
-        <CardContent className="space-y-3 border-t border-border pt-3">
-          <p className="text-xs text-foreground">
-            Ubah mode akses menjadi <strong>{pendingMode}</strong>? Perubahan berlaku paling lama 10 detik untuk seluruh pengunjung dan pengguna.
-          </p>
-          <div className="space-y-1">
-            <Label htmlFor="access-mode-reason" className="text-xs">
-              Alasan perubahan (minimal 10 karakter, tercatat di audit log)
+            Simpan Jadwal &amp; Voucher
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        {launchAtRow && (
+          <div className="space-y-1.5">
+            <Label htmlFor="modal-launch-at" className="text-xs">
+              Jadwal Auto-Launch (WIB)
             </Label>
             <Input
-              id="access-mode-reason"
-              value={modeReason}
-              onChange={(event) => setModeReason(event.target.value)}
+              id="modal-launch-at"
+              type="datetime-local"
+              value={launchValue}
+              onChange={(e) => setLaunchValue(e.target.value)}
+              className="text-xs tabular-nums"
             />
+            <p className="text-[11px] text-muted-foreground">
+              Waktu saat ini: {launchAtRow.value ? formatDateTime(launchAtRow.value) : '—'}
+            </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              disabled={busy || modeReason.trim().length < 10}
-              isLoading={busy}
-              onClick={() => {
-                onSaveFlag(ACCESS_MODE_FLAG_KEY, pendingMode, modeReason.trim())
-                setPendingMode(null)
-              }}
-            >
-              Simpan Mode {pendingMode}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => setPendingMode(null)}
-            >
-              Batal
-            </Button>
-          </div>
-        </CardContent>
-      )}
+        )}
 
-      {/* Pengaturan jadwal auto-launch & kupon pre-register */}
-      {(launchAtRow || couponRow) && (
-        <CardContent className="space-y-3 border-t border-border/70 pt-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            {launchAtRow && (
-              <div className="space-y-1">
-                <Label htmlFor="launch-at-input" className="text-xs">
-                  Jadwal Auto-Launch (WIB)
-                </Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="launch-at-input"
-                    type="datetime-local"
-                    value={launchValue}
-                    onChange={(event) => setLaunchValue(event.target.value)}
-                    className="text-xs tabular-nums"
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy || !launchValue || launchValue === initialLaunchLocal}
-                    onClick={() =>
-                      onSaveFlag(
-                        LAUNCH_AT_FLAG_KEY,
-                        wibDatetimeLocalToRFC3339(launchValue),
-                        scheduleReason.trim().length >= 10
-                          ? scheduleReason.trim()
-                          : 'Memperbarui jadwal auto-launch platform dari panel admin',
-                      )
-                    }
-                  >
-                    Simpan
-                  </Button>
-                </div>
-              </div>
-            )}
-            {couponRow && (
-              <div className="space-y-1">
-                <Label htmlFor="prereg-coupon-input" className="text-xs">
-                  Voucher Pre-Register
-                </Label>
-                <div className="flex gap-2">
-                  {couponsQuery.isError ? (
-                    <Input
-                      id="prereg-coupon-input"
-                      value={couponValue}
-                      onChange={(event) => setCouponValue(event.target.value.toUpperCase())}
-                      placeholder="LAUNCH2027"
-                      className="font-mono text-xs uppercase"
-                    />
-                  ) : (
-                    <Select
-                      id="prereg-coupon-input"
-                      value={couponValue}
-                      onChange={(event) => setCouponValue(event.target.value.toUpperCase())}
-                      className="font-mono text-xs"
-                    >
-                      {!hasCurrentInOptions && couponValue.trim() !== '' && (
-                        <option value={couponValue.trim().toUpperCase()}>
-                          {couponValue.trim().toUpperCase()} · Belum ada di Voucher
-                        </option>
-                      )}
-                      {eligibleCoupons.length === 0 ? (
-                        <option value="">Belum ada voucher gratis $0 aktif</option>
-                      ) : (
-                        eligibleCoupons.map((c) => (
-                          <option key={c.id} value={c.code}>
-                            {c.code} · {c.description || 'Voucher gratis $0'}
-                          </option>
-                        ))
-                      )}
-                    </Select>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy || !couponValue.trim() || couponValue.trim() === couponRow.value}
-                    onClick={() =>
-                      onSaveFlag(
-                        PRE_REGISTER_COUPON_KEY,
-                        couponValue.trim().toUpperCase(),
-                        scheduleReason.trim().length >= 10
-                          ? scheduleReason.trim()
-                          : 'Memperbarui kode kupon pra-peluncuran dari panel admin',
-                      )
-                    }
-                  >
-                    Simpan
-                  </Button>
-                </div>
-              </div>
-            )}
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="launch-schedule-reason" className="text-[11px] text-muted-foreground">
-              Catatan audit opsional (jika kosong, memakai alasan standar)
+        {couponRow && (
+          <div className="space-y-1.5">
+            <Label htmlFor="modal-prereg-coupon" className="text-xs">
+              Voucher Pre-Register
             </Label>
-            <Input
-              id="launch-schedule-reason"
-              value={scheduleReason}
-              onChange={(event) => setScheduleReason(event.target.value)}
-              placeholder="Contoh: Set jadwal peluncuran resmi 1 Jan 2027 00:00 WIB"
-              className="h-8 text-xs"
-            />
+            {couponsQuery.isError ? (
+              <Input
+                id="modal-prereg-coupon"
+                value={couponValue}
+                onChange={(e) => setCouponValue(e.target.value.toUpperCase())}
+                placeholder="LAUNCH2027"
+                className="font-mono text-xs uppercase"
+              />
+            ) : (
+              <Select
+                id="modal-prereg-coupon"
+                value={normalizedCoupon}
+                onChange={(e) => setCouponValue(e.target.value.toUpperCase())}
+                className="font-mono text-xs"
+              >
+                {!hasCurrentInOptions && normalizedCoupon !== '' && (
+                  <option value={normalizedCoupon}>
+                    {normalizedCoupon} · Belum ada di Voucher
+                  </option>
+                )}
+                {eligibleCoupons.length === 0 ? (
+                  <option value="">Belum ada voucher gratis $0 aktif</option>
+                ) : (
+                  eligibleCoupons.map((c) => (
+                    <option key={c.id} value={c.code}>
+                      {c.code} · {c.description || 'Voucher gratis $0'}
+                    </option>
+                  ))
+                )}
+              </Select>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              Saat ini: <code className="font-mono">{couponRow.value || '—'}</code>
+            </p>
           </div>
-        </CardContent>
-      )}
-    </Card>
+        )}
+      </div>
+
+      <AuditReasonField
+        id="modal-schedule-reason"
+        value={reason}
+        onChange={setReason}
+        placeholder="Contoh: menyesuaikan jadwal peluncuran resmi menjadi 1 Jan 2027 00:00 WIB"
+      />
+    </Modal>
   )
 }
 
-function Ila3UnderDevToggleCard({
+function Ila3ReleaseModal({
+  open,
   row,
   busy,
-  onConfirm,
+  onClose,
+  onSubmit,
 }: {
+  open: boolean
   row: SettingRow
   busy: boolean
-  onConfirm: (nextUnderDev: boolean, reason: string) => void
+  onClose: () => void
+  onSubmit: (nextUnderDev: boolean, reason: string, confirm: string) => void
 }) {
-  const isUnderDev = row.value === 'true'
-  const [pendingNext, setPendingNext] = useState<boolean | null>(null)
-  const [reason, setReason] = useState('')
-
-  const handleToggle = (checked: boolean) => {
-    if (checked === isUnderDev) {
-      setPendingNext(null)
-      return
-    }
-    setPendingNext(checked)
-    setReason(
-      checked
-        ? 'Mengaktifkan mode Under Development ILA 3.0 dari panel admin'
-        : 'Membuka akses strategi ILA 3.0 untuk pelanggan Plus dari panel admin',
-    )
-  }
-
-  const displayedChecked = pendingNext ?? isUnderDev
-  const canSubmit = pendingNext !== null && reason.trim().length >= 10 && !busy
-
-  return (
-    <Card className="border-foreground/20">
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary/70 text-foreground">
-              <Wrench className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-sm">Strategi ILA 3.0 — Mode Under Development</CardTitle>
-                <Badge variant={isUnderDev ? 'solid' : 'outline'}>
-                  {isUnderDev ? 'Under Development' : 'Aktif'}
-                </Badge>
-              </div>
-              <CardDescription className="mt-1 text-xs leading-relaxed">
-                Saat aktif, tab ILA 3.0 di Radar &amp; Sinyal menampilkan halaman Dalam Pengembangan
-                untuk pelanggan Plus ke bawah, saklar ILA 3.0 dikunci, dan eksekusi Runner ditahan.
-                Akun Pioneer, Admin, dan Superadmin tetap dapat mengakses ILA 3.0. Matikan untuk
-                membuka ILA 3.0 ke seluruh pelanggan Plus.
-              </CardDescription>
-            </div>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <span className="text-xs font-medium text-muted-foreground">
-              {displayedChecked ? 'Mode Dev Aktif' : 'Rilis Publik'}
-            </span>
-            <Switch
-              aria-label="Aktifkan mode Under Development ILA 3.0"
-              checked={displayedChecked}
-              disabled={busy}
-              onCheckedChange={handleToggle}
-            />
-          </div>
-        </div>
-      </CardHeader>
-      {pendingNext !== null && (
-        <CardContent className="border-t border-border pt-4">
-          <div className="space-y-3">
-            <p className="text-xs text-foreground">
-              {pendingNext
-                ? 'Konfirmasi: ILA 3.0 akan dikunci ke mode Under Development untuk pelanggan Plus ke bawah paling lama dalam 10 detik tanpa restart server. Pioneer dan Admin tetap dapat mengaksesnya.'
-                : 'Konfirmasi: ILA 3.0 akan langsung dibuka di Radar & Sinyal, saklar metode, serta Runner untuk seluruh pelanggan Plus.'}
-            </p>
-            <div>
-              <Label htmlFor="ila3-toggle-reason">Alasan perubahan (tercatat di audit log)</Label>
-              <Input
-                id="ila3-toggle-reason"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                className="mt-1 text-xs"
-              />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                disabled={!canSubmit}
-                onClick={() => {
-                  const target = pendingNext
-                  setPendingNext(null)
-                  onConfirm(target, reason.trim())
-                }}
-              >
-                {pendingNext ? 'Aktifkan Under Development' : 'Buka ILA 3.0 Sekarang'}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => setPendingNext(null)}
-              >
-                Batal
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      )}
-    </Card>
-  )
-}
-
-type FlagFormProps = {
-  row: SettingRow
-  busy: boolean
-  onSubmit: (value: string, reason: string, confirm: string) => void
-  onReset: (reason: string, confirm: string) => void
-}
-
-/** FlagForm memaksa alasan dan pengetikan ulang nama flag sebelum menyimpan. */
-function FlagForm({ row, busy, onSubmit, onReset }: FlagFormProps) {
-  const [value, setValue] = useState(row.value)
+  const currentUnderDev = row.value === 'true'
+  const [nextUnderDev, setNextUnderDev] = useState(currentUnderDev)
   const [reason, setReason] = useState('')
   const [confirm, setConfirm] = useState('')
 
-  const valid = reason.trim().length >= 10 && confirm.trim() === row.key
+  const changed = nextUnderDev !== currentUnderDev
+  const canSubmit =
+    changed &&
+    reason.trim().length >= MIN_REASON_LENGTH &&
+    confirm.trim() === ILA3_FLAG_KEY &&
+    !busy
 
   return (
-    <div className="mt-4 space-y-3 border-t border-border pt-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <Label htmlFor={`value-${row.key}`}>Nilai baru</Label>
-          {row.kind === 'bool' ? (
-            <Select
-              id={`value-${row.key}`}
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              className="mt-1"
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="lg"
+      title={
+        <div className="flex flex-wrap items-center gap-2">
+          <span>Ubah Status Rilis ILA 3.0</span>
+          <SensitivePill />
+        </div>
+      }
+      description="Mengatur apakah pelanggan Plus dapat mengakses strategi ILA 3.0 di Radar & Sinyal serta Runner."
+      footer={
+        <>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>
+            Batal
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!canSubmit}
+            isLoading={busy}
+            onClick={() => onSubmit(nextUnderDev, reason.trim(), confirm.trim())}
+          >
+            {nextUnderDev ? 'Kunci ke Mode Dev' : 'Buka Rilis Publik'}
+          </Button>
+        </>
+      }
+    >
+      <ChangePreviewRow
+        before={currentUnderDev ? 'Mode Dev (Terbatas)' : 'Rilis Publik (Plus+)'}
+        after={nextUnderDev ? 'Mode Dev (Terbatas)' : 'Rilis Publik (Plus+)'}
+      />
+
+      <div role="radiogroup" aria-label="Pilih status rilis ILA 3.0" className="grid gap-2.5 sm:grid-cols-2">
+        {(
+          [
+            {
+              underDev: true,
+              label: 'Mode Dev (Terbatas)',
+              desc: 'Hanya Pioneer, Admin, dan Superadmin. Pelanggan Plus melihat status Dalam Pengembangan.',
+            },
+            {
+              underDev: false,
+              label: 'Rilis Publik (Plus+)',
+              desc: 'Terbuka di Radar & Sinyal, saklar metode, serta eksekusi otomatis untuk semua pelanggan Plus+.',
+            },
+          ] as const
+        ).map((opt) => {
+          const selected = nextUnderDev === opt.underDev
+          return (
+            <button
+              key={String(opt.underDev)}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => setNextUnderDev(opt.underDev)}
+              className={cn(
+                'flex flex-col items-start rounded-lg border p-3 text-left transition-[border-color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98]',
+                selected
+                  ? 'border-foreground bg-secondary/50 ring-1 ring-foreground/20'
+                  : 'border-border bg-card hover:bg-secondary/25',
+              )}
             >
-              <option value="true">true</option>
-              <option value="false">false</option>
-            </Select>
-          ) : row.kind === 'string' ? (
-            <Input
-              id={`value-${row.key}`}
-              type="text"
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              className="mt-1 font-mono text-xs"
-            />
-          ) : (
-            <Input
-              id={`value-${row.key}`}
-              type="number"
-              min={row.min ?? 1}
-              max={row.max ?? 20}
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              className="mt-1"
-            />
-          )}
-          {row.kind === 'int' && (
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              Rentang yang diizinkan {row.min}–{row.max}.
-            </p>
-          )}
-        </div>
-
-        <div>
-          <Label htmlFor={`confirm-${row.key}`}>Ketik ulang nama flag</Label>
-          <Input
-            id={`confirm-${row.key}`}
-            value={confirm}
-            onChange={(event) => setConfirm(event.target.value)}
-            placeholder={row.key}
-            className="mt-1 font-mono text-xs"
-          />
-        </div>
+              <div className="flex w-full items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <span
+                    className={cn(
+                      'h-2 w-2 rounded-full',
+                      opt.underDev ? 'bg-amber-500' : 'bg-emerald-500',
+                    )}
+                    aria-hidden="true"
+                  />
+                  {opt.label}
+                </span>
+                {currentUnderDev === opt.underDev && (
+                  <span className="text-[10px] text-muted-foreground">Aktif</span>
+                )}
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">{opt.desc}</p>
+            </button>
+          )
+        })}
       </div>
 
-      <div>
-        <Label htmlFor={`reason-${row.key}`}>Alasan perubahan (minimal 10 karakter)</Label>
-        <Input
-          id={`reason-${row.key}`}
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-          placeholder="Contoh: menahan entry sementara karena broker gangguan"
-          className="mt-1"
-        />
-      </div>
+      <AuditReasonField
+        id="modal-ila3-reason"
+        value={reason}
+        onChange={setReason}
+        placeholder="Contoh: pengujian internal ILA 3.0 selesai, siap dibuka untuk pelanggan Plus"
+      />
 
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={!valid || busy} onClick={() => onSubmit(value, reason, confirm)}>
-          Simpan
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!valid || busy || row.source !== 'database'}
-          onClick={() => onReset(reason, confirm)}
-        >
-          Kembalikan ke bawaan
-        </Button>
-      </div>
-    </div>
+      <FlagConfirmField
+        id="modal-ila3-confirm"
+        flagKey={ILA3_FLAG_KEY}
+        value={confirm}
+        onChange={setConfirm}
+      />
+    </Modal>
   )
 }

@@ -1,4 +1,12 @@
-import { useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Cpu, HardDrive, MemoryStick, RefreshCw, Server } from 'lucide-react'
 import {
@@ -349,6 +357,66 @@ function ResourceMeter({
   )
 }
 
+type TimedPoint = {
+  ts: number
+  pt: ServerMetricPoint
+}
+
+function getRangeTimings(range: ServerMetricRange): {
+  gapThresholdMs: number
+  snapWindowMs: number
+  anchorBucketMs: number
+} {
+  if (range === '7d') {
+    return {
+      gapThresholdMs: 3 * 60 * 60 * 1000,
+      snapWindowMs: 90 * 60 * 1000,
+      anchorBucketMs: 30 * 60 * 1000,
+    }
+  }
+  if (range === '30d') {
+    return {
+      gapThresholdMs: 12 * 60 * 60 * 1000,
+      snapWindowMs: 6 * 60 * 60 * 1000,
+      anchorBucketMs: 2 * 60 * 60 * 1000,
+    }
+  }
+  return {
+    gapThresholdMs: 30 * 60 * 1000,
+    snapWindowMs: 15 * 60 * 1000,
+    anchorBucketMs: 2.5 * 60 * 1000,
+  }
+}
+
+function findNearestPoint(
+  points: TimedPoint[],
+  targetTs: number,
+  maxDistanceMs: number,
+): TimedPoint | null {
+  if (points.length === 0) return null
+  let lo = 0
+  let hi = points.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (points[mid]!.ts < targetTs) {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  let best = points[lo]!
+  let bestDist = Math.abs(best.ts - targetTs)
+  if (lo > 0) {
+    const prev = points[lo - 1]!
+    const prevDist = Math.abs(prev.ts - targetTs)
+    if (prevDist < bestDist) {
+      best = prev
+      bestDist = prevDist
+    }
+  }
+  return bestDist <= maxDistanceMs ? best : null
+}
+
 function ServerHistoryChartCard({
   nodes,
   range,
@@ -366,7 +434,28 @@ function ServerHistoryChartCard({
   onNodeFilterChange: (n: 'all' | 'vps1' | 'vps2') => void
   bucketLabel: string
 }) {
-  const [hoverIdx, setHoverIdx] = useState<number | null>(null)
+  const svgId = useId()
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  const [chartWidth, setChartWidth] = useState(760)
+  const [hoverTs, setHoverTs] = useState<number | null>(null)
+  const [isPointerActive, setIsPointerActive] = useState(false)
+
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const updateWidth = () => {
+      const next = Math.round(el.getBoundingClientRect().width)
+      if (next >= 240) setChartWidth(next)
+    }
+    updateWidth()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width
+      if (w && w >= 240) setChartWidth(Math.round(w))
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
   const visibleNodes = useMemo(
     () =>
@@ -376,57 +465,89 @@ function ServerHistoryChartCard({
     [nodes, nodeFilter],
   )
 
-  // Gabungkan seluruh timestamp unik dari node yang tampil untuk sumbu X bersama
-  const { timeline, seriesByNode } = useMemo(() => {
-    const timeSet = new Set<number>()
-    const lookup = new Map<string, Map<number, ServerMetricPoint>>()
+  const { gapThresholdMs, snapWindowMs, anchorBucketMs } = useMemo(
+    () => getRangeTimings(range),
+    [range],
+  )
 
-    for (const n of visibleNodes) {
-      const m = new Map<number, ServerMetricPoint>()
+  // Setiap node mempertahankan seri waktunya sendiri agar perbedaan detik antar server
+  // tidak memutus garis menjadi titik-titik terisolasi.
+  const { seriesByNode, minTs, maxTs, anchors } = useMemo(() => {
+    let min = Infinity
+    let max = -Infinity
+    const allTimestamps: number[] = []
+
+    const mapped = visibleNodes.map((n) => {
+      const byTs = new Map<number, ServerMetricPoint>()
       for (const pt of n.series) {
         const ts = new Date(pt.timestamp).getTime()
         if (Number.isNaN(ts)) continue
-        timeSet.add(ts)
-        m.set(ts, pt)
+        byTs.set(ts, pt)
       }
-      lookup.set(n.node, m)
-    }
-
-    const sorted = [...timeSet].sort((a, b) => a - b)
-    const mapped = visibleNodes.map((n) => {
-      const m = lookup.get(n.node) ?? new Map<number, ServerMetricPoint>()
+      const points: TimedPoint[] = [...byTs.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([ts, pt]) => {
+          if (ts < min) min = ts
+          if (ts > max) max = ts
+          allTimestamps.push(ts)
+          return { ts, pt }
+        })
       return {
         node: n.node,
         label: n.label,
-        points: sorted.map((ts) => m.get(ts) ?? null),
+        points,
       }
     })
 
-    return { timeline: sorted, seriesByNode: mapped }
-  }, [visibleNodes])
+    // Bangun titik jangkar scrub (untuk navigasi keyboard) dengan menggabungkan
+    // timestamp berdekatan dalam satu bucket interval.
+    allTimestamps.sort((a, b) => a - b)
+    const mergedAnchors: number[] = []
+    for (const ts of allTimestamps) {
+      const last = mergedAnchors[mergedAnchors.length - 1]
+      if (last === undefined || ts - last >= anchorBucketMs) {
+        mergedAnchors.push(ts)
+      }
+    }
 
-  const activeIdx =
-    hoverIdx !== null && hoverIdx < timeline.length
-      ? hoverIdx
-      : timeline.length > 0
-        ? timeline.length - 1
-        : null
+    return {
+      seriesByNode: mapped,
+      minTs: Number.isFinite(min) ? min : 0,
+      maxTs: Number.isFinite(max) ? max : 0,
+      anchors: mergedAnchors,
+    }
+  }, [visibleNodes, anchorBucketMs])
 
-  const activeTimestamp = activeIdx !== null ? timeline[activeIdx] : null
+  const hasData = anchors.length > 0
+  const activeTs = useMemo(() => {
+    if (!hasData) return null
+    if (hoverTs !== null && hoverTs >= minTs && hoverTs <= maxTs) return hoverTs
+    return maxTs
+  }, [hasData, hoverTs, minTs, maxTs])
 
-  // Dimensi viewBox responsif
-  const width = 760
-  const height = 220
-  const padLeft = 40
-  const padRight = 14
-  const padTop = 14
-  const padBottom = 26
-  const plotW = width - padLeft - padRight
+  const activeSamples = useMemo(() => {
+    if (activeTs === null) return []
+    return seriesByNode.map((s) => ({
+      node: s.node,
+      label: s.label,
+      sample: findNearestPoint(s.points, activeTs, snapWindowMs),
+    }))
+  }, [seriesByNode, activeTs, snapWindowMs])
+
+  // Koordinat 1:1 terhadap piksel kontainer agar nol distorsi & hover 100% akurat.
+  const height = 248
+  const padLeft = 42
+  const padRight = 40
+  const padTop = 16
+  const padBottom = 28
+  const plotW = Math.max(120, chartWidth - padLeft - padRight)
   const plotH = height - padTop - padBottom
+  const timeSpan = maxTs - minTs
 
-  const xFor = (idx: number) => {
-    if (timeline.length <= 1) return padLeft + plotW / 2
-    return padLeft + (idx / (timeline.length - 1)) * plotW
+  const xForTime = (ts: number) => {
+    if (timeSpan <= 0) return padLeft + plotW / 2
+    const ratio = (ts - minTs) / timeSpan
+    return padLeft + Math.max(0, Math.min(1, ratio)) * plotW
   }
   const yFor = (val: number) => {
     const clamped = Math.max(0, Math.min(100, val))
@@ -434,50 +555,87 @@ function ServerHistoryChartCard({
   }
 
   const handlePointerMove = (e: PointerEvent<SVGSVGElement>) => {
-    if (timeline.length === 0) return
+    if (!hasData) return
     const rect = e.currentTarget.getBoundingClientRect()
-    const relX = ((e.clientX - rect.left) / rect.width) * width
+    if (rect.width <= 0) return
+    const relX = ((e.clientX - rect.left) / rect.width) * chartWidth
     const clampedX = Math.max(padLeft, Math.min(padLeft + plotW, relX))
     const ratio = (clampedX - padLeft) / plotW
-    const idx = Math.round(ratio * Math.max(0, timeline.length - 1))
-    setHoverIdx(idx)
+    const targetTs = timeSpan > 0 ? minTs + ratio * timeSpan : maxTs
+
+    // Snap halus ke jangkar terdekat agar angka readout stabil dan tepat di titik sampel.
+    let bestTs = targetTs
+    if (anchors.length > 0) {
+      let lo = 0
+      let hi = anchors.length - 1
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (anchors[mid]! < targetTs) lo = mid + 1
+        else hi = mid
+      }
+      bestTs = anchors[lo]!
+      if (lo > 0 && Math.abs(anchors[lo - 1]! - targetTs) < Math.abs(bestTs - targetTs)) {
+        bestTs = anchors[lo - 1]!
+      }
+    }
+    setIsPointerActive(true)
+    setHoverTs(bestTs)
+  }
+
+  const handlePointerLeave = () => {
+    setIsPointerActive(false)
+    setHoverTs(null)
   }
 
   const handleKeyDown = (e: KeyboardEvent<SVGSVGElement>) => {
-    if (timeline.length === 0) return
-    const cur = activeIdx ?? timeline.length - 1
+    if (anchors.length === 0) return
+    const curTs = activeTs ?? anchors[anchors.length - 1]!
+    let curIdx = anchors.length - 1
+    let minDiff = Infinity
+    for (let i = 0; i < anchors.length; i++) {
+      const diff = Math.abs(anchors[i]! - curTs)
+      if (diff < minDiff) {
+        minDiff = diff
+        curIdx = i
+      }
+    }
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
-      setHoverIdx(Math.max(0, cur - 1))
+      setHoverTs(anchors[Math.max(0, curIdx - 1)]!)
     } else if (e.key === 'ArrowRight') {
       e.preventDefault()
-      setHoverIdx(Math.min(timeline.length - 1, cur + 1))
+      setHoverTs(anchors[Math.min(anchors.length - 1, curIdx + 1)]!)
     } else if (e.key === 'Home') {
       e.preventDefault()
-      setHoverIdx(0)
+      setHoverTs(anchors[0]!)
     } else if (e.key === 'End') {
       e.preventDefault()
-      setHoverIdx(timeline.length - 1)
+      setHoverTs(anchors[anchors.length - 1]!)
+    } else if (e.key === 'Escape') {
+      setIsPointerActive(false)
+      setHoverTs(null)
     }
   }
 
-  // Label sumbu X maksimal 5 titik agar tidak tumpang tindih
+  // Label sumbu X merata sepanjang skala waktu aktual (responsif terhadap lebar layar).
   const xTicks = useMemo(() => {
-    const n = timeline.length
-    if (n === 0) return []
-    if (n <= 5) return timeline.map((ts, i) => ({ ts, i }))
-    const count = 5
-    const out: { ts: number; i: number }[] = []
+    if (!hasData) return []
+    if (timeSpan <= 0) return [{ ts: minTs, x: padLeft + plotW / 2, align: 'middle' as const }]
+    const count = chartWidth < 460 ? 4 : chartWidth < 720 ? 5 : 6
+    const out: { ts: number; x: number; align: 'start' | 'middle' | 'end' }[] = []
     for (let k = 0; k < count; k++) {
-      const i = Math.round((k / (count - 1)) * (n - 1))
-      const ts = timeline[i]
-      if (ts !== undefined) out.push({ ts, i })
+      const ratio = k / (count - 1)
+      const ts = minTs + ratio * timeSpan
+      const align = k === 0 ? 'start' : k === count - 1 ? 'end' : 'middle'
+      out.push({ ts, x: padLeft + ratio * plotW, align })
     }
     return out
-  }, [timeline])
+  }, [hasData, timeSpan, minTs, chartWidth, padLeft, plotW])
 
   const rangeTitle = RANGE_OPTIONS.find((r) => r.value === range)?.label ?? '1 Hari Terakhir'
   const metricLabel = METRIC_OPTIONS.find((m) => m.value === metric)?.label ?? 'RAM'
+  const crosshairX = activeTs !== null ? xForTime(activeTs) : null
+  const tooltipOnLeft = crosshairX !== null && crosshairX > padLeft + plotW * 0.62
 
   return (
     <Card>
@@ -488,7 +646,7 @@ function ServerHistoryChartCard({
               Grafik Pemakaian {metricLabel} — {rangeTitle}
             </CardTitle>
             <CardDescription className="text-xs">
-              {bucketLabel} · Arahkan kursor atau gunakan tombol panah kiri/kanan pada grafik untuk melihat detail tiap titik waktu.
+              {bucketLabel} · Geser kursor atau tekan panah kiri/kanan pada grafik untuk memeriksa tiap titik waktu.
             </CardDescription>
           </div>
 
@@ -509,7 +667,7 @@ function ServerHistoryChartCard({
                     aria-checked={active}
                     onClick={() => onMetricChange(opt.value)}
                     className={cn(
-                      'press min-h-[30px] rounded-md px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'min-h-[30px] rounded-md px-2.5 text-xs font-medium transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       active
                         ? 'bg-card text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground',
@@ -543,7 +701,7 @@ function ServerHistoryChartCard({
                     aria-checked={active}
                     onClick={() => onNodeFilterChange(opt.value)}
                     className={cn(
-                      'press min-h-[30px] rounded-md px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'min-h-[30px] rounded-md px-2.5 text-xs font-medium transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                       active
                         ? 'bg-card text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground',
@@ -559,28 +717,46 @@ function ServerHistoryChartCard({
       </CardHeader>
 
       <CardContent className="space-y-3">
-        {timeline.length === 0 ? (
+        {!hasData ? (
           <EmptyState
             title="Belum ada riwayat grafik untuk rentang ini"
             description="Sampel direkam otomatis tiap 5 menit dan akan membentuk grafik begitu data terkumpul."
           />
         ) : (
           <>
-            {/* Readout titik aktif */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/25 px-3 py-2 text-xs tabular">
-              <span className="font-medium text-muted-foreground">
-                {activeTimestamp ? formatDateTime(new Date(activeTimestamp).toISOString()) : '—'}
-              </span>
+            {/* Strip readout titik aktif / terbaru */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2 text-xs tabular-nums">
+              <div className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    'inline-block h-1.5 w-1.5 rounded-full',
+                    hoverTs !== null ? 'bg-foreground' : 'bg-emerald-500',
+                  )}
+                  aria-hidden="true"
+                />
+                <span className="font-medium text-foreground">
+                  {activeTs !== null ? formatDateTime(new Date(activeTs).toISOString()) : '—'}
+                </span>
+                {hoverTs === null && (
+                  <span className="text-[11px] text-muted-foreground">(Terbaru)</span>
+                )}
+              </div>
               <div className="flex flex-wrap items-center gap-4">
-                {seriesByNode.map((s) => {
-                  const pt = activeIdx !== null ? s.points[activeIdx] : null
-                  const color = getNodeColor(s.node)
+                {activeSamples.map(({ node, label, sample }) => {
+                  const color = getNodeColor(node)
+                  const val = sample ? extractMetricValue(sample.pt, metric) : null
+                  const high = val !== null && val >= 80
                   return (
-                    <span key={s.node} className="inline-flex items-center gap-1.5">
+                    <span key={node} className="inline-flex items-center gap-1.5">
                       <span className={cn('h-2 w-2 rounded-full', color.dot)} aria-hidden="true" />
-                      <span className="text-muted-foreground">{s.label}:</span>
-                      <span className="font-semibold text-foreground">
-                        {pt ? formatMetricPoint(pt, metric) : '—'}
+                      <span className="text-muted-foreground">{label}:</span>
+                      <span
+                        className={cn(
+                          'font-semibold',
+                          high ? 'text-amber-500 dark:text-amber-400' : 'text-foreground',
+                        )}
+                      >
+                        {sample ? formatMetricPoint(sample.pt, metric) : '—'}
                       </span>
                     </span>
                   )
@@ -588,18 +764,47 @@ function ServerHistoryChartCard({
               </div>
             </div>
 
-            {/* Canvas SVG responsif */}
-            <div className="w-full overflow-hidden">
+            {/* Canvas SVG 1:1 piksel responsif + floating tooltip */}
+            <div ref={wrapRef} className="relative w-full">
               <svg
                 role="img"
                 tabIndex={0}
-                aria-label={`Grafik ${metricLabel} ${rangeTitle}`}
-                viewBox={`0 0 ${width} ${height}`}
-                className="h-[210px] w-full select-none outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-[240px]"
+                aria-labelledby={`${svgId}-title ${svgId}-desc`}
+                width={chartWidth}
+                height={height}
+                viewBox={`0 0 ${chartWidth} ${height}`}
+                className="block h-[248px] w-full cursor-crosshair select-none touch-none outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onPointerMove={handlePointerMove}
-                onPointerLeave={() => setHoverIdx(null)}
+                onPointerLeave={handlePointerLeave}
                 onKeyDown={handleKeyDown}
               >
+                <title id={`${svgId}-title`}>
+                  Grafik Pemakaian {metricLabel} {rangeTitle}
+                </title>
+                <desc id={`${svgId}-desc`}>
+                  Riwayat persentase pemakaian {metricLabel} VPS 1 dan VPS 2 dengan garis ambang peringatan 80 persen.
+                </desc>
+
+                <defs>
+                  {seriesByNode.map((s) => {
+                    const color = getNodeColor(s.node)
+                    return (
+                      <linearGradient
+                        key={s.node}
+                        id={`${svgId}-grad-${s.node}`}
+                        x1="0"
+                        y1="0"
+                        x2="0"
+                        y2="1"
+                      >
+                        <stop offset="0%" stopColor={color.stroke} stopOpacity={0.2} />
+                        <stop offset="85%" stopColor={color.stroke} stopOpacity={0.03} />
+                        <stop offset="100%" stopColor={color.stroke} stopOpacity={0} />
+                      </linearGradient>
+                    )
+                  })}
+                </defs>
+
                 {/* Grid Y: 0, 25, 50, 75, 100 */}
                 {[0, 25, 50, 75, 100].map((tick) => {
                   const y = yFor(tick)
@@ -607,19 +812,19 @@ function ServerHistoryChartCard({
                     <g key={tick}>
                       <line
                         x1={padLeft}
-                        x2={width - padRight}
+                        x2={padLeft + plotW}
                         y1={y}
                         y2={y}
                         stroke="currentColor"
                         className="text-border"
-                        strokeOpacity={tick === 0 ? 0.9 : 0.45}
-                        strokeDasharray={tick === 0 ? undefined : '3 3'}
+                        strokeOpacity={tick === 0 ? 0.85 : 0.4}
+                        strokeDasharray={tick === 0 ? undefined : '2 4'}
                       />
                       <text
                         x={padLeft - 8}
                         y={y + 3.5}
                         textAnchor="end"
-                        className="fill-muted-foreground text-[10px] tabular"
+                        className="fill-muted-foreground text-[11px] tabular-nums"
                       >
                         {tick}%
                       </text>
@@ -627,33 +832,55 @@ function ServerHistoryChartCard({
                   )
                 })}
 
-                {/* Garis ambang peringatan 80% */}
-                <line
-                  x1={padLeft}
-                  x2={width - padRight}
-                  y1={yFor(80)}
-                  y2={yFor(80)}
-                  stroke="#f59e0b"
-                  strokeOpacity={0.35}
-                  strokeDasharray="4 4"
-                />
+                {/* Garis ambang peringatan 80% + label langsung di tepi kanan */}
+                <g>
+                  <line
+                    x1={padLeft}
+                    x2={padLeft + plotW}
+                    y1={yFor(80)}
+                    y2={yFor(80)}
+                    stroke="#f59e0b"
+                    strokeOpacity={0.55}
+                    strokeWidth={1}
+                    strokeDasharray="4 4"
+                  />
+                  <rect
+                    x={padLeft + plotW + 5}
+                    y={yFor(80) - 8}
+                    width={30}
+                    height={16}
+                    rx={4}
+                    fill="#f59e0b"
+                    fillOpacity={0.14}
+                  />
+                  <text
+                    x={padLeft + plotW + 20}
+                    y={yFor(80) + 3.5}
+                    textAnchor="middle"
+                    className="fill-amber-500 text-[10px] font-semibold tabular-nums"
+                  >
+                    80%
+                  </text>
+                </g>
 
-                {/* Area & Garis per VPS */}
+                {/* Area gradient & garis kontinu per VPS */}
                 {seriesByNode.map((s) => {
                   const color = getNodeColor(s.node)
                   const segments: { x: number; y: number }[][] = []
                   let current: { x: number; y: number }[] = []
+                  let prevTs: number | null = null
 
-                  s.points.forEach((pt, idx) => {
-                    if (!pt) {
-                      if (current.length > 0) {
-                        segments.push(current)
-                        current = []
-                      }
-                      return
+                  for (const item of s.points) {
+                    if (prevTs !== null && item.ts - prevTs > gapThresholdMs && current.length > 0) {
+                      segments.push(current)
+                      current = []
                     }
-                    current.push({ x: xFor(idx), y: yFor(extractMetricValue(pt, metric)) })
-                  })
+                    current.push({
+                      x: xForTime(item.ts),
+                      y: yFor(extractMetricValue(item.pt, metric)),
+                    })
+                    prevTs = item.ts
+                  }
                   if (current.length > 0) segments.push(current)
 
                   return (
@@ -668,7 +895,7 @@ function ServerHistoryChartCard({
                               key={segIdx}
                               cx={first.x}
                               cy={first.y}
-                              r={3.5}
+                              r={3}
                               fill={color.stroke}
                             />
                           )
@@ -680,12 +907,12 @@ function ServerHistoryChartCard({
                         const areaD = `${lineD} L${last.x.toFixed(1)},${baseY} L${first.x.toFixed(1)},${baseY} Z`
                         return (
                           <g key={segIdx}>
-                            <path d={areaD} fill={color.fill} />
+                            <path d={areaD} fill={`url(#${svgId}-grad-${s.node})`} />
                             <path
                               d={lineD}
                               fill="none"
                               stroke={color.stroke}
-                              strokeWidth={2}
+                              strokeWidth={1.75}
                               strokeLinecap="round"
                               strokeLinejoin="round"
                             />
@@ -696,60 +923,102 @@ function ServerHistoryChartCard({
                   )
                 })}
 
-                {/* Crosshair & titik sorot */}
-                {activeIdx !== null && (
-                  <g>
+                {/* Crosshair instan (0ms delay) & titik sorot masing-masing seri */}
+                {crosshairX !== null && (
+                  <g pointerEvents="none">
                     <line
-                      x1={xFor(activeIdx)}
-                      x2={xFor(activeIdx)}
+                      x1={crosshairX}
+                      x2={crosshairX}
                       y1={padTop}
                       y2={padTop + plotH}
                       stroke="currentColor"
-                      className="text-foreground/40"
-                      strokeDasharray="2 2"
+                      className="text-foreground"
+                      strokeOpacity={isPointerActive ? 0.45 : 0.2}
+                      strokeWidth={1}
+                      strokeDasharray={isPointerActive ? '3 3' : '2 3'}
                     />
-                    {seriesByNode.map((s) => {
-                      const pt = s.points[activeIdx]
-                      if (!pt) return null
-                      const color = getNodeColor(s.node)
+                    {activeSamples.map(({ node, sample }) => {
+                      if (!sample) return null
+                      const color = getNodeColor(node)
+                      const cx = xForTime(sample.ts)
+                      const cy = yFor(extractMetricValue(sample.pt, metric))
                       return (
-                        <circle
-                          key={s.node}
-                          cx={xFor(activeIdx)}
-                          cy={yFor(extractMetricValue(pt, metric))}
-                          r={4}
-                          fill={color.stroke}
-                          stroke="var(--background, #ffffff)"
-                          strokeWidth={1.75}
-                        />
+                        <g key={node}>
+                          <circle cx={cx} cy={cy} r={7.5} fill={color.stroke} fillOpacity={0.18} />
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r={3.75}
+                            fill={color.stroke}
+                            stroke="var(--card, #09090b)"
+                            strokeWidth={2}
+                          />
+                        </g>
                       )
                     })}
                   </g>
                 )}
 
                 {/* Label sumbu X */}
-                {xTicks.map((t) => (
+                {xTicks.map((t, idx) => (
                   <text
-                    key={t.i}
-                    x={xFor(t.i)}
+                    key={idx}
+                    x={t.x}
                     y={height - 6}
-                    textAnchor={
-                      t.i === 0
-                        ? 'start'
-                        : t.i === timeline.length - 1
-                          ? 'end'
-                          : 'middle'
-                    }
-                    className="fill-muted-foreground text-[10px] tabular"
+                    textAnchor={t.align}
+                    className="fill-muted-foreground text-[11px] tabular-nums"
                   >
                     {formatChartAxisTime(t.ts, range)}
                   </text>
                 ))}
               </svg>
+
+              {/* Floating tooltip pintar di samping crosshair saat di-hover */}
+              {isPointerActive && crosshairX !== null && activeTs !== null && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    left: tooltipOnLeft
+                      ? `${Math.max(padLeft + 4, crosshairX - 208)}px`
+                      : `${Math.min(chartWidth - 204, crosshairX + 12)}px`,
+                    top: `${padTop + 4}px`,
+                  }}
+                  className="pointer-events-none absolute z-10 w-[196px] rounded-lg border border-border bg-card/95 px-2.5 py-2 text-[11px] shadow-md backdrop-blur-xs tabular-nums"
+                >
+                  <p className="mb-1.5 border-b border-border/70 pb-1 font-medium text-muted-foreground">
+                    {formatDateTime(new Date(activeTs).toISOString())}
+                  </p>
+                  <div className="space-y-1">
+                    {activeSamples.map(({ node, label, sample }) => {
+                      const color = getNodeColor(node)
+                      const val = sample ? extractMetricValue(sample.pt, metric) : null
+                      const high = val !== null && val >= 80
+                      return (
+                        <div key={node} className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                            <span
+                              className={cn('h-2 w-2 shrink-0 rounded-full', color.dot)}
+                            />
+                            {label}
+                          </span>
+                          <span
+                            className={cn(
+                              'font-semibold',
+                              high ? 'text-amber-500 dark:text-amber-400' : 'text-foreground',
+                            )}
+                          >
+                            {sample ? formatMetricPoint(sample.pt, metric) : '—'}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Legenda & ringkasan periode */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground tabular">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3 text-xs text-muted-foreground tabular-nums">
               <div className="flex flex-wrap items-center gap-4">
                 {visibleNodes.map((n) => {
                   const color = getNodeColor(n.node)
@@ -770,13 +1039,21 @@ function ServerHistoryChartCard({
                       <span className={cn('h-2 w-2 rounded-full', color.dot)} aria-hidden="true" />
                       <span className="font-medium text-foreground">{n.label}</span>
                       <span>
-                        Rata {avg.toFixed(1)}% · Puncak {peak.toFixed(1)}% ({n.summary.samples} sampel)
+                        Rata {avg.toFixed(1)}% · Puncak{' '}
+                        <span
+                          className={cn(
+                            peak >= 80 && 'font-medium text-amber-500 dark:text-amber-400',
+                          )}
+                        >
+                          {peak.toFixed(1)}%
+                        </span>{' '}
+                        ({n.summary.samples} sampel)
                       </span>
                     </span>
                   )
                 })}
               </div>
-              <span>Garis putus kuning = ambang 80%</span>
+              <span>Ambang peringatan 80%</span>
             </div>
           </>
         )}
