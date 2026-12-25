@@ -22,6 +22,7 @@ import {
   AdminNoticeBanner,
   type AdminNotice,
 } from '@/features/admin/components/AdminNoticeBanner'
+import { adminCouponApi } from '@/lib/admin-api'
 import { adminSystemApi } from '@/lib/system-api'
 import type { SettingRow } from '@/types/system'
 
@@ -269,6 +270,18 @@ function AccessModeLaunchCard({
   const [couponValue, setCouponValue] = useState(couponRow?.value ?? 'LAUNCH2027')
   const [scheduleReason, setScheduleReason] = useState('')
 
+  const couponsQuery = useQuery({
+    queryKey: ['admin', 'coupons', 'pre-register-picker'],
+    queryFn: () => adminCouponApi.list({ per_page: 100 }),
+    enabled: Boolean(couponRow),
+    retry: false,
+    staleTime: 60_000,
+  })
+  const eligibleCoupons = (couponsQuery.data?.data ?? []).filter(
+    (c) => c.allow_free_checkout && (c.status === 'active' || c.status === 'scheduled'),
+  )
+  const hasCurrentInOptions = eligibleCoupons.some((c) => c.code === couponValue.trim().toUpperCase())
+
   const activeMeta =
     ACCESS_MODE_OPTIONS.find((item) => item.value === currentMode) ?? ACCESS_MODE_OPTIONS[0]
 
@@ -420,20 +433,44 @@ function AccessModeLaunchCard({
             {couponRow && (
               <div className="space-y-1">
                 <Label htmlFor="prereg-coupon-input" className="text-xs">
-                  Kode Kupon Pre-Register
+                  Voucher Pre-Register
                 </Label>
                 <div className="flex gap-2">
-                  <Input
-                    id="prereg-coupon-input"
-                    value={couponValue}
-                    onChange={(event) => setCouponValue(event.target.value.toUpperCase())}
-                    placeholder="LAUNCH2027"
-                    className="font-mono text-xs uppercase"
-                  />
+                  {couponsQuery.isError ? (
+                    <Input
+                      id="prereg-coupon-input"
+                      value={couponValue}
+                      onChange={(event) => setCouponValue(event.target.value.toUpperCase())}
+                      placeholder="LAUNCH2027"
+                      className="font-mono text-xs uppercase"
+                    />
+                  ) : (
+                    <Select
+                      id="prereg-coupon-input"
+                      value={couponValue}
+                      onChange={(event) => setCouponValue(event.target.value.toUpperCase())}
+                      className="font-mono text-xs"
+                    >
+                      {!hasCurrentInOptions && couponValue.trim() !== '' && (
+                        <option value={couponValue.trim().toUpperCase()}>
+                          {couponValue.trim().toUpperCase()} · Belum ada di Voucher
+                        </option>
+                      )}
+                      {eligibleCoupons.length === 0 ? (
+                        <option value="">Belum ada voucher gratis $0 aktif</option>
+                      ) : (
+                        eligibleCoupons.map((c) => (
+                          <option key={c.id} value={c.code}>
+                            {c.code} · {c.description || 'Voucher gratis $0'}
+                          </option>
+                        ))
+                      )}
+                    </Select>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={busy || couponValue.trim() === couponRow.value}
+                    disabled={busy || !couponValue.trim() || couponValue.trim() === couponRow.value}
                     onClick={() =>
                       onSaveFlag(
                         PRE_REGISTER_COUPON_KEY,
