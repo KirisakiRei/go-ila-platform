@@ -3,6 +3,7 @@ import { ArrowRight, Calendar, Check, ShieldAlert } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { QuotaProgressBar } from '@/components/ui/quota-progress'
 import { pickLang, usePublicLang } from '@/lib/public-lang'
+import { SocialLinksRow } from './SocialLinksRow'
 import type { PreRegisterPromoSummary, SocialLinks } from '@/types/system'
 
 type PreRegisterSectionProps = {
@@ -127,10 +128,6 @@ export function PreRegisterSection({
             body: 'Gratis 1 bulan mulai 1 Jan hingga 1 Feb. Kabar pembukaan akses diumumkan di Discord.',
           },
         ]
-
-  const hasSocial = Boolean(
-    socialLinks && (socialLinks.discord || socialLinks.x || socialLinks.telegram),
-  )
 
   return (
     <section
@@ -266,40 +263,7 @@ export function PreRegisterSection({
             </p>
           </div>
 
-          {hasSocial && (
-            <div className="flex flex-wrap items-center gap-4 text-[12.5px] font-medium text-zinc-300">
-              {socialLinks?.discord && (
-                <a
-                  href={socialLinks.discord}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-white"
-                >
-                  Discord
-                </a>
-              )}
-              {socialLinks?.telegram && (
-                <a
-                  href={socialLinks.telegram}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-white"
-                >
-                  Telegram
-                </a>
-              )}
-              {socialLinks?.x && (
-                <a
-                  href={socialLinks.x}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-white"
-                >
-                  X
-                </a>
-              )}
-            </div>
-          )}
+          <SocialLinksRow links={socialLinks} variant="dark" showLabel />
         </div>
       </div>
     </section>

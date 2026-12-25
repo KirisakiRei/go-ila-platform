@@ -13,6 +13,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
+import { DiscordWordmark } from '@/components/brand/SocialBrandLogos'
 import { Alert, Badge, Button, Skeleton } from '@/components/ui'
 import { QuotaProgressBar } from '@/components/ui/quota-progress'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
@@ -391,12 +392,14 @@ export default function PreLaunchLobbyPage() {
                       ) : !discordLinked ? (
                         <Button
                           size="sm"
+                          aria-label="Hubungkan Discord"
                           onClick={() => void handleConnectDiscord()}
                           disabled={discordBusy || data?.discord?.configured === false}
                           className="gap-1.5 text-xs active:scale-[0.97]"
                         >
                           {discordBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                          Hubungkan Discord
+                          <span>Hubungkan</span>
+                          <DiscordWordmark className="h-[12.5px] w-auto shrink-0" />
                         </Button>
                       ) : (
                         <>
@@ -406,8 +409,10 @@ export default function PreLaunchLobbyPage() {
                                 href={data.discord.server_invite_url}
                                 target="_blank"
                                 rel="noreferrer"
+                                aria-label="Gabung Server Discord"
                               >
-                                Gabung Server
+                                <span>Gabung</span>
+                                <DiscordWordmark className="h-[12.5px] w-auto shrink-0" />
                                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
                               </a>
                             </Button>

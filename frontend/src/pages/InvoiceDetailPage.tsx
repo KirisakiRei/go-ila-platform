@@ -1,16 +1,20 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Check, Copy, CreditCard, Download, FileWarning } from 'lucide-react'
+import { ArrowLeft, Check, Copy, CreditCard, FileText, FileWarning, Receipt } from 'lucide-react'
 import { useOptionalAuthContext } from '@/features/auth/auth-context'
 import { request } from '@/lib/http'
 import { tierLabel, tierMaxAccounts } from '@/lib/tier'
 import { formatIDR, formatInvoice, formatUSD } from '@/features/admin/lib/format'
 import {
-  downloadInvoiceJpg,
+  downloadInvoicePdf,
+  downloadReceiptPdf,
+  isInvoicePaid,
+  type InvoiceDocumentData,
+} from '@/lib/invoice-pdf'
+import {
   resolveBillingActionLabel,
   resolveInvoiceMethodLabel,
-  type InvoiceDocumentData,
 } from '@/pages/components/invoice-jpg'
 import { Badge, Button, Card, CardContent, EmptyState, Skeleton } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -65,9 +69,14 @@ export default function InvoiceDetailPage() {
     }
   }
 
-  const handleDownloadJpg = () => {
+  const handleDownloadInvoicePdf = () => {
     if (!invoice) return
-    downloadInvoiceJpg(invoice, { name: user?.name, email: user?.email })
+    downloadInvoicePdf(invoice, { name: user?.name, email: user?.email })
+  }
+
+  const handleDownloadReceiptPdf = () => {
+    if (!invoice || !isInvoicePaid(invoice.status)) return
+    downloadReceiptPdf(invoice, { name: user?.name, email: user?.email })
   }
 
   if (detailQuery.isLoading) {
@@ -140,7 +149,7 @@ export default function InvoiceDetailPage() {
           Riwayat Tagihan
         </Link>
 
-        <div className="flex w-full items-center gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           {invoice.status === 'pending' && (
             <Button asChild size="sm" className="h-10 flex-1 gap-1.5 sm:h-9 sm:flex-initial">
               <Link to={`/langganan/bayar?invoice=${encodeURIComponent(invoice.number)}`}>
@@ -149,10 +158,25 @@ export default function InvoiceDetailPage() {
               </Link>
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={handleDownloadJpg} className="h-10 flex-1 gap-1.5 sm:h-9 sm:flex-initial">
-            <Download className="h-3.5 w-3.5" />
-            Unduh Invoice JPG
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleDownloadInvoicePdf}
+            className="h-10 flex-1 gap-1.5 sm:h-9 sm:flex-initial"
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Unduh Invoice PDF
           </Button>
+          {isInvoicePaid(invoice.status) && (
+            <Button
+              size="sm"
+              onClick={handleDownloadReceiptPdf}
+              className="h-10 flex-1 gap-1.5 sm:h-9 sm:flex-initial"
+            >
+              <Receipt className="h-3.5 w-3.5" />
+              Unduh Receipt PDF
+            </Button>
+          )}
         </div>
       </div>
 

@@ -50,10 +50,14 @@ type InvoiceItem struct {
 	FeeIDR            int64     `json:"fee_idr,omitempty"`
 	Status            string    `json:"status"`
 	CouponCode        string    `json:"coupon_code,omitempty"`
+	Gateway           string    `json:"gateway,omitempty"`
+	GatewayRef        string    `json:"gateway_ref,omitempty"`
 	PaymentMethod     string    `json:"payment_method,omitempty"`
 	PaymentURL        string    `json:"payment_url,omitempty"`
 	VANumber          string    `json:"va_number,omitempty"`
 	QRString          string    `json:"qr_string,omitempty"`
+	PeriodStart       *TimePair `json:"period_start,omitempty"`
+	PeriodEnd         *TimePair `json:"period_end,omitempty"`
 	CreatedAt         TimePair  `json:"created_at"`
 	PaidAt            *TimePair `json:"paid_at,omitempty"`
 	ExpiresAt         TimePair  `json:"expires_at"`

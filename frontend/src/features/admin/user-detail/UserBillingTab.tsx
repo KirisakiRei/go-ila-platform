@@ -1,8 +1,13 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, FileText, Receipt } from 'lucide-react'
 import { adminInvoiceApi } from '@/lib/admin-api'
+import {
+  downloadInvoicePdf,
+  downloadReceiptPdf,
+  isInvoicePaid,
+} from '@/lib/invoice-pdf'
 import { formatIDR, formatInvoice, formatUSD } from '@/features/admin/lib/format'
 import { usePermissions } from '@/features/admin/hooks/use-permissions'
 import { tierLabelAdmin } from '@/lib/tier'
@@ -233,6 +238,7 @@ export function UserBillingTab({
                     <TableHead>Kupon</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Tanggal (WIB)</TableHead>
+                    <TableHead className="text-right">PDF</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -259,6 +265,44 @@ export function UserBillingTab({
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
                         {formatInvoice((inv.paid_at ?? inv.created_at).wib)}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 gap-1 px-2 text-[11px]"
+                            title={`Unduh Invoice PDF ${inv.number}`}
+                            onClick={() =>
+                              downloadInvoicePdf(inv, {
+                                name: inv.user_name || user.name,
+                                email: inv.user_email || user.email,
+                              })
+                            }
+                          >
+                            <FileText className="h-3 w-3" aria-hidden="true" />
+                            Invoice
+                          </Button>
+                          {isInvoicePaid(inv.status) && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 gap-1 px-2 text-[11px]"
+                              title={`Unduh Receipt PDF ${inv.number}`}
+                              onClick={() =>
+                                downloadReceiptPdf(inv, {
+                                  name: inv.user_name || user.name,
+                                  email: inv.user_email || user.email,
+                                })
+                              }
+                            >
+                              <Receipt className="h-3 w-3" aria-hidden="true" />
+                              Receipt
+                            </Button>
+                          )}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}

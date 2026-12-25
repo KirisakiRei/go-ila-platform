@@ -2,10 +2,17 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ChevronRight, FileText, Receipt } from 'lucide-react'
+import { useOptionalAuthContext } from '@/features/auth/auth-context'
 import { request } from '@/lib/http'
 import { tierLabel } from '@/lib/tier'
 import { formatIDR, formatInvoice, formatUSD } from '@/features/admin/lib/format'
-import { resolveInvoiceMethodLabel, type InvoiceDocumentData } from '@/pages/components/invoice-jpg'
+import {
+  downloadInvoicePdf,
+  downloadReceiptPdf,
+  isInvoicePaid,
+  type InvoiceDocumentData,
+} from '@/lib/invoice-pdf'
+import { resolveInvoiceMethodLabel } from '@/pages/components/invoice-jpg'
 import {
   Badge,
   Button,
@@ -65,6 +72,8 @@ function formatRowAmount(row: InvoiceRow): { primary: string; secondary?: string
 
 export default function BillingHistoryPage() {
   const navigate = useNavigate()
+  const auth = useOptionalAuthContext()
+  const customer = { name: auth?.user?.name, email: auth?.user?.email }
   const [filter, setFilter] = useState<InvoiceFilter>('all')
 
   const invoicesQuery = useQuery({
@@ -241,7 +250,31 @@ export default function BillingHistoryPage() {
                               </Link>
                             </Button>
                           )}
-                          <Button asChild variant="outline" size="sm" className="h-7 px-2.5 text-[11px]">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 gap-1 px-2 text-[11px]"
+                            title={`Unduh Invoice PDF ${row.number}`}
+                            onClick={() => downloadInvoicePdf(row, customer)}
+                          >
+                            <FileText className="h-3 w-3" />
+                            Invoice
+                          </Button>
+                          {isInvoicePaid(row.status) && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 gap-1 px-2 text-[11px]"
+                              title={`Unduh Receipt PDF ${row.number}`}
+                              onClick={() => downloadReceiptPdf(row, customer)}
+                            >
+                              <Receipt className="h-3 w-3" />
+                              Receipt
+                            </Button>
+                          )}
+                          <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-[11px]">
                             <Link to={`/langganan/invoice/${encodeURIComponent(row.number)}`}>
                               Detail
                             </Link>
@@ -263,37 +296,65 @@ export default function BillingHistoryPage() {
               const methodLabel = resolveInvoiceMethodLabel(row)
               const dateLabel = formatInvoice(row.paid_at?.wib ?? row.created_at?.wib)
               return (
-                <Link
+                <div
                   key={row.id}
-                  to={`/langganan/invoice/${encodeURIComponent(row.number)}`}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5 transition-colors hover:bg-muted/30 active:scale-[0.99]"
+                  className="overflow-hidden rounded-xl border border-border bg-card"
                 >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate font-mono text-xs font-semibold text-foreground">
-                        {row.number}
-                      </span>
-                      <Badge variant="outline" className={cn('px-1.5 py-0 text-[10px]', statusCfg.className)}>
-                        {statusCfg.label}
-                      </Badge>
+                  <Link
+                    to={`/langganan/invoice/${encodeURIComponent(row.number)}`}
+                    className="flex items-center justify-between gap-3 p-3.5 transition-colors hover:bg-muted/30 active:scale-[0.99]"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-mono text-xs font-semibold text-foreground">
+                          {row.number}
+                        </span>
+                        <Badge variant="outline" className={cn('px-1.5 py-0 text-[10px]', statusCfg.className)}>
+                          {statusCfg.label}
+                        </Badge>
+                      </div>
+                      <p className="text-xs font-medium text-foreground">
+                        Paket {tierLabel(row.plan_code)} · {methodLabel}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {dateLabel ? `${dateLabel} WIB` : '-'}
+                      </p>
                     </div>
-                    <p className="text-xs font-medium text-foreground">
-                      Paket {tierLabel(row.plan_code)} · {methodLabel}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {dateLabel ? `${dateLabel} WIB` : '-'}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2 text-right">
-                    <div>
-                      <p className="text-xs font-bold tabular-nums text-foreground">{amount.primary}</p>
-                      {amount.secondary && (
-                        <p className="text-[10.5px] tabular-nums text-muted-foreground">{amount.secondary}</p>
-                      )}
+                    <div className="flex shrink-0 items-center gap-2 text-right">
+                      <div>
+                        <p className="text-xs font-bold tabular-nums text-foreground">{amount.primary}</p>
+                        {amount.secondary && (
+                          <p className="text-[10.5px] tabular-nums text-muted-foreground">{amount.secondary}</p>
+                        )}
+                      </div>
+                      <ChevronRight className="h-4 w-4 text-muted-foreground" />
                     </div>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                  </Link>
+                  <div className="flex items-center gap-2 border-t border-border/70 bg-muted/20 px-3.5 py-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 flex-1 gap-1.5 text-[11px]"
+                      onClick={() => downloadInvoicePdf(row, customer)}
+                    >
+                      <FileText className="h-3 w-3" />
+                      Invoice PDF
+                    </Button>
+                    {isInvoicePaid(row.status) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 flex-1 gap-1.5 text-[11px]"
+                        onClick={() => downloadReceiptPdf(row, customer)}
+                      >
+                        <Receipt className="h-3 w-3" />
+                        Receipt PDF
+                      </Button>
+                    )}
                   </div>
-                </Link>
+                </div>
               )
             })}
           </div>

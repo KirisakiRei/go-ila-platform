@@ -280,7 +280,7 @@ describe('Plan 37 Frontend Flows', () => {
     expect(screen.queryByText(/Voucher ASALAN99 diterapkan/i)).not.toBeInTheDocument()
   })
 
-  it('Receipt $0 menampilkan Paket Berhasil Diaktifkan, metode Voucher Promo, dan tombol Unduh Invoice JPG', async () => {
+  it('Receipt $0 menampilkan Paket Berhasil Diaktifkan, metode Voucher Promo, dan tombol Unduh Receipt PDF', async () => {
     vi.spyOn(publicPlanApi, 'listMine').mockResolvedValue(SAMPLE_PLANS)
     vi.spyOn(httpMod, 'request').mockImplementation(async (path: string) => {
       if (path === '/billing/invoices/ILA-2026-0777') {
@@ -311,7 +311,7 @@ describe('Plan 37 Frontend Flows', () => {
     expect((await screen.findAllByText('Paket Berhasil Diaktifkan')).length).toBeGreaterThan(0)
     expect(screen.getAllByText('Voucher Promo').length).toBeGreaterThan(0)
     expect(screen.getAllByText('$0 · Gratis').length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('button', { name: /Invoice JPG/i }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('button', { name: /Receipt PDF/i }).length).toBeGreaterThan(0)
     expect(resolveInvoiceMethodLabel({ total_usd_cents: 0, coupon_code: 'JANUARIPLUS' })).toBe('Voucher Promo')
     expect(resolveInvoiceMethodLabel({ total_usd_cents: 0, credit_usd_cents: 500 })).toBe('Saldo Kredit')
   })
@@ -377,9 +377,10 @@ describe('Plan 37 Frontend Flows', () => {
     )
 
     expect(await screen.findByText('#ILA-2026-0888')).toBeInTheDocument()
-    expect(screen.getByText('REKAVIA')).toBeInTheDocument()
+    expect(screen.getByText('ILA PLATFORM')).toBeInTheDocument()
     expect(screen.getByText('Paket ILA Plus')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Unduh Invoice JPG/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Unduh Invoice PDF/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Unduh Receipt PDF/i })).toBeInTheDocument()
   })
 
   it('DiscordLinkCard menampilkan status tertaut dan mendukung cek ulang keanggotaan', async () => {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, ExternalLink, Link2, RefreshCw, Unlink, AlertCircle } from 'lucide-react'
+import { CheckCircle2, ExternalLink, RefreshCw, Unlink, AlertCircle } from 'lucide-react'
+import { DiscordWordmark } from '@/components/brand/SocialBrandLogos'
 import { Alert, Badge, Button, Card, Skeleton } from '@/components/ui'
 import { discordLinkApi } from '@/lib/api'
 import { queryKeys, useDiscordStatus } from '@/lib/queries'
@@ -146,8 +147,14 @@ export function DiscordLinkCard({ returnTo = '/app/pengaturan?tab=profil' }: Dis
           <div className="flex flex-wrap items-center gap-2">
             {!data.is_guild_member && data.server_invite_url && (
               <Button size="sm" variant="default" asChild className="gap-1.5 text-xs">
-                <a href={data.server_invite_url} target="_blank" rel="noopener noreferrer">
-                  Gabung Server Discord
+                <a
+                  href={data.server_invite_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Gabung Server Discord"
+                >
+                  <span>Gabung Server</span>
+                  <DiscordWordmark className="h-[12.5px] w-auto shrink-0" />
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
               </Button>
@@ -209,6 +216,7 @@ export function DiscordLinkCard({ returnTo = '/app/pengaturan?tab=profil' }: Dis
           <Button
             type="button"
             size="sm"
+            aria-label="Tautkan Akun Discord"
             className="gap-1.5 text-xs font-semibold"
             isLoading={connectMutation.isPending}
             onClick={() => {
@@ -216,13 +224,19 @@ export function DiscordLinkCard({ returnTo = '/app/pengaturan?tab=profil' }: Dis
               connectMutation.mutate()
             }}
           >
-            <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Tautkan Akun Discord
+            <span>Tautkan</span>
+            <DiscordWordmark className="h-[12.5px] w-auto shrink-0" />
           </Button>
           {data.server_invite_url && (
             <Button size="sm" variant="outline" asChild className="gap-1.5 text-xs">
-              <a href={data.server_invite_url} target="_blank" rel="noopener noreferrer">
-                Gabung Server Komunitas
+              <a
+                href={data.server_invite_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Gabung Server Komunitas Discord"
+              >
+                <span>Gabung</span>
+                <DiscordWordmark className="h-[12.5px] w-auto shrink-0" />
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             </Button>

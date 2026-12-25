@@ -1,5 +1,10 @@
 import { formatIDR } from '@/features/admin/lib/format'
-import { downloadInvoiceJpg, type InvoiceCustomerInfo } from '@/pages/components/invoice-jpg'
+import {
+  downloadInvoicePdf,
+  downloadReceiptPdf,
+  isInvoicePaid,
+  type InvoiceCustomerInfo,
+} from '@/lib/invoice-pdf'
 import type { TimePair } from '@/types/api'
 
 export type PaymentCategory = 'qris' | 'va' | 'ewallet' | 'crypto'
@@ -32,11 +37,15 @@ export type CheckoutInvoiceState = {
   fee_idr: number
   status: string
   coupon_code?: string
+  gateway?: string
+  gateway_ref?: string
   payment_method?: string
   reference?: string
   payment_url?: string
   va_number?: string
   qr_string?: string
+  period_start?: TimePair | null
+  period_end?: TimePair | null
   created_at?: TimePair
   expires_at?: TimePair
   paid_at?: TimePair | null
@@ -228,5 +237,13 @@ export function downloadReceipt(
   _paidAt?: string,
   customer?: InvoiceCustomerInfo,
 ) {
-  downloadInvoiceJpg(invoice, customer, methodName)
+  const doc = {
+    ...invoice,
+    gateway_ref: invoice.gateway_ref || invoice.reference,
+  }
+  if (isInvoicePaid(invoice.status)) {
+    downloadReceiptPdf(doc, customer, methodName)
+    return
+  }
+  downloadInvoicePdf(doc, customer, methodName)
 }

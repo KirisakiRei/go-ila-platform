@@ -221,7 +221,7 @@ export function CheckoutPaymentView({
                   onClick={() => downloadReceipt(invoice, planName, methodDisplay, paidAtLabel, customer)}
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Unduh Invoice JPG
+                  Unduh Receipt PDF
                 </Button>
                 <Button
                   variant="outline"

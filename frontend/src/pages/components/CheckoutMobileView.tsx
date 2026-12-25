@@ -1022,7 +1022,7 @@ export function CheckoutMobileView({
                 onClick={() => downloadReceipt(invoice, planName, methodDisplay, paidAtLabel, customer)}
               >
                 <Download className="h-3.5 w-3.5" />
-                Invoice JPG
+                Receipt PDF
               </Button>
               <Button variant="outline" className="h-10 w-full gap-1.5 text-xs font-semibold active:scale-[0.97]" size="sm" asChild>
                 <Link to={`/langganan/invoice/${encodeURIComponent(invoice.number)}`}>

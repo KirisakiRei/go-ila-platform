@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, CheckCircle2, ExternalLink, Link2, RefreshCw } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ExternalLink, RefreshCw } from 'lucide-react'
+import { DiscordWordmark } from '@/components/brand/SocialBrandLogos'
 import { Badge, Button } from '@/components/ui'
 import { discordLinkApi } from '@/lib/api'
 import { queryKeys } from '@/lib/queries'
@@ -110,6 +111,7 @@ export function PromoEligibilityPanel({
             <Button
               type="button"
               size="sm"
+              aria-label="Tautkan Akun Discord"
               className="h-7 gap-1.5 text-[11px] font-semibold"
               isLoading={connectDiscord.isPending}
               onClick={() => {
@@ -117,15 +119,21 @@ export function PromoEligibilityPanel({
                 connectDiscord.mutate()
               }}
             >
-              <Link2 className="h-3 w-3" aria-hidden="true" />
-              Tautkan Akun Discord
+              <span>Tautkan</span>
+              <DiscordWordmark className="h-[11.5px] w-auto shrink-0" />
             </Button>
           )}
 
           {!discordLinkFailed && discordMemberFailed && eligibility.server_invite_url && (
             <Button size="sm" variant="default" asChild className="h-7 gap-1.5 text-[11px] font-semibold">
-              <a href={eligibility.server_invite_url} target="_blank" rel="noopener noreferrer">
-                Gabung Server Discord
+              <a
+                href={eligibility.server_invite_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Gabung Server Discord"
+              >
+                <span>Gabung Server</span>
+                <DiscordWordmark className="h-[11.5px] w-auto shrink-0" />
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
               </a>
             </Button>

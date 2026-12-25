@@ -1290,6 +1290,15 @@ func (s *billingService) PaymentMethods(ctx context.Context, amountUSDCents int6
 }
 
 func toInvoiceItem(row model.Invoice) dto.InvoiceItem {
+	var periodStart, periodEnd *dto.TimePair
+	if !row.PeriodStart.IsZero() {
+		ps := dto.NewTimePair(row.PeriodStart)
+		periodStart = &ps
+	}
+	if !row.PeriodEnd.IsZero() {
+		pe := dto.NewTimePair(row.PeriodEnd)
+		periodEnd = &pe
+	}
 	return dto.InvoiceItem{
 		ID: row.ID, Number: row.Number, PlanCode: row.PlanCode,
 		BillingAction: row.BillingAction, ReplacedPlanCode: row.ReplacedPlanCode,
@@ -1299,8 +1308,10 @@ func toInvoiceItem(row model.Invoice) dto.InvoiceItem {
 		CreditUSDCents:   row.CreditUSDCents, TotalUSDCents: row.TotalUSDCents,
 		FXRate: row.FXRate, TotalIDR: row.TotalIDR, FeeIDR: row.FeeIDR,
 		Status: row.Status, CouponCode: row.CouponCode,
+		Gateway: row.Gateway, GatewayRef: row.GatewayRef,
 		PaymentMethod: row.PaymentMethod, PaymentURL: row.PaymentURL,
 		VANumber: row.VANumber, QRString: row.QRString,
+		PeriodStart: periodStart, PeriodEnd: periodEnd,
 		CreatedAt: dto.NewTimePair(row.CreatedAt), PaidAt: dto.NewTimePairPtr(row.PaidAt),
 		ExpiresAt: dto.NewTimePair(row.ExpiresAt),
 	}

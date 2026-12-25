@@ -1,8 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ExternalLink, ReceiptText, RotateCcw } from 'lucide-react'
+import { ChevronDown, ExternalLink, FileText, Receipt, ReceiptText, RotateCcw } from 'lucide-react'
 import { adminInvoiceApi } from '@/lib/admin-api'
+import {
+  downloadInvoicePdf,
+  downloadReceiptPdf,
+  isInvoicePaid,
+} from '@/lib/invoice-pdf'
 import {
   dollarsToCents,
   formatDateWIB,
@@ -297,9 +302,45 @@ export default function AdminInvoicesPage() {
                     className="whitespace-nowrap text-right"
                     onClick={(event) => event.stopPropagation()}
                   >
-                    <Button size="sm" variant="outline" onClick={() => setSelected(row)}>
-                      Detail
-                    </Button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1 px-2 text-[11px]"
+                        title={`Unduh Invoice PDF ${row.number}`}
+                        onClick={() =>
+                          downloadInvoicePdf(row, {
+                            name: row.user_name,
+                            email: row.user_email,
+                          })
+                        }
+                      >
+                        <FileText className="h-3 w-3" aria-hidden="true" />
+                        Invoice
+                      </Button>
+                      {isInvoicePaid(row.status) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1 px-2 text-[11px]"
+                          title={`Unduh Receipt PDF ${row.number}`}
+                          onClick={() =>
+                            downloadReceiptPdf(row, {
+                              name: row.user_name,
+                              email: row.user_email,
+                            })
+                          }
+                        >
+                          <Receipt className="h-3 w-3" aria-hidden="true" />
+                          Receipt
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setSelected(row)}>
+                        Detail
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -450,6 +491,39 @@ function InvoiceDetailDrawer({
             Periode aktif: {formatDateWIB(invoice.period_start.utc)} –{' '}
             {formatDateWIB(invoice.period_end.utc)}
           </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="gap-1.5 text-xs"
+              onClick={() =>
+                downloadInvoicePdf(invoice, {
+                  name: invoice.user_name,
+                  email: invoice.user_email,
+                })
+              }
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              Unduh Invoice PDF
+            </Button>
+            {isInvoicePaid(invoice.status) && (
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1.5 text-xs"
+                onClick={() =>
+                  downloadReceiptPdf(invoice, {
+                    name: invoice.user_name,
+                    email: invoice.user_email,
+                  })
+                }
+              >
+                <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
+                Unduh Receipt PDF
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Pemilik tagihan */}
