@@ -330,15 +330,16 @@ func TestAdminDiscordService_RoleSyncConfigAndBulkSync(t *testing.T) {
 		RecapHourWIB:    6,
 		RoleSyncEnabled: &enabled,
 		TierRoleIDs: map[string]string{
-			"basic":   "1585961424872542308",
-			"plus":    "1585961421177364511",
-			"pioneer": "1544667738411372565",
+			"early_access": "1585989428290256977",
+			"basic":        "1585961424872542308",
+			"plus":         "1585961421177364511",
+			"pioneer":      "1544667738411372565",
 		},
 	})
 	if err != nil {
 		t.Fatalf("UpdateConfig role tier gagal: %v", err)
 	}
-	if !res.RoleSyncEnabled || res.TierRoleIDs["plus"] != "1585961421177364511" || res.TierRoleIDs["basic"] != "1585961424872542308" {
+	if !res.RoleSyncEnabled || res.TierRoleIDs["early_access"] != "1585989428290256977" || res.TierRoleIDs["plus"] != "1585961421177364511" || res.TierRoleIDs["basic"] != "1585961424872542308" {
 		t.Fatalf("role tier tidak tersimpan dengan benar: %+v", res)
 	}
 

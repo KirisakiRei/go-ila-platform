@@ -193,10 +193,12 @@ func (c *SignalConfig) Normalize() {
 	c.TierRoleIDs = NormalizeTierRoleIDs(c.TierRoleIDs)
 }
 
-// CanonicalTierRoleKey memetakan kode tier web (termasuk varian plus_3/5/10 & ultimate)
-// ke kunci role Discord baku: "basic", "plus", "pioneer", atau "" untuk non-berbayar.
+// CanonicalTierRoleKey memetakan kode tier web (termasuk varian plus_3/5/10, ultimate, dan early_access)
+// ke kunci role Discord baku: "early_access", "basic", "plus", "pioneer", atau "" untuk non-berbayar.
 func CanonicalTierRoleKey(tier string) string {
 	switch strings.ToLower(strings.TrimSpace(tier)) {
+	case "early_access", "early-access", "pre_register", "preregister":
+		return "early_access"
 	case "pioneer":
 		return "pioneer"
 	case "plus", "plus_3", "plus_5", "plus_10", "ultimate":
@@ -222,7 +224,7 @@ func IsValidSnowflake(raw string) bool {
 	return true
 }
 
-// NormalizeTierRoleIDs merapikan peta role ID khusus kunci yang valid (basic, plus, pioneer).
+// NormalizeTierRoleIDs merapikan peta role ID khusus kunci yang valid (early_access, basic, plus, pioneer).
 func NormalizeTierRoleIDs(in map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, v := range in {

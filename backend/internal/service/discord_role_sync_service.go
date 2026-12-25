@@ -35,6 +35,10 @@ type DiscordRoleUserStore interface {
 	ListDiscordLinked(ctx context.Context, limit, offset int) ([]model.User, error)
 }
 
+type discordNewlyActivatedStore interface {
+	ListDiscordNewlyActivated(ctx context.Context, since, until time.Time) ([]model.User, error)
+}
+
 // DiscordGuildRoleClient adalah kontrak Bot API untuk membaca dan mengubah role anggota server.
 type DiscordGuildRoleClient interface {
 	GuildConfigured() bool
@@ -82,16 +86,26 @@ func (s *discordRoleSyncService) loadRoleConfig(ctx context.Context) (discord.Si
 	return cfg, true
 }
 
-// targetRoleKeyForUser menghitung role tier target ("basic", "plus", "pioneer", atau "").
+// targetRoleKeyForUser menghitung role tier target ("early_access", "basic", "plus", "pioneer", atau "").
 // Akun non-aktif (suspended/banned) atau yang masa tier-nya sudah lewat selalu mendapat "".
-func (s *discordRoleSyncService) targetRoleKeyForUser(user *model.User, now time.Time) string {
+// Pendaftar Pre-Register (TierStartedAt masih di masa depan) mendapat "early_access" bila Role ID-nya diisi.
+func (s *discordRoleSyncService) targetRoleKeyForUser(user *model.User, now time.Time, tierRoleIDs map[string]string) string {
 	if user == nil || strings.ToLower(strings.TrimSpace(user.Status)) != model.UserStatusActive {
 		return ""
 	}
 	if user.TierExpiresAt != nil && !now.Before(*user.TierExpiresAt) {
 		return ""
 	}
-	return discord.CanonicalTierRoleKey(user.Tier)
+	baseKey := discord.CanonicalTierRoleKey(user.Tier)
+	if baseKey == "" {
+		return ""
+	}
+	if user.TierStartedAt != nil && now.Before(*user.TierStartedAt) {
+		if strings.TrimSpace(tierRoleIDs["early_access"]) != "" {
+			return "early_access"
+		}
+	}
+	return baseKey
 }
 
 // SyncUser menyamakan role Discord milik satu user dengan status tier aktifnya.
@@ -111,8 +125,45 @@ func (s *discordRoleSyncService) SyncUser(ctx context.Context, userID string) {
 	if err != nil || user == nil || user.DiscordUserID == nil || strings.TrimSpace(*user.DiscordUserID) == "" {
 		return
 	}
-	targetKey := s.targetRoleKeyForUser(user, s.now())
+	targetKey := s.targetRoleKeyForUser(user, s.now(), cfg.TierRoleIDs)
 	_, _, _ = s.applyTierRoleDiff(syncCtx, strings.TrimSpace(*user.DiscordUserID), targetKey, cfg.TierRoleIDs, "auto-sync tier web")
+}
+
+// SyncNewlyActivated mempromosikan akun Early Access yang tanggal mulainya (TierStartedAt)
+// baru saja tiba dalam jendela waktu window agar otomatis naik ke role tier aktifnya (mis. Plus).
+func (s *discordRoleSyncService) SyncNewlyActivated(ctx context.Context, window time.Duration) {
+	if s == nil || s.users == nil || window <= 0 {
+		return
+	}
+	reader, ok := s.users.(discordNewlyActivatedStore)
+	if !ok {
+		return
+	}
+	cfg, active := s.loadRoleConfig(ctx)
+	if !active || strings.TrimSpace(cfg.TierRoleIDs["early_access"]) == "" {
+		return
+	}
+	now := s.now()
+	users, err := reader.ListDiscordNewlyActivated(ctx, now.Add(-window), now)
+	if err != nil {
+		slog.Warn("gagal membaca akun baru aktif untuk promosi role discord", "error", err.Error())
+		return
+	}
+	for i := range users {
+		u := &users[i]
+		if u.DiscordUserID == nil || strings.TrimSpace(*u.DiscordUserID) == "" {
+			continue
+		}
+		targetKey := s.targetRoleKeyForUser(u, now, cfg.TierRoleIDs)
+		_, mutated, _ := s.applyTierRoleDiff(ctx, strings.TrimSpace(*u.DiscordUserID), targetKey, cfg.TierRoleIDs, "promosi otomatis saat peluncuran")
+		if mutated && s.paceDelay > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(s.paceDelay):
+			}
+		}
+	}
 }
 
 // RevokeDiscordUser mencopot seluruh role tier terkelola dari discordUserID tertentu
@@ -163,7 +214,7 @@ func (s *discordRoleSyncService) SyncAllLinked(ctx context.Context) (*dto.Discor
 				continue
 			}
 			report.TotalLinked++
-			targetKey := s.targetRoleKeyForUser(u, now)
+			targetKey := s.targetRoleKeyForUser(u, now, cfg.TierRoleIDs)
 			isMember, mutated, hadErr := s.applyTierRoleDiff(ctx, strings.TrimSpace(*u.DiscordUserID), targetKey, cfg.TierRoleIDs, "sinkronisasi massal admin")
 			switch {
 			case hadErr:

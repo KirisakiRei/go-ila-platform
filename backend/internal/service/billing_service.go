@@ -999,6 +999,11 @@ func (s *billingService) RunGraceSweep(ctx context.Context) (int, error) {
 	for _, uid := range downgraded {
 		s.syncDiscordRole(ctx, uid)
 	}
+	if promoter, ok := s.discordRoles.(interface {
+		SyncNewlyActivated(context.Context, time.Duration)
+	}); ok {
+		promoter.SyncNewlyActivated(ctx, 25*time.Hour)
+	}
 	return int(expired) + len(started) + len(downgraded), nil
 }
 

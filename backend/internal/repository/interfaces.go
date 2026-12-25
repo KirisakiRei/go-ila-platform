@@ -23,6 +23,7 @@ type UserRepository interface {
 	FindByTelegramChatID(ctx context.Context, chatID string) (*model.User, error)
 	FindByDiscordID(ctx context.Context, discordID string) (*model.User, error)
 	ListDiscordLinked(ctx context.Context, limit, offset int) ([]model.User, error)
+	ListDiscordNewlyActivated(ctx context.Context, since, until time.Time) ([]model.User, error)
 	UpdateLastLogin(ctx context.Context, id string, at time.Time) error
 	Update(ctx context.Context, user *model.User) error
 	CountByTier(ctx context.Context, tier string) (int64, error)

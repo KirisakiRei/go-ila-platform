@@ -45,6 +45,7 @@ const SAMPLE_CONFIG: DiscordSignalConfig = {
   },
   role_sync_enabled: true,
   tier_role_ids: {
+    early_access: '1585989428290256977',
     basic: '1585961424872542308',
     plus: '1585961421177364511',
     pioneer: '1544667738411372565',
@@ -165,6 +166,8 @@ describe('AdminDiscordPage — 3 Zona & Paginasi Riwayat', () => {
 
     // Pindah ke tab Role Tier dan pastikan nilai Role ID tampil
     fireEvent.click(screen.getByRole('tab', { name: 'Role Tier' }))
+    const earlyInput = screen.getByLabelText('Role ID Early Access') as HTMLInputElement
+    expect(earlyInput.value).toBe('1585989428290256977')
     const plusInput = screen.getByLabelText('Role ID Tier Plus') as HTMLInputElement
     expect(plusInput.value).toBe('1585961421177364511')
 

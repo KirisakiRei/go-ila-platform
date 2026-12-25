@@ -173,16 +173,87 @@ func TestDiscordRoleSyncService_UpgradePreserveNonTierAndRevoke(t *testing.T) {
 }
 
 func TestDiscordConfig_CanonicalTierAndSnowflakeValidation(t *testing.T) {
-	if discord.CanonicalTierRoleKey("plus_10") != "plus" || discord.CanonicalTierRoleKey("free") != "" {
+	if discord.CanonicalTierRoleKey("plus_10") != "plus" || discord.CanonicalTierRoleKey("early_access") != "early_access" || discord.CanonicalTierRoleKey("free") != "" {
 		t.Fatalf("CanonicalTierRoleKey tidak sesuai")
 	}
 	normalized := discord.NormalizeTierRoleIDs(map[string]string{
-		"basic":   "1585961424872542308",
-		"plus":    "not-a-snowflake",
-		"pioneer": "1544667738411372565",
-		"unknown": "1544667738411372565",
+		"early_access": "1585989428290256977",
+		"basic":        "1585961424872542308",
+		"plus":         "not-a-snowflake",
+		"pioneer":      "1544667738411372565",
+		"unknown":      "1544667738411372565",
 	})
-	if len(normalized) != 2 || normalized["basic"] != "1585961424872542308" || normalized["pioneer"] != "1544667738411372565" {
+	if len(normalized) != 3 || normalized["early_access"] != "1585989428290256977" || normalized["basic"] != "1585961424872542308" || normalized["pioneer"] != "1544667738411372565" {
 		t.Fatalf("NormalizeTierRoleIDs gagal menyaring snowflake invalid: %+v", normalized)
+	}
+}
+
+type fakeNewlyActivatedStore struct {
+	*fakeRoleUserStore
+}
+
+func (f *fakeNewlyActivatedStore) ListDiscordNewlyActivated(_ context.Context, since, until time.Time) ([]model.User, error) {
+	out := make([]model.User, 0)
+	for _, id := range f.order {
+		u := f.users[id]
+		if u == nil || u.DiscordUserID == nil || *u.DiscordUserID == "" || u.Status != model.UserStatusActive || u.TierStartedAt == nil {
+			continue
+		}
+		if u.TierStartedAt.After(since) && !u.TierStartedAt.After(until) {
+			out = append(out, *u)
+		}
+	}
+	return out, nil
+}
+
+func TestDiscordRoleSyncService_EarlyAccessBeforeLaunchAndPromoteAtLaunch(t *testing.T) {
+	const (
+		roleEarly   = "1585989428290256977"
+		rolePlus    = "1585961421177364511"
+		rolePioneer = "1544667738411372565"
+	)
+
+	launchAt := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	expiresAt := launchAt.AddDate(0, 1, 0)
+	beforeLaunch := launchAt.Add(-7 * 24 * time.Hour)
+	afterLaunch := launchAt.Add(30 * time.Minute)
+
+	preUser := &model.User{
+		Base:          model.Base{ID: "u-pre"},
+		Status:        model.UserStatusActive,
+		Tier:          model.TierPlus,
+		TierStartedAt: &launchAt,
+		TierExpiresAt: &expiresAt,
+		DiscordUserID: strPtr("dc-pre"),
+	}
+	baseUsers := &fakeRoleUserStore{
+		users: map[string]*model.User{"u-pre": preUser},
+		order: []string{"u-pre"},
+	}
+	users := &fakeNewlyActivatedStore{fakeRoleUserStore: baseUsers}
+
+	client := &fakeGuildRoleClient{
+		configured: true,
+		members: map[string]map[string]bool{
+			"dc-pre": {},
+		},
+	}
+
+	rawCfg := `{"role_sync_enabled":true,"tier_role_ids":{"early_access":"` + roleEarly + `","plus":"` + rolePlus + `","pioneer":"` + rolePioneer + `"}}`
+	svc := NewDiscordRoleSyncService(&fakeRoleConfigReader{raw: rawCfg}, users, client).(*discordRoleSyncService)
+	svc.paceDelay = 0
+	svc.now = func() time.Time { return beforeLaunch }
+
+	// 1. Sebelum tanggal launch: user Pre-Register harus dapat role Early Access (bukan Plus).
+	svc.SyncUser(context.Background(), "u-pre")
+	if !client.members["dc-pre"][roleEarly] || client.members["dc-pre"][rolePlus] {
+		t.Fatalf("sebelum launch seharusnya dapat Early Access saja: %+v", client.members["dc-pre"])
+	}
+
+	// 2. Setelah tanggal launch tiba: SyncNewlyActivated mencopot Early Access dan memasang Plus.
+	svc.now = func() time.Time { return afterLaunch }
+	svc.SyncNewlyActivated(context.Background(), 25*time.Hour)
+	if client.members["dc-pre"][roleEarly] || !client.members["dc-pre"][rolePlus] {
+		t.Fatalf("setelah launch seharusnya promosi ke Plus dan copot Early Access: %+v", client.members["dc-pre"])
 	}
 }

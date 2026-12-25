@@ -83,6 +83,24 @@ func (r *userRepository) ListDiscordLinked(ctx context.Context, limit, offset in
 	return rows, nil
 }
 
+// ListDiscordNewlyActivated mengambil akun tertaut Discord yang masa aktif tier-nya
+// baru dimulai dalam rentang (since, until] untuk promosi otomatis Early Access ke tier penuh.
+func (r *userRepository) ListDiscordNewlyActivated(ctx context.Context, since, until time.Time) ([]model.User, error) {
+	var rows []model.User
+	err := r.db.WithContext(ctx).
+		Model(&model.User{}).
+		Where("discord_user_id IS NOT NULL AND discord_user_id <> ''").
+		Where("status = ?", model.UserStatusActive).
+		Where("tier_started_at IS NOT NULL AND tier_started_at > ? AND tier_started_at <= ?", since, until).
+		Order("tier_started_at ASC").
+		Limit(500).
+		Find(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca akun baru aktif untuk promosi role Discord: %w", err)
+	}
+	return rows, nil
+}
+
 func (r *userRepository) findOne(ctx context.Context, query string, args ...any) (*model.User, error) {
 	var user model.User
 	err := r.db.WithContext(ctx).Where(query, args...).First(&user).Error

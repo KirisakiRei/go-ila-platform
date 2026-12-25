@@ -44,6 +44,11 @@ type DiscordTabId = 'siaran' | 'filter' | 'ai' | 'roles'
 
 const TIER_ROLE_FIELDS = [
   {
+    key: 'early_access',
+    label: 'Role ID Early Access',
+    hint: 'Dipasang untuk pendaftar Pre-Register sebelum peluncuran resmi, lalu otomatis naik ke Plus.',
+  },
+  {
     key: 'basic',
     label: 'Role ID Tier Basic',
     hint: 'Dipasang otomatis untuk anggota aktif dengan paket Basic.',
@@ -158,6 +163,7 @@ function DiscordWorkspace({
   }
 
   const buildInitialTierRoles = () => ({
+    early_access: config.tier_role_ids?.early_access ?? '',
     basic: config.tier_role_ids?.basic ?? '',
     plus: config.tier_role_ids?.plus ?? '',
     pioneer: config.tier_role_ids?.pioneer ?? '',
@@ -1016,7 +1022,7 @@ function DiscordWorkspace({
                   />
                 </div>
 
-                <div className="grid gap-5 py-5 sm:grid-cols-3">
+                <div className="grid gap-5 py-5 sm:grid-cols-2 lg:grid-cols-4">
                   {TIER_ROLE_FIELDS.map((field) => {
                     const value = tierRoleIDs[field.key] ?? ''
                     const valid = isSnowflakeOrEmpty(value)
@@ -1135,7 +1141,7 @@ function DiscordWorkspace({
             ? 'Pesan contoh sinyal akan langsung muncul di channel Discord webhook aktif dan terlihat oleh anggota komunitas.'
             : pendingAction === 'recap'
               ? 'Pesan rekap harian akan langsung dikirim ke channel Discord webhook aktif.'
-              : 'Sistem akan mencocokkan role Basic, Plus, dan Pioneer seluruh anggota yang sudah menautkan akun Discord. Role admin dan komunitas lain tidak diubah.'
+              : 'Sistem akan mencocokkan role Early Access, Basic, Plus, dan Pioneer seluruh anggota yang sudah menautkan akun Discord. Role admin dan komunitas lain tidak diubah.'
         }
         confirmLabel={
           pendingAction === 'signal'
