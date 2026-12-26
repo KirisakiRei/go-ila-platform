@@ -2,8 +2,11 @@ package main
 
 import (
 	"encoding/binary"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -55,5 +58,28 @@ func TestClassifyMT5LogAndUTF16LE(t *testing.T) {
 	}
 	if classifyMT5Log(decoded) != "AUTH_FAILED" {
 		t.Fatalf("expected AUTH_FAILED from decoded UTF-16LE")
+	}
+}
+
+func TestArchiveTodayLogsPreventsStaleAuthFailed(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 26, 17, 25, 0, 0, time.UTC)
+	logsDir := filepath.Join(dir, "Logs")
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	staleLog := filepath.Join(logsDir, "20261226.log")
+	if err := os.WriteFile(staleLog, []byte("Invalid account"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	archiveTodayLogs(dir, now)
+
+	if _, err := os.Stat(staleLog); !os.IsNotExist(err) {
+		t.Fatalf("expected stale daily log to be archived away, got err=%v", err)
+	}
+	archived := filepath.Join(logsDir, "20261226.prev-1798305900.log")
+	if _, err := os.Stat(archived); err != nil {
+		t.Fatalf("expected archived log at %s, got err=%v", archived, err)
 	}
 }

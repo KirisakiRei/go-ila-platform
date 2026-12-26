@@ -329,6 +329,7 @@ func (a *agent) handleSpawn(ctx context.Context, p *jobPayload) jobReportPayload
 	_ = chownRecursive(slotDataDir, containerUID, containerGID)
 
 	_ = exec.CommandContext(ctx, "docker", "rm", "-f", p.ContainerName).Run()
+	archiveTodayLogs(slotDataDir, time.Now())
 
 	args := []string{
 		"run", "-d",
@@ -393,6 +394,26 @@ func (a *agent) handleSpawn(ctx context.Context, p *jobPayload) jobReportPayload
 		SlotStatus:   "ERROR",
 		ErrorCode:    "CONTAINER_EXITED",
 		ErrorMessage: "Container MT5 berhenti sebelum berhasil terhubung.",
+	}
+}
+
+// archiveTodayLogs memindahkan file journal MT5 hari ini sebelum spawn baru
+// agar baris error (mis. AUTH_FAILED) dari percobaan sebelumnya tidak terbaca
+// ulang oleh watch_journal maupun readSlotLogs.
+func archiveTodayLogs(slotDataDir string, now time.Time) {
+	dates := map[string]struct{}{
+		now.UTC().Format("20060102"): {},
+		now.Format("20060102"):       {},
+	}
+	suffix := fmt.Sprintf(".prev-%d.log", now.Unix())
+	for day := range dates {
+		name := day + ".log"
+		for _, sub := range []string{"Logs", "logs"} {
+			src := filepath.Join(slotDataDir, sub, name)
+			if _, err := os.Stat(src); err == nil {
+				_ = os.Rename(src, filepath.Join(slotDataDir, sub, day+suffix))
+			}
+		}
 	}
 }
 
