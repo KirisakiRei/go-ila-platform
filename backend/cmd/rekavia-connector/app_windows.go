@@ -224,7 +224,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		})
 		toasts.Show(engine.AlertEvent{
 			Title: "Pembaruan Siap (v" + version + ")",
-			Body:  "ILA Platform v" + version + " sudah terunduh. Klik Restart untuk Update.",
+			Body:  "ILA Platform v" + version + " siap dipasang. Klik Pasang Update untuk mulai ulang.",
 			Level: "info",
 			URL:   "/app/akun",
 			Tag:   "update:" + version,
@@ -264,7 +264,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		updateMenuLabel: func() string {
 			st := updater.State()
 			if st.Status == "ready" && st.LatestVersion != "" {
-				return "Restart untuk Update (v" + st.LatestVersion + ")"
+				return "Pasang Update v" + st.LatestVersion
 			}
 			if st.Status == "downloading" {
 				return fmt.Sprintf("Mengunduh Update (%d%%)...", st.Progress)

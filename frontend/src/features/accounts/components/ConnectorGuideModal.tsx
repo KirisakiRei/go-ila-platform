@@ -53,7 +53,7 @@ function getGuideContent(kind: ConnectorGuideKind): {
           body: (
             <>
               Jalankan file <code>.exe</code> ILA Platform Desktop yang baru diunduh. Jendela aplikasi ILA Platform langsung
-              terbuka, icon ILA muncul di System Tray pojok kanan bawah, dan shortcut dibuat di
+              terbuka, ikon ILA muncul di pojok kanan bawah taskbar, dan shortcut dibuat di
               Desktop serta Start Menu.
             </>
           ),
@@ -67,8 +67,8 @@ function getGuideContent(kind: ConnectorGuideKind): {
           body: 'Buka halaman Broker Accounts di dalam aplikasi, lalu klik Aktifkan di PC Ini pada kartu akun cTrader atau Match-Trader Anda. Tidak perlu menyalin token secara manual.',
         },
         {
-          title: 'Kontrol penuh dari System Tray',
-          body: 'Menutup jendela (X) tetap menjaga konektor aktif di latar belakang. Klik kanan icon ILA di System Tray untuk jeda, atur Auto-Startup Windows, atau keluar total.',
+          title: 'Kontrol cepat dari taskbar',
+          body: 'Menutup jendela (X) tetap menjaga konektor aktif di latar belakang. Klik kanan ikon ILA di pojok taskbar untuk menjeda eksekusi, mengatur startup otomatis, atau menutup aplikasi.',
         },
       ],
       extraTitle: 'Jika Windows atau Chrome menampilkan peringatan file baru',

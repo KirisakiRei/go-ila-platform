@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const desktopAppVersion = "1.4.14"
+const desktopAppVersion = "1.4.15"
 
 type connectorManifestResponse struct {
 	Data struct {

@@ -11,7 +11,7 @@ import {
   RefreshCw,
   Settings2,
 } from 'lucide-react'
-import { Alert, Button } from '@/components/ui'
+import { Alert, Button, Switch } from '@/components/ui'
 import {
   getDesktopBridge,
   type DesktopAppSettings,
@@ -94,7 +94,7 @@ export function DesktopConnectorBanner() {
     setNotice(null)
     try {
       const res = await bridge.setAutoStartup(!settings.auto_startup)
-      if (!res.ok) setNotice(res.error || 'Gagal mengubah pengaturan Auto-Startup.')
+      if (!res.ok) setNotice(res.error || 'Gagal mengubah pengaturan startup.')
       await refresh(true)
     } finally {
       setBusy(false)
@@ -107,7 +107,7 @@ export function DesktopConnectorBanner() {
     setNotice(null)
     try {
       const res = await bridge.setStartMinimized(!settings.start_minimized)
-      if (!res.ok) setNotice(res.error || 'Gagal mengubah pengaturan System Tray.')
+      if (!res.ok) setNotice(res.error || 'Gagal mengubah pengaturan mulai di latar belakang.')
       await refresh(true)
     } finally {
       setBusy(false)
@@ -144,7 +144,7 @@ export function DesktopConnectorBanner() {
       if (st.status === 'up_to_date') {
         setNotice(`ILA Platform Desktop sudah versi terbaru (v${st.current_version}).`)
       } else if (st.status === 'ready' && st.latest_version) {
-        setNotice(`Update v${st.latest_version} siap dipasang. Klik Restart untuk Update.`)
+        setNotice(`Pembaruan v${st.latest_version} siap dipasang. Klik Pasang Update.`)
       } else if (st.status === 'error' && st.error) {
         setNotice(st.error)
       }
@@ -169,20 +169,20 @@ export function DesktopConnectorBanner() {
   }
 
   return (
-    <div className="mb-4 rounded-xl border border-emerald-500/30 bg-card p-3.5 shadow-sm sm:p-4">
+    <div className="mb-4 rounded-xl border border-border bg-card p-3.5 shadow-sm sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-secondary text-foreground">
             <Laptop className="h-4 w-4" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-sm font-semibold text-foreground">ILA Platform Desktop</p>
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                   status?.paused
-                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                    : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                    : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
                 }`}
               >
                 <span
@@ -190,13 +190,13 @@ export function DesktopConnectorBanner() {
                     status?.paused ? 'bg-amber-500' : 'bg-emerald-500'
                   }`}
                 />
-                {status?.paused ? 'Dijeda' : 'Aktif di PC ini'}
+                {status?.paused ? 'Dijeda' : 'Aktif'}
               </span>
             </div>
             <p className="text-xs text-muted-foreground">
               {totalLocal === 0
-                ? 'Klik Aktifkan di PC Ini pada kartu akun cTrader atau Match-Trader di bawah.'
-                : `${onlineCount} dari ${totalLocal} akun terhubung langsung dari IP PC ini. Menutup jendela tetap menjaga konektor aktif di System Tray.`}
+                ? 'Aktifkan akun cTrader atau Match-Trader di bawah untuk dijalankan dari PC ini.'
+                : `${onlineCount} dari ${totalLocal} akun aktif dari PC ini. Menutup jendela tetap menjaga konektor berjalan di taskbar.`}
             </p>
           </div>
         </div>
@@ -212,7 +212,7 @@ export function DesktopConnectorBanner() {
               onClick={() => void handleRestartToUpdate()}
             >
               <RefreshCw className="mr-1 h-3.5 w-3.5" />
-              <span>Restart untuk Update (v{updateState.latest_version})</span>
+              <span>Pasang Update v{updateState.latest_version}</span>
             </Button>
           )}
           {updateState?.status === 'downloading' && (
@@ -233,7 +233,7 @@ export function DesktopConnectorBanner() {
             ) : (
               <Pause className="mr-1 h-3.5 w-3.5" />
             )}
-            <span>{status?.paused ? 'Lanjutkan' : 'Jeda'}</span>
+            <span>{status?.paused ? 'Lanjutkan' : 'Jeda Eksekusi'}</span>
           </Button>
 
           <Button
@@ -244,7 +244,7 @@ export function DesktopConnectorBanner() {
             onClick={() => setOpenSettings((v) => !v)}
           >
             <Settings2 className="mr-1 h-3.5 w-3.5" />
-            <span>Pengaturan Aplikasi</span>
+            <span>Pengaturan</span>
             <ChevronDown
               className={`ml-1 h-3 w-3 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] ${
                 openSettings ? 'rotate-180' : ''
@@ -256,20 +256,20 @@ export function DesktopConnectorBanner() {
             type="button"
             size="sm"
             variant="ghost"
-            className="h-8 text-xs text-destructive hover:bg-destructive/10 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
+            className="h-8 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
             onClick={() => void handleQuit()}
-            title="Matikan konektor dan tutup aplikasi sepenuhnya"
+            title="Hentikan konektor dan tutup aplikasi"
           >
             <Power className="mr-1 h-3.5 w-3.5" />
-            <span>Keluar Total</span>
+            <span>Tutup Aplikasi</span>
           </Button>
         </div>
       </div>
 
       {(updateState?.status === 'ready' || updateState?.status === 'downloading') &&
         updateState.notes && (
-          <div className="mt-2.5 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2 text-[11.5px] leading-relaxed text-foreground/90">
-            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+          <div className="mt-2.5 rounded-lg border border-border bg-secondary/40 px-3 py-2 text-[11.5px] leading-relaxed text-foreground/90">
+            <span className="font-semibold text-foreground">
               Catatan v{updateState.latest_version}:
             </span>{' '}
             {updateState.notes}
@@ -285,37 +285,35 @@ export function DesktopConnectorBanner() {
       {openSettings && settings && (
         <div className="mt-3 space-y-2.5 border-t border-border/70 pt-3 text-xs">
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5">
               <div>
-                <p className="font-medium text-foreground">Auto-Startup Windows</p>
+                <p className="font-medium text-foreground">Jalankan saat startup</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Jalan otomatis setiap kali PC dinyalakan.
+                  Otomatis aktif setiap kali PC dinyalakan.
                 </p>
               </div>
-              <input
-                type="checkbox"
+              <Switch
                 checked={settings.auto_startup}
                 disabled={busy}
-                onChange={() => void handleToggleAutoStartup()}
-                className="h-4 w-4 shrink-0 rounded accent-foreground"
+                aria-label="Jalankan saat startup"
+                onCheckedChange={() => void handleToggleAutoStartup()}
               />
-            </label>
+            </div>
 
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5">
               <div>
-                <p className="font-medium text-foreground">Mulai di System Tray</p>
+                <p className="font-medium text-foreground">Mulai di latar belakang</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Langsung jalan di pojok taskbar tanpa membuka jendela penuh.
+                  Berjalan di pojok taskbar tanpa membuka jendela utama.
                 </p>
               </div>
-              <input
-                type="checkbox"
+              <Switch
                 checked={settings.start_minimized}
                 disabled={busy}
-                onChange={() => void handleToggleStartMinimized()}
-                className="h-4 w-4 shrink-0 rounded accent-foreground"
+                aria-label="Mulai di latar belakang"
+                onCheckedChange={() => void handleToggleStartMinimized()}
               />
-            </label>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2">
@@ -326,11 +324,11 @@ export function DesktopConnectorBanner() {
                 <FolderPlus className="h-4 w-4 shrink-0 text-muted-foreground" />
               )}
               <div>
-                <p className="font-medium text-foreground">Shortcut Desktop &amp; Start Menu</p>
+                <p className="font-medium text-foreground">Shortcut aplikasi</p>
                 <p className="text-[11px] text-muted-foreground">
                   {settings.has_desktop_shortcut && settings.has_start_menu
-                    ? 'Shortcut ILA Platform sudah terpasang.'
-                    : 'Pasang pintasan agar mudah dibuka kapan saja.'}
+                    ? 'Terpasang di Desktop dan Start Menu.'
+                    : 'Pasang pintasan di Desktop dan Start Menu agar mudah dibuka.'}
                 </p>
               </div>
             </div>

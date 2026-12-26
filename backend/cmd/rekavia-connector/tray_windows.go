@@ -264,22 +264,23 @@ func (tc *trayController) showNativeContextMenu() {
 	if tc.cb.isAutoStart() {
 		autoFlags |= mfChecked
 	}
-	appendItem(autoFlags, menuIDAutoStart, "Auto-Startup Windows")
+	appendItem(autoFlags, menuIDAutoStart, "Jalankan saat startup")
 
 	minFlags := uintptr(mfString)
 	if tc.cb.isStartMin() {
 		minFlags |= mfChecked
 	}
-	appendItem(minFlags, menuIDStartMin, "Mulai di System Tray")
+	appendItem(minFlags, menuIDStartMin, "Mulai di latar belakang")
 
-	appendItem(mfString, menuIDShortcuts, "Buat Shortcut Desktop dan Start Menu")
+	appendItem(mfSeparator, 0, "")
+	appendItem(mfString, menuIDShortcuts, "Buat Shortcut")
 	if tc.cb.updateMenuLabel != nil {
 		if lbl := tc.cb.updateMenuLabel(); lbl != "" {
 			appendItem(mfString, menuIDUpdate, lbl)
 		}
 	}
 	appendItem(mfSeparator, 0, "")
-	appendItem(mfString, menuIDQuit, "Keluar Total")
+	appendItem(mfString, menuIDQuit, "Tutup Aplikasi")
 
 	var pt point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
@@ -336,7 +337,7 @@ func trayWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		if tc.balloonShown.CompareAndSwap(false, true) {
 			tc.showBalloon(
 				"ILA Platform tetap aktif",
-				"Konektor berjalan di System Tray. Klik kanan icon untuk jeda atau keluar total.",
+				"Aplikasi tetap berjalan di pojok taskbar. Klik kanan ikon ILA untuk menjeda atau menutup aplikasi.",
 			)
 		}
 		return 0

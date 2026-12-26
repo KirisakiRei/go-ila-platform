@@ -134,17 +134,19 @@ type popupItemKind int
 
 const (
 	itemAction popupItemKind = iota
+	itemPrimary
 	itemToggle
 	itemUpdate
 	itemDanger
 )
 
 type popupItem struct {
-	id      uintptr
-	label   string
-	kind    popupItemKind
-	checked bool
-	rect    winRect
+	id            uintptr
+	label         string
+	kind          popupItemKind
+	checked       bool
+	dividerBefore bool
+	rect          winRect
 }
 
 type trayPopup struct {
@@ -273,7 +275,7 @@ func (p *trayPopup) initFonts() {
 	p.fontBold = mkFont(14, 600)
 	p.fontReg = mkFont(13, 400)
 	p.fontSmall = mkFont(11, 500)
-	p.fontCaps = mkFont(10, 600)
+	p.fontCaps = mkFont(11, 600)
 }
 
 func (p *trayPopup) freeFonts() {
@@ -297,63 +299,75 @@ func (p *trayPopup) rebuildLayout() {
 		p.accounts = nil
 	}
 
-	p.width = p.sc(308)
+	p.width = p.sc(312)
 	padX := p.sc(10)
 	rowH := p.sc(34)
 
-	// Header (52) + divider (1) + section label (24) + accounts
-	y := p.sc(52) + p.sc(1) + p.sc(24)
+	// Header (56) + divider (1) + section label (28) + accounts
+	y := p.sc(56) + p.sc(1) + p.sc(28)
 	accCount := len(p.accounts)
 	if accCount == 0 {
-		y += p.sc(32)
+		y += p.sc(30)
 	} else {
 		if accCount > 5 {
 			accCount = 5
 		}
-		y += int32(accCount) * p.sc(34)
+		y += int32(accCount) * p.sc(30)
 	}
-	y += p.sc(8) // padding bawah daftar akun
-	y += p.sc(1) // divider
-	y += p.sc(6) // padding atas menu
+	y += p.sc(10) // padding bawah daftar akun
+	y += p.sc(1)  // divider
+	y += p.sc(8)  // padding atas menu
 
 	p.items = p.items[:0]
-	addItem := func(id uintptr, label string, kind popupItemKind, checked bool) {
+	addItem := func(id uintptr, label string, kind popupItemKind, checked bool, dividerBefore bool) {
+		if dividerBefore {
+			y += p.sc(9)
+		}
+		h := rowH
+		if kind == itemPrimary || kind == itemUpdate {
+			h = p.sc(36)
+		}
 		p.items = append(p.items, popupItem{
-			id:      id,
-			label:   label,
-			kind:    kind,
-			checked: checked,
-			rect:    winRect{Left: padX, Top: y, Right: p.width - padX, Bottom: y + rowH},
+			id:            id,
+			label:         label,
+			kind:          kind,
+			checked:       checked,
+			dividerBefore: dividerBefore,
+			rect:          winRect{Left: padX, Top: y, Right: p.width - padX, Bottom: y + h},
 		})
-		y += rowH + p.sc(2)
+		y += h + p.sc(2)
 	}
 
 	// Baris update di paling atas bila pembaruan sudah siap
 	if p.tc.cb.updateMenuLabel != nil {
-		if lbl := p.tc.cb.updateMenuLabel(); strings.HasPrefix(lbl, "Restart untuk Update") {
-			addItem(menuIDUpdate, lbl, itemUpdate, false)
+		if lbl := p.tc.cb.updateMenuLabel(); strings.HasPrefix(lbl, "Pasang Update") {
+			addItem(menuIDUpdate, lbl, itemUpdate, false, false)
 			y += p.sc(4)
 		}
 	}
 
-	addItem(menuIDOpen, "Buka ILA Platform", itemAction, false)
+	// Grup 1: Aksi utama
+	addItem(menuIDOpen, "Buka ILA Platform", itemPrimary, false, false)
 	if p.paused {
-		addItem(menuIDPause, "Lanjutkan Eksekusi", itemAction, false)
+		addItem(menuIDPause, "Lanjutkan Eksekusi", itemAction, false, false)
 	} else {
-		addItem(menuIDPause, "Jeda Eksekusi", itemAction, false)
+		addItem(menuIDPause, "Jeda Eksekusi", itemAction, false, false)
 	}
-	addItem(menuIDAutoStart, "Auto-Startup Windows", itemToggle, p.tc.cb.isAutoStart())
-	addItem(menuIDStartMin, "Mulai di System Tray", itemToggle, p.tc.cb.isStartMin())
-	addItem(menuIDShortcuts, "Buat Shortcut Desktop dan Start Menu", itemAction, false)
 
+	// Grup 2: Pengaturan startup & tray
+	addItem(menuIDAutoStart, "Jalankan saat startup", itemToggle, p.tc.cb.isAutoStart(), true)
+	addItem(menuIDStartMin, "Mulai di latar belakang", itemToggle, p.tc.cb.isStartMin(), false)
+
+	// Grup 3: Utilitas
+	addItem(menuIDShortcuts, "Buat Shortcut", itemAction, false, true)
 	if p.tc.cb.updateMenuLabel != nil {
-		if lbl := p.tc.cb.updateMenuLabel(); lbl != "" && !strings.HasPrefix(lbl, "Restart untuk Update") {
-			addItem(menuIDUpdate, lbl, itemAction, false)
+		if lbl := p.tc.cb.updateMenuLabel(); lbl != "" && !strings.HasPrefix(lbl, "Pasang Update") {
+			addItem(menuIDUpdate, lbl, itemAction, false, false)
 		}
 	}
 
-	y += p.sc(6) // divider sebelum Keluar Total
-	addItem(menuIDQuit, "Keluar Total", itemDanger, false)
+	// Grup 4: Tutup aplikasi
+	addItem(menuIDQuit, "Tutup Aplikasi", itemDanger, false, true)
 
 	p.height = y + p.sc(8)
 }
@@ -529,42 +543,55 @@ func (p *trayPopup) paint() {
 		procSelectObject.Call(memDC, of)
 	}
 
-	colBg := rgb(17, 17, 20)       // #111114
-	colSurface := rgb(24, 24, 28)  // #18181C
-	colHover := rgb(34, 34, 40)    // #222228
-	colBorder := rgb(39, 39, 42)   // #27272A
-	colText := rgb(244, 244, 245)  // #F4F4F5
-	colMuted := rgb(161, 161, 170) // #A1A1AA
-	colDim := rgb(113, 113, 122)   // #71717A
-	colGreen := rgb(16, 185, 129)  // #10B981
-	colGreenBg := rgb(12, 46, 36)  // emerald tint
-	colGreenTx := rgb(110, 231, 183)
-	colAmber := rgb(245, 158, 11) // #F59E0B
-	colAmberBg := rgb(52, 34, 12)
-	colAmberTx := rgb(252, 211, 77)
-	colRose := rgb(244, 63, 94) // #F43F5E
-	colRoseTx := rgb(251, 113, 133)
-	colRoseHover := rgb(48, 20, 26)
+	// Palet selaras dengan tema gelap monokrom ILA Platform (globals.css .dark).
+	// Warna semantik hanya dipakai untuk indikator status agar tampilan tetap tenang dan rapi.
+	colBg := rgb(18, 18, 21)          // #121215
+	colSurface := rgb(24, 24, 28)     // #18181C
+	colPrimaryBg := rgb(30, 30, 36)   // #1E1E24
+	colHover := rgb(38, 38, 45)       // #26262D
+	colBorder := rgb(39, 39, 44)      // #27272C
+	colDivider := rgb(35, 35, 40)     // #232328
+	colText := rgb(244, 244, 245)     // #F4F4F5
+	colTextSoft := rgb(228, 228, 231) // #E4E4E7
+	colMuted := rgb(161, 161, 170)    // #A1A1AA
+	colSubtle := rgb(138, 138, 148)   // #8A8A94 (kontras > 5:1 pada #121215)
+	colGreen := rgb(34, 197, 94)      // #22C55E
+	colGreenBg := rgb(20, 38, 29)     // subtle emerald tint
+	colGreenBd := rgb(33, 66, 49)
+	colGreenTx := rgb(167, 243, 208) // #A7F3D0
+	colAmber := rgb(245, 158, 11)    // #F59E0B
+	colAmberBg := rgb(44, 33, 16)
+	colAmberBd := rgb(78, 56, 22)
+	colAmberTx := rgb(252, 211, 77) // #FCD34D
+	colRose := rgb(239, 68, 68)     // #EF4444
+	colRoseTx := rgb(248, 113, 113) // #F87171
+	colRoseHoverTx := rgb(252, 165, 165)
+	colRoseHover := rgb(44, 22, 26)
+	colSwitchOff := rgb(48, 48, 56)
+	colThumbOff := rgb(158, 158, 168)
+	colWhite := rgb(244, 244, 245)
+	colWhiteHover := rgb(255, 255, 255)
 
 	// Latar belakang utama
 	fillRectColor(rc, colBg)
 
 	// Header
-	headerH := p.sc(52)
+	headerH := p.sc(56)
 	fillRectColor(winRect{0, 0, w, headerH}, colSurface)
-	drawText(p.fontBold, colText, "ILA Platform", winRect{p.sc(14), p.sc(9), w - p.sc(100), p.sc(28)}, dtLeft|dtSingleLine|dtVCenter)
-	drawText(p.fontSmall, colDim, "Desktop Connector v"+desktopAppVersion, winRect{p.sc(14), p.sc(27), w - p.sc(100), p.sc(44)}, dtLeft|dtSingleLine|dtVCenter)
+	drawText(p.fontBold, colText, "ILA Platform", winRect{p.sc(14), p.sc(10), w - p.sc(92), p.sc(29)}, dtLeft|dtSingleLine|dtVCenter)
+	drawText(p.fontSmall, colSubtle, "Desktop · v"+desktopAppVersion, winRect{p.sc(14), p.sc(29), w - p.sc(92), p.sc(46)}, dtLeft|dtSingleLine|dtVCenter)
 
-	// Status pill kanan header
-	pillRect := winRect{w - p.sc(84), p.sc(14), w - p.sc(14), p.sc(38)}
+	// Status pill kanan header (proporsional dengan lebar teks)
 	if p.paused {
-		drawRoundBox(pillRect, p.sc(12), colAmberBg, 0)
+		pillRect := winRect{w - p.sc(82), p.sc(16), w - p.sc(14), p.sc(40)}
+		drawRoundBox(pillRect, p.sc(12), colAmberBg, colAmberBd)
 		drawDot(pillRect.Left+p.sc(12), (pillRect.Top+pillRect.Bottom)/2, p.sc(3), colAmber)
-		drawText(p.fontSmall, colAmberTx, "Dijeda", winRect{pillRect.Left + p.sc(20), pillRect.Top, pillRect.Right - p.sc(6), pillRect.Bottom}, dtLeft|dtSingleLine|dtVCenter)
+		drawText(p.fontSmall, colAmberTx, "Dijeda", winRect{pillRect.Left + p.sc(20), pillRect.Top, pillRect.Right - p.sc(8), pillRect.Bottom}, dtLeft|dtSingleLine|dtVCenter)
 	} else {
-		drawRoundBox(pillRect, p.sc(12), colGreenBg, 0)
+		pillRect := winRect{w - p.sc(74), p.sc(16), w - p.sc(14), p.sc(40)}
+		drawRoundBox(pillRect, p.sc(12), colGreenBg, colGreenBd)
 		drawDot(pillRect.Left+p.sc(12), (pillRect.Top+pillRect.Bottom)/2, p.sc(3), colGreen)
-		drawText(p.fontSmall, colGreenTx, "Aktif", winRect{pillRect.Left + p.sc(20), pillRect.Top, pillRect.Right - p.sc(6), pillRect.Bottom}, dtLeft|dtSingleLine|dtVCenter)
+		drawText(p.fontSmall, colGreenTx, "Aktif", winRect{pillRect.Left + p.sc(20), pillRect.Top, pillRect.Right - p.sc(8), pillRect.Bottom}, dtLeft|dtSingleLine|dtVCenter)
 	}
 
 	// Divider bawah header
@@ -572,44 +599,21 @@ func (p *trayPopup) paint() {
 	fillRectColor(winRect{0, y, w, y + 1}, colBorder)
 	y++
 
-	// Seksi Akun Broker
-	drawText(p.fontCaps, colDim, "AKUN BROKER", winRect{p.sc(14), y + p.sc(6), w - p.sc(14), y + p.sc(22)}, dtLeft|dtSingleLine|dtVCenter)
-	y += p.sc(24)
+	// Seksi Akun Terhubung (tanpa nested card agar lebih bersih)
+	drawText(p.fontCaps, colSubtle, "Akun Terhubung", winRect{p.sc(14), y + p.sc(8), w - p.sc(14), y + p.sc(24)}, dtLeft|dtSingleLine|dtVCenter)
+	y += p.sc(28)
 
 	if len(p.accounts) == 0 {
-		drawText(p.fontSmall, colMuted, "Belum ada akun aktif di PC ini", winRect{p.sc(14), y, w - p.sc(14), y + p.sc(32)}, dtLeft|dtSingleLine|dtVCenter)
-		y += p.sc(32)
+		drawText(p.fontSmall, colMuted, "Belum ada akun aktif di PC ini", winRect{p.sc(14), y, w - p.sc(14), y + p.sc(30)}, dtLeft|dtSingleLine|dtVCenter)
+		y += p.sc(30)
 	} else {
 		shown := p.accounts
 		if len(shown) > 5 {
 			shown = shown[:5]
 		}
 		for _, acc := range shown {
-			rowR := winRect{p.sc(10), y + p.sc(2), w - p.sc(10), y + p.sc(32)}
-			drawRoundBox(rowR, p.sc(6), colSurface, 0)
+			rowR := winRect{p.sc(14), y, w - p.sc(14), y + p.sc(30)}
 
-			dotCol := colAmber
-			statusText := "Menyambung..."
-			statusCol := colAmberTx
-			if acc.ServerConnected {
-				dotCol = colGreen
-				statusCol = colGreenTx
-				if acc.LatencyMS > 0 {
-					statusText = fmt.Sprintf("Online · %dms", acc.LatencyMS)
-				} else {
-					statusText = "Online"
-				}
-			} else if acc.LastError != "" {
-				dotCol = colRose
-				statusCol = colRoseTx
-				statusText = "Terputus"
-			}
-
-			drawDot(rowR.Left+p.sc(12), (rowR.Top+rowR.Bottom)/2, p.sc(4), dotCol)
-			label := acc.Label
-			if label == "" {
-				label = acc.BrokerType
-			}
 			brokerTag := acc.BrokerType
 			switch strings.ToLower(brokerTag) {
 			case "matchtrader":
@@ -619,70 +623,102 @@ func (p *trayPopup) paint() {
 			case "mt5", "mt5_ea":
 				brokerTag = "MT5 EA"
 			}
-			leftLabel := fmt.Sprintf("%s · %s", label, brokerTag)
-			drawText(p.fontReg, colText, leftLabel, winRect{rowR.Left + p.sc(24), rowR.Top, rowR.Right - p.sc(92), rowR.Bottom}, dtLeft|dtSingleLine|dtVCenter|dtEndEllipsis)
-			drawText(p.fontSmall, statusCol, statusText, winRect{rowR.Right - p.sc(90), rowR.Top, rowR.Right - p.sc(10), rowR.Bottom}, dtRight|dtSingleLine|dtVCenter)
 
-			y += p.sc(34)
+			dotCol := colAmber
+			metaText := "Menyambung..."
+			metaCol := colAmberTx
+			if acc.ServerConnected {
+				dotCol = colGreen
+				metaCol = colSubtle
+				if acc.LatencyMS > 0 {
+					metaText = fmt.Sprintf("%s · %dms", brokerTag, acc.LatencyMS)
+				} else {
+					metaText = brokerTag
+				}
+			} else if acc.LastError != "" {
+				dotCol = colRose
+				metaCol = colRoseTx
+				metaText = "Terputus"
+			}
+
+			drawDot(rowR.Left+p.sc(4), (rowR.Top+rowR.Bottom)/2, p.sc(3), dotCol)
+			label := acc.Label
+			if label == "" {
+				label = brokerTag
+			}
+			drawText(p.fontReg, colText, label, winRect{rowR.Left + p.sc(14), rowR.Top, rowR.Right - p.sc(132), rowR.Bottom}, dtLeft|dtSingleLine|dtVCenter|dtEndEllipsis)
+			drawText(p.fontSmall, metaCol, metaText, winRect{rowR.Right - p.sc(130), rowR.Top, rowR.Right, rowR.Bottom}, dtRight|dtSingleLine|dtVCenter|dtEndEllipsis)
+
+			y += p.sc(30)
 		}
 	}
 
-	y += p.sc(8)
+	y += p.sc(10)
 	fillRectColor(winRect{0, y, w, y + 1}, colBorder)
 
 	// Render item menu interaktif
 	for i, it := range p.items {
-		// Divider tipis sebelum Keluar Total
-		if it.kind == itemDanger {
-			divY := it.rect.Top - p.sc(4)
-			fillRectColor(winRect{p.sc(12), divY, w - p.sc(12), divY + 1}, colBorder)
+		if it.dividerBefore {
+			divY := it.rect.Top - p.sc(5)
+			fillRectColor(winRect{p.sc(14), divY, w - p.sc(14), divY + 1}, colDivider)
 		}
 
 		isHover := i == p.hoverIdx
 		switch it.kind {
 		case itemUpdate:
-			bg := colGreenBg
+			bg := colWhite
 			if isHover {
-				bg = rgb(16, 68, 52)
+				bg = colWhiteHover
 			}
-			drawRoundBox(it.rect, p.sc(7), bg, colGreen)
-			drawText(p.fontBold, colGreenTx, it.label, winRect{it.rect.Left + p.sc(10), it.rect.Top, it.rect.Right - p.sc(10), it.rect.Bottom}, dtLeft|dtSingleLine|dtVCenter|dtEndEllipsis)
+			drawRoundBox(it.rect, p.sc(8), bg, 0)
+			drawText(p.fontBold, colBg, it.label, winRect{it.rect.Left + p.sc(10), it.rect.Top, it.rect.Right - p.sc(10), it.rect.Bottom}, dtLeft|dtSingleLine|dtVCenter|dtEndEllipsis)
+		case itemPrimary:
+			bg := colPrimaryBg
+			if isHover {
+				bg = colHover
+			}
+			drawRoundBox(it.rect, p.sc(8), bg, colBorder)
+			drawText(p.fontBold, colText, it.label, winRect{it.rect.Left + p.sc(10), it.rect.Top, it.rect.Right - p.sc(10), it.rect.Bottom}, dtLeft|dtSingleLine|dtVCenter|dtEndEllipsis)
 		case itemDanger:
+			txCol := colRoseTx
 			if isHover {
 				drawRoundBox(it.rect, p.sc(7), colRoseHover, 0)
+				txCol = colRoseHoverTx
 			}
-			drawText(p.fontReg, colRoseTx, it.label, winRect{it.rect.Left + p.sc(10), it.rect.Top, it.rect.Right - p.sc(10), it.rect.Bottom}, dtLeft|dtSingleLine|dtVCenter)
+			drawText(p.fontReg, txCol, it.label, winRect{it.rect.Left + p.sc(10), it.rect.Top, it.rect.Right - p.sc(10), it.rect.Bottom}, dtLeft|dtSingleLine|dtVCenter)
 		case itemToggle:
 			if isHover {
 				drawRoundBox(it.rect, p.sc(7), colHover, 0)
 			}
-			drawText(p.fontReg, colText, it.label, winRect{it.rect.Left + p.sc(10), it.rect.Top, it.rect.Right - p.sc(48), it.rect.Bottom}, dtLeft|dtSingleLine|dtVCenter|dtEndEllipsis)
-			// Mini pill switch di sisi kanan
-			swW := p.sc(30)
-			swH := p.sc(16)
+			drawText(p.fontReg, colTextSoft, it.label, winRect{it.rect.Left + p.sc(10), it.rect.Top, it.rect.Right - p.sc(52), it.rect.Bottom}, dtLeft|dtSingleLine|dtVCenter|dtEndEllipsis)
+			// Switch monokrom selaras dengan Switch.tsx (putih + titik gelap saat aktif)
+			swW := p.sc(32)
+			swH := p.sc(18)
 			swR := winRect{
 				Left:   it.rect.Right - p.sc(10) - swW,
 				Top:    (it.rect.Top + it.rect.Bottom - swH) / 2,
 				Right:  it.rect.Right - p.sc(10),
 				Bottom: (it.rect.Top + it.rect.Bottom + swH) / 2,
 			}
-			trackCol := rgb(63, 63, 70)
-			thumbX := swR.Left + p.sc(8)
+			trackCol := colSwitchOff
+			thumbCol := colThumbOff
+			thumbX := swR.Left + p.sc(9)
 			if it.checked {
-				trackCol = colGreen
-				thumbX = swR.Right - p.sc(8)
+				trackCol = colWhite
+				thumbCol = colBg
+				thumbX = swR.Right - p.sc(9)
 			}
 			drawRoundBox(swR, swH, trackCol, 0)
-			drawDot(thumbX, (swR.Top+swR.Bottom)/2, p.sc(5), rgb(255, 255, 255))
+			drawDot(thumbX, (swR.Top+swR.Bottom)/2, p.sc(5), thumbCol)
 		default:
 			if isHover {
 				drawRoundBox(it.rect, p.sc(7), colHover, 0)
 			}
-			font := p.fontReg
-			if it.id == menuIDOpen {
-				font = p.fontBold
+			txCol := colTextSoft
+			if it.id == menuIDPause && p.paused {
+				txCol = colAmberTx
 			}
-			drawText(font, colText, it.label, winRect{it.rect.Left + p.sc(10), it.rect.Top, it.rect.Right - p.sc(10), it.rect.Bottom}, dtLeft|dtSingleLine|dtVCenter|dtEndEllipsis)
+			drawText(p.fontReg, txCol, it.label, winRect{it.rect.Left + p.sc(10), it.rect.Top, it.rect.Right - p.sc(10), it.rect.Bottom}, dtLeft|dtSingleLine|dtVCenter|dtEndEllipsis)
 		}
 	}
 
