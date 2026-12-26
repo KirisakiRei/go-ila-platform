@@ -105,12 +105,21 @@ watch_journal() {
 
 watch_journal &
 
+# Non-sensitive fallback startup config so ILAConnector is always re-attached on container restart
+# even after RAM-only startup.ini (containing login credentials) has been wiped.
+EA_STARTUP_INI="$MT5_DIR/Config/ea-startup.ini"
+if [ -f "$MT5_DIR/MQL5/Presets/ila.set" ]; then
+    printf '[StartUp]\r\nExpert=ILAConnector\r\nExpertParameters=ila.set\r\nSymbol=EURUSD\r\nPeriod=M15\r\n' > "$EA_STARTUP_INI"
+fi
+
 # Clear cached LiveUpdate staging binaries so Wine terminal64 does not exit/restart-loop.
 rm -rf "$WINEPREFIX/drive_c/users/ila/AppData/Roaming/MetaQuotes/Terminal"/*/liveupdate 2>/dev/null || true
 
 MT5_ARGS=("/portable" "/skipupdate")
 if [ -f "$RUN_DIR/startup.ini" ]; then
     MT5_ARGS+=("/config:Z:\\run\\ila\\startup.ini")
+elif [ -f "$EA_STARTUP_INI" ]; then
+    MT5_ARGS+=("/config:Z:\\opt\\mt5\\Config\\ea-startup.ini")
 fi
 
 echo "[ila-mt5] launching terminal64.exe ${MT5_ARGS[*]}"

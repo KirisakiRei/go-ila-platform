@@ -15,7 +15,7 @@ func TestBuildStartupINIAndILASet(t *testing.T) {
 	if strings.Contains(ini, "Injected=1\r\n") && !strings.Contains(ini, "Login=12345Injected=1") {
 		t.Fatalf("CRLF injection not sanitized: %q", ini)
 	}
-	if !strings.Contains(ini, "Server=Exness-MT5Real12\r\n") || !strings.Contains(ini, "Expert=ILAConnector\r\n") {
+	if !strings.Contains(ini, "Server=Exness-MT5Real12\r\n") || !strings.Contains(ini, "Expert=ILAConnector\r\n") || !strings.Contains(ini, "KeepPrivate=0\r\n") {
 		t.Fatalf("unexpected startup.ini: %q", ini)
 	}
 

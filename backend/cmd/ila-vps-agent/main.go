@@ -149,7 +149,9 @@ func buildStartupINI(login, password, server string) string {
 		"Login=" + sanitizeINIValue(login),
 		"Password=" + sanitizeINIValue(password),
 		"Server=" + sanitizeINIValue(server),
-		"KeepPrivate=1",
+		// KeepPrivate=0 agar MT5 menyimpan sesi terenkripsi di accounts.dat untuk
+		// auto-reconnect saat restart/reboot, sementara startup.ini plaintext tetap dihapus.
+		"KeepPrivate=0",
 		"NewsEnable=0",
 		"CertInstall=0",
 		"[StartUp]",
@@ -443,7 +445,7 @@ func (a *agent) handleRestart(ctx context.Context, p *jobPayload) jobReportPaylo
 	if p == nil || p.ContainerName == "" {
 		return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "BAD_PAYLOAD", ErrorMessage: "Container tidak ditentukan"}
 	}
-	out, err := exec.CommandContext(ctx, "docker", "restart", "-t", "10", p.ContainerName).CombinedOutput()
+	out, err := exec.CommandContext(ctx, "docker", "restart", "-t", "25", p.ContainerName).CombinedOutput()
 	if err != nil {
 		return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "DOCKER_RESTART", ErrorMessage: strings.TrimSpace(string(out))}
 	}
@@ -454,7 +456,7 @@ func (a *agent) handleStop(ctx context.Context, p *jobPayload) jobReportPayload 
 	if p == nil || p.ContainerName == "" {
 		return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "BAD_PAYLOAD", ErrorMessage: "Container tidak ditentukan"}
 	}
-	_ = exec.CommandContext(ctx, "docker", "stop", "-t", "10", p.ContainerName).Run()
+	_ = exec.CommandContext(ctx, "docker", "stop", "-t", "25", p.ContainerName).Run()
 	return jobReportPayload{Status: "DONE", SlotStatus: "STOPPED"}
 }
 
