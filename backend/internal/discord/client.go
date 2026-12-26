@@ -61,10 +61,57 @@ type Embed struct {
 	Timestamp   string       `json:"timestamp,omitempty"`
 }
 
+// LinkButton adalah tombol tautan Discord (Action Row -> Button Style 5).
+// Tombol tampil pada webhook milik aplikasi bot (?with_components=true).
+type LinkButton struct {
+	Label string
+	URL   string
+}
+
+type linkButtonComponent struct {
+	Type  int    `json:"type"`
+	Style int    `json:"style"`
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+type actionRow struct {
+	Type       int                   `json:"type"`
+	Components []linkButtonComponent `json:"components"`
+}
+
+func buildLinkActionRows(buttons []LinkButton) []actionRow {
+	comps := make([]linkButtonComponent, 0, len(buttons))
+	for _, b := range buttons {
+		label := strings.TrimSpace(b.Label)
+		target := strings.TrimSpace(b.URL)
+		if label == "" || target == "" {
+			continue
+		}
+		if len([]rune(label)) > 80 {
+			label = string([]rune(label)[:80])
+		}
+		comps = append(comps, linkButtonComponent{
+			Type:  2,
+			Style: 5,
+			Label: label,
+			URL:   target,
+		})
+		if len(comps) == 5 {
+			break
+		}
+	}
+	if len(comps) == 0 {
+		return nil
+	}
+	return []actionRow{{Type: 1, Components: comps}}
+}
+
 // WebhookPayload adalah badan JSON untuk Discord Webhook API.
 type WebhookPayload struct {
-	Username string  `json:"username,omitempty"`
-	Embeds   []Embed `json:"embeds"`
+	Username   string      `json:"username,omitempty"`
+	Embeds     []Embed     `json:"embeds"`
+	Components []actionRow `json:"components,omitempty"`
 }
 
 // RecapItem memuat satu sinyal yang terkirim ke Discord beserta status evaluasi terkininya.
@@ -191,6 +238,46 @@ func (c *Client) SendEmbedWithMeta(ctx context.Context, webhookURL string, embed
 	respBody, err := c.doWithRetry(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
 		return SendResult{}, err
+	}
+
+	var created struct {
+		ID        string `json:"id"`
+		ChannelID string `json:"channel_id"`
+	}
+	_ = json.Unmarshal(respBody, &created)
+	return SendResult{MessageID: created.ID, ChannelID: created.ChannelID}, nil
+}
+
+// SendEmbedWithButtons mengirim satu embed beserta baris Link Button Discord
+// (style=5). Jika webhook non-bot menolak with_components=true, otomatis fallback
+// ke SendEmbedWithMeta agar notifikasi tetap terkirim.
+func (c *Client) SendEmbedWithButtons(ctx context.Context, webhookURL string, embed Embed, buttons []LinkButton) (SendResult, error) {
+	rows := buildLinkActionRows(buttons)
+	if len(rows) == 0 {
+		return c.SendEmbedWithMeta(ctx, webhookURL, embed)
+	}
+	if err := ValidateWebhookURL(webhookURL); err != nil {
+		return SendResult{}, err
+	}
+	endpoint := strings.TrimSpace(webhookURL)
+	if strings.Contains(endpoint, "?") {
+		endpoint += "&wait=true&with_components=true"
+	} else {
+		endpoint += "?wait=true&with_components=true"
+	}
+
+	body, err := json.Marshal(WebhookPayload{
+		Username:   "ILA Platform",
+		Embeds:     []Embed{embed},
+		Components: rows,
+	})
+	if err != nil {
+		return SendResult{}, fmt.Errorf("marshal embed tombol discord: %w", err)
+	}
+
+	respBody, err := c.doWithRetry(ctx, http.MethodPost, endpoint, body)
+	if err != nil {
+		return c.SendEmbedWithMeta(ctx, webhookURL, embed)
 	}
 
 	var created struct {
@@ -581,6 +668,40 @@ func (c *Client) EditEmbed(ctx context.Context, webhookURL, messageID string, em
 
 	_, err = c.doWithRetry(ctx, http.MethodPatch, endpoint, body)
 	return err
+}
+
+// EditEmbedWithButtons memperbarui embed beserta Link Button-nya. Jika webhook
+// non-bot menolak with_components=true, otomatis fallback ke EditEmbed.
+func (c *Client) EditEmbedWithButtons(ctx context.Context, webhookURL, messageID string, embed Embed, buttons []LinkButton) error {
+	rows := buildLinkActionRows(buttons)
+	if len(rows) == 0 {
+		return c.EditEmbed(ctx, webhookURL, messageID, embed)
+	}
+	if err := ValidateWebhookURL(webhookURL); err != nil {
+		return err
+	}
+	msgID := strings.TrimSpace(messageID)
+	if msgID == "" {
+		return fmt.Errorf("message_id kosong")
+	}
+	base := strings.TrimRight(strings.SplitN(strings.TrimSpace(webhookURL), "?", 2)[0], "/")
+	endpoint := base + "/messages/" + msgID + "?with_components=true"
+
+	body, err := json.Marshal(struct {
+		Embeds     []Embed     `json:"embeds"`
+		Components []actionRow `json:"components"`
+	}{
+		Embeds:     []Embed{embed},
+		Components: rows,
+	})
+	if err != nil {
+		return fmt.Errorf("marshal edit embed tombol discord: %w", err)
+	}
+
+	if _, err := c.doWithRetry(ctx, http.MethodPatch, endpoint, body); err != nil {
+		return c.EditEmbed(ctx, webhookURL, messageID, embed)
+	}
+	return nil
 }
 
 // FetchWebhookMeta membaca guild_id dan channel_id dari endpoint webhook Discord.

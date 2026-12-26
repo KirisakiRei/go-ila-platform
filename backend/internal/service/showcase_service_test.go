@@ -25,6 +25,7 @@ type fakeShowcaseStore struct {
 	openPos     []model.Position
 	closedPos   []model.Position
 	signals     map[string]*model.Signal
+	broadcasts  map[string]*model.DiscordBroadcast
 	posts       map[string]model.ShowcaseDiscordPost
 	pendingSlot string
 	pendingEnc  string
@@ -32,12 +33,13 @@ type fakeShowcaseStore struct {
 
 func newFakeShowcaseStore() *fakeShowcaseStore {
 	return &fakeShowcaseStore{
-		showcases: make(map[string]model.PublicShowcase),
-		accounts:  make(map[string]model.BrokerAccount),
-		states:    make(map[string]*model.BrokerAccountState),
-		sessions:  make(map[string]*model.ConnectorSession),
-		signals:   make(map[string]*model.Signal),
-		posts:     make(map[string]model.ShowcaseDiscordPost),
+		showcases:  make(map[string]model.PublicShowcase),
+		accounts:   make(map[string]model.BrokerAccount),
+		states:     make(map[string]*model.BrokerAccountState),
+		sessions:   make(map[string]*model.ConnectorSession),
+		signals:    make(map[string]*model.Signal),
+		broadcasts: make(map[string]*model.DiscordBroadcast),
+		posts:      make(map[string]model.ShowcaseDiscordPost),
 	}
 }
 
@@ -192,30 +194,49 @@ func (f *fakeShowcaseStore) UpsertDiscordPost(_ context.Context, post *model.Sho
 	return nil
 }
 
+func (f *fakeShowcaseStore) FindSignalDiscordBroadcast(_ context.Context, pos model.Position) (*model.DiscordBroadcast, error) {
+	if b, ok := f.broadcasts[pos.SourceSignalID]; ok {
+		return b, nil
+	}
+	return nil, nil
+}
+
 func (f *fakeShowcaseStore) FindPendingVPSJobPayload(_ context.Context, _ string) (string, string, error) {
 	return f.pendingSlot, f.pendingEnc, nil
 }
 
 type fakeShowcaseDiscord struct {
-	sent   []discord.Embed
-	edited []struct {
+	sent        []discord.Embed
+	sentButtons [][]discord.LinkButton
+	edited      []struct {
 		messageID string
 		embed     discord.Embed
+		buttons   []discord.LinkButton
 	}
 	nextID int
 }
 
 func (d *fakeShowcaseDiscord) SendEmbedWithMeta(_ context.Context, _ string, embed discord.Embed) (discord.SendResult, error) {
+	return d.SendEmbedWithButtons(context.Background(), "", embed, nil)
+}
+
+func (d *fakeShowcaseDiscord) SendEmbedWithButtons(_ context.Context, _ string, embed discord.Embed, buttons []discord.LinkButton) (discord.SendResult, error) {
 	d.nextID++
 	d.sent = append(d.sent, embed)
+	d.sentButtons = append(d.sentButtons, buttons)
 	return discord.SendResult{MessageID: "msg-" + string(rune('0'+d.nextID))}, nil
 }
 
 func (d *fakeShowcaseDiscord) EditEmbed(_ context.Context, _ string, messageID string, embed discord.Embed) error {
+	return d.EditEmbedWithButtons(context.Background(), "", messageID, embed, nil)
+}
+
+func (d *fakeShowcaseDiscord) EditEmbedWithButtons(_ context.Context, _ string, messageID string, embed discord.Embed, buttons []discord.LinkButton) error {
 	d.edited = append(d.edited, struct {
 		messageID string
 		embed     discord.Embed
-	}{messageID: messageID, embed: embed})
+		buttons   []discord.LinkButton
+	}{messageID: messageID, embed: embed, buttons: buttons})
 	return nil
 }
 
@@ -438,9 +459,17 @@ func TestShowcaseDiscordOpsi1LifecycleAndIdempotency(t *testing.T) {
 		SyncDiscord: true,
 	})
 
+	store.broadcasts["sig-xau-1"] = &model.DiscordBroadcast{
+		SignalID:  "sig-xau-1",
+		GuildID:   "1483874733727678564",
+		ChannelID: "1580091750792564787",
+		MessageID: "1585601697210695763",
+	}
+
 	pos := &model.Position{
 		Base:            model.Base{ID: "pos-1"},
 		BrokerAccountID: "acc-1",
+		SourceSignalID:  "sig-xau-1",
 		Symbol:          "XAUUSD",
 		Direction:       "BUY",
 		TicketNumber:    "778899",
@@ -455,10 +484,15 @@ func TestShowcaseDiscordOpsi1LifecycleAndIdempotency(t *testing.T) {
 		OpenedAt:        now,
 	}
 
-	// 1. OPEN -> kirim 1 kartu OPEN
+	// 1. OPEN -> kirim 1 kartu OPEN + 2 tombol (sinyal asal + live showcase)
 	svc.OnPositionOpened(pos)
 	if len(dc.sent) != 1 || !strings.Contains(dc.sent[0].Title, "OPEN BUY") {
 		t.Fatalf("expected 1 OPEN embed, got %+v", dc.sent)
+	}
+	if len(dc.sentButtons[0]) != 2 ||
+		dc.sentButtons[0][0].Label != "Lihat Sinyal di #ila-signals" ||
+		dc.sentButtons[0][0].URL != "https://discord.com/channels/1483874733727678564/1580091750792564787/1585601697210695763" {
+		t.Fatalf("expected signal jump button on OPEN, got %+v", dc.sentButtons[0])
 	}
 
 	// 2. BE -> edit kartu OPEN asli
@@ -486,10 +520,28 @@ func TestShowcaseDiscordOpsi1LifecycleAndIdempotency(t *testing.T) {
 	if len(dc.sent) != 2 || !strings.Contains(dc.sent[1].Title, "HASIL TRADE") {
 		t.Fatalf("expected new summary embed on CLOSE, got %+v", dc.sent)
 	}
+	if len(dc.sentButtons[1]) != 2 || dc.sentButtons[1][0].Label != "Lihat Sinyal Asal" {
+		t.Fatalf("expected closed signal jump button, got %+v", dc.sentButtons[1])
+	}
 
 	// 4. Duplicate CLOSE -> idempoten, tidak boleh kirim ulang
 	svc.OnPositionClosed(pos)
 	if len(dc.sent) != 2 || len(dc.edited) != 2 {
 		t.Fatalf("expected idempotent CLOSE, got sent=%d edited=%d", len(dc.sent), len(dc.edited))
+	}
+
+	// 5. Posisi tanpa broadcast #ila-signals -> tombol sinyal otomatis disembunyikan (hanya 1 tombol showcase)
+	posNoSig := &model.Position{
+		Base:            model.Base{ID: "pos-2"},
+		BrokerAccountID: "acc-1",
+		SourceSignalID:  "sig-unbroadcasted",
+		Symbol:          "XAUUSD",
+		Direction:       "SELL",
+		Status:          model.PositionStatusOpen,
+		OpenedAt:        now.Add(time.Hour),
+	}
+	svc.OnPositionOpened(posNoSig)
+	if len(dc.sentButtons) != 3 || len(dc.sentButtons[2]) != 1 || dc.sentButtons[2][0].Label != "Pantau Chart & Performa" {
+		t.Fatalf("expected only showcase button when signal not broadcasted, got %+v", dc.sentButtons[2])
 	}
 }

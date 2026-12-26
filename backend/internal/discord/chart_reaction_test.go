@@ -257,3 +257,63 @@ func TestSendEmbedWithAttachmentMultipart(t *testing.T) {
 		t.Fatalf("file lampiran tidak cocok: name=%q len=%d", gotFilename, len(gotFile))
 	}
 }
+
+func TestSendEmbedWithButtonsAndFallback(t *testing.T) {
+	var seenQueries []string
+	var seenComponents int
+	rejectWithComponents := false
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenQueries = append(seenQueries, r.URL.RawQuery)
+		var payload WebhookPayload
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		if r.URL.Query().Get("with_components") == "true" {
+			if rejectWithComponents {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"message":"cannot send components"}`))
+				return
+			}
+			if len(payload.Components) == 1 {
+				seenComponents = len(payload.Components[0].Components)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"msg-btn-1","channel_id":"ch-1"}`))
+	}))
+	defer srv.Close()
+
+	tr := &http.Transport{}
+	httpClient := &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			clone := req.Clone(req.Context())
+			target, _ := url.Parse(srv.URL)
+			clone.URL.Scheme = target.Scheme
+			clone.URL.Host = target.Host
+			return tr.RoundTrip(clone)
+		}),
+	}
+	client := NewClient(httpClient)
+	btns := []LinkButton{
+		{Label: "Lihat Sinyal di #ila-signals", URL: "https://discord.com/channels/1/2/3"},
+		{Label: "Pantau Chart & Performa", URL: "https://app.ilatrading.com/live/demo-1k"},
+	}
+
+	res, err := client.SendEmbedWithButtons(context.Background(), "https://discord.com/api/webhooks/123/secret", Embed{Title: "OPEN BUY · XAUUSD"}, btns)
+	if err != nil {
+		t.Fatalf("SendEmbedWithButtons gagal: %v", err)
+	}
+	if res.MessageID != "msg-btn-1" || seenComponents != 2 {
+		t.Fatalf("hasil tidak sesuai: res=%+v components=%d", res, seenComponents)
+	}
+
+	// Uji fallback ketika webhook non-bot menolak with_components=true.
+	rejectWithComponents = true
+	seenQueries = nil
+	res2, err := client.SendEmbedWithButtons(context.Background(), "https://discord.com/api/webhooks/123/secret", Embed{Title: "OPEN BUY · XAUUSD"}, btns)
+	if err != nil {
+		t.Fatalf("fallback tanpa components gagal: %v", err)
+	}
+	if res2.MessageID != "msg-btn-1" || len(seenQueries) != 2 || seenQueries[1] != "wait=true" {
+		t.Fatalf("expected fallback to wait=true, got queries=%v", seenQueries)
+	}
+}

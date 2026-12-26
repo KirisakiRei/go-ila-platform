@@ -274,6 +274,51 @@ func (r *ShowcaseRepository) FindSignalBySignalID(ctx context.Context, signalID 
 	return &sig, nil
 }
 
+// FindSignalDiscordBroadcast mencari pesan asal sinyal di #ila-signals agar kartu
+// Live Showcase dapat menyertakan tombol loncat langsung ke pesan sinyal tersebut.
+func (r *ShowcaseRepository) FindSignalDiscordBroadcast(ctx context.Context, pos model.Position) (*model.DiscordBroadcast, error) {
+	var row model.DiscordBroadcast
+	if sigID := strings.TrimSpace(pos.SourceSignalID); sigID != "" {
+		err := r.db.WithContext(ctx).
+			Where("signal_id = ? AND guild_id <> '' AND channel_id <> '' AND message_id <> ''", sigID).
+			First(&row).Error
+		if err == nil {
+			return &row, nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+	}
+
+	// Fallback lintas feed: cocokan pair, arah, dan time cycle dalam jendela +-15 menit.
+	sym := strings.ToUpper(strings.TrimSpace(pos.Symbol))
+	dir := strings.ToUpper(strings.TrimSpace(pos.Direction))
+	htf := strings.ToUpper(strings.TrimSpace(pos.Htf))
+	ltf := strings.ToUpper(strings.TrimSpace(pos.Ltf))
+	if sym == "" || dir == "" || pos.OpenedAt.IsZero() {
+		return nil, nil
+	}
+
+	from := pos.OpenedAt.Add(-15 * time.Minute)
+	to := pos.OpenedAt.Add(15 * time.Minute)
+	q := r.db.WithContext(ctx).
+		Where("UPPER(symbol) = ? AND UPPER(direction) = ? AND guild_id <> '' AND channel_id <> '' AND message_id <> '' AND sent_at BETWEEN ? AND ?",
+			sym, dir, from, to)
+	if htf != "" {
+		q = q.Where("UPPER(htf) = ?", htf)
+	}
+	if ltf != "" {
+		q = q.Where("UPPER(ltf) = ?", ltf)
+	}
+	if err := q.Order("sent_at DESC").First(&row).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &row, nil
+}
+
 func (r *ShowcaseRepository) FindDiscordPost(ctx context.Context, showcaseID, positionID string) (*model.ShowcaseDiscordPost, error) {
 	var post model.ShowcaseDiscordPost
 	err := r.db.WithContext(ctx).

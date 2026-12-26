@@ -63,6 +63,7 @@ type ShowcaseStore interface {
 	ListClosedPositionsPaginated(ctx context.Context, accountID string, startedAt time.Time, filter repository.ShowcaseTradesFilter) ([]model.Position, int64, error)
 	FindShowcasePositionByID(ctx context.Context, accountID string, startedAt time.Time, positionID string) (*model.Position, error)
 	FindSignalBySignalID(ctx context.Context, signalID string) (*model.Signal, error)
+	FindSignalDiscordBroadcast(ctx context.Context, pos model.Position) (*model.DiscordBroadcast, error)
 	FindDiscordPost(ctx context.Context, showcaseID, positionID string) (*model.ShowcaseDiscordPost, error)
 	UpsertDiscordPost(ctx context.Context, post *model.ShowcaseDiscordPost) error
 	FindPendingVPSJobPayload(ctx context.Context, accountID string) (string, string, error)
@@ -72,6 +73,8 @@ type ShowcaseStore interface {
 type ShowcaseDiscordClient interface {
 	SendEmbedWithMeta(ctx context.Context, webhookURL string, embed discord.Embed) (discord.SendResult, error)
 	EditEmbed(ctx context.Context, webhookURL, messageID string, embed discord.Embed) error
+	SendEmbedWithButtons(ctx context.Context, webhookURL string, embed discord.Embed, buttons []discord.LinkButton) (discord.SendResult, error)
+	EditEmbedWithButtons(ctx context.Context, webhookURL, messageID string, embed discord.Embed, buttons []discord.LinkButton) error
 }
 
 // ShowcaseCandleFetcher menarik candle live untuk grafik posisi OPEN atau fallback CLOSED.
@@ -692,7 +695,8 @@ func (s *showcaseService) handlePositionOpened(ctx context.Context, pos model.Po
 		}
 
 		embed := s.buildOpenEmbed(sc, pos, "")
-		res, err := s.discordClient.SendEmbedWithMeta(ctx, webhookURL, embed)
+		buttons := s.buildShowcaseButtons(sc, s.resolveSignalJumpURL(ctx, pos), false)
+		res, err := s.discordClient.SendEmbedWithButtons(ctx, webhookURL, embed, buttons)
 		if err != nil {
 			s.logger.Warn("gagal kirim Discord OPEN showcase", "slug", sc.Slug, "position_id", pos.ID, "error", err.Error())
 			continue
@@ -725,7 +729,8 @@ func (s *showcaseService) handlePositionUpdated(ctx context.Context, pos model.P
 		}
 		note := buildProtectionNote(pos, eventType, sc.Currency)
 		embed := s.buildOpenEmbed(sc, pos, note)
-		if err := s.discordClient.EditEmbed(ctx, webhookURL, post.OpenMessageID, embed); err != nil {
+		buttons := s.buildShowcaseButtons(sc, s.resolveSignalJumpURL(ctx, pos), false)
+		if err := s.discordClient.EditEmbedWithButtons(ctx, webhookURL, post.OpenMessageID, embed, buttons); err != nil {
 			s.logger.Warn("gagal edit Discord UPDATE showcase", "slug", sc.Slug, "position_id", pos.ID, "error", err.Error())
 		}
 	}
@@ -751,20 +756,21 @@ func (s *showcaseService) handlePositionClosed(ctx context.Context, pos model.Po
 			continue
 		}
 
-		// Hitung saldo terbaru untuk ditampilkan di ringkasan CLOSE.
+		// Hitung saldo terbaru & tautan sinyal asal sekali untuk kedua pesan CLOSE.
 		updatedBalance, totalNetPct := s.resolveUpdatedBalance(ctx, sc)
+		closedButtons := s.buildShowcaseButtons(sc, s.resolveSignalJumpURL(ctx, pos), true)
 
 		// Opsi 1 langkah A: edit kartu OPEN asli dengan warna & status akhir jika ada.
 		if post != nil && post.OpenMessageID != "" {
 			edited := s.buildClosedEditEmbed(sc, pos)
-			if editErr := s.discordClient.EditEmbed(ctx, webhookURL, post.OpenMessageID, edited); editErr != nil {
+			if editErr := s.discordClient.EditEmbedWithButtons(ctx, webhookURL, post.OpenMessageID, edited, closedButtons); editErr != nil {
 				s.logger.Warn("gagal edit kartu OPEN saat CLOSE showcase", "slug", sc.Slug, "position_id", pos.ID, "error", editErr.Error())
 			}
 		}
 
 		// Opsi 1 langkah B: kirim 1 pesan ringkasan hasil real baru di bawah channel.
 		summaryEmbed := s.buildClosedSummaryEmbed(sc, pos, updatedBalance, totalNetPct)
-		res, sendErr := s.discordClient.SendEmbedWithMeta(ctx, webhookURL, summaryEmbed)
+		res, sendErr := s.discordClient.SendEmbedWithButtons(ctx, webhookURL, summaryEmbed, closedButtons)
 		if sendErr != nil {
 			s.logger.Warn("gagal kirim Discord CLOSE summary showcase", "slug", sc.Slug, "position_id", pos.ID, "error", sendErr.Error())
 			continue
@@ -810,6 +816,45 @@ func (s *showcaseService) resolveUpdatedBalance(ctx context.Context, sc model.Pu
 
 // --- Embed Builders (Opsi 1) ---
 
+func (s *showcaseService) resolveSignalJumpURL(ctx context.Context, pos model.Position) string {
+	b, err := s.store.FindSignalDiscordBroadcast(ctx, pos)
+	if err != nil || b == nil {
+		return ""
+	}
+	g := strings.TrimSpace(b.GuildID)
+	ch := strings.TrimSpace(b.ChannelID)
+	msg := strings.TrimSpace(b.MessageID)
+	if g == "" || ch == "" || msg == "" {
+		return ""
+	}
+	return fmt.Sprintf("https://discord.com/channels/%s/%s/%s", g, ch, msg)
+}
+
+func (s *showcaseService) buildShowcaseButtons(sc model.PublicShowcase, signalURL string, closed bool) []discord.LinkButton {
+	buttons := make([]discord.LinkButton, 0, 2)
+	if signalURL != "" {
+		label := "Lihat Sinyal di #ila-signals"
+		if closed {
+			label = "Lihat Sinyal Asal"
+		}
+		buttons = append(buttons, discord.LinkButton{
+			Label: label,
+			URL:   signalURL,
+		})
+	}
+	if pubURL := s.buildPublicURL(sc); pubURL != "" {
+		label := "Pantau Chart & Performa"
+		if closed {
+			label = "Lihat Chart & Ekuitas"
+		}
+		buttons = append(buttons, discord.LinkButton{
+			Label: label,
+			URL:   pubURL,
+		})
+	}
+	return buttons
+}
+
 func (s *showcaseService) buildOpenEmbed(sc model.PublicShowcase, pos model.Position, protectionNote string) discord.Embed {
 	side := strings.ToUpper(strings.TrimSpace(pos.Direction))
 	color := showcaseColorBuy
@@ -823,13 +868,11 @@ func (s *showcaseService) buildOpenEmbed(sc model.PublicShowcase, pos model.Posi
 	}
 
 	cycle := formatCycleLabel(pos.Htf, pos.Ltf)
-	publicURL := s.buildPublicURL(sc)
 
 	desc := fmt.Sprintf("Posisi baru dibuka di **%s**.", sc.Title)
 	if protectionNote != "" {
 		desc += "\n\n" + protectionNote
 	}
-	desc += fmt.Sprintf("\n\n[Pantau chart dan performa](%s)", publicURL)
 
 	riskText := fmt.Sprintf("%.2f lot", pos.LotSize)
 	if pos.RiskPercent > 0 {
@@ -863,7 +906,6 @@ func (s *showcaseService) buildOpenEmbed(sc model.PublicShowcase, pos model.Posi
 func (s *showcaseService) buildClosedEditEmbed(sc model.PublicShowcase, pos model.Position) discord.Embed {
 	color, statusLabel := outcomeStyle(pos)
 	cur := fallbackStr(pos.Currency, sc.Currency)
-	publicURL := s.buildPublicURL(sc)
 
 	pnlText := formatSignedMoney(pos.ProfitLoss, cur)
 	if sc.InitialBalance > 0 {
@@ -886,7 +928,7 @@ func (s *showcaseService) buildClosedEditEmbed(sc model.PublicShowcase, pos mode
 
 	return discord.Embed{
 		Title:       fmt.Sprintf("%s · %s %s", statusLabel, strings.ToUpper(pos.Direction), strings.ToUpper(pos.Symbol)),
-		Description: fmt.Sprintf("Posisi di **%s** sudah ditutup.\n\n[Lihat chart dan detail transaksi](%s)", sc.Title, publicURL),
+		Description: fmt.Sprintf("Posisi di **%s** sudah ditutup.", sc.Title),
 		Color:       color,
 		Fields:      fields,
 		Footer:      &discord.EmbedFooter{Text: fmt.Sprintf("%s · Selesai", sc.Title)},
@@ -897,7 +939,6 @@ func (s *showcaseService) buildClosedEditEmbed(sc model.PublicShowcase, pos mode
 func (s *showcaseService) buildClosedSummaryEmbed(sc model.PublicShowcase, pos model.Position, updatedBalance, totalNetPct float64) discord.Embed {
 	color, statusLabel := outcomeStyle(pos)
 	cur := fallbackStr(pos.Currency, sc.Currency)
-	publicURL := s.buildPublicURL(sc)
 
 	tradePct := 0.0
 	if sc.InitialBalance > 0 {
@@ -920,7 +961,7 @@ func (s *showcaseService) buildClosedSummaryEmbed(sc model.PublicShowcase, pos m
 
 	return discord.Embed{
 		Title:       fmt.Sprintf("HASIL TRADE · %s · %s %s", statusLabel, strings.ToUpper(pos.Direction), strings.ToUpper(pos.Symbol)),
-		Description: fmt.Sprintf("Posisi di **%s** selesai ditutup.\n\n[Lihat kurva ekuitas dan chart lengkap](%s)", sc.Title, publicURL),
+		Description: fmt.Sprintf("Posisi di **%s** selesai ditutup.", sc.Title),
 		Color:       color,
 		Fields:      fields,
 		Footer:      &discord.EmbedFooter{Text: fmt.Sprintf("%s · %s", sc.Title, fallbackStr(sc.BrokerDisplayName, "MT5"))},
