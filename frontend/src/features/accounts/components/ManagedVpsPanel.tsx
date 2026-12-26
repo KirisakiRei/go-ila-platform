@@ -193,9 +193,14 @@ export function ManagedVpsPanel({
 
         {slot && !effectiveFormOpen && (
           <div className="flex flex-wrap items-center gap-1.5">
-            {needsCredFix && (
-              <Button size="sm" variant="default" className="h-8 text-xs" onClick={openForm}>
-                Perbaiki Login
+            {slot.status !== 'DESTROYING' && (
+              <Button
+                size="sm"
+                variant={needsCredFix ? 'default' : 'outline'}
+                className="h-8 text-xs"
+                onClick={openForm}
+              >
+                {needsCredFix ? 'Perbaiki Login' : 'Ubah Login'}
               </Button>
             )}
             <Button

@@ -6,8 +6,11 @@ package httpx
 // atau istilah internal seperti "invalid request payload" di layar.
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	"ila/backend/pkg/apperror"
 )
 
 // Keluaran validator diterjemahkan menjadi kalimat biasa.
@@ -100,5 +103,13 @@ func TestWrapValidationTidakBocorIstilahInternal(t *testing.T) {
 func TestPesanValidasiKosong(t *testing.T) {
 	if hasil := PesanValidasi(""); hasil != "" {
 		t.Fatalf("pesan kosong harus tetap kosong, dapat %q", hasil)
+	}
+}
+
+func TestBersihkanPesanHapusSentinel(t *testing.T) {
+	err := errors.Join(apperror.ErrServiceUnavailable, errors.New("seluruh slot server VPS MT5 sedang penuh"))
+	got := BersihkanPesan(err.Error(), "SERVICE_UNAVAILABLE")
+	if got != "seluruh slot server VPS MT5 sedang penuh" {
+		t.Fatalf("sentinel masih bocor: %q", got)
 	}
 }

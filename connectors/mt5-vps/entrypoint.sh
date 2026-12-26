@@ -105,7 +105,10 @@ watch_journal() {
 
 watch_journal &
 
-MT5_ARGS=("/portable")
+# Clear cached LiveUpdate staging binaries so Wine terminal64 does not exit/restart-loop.
+rm -rf "$WINEPREFIX/drive_c/users/ila/AppData/Roaming/MetaQuotes/Terminal"/*/liveupdate 2>/dev/null || true
+
+MT5_ARGS=("/portable" "/skipupdate")
 if [ -f "$RUN_DIR/startup.ini" ]; then
     MT5_ARGS+=("/config:Z:\\run\\ila\\startup.ini")
 fi
