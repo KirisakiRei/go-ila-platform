@@ -84,6 +84,7 @@ type TradeManagementStat struct {
 	BreakevenTrades    int       `gorm:"not null;default:0" json:"breakeven_trades"`
 	LossTrades         int       `gorm:"not null;default:0" json:"loss_trades"`
 	WinRate            float64   `gorm:"type:numeric(5,2);not null;default:0" json:"win_rate"`
+	TotalR             float64   `gorm:"type:numeric(8,2);not null;default:0" json:"total_r"`
 	AvgR               float64   `gorm:"type:numeric(6,3);not null;default:0" json:"avg_r"`
 	ExpectancyScore    float64   `gorm:"type:numeric(8,4);not null;default:0" json:"expectancy_score"`
 	IsOfficial         bool      `gorm:"not null;default:false" json:"is_official"`

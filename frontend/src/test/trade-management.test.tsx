@@ -172,7 +172,7 @@ describe('TradeManagementSection', () => {
     expect(idxEntry).toBeLessThan(idxSL)
   })
 
-  it('rak komunitas memuat statistik, membuka Modal Lihat Semua, Intip, dan Terapkan', async () => {
+  it('rak komunitas memuat statistik Total R, membuka Modal Lihat Semua, Detail, dan Terapkan tanpa status aktif ganda', async () => {
     const hash4 = computeTradeManagementHash(
       4,
       [{ trigger_r: 1, move_sl_to_r: 0 }],
@@ -186,6 +186,7 @@ describe('TradeManagementSection', () => {
           rank: 1,
           total_ranked: 4,
           win_rate: 66.7,
+          total_r: 40.8,
           avg_r: 0.85,
           total_trades: 48,
           active_account_count: 9,
@@ -207,6 +208,7 @@ describe('TradeManagementSection', () => {
             sl_rules: [{ trigger_r: 1, move_sl_to_r: 0 }],
             partial_rules: [{ trigger_r: 2, percent: 50 }],
             win_rate: 66.7,
+            total_r: 40.8,
             avg_r: 0.85,
             total_trades: 48,
             win_trades: 32,
@@ -236,6 +238,7 @@ describe('TradeManagementSection', () => {
 
     await waitFor(() => {
       expect(screen.getByText('66.7% WR')).toBeInTheDocument()
+      expect(screen.getByText('+40.8R')).toBeInTheDocument()
     })
 
     // Buka Modal Lihat Semua
@@ -244,12 +247,12 @@ describe('TradeManagementSection', () => {
       expect(screen.getByText('Setelan Populer Komunitas')).toBeInTheDocument()
     })
 
-    // Klik Intip untuk melihat rincian Menang/BE/Kalah
-    const intipBtn = await screen.findByRole('button', { name: /Intip/i })
-    fireEvent.click(intipBtn)
+    // Klik Detail untuk melihat rincian Menang/BE/Kalah
+    const detailBtn = await screen.findByRole('button', { name: /Detail/i })
+    fireEvent.click(detailBtn)
     expect(screen.getByText(/Menang:/i)).toBeInTheDocument()
 
-    // Klik Terapkan di dalam modal -> menutup modal dan mengisi form
+    // Klik Terapkan di dalam modal -> menutup modal, mengisi form, dan menandai tombol aktif disabled tanpa badge ganda
     const dialog = screen.getByRole('dialog')
     const applyBtns = Array.from(dialog.querySelectorAll('button')).filter(
       (b) => b.textContent?.trim() === 'Terapkan',
@@ -259,5 +262,7 @@ describe('TradeManagementSection', () => {
       expect(screen.queryByText('Setelan Populer Komunitas')).not.toBeInTheDocument()
     })
     expect(readState().targetRR).toBe(4)
+    expect(screen.queryByText('Sedang Dipakai')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /sedang dipakai/i })).toBeDisabled()
   })
 })

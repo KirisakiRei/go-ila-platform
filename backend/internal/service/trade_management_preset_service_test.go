@@ -118,6 +118,7 @@ func TestTradeManagementPresetService_SampleThresholdAndCurrentHash(t *testing.T
 				WinTrades:          16,
 				LossTrades:         8,
 				WinRate:            66.67,
+				TotalR:             20.4,
 				AvgR:               0.85,
 				ExpectancyScore:    0.72,
 				ActiveAccountCount: 5,
@@ -134,6 +135,7 @@ func TestTradeManagementPresetService_SampleThresholdAndCurrentHash(t *testing.T
 				TotalTrades:        2,
 				WinTrades:          2,
 				WinRate:            100.0,
+				TotalR:             5.0,
 				AvgR:               2.5,
 				ExpectancyScore:    0.55,
 				ActiveAccountCount: 1,
@@ -178,11 +180,27 @@ func TestTradeManagementPresetService_SampleThresholdAndCurrentHash(t *testing.T
 	if err != nil {
 		t.Fatalf("ListPresets full: %v", err)
 	}
-	if full.CurrentConfig == nil || full.CurrentConfig.Rank != 1 || full.CurrentConfig.TotalTrades != 24 {
-		t.Fatalf("CurrentConfig = %+v, want rank 1 with 24 trades", full.CurrentConfig)
+	if full.CurrentConfig == nil || full.CurrentConfig.Rank != 1 || full.CurrentConfig.TotalTrades != 24 || full.CurrentConfig.TotalR != 20.4 {
+		t.Fatalf("CurrentConfig = %+v, want rank 1 with 24 trades and total_r=20.4", full.CurrentConfig)
 	}
-	if full.Items[0].TradeMgmtHash != hash4 {
-		t.Fatalf("qualified preset must sort above 2-trade 100%% WR sample; got %+v", full.Items[0])
+	if full.Items[0].TradeMgmtHash != hash4 || full.Items[0].TotalR != 20.4 {
+		t.Fatalf("qualified preset must sort above 2-trade 100%% WR sample with total_r=20.4; got %+v", full.Items[0])
+	}
+
+	// 3. Sort total_r memberi badge #1 Total R.
+	byTotalR, _, err := svc.ListPresets(context.Background(), dto.TradeManagementPresetsQuery{
+		Page:    1,
+		PerPage: 10,
+		Symbol:  "XAUUSD",
+		Htf:     "H4",
+		Ltf:     "M15",
+		Sort:    "total_r",
+	})
+	if err != nil {
+		t.Fatalf("ListPresets sort=total_r: %v", err)
+	}
+	if len(byTotalR.Items) == 0 || byTotalR.Items[0].TradeMgmtHash != hash4 || byTotalR.Items[0].Badge != "#1 Total R" {
+		t.Fatalf("sort=total_r rank #1 = %+v, want hash %s badge #1 Total R", byTotalR.Items[0], hash4)
 	}
 	if meta.TotalItems < 2 {
 		t.Fatalf("meta.TotalItems = %d, want >= 2", meta.TotalItems)

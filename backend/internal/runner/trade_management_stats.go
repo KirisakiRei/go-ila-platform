@@ -190,9 +190,11 @@ func RefreshTradeManagementStats(
 			continue
 		}
 		winRate := 0.0
+		totalR := 0.0
 		avgR := 0.0
 		if acc.totalTrades > 0 {
 			winRate = math.Round((float64(acc.winTrades)/float64(acc.totalTrades))*10000) / 100
+			totalR = math.Round(acc.sumOutcomeR*100) / 100
 			avgR = math.Round((acc.sumOutcomeR/float64(acc.totalTrades))*1000) / 1000
 		}
 		activeCount := len(acc.activeAccounts)
@@ -219,6 +221,7 @@ func RefreshTradeManagementStats(
 			BreakevenTrades:    acc.beTrades,
 			LossTrades:         acc.lossTrades,
 			WinRate:            winRate,
+			TotalR:             totalR,
 			AvgR:               avgR,
 			ExpectancyScore:    score,
 			IsOfficial:         isOfficial,

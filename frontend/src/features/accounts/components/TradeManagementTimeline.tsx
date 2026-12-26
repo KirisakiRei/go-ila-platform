@@ -7,6 +7,7 @@ type TradeManagementTimelineProps = {
   targetRR: number | null
   slRules: SLMoveRule[]
   partialRules: PartialCloseRule[]
+  embedded?: boolean
 }
 
 type TimelineEvent = {
@@ -29,6 +30,7 @@ export function TradeManagementTimeline({
   targetRR,
   slRules,
   partialRules,
+  embedded = false,
 }: TradeManagementTimelineProps) {
   const reduceMotion = useReducedMotion()
   const [openTipId, setOpenTipId] = useState<string | null>(null)
@@ -99,7 +101,11 @@ export function TradeManagementTimeline({
 
   return (
     <div
-      className="rounded-xl border border-border/80 bg-secondary/25 p-3.5 sm:p-4"
+      className={
+        embedded
+          ? 'border-t border-border/50 pt-3'
+          : 'rounded-xl border border-border/80 bg-secondary/25 p-3.5 sm:p-4'
+      }
       aria-label="Pratinjau jalur Trade Management"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">

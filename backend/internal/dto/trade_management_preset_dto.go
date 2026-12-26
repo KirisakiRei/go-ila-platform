@@ -11,7 +11,7 @@ type TradeManagementPresetsQuery struct {
 	Htf           string `form:"htf" binding:"omitempty,max=10"`
 	Ltf           string `form:"ltf" binding:"omitempty,max=10"`
 	Style         string `form:"style" binding:"omitempty,oneof=all official conservative balanced runner"`
-	Sort          string `form:"sort,default=recommended" binding:"omitempty,oneof=recommended popular winrate avg_r"`
+	Sort          string `form:"sort,default=recommended" binding:"omitempty,oneof=recommended popular winrate total_r avg_r"`
 	QualifiedOnly bool   `form:"qualified_only"`
 	CurrentHash   string `form:"current_hash" binding:"omitempty,max=32"`
 }
@@ -32,6 +32,7 @@ type TradeManagementCurrentConfig struct {
 	Rank               int     `json:"rank"`
 	TotalRanked        int     `json:"total_ranked"`
 	WinRate            float64 `json:"win_rate"`
+	TotalR             float64 `json:"total_r"`
 	AvgR               float64 `json:"avg_r"`
 	TotalTrades        int     `json:"total_trades"`
 	ActiveAccountCount int     `json:"active_account_count"`
@@ -52,6 +53,7 @@ type TradeManagementPresetItem struct {
 	SLRules            []model.SLMoveRule       `json:"sl_rules"`
 	PartialRules       []model.PartialCloseRule `json:"partial_rules"`
 	WinRate            float64                  `json:"win_rate"`
+	TotalR             float64                  `json:"total_r"`
 	AvgR               float64                  `json:"avg_r"`
 	TotalTrades        int                      `json:"total_trades"`
 	WinTrades          int                      `json:"win_trades"`

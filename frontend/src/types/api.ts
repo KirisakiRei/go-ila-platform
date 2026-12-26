@@ -418,7 +418,7 @@ export type TimeframeSwitchItem = {
 }
 
 export type TradeManagementPresetStyle = 'all' | 'official' | 'conservative' | 'balanced' | 'runner'
-export type TradeManagementPresetSort = 'recommended' | 'popular' | 'winrate' | 'avg_r'
+export type TradeManagementPresetSort = 'recommended' | 'popular' | 'winrate' | 'total_r'
 
 export type TradeManagementPresetsQuery = {
   page?: number
@@ -444,6 +444,7 @@ export type TradeManagementCurrentConfig = {
   rank: number
   total_ranked: number
   win_rate: number
+  total_r: number
   avg_r: number
   total_trades: number
   active_account_count: number
@@ -463,6 +464,7 @@ export type TradeManagementPresetItem = {
   sl_rules: SLMoveRule[]
   partial_rules: PartialCloseRule[]
   win_rate: number
+  total_r: number
   avg_r: number
   total_trades: number
   win_trades: number

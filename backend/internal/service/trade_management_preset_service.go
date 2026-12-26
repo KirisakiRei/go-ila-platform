@@ -48,6 +48,15 @@ func isStatQualified(st model.TradeManagementStat) bool {
 	return st.TotalTrades >= minQualifiedPresetTrades && st.UniqueAccountCount >= minQualifiedPresetAccounts
 }
 
+// resolveStatTotalR mengembalikan Total R persisten atau fallback avg_r * total_trades
+// agar baris lama sebelum siklus refresh runner berikutnya tetap akurat.
+func resolveStatTotalR(st model.TradeManagementStat) float64 {
+	if st.TotalR != 0 || st.TotalTrades <= 0 || st.AvgR == 0 {
+		return math.Round(st.TotalR*100) / 100
+	}
+	return math.Round(st.AvgR*float64(st.TotalTrades)*100) / 100
+}
+
 func buildCandidateFromStat(st model.TradeManagementStat, scopeHint string) (presetCandidate, bool) {
 	snap, ok := model.ParseTradeManagementSnapshot(st.SnapshotJSON)
 	if !ok {
@@ -208,6 +217,7 @@ func (s *tradeManagementPresetService) ListPresets(
 					Rank:               idx + 1,
 					TotalRanked:        totalRanked,
 					WinRate:            c.stat.WinRate,
+					TotalR:             resolveStatTotalR(c.stat),
 					AvgR:               c.stat.AvgR,
 					TotalTrades:        c.stat.TotalTrades,
 					ActiveAccountCount: c.stat.ActiveAccountCount,
@@ -271,6 +281,7 @@ func (s *tradeManagementPresetService) ListPresets(
 			SLRules:            slRules,
 			PartialRules:       partialRules,
 			WinRate:            c.stat.WinRate,
+			TotalR:             resolveStatTotalR(c.stat),
 			AvgR:               c.stat.AvgR,
 			TotalTrades:        c.stat.TotalTrades,
 			WinTrades:          c.stat.WinTrades,
@@ -456,12 +467,14 @@ func sortPresetCandidates(list []presetCandidate, sortBy string) {
 			if a.stat.TotalTrades != b.stat.TotalTrades {
 				return a.stat.TotalTrades > b.stat.TotalTrades
 			}
-		case "avg_r":
+		case "total_r", "avg_r":
 			if a.qualified != b.qualified {
 				return a.qualified
 			}
-			if math.Abs(a.stat.AvgR-b.stat.AvgR) > 1e-6 {
-				return a.stat.AvgR > b.stat.AvgR
+			aTotalR := resolveStatTotalR(a.stat)
+			bTotalR := resolveStatTotalR(b.stat)
+			if math.Abs(aTotalR-bTotalR) > 1e-6 {
+				return aTotalR > bTotalR
 			}
 			if a.stat.TotalTrades != b.stat.TotalTrades {
 				return a.stat.TotalTrades > b.stat.TotalTrades
@@ -516,8 +529,8 @@ func presetBadge(c presetCandidate, rank int, sortBy string) string {
 	switch sortBy {
 	case "winrate":
 		return fmt.Sprintf("#%d Winrate", rank)
-	case "avg_r":
-		return fmt.Sprintf("#%d Avg R", rank)
+	case "total_r", "avg_r":
+		return fmt.Sprintf("#%d Total R", rank)
 	case "popular":
 		return fmt.Sprintf("#%d Populer", rank)
 	default:

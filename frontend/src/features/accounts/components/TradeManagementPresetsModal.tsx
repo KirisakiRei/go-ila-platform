@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Check, ChevronDown, ChevronUp, Eye, RefreshCw, Sparkles, Trophy } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, RefreshCw, Sparkles, Trophy } from 'lucide-react'
 import { Button, Drawer, Pagination, Skeleton } from '@/components/ui'
 import { TradeManagementTimeline } from '@/features/accounts/components/TradeManagementTimeline'
 import {
   buildPresetChips,
   fallbackOfficialPresetItems,
-  type PresetChip,
+  fmtTotalR,
+  fmtWinRate,
+  PRESET_CHIP_TONE_CLASS,
+  resolvePresetTotalR,
 } from '@/features/accounts/lib/trade-management-hash'
 import type { PresetContextScope } from '@/features/accounts/components/PopularPresetsShelf'
 import { useTradeManagementPresets } from '@/lib/queries'
@@ -45,27 +48,10 @@ const SORT_OPTIONS: Array<{ value: TradeManagementPresetSort; label: string }> =
   { value: 'recommended', label: 'Rekomendasi' },
   { value: 'popular', label: 'Populer' },
   { value: 'winrate', label: 'Winrate' },
-  { value: 'avg_r', label: 'Avg R' },
+  { value: 'total_r', label: 'Total R' },
 ]
 
-const CHIP_TONE_CLASS: Record<PresetChip['tone'], string> = {
-  tp: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  sl: 'border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  partial: 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-}
-
 const EASE_OUT = [0.23, 1, 0.32, 1] as const
-
-function fmtAvgR(v: number): string {
-  const rounded = Math.round(v * 100) / 100
-  if (rounded > 0) return `+${rounded.toFixed(2)}R`
-  if (rounded < 0) return `${rounded.toFixed(2)}R`
-  return '0.00R'
-}
-
-function fmtWinRate(v: number): string {
-  return `${(Math.round(v * 10) / 10).toFixed(1)}%`
-}
 
 export function TradeManagementPresetsModal(props: TradeManagementPresetsModalProps) {
   if (!props.open) return null
@@ -131,13 +117,15 @@ function TradeManagementPresetsModalInner({
     setPage(1)
   }
 
+  const currentTotalR = currentConfig ? resolvePresetTotalR(currentConfig) : 0
+
   return (
     <Drawer
       open={open}
       onClose={onClose}
       size="xl"
       title="Setelan Populer Komunitas"
-      description="Bandingkan konfigurasi Target RR, Auto Move SL, dan Partial Close dari trade real komunitas (anonim). Klik Terapkan untuk langsung melihat pratinjaunya di form Anda."
+      description="Bandingkan hasil trade real komunitas berdasarkan Target RR, Move SL, dan Partial Close."
       bodyClassName="space-y-4"
     >
       {/* 1. Banner Ringkasan Setelan Aktif Pengguna */}
@@ -150,7 +138,7 @@ function TradeManagementPresetsModalInner({
               <span className="font-bold">
                 #{currentConfig.rank} dari {currentConfig.total_ranked}
               </span>
-              {currentConfig.total_trades > 0 && (
+              {currentConfig.total_trades > 0 ? (
                 <>
                   {' · '}
                   <span className="font-semibold">{fmtWinRate(currentConfig.win_rate)} WR</span>
@@ -158,17 +146,19 @@ function TradeManagementPresetsModalInner({
                   <span
                     className={cn(
                       'font-semibold',
-                      currentConfig.avg_r > 0
+                      currentTotalR > 0
                         ? 'text-emerald-600 dark:text-emerald-400'
-                        : currentConfig.avg_r < 0
+                        : currentTotalR < 0
                           ? 'text-rose-600 dark:text-rose-400'
                           : 'text-muted-foreground',
                     )}
                   >
-                    {fmtAvgR(currentConfig.avg_r)}
+                    {fmtTotalR(currentTotalR)}
                   </span>{' '}
                   <span className="text-muted-foreground">({currentConfig.total_trades} trade)</span>
                 </>
+              ) : (
+                <span className="text-muted-foreground"> · Belum ada histori trade</span>
               )}
             </p>
           ) : (
@@ -254,7 +244,7 @@ function TradeManagementPresetsModalInner({
                       setPage(1)
                     }}
                     className={cn(
-                      'min-h-[30px] whitespace-nowrap rounded-md border px-2.5 text-[11px] font-medium transition-[background-color,border-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'min-h-[34px] whitespace-nowrap rounded-md border px-2.5 text-[11px] font-medium transition-[background-color,border-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[32px]',
                       active
                         ? 'border-foreground bg-foreground text-background'
                         : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground',
@@ -289,7 +279,7 @@ function TradeManagementPresetsModalInner({
                       setPage(1)
                     }}
                     className={cn(
-                      'min-h-[28px] flex-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-medium transition-[background-color,color] duration-150 ease-out sm:flex-initial',
+                      'min-h-[34px] flex-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-medium transition-[background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[32px] sm:flex-initial',
                       active
                         ? 'bg-background text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground',
@@ -340,6 +330,11 @@ function TradeManagementPresetsModalInner({
             const expanded = expandedHash === item.trade_mgmt_hash
             const chips = buildPresetChips(item.target_rr, item.sl_rules, item.partial_rules)
             const hasTrades = item.total_trades > 0
+            const totalR = resolvePresetTotalR(item)
+            const accountSummary =
+              item.active_account_count > 0
+                ? `${item.active_account_count.toLocaleString('id-ID')} akun aktif`
+                : `${item.unique_account_count.toLocaleString('id-ID')} akun`
 
             return (
               <div
@@ -350,47 +345,71 @@ function TradeManagementPresetsModalInner({
                 )}
               >
                 <div className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
-                  {/* Kiri: Peringkat + Judul + Chips */}
+                  {/* Kiri: Peringkat + Identitas Preset (nama resmi atau deretan chip) */}
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex h-5 min-w-[26px] items-center justify-center rounded-md border border-border bg-secondary/55 px-1.5 font-mono text-[10.5px] font-bold text-foreground tabular-nums">
-                        #{item.rank}
-                      </span>
-                      <span className="truncate text-xs font-semibold text-foreground">
-                        {item.label}
-                      </span>
-                      {item.is_official && (
-                        <span className="inline-flex items-center gap-0.5 rounded-md border border-border bg-secondary/50 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
-                          <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-                          Resmi ILA
-                        </span>
-                      )}
-                      {!item.is_qualified && hasTrades && (
-                        <span className="rounded-md border border-border/80 bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                          Sampel kecil
-                        </span>
-                      )}
-                      {active && (
-                        <span className="inline-flex items-center gap-0.5 rounded-md bg-foreground/10 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
-                          <Check className="h-2.5 w-2.5" aria-hidden="true" />
-                          Sedang Dipakai
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1">
-                      {chips.map((chip, idx) => (
-                        <span
-                          key={`${chip.tone}-${idx}`}
-                          className={cn(
-                            'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none tabular-nums',
-                            CHIP_TONE_CLASS[chip.tone],
+                    {item.is_official ? (
+                      <>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex h-5 min-w-[26px] items-center justify-center rounded-md border border-border bg-secondary/55 px-1.5 font-mono text-[10.5px] font-bold text-foreground tabular-nums">
+                            #{item.rank}
+                          </span>
+                          <span className="truncate text-xs font-semibold text-foreground">
+                            {item.label}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 rounded-md border border-border bg-secondary/50 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
+                            <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+                            Resmi ILA
+                          </span>
+                          {!item.is_qualified && hasTrades && (
+                            <span
+                              title="Minimal 15 trade dari 2 akun berbeda untuk masuk peringkat utama."
+                              className="rounded-md border border-border/80 bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                            >
+                              Data terbatas
+                            </span>
                           )}
-                        >
-                          {chip.label}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1">
+                          {chips.map((chip, idx) => (
+                            <span
+                              key={`${chip.tone}-${idx}`}
+                              className={cn(
+                                'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none tabular-nums',
+                                PRESET_CHIP_TONE_CLASS[chip.tone],
+                              )}
+                            >
+                              {chip.label}
+                            </span>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex h-5 min-w-[26px] items-center justify-center rounded-md border border-border bg-secondary/55 px-1.5 font-mono text-[10.5px] font-bold text-foreground tabular-nums">
+                          #{item.rank}
                         </span>
-                      ))}
-                    </div>
+                        {chips.map((chip, idx) => (
+                          <span
+                            key={`${chip.tone}-${idx}`}
+                            className={cn(
+                              'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-medium leading-none tabular-nums',
+                              PRESET_CHIP_TONE_CLASS[chip.tone],
+                            )}
+                          >
+                            {chip.label}
+                          </span>
+                        ))}
+                        {!item.is_qualified && hasTrades && (
+                          <span
+                            title="Minimal 15 trade dari 2 akun berbeda untuk masuk peringkat utama."
+                            className="rounded-md border border-border/80 bg-muted/50 px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                          >
+                            Data terbatas
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Kanan: Metrik + Aksi */}
@@ -406,19 +425,18 @@ function TradeManagementPresetsModalInner({
                             <span
                               className={cn(
                                 'font-semibold',
-                                item.avg_r > 0
+                                totalR > 0
                                   ? 'text-emerald-600 dark:text-emerald-400'
-                                  : item.avg_r < 0
+                                  : totalR < 0
                                     ? 'text-rose-600 dark:text-rose-400'
                                     : 'text-muted-foreground',
                               )}
                             >
-                              {fmtAvgR(item.avg_r)}
+                              {fmtTotalR(totalR)}
                             </span>
                           </div>
                           <p className="text-[10.5px] text-muted-foreground">
-                            {item.total_trades.toLocaleString('id-ID')} trade ·{' '}
-                            {Math.max(item.active_account_count, item.unique_account_count).toLocaleString('id-ID')} akun
+                            {item.total_trades.toLocaleString('id-ID')} trade · {accountSummary}
                           </p>
                         </>
                       ) : (
@@ -444,14 +462,13 @@ function TradeManagementPresetsModalInner({
                             prev === item.trade_mgmt_hash ? null : item.trade_mgmt_hash,
                           )
                         }
-                        className="h-8 gap-1 px-2.5 text-[11px] transition-[transform,background-color] duration-150 ease-out active:scale-[0.98]"
+                        className="h-9 gap-1 px-2.5 text-[11px] transition-[transform,background-color] duration-150 ease-out active:scale-[0.98] sm:h-8"
                       >
-                        <Eye className="h-3 w-3" aria-hidden="true" />
-                        <span>Intip</span>
+                        <span>Detail</span>
                         {expanded ? (
-                          <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                          <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
                         ) : (
-                          <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
                       </Button>
 
@@ -459,6 +476,8 @@ function TradeManagementPresetsModalInner({
                         type="button"
                         size="sm"
                         variant={active ? 'outline' : 'default'}
+                        disabled={active}
+                        aria-label={active ? `${item.label} sedang dipakai` : `Terapkan ${item.label}`}
                         onClick={() =>
                           onApply({
                             targetRR: item.target_rr,
@@ -466,15 +485,22 @@ function TradeManagementPresetsModalInner({
                             partialRules: item.partial_rules.map((r) => ({ ...r })),
                           })
                         }
-                        className="h-8 px-3 text-[11px] font-semibold transition-[transform,background-color] duration-150 ease-out active:scale-[0.98]"
+                        className="h-9 gap-1 px-3 text-[11px] font-semibold transition-[transform,background-color] duration-150 ease-out active:scale-[0.98] disabled:opacity-75 sm:h-8"
                       >
-                        {active ? 'Dipakai' : 'Terapkan'}
+                        {active ? (
+                          <>
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                            <span>Dipakai</span>
+                          </>
+                        ) : (
+                          'Terapkan'
+                        )}
                       </Button>
                     </div>
                   </div>
                 </div>
 
-                {/* Inline Intip Preview */}
+                {/* Inline Detail Preview */}
                 <AnimatePresence initial={false}>
                   {expanded && (
                     <motion.div
@@ -503,13 +529,10 @@ function TradeManagementPresetsModalInner({
                                 {item.loss_trades}
                               </strong>
                             </span>
-                            <span>
-                              Akun aktif:{' '}
-                              <strong className="text-foreground">{item.active_account_count}</strong>
-                            </span>
                           </div>
                         )}
                         <TradeManagementTimeline
+                          embedded
                           targetRR={item.target_rr}
                           slRules={item.sl_rules}
                           partialRules={item.partial_rules}

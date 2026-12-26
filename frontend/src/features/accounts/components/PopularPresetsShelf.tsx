@@ -6,7 +6,10 @@ import {
   buildPresetChips,
   computeTradeManagementHash,
   fallbackOfficialPresetItems,
-  type PresetChip,
+  fmtTotalR,
+  fmtWinRate,
+  PRESET_CHIP_TONE_CLASS,
+  resolvePresetTotalR,
 } from '@/features/accounts/lib/trade-management-hash'
 import { TradeManagementPresetsModal } from '@/features/accounts/components/TradeManagementPresetsModal'
 import { useTradeManagementPresets } from '@/lib/queries'
@@ -36,23 +39,6 @@ type PopularPresetsShelfProps = {
   compact?: boolean
 }
 
-const CHIP_TONE_CLASS: Record<PresetChip['tone'], string> = {
-  tp: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  sl: 'border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  partial: 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-}
-
-function fmtAvgR(v: number): string {
-  const rounded = Math.round(v * 100) / 100
-  if (rounded > 0) return `+${rounded.toFixed(2)}R`
-  if (rounded < 0) return `${rounded.toFixed(2)}R`
-  return '0.00R'
-}
-
-function fmtWinRate(v: number): string {
-  return `${(Math.round(v * 10) / 10).toFixed(1)}%`
-}
-
 function PopularPresetsShelfInner({
   targetRR,
   slRules,
@@ -63,11 +49,23 @@ function PopularPresetsShelfInner({
   hasQueryClient,
 }: PopularPresetsShelfProps & { hasQueryClient: boolean }) {
   const [modalOpen, setModalOpen] = useState(false)
+  const [appliedHash, setAppliedHash] = useState<string | null>(null)
 
   const currentHash = useMemo(
     () => computeTradeManagementHash(targetRR, slRules, partialRules),
     [targetRR, slRules, partialRules],
   )
+
+  const handleApply = (preset: {
+    targetRR: number | null
+    slRules: SLMoveRule[]
+    partialRules: PartialCloseRule[]
+  }) => {
+    setAppliedHash(computeTradeManagementHash(preset.targetRR, preset.slRules, preset.partialRules))
+    onApply(preset)
+  }
+
+  const showDraftNotice = appliedHash !== null && appliedHash === currentHash
 
   const fallbackItems = useMemo(() => fallbackOfficialPresetItems(), [])
 
@@ -93,7 +91,8 @@ function PopularPresetsShelfInner({
       targetRR={targetRR}
       slRules={slRules}
       partialRules={partialRules}
-      onApply={onApply}
+      onApply={handleApply}
+      showDraftNotice={showDraftNotice}
       contextScope={contextScope}
       compact={compact}
       hasQueryClient={hasQueryClient}
@@ -112,6 +111,7 @@ function PopularPresetsShelfContent({
   slRules,
   partialRules,
   onApply,
+  showDraftNotice,
   contextScope,
   compact,
   hasQueryClient,
@@ -135,6 +135,7 @@ function PopularPresetsShelfContent({
   slRules: SLMoveRule[]
   partialRules: PartialCloseRule[]
   onApply: PopularPresetsShelfProps['onApply']
+  showDraftNotice: boolean
   contextScope?: PresetContextScope
   compact?: boolean
   hasQueryClient: boolean
@@ -152,6 +153,7 @@ function PopularPresetsShelfContent({
         slRules={slRules}
         partialRules={partialRules}
         onApply={onApply}
+        showDraftNotice={showDraftNotice}
         contextScope={contextScope}
         compact={compact}
         modalOpen={modalOpen}
@@ -170,6 +172,7 @@ function PopularPresetsShelfContent({
       scopeLabel={undefined}
       onRetry={undefined}
       onApply={onApply}
+      showDraftNotice={showDraftNotice}
       onOpenModal={undefined}
       compact={compact}
     />
@@ -184,6 +187,7 @@ function PopularPresetsShelfConnected({
   slRules,
   partialRules,
   onApply,
+  showDraftNotice,
   contextScope,
   compact,
   modalOpen,
@@ -206,6 +210,7 @@ function PopularPresetsShelfConnected({
   slRules: SLMoveRule[]
   partialRules: PartialCloseRule[]
   onApply: PopularPresetsShelfProps['onApply']
+  showDraftNotice: boolean
   contextScope?: PresetContextScope
   compact?: boolean
   modalOpen: boolean
@@ -234,6 +239,7 @@ function PopularPresetsShelfConnected({
         scopeLabel={scopeLabel}
         onRetry={() => void refetch()}
         onApply={onApply}
+        showDraftNotice={showDraftNotice}
         onOpenModal={onOpenModal}
         compact={compact}
       />
@@ -262,6 +268,7 @@ function ShelfView({
   scopeLabel,
   onRetry,
   onApply,
+  showDraftNotice,
   onOpenModal,
   compact,
 }: {
@@ -272,6 +279,7 @@ function ShelfView({
   scopeLabel?: string
   onRetry?: () => void
   onApply: PopularPresetsShelfProps['onApply']
+  showDraftNotice: boolean
   onOpenModal?: () => void
   compact?: boolean
 }) {
@@ -299,13 +307,19 @@ function ShelfView({
           <button
             type="button"
             onClick={onOpenModal}
-            className="inline-flex min-h-[28px] items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold text-foreground transition-[transform,color] duration-150 ease-out hover:text-foreground/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-md px-2 text-[11px] font-semibold text-foreground transition-[transform,color] duration-150 ease-out hover:text-foreground/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] sm:min-h-[30px]"
           >
             <span>Lihat Semua</span>
             <ArrowRight className="h-3 w-3" aria-hidden="true" />
           </button>
         )}
       </div>
+
+      {showDraftNotice && (
+        <p role="status" aria-live="polite" className="text-[11px] text-muted-foreground">
+          Setelan diterapkan ke form. Klik Simpan untuk mengaktifkannya.
+        </p>
+      )}
 
       {isError && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/30 px-3 py-2 text-[11px] text-muted-foreground">
@@ -348,6 +362,11 @@ function ShelfView({
             const visibleChips = chips.slice(0, maxVisibleChips)
             const extraChips = chips.length - visibleChips.length
             const hasRealTrades = item.total_trades > 0
+            const totalR = resolvePresetTotalR(item)
+            const accountSummary =
+              item.active_account_count > 0
+                ? `${item.active_account_count.toLocaleString('id-ID')} akun aktif`
+                : `${item.unique_account_count.toLocaleString('id-ID')} akun`
 
             return (
               <div
@@ -362,46 +381,39 @@ function ShelfView({
                 )}
               >
                 <div className="space-y-2">
-                  {/* Baris Atas: Badge peringkat / Resmi ILA + status Sedang Dipakai */}
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-none',
-                          item.is_qualified && item.rank === 1
-                            ? 'border-foreground/25 bg-foreground text-background'
-                            : item.is_official && !item.is_qualified
-                              ? 'border-border bg-secondary/65 text-foreground'
-                              : 'border-border/80 bg-secondary/45 text-muted-foreground',
-                        )}
-                      >
-                        {item.is_official && !item.is_qualified && (
-                          <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-                        )}
-                        {item.badge}
-                      </span>
-                      {item.scope_hint && (
-                        <span className="truncate text-[10px] text-muted-foreground">
-                          {item.scope_hint}
-                        </span>
+                  {/* Baris Atas: Badge peringkat / Resmi ILA */}
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-none',
+                        item.is_qualified && item.rank === 1
+                          ? 'border-foreground/25 bg-foreground text-background'
+                          : item.is_official && !item.is_qualified
+                            ? 'border-border bg-secondary/65 text-foreground'
+                            : 'border-border/80 bg-secondary/45 text-muted-foreground',
                       )}
-                    </div>
-
-                    {active && (
-                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-foreground/10 px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
-                        <Check className="h-2.5 w-2.5" aria-hidden="true" />
-                        Dipakai
+                    >
+                      {item.is_official && !item.is_qualified && (
+                        <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
+                      )}
+                      {item.badge}
+                    </span>
+                    {item.scope_hint && (
+                      <span className="truncate text-[10px] text-muted-foreground">
+                        {item.scope_hint}
                       </span>
                     )}
                   </div>
 
-                  {/* Judul Ringkas */}
-                  <p
-                    title={item.hint || item.label}
-                    className="truncate text-xs font-semibold tracking-tight text-foreground"
-                  >
-                    {item.label}
-                  </p>
+                  {/* Judul Ringkas hanya untuk preset resmi ILA; preset komunitas langsung tampilkan chips */}
+                  {item.is_official && (
+                    <p
+                      title={item.hint || item.label}
+                      className="truncate text-xs font-semibold tracking-tight text-foreground"
+                    >
+                      {item.label}
+                    </p>
+                  )}
 
                   {/* Chip Parameter */}
                   <div className="flex flex-wrap items-center gap-1">
@@ -410,7 +422,7 @@ function ShelfView({
                         key={`${chip.tone}-${idx}`}
                         className={cn(
                           'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none tabular-nums',
-                          CHIP_TONE_CLASS[chip.tone],
+                          PRESET_CHIP_TONE_CLASS[chip.tone],
                         )}
                       >
                         {chip.label}
@@ -434,19 +446,18 @@ function ShelfView({
                         <span
                           className={cn(
                             'font-semibold',
-                            item.avg_r > 0
+                            totalR > 0
                               ? 'text-emerald-600 dark:text-emerald-400'
-                              : item.avg_r < 0
+                              : totalR < 0
                                 ? 'text-rose-600 dark:text-rose-400'
                                 : 'text-muted-foreground',
                           )}
                         >
-                          {fmtAvgR(item.avg_r)}
+                          {fmtTotalR(totalR)}
                         </span>
                       </div>
                       <p className="text-[10.5px] text-muted-foreground">
-                        {item.total_trades.toLocaleString('id-ID')} trade ·{' '}
-                        {Math.max(item.active_account_count, item.unique_account_count).toLocaleString('id-ID')} akun
+                        {item.total_trades.toLocaleString('id-ID')} trade · {accountSummary}
                       </p>
                     </div>
                   ) : (
@@ -456,7 +467,7 @@ function ShelfView({
                       </p>
                       <p className="truncate text-[10.5px] text-muted-foreground">
                         {item.active_account_count > 0
-                          ? `Dipakai ${item.active_account_count} akun aktif`
+                          ? `${item.active_account_count} akun aktif`
                           : item.hint || 'Menunggu histori trade real'}
                       </p>
                     </div>
@@ -466,8 +477,8 @@ function ShelfView({
                     type="button"
                     size="sm"
                     variant={active ? 'outline' : 'default'}
+                    disabled={active}
                     aria-label={active ? `${item.label} sedang dipakai` : `Terapkan ${item.label}`}
-                    aria-pressed={active}
                     onClick={() =>
                       onApply({
                         targetRR: item.target_rr,
@@ -475,13 +486,13 @@ function ShelfView({
                         partialRules: item.partial_rules.map((r) => ({ ...r })),
                       })
                     }
-                    className="h-8 w-full text-[11px] font-semibold transition-[transform,background-color,border-color,color] duration-150 ease-out active:scale-[0.98]"
+                    className="h-9 w-full gap-1 text-[11px] font-semibold transition-[transform,background-color,border-color,color] duration-150 ease-out active:scale-[0.98] disabled:opacity-75 sm:h-8"
                   >
                     {active ? (
-                      <span className="inline-flex items-center gap-1">
+                      <>
                         <Check className="h-3 w-3" aria-hidden="true" />
-                        Sedang Dipakai
-                      </span>
+                        <span>Dipakai</span>
+                      </>
                     ) : (
                       'Terapkan'
                     )}

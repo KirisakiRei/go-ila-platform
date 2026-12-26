@@ -138,7 +138,7 @@ func TestRefreshTradeManagementStatsAggregationAndDryRunExclusion(t *testing.T) 
 	if !st.IsOfficial || st.OfficialLabel != "Safe Runner 3R" {
 		t.Fatalf("expected official preset Safe Runner 3R, got is_official=%v label=%q", st.IsOfficial, st.OfficialLabel)
 	}
-	if st.WinRate != 62.5 || st.AvgR != 1.0 {
-		t.Fatalf("got wr=%.2f avg_r=%.3f, want 62.5 / 1.0", st.WinRate, st.AvgR)
+	if st.WinRate != 62.5 || st.TotalR != 16.0 || st.AvgR != 1.0 {
+		t.Fatalf("got wr=%.2f total_r=%.2f avg_r=%.3f, want 62.5 / 16.0 / 1.0", st.WinRate, st.TotalR, st.AvgR)
 	}
 }

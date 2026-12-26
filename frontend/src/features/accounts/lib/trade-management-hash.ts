@@ -139,6 +139,37 @@ export type PresetChip = {
   label: string
 }
 
+export const PRESET_CHIP_TONE_CLASS: Record<PresetChip['tone'], string> = {
+  tp: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+  sl: 'border-sky-500/25 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+  partial: 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+}
+
+export function resolvePresetTotalR(item: {
+  total_r?: number
+  avg_r: number
+  total_trades: number
+}): number {
+  if (typeof item.total_r === 'number' && Number.isFinite(item.total_r)) {
+    if (item.total_r !== 0 || item.total_trades <= 0 || item.avg_r === 0) {
+      return Math.round(item.total_r * 100) / 100
+    }
+  }
+  return Math.round(item.avg_r * item.total_trades * 100) / 100
+}
+
+export function fmtTotalR(v: number): string {
+  if (!Number.isFinite(v)) return '0R'
+  const rounded = Math.round(v * 10) / 10
+  if (rounded === 0) return '0R'
+  const text = Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1)
+  return rounded > 0 ? `+${text}R` : `${text}R`
+}
+
+export function fmtWinRate(v: number): string {
+  return `${(Math.round(v * 10) / 10).toFixed(1)}%`
+}
+
 function fmtR(v: number): string {
   const r = round2(v)
   return r === 0 ? 'BE' : `${r}R`
@@ -228,6 +259,7 @@ export function fallbackOfficialPresetItems(): TradeManagementPresetItem[] {
     sl_rules: d.sl_rules,
     partial_rules: d.partial_rules,
     win_rate: 0,
+    total_r: 0,
     avg_r: 0,
     total_trades: 0,
     win_trades: 0,
