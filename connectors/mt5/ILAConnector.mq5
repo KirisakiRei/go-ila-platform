@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.27"
+#property version   "1.28"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -684,7 +684,10 @@ void PollServerCommands()
 {
    string resp = "";
    int lat = 0;
-   int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "GET", "/api/v1/connector/poll?wait=12", "", 15000, resp, lat);
+   // Long-poll 20 detik (timeout HTTP 23 detik) agar aman di bawah batas
+   // Desktop Bridge eksisting (25 detik) dan Cloudflare (100 detik) sambil
+   // memangkas frekuensi reconnect idle hingga ~40%.
+   int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "GET", "/api/v1/connector/poll?wait=20", "", 23000, resp, lat);
    if(code == 200 && StringLen(resp) > 2)
    {
       g_pollBackoffUntil = 0;

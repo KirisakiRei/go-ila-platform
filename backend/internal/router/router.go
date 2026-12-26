@@ -285,6 +285,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		Features:            repository.NewTierFeatureReader(db),
 		Audit:               auditRepo,
 		Hub:                 connectorHub,
+		AuthCacheTTL:        service.DefaultConnectorAuthCacheTTL,
 	})
 	// Saklar metode butuh daftar akun dan hak tier, sedangkan AccountService butuh
 	// saklar untuk menyiapkan bawaan saat pair baru dipantau. Siklus ini diputus

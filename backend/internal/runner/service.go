@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -116,6 +117,17 @@ type Options struct {
 	// LegalGate menandai dokumen wajib yang belum disetujui. Bila nil,
 	// pemeriksaan dilewati agar Runner tetap berjalan tanpa penanda.
 	LegalGate func(ctx context.Context, userID string) bool
+	// LegalGateBatch memeriksa status dokumen wajib untuk banyak user sekaligus
+	// saat fan-out massal. Bila nil, fallback ke LegalGate per user.
+	LegalGateBatch func(ctx context.Context, userIDs []string) map[string]bool
+	// LocalFanOutConcurrency & CloudFanOutConcurrency memisahkan kapasitas
+	// goroutine fan-out untuk akun Local Connector vs Cloud agar akun broker
+	// eksternal yang lambat tidak menahan eksekusi akun lokal.
+	LocalFanOutConcurrency int
+	CloudFanOutConcurrency int
+	// AsyncWatchOnly memindahkan fan-out pemantau tanpa broker (watch-only) ke
+	// goroutine latar terbatas agar tidak menahan SignalWorkers untuk sinyal berikutnya.
+	AsyncWatchOnly bool
 	// Flags adalah pengaturan yang bisa diubah admin tanpa deploy ulang.
 	// Bila nil, nilai dari Options yang berlaku.
 	Flags Flags
@@ -238,6 +250,13 @@ type Service struct {
 	// baru gagal dari broker agar tidak membanjiri API di setiap tick monitor.
 	protectionCooldown   map[string]time.Time
 	hasPendingProtection atomic.Bool
+
+	// notifyClient & notifySem menangani wake-up HTTP lokal ke backend-api secara
+	// non-blocking dengan keep-alive connection pooling.
+	notifyClient *http.Client
+	notifySem    chan struct{}
+	watchSem     chan struct{}
+	bgWG         sync.WaitGroup
 }
 
 type earlySignalCancel struct {
@@ -258,7 +277,19 @@ func NewService(store Store, brokers *broker.Registry, pub Publisher, logger *sl
 	if opts.Settings == nil {
 		opts.Settings = LoadSettings()
 	}
+	if opts.LocalFanOutConcurrency <= 0 {
+		opts.LocalFanOutConcurrency = DefaultLocalFanOutConcurrency
+	}
+	if opts.CloudFanOutConcurrency <= 0 {
+		opts.CloudFanOutConcurrency = FanOutConcurrency
+	}
 	opts.Policy = opts.Policy.Clamp()
+
+	notifyTransport := &http.Transport{
+		MaxIdleConns:        32,
+		MaxIdleConnsPerHost: 32,
+		IdleConnTimeout:     60 * time.Second,
+	}
 
 	return &Service{
 		store:              store,
@@ -274,7 +305,19 @@ func NewService(store Store, brokers *broker.Registry, pub Publisher, logger *sl
 		signalLocks:        make(map[string]*sync.Mutex),
 		recentCancels:      make(map[string]earlySignalCancel),
 		protectionCooldown: make(map[string]time.Time),
+		notifyClient: &http.Client{
+			Transport: notifyTransport,
+			Timeout:   2 * time.Second,
+		},
+		notifySem: make(chan struct{}, 16),
+		watchSem:  make(chan struct{}, 4),
 	}
+}
+
+// WaitBackground menunggu pekerjaan latar singkat (async connector notify &
+// async watch-only fan-out) selesai bersih saat shutdown atau pengujian.
+func (s *Service) WaitBackground() {
+	s.bgWG.Wait()
 }
 
 func (s *Service) lockSignalOp(signalID string) func() {
@@ -900,7 +943,25 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 //
 // Batas 8 dipilih agar tetap jauh di bawah batas koneksi broker dan memori VPS
 // kecil, sementara akun-akun pertama tidak lagi menunggu yang terakhir.
-const FanOutConcurrency = 8
+// FanOutConcurrency membatasi berapa akun Cloud diproses bersamaan untuk satu sinyal.
+//
+// DefaultLocalFanOutConcurrency dipakai untuk akun Local Connector (MT5 EA / Desktop / APK)
+// yang tidak melakukan panggilan broker dari server sehingga aman berjalan lebih paralel
+// tanpa tertahan akun broker Cloud yang lambat.
+const (
+	FanOutConcurrency             = 8
+	DefaultLocalFanOutConcurrency = 16
+)
+
+func isLocalConnectorAccount(account *model.BrokerAccount) bool {
+	if account == nil {
+		return false
+	}
+	if account.BrokerType == model.BrokerTypeMT5 {
+		return true
+	}
+	return strings.TrimSpace(account.ExecutionVia) == model.ExecutionViaConnector
+}
 
 func (s *Service) fanOutReady(ctx context.Context, signal *model.Signal) {
 	// Sinyal disebar ke setiap akun yang mencentang simbol (+ server) ini. Satu user dapat
@@ -909,8 +970,40 @@ func (s *Service) fanOutReady(ctx context.Context, signal *model.Signal) {
 	pairs, err := s.store.ListAccountsBySymbol(ctx, target)
 	if err == nil {
 		mulai := s.opts.Clock()
-		s.prosesParalel(ctx, signal, pairs)
-		watchCount := s.fanOutWatchOnlyUsers(ctx, signal, target, pairs)
+		snap := s.buildFanoutSnapshot(ctx, signal, pairs, mulai)
+		preloadMS := s.opts.Clock().Sub(mulai).Milliseconds()
+
+		s.prosesParalel(ctx, signal, pairs, snap)
+
+		watchCount := 0
+		if s.opts.AsyncWatchOnly && s.watchSem != nil {
+			sigCopy := *signal
+			pairsCopy := append([]model.SubscriptionAccount(nil), pairs...)
+			select {
+			case s.watchSem <- struct{}{}:
+				s.bgWG.Add(1)
+				go func() {
+					defer s.bgWG.Done()
+					defer func() { <-s.watchSem }()
+					if ctx.Err() != nil {
+						return
+					}
+					n := s.fanOutWatchOnlyUsers(ctx, &sigCopy, target, pairsCopy, snap)
+					if n > 0 {
+						s.logger.Info("penyebaran pemantau tanpa broker selesai",
+							"evt", "signal.fanout.watch_only",
+							"signal_id", sigCopy.SignalID,
+							"symbol", sigCopy.Symbol,
+							"pemantau_tanpa_broker", n)
+					}
+				}()
+			default:
+				watchCount = s.fanOutWatchOnlyUsers(ctx, signal, target, pairs, snap)
+			}
+		} else {
+			watchCount = s.fanOutWatchOnlyUsers(ctx, signal, target, pairs, snap)
+		}
+
 		s.logger.Info("penyebaran sinyal selesai",
 			"evt", "signal.fanout",
 			"signal_id", signal.SignalID,
@@ -918,6 +1011,7 @@ func (s *Service) fanOutReady(ctx context.Context, signal *model.Signal) {
 			"feed_source", signal.FeedSource,
 			"akun", len(pairs),
 			"pemantau_tanpa_broker", watchCount,
+			"preload_ms", preloadMS,
 			"durasi_ms", s.opts.Clock().Sub(mulai).Milliseconds())
 		return
 	}
@@ -938,51 +1032,81 @@ func (s *Service) fanOutReady(ctx context.Context, signal *model.Signal) {
 	}
 }
 
-// prosesParalel menjalankan pemrosesan sinyal untuk beberapa akun sekaligus.
-//
-// Kendali yang dijaga:
-//   - Batas FanOutConcurrency, supaya lonjakan akun tidak membuka puluhan
-//     koneksi broker sekaligus.
-//   - Kegagalan satu akun tidak menghentikan akun lain: trading user lain tidak
-//     boleh ikut berhenti karena satu kredensial bermasalah.
-//   - Pembatalan mengikuti ctx, sehingga saat Runner berhenti tidak ada
-//     goroutine yang tertinggal menahan shutdown.
-func (s *Service) prosesParalel(ctx context.Context, signal *model.Signal, pairs []model.SubscriptionAccount) {
+// prosesParalel menjalankan pemrosesan sinyal untuk beberapa akun sekaligus
+// dengan dua pool terpisah: Local Connector dan Cloud agar broker eksternal
+// yang lambat tidak pernah menyebabkan head-of-line blocking bagi akun lokal.
+func (s *Service) prosesParalel(ctx context.Context, signal *model.Signal, pairs []model.SubscriptionAccount, snap *fanoutSnapshot) {
 	if len(pairs) == 0 {
 		return
 	}
 
-	batas := FanOutConcurrency
-	if len(pairs) < batas {
-		batas = len(pairs)
-	}
-
-	var wg sync.WaitGroup
-	antre := make(chan struct{}, batas)
-
+	localPairs := make([]model.SubscriptionAccount, 0, len(pairs))
+	cloudPairs := make([]model.SubscriptionAccount, 0, len(pairs))
 	for i := range pairs {
-		user := pairs[i].User
-		account := pairs[i].Account
-
-		antre <- struct{}{}
-		wg.Add(1)
-
-		go func(u *model.User, a *model.BrokerAccount) {
-			defer wg.Done()
-			defer func() { <-antre }()
-
-			if ctx.Err() != nil {
-				return
-			}
-			if procErr := s.processSignalForAccount(ctx, u, a, signal); procErr != nil {
-				s.logger.Error("gagal memproses sinyal untuk akun",
-					"user_id", u.ID, "account_id", a.ID,
-					"signal_id", signal.SignalID, "error", procErr.Error())
-			}
-		}(&user, &account)
+		if isLocalConnectorAccount(&pairs[i].Account) {
+			localPairs = append(localPairs, pairs[i])
+		} else {
+			cloudPairs = append(cloudPairs, pairs[i])
+		}
 	}
 
-	wg.Wait()
+	runPool := func(items []model.SubscriptionAccount, limit int, parentWG *sync.WaitGroup) {
+		defer parentWG.Done()
+		if len(items) == 0 {
+			return
+		}
+		if limit <= 0 {
+			limit = FanOutConcurrency
+		}
+		if len(items) < limit {
+			limit = len(items)
+		}
+
+		var wg sync.WaitGroup
+		antre := make(chan struct{}, limit)
+		for i := range items {
+			user := items[i].User
+			account := items[i].Account
+
+			antre <- struct{}{}
+			wg.Add(1)
+
+			go func(u *model.User, a *model.BrokerAccount) {
+				defer wg.Done()
+				defer func() { <-antre }()
+
+				if ctx.Err() != nil {
+					return
+				}
+				if procErr := s.processSignalForAccountWithSnapshot(ctx, u, a, signal, snap); procErr != nil {
+					s.logger.Error("gagal memproses sinyal untuk akun",
+						"user_id", u.ID, "account_id", a.ID,
+						"signal_id", signal.SignalID, "error", procErr.Error())
+				}
+			}(&user, &account)
+		}
+		wg.Wait()
+	}
+
+	localLimit := s.opts.LocalFanOutConcurrency
+	if localLimit <= 0 {
+		localLimit = DefaultLocalFanOutConcurrency
+	}
+	cloudLimit := s.opts.CloudFanOutConcurrency
+	if cloudLimit <= 0 {
+		cloudLimit = FanOutConcurrency
+	}
+
+	var poolWG sync.WaitGroup
+	if len(localPairs) > 0 {
+		poolWG.Add(1)
+		go runPool(localPairs, localLimit, &poolWG)
+	}
+	if len(cloudPairs) > 0 {
+		poolWG.Add(1)
+		go runPool(cloudPairs, cloudLimit, &poolWG)
+	}
+	poolWG.Wait()
 }
 
 // fanOutWatchOnlyUsers meneruskan sinyal READY_TO_ENTRY ke pemantau simbol yang belum
@@ -993,6 +1117,7 @@ func (s *Service) fanOutWatchOnlyUsers(
 	signal *model.Signal,
 	target string,
 	accountPairs []model.SubscriptionAccount,
+	snap *fanoutSnapshot,
 ) int {
 	users, err := s.store.ListUsersBySymbol(ctx, target)
 	if err != nil || len(users) == 0 {
@@ -1009,7 +1134,8 @@ func (s *Service) fanOutWatchOnlyUsers(
 		return 0
 	}
 
-	sent := 0
+	candidates := make([]*model.User, 0, len(users))
+	candidateIDs := make([]string, 0, len(users))
 	for i := range users {
 		user := &users[i]
 		if _, already := seen[user.ID]; already {
@@ -1018,20 +1144,49 @@ func (s *Service) fanOutWatchOnlyUsers(
 		if user.Status != "" && user.Status != "active" {
 			continue
 		}
+		candidates = append(candidates, user)
+		candidateIDs = append(candidateIDs, user.ID)
+	}
+	if len(candidates) == 0 {
+		return 0
+	}
+
+	// Pre-load akun seluruh kandidat watch-only dalam satu batch query bila didukung store.
+	var batchAccounts map[string][]model.BrokerAccount
+	if batchStore, ok := s.store.(fanoutBatchStore); ok {
+		if loaded, loadErr := batchStore.ListBrokerAccountsByUsers(ctx, candidateIDs); loadErr == nil {
+			batchAccounts = loaded
+		}
+	}
+
+	sent := 0
+	for _, user := range candidates {
+		if ctx.Err() != nil {
+			break
+		}
 		// Begitu user punya akun broker (aktif maupun tidak), evaluasi mengikuti
 		// pengaturan akun broker, bukan scope pantau tanpa broker (`u:<userID>`).
-		accounts, accErr := s.store.ListBrokerAccountsByUser(ctx, user.ID)
-		if accErr != nil || len(accounts) > 0 {
+		var accounts []model.BrokerAccount
+		if batchAccounts != nil {
+			accounts = batchAccounts[user.ID]
+		} else {
+			var accErr error
+			accounts, accErr = s.store.ListBrokerAccountsByUser(ctx, user.ID)
+			if accErr != nil {
+				continue
+			}
+		}
+		if len(accounts) > 0 {
 			continue
 		}
-		if !s.userWantsSignal(ctx, user.ID, signal) {
+		if !s.watchOnlyUserWantsSignal(ctx, user, signal, now, snap) {
 			continue
 		}
 		tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 		if signal.StrategyVersion == "ila-3.0" && s.ila3BlockedForUser(ctx, user, tier) {
 			continue
 		}
-		if maxPerCycle := s.tierMaxDailySignalsPerCycle(ctx, tier); maxPerCycle > 0 {
+		if maxPerCycle := s.tierMaxDailySignalsPerCycleWithSnapshot(ctx, tier, snap); maxPerCycle > 0 {
 			if !s.allowFreeCycleSignal(ctx, user.ID, signal, now, maxPerCycle) {
 				s.logger.Info("kuota sinyal harian per cycle tier free tercapai",
 					"evt", "signal.free.cycle_quota_reached",
@@ -1050,6 +1205,34 @@ func (s *Service) fanOutWatchOnlyUsers(
 	return sent
 }
 
+func (s *Service) watchOnlyUserWantsSignal(ctx context.Context, user *model.User, signal *model.Signal, now time.Time, snap *fanoutSnapshot) bool {
+	if user == nil {
+		return false
+	}
+	tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
+	if !StrategyAllowed(tier, signal.StrategyVersion) {
+		return false
+	}
+	if signal.StrategyVersion == "ila-3.0" && !s.opts.Settings.StrategySelectable("ila-3.0") {
+		return false
+	}
+	if signal.StrategyVersion == "ila-3.0" && s.ila3BlockedForUser(ctx, user, tier) {
+		return false
+	}
+	tfActive := s.timeframeSwitchActive(ctx)
+	if snap != nil {
+		tfActive = snap.timeframeSwitchOn
+	}
+	if !tfActive {
+		return true
+	}
+	scopeID := model.UserWatchScopeID(user.ID)
+	if !s.akunMengizinkanMetodeWithSnapshot(ctx, scopeID, signal.Symbol, signal.StrategyVersion, snap) {
+		return false
+	}
+	return s.putuskanTimeframeWithSnapshot(ctx, scopeID, signal, snap) != TimeframeAbaikan
+}
+
 // processSignalForAccount menjalankan urutan pemeriksaan untuk SATU akun.
 //
 // Ini jalur utama fan-out: setiap akun yang mencentang simbol menerima
@@ -1062,6 +1245,10 @@ func (s *Service) isCryptoSymbol(symbol string) bool {
 }
 
 func (s *Service) processSignalForAccount(ctx context.Context, user *model.User, account *model.BrokerAccount, signal *model.Signal) error {
+	return s.processSignalForAccountWithSnapshot(ctx, user, account, signal, nil)
+}
+
+func (s *Service) processSignalForAccountWithSnapshot(ctx context.Context, user *model.User, account *model.BrokerAccount, signal *model.Signal, snap *fanoutSnapshot) error {
 	// [0] Isolasi domain instrumen: akun Crypto Perpetual Futures hanya memproses
 	// simbol kategori crypto agar sinyal forex/gold/indices dilewati bersih tanpa
 	// memukul API exchange atau menandai broker down.
@@ -1075,7 +1262,7 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 	if signal.StrategyVersion == "ila-3.0" && s.ila3BlockedForUser(ctx, user, tier) {
 		return nil
 	}
-	if !s.accountWithinTierSlotLimit(ctx, user.ID, account.ID, tier) {
+	if !s.accountWithinTierSlotLimitWithSnapshot(ctx, user.ID, account.ID, tier, snap) {
 		return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectSlotLimitExceeded)
 	}
 
@@ -1092,7 +1279,7 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 		return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectStrategyTier)
 	}
 	// [2b] Akun ini mematikan metode tersebut untuk pair ini?
-	if !s.akunMengizinkanMetode(ctx, account.ID, signal.Symbol, signal.StrategyVersion) {
+	if !s.akunMengizinkanMetodeWithSnapshot(ctx, account.ID, signal.Symbol, signal.StrategyVersion, snap) {
 		return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectStrategyDisabled)
 	}
 
@@ -1101,7 +1288,7 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 	//
 	// "Peluang" sengaja BUKAN penolakan: user tetap menerima alert dan bisa
 	// memutuskan sendiri lewat tombol eksekusi.
-	tindakanTimeframe := s.putuskanTimeframe(ctx, account.ID, signal)
+	tindakanTimeframe := s.putuskanTimeframeWithSnapshot(ctx, account.ID, signal, snap)
 	if tindakanTimeframe == TimeframeAbaikan {
 		return nil
 	}
@@ -1136,7 +1323,7 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 		defer release()
 	}
 
-	reason, evalErr := s.evaluate(ctx, user, account, signal, tier, now)
+	reason, route, evalErr := s.evaluateWithSnapshot(ctx, user, account, signal, tier, now, snap)
 	if evalErr != nil {
 		return evalErr
 	}
@@ -1148,7 +1335,7 @@ func (s *Service) processSignalForAccount(ctx context.Context, user *model.User,
 	}
 
 	if otomatis {
-		return s.execute(ctx, user, account, signal, true)
+		return s.executeWithRoute(ctx, user, account, signal, true, &route, snap)
 	}
 
 	// Peluang: pasangan timeframe ini tidak diizinkan auto, tetapi user tetap
@@ -1382,33 +1569,42 @@ func AccountIdentity(account model.BrokerAccount) string {
 
 // evaluate menjalankan pemeriksaan 3-5 (plans/14 §5.2) pada satu akun.
 func (s *Service) evaluate(ctx context.Context, user *model.User, account *model.BrokerAccount, signal *model.Signal, tier string, now time.Time) (RejectReason, error) {
+	reason, _, err := s.evaluateWithSnapshot(ctx, user, account, signal, tier, now, nil)
+	return reason, err
+}
+
+func (s *Service) evaluateWithSnapshot(ctx context.Context, user *model.User, account *model.BrokerAccount, signal *model.Signal, tier string, now time.Time, snap *fanoutSnapshot) (RejectReason, connectorRouteMode, error) {
 	// Ban berlaku seketika: akun ter-ban tidak boleh dieksekusi sama sekali,
 	// walau sesinya masih hidup di perangkat user (plans/19 C3).
 	if user.Status == authstate.StatusBanned {
-		return RejectAccountBanned, nil
+		return RejectAccountBanned, routeCloud, nil
 	}
 
 	// Akun yang sudah dihapus tidak pernah boleh trading. Sisa subscription
 	// atau akun broker yang tertinggal tidak boleh menghidupkan kembali
 	// eksekusi atas nama akun yang sudah tidak ada (plans/19 C3).
 	if user.Status == model.UserStatusDeleted || user.DeletedAtUser != nil {
-		return RejectAccountBanned, nil
+		return RejectAccountBanned, routeCloud, nil
 	}
 
 	// Dokumen wajib harus disetujui sebelum eksekusi. Posisi yang sudah
 	// berjalan tidak disentuh: yang diblokir hanya entry baru (plans/09).
-	if s.opts.LegalGate != nil && s.legalGateActive(ctx) && s.opts.LegalGate(ctx, user.ID) {
-		return RejectLegalPending, nil
+	if snap != nil && snap.hasLegalPending {
+		if snap.legalGateOn && snap.legalPendingByUser[user.ID] {
+			return RejectLegalPending, routeCloud, nil
+		}
+	} else if s.opts.LegalGate != nil && s.legalGateActive(ctx) && s.opts.LegalGate(ctx, user.ID) {
+		return RejectLegalPending, routeCloud, nil
 	}
 
 	// Penurunan tier tidak menyentuh posisi hidup, tetapi mematikan mode auto.
 	if !ModeAllowed(tier, account.Mode) {
-		return RejectEntitlement, nil
+		return RejectEntitlement, routeCloud, nil
 	}
 
 	// Masa tenggang dan suspend: hanya entry baru yang diblokir.
 	if WithinGrace(user.GraceUntil, now) || user.SuspendedAt != nil {
-		return RejectSuspended, nil
+		return RejectSuspended, routeCloud, nil
 	}
 
 	// [3] Broker harus bisa dihubungi; dry-run tidak butuh koneksi.
@@ -1417,31 +1613,47 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 	// sehingga satu eksekusi hanya sekali membaca akun ke broker.
 	// Untuk akun yang memakai Local Connector aktif, evaluasi tidak memukul
 	// broker dari IP server agar tidak membocorkan IP cloud.
-	route := s.resolveExecutionRoute(ctx, account)
+	route := s.resolveExecutionRouteWithSnapshot(ctx, account, snap)
 	if !s.mustDryRun(ctx, account) {
 		switch route {
 		case routeConnectorOffline:
-			return RejectConnectorOffline, nil
+			return RejectConnectorOffline, route, nil
 		case routeConnector:
 			// Koneksi diverifikasi lewat sesi konektor; lot & slippage dicek lokal.
 		default:
 			if _, err := s.accountSnapshot(ctx, account); err != nil {
 				s.markBrokerDown(ctx, account, err)
-				return RejectAccountFrozen, nil
+				return RejectAccountFrozen, route, nil
 			}
 		}
 	}
 
 	// [4] Aturan harian milik Runner — independen per akun broker.
 	day := DayKey(now)
-	summary, err := s.store.GetAccountDailySummary(ctx, account.ID, day)
-	if err != nil {
-		return RejectNone, err
+	var summary *model.AccountDailySummary
+	if snap != nil && snap.hasDailySummaries && snap.day == day {
+		if existing := snap.dailySummaries[account.ID]; existing != nil {
+			summary = existing
+		} else {
+			summary = &model.AccountDailySummary{BrokerAccountID: account.ID, Day: day}
+		}
+	} else {
+		var err error
+		summary, err = s.store.GetAccountDailySummary(ctx, account.ID, day)
+		if err != nil {
+			return RejectNone, route, err
+		}
 	}
 
-	openPositions, err := s.store.ListOpenPositionsByUser(ctx, user.ID)
-	if err != nil {
-		return RejectNone, err
+	var openPositions []model.Position
+	if snap != nil && snap.hasOpenPositions {
+		openPositions = snap.openPositionsByUser[user.ID]
+	} else {
+		var err error
+		openPositions, err = s.store.ListOpenPositionsByUser(ctx, user.ID)
+		if err != nil {
+			return RejectNone, route, err
+		}
 	}
 
 	// Posisi terbuka dihitung per akun + per pair + per cycle agar posisi yang
@@ -1473,8 +1685,8 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 		TotalTrades: summary.TotalTrades,
 		OpenCount:   openCount,
 	}
-	if reason := EvaluateDaily(daily, s.accountPolicy(ctx, account, tier)); reason != RejectNone {
-		return reason, nil
+	if reason := EvaluateDaily(daily, s.accountPolicyWithSnapshot(ctx, account, tier, snap)); reason != RejectNone {
+		return reason, route, nil
 	}
 
 	// [5] Slippage guard, kecuali simulasi atau eksekusi lewat konektor lokal
@@ -1482,17 +1694,21 @@ func (s *Service) evaluate(ctx context.Context, user *model.User, account *model
 	if route == routeCloud && !s.mustDryRun(ctx, account) {
 		if s.opts.SlippageGuard {
 			if reason := s.checkSlippage(ctx, account, signal); reason != RejectNone {
-				return reason, nil
+				return reason, route, nil
 			}
 		} else if reason := s.checkPriceWithinBarriers(ctx, account, signal); reason != RejectNone {
-			return reason, nil
+			return reason, route, nil
 		}
 	}
 
-	return RejectNone, nil
+	return RejectNone, route, nil
 }
 
 func (s *Service) tierMaxDailyTrades(ctx context.Context, tier string) int {
+	return s.tierMaxDailyTradesWithSnapshot(ctx, tier, nil)
+}
+
+func (s *Service) tierMaxDailyTradesWithSnapshot(ctx context.Context, tier string, snap *fanoutSnapshot) int {
 	if tier == "" {
 		return 0
 	}
@@ -1500,7 +1716,7 @@ func (s *Service) tierMaxDailyTrades(ctx context.Context, tier string) int {
 	if s.opts.TierFeatures == nil {
 		return fallback
 	}
-	raw := s.opts.TierFeatures.Feature(ctx, tier, model.FeatureMaxDailyTrades, strconv.Itoa(fallback))
+	raw := snap.tierFeature(ctx, s.opts.TierFeatures, tier, model.FeatureMaxDailyTrades, strconv.Itoa(fallback))
 	v, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || v < -1 {
 		return fallback
@@ -1509,11 +1725,15 @@ func (s *Service) tierMaxDailyTrades(ctx context.Context, tier string) int {
 }
 
 func (s *Service) tierAccountLimit(ctx context.Context, tier string) int {
+	return s.tierAccountLimitWithSnapshot(ctx, tier, nil)
+}
+
+func (s *Service) tierAccountLimitWithSnapshot(ctx context.Context, tier string, snap *fanoutSnapshot) int {
 	fallback := model.DefaultTierAccountLimit(tier)
 	if s.opts.TierFeatures == nil {
 		return fallback
 	}
-	raw := s.opts.TierFeatures.Feature(ctx, tier, model.FeatureAccountLimit, strconv.Itoa(fallback))
+	raw := snap.tierFeature(ctx, s.opts.TierFeatures, tier, model.FeatureAccountLimit, strconv.Itoa(fallback))
 	v, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || v < 0 {
 		return fallback
@@ -1522,11 +1742,15 @@ func (s *Service) tierAccountLimit(ctx context.Context, tier string) int {
 }
 
 func (s *Service) tierMaxDailySignalsPerCycle(ctx context.Context, tier string) int {
+	return s.tierMaxDailySignalsPerCycleWithSnapshot(ctx, tier, nil)
+}
+
+func (s *Service) tierMaxDailySignalsPerCycleWithSnapshot(ctx context.Context, tier string, snap *fanoutSnapshot) int {
 	fallback := model.DefaultTierMaxDailySignalsPerCycle(tier)
 	if s.opts.TierFeatures == nil {
 		return fallback
 	}
-	raw := s.opts.TierFeatures.Feature(ctx, tier, model.FeatureMaxDailySignalsPerCycle, strconv.Itoa(fallback))
+	raw := snap.tierFeature(ctx, s.opts.TierFeatures, tier, model.FeatureMaxDailySignalsPerCycle, strconv.Itoa(fallback))
 	v, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || v < 0 {
 		return fallback
@@ -1575,15 +1799,28 @@ func (s *Service) allowFreeCycleSignal(ctx context.Context, userID string, signa
 // accountWithinTierSlotLimit memastikan akun termasuk dalam N akun aktif pertama
 // sesuai kapasitas paket aktif user (urut created_at ASC, id ASC).
 func (s *Service) accountWithinTierSlotLimit(ctx context.Context, userID, accountID, tier string) bool {
+	return s.accountWithinTierSlotLimitWithSnapshot(ctx, userID, accountID, tier, nil)
+}
+
+func (s *Service) accountWithinTierSlotLimitWithSnapshot(ctx context.Context, userID, accountID, tier string, snap *fanoutSnapshot) bool {
 	if tier == "" {
 		return true
 	}
-	limit := s.tierAccountLimit(ctx, tier)
+	limit := s.tierAccountLimitWithSnapshot(ctx, tier, snap)
 	if limit <= 0 {
 		return false
 	}
-	accounts, err := s.store.ListBrokerAccountsByUser(ctx, userID)
-	if err != nil || len(accounts) <= limit {
+	var accounts []model.BrokerAccount
+	if snap != nil && snap.hasAccountsByUser {
+		accounts = snap.accountsByUser[userID]
+	} else {
+		var err error
+		accounts, err = s.store.ListBrokerAccountsByUser(ctx, userID)
+		if err != nil {
+			return true
+		}
+	}
+	if len(accounts) <= limit {
 		return true
 	}
 	active := make([]model.BrokerAccount, 0, len(accounts))
@@ -1629,8 +1866,12 @@ func (s *Service) tierDailyTradeWarnAt(ctx context.Context, tier string) int {
 // Batas trade per hari mengikuti batas tier dan setelan akun, sedangkan
 // max_win_stop mengikuti setelan akun (nil -> 1, 0 -> nonaktif, N -> N win).
 func (s *Service) accountPolicy(ctx context.Context, account *model.BrokerAccount, tier string) DailyPolicy {
+	return s.accountPolicyWithSnapshot(ctx, account, tier, nil)
+}
+
+func (s *Service) accountPolicyWithSnapshot(ctx context.Context, account *model.BrokerAccount, tier string, snap *fanoutSnapshot) DailyPolicy {
 	p := s.policy(ctx)
-	tierMax := s.tierMaxDailyTrades(ctx, tier)
+	tierMax := s.tierMaxDailyTradesWithSnapshot(ctx, tier, snap)
 	if tier != "" && tierMax == 0 {
 		return DailyPolicy{MaxTrades: 0, StopAfterWin: false, MaxWinStop: 0, MaxLosses: 0}
 	}
@@ -1795,6 +2036,10 @@ func (s *Service) quoteForSlippage(ctx context.Context, client broker.Client, sy
 
 // execute membuka posisi nyata (atau simulasi) untuk satu sinyal dan satu akun.
 func (s *Service) execute(ctx context.Context, user *model.User, account *model.BrokerAccount, signal *model.Signal, isAuto bool) error {
+	return s.executeWithRoute(ctx, user, account, signal, isAuto, nil, nil)
+}
+
+func (s *Service) executeWithRoute(ctx context.Context, user *model.User, account *model.BrokerAccount, signal *model.Signal, isAuto bool, resolvedRoute *connectorRouteMode, snap *fanoutSnapshot) error {
 	key := IdempotencyKey(signal.SignalID, account.ID)
 
 	record := &model.ExecutionRecord{
@@ -1843,12 +2088,18 @@ func (s *Service) execute(ctx context.Context, user *model.User, account *model.
 	// Jalur Local Connector (MT5 EA / Desktop / Android APK): kirim perintah ke
 	// antrean konektor dan biarkan perangkat user mengeksekusi dari IP sendiri.
 	if !dryRun {
-		switch s.resolveExecutionRoute(ctx, account) {
+		route := routeCloud
+		if resolvedRoute != nil {
+			route = *resolvedRoute
+		} else {
+			route = s.resolveExecutionRouteWithSnapshot(ctx, account, snap)
+		}
+		switch route {
 		case routeConnectorOffline:
 			s.failExecution(ctx, key, errors.New("konektor lokal sedang offline"))
 			return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectConnectorOffline)
 		case routeConnector:
-			if err := s.dispatchConnectorOpen(ctx, user, account, signal, key); err != nil {
+			if err := s.dispatchConnectorOpen(ctx, user, account, signal, key, snap); err != nil {
 				s.failExecution(ctx, key, err)
 				return s.rejectAccount(ctx, user.ID, account.ID, signal.SignalID, RejectConnectorOffline)
 			}
@@ -1864,9 +2115,26 @@ func (s *Service) resolveSignalTradeManagement(
 	account *model.BrokerAccount,
 	signal *model.Signal,
 ) model.ResolvedTradeManagement {
+	return s.resolveSignalTradeManagementWithSnapshot(ctx, account, signal, nil)
+}
+
+func (s *Service) resolveSignalTradeManagementWithSnapshot(
+	ctx context.Context,
+	account *model.BrokerAccount,
+	signal *model.Signal,
+	snap *fanoutSnapshot,
+) model.ResolvedTradeManagement {
 	var override *model.TradeManagementOverride
 	if account != nil && signal != nil && strings.TrimSpace(signal.Htf) != "" && strings.TrimSpace(signal.Ltf) != "" {
-		switches, err := s.store.TimeframeSwitches(ctx, signal.Symbol)
+		var (
+			switches map[string]map[string]map[repository.TimeframeKey]repository.TimeframeState
+			err      error
+		)
+		if snap != nil && snap.hasTimeframeSwitches && snap.symbol == signal.Symbol {
+			switches = snap.timeframeSwitches
+		} else {
+			switches, err = s.store.TimeframeSwitches(ctx, signal.Symbol)
+		}
 		if err == nil {
 			if perMetode, ok := switches[account.ID]; ok {
 				if pasangan, ok := perMetode[signal.StrategyVersion]; ok {

@@ -49,7 +49,15 @@ func (s *Service) timeframeSwitchActive(ctx context.Context) bool {
 // Kegagalan membaca saklar tidak boleh mematikan trading, jadi dianggap
 // "ikuti" (perilaku lama).
 func (s *Service) putuskanTimeframe(ctx context.Context, accountID string, signal *model.Signal) TimeframeAction {
-	if !s.timeframeSwitchActive(ctx) {
+	return s.putuskanTimeframeWithSnapshot(ctx, accountID, signal, nil)
+}
+
+func (s *Service) putuskanTimeframeWithSnapshot(ctx context.Context, accountID string, signal *model.Signal, snap *fanoutSnapshot) TimeframeAction {
+	if snap != nil {
+		if !snap.timeframeSwitchOn {
+			return TimeframeIkuti
+		}
+	} else if !s.timeframeSwitchActive(ctx) {
 		return TimeframeIkuti
 	}
 	if signal == nil {
@@ -60,11 +68,17 @@ func (s *Service) putuskanTimeframe(ctx context.Context, accountID string, signa
 		return TimeframeIkuti
 	}
 
-	switches, err := s.store.TimeframeSwitches(ctx, signal.Symbol)
-	if err != nil {
-		s.logger.Warn("gagal membaca saklar timeframe; sinyal diproses seperti biasa",
-			"account_id", accountID, "symbol", signal.Symbol, "error", err.Error())
-		return TimeframeIkuti
+	var switches map[string]map[string]map[repository.TimeframeKey]repository.TimeframeState
+	if snap != nil && snap.hasTimeframeSwitches && snap.symbol == signal.Symbol {
+		switches = snap.timeframeSwitches
+	} else {
+		var err error
+		switches, err = s.store.TimeframeSwitches(ctx, signal.Symbol)
+		if err != nil {
+			s.logger.Warn("gagal membaca saklar timeframe; sinyal diproses seperti biasa",
+				"account_id", accountID, "symbol", signal.Symbol, "error", err.Error())
+			return TimeframeIkuti
+		}
 	}
 
 	perMetode, ada := switches[accountID]

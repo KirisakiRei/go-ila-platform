@@ -228,10 +228,14 @@ func main() {
 		AutoExecute:     cfg.AutoExecute,
 		MarketOpenCheck: true,
 		// Entry baru ditahan bila dokumen wajib belum disetujui.
-		LegalGate:    repository.NewLegalGate(db),
-		Flags:        flags,
-		TierFeatures: repository.NewTierFeatureReader(db),
-		Mode:         modeSource,
+		LegalGate:              repository.NewLegalGate(db),
+		LegalGateBatch:         repository.NewBatchLegalGate(db),
+		LocalFanOutConcurrency: cfg.RunnerLocalFanOutConcurrency,
+		CloudFanOutConcurrency: cfg.RunnerCloudFanOutConcurrency,
+		AsyncWatchOnly:         true,
+		Flags:                  flags,
+		TierFeatures:           repository.NewTierFeatureReader(db),
+		Mode:                   modeSource,
 		// Engine yang mengaku buka di akhir pekan hampir pasti salah zona
 		// waktu; ini satu-satunya cara mengetahuinya tanpa menunggu keluhan.
 		OnMarketAnomaly: func(anomalies []runner.MarketScheduleAnomaly) {
@@ -270,6 +274,7 @@ func main() {
 	}
 
 	svc := runner.NewService(store, registry, publisher, logger, opts)
+	defer svc.WaitBackground()
 
 	if cfg.MasterKey != "" {
 		keyring, keyErr := cryptox.NewKeyring(cfg.MasterKeyVersion, cfg.MasterKey, cfg.LegacyMasterKeys())
@@ -389,8 +394,8 @@ func main() {
 				return discordRepo.SaveSetting(sctx, discord.SettingKeyAISessionState, raw, "auto-sync kuota sesi ILA AI", "system:runner")
 			},
 			ToolLLM:      toolLLM,
-			Model:           cfg.AIModel,
-			CompactModel:    cfg.AICompactModel,
+			Model:        cfg.AIModel,
+			CompactModel: cfg.AICompactModel,
 			CandleFetcher: func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
 				return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
 			},

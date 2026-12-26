@@ -23,7 +23,7 @@ import (
 
 const (
 	mt5BridgeMaxBodyBytes = 256 * 1024
-	mt5BridgeMaxTimeoutMS = 25000
+	mt5BridgeMaxTimeoutMS = 35000
 	mt5BridgeMinTimeoutMS = 1000
 	mt5BridgeStaleAfter   = 60 * time.Second
 )

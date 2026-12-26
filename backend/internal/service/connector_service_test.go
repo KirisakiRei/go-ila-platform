@@ -819,3 +819,194 @@ func TestConnectorService_SyncPositionsClosesMissingStalePosition(t *testing.T) 
 		t.Fatalf("fresh status=%q, ingin tetap OPEN karena < 5 menit", gotFresh.Status)
 	}
 }
+
+type countingConnectorRepo struct {
+	repository.ConnectorRepository
+	findByHashCalls  atomic.Int32
+	listPendingCalls atomic.Int32
+}
+
+func (c *countingConnectorRepo) FindAccountByTokenHash(ctx context.Context, tokenHash string) (*model.BrokerAccount, error) {
+	c.findByHashCalls.Add(1)
+	return c.ConnectorRepository.FindAccountByTokenHash(ctx, tokenHash)
+}
+
+func (c *countingConnectorRepo) ListPendingCommands(ctx context.Context, accountID string, now time.Time) ([]model.ConnectorCommand, error) {
+	c.listPendingCalls.Add(1)
+	return c.ConnectorRepository.ListPendingCommands(ctx, accountID, now)
+}
+
+type countingUserRepo struct {
+	UserRepository
+	findByIDCalls atomic.Int32
+}
+
+func (c *countingUserRepo) FindByID(ctx context.Context, id string) (*model.User, error) {
+	c.findByIDCalls.Add(1)
+	return c.UserRepository.FindByID(ctx, id)
+}
+
+func TestConnectorAuthCache_HitExpiryAndImmediateInvalidation(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	now := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return cur
+	}
+
+	verified := cur
+	user := &model.User{
+		Email:           "cache@example.com",
+		PasswordHash:    "hash",
+		Name:            "Cache Trader",
+		Tier:            model.TierPlus,
+		Role:            "user",
+		Status:          "active",
+		EmailVerifiedAt: &verified,
+	}
+	if err := db.Create(user).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	baseConnRepo := repository.NewConnectorRepository(db)
+	connRepo := &countingConnectorRepo{ConnectorRepository: baseConnRepo}
+	userRepo := &countingUserRepo{UserRepository: repository.NewUserRepository(db)}
+	svc := NewConnectorService(ConnectorServiceDeps{
+		Repo:         connRepo,
+		Users:        userRepo,
+		Accounts:     repository.NewBrokerAccountRepository(db),
+		Hub:          connector.NewHub(),
+		Clock:        now,
+		AuthCacheTTL: 30 * time.Second,
+	})
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{Label: "Cache MT5"})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	// CreateMT5Account sudah mengisi cache tier user; majukan jam melewati TTL agar
+	// pengujian Authenticate dimulai dari kondisi cache dingin.
+	mu.Lock()
+	cur = cur.Add(31 * time.Second)
+	mu.Unlock()
+	connRepo.findByHashCalls.Store(0)
+	userRepo.findByIDCalls.Store(0)
+
+	// 1. Panggilan pertama isi cache (1x token lookup + 1x user lookup).
+	for i := 0; i < 5; i++ {
+		acc, err := svc.Authenticate(ctx, created.ConnectorToken)
+		if err != nil || acc.ID != created.AccountID {
+			t.Fatalf("Authenticate #%d gagal: acc=%v err=%v", i+1, acc, err)
+		}
+	}
+	if got := connRepo.findByHashCalls.Load(); got != 1 {
+		t.Fatalf("FindAccountByTokenHash dipanggil %d kali, ingin 1 (cache hit)", got)
+	}
+	if got := userRepo.findByIDCalls.Load(); got != 1 {
+		t.Fatalf("Users.FindByID dipanggil %d kali, ingin 1 (cache hit)", got)
+	}
+
+	// 2. Token salah tidak di-cache.
+	if _, err := svc.Authenticate(ctx, "invalid-token"); !errors.Is(err, apperror.ErrUnauthorized) {
+		t.Fatalf("token salah harus ErrUnauthorized, dapat %v", err)
+	}
+
+	// 3. RotateConnectorToken wajib langsung menginvalidasi token lama tanpa tunggu 30 detik.
+	rotated, err := svc.RotateConnectorToken(ctx, user.ID, created.AccountID)
+	if err != nil {
+		t.Fatalf("RotateConnectorToken: %v", err)
+	}
+	if _, err := svc.Authenticate(ctx, created.ConnectorToken); !errors.Is(err, apperror.ErrUnauthorized) {
+		t.Fatalf("token lama setelah rotasi harus langsung ditolak, dapat %v", err)
+	}
+	if acc, err := svc.Authenticate(ctx, rotated.ConnectorToken); err != nil || acc.ID != created.AccountID {
+		t.Fatalf("token baru harus langsung diterima, acc=%v err=%v", acc, err)
+	}
+
+	// 4. Setelah TTL 30 detik lewat, cache kedaluwarsa dan membaca DB lagi.
+	beforeExpiry := connRepo.findByHashCalls.Load()
+	beforeUserExpiry := userRepo.findByIDCalls.Load()
+	mu.Lock()
+	cur = cur.Add(31 * time.Second)
+	mu.Unlock()
+	if _, err := svc.Authenticate(ctx, rotated.ConnectorToken); err != nil {
+		t.Fatalf("Authenticate pasca TTL gagal: %v", err)
+	}
+	if connRepo.findByHashCalls.Load() != beforeExpiry+1 || userRepo.findByIDCalls.Load() != beforeUserExpiry+1 {
+		t.Fatalf("setelah TTL habis seharusnya refresh DB: hash=%d->%d user=%d->%d",
+			beforeExpiry, connRepo.findByHashCalls.Load(), beforeUserExpiry, userRepo.findByIDCalls.Load())
+	}
+}
+
+func TestConnectorPollCommands_SinglePendingQueryBeforeWait(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+
+	user, baseRepo, _ := seedMT5UserAndService(t, db, func() time.Time { return cur })
+	connRepo := &countingConnectorRepo{ConnectorRepository: baseRepo}
+	hub := connector.NewHub()
+	svc := NewConnectorService(ConnectorServiceDeps{
+		Repo:     connRepo,
+		Users:    repository.NewUserRepository(db),
+		Accounts: repository.NewBrokerAccountRepository(db),
+		Hub:      hub,
+		Clock:    func() time.Time { return cur },
+	})
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{Label: "Poll MT5"})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := baseRepo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	// Poll dengan context yang segera dibatalkan saat antrean kosong:
+	// subscribe-then-check hanya boleh memanggil ListPendingCommands tepat 1x (bukan 2x).
+	pollCtx, cancel := context.WithTimeout(ctx, 80*time.Millisecond)
+	defer cancel()
+	_, _ = svc.PollCommands(pollCtx, acc, 5)
+	if got := connRepo.listPendingCalls.Load(); got != 1 {
+		t.Fatalf("ListPendingCommands sebelum wait dipanggil %d kali, ingin tepat 1", got)
+	}
+
+	// Saat perintah masuk & Hub.Notify dipicu di tengah wait, poll harus langsung bangun.
+	connRepo.listPendingCalls.Store(0)
+	done := make(chan []dto.ConnectorCommandResponse, 1)
+	go func() {
+		cmds, _ := svc.PollCommands(ctx, acc, 5)
+		done <- cmds
+	}()
+
+	deadline := time.Now().Add(time.Second)
+	for hub.ActiveSubscribers(acc.ID) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := baseRepo.EnqueueCommand(ctx, &model.ConnectorCommand{
+		BrokerAccountID: acc.ID,
+		UserID:          user.ID,
+		SignalID:        "sig-wake-1",
+		IdempotencyKey:  "exec:sig-wake-1:" + acc.ID,
+		Action:          model.ConnectorActionOpen,
+		PayloadJSON:     `{"signal_id":"sig-wake-1"}`,
+		Status:          model.ConnectorCmdPending,
+		ExpiresAt:       cur.Add(time.Minute),
+	}); err != nil {
+		t.Fatalf("EnqueueCommand: %v", err)
+	}
+	svc.Notify(acc.ID)
+
+	select {
+	case cmds := <-done:
+		if len(cmds) != 1 || cmds[0].SignalID != "sig-wake-1" {
+			t.Fatalf("poll seharusnya langsung bangun membawa 1 command, dapat %+v", cmds)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("PollCommands tidak bangun setelah Hub.Notify")
+	}
+}

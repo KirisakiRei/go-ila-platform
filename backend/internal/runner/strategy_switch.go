@@ -26,7 +26,21 @@ func (s *Service) pairSwitchActive(ctx context.Context) bool {
 // diperiksa sebelumnya). Kegagalan membaca saklar tidak boleh mematikan
 // trading, jadi dianggap izinkan — kecuali memang ada baris yang mematikan.
 func (s *Service) akunMengizinkanMetode(ctx context.Context, accountID, symbol, strategy string) bool {
-	if !s.pairSwitchActive(ctx) {
+	return s.akunMengizinkanMetodeWithSnapshot(ctx, accountID, symbol, strategy, nil)
+}
+
+func (s *Service) akunMengizinkanMetodeWithSnapshot(ctx context.Context, accountID, symbol, strategy string, snap *fanoutSnapshot) bool {
+	if snap != nil {
+		if !snap.pairSwitchOn {
+			return true
+		}
+		if snap.hasStrategySwitches && snap.symbol == symbol {
+			if !snap.configuredAccounts[accountID] {
+				return strategy == "ila-2.0"
+			}
+			return snap.enabledStrategies[accountID][strategy]
+		}
+	} else if !s.pairSwitchActive(ctx) {
 		return true
 	}
 

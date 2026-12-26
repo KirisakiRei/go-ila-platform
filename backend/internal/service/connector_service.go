@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"ila/backend/internal/broker"
@@ -30,6 +31,9 @@ const (
 	ConnectorLeaseTTL = model.ConnectorLeaseTTL
 	// ConnectorMaxPollSeconds adalah batas waktu maksimum HTTPS long-polling MT5.
 	ConnectorMaxPollSeconds = 25
+	// DefaultConnectorAuthCacheTTL adalah umur cache in-memory untuk autentikasi
+	// token konektor & cek hak paket agar ratusan EA idle tidak membanjiri Postgres.
+	DefaultConnectorAuthCacheTTL = 30 * time.Second
 )
 
 // ErrConnectorLeaseConflict menandakan akun sedang dikunci perangkat lain.
@@ -89,6 +93,18 @@ type ConnectorServiceDeps struct {
 	Audit               AuditRepository
 	Hub                 *connector.Hub
 	Clock               func() time.Time
+	// AuthCacheTTL mengaktifkan cache pendek in-memory (positive-only) untuk
+	// Authenticate & RequireLocalConnector. Nilai <= 0 menonaktifkan cache.
+	AuthCacheTTL time.Duration
+}
+
+type cachedConnectorAccount struct {
+	account model.BrokerAccount
+	expires time.Time
+}
+
+type cachedConnectorAccess struct {
+	expires time.Time
 }
 
 type connectorService struct {
@@ -109,6 +125,10 @@ type connectorService struct {
 	signalLookup        func(ctx context.Context, signalID string) (*model.Signal, error)
 	candleFetcher       snapshot.CandleFetcher
 	clock               func() time.Time
+	authCacheTTL        time.Duration
+	cacheMu             sync.Mutex
+	accountCache        map[string]cachedConnectorAccount
+	accessCache         map[string]cachedConnectorAccess
 }
 
 func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
@@ -134,6 +154,9 @@ func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
 		audit:               deps.Audit,
 		hub:                 hub,
 		clock:               clock,
+		authCacheTTL:        deps.AuthCacheTTL,
+		accountCache:        make(map[string]cachedConnectorAccount),
+		accessCache:         make(map[string]cachedConnectorAccess),
 	}
 }
 
@@ -250,8 +273,96 @@ func BuildConnectorHealth(account *model.BrokerAccount, sess *model.ConnectorSes
 	return out
 }
 
+func (s *connectorService) cachedAccount(tokenHash string) (*model.BrokerAccount, bool) {
+	if s.authCacheTTL <= 0 {
+		return nil, false
+	}
+	now := s.clock()
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	entry, ok := s.accountCache[tokenHash]
+	if !ok {
+		return nil, false
+	}
+	if !now.Before(entry.expires) {
+		delete(s.accountCache, tokenHash)
+		return nil, false
+	}
+	copied := entry.account
+	return &copied, true
+}
+
+func (s *connectorService) storeCachedAccount(tokenHash string, account *model.BrokerAccount) {
+	if s.authCacheTTL <= 0 || account == nil {
+		return
+	}
+	now := s.clock()
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	for k, v := range s.accountCache {
+		if !now.Before(v.expires) {
+			delete(s.accountCache, k)
+		}
+	}
+	s.accountCache[tokenHash] = cachedConnectorAccount{
+		account: *account,
+		expires: now.Add(s.authCacheTTL),
+	}
+}
+
+func (s *connectorService) hasCachedAccess(userID string) bool {
+	if s.authCacheTTL <= 0 {
+		return false
+	}
+	now := s.clock()
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	entry, ok := s.accessCache[userID]
+	if !ok {
+		return false
+	}
+	if !now.Before(entry.expires) {
+		delete(s.accessCache, userID)
+		return false
+	}
+	return true
+}
+
+func (s *connectorService) storeCachedAccess(userID string) {
+	if s.authCacheTTL <= 0 || userID == "" {
+		return
+	}
+	now := s.clock()
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	for k, v := range s.accessCache {
+		if !now.Before(v.expires) {
+			delete(s.accessCache, k)
+		}
+	}
+	s.accessCache[userID] = cachedConnectorAccess{
+		expires: now.Add(s.authCacheTTL),
+	}
+}
+
+func (s *connectorService) invalidateAccountCache(accountID string) {
+	if s.authCacheTTL <= 0 || accountID == "" {
+		return
+	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	for k, v := range s.accountCache {
+		if v.account.ID == accountID {
+			delete(s.accountCache, k)
+		}
+	}
+}
+
 func (s *connectorService) RequireLocalConnector(ctx context.Context, userID string) error {
 	if s.users == nil {
+		return nil
+	}
+	if s.hasCachedAccess(userID) {
 		return nil
 	}
 	user, err := s.users.FindByID(ctx, userID)
@@ -262,6 +373,7 @@ func (s *connectorService) RequireLocalConnector(ctx context.Context, userID str
 		return apperror.ErrNotFound
 	}
 	if user.Role == "admin" || user.Role == "superadmin" {
+		s.storeCachedAccess(userID)
 		return nil
 	}
 	tier := effectiveTier(user, s.clock())
@@ -277,6 +389,7 @@ func (s *connectorService) RequireLocalConnector(ctx context.Context, userID str
 	if !allowed {
 		return fmt.Errorf("%w: konektor lokal (MT5 EA, Desktop, dan Android APK) hanya tersedia mulai paket Basic. Silakan upgrade paket Anda", apperror.ErrForbidden)
 	}
+	s.storeCachedAccess(userID)
 	return nil
 }
 
@@ -285,9 +398,15 @@ func (s *connectorService) Authenticate(ctx context.Context, rawToken string) (*
 	if token == "" {
 		return nil, apperror.ErrUnauthorized
 	}
-	account, err := s.repo.FindAccountByTokenHash(ctx, HashConnectorToken(token))
-	if err != nil {
-		return nil, err
+	tokenHash := HashConnectorToken(token)
+	account, ok := s.cachedAccount(tokenHash)
+	if !ok {
+		var err error
+		account, err = s.repo.FindAccountByTokenHash(ctx, tokenHash)
+		if err != nil {
+			return nil, err
+		}
+		s.storeCachedAccount(tokenHash, account)
 	}
 	if err := s.RequireLocalConnector(ctx, account.UserID); err != nil {
 		return nil, err
@@ -365,6 +484,8 @@ func (s *connectorService) Heartbeat(
 
 	// Sinkronkan saldo & status koneksi ke BrokerAccount & BrokerAccountState
 	// agar tampilan Dashboard langsung menampilkan saldo terbaru konektor.
+	prevClientType := account.ConnectorType
+	prevExternalID := account.ExternalAccountID
 	account.ConnectorType = clientType
 	if brokerLogin != "" && account.ExternalAccountID == "" {
 		account.ExternalAccountID = brokerLogin
@@ -372,6 +493,9 @@ func (s *connectorService) Heartbeat(
 	account.LastVerifiedAt = &now
 	account.LastError = ""
 	_ = s.repo.UpdateAccountConnectorFields(ctx, account)
+	if account.ConnectorType != prevClientType || account.ExternalAccountID != prevExternalID {
+		s.invalidateAccountCache(account.ID)
+	}
 
 	_ = s.repo.UpsertBrokerAccountState(ctx, &model.BrokerAccountState{
 		BrokerAccountID: account.ID,
@@ -480,18 +604,16 @@ func (s *connectorService) PollCommands(ctx context.Context, account *model.Brok
 	if waitSeconds > ConnectorMaxPollSeconds {
 		waitSeconds = ConnectorMaxPollSeconds
 	}
-
-	// Cek antrean pending terlebih dahulu sebelum menunggu.
-	cmds, err := s.PendingCommands(ctx, account.ID)
-	if err != nil || len(cmds) > 0 || waitSeconds == 0 {
-		return cmds, err
+	if waitSeconds == 0 {
+		return s.PendingCommands(ctx, account.ID)
 	}
 
+	// Subscribe lebih dulu sebelum membaca antrean pending agar tidak ada celah
+	// notifikasi sekaligus memangkas query DB per poll idle dari 2x menjadi 1x.
 	ch, unsub := s.hub.Subscribe(account.ID)
 	defer unsub()
 
-	// Cek ulang setelah subscribe agar tidak kehilangan notifikasi di celah waktu.
-	cmds, err = s.PendingCommands(ctx, account.ID)
+	cmds, err := s.PendingCommands(ctx, account.ID)
 	if err != nil || len(cmds) > 0 {
 		return cmds, err
 	}
@@ -1112,6 +1234,7 @@ func (s *connectorService) RotateConnectorToken(ctx context.Context, userID, acc
 	}
 	// Hapus sesi lama agar perangkat lama tidak bisa memakai lease lama.
 	_ = s.repo.DeleteSessionByAccount(ctx, account.ID)
+	s.invalidateAccountCache(account.ID)
 
 	return &dto.ConnectorTokenResponse{
 		AccountID:      account.ID,
@@ -1177,6 +1300,7 @@ func (s *connectorService) BootstrapAccount(ctx context.Context, userID, account
 		return nil, err
 	}
 	_ = s.repo.DeleteSessionByAccount(ctx, account.ID)
+	s.invalidateAccountCache(account.ID)
 
 	if s.audit != nil {
 		_ = s.audit.Record(ctx, &model.AuditLog{
@@ -1234,6 +1358,7 @@ func (s *connectorService) DisconnectSession(ctx context.Context, userID, accoun
 	if account.UserID != userID {
 		return apperror.ErrNotFound
 	}
+	s.invalidateAccountCache(account.ID)
 	return s.repo.DeleteSessionByAccount(ctx, account.ID)
 }
 
@@ -1269,6 +1394,7 @@ func (s *connectorService) UpdateExecutionMode(ctx context.Context, userID, acco
 	if err := s.repo.UpdateAccountConnectorFields(ctx, account); err != nil {
 		return nil, err
 	}
+	s.invalidateAccountCache(account.ID)
 
 	sess, _ := s.repo.FindSessionByAccount(ctx, account.ID)
 	health := BuildConnectorHealth(account, sess, s.clock())

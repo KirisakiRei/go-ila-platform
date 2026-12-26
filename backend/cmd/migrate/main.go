@@ -134,6 +134,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := repository.EnsureConnectorPerformanceIndexes(ctx, db); err != nil {
+		logger.Error("pembuatan indeks performa konektor gagal", "error", err.Error())
+		os.Exit(1)
+	}
+
 	// Longgarkan kolom legacy *_idr (DEFAULT 0) dan selaraskan harga paket awal ke USD cents.
 	if err := repository.MigrateBillingToUSD(ctx, db); err != nil {
 		logger.Error("migrasi billing ke USD gagal", "error", err.Error())

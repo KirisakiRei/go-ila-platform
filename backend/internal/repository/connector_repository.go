@@ -22,6 +22,7 @@ type ConnectorRepository interface {
 	UpdateAccountConnectorFields(ctx context.Context, account *model.BrokerAccount) error
 
 	FindSessionByAccount(ctx context.Context, accountID string) (*model.ConnectorSession, error)
+	ListSessionsByAccounts(ctx context.Context, accountIDs []string) (map[string]*model.ConnectorSession, error)
 	ListSessionsByUser(ctx context.Context, userID string) ([]model.ConnectorSession, error)
 	UpsertSession(ctx context.Context, session *model.ConnectorSession) error
 	UpdateSessionFCMToken(ctx context.Context, accountID, fcmToken string) error
@@ -114,6 +115,31 @@ func (r *connectorRepository) FindSessionByAccount(ctx context.Context, accountI
 		return nil, fmt.Errorf("membaca sesi konektor: %w", err)
 	}
 	return &sess, nil
+}
+
+func (r *connectorRepository) ListSessionsByAccounts(ctx context.Context, accountIDs []string) (map[string]*model.ConnectorSession, error) {
+	out := make(map[string]*model.ConnectorSession, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	const chunkSize = 500
+	for start := 0; start < len(accountIDs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(accountIDs) {
+			end = len(accountIDs)
+		}
+		var rows []model.ConnectorSession
+		if err := r.db.WithContext(ctx).
+			Where("broker_account_id IN ?", accountIDs[start:end]).
+			Find(&rows).Error; err != nil {
+			return nil, fmt.Errorf("membaca batch sesi konektor: %w", err)
+		}
+		for i := range rows {
+			sess := rows[i]
+			out[sess.BrokerAccountID] = &sess
+		}
+	}
+	return out, nil
 }
 
 func (r *connectorRepository) ListSessionsByUser(ctx context.Context, userID string) ([]model.ConnectorSession, error) {

@@ -64,6 +64,10 @@ const (
 // resolveExecutionRoute memutuskan apakah eksekusi dikirim ke konektor lokal,
 // fallback ke server cloud, atau ditolak karena konektor wajib sedang offline.
 func (s *Service) resolveExecutionRoute(ctx context.Context, account *model.BrokerAccount) connectorRouteMode {
+	return s.resolveExecutionRouteWithSnapshot(ctx, account, nil)
+}
+
+func (s *Service) resolveExecutionRouteWithSnapshot(ctx context.Context, account *model.BrokerAccount, snap *fanoutSnapshot) connectorRouteMode {
 	if account == nil {
 		return routeCloud
 	}
@@ -75,7 +79,7 @@ func (s *Service) resolveExecutionRoute(ctx context.Context, account *model.Brok
 		return routeCloud
 	}
 
-	online := s.isConnectorReachable(ctx, account.ID)
+	online := s.isConnectorReachableWithSnapshot(ctx, account.ID, snap)
 	if online {
 		return routeConnector
 	}
@@ -86,17 +90,30 @@ func (s *Service) resolveExecutionRoute(ctx context.Context, account *model.Brok
 }
 
 // isConnectorReachable bernilai true bila sesi konektor punya heartbeat segar
-// (< 45 detik) atau merupakan Android APK yang sudah mendaftarkan FCM token.
+// (< ConnectorLeaseTTL) atau merupakan Android APK yang sudah mendaftarkan FCM token.
 func (s *Service) isConnectorReachable(ctx context.Context, accountID string) bool {
+	return s.isConnectorReachableWithSnapshot(ctx, accountID, nil)
+}
+
+func (s *Service) isConnectorReachableWithSnapshot(ctx context.Context, accountID string, snap *fanoutSnapshot) bool {
 	if s.opts.ConnectorRepo == nil {
 		return false
 	}
-	sess, err := s.opts.ConnectorRepo.FindSessionByAccount(ctx, accountID)
-	if err != nil {
-		if !errors.Is(err, apperror.ErrNotFound) {
-			s.logger.Warn("gagal memeriksa sesi konektor", "account_id", accountID, "error", err.Error())
+	var sess *model.ConnectorSession
+	if snap != nil && snap.hasConnectorSessions {
+		sess = snap.connectorSessions[accountID]
+		if sess == nil {
+			return false
 		}
-		return false
+	} else {
+		var err error
+		sess, err = s.opts.ConnectorRepo.FindSessionByAccount(ctx, accountID)
+		if err != nil {
+			if !errors.Is(err, apperror.ErrNotFound) {
+				s.logger.Warn("gagal memeriksa sesi konektor", "account_id", accountID, "error", err.Error())
+			}
+			return false
+		}
 	}
 	if s.opts.Clock().Sub(sess.LastHeartbeatAt) <= model.ConnectorLeaseTTL {
 		return true
@@ -112,6 +129,7 @@ func (s *Service) dispatchConnectorOpen(
 	account *model.BrokerAccount,
 	signal *model.Signal,
 	idempotencyKey string,
+	snap *fanoutSnapshot,
 ) error {
 	if s.opts.ConnectorRepo == nil {
 		return errors.New("repositori konektor belum disiapkan")
@@ -122,7 +140,7 @@ func (s *Service) dispatchConnectorOpen(
 		jitterMS = 1500
 	}
 
-	resolved := s.resolveSignalTradeManagement(ctx, account, signal)
+	resolved := s.resolveSignalTradeManagementWithSnapshot(ctx, account, signal, snap)
 	effectiveTP, effectiveRR := model.ResolveTakeProfit(
 		signal.Direction,
 		signal.EntryPrice,
@@ -242,23 +260,50 @@ func connectorPipSize(symbol string) float64 {
 }
 
 // notifyConnector membangunkan koneksi Long-Poll/WS di backend-api (<10ms).
+// Pengiriman dijalankan non-blocking lewat pool terbatas dan HTTP keep-alive agar
+// worker fan-out tidak tertahan round-trip HTTP saat membangunkan ratusan EA.
 func (s *Service) notifyConnector(ctx context.Context, accountID string) {
 	base := strings.TrimRight(strings.TrimSpace(s.opts.BackendBaseURL), "/")
 	secret := strings.TrimSpace(s.opts.InternalSecret)
 	if base == "" || secret == "" {
 		return
 	}
-	body, _ := json.Marshal(map[string]string{"account_id": accountID})
-	reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
+	send := func() {
+		reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		s.sendConnectorNotify(reqCtx, base, secret, accountID)
+	}
+	if s.notifySem == nil {
+		send()
+		return
+	}
+	select {
+	case s.notifySem <- struct{}{}:
+		s.bgWG.Add(1)
+		go func() {
+			defer s.bgWG.Done()
+			defer func() { <-s.notifySem }()
+			send()
+		}()
+	default:
+		// Bila seluruh slot async sedang penuh, kirim inline agar notifikasi tidak pernah jatuh.
+		send()
+	}
+}
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, base+"/internal/connector/notify", bytes.NewReader(body))
+func (s *Service) sendConnectorNotify(ctx context.Context, base, secret, accountID string) {
+	body, _ := json.Marshal(map[string]string{"account_id": accountID})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/internal/connector/notify", bytes.NewReader(body))
 	if err != nil {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Internal-Secret", secret)
-	resp, err := http.DefaultClient.Do(req)
+	client := s.notifyClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		s.logger.Warn("gagal membangunkan hub konektor di backend-api", "account_id", accountID, "error", err.Error())
 		return

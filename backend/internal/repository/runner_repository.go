@@ -587,6 +587,32 @@ func (r *runnerRepository) ListOpenPositionsByUser(ctx context.Context, userID s
 	return positions, nil
 }
 
+// ListOpenPositionsByUsers memuat posisi OPEN untuk sekumpulan user dalam satu batch query.
+func (r *runnerRepository) ListOpenPositionsByUsers(ctx context.Context, userIDs []string) (map[string][]model.Position, error) {
+	out := make(map[string][]model.Position, len(userIDs))
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	const chunkSize = 500
+	for start := 0; start < len(userIDs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(userIDs) {
+			end = len(userIDs)
+		}
+		var rows []model.Position
+		if err := r.db.WithContext(ctx).
+			Where("user_id IN ? AND status = ?", userIDs[start:end], model.PositionStatusOpen).
+			Order("opened_at ASC").
+			Find(&rows).Error; err != nil {
+			return nil, fmt.Errorf("membaca batch posisi terbuka: %w", err)
+		}
+		for _, pos := range rows {
+			out[pos.UserID] = append(out[pos.UserID], pos)
+		}
+	}
+	return out, nil
+}
+
 func (r *runnerRepository) UpdatePosition(ctx context.Context, pos *model.Position) error {
 	// Hanya perbarui kolom proteksi agar tidak pernah menimpa status tutup yang
 	// mungkin tercatat bersamaan.
@@ -872,6 +898,32 @@ func (r *runnerRepository) GetAccountDailySummary(ctx context.Context, brokerAcc
 	return &summary, nil
 }
 
+// ListAccountDailySummariesByAccounts memuat ringkasan harian untuk sekumpulan akun dalam satu batch query.
+func (r *runnerRepository) ListAccountDailySummariesByAccounts(ctx context.Context, accountIDs []string, day string) (map[string]*model.AccountDailySummary, error) {
+	out := make(map[string]*model.AccountDailySummary, len(accountIDs))
+	if len(accountIDs) == 0 {
+		return out, nil
+	}
+	const chunkSize = 500
+	for start := 0; start < len(accountIDs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(accountIDs) {
+			end = len(accountIDs)
+		}
+		var rows []model.AccountDailySummary
+		if err := r.db.WithContext(ctx).
+			Where("broker_account_id IN ? AND day = ?", accountIDs[start:end], day).
+			Find(&rows).Error; err != nil {
+			return nil, fmt.Errorf("membaca batch ringkasan harian akun: %w", err)
+		}
+		for i := range rows {
+			row := rows[i]
+			out[row.BrokerAccountID] = &row
+		}
+	}
+	return out, nil
+}
+
 func (r *runnerRepository) ListAccountDailySummariesByUser(ctx context.Context, userID, day string) ([]model.AccountDailySummary, error) {
 	var rows []model.AccountDailySummary
 	err := r.db.WithContext(ctx).
@@ -970,6 +1022,32 @@ func (r *runnerRepository) ListBrokerAccountsByUser(ctx context.Context, userID 
 		return nil, fmt.Errorf("membaca akun broker user: %w", err)
 	}
 	return accounts, nil
+}
+
+// ListBrokerAccountsByUsers memuat daftar akun broker milik sekumpulan user dalam satu batch query.
+func (r *runnerRepository) ListBrokerAccountsByUsers(ctx context.Context, userIDs []string) (map[string][]model.BrokerAccount, error) {
+	out := make(map[string][]model.BrokerAccount, len(userIDs))
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+	const chunkSize = 500
+	for start := 0; start < len(userIDs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(userIDs) {
+			end = len(userIDs)
+		}
+		var rows []model.BrokerAccount
+		if err := r.db.WithContext(ctx).
+			Where("user_id IN ?", userIDs[start:end]).
+			Order("created_at ASC").
+			Find(&rows).Error; err != nil {
+			return nil, fmt.Errorf("membaca batch akun broker user: %w", err)
+		}
+		for _, acc := range rows {
+			out[acc.UserID] = append(out[acc.UserID], acc)
+		}
+	}
+	return out, nil
 }
 
 func (r *runnerRepository) FindBrokerAccount(ctx context.Context, accountID, userID string) (*model.BrokerAccount, error) {
