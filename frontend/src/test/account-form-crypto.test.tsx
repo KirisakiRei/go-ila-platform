@@ -137,6 +137,10 @@ describe('AccountForm — Logo Picker & Onboarding Broker', () => {
 
   it('mengarahkan MT5 dari web ke ILA Desktop Windows terlebih dahulu dengan langkah manual terlipat', async () => {
     mockConfig()
+    vi.spyOn(accountApi, 'vpsQuota').mockResolvedValue({
+      allowed_slots: 0,
+      used_slots: 0,
+    })
     vi.spyOn(accountApi, 'createMT5').mockResolvedValue({
       account_id: 'acc-mt5-1',
       connector_token: 'tok-mt5-secret',
@@ -162,7 +166,7 @@ describe('AccountForm — Logo Picker & Onboarding Broker', () => {
     await user.click(screen.getByRole('button', { name: /Buat Koneksi MT5/i }))
 
     expect(
-      await screen.findByText(/Disarankan: Pasang 1 Klik lewat ILA Desktop Windows/i),
+      await screen.findByText(/Disarankan: Hubungkan 1 Klik lewat ILA Desktop Windows/i),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Unduh ILA Desktop Windows/i })).toHaveAttribute(
       'href',
@@ -170,7 +174,7 @@ describe('AccountForm — Logo Picker & Onboarding Broker', () => {
     )
     // Langkah manual tertutup default di web, tetapi dapat dibuka 1 klik.
     expect(screen.queryByText('tok-mt5-secret')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /Atau pasang manual di MT5/i }))
+    await user.click(screen.getByRole('button', { name: /Atau atur manual di MT5/i }))
     expect(screen.getByText('tok-mt5-secret')).toBeInTheDocument()
   })
 })

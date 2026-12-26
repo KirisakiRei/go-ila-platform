@@ -120,6 +120,8 @@ type accountService struct {
 	cryptoAuditor CryptoKeyAuditor
 	// ila3UnderDev mengembalikan true saat admin menyalakan mode Under Development ILA 3.0.
 	ila3UnderDev func(ctx context.Context) bool
+	// vpsCleaner menghentikan slot Managed VPS saat akun dihapus.
+	vpsCleaner VPSSlotCleaner
 }
 
 // CryptoKeyAuditor memverifikasi keamanan izin API Key bursa Crypto Perpetual Futures
@@ -201,6 +203,8 @@ type AccountServiceDeps struct {
 	CryptoAuditor CryptoKeyAuditor
 	// ILA3UnderDev opsional untuk membaca flag global ILA3_UNDER_DEVELOPMENT.
 	ILA3UnderDev func(ctx context.Context) bool
+	// VPSCleaner opsional untuk menghentikan container Managed VPS saat akun dihapus.
+	VPSCleaner VPSSlotCleaner
 }
 
 // StrategyCatalog melaporkan ketersediaan strategi bagi user.
@@ -238,6 +242,14 @@ func NewAccountService(deps AccountServiceDeps) AccountService {
 		egressIP:          strings.TrimSpace(deps.RunnerEgressIP),
 		cryptoAuditor:     deps.CryptoAuditor,
 		ila3UnderDev:      deps.ILA3UnderDev,
+		vpsCleaner:        deps.VPSCleaner,
+	}
+}
+
+// SetAccountVPSCleaner memasang pembersih slot Managed VPS setelah konstruksi.
+func SetAccountVPSCleaner(svc AccountService, cleaner VPSSlotCleaner) {
+	if as, ok := svc.(*accountService); ok {
+		as.vpsCleaner = cleaner
 	}
 }
 
@@ -1008,6 +1020,11 @@ func (s *accountService) Delete(ctx context.Context, userID, accountID string) e
 		revokeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		_ = s.revoker.RevokeAccount(revokeCtx, accountID)
+	}
+	if s.vpsCleaner != nil {
+		cleanCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		_ = s.vpsCleaner.DestroySlotIfExists(cleanCtx, accountID)
 	}
 
 	if err := s.accounts.Delete(ctx, accountID); err != nil {

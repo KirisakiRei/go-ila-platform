@@ -25,21 +25,21 @@ var mutasiTanpaAudit = map[string]bool{
 // Aksi audit yang diharapkan muncul untuk setiap pasangan metode+path.
 // Tes ini menangkap route mutasi baru yang lupa mencatat jejak.
 var harapanAksiAudit = map[string]audit.Action{
-	"POST /api/v1/admin/users/:id/suspend":       audit.UserSuspend,
-	"POST /api/v1/admin/users/:id/unsuspend":     audit.UserUnsuspend,
-	"POST /api/v1/admin/users/:id/ban":           audit.UserBan,
-	"POST /api/v1/admin/users/:id/unban":         audit.UserUnban,
-	"POST /api/v1/admin/users/:id/delete":        audit.UserDelete,
-	"POST /api/v1/admin/users":                   audit.UserCreate,
+	"POST /api/v1/admin/users/:id/suspend":        audit.UserSuspend,
+	"POST /api/v1/admin/users/:id/unsuspend":      audit.UserUnsuspend,
+	"POST /api/v1/admin/users/:id/ban":            audit.UserBan,
+	"POST /api/v1/admin/users/:id/unban":          audit.UserUnban,
+	"POST /api/v1/admin/users/:id/delete":         audit.UserDelete,
+	"POST /api/v1/admin/users":                    audit.UserCreate,
 	"PATCH /api/v1/admin/users/:id/tier":          audit.UserTierChange,
 	"PATCH /api/v1/admin/users/:id/invite-access": audit.UserInviteAccessChange,
 	"POST /api/v1/admin/users/:id/notes":          audit.UserNoteAdd,
-	"POST /api/v1/admin/accounts/:id/freeze":     audit.AccountFreeze,
-	"POST /api/v1/admin/accounts/:id/unfreeze":   audit.AccountUnfreeze,
-	"PATCH /api/v1/admin/accounts/:id/label":     audit.AccountUpdate,
-	"DELETE /api/v1/admin/accounts/:id":          audit.AccountDelete,
-	"GET /api/v1/admin/users/:id/positions":      audit.UserViewSensitive,
-	"GET /api/v1/admin/users/:id/trading-events": audit.UserViewSensitive,
+	"POST /api/v1/admin/accounts/:id/freeze":      audit.AccountFreeze,
+	"POST /api/v1/admin/accounts/:id/unfreeze":    audit.AccountUnfreeze,
+	"PATCH /api/v1/admin/accounts/:id/label":      audit.AccountUpdate,
+	"DELETE /api/v1/admin/accounts/:id":           audit.AccountDelete,
+	"GET /api/v1/admin/users/:id/positions":       audit.UserViewSensitive,
+	"GET /api/v1/admin/users/:id/trading-events":  audit.UserViewSensitive,
 
 	// 2FA admin memakai faktor milik sendiri, bukan kewenangan atas orang lain.
 	"POST /api/v1/admin/2fa/setup":          audit.TwoFAEnable,
@@ -117,6 +117,17 @@ var harapanAksiAudit = map[string]audit.Action{
 	"POST /api/v1/admin/pairs":                 audit.PairChange,
 	"PATCH /api/v1/admin/pairs/:id":            audit.PairChange,
 	"DELETE /api/v1/admin/pairs/:id":           audit.PairChange,
+
+	// Managed VPS MT5 fleet & slot operations.
+	"POST /api/v1/admin/vps/nodes":                  audit.SystemFlagChange,
+	"PATCH /api/v1/admin/vps/nodes/:id":             audit.SystemFlagChange,
+	"POST /api/v1/admin/vps/nodes/:id/rotate-token": audit.SystemFlagChange,
+	"POST /api/v1/admin/vps/nodes/sync-servers":     audit.SystemFlagChange,
+	"POST /api/v1/admin/vps/slots/:id/restart":      audit.SystemFlagChange,
+	"DELETE /api/v1/admin/vps/slots/:id":            audit.SystemFlagChange,
+	"POST /api/v1/admin/vps/servers":                audit.SystemFlagChange,
+	"DELETE /api/v1/admin/vps/servers/:id":          audit.SystemFlagChange,
+	"PUT /api/v1/admin/vps/beta-users":              audit.SystemFlagChange,
 }
 
 // Setiap route mutasi admin harus punya kode aksi audit yang terdaftar.

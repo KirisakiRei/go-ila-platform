@@ -107,6 +107,10 @@ type User struct {
 	// CanGenerateInvites memberi izin khusus agar akun pengguna tertentu dapat
 	// membuat dan mencabut tautan undangan sendiri dari dashboard pengguna.
 	CanGenerateInvites bool `gorm:"not null;default:false" json:"can_generate_invites"`
+
+	// ManagedVPSSlotOverride memberi kuota slot Managed VPS MT5 khusus per pengguna
+	// (tahap beta / whitelist admin) sementara fitur masih disembunyikan dari publik.
+	ManagedVPSSlotOverride int `gorm:"not null;default:0" json:"managed_vps_slot_override"`
 }
 
 // TableName menetapkan nama tabel tanpa bentuk jamak.

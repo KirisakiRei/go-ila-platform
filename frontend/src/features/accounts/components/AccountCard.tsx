@@ -27,6 +27,7 @@ import {
   PropFirmCloudWarning,
 } from '@/features/accounts/components/ConnectorHealthBadge'
 import { Mt5OneClickModal } from '@/features/accounts/components/Mt5OneClickModal'
+import { ManagedVpsPanel } from '@/features/accounts/components/ManagedVpsPanel'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { canUseLocalConnector } from '@/lib/tier'
 import { accountApi } from '@/lib/api'
@@ -381,6 +382,8 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
         {expanded && (
           <div className="flex flex-col gap-2.5 border-t border-border/70 pt-2.5 sm:gap-3 sm:pt-3">
             {showCloudWarning && <PropFirmCloudWarning isPropFirm={Boolean(account.is_prop_firm)} />}
+
+            {account.broker_type === 'mt5' && <ManagedVpsPanel account={account} />}
 
             {supportsMT5AutoLaunch && (
               <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5 text-[11.5px]">

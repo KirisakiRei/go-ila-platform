@@ -145,6 +145,105 @@ export type ConnectorHealth = {
   open_positions_count: number
   last_heartbeat_at?: string | null
   has_fcm: boolean
+  managed_vps?: VPSSlotHealth | null
+}
+
+export type VPSSlotStatus =
+  | 'QUEUED'
+  | 'PROVISIONING'
+  | 'RUNNING'
+  | 'AUTH_FAILED'
+  | 'INVALID_SERVER'
+  | 'STOPPED'
+  | 'ERROR'
+  | 'DESTROYING'
+
+export type VPSSlotHealth = {
+  slot_id: string
+  node_name?: string
+  node_region?: string
+  broker_server: string
+  broker_login: string
+  status: VPSSlotStatus
+  last_error?: string
+  restart_count: number
+  ram_mb: number
+  started_at?: string | null
+  updated_at: string
+}
+
+export type VPSBrokerServerItem = {
+  id: string
+  server_name: string
+  broker_brand: string
+  is_prop_firm: boolean
+  is_active: boolean
+}
+
+export type VPSUserQuota = {
+  allowed_slots: number
+  used_slots: number
+}
+
+export type VPSNodeStatus = 'ONLINE' | 'DRAINING' | 'OFFLINE'
+export type VPSPoolType = 'mixed' | 'retail_only'
+export type VPSSlotClass = 'retail' | 'prop_firm'
+
+export type VPSNodeItem = {
+  id: string
+  name: string
+  region: string
+  allowed_ip: string
+  pool_type: VPSPoolType
+  max_slots: number
+  used_slots: number
+  max_retail_slots: number
+  used_retail_slots: number
+  max_prop_slots: number
+  used_prop_slots: number
+  active_prop_brands?: string[]
+  status: VPSNodeStatus
+  ram_used_mb: number
+  ram_total_mb: number
+  cpu_pct: number
+  agent_version: string
+  last_heartbeat_at?: string | null
+  created_at: string
+}
+
+export type CreateVPSNodeResponse = {
+  node: VPSNodeItem
+  node_token: string
+}
+
+export type AdminVPSSlotItem = {
+  id: string
+  vps_node_id: string
+  vps_node_name: string
+  broker_account_id: string
+  user_id: string
+  user_email?: string
+  account_label?: string
+  broker_server: string
+  broker_login: string
+  slot_class: VPSSlotClass
+  broker_brand?: string
+  container_name: string
+  status: VPSSlotStatus
+  last_error?: string
+  restart_count: number
+  ram_mb: number
+  started_at?: string | null
+  updated_at: string
+}
+
+export type VPSBetaUserItem = {
+  user_id: string
+  name: string
+  email: string
+  tier: string
+  allowed_slots: number
+  used_slots: number
 }
 
 export type CreateMT5AccountPayload = {

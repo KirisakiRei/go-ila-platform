@@ -293,6 +293,24 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	tierFeatureReader := repository.NewTierFeatureReader(db)
 	tierResolver := service.TierResolver(userRepo)
 
+	vpsRepo := repository.NewVPSRepository(db)
+	vpsService := service.NewVPSService(service.VPSServiceDeps{
+		Repo:             vpsRepo,
+		Accounts:         connectorRepo,
+		ConnectorRotator: connectorService,
+		Features:         vpsFeatureAdapter{tierFn: tierResolver, features: tierFeatureReader},
+		Sealer:           sealer,
+		Audit:            auditRepo,
+		Logger:           logger,
+		APIBaseURL:       cfg.EffectiveAPIURL(),
+	})
+	vpsHandler := handler.NewVPSHandler(vpsService)
+	service.SetConnectorVPSHealthReader(connectorService, vpsService)
+	service.SetAccountVPSCleaner(accountService, vpsService)
+	backgroundWorkers = append(backgroundWorkers, func(ctx context.Context) {
+		vpsService.StartReconciler(ctx)
+	})
+
 	strategySwitchService := service.NewStrategySwitchService(accountRepo, accountPairStrategyRepo, pairCatalogService, accountService)
 	service.SetStrategySwitchSeeder(accountService, strategySwitchService)
 	service.SetConnectorStrategySeeder(connectorService, strategySwitchService)
@@ -795,6 +813,19 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		connAPI.POST("/fcm-token", connectorHandler.UpdateFCMToken)
 	}
 
+	// Protokol Agen Managed VPS MT5 (outbound-only dari node VPS MT5).
+	// Diautentikasi lewat SHA-256 token node + validasi allowed_ip + rate limit IP.
+	vpsAgentLimiter := middleware.NewRateLimiter(120, time.Minute)
+	vpsAgentAPI := r.Group("/api/v1/vps-agent")
+	vpsAgentAPI.Use(middleware.RateLimitByIP(vpsAgentLimiter))
+	vpsAgentAPI.Use(vpsHandler.AgentAuthMiddleware())
+	{
+		vpsAgentAPI.POST("/heartbeat", vpsHandler.AgentHeartbeat)
+		vpsAgentAPI.GET("/jobs/poll", vpsHandler.AgentPollJob)
+		vpsAgentAPI.POST("/jobs/:id/report", vpsHandler.AgentReportJob)
+		vpsAgentAPI.GET("/servers.dat", vpsHandler.AgentDownloadServersDat)
+	}
+
 	// API v1
 	auth := r.Group("/api/v1/auth")
 	{
@@ -902,6 +933,14 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 			launched.GET("/accounts/:id/connector/mt5-set", connectorHandler.DownloadMT5Set)
 			launched.GET("/connectors/downloads", connectorHandler.ListDownloads)
 
+			// Managed VPS MT5 (slot on-demand terisolasi).
+			launched.GET("/vps/servers", vpsHandler.ListBrokerServers)
+			launched.GET("/vps/quota", vpsHandler.UserQuota)
+			launched.POST("/accounts/:id/vps/provision", vpsHandler.ProvisionSlot)
+			launched.PATCH("/accounts/:id/vps/credentials", vpsHandler.UpdateCredentials)
+			launched.POST("/accounts/:id/vps/restart", vpsHandler.RestartUserSlot)
+			launched.DELETE("/accounts/:id/vps", vpsHandler.DestroyUserSlot)
+
 			// Langganan simbol dan pilihan strategi.
 			launched.GET("/subscriptions", accountHandler.ListSubscriptions)
 			launched.POST("/subscriptions", accountHandler.Subscribe)
@@ -972,7 +1011,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	}
 
 	backtestCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
-	registerAdmin(r, cfg, logger, userRepo, permCache, adminAuthHandler, adminRoleHandler, twoFactorHandler, legalHandler, adminUserHandler, auditAdminHandler, adminBillingHandler, adminReportHandler, adminSystemHandler, cmsHandler, pageHandler, adminPairHandler, adminSignalHandler, inviteHandler, inviteRequestHandler, bugHandler, backtestHandler, pairHandler, backtestCreateLimiter)
+	registerAdmin(r, cfg, logger, userRepo, permCache, adminAuthHandler, adminRoleHandler, twoFactorHandler, legalHandler, adminUserHandler, auditAdminHandler, adminBillingHandler, adminReportHandler, adminSystemHandler, cmsHandler, pageHandler, adminPairHandler, adminSignalHandler, inviteHandler, inviteRequestHandler, bugHandler, backtestHandler, pairHandler, vpsHandler, backtestCreateLimiter)
 
 	// Tidak ada endpoint admin tanpa izin: bila ada yang lupa dideklarasikan,
 	// proses berhenti sebelum menerima permintaan (plans/04 §5.2).
@@ -1024,6 +1063,7 @@ func registerAdmin(
 	bugHandler *handler.BugHandler,
 	backtestHandler *handler.BacktestHandler,
 	pairHandler *handler.PairHandler,
+	vpsHandler *handler.VPSHandler,
 	backtestCreateLimiter gin.HandlerFunc,
 ) {
 	issuer := newAdminTokenIssuer(cfg)
@@ -1135,6 +1175,9 @@ func registerAdmin(
 		}
 		backtestHandler.RegisterAdmin(admin.Group(""), guard, catalogFn, backtestCreateLimiter)
 	}
+	if vpsHandler != nil {
+		vpsHandler.RegisterAdmin(admin.Group(""), guard)
+	}
 	logger.Info("pintu admin siap", "base", "/api/v1/admin")
 }
 
@@ -1153,4 +1196,17 @@ func (a *emailAccountStoreAdapter) ListByUser(ctx context.Context, userID string
 
 func (a *emailAccountStoreAdapter) ListActiveByUser(ctx context.Context, userID string) ([]model.Subscription, error) {
 	return a.subscriptionRepo.ListActiveByUser(ctx, userID)
+}
+
+type vpsFeatureAdapter struct {
+	tierFn   func(ctx context.Context, userID string) (string, error)
+	features service.TierFeatureReader
+}
+
+func (a vpsFeatureAdapter) EffectiveTier(ctx context.Context, userID string) (string, error) {
+	return a.tierFn(ctx, userID)
+}
+
+func (a vpsFeatureAdapter) Feature(ctx context.Context, planCode, featureKey, fallback string) string {
+	return a.features.Feature(ctx, planCode, featureKey, fallback)
 }

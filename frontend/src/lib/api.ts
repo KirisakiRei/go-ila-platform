@@ -101,6 +101,45 @@ export const accountApi = {
     const q = token ? `?token=${encodeURIComponent(token)}` : ''
     return `/api/v1/accounts/${encodeURIComponent(id)}/connector/mt5-set${q}`
   },
+  vpsServers: (search = '') =>
+    request<import('@/types/api').VPSBrokerServerItem[]>('/vps/servers', {
+      query: { search: search.trim() || undefined },
+    }),
+  vpsQuota: () => request<import('@/types/api').VPSUserQuota>('/vps/quota'),
+  provisionVPS: (
+    accountID: string,
+    payload: {
+      broker_server: string
+      broker_login: string
+      broker_password: string
+      consent_custody: boolean
+      confirm_prop_risk?: boolean
+    },
+  ) =>
+    request<import('@/types/api').VPSSlotHealth>(`/accounts/${encodeURIComponent(accountID)}/vps/provision`, {
+      method: 'POST',
+      body: payload,
+    }),
+  updateVPSCredentials: (
+    accountID: string,
+    payload: {
+      broker_server: string
+      broker_login: string
+      broker_password: string
+    },
+  ) =>
+    request<import('@/types/api').VPSSlotHealth>(
+      `/accounts/${encodeURIComponent(accountID)}/vps/credentials`,
+      { method: 'PATCH', body: payload },
+    ),
+  restartVPS: (accountID: string) =>
+    request<import('@/types/api').VPSSlotHealth>(`/accounts/${encodeURIComponent(accountID)}/vps/restart`, {
+      method: 'POST',
+    }),
+  destroyVPS: (accountID: string) =>
+    request<void>(`/accounts/${encodeURIComponent(accountID)}/vps`, {
+      method: 'DELETE',
+    }),
   pairs: (id: string) => request<AccountPairSelectionResponse>(`/accounts/${id}/pairs`),
   updatePairs: (id: string, symbols: string[]) =>
     request<{ symbols: string[] }>(`/accounts/${id}/pairs`, {

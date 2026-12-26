@@ -109,7 +109,7 @@
 
 	# Kompresi untuk aset teks (dikecualikan pada SSE/WS/Long-Poll agar potongan frame kecil
 	# langsung dikirim tanpa tertahan buffer kompresor).
-	@bukanStream not path /api/v1/market/candles/stream /api/v1/assistant/chat /api/v1/connector/ws /api/v1/connector/poll /api/v1/connector/commands/poll
+	@bukanStream not path /api/v1/market/candles/stream /api/v1/assistant/chat /api/v1/connector/ws /api/v1/connector/poll /api/v1/connector/commands/poll /api/v1/vps-agent/jobs/poll
 	encode @bukanStream zstd gzip
 
 	# -----------------------------------------------------------------------
@@ -119,13 +119,13 @@
 	# -----------------------------------------------------------------------
 	@hostAPI host api.ilatrading.com
 	handle @hostAPI {
-		@apiStream path /api/v1/connector/ws /api/v1/connector/poll /api/v1/connector/commands/poll
+		@apiStream path /api/v1/connector/ws /api/v1/connector/poll /api/v1/connector/commands/poll /api/v1/vps-agent/jobs/poll
 		handle @apiStream {
 			reverse_proxy backend-api:8080 {
 				flush_interval -1
 			}
 		}
-		@apiAllowed path /health /api/v1/status /api/v1/billing/plans /api/v1/legal /api/v1/legal/* /api/v1/faq /api/v1/announcements /api/v1/pages/* /api/v1/signals/preview /api/v1/invites/* /api/v1/invite-requests /api/v1/connector/* /api/v1/connectors/* /api/v1/webhook/* /api/v1/telegram/webhook
+		@apiAllowed path /health /api/v1/status /api/v1/billing/plans /api/v1/legal /api/v1/legal/* /api/v1/faq /api/v1/announcements /api/v1/pages/* /api/v1/signals/preview /api/v1/invites/* /api/v1/invite-requests /api/v1/connector/* /api/v1/connectors/* /api/v1/vps-agent/* /api/v1/webhook/* /api/v1/telegram/webhook
 		handle @apiAllowed {
 			reverse_proxy backend-api:8080
 		}

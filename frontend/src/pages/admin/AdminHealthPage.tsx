@@ -15,6 +15,7 @@ import {
   StatusDot,
 } from '@/components/ui'
 import { AdminTabbedHub } from '@/features/admin/components/AdminTabbedHub'
+import { AdminVpsFleetPanel } from '@/features/admin/components/AdminVpsFleetPanel'
 import { ServerMonitoringPanel } from '@/features/admin/components/ServerMonitoringPanel'
 import { adminSystemApi } from '@/lib/system-api'
 import { formatDateTime } from '@/lib/format'
@@ -40,6 +41,12 @@ export default function AdminHealthPage() {
           label: 'Monitoring Server (VPS 1 & VPS 2)',
           permission: 'system.view',
           render: () => <ServerMonitoringPanel />,
+        },
+        {
+          id: 'vps-fleet',
+          label: 'Managed VPS MT5',
+          permission: 'system.view',
+          render: () => <AdminVpsFleetPanel />,
         },
       ]}
     />

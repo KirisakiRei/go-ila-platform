@@ -1,0 +1,17 @@
+[Unit]
+Description=ILA Managed MT5 VPS Agent
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/ila-vps-agent.env
+ExecStart=/usr/local/bin/ila-vps-agent
+Restart=always
+RestartSec=5
+MemoryMax=64M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

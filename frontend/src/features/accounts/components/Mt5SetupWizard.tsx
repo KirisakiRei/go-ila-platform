@@ -5,16 +5,19 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Cloud,
   Copy,
   Download,
   FileCode2,
+  Laptop,
   Loader2,
   Lock,
   ShieldCheck,
   Terminal,
   Wifi,
 } from 'lucide-react'
-import { Alert, Button, Input, Label, Select } from '@/components/ui'
+import { Alert, Badge, Button, Input, Label, Select } from '@/components/ui'
+import { ManagedVpsPanel } from '@/features/accounts/components/ManagedVpsPanel'
 import { Mt5OneClickModal } from '@/features/accounts/components/Mt5OneClickModal'
 import { accountApi, legalApi } from '@/lib/api'
 import { ApiError } from '@/lib/api-error'
@@ -75,7 +78,22 @@ export function Mt5SetupWizard({
   const [showTroubleshoot, setShowTroubleshoot] = useState(false)
   const [showManualSteps, setShowManualSteps] = useState(false)
   const [openAutoModal, setOpenAutoModal] = useState(false)
+  const [connectMethod, setConnectMethod] = useState<'vps' | 'windows' | null>(null)
   const isDesktop = Boolean(getDesktopBridge())
+
+  const vpsQuotaQuery = useQuery({
+    queryKey: ['user-vps-quota'],
+    queryFn: accountApi.vpsQuota,
+    enabled: connectorAllowed,
+    staleTime: 60_000,
+    retry: false,
+  })
+  const vpsQuota = vpsQuotaQuery.data
+  const hasVpsAccess = (vpsQuota?.allowed_slots ?? 0) > 0
+  const vpsAvailableSlots = Math.max(0, (vpsQuota?.allowed_slots ?? 0) - (vpsQuota?.used_slots ?? 0))
+  const activeMethod: 'vps' | 'windows' = !hasVpsAccess
+    ? 'windows'
+    : (connectMethod ?? (vpsAvailableSlots > 0 ? 'vps' : 'windows'))
 
   const legalQuery = useQuery({
     queryKey: ['me', 'legal'],
@@ -165,8 +183,8 @@ export function Mt5SetupWizard({
       {/* Stepper Ringkas */}
       <ol className="grid grid-cols-3 gap-1.5 text-[11px]">
         {[
-          { n: 1, title: '1. Buat Koneksi' },
-          { n: 2, title: '2. Pasang EA' },
+          { n: 1, title: '1. Buat Akun' },
+          { n: 2, title: '2. Hubungkan MT5' },
           { n: 3, title: '3. Cek Koneksi' },
         ].map((item) => {
           const active = step === item.n
@@ -205,16 +223,25 @@ export function Mt5SetupWizard({
               ILA Platform.
             </p>
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              MetaTrader 5 membutuhkan PC atau VPS Windows yang tetap menyala selama jam trading.{' '}
-              <a
-                href={publicSiteUrl('/bantuan/vps-windows')}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-foreground underline underline-offset-2"
-              >
-                Lihat panduan VPS Windows
-              </a>
-              .
+              {hasVpsAccess ? (
+                <>
+                  Anda bisa menjalankan MT5 otomatis 24 jam di VPS ILA tanpa install, atau di PC /
+                  VPS Windows Anda sendiri.
+                </>
+              ) : (
+                <>
+                  MetaTrader 5 membutuhkan PC atau VPS Windows yang tetap menyala selama jam trading.{' '}
+                  <a
+                    href={publicSiteUrl('/bantuan/vps-windows')}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-foreground underline underline-offset-2"
+                  >
+                    Lihat panduan VPS Windows
+                  </a>
+                  .
+                </>
+              )}
             </p>
           </div>
 
@@ -299,193 +326,274 @@ export function Mt5SetupWizard({
         </form>
       )}
 
-      {/* STEP 2: PASANG EA DI MT5 WINDOWS */}
+      {/* STEP 2: HUBUNGKAN MT5 (VPS ILA / DESKTOP WINDOWS) */}
       {step === 2 && created && (
         <div className="space-y-3.5">
-          {isDesktop ? (
-            <div className="rounded-xl border border-foreground/20 bg-secondary/30 p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-foreground">
-                  Pemasangan Otomatis 1 Klik
-                </span>
-                <span className="font-mono text-[11px] text-muted-foreground">
-                  Magic: #{created.magic_number}
-                </span>
-              </div>
-              <p className="text-[11.5px] text-muted-foreground">
-                Deteksi MetaTrader 5 di PC ini, salin file EA dan preset token, aktifkan Algo
-                Trading, lalu buka chart secara otomatis tanpa perlu atur WebRequest manual.
+          {hasVpsAccess && (
+            <div className="space-y-2">
+              <p className="text-[11.5px] font-medium text-foreground">
+                Pilih cara menghubungkan MetaTrader 5:
               </p>
-              <Button
-                type="button"
-                size="sm"
-                className="w-full sm:w-auto"
-                onClick={() => setOpenAutoModal(true)}
-              >
-                <Terminal className="mr-1.5 h-3.5 w-3.5" />
-                <span>Pasang Otomatis ke MT5</span>
-              </Button>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-foreground/20 bg-secondary/30 p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-foreground">
-                  Disarankan: Pasang 1 Klik lewat ILA Desktop Windows
-                </span>
-                <span className="font-mono text-[11px] text-muted-foreground">
-                  Magic: #{created.magic_number}
-                </span>
-              </div>
-              <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-                Koneksi MT5 Anda sudah tersimpan. Unduh ILA Desktop di PC atau VPS Windows yang
-                menjalankan MT5, masuk dengan akun ILA Anda, lalu klik{' '}
-                <strong className="font-semibold text-foreground">Pasang Otomatis ke MT5</strong>{' '}
-                pada kartu akun ini.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href="/api/v1/connectors/downloads/desktop-win"
-                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90"
+              <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Metode koneksi MT5">
+                <button
+                  type="button"
+                  aria-pressed={activeMethod === 'vps'}
+                  onClick={() => setConnectMethod('vps')}
+                  className={`flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors ${
+                    activeMethod === 'vps'
+                      ? 'border-foreground bg-secondary/40'
+                      : 'border-border bg-background hover:bg-secondary/20'
+                  }`}
                 >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Unduh ILA Desktop Windows</span>
-                </a>
-                <a
-                  href={publicSiteUrl('/bantuan/vps-windows')}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
-                >
-                  Panduan VPS Windows
-                </a>
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setShowManualSteps((v) => !v)}
-            className="flex items-center gap-1 text-[11.5px] font-semibold text-muted-foreground hover:text-foreground"
-          >
-            <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform ${showManualSteps ? 'rotate-180' : ''}`}
-            />
-            <span>
-              {isDesktop
-                ? 'Atau pasang manual di VPS atau PC lain'
-                : 'Atau pasang manual di MT5 atau VPS Windows'}
-            </span>
-          </button>
-
-          {showManualSteps && (
-            <>
-              {/* Token & Tombol Unduh */}
-              <div className="rounded-xl border border-border bg-secondary/20 p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground">Token MT5 EA, simpan sekarang</span>
-                  <span className="font-mono text-[11px] text-muted-foreground">
-                    Magic: #{created.magic_number}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-[11px]">
-                  <span className="truncate">{created.connector_token}</span>
-                  <CopyChip value={created.connector_token} label="Salin" />
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <a
-                    href="/api/v1/connectors/downloads/mt5-ea"
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-foreground px-3 py-2 text-xs font-semibold text-background transition-colors hover:bg-foreground/90"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>Unduh File EA</span>
-                  </a>
-                  <a
-                    href={accountApi.mt5SetDownloadUrl(created.account_id, created.connector_token)}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
-                  >
-                    <FileCode2 className="h-3.5 w-3.5" />
-                    <span>Unduh Preset .set</span>
-                  </a>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
-                <p className="font-semibold text-foreground">Cara pasang di MT5</p>
-                <ol className="space-y-2 text-[11.5px] text-muted-foreground">
-                  <li className="flex gap-2">
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
-                      1
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                      <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>VPS ILA (24 Jam)</span>
                     </span>
-                    <span>
-                      Di MT5 buka File, Open Data Folder, MQL5, lalu Experts. Tempel file EA di sana,
-                      kemudian klik kanan Expert Advisors dan pilih Refresh.
-                    </span>
-                  </li>
-                  <li className="flex gap-2">
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
-                      2
-                    </span>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <span>
-                        Buka Tools, Options, lalu tab Expert Advisors. Centang Allow Algorithmic Trading
-                        dan Allow WebRequest, lalu tambahkan alamat berikut:
-                      </span>
-                      <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/30 px-2 py-1 font-mono text-[11px] text-foreground">
-                        <span className="truncate">{WEBREQUEST_URL}</span>
-                        <CopyChip value={WEBREQUEST_URL} label="Salin URL" />
-                      </div>
-                    </div>
-                  </li>
-                  <li className="flex gap-2">
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
-                      3
-                    </span>
-                    <span>
-                      Tarik ILAConnector ke satu chart mana saja, buka tab Inputs, klik Load untuk
-                      memilih file <code>.set</code> tadi, lalu klik OK. Satu chart sudah menangani
-                      semua pair.
-                    </span>
-                  </li>
-                </ol>
+                    <Badge
+                      variant="outline"
+                      className={
+                        vpsAvailableSlots > 0
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300'
+                          : 'text-[10px]'
+                      }
+                    >
+                      {vpsAvailableSlots > 0 ? `Sisa ${vpsAvailableSlots} slot` : 'Slot penuh'}
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    Tanpa install di laptop. Cukup isi server broker, nomor akun, dan password MT5.
+                  </p>
+                </button>
 
                 <button
                   type="button"
-                  onClick={() => setShowTroubleshoot((v) => !v)}
-                  className="flex items-center gap-1 pt-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                  aria-pressed={activeMethod === 'windows'}
+                  onClick={() => setConnectMethod('windows')}
+                  className={`flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors ${
+                    activeMethod === 'windows'
+                      ? 'border-foreground bg-secondary/40'
+                      : 'border-border bg-background hover:bg-secondary/20'
+                  }`}
                 >
-                  <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showTroubleshoot ? 'rotate-180' : ''}`} />
-                  <span>Jika belum tersambung</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                      <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Desktop / VPS Windows</span>
+                    </span>
+                    <Badge variant="outline" className="text-[10px]">
+                      IP Sendiri
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    Hubungkan 1 klik lewat ILA Desktop Windows atau atur di MT5 PC/VPS Anda sendiri.
+                  </p>
                 </button>
-                {showTroubleshoot && (
-                  <ul className="list-disc space-y-1 pl-4 text-[11px] text-muted-foreground">
-                    <li>Pastikan tombol Algo Trading di toolbar atas MT5 menyala hijau.</li>
-                    <li>Jika muncul error 4014 di tab Experts, periksa lagi alamat <code>https://ilatrading.com</code> pada daftar Allow WebRequest.</li>
-                    <li>Pastikan pair yang Anda pakai tampil di Market Watch MT5.</li>
-                  </ul>
-                )}
               </div>
-            </>
+            </div>
           )}
 
-          {isDesktop && (
-            <Mt5OneClickModal
-              open={openAutoModal}
-              onClose={() => setOpenAutoModal(false)}
-              accountId={created.account_id}
-              accountLabel={label.trim() || 'MT5'}
-              initialToken={created.connector_token}
-              initialMagic={created.magic_number}
-              onConnected={() => {
-                setOpenAutoModal(false)
-                setStep(3)
+          {activeMethod === 'vps' && hasVpsAccess ? (
+            <ManagedVpsPanel
+              account={{
+                id: created.account_id,
+                is_prop_firm: isPropFirm,
+                connector_health: healthQuery.data,
               }}
+              defaultOpenForm={vpsAvailableSlots > 0}
             />
+          ) : (
+            <>
+              {isDesktop ? (
+                <div className="rounded-xl border border-foreground/20 bg-secondary/30 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">
+                      Hubungkan 1 Klik di ILA Desktop Windows
+                    </span>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      Magic: #{created.magic_number}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-muted-foreground">
+                    Deteksi MetaTrader 5 di PC ini, salin konektor dan preset akun, aktifkan Algo
+                    Trading, lalu buka chart secara otomatis tanpa pengaturan manual.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="w-full sm:w-auto"
+                    onClick={() => setOpenAutoModal(true)}
+                  >
+                    <Terminal className="mr-1.5 h-3.5 w-3.5" />
+                    <span>Hubungkan Otomatis ke MT5</span>
+                  </Button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-foreground/20 bg-secondary/30 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">
+                      Disarankan: Hubungkan 1 Klik lewat ILA Desktop Windows
+                    </span>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      Magic: #{created.magic_number}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                    Akun MT5 Anda sudah tersimpan. Buka ILA Desktop di PC atau VPS Windows yang
+                    menjalankan MT5, masuk dengan akun ILA Anda, lalu klik{' '}
+                    <strong className="font-semibold text-foreground">Pasang Otomatis ke MT5</strong>{' '}
+                    pada kartu akun ini.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href="/api/v1/connectors/downloads/desktop-win"
+                      className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Unduh ILA Desktop Windows</span>
+                    </a>
+                    <a
+                      href={publicSiteUrl('/bantuan/vps-windows')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+                    >
+                      Panduan VPS Windows
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowManualSteps((v) => !v)}
+                className="flex items-center gap-1 text-[11.5px] font-semibold text-muted-foreground hover:text-foreground"
+              >
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${showManualSteps ? 'rotate-180' : ''}`}
+                />
+                <span>Atau atur manual di MT5 PC / VPS Windows lain</span>
+              </button>
+
+              {showManualSteps && (
+                <>
+                  {/* Token & Tombol Unduh */}
+                  <div className="rounded-xl border border-border bg-secondary/20 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">Token MT5 EA, simpan sekarang</span>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        Magic: #{created.magic_number}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-[11px]">
+                      <span className="truncate">{created.connector_token}</span>
+                      <CopyChip value={created.connector_token} label="Salin" />
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <a
+                        href="/api/v1/connectors/downloads/mt5-ea"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-foreground px-3 py-2 text-xs font-semibold text-background transition-colors hover:bg-foreground/90"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Unduh File EA</span>
+                      </a>
+                      <a
+                        href={accountApi.mt5SetDownloadUrl(created.account_id, created.connector_token)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
+                      >
+                        <FileCode2 className="h-3.5 w-3.5" />
+                        <span>Unduh Preset .set</span>
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
+                    <p className="font-semibold text-foreground">Langkah pengaturan di MT5</p>
+                    <ol className="space-y-2 text-[11.5px] text-muted-foreground">
+                      <li className="flex gap-2">
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
+                          1
+                        </span>
+                        <span>
+                          Di MT5 buka File, Open Data Folder, MQL5, lalu Experts. Tempel file EA di sana,
+                          kemudian klik kanan Expert Advisors dan pilih Refresh.
+                        </span>
+                      </li>
+                      <li className="flex gap-2">
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
+                          2
+                        </span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <span>
+                            Buka Tools, Options, lalu tab Expert Advisors. Centang Allow Algorithmic Trading
+                            dan Allow WebRequest, lalu tambahkan alamat berikut:
+                          </span>
+                          <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/30 px-2 py-1 font-mono text-[11px] text-foreground">
+                            <span className="truncate">{WEBREQUEST_URL}</span>
+                            <CopyChip value={WEBREQUEST_URL} label="Salin URL" />
+                          </div>
+                        </div>
+                      </li>
+                      <li className="flex gap-2">
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-foreground text-[10px] font-bold text-background">
+                          3
+                        </span>
+                        <span>
+                          Tarik ILAConnector ke satu chart mana saja, buka tab Inputs, klik Load untuk
+                          memilih file <code>.set</code> tadi, lalu klik OK. Satu chart sudah menangani
+                          semua pair.
+                        </span>
+                      </li>
+                    </ol>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowTroubleshoot((v) => !v)}
+                      className="flex items-center gap-1 pt-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground"
+                    >
+                      <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showTroubleshoot ? 'rotate-180' : ''}`} />
+                      <span>Jika belum tersambung</span>
+                    </button>
+                    {showTroubleshoot && (
+                      <ul className="list-disc space-y-1 pl-4 text-[11px] text-muted-foreground">
+                        <li>Pastikan tombol Algo Trading di toolbar atas MT5 menyala hijau.</li>
+                        <li>Jika muncul error 4014 di tab Experts, periksa lagi alamat <code>{WEBREQUEST_URL}</code> pada daftar Allow WebRequest.</li>
+                        <li>Pastikan pair yang Anda pakai tampil di Market Watch MT5.</li>
+                      </ul>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {isDesktop && (
+                <Mt5OneClickModal
+                  open={openAutoModal}
+                  onClose={() => setOpenAutoModal(false)}
+                  accountId={created.account_id}
+                  accountLabel={label.trim() || 'MT5'}
+                  initialToken={created.connector_token}
+                  initialMagic={created.magic_number}
+                  onConnected={() => {
+                    setOpenAutoModal(false)
+                    setStep(3)
+                  }}
+                />
+              )}
+            </>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5">
             <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-foreground" />
-              <span>Menunggu sinyal koneksi pertama dari MT5...</span>
+              <span>
+                {healthQuery.data?.managed_vps?.status === 'PROVISIONING' ||
+                healthQuery.data?.managed_vps?.status === 'QUEUED'
+                  ? 'Menyiapkan MT5 di VPS ILA... status diperbarui otomatis.'
+                  : healthQuery.data?.managed_vps?.status === 'AUTH_FAILED' ||
+                      healthQuery.data?.managed_vps?.status === 'INVALID_SERVER'
+                    ? 'Login MT5 gagal. Perbaiki detail akun di atas untuk mencoba lagi.'
+                    : 'Menunggu sinyal koneksi pertama dari MT5...'}
+              </span>
             </div>
             <Button type="button" size="sm" variant="outline" className="w-full sm:w-auto" onClick={() => setStep(3)}>
               Cek Status
@@ -537,8 +645,8 @@ export function Mt5SetupWizard({
                 <span>MT5 belum tersambung</span>
               </div>
               <p className="text-muted-foreground">
-                Anda bisa menutup jendela ini dan memasang EA nanti. Begitu EA aktif di MT5, status
-                pada Dashboard dan kartu akun langsung berubah hijau.
+                Anda bisa menutup jendela ini dan menyelesaikan koneksi nanti dari kartu akun.
+                Begitu MT5 aktif, status pada Dashboard dan kartu akun langsung berubah hijau.
               </p>
             </div>
           )}
@@ -546,7 +654,7 @@ export function Mt5SetupWizard({
           <div className="flex justify-between gap-2">
             {!isOnline && (
               <Button type="button" variant="outline" onClick={() => setStep(2)}>
-                Kembali ke Panduan
+                Kembali ke Pengaturan
               </Button>
             )}
             <Button

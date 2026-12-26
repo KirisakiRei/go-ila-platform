@@ -119,6 +119,10 @@ func main() {
 		&model.TradeManagementStat{},
 		&model.UserNotificationDismissal{},
 		&model.ServerMetric{},
+		&model.VPSNode{},
+		&model.VPSSlot{},
+		&model.VPSJob{},
+		&model.VPSBrokerServer{},
 	}
 
 	// Siapkan skema multi-server sebelum AutoMigrate membuat indeks komposit

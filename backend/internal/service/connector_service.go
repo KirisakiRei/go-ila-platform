@@ -122,6 +122,7 @@ type connectorService struct {
 	audit               AuditRepository
 	hub                 *connector.Hub
 	snapshots           snapshot.Store
+	vpsHealth           VPSSlotHealthReader
 	signalLookup        func(ctx context.Context, signalID string) (*model.Signal, error)
 	candleFetcher       snapshot.CandleFetcher
 	clock               func() time.Time
@@ -1414,7 +1415,19 @@ func (s *connectorService) GetHealth(ctx context.Context, userID, accountID stri
 		return nil, err
 	}
 	health := BuildConnectorHealth(account, sess, s.clock())
+	if s.vpsHealth != nil {
+		if slotHealth, err := s.vpsHealth.GetSlotHealthByAccount(ctx, account.ID); err == nil && slotHealth != nil {
+			health.ManagedVPS = slotHealth
+		}
+	}
 	return &health, nil
+}
+
+// SetConnectorVPSHealthReader memasang pembaca status Managed VPS pada ConnectorService.
+func SetConnectorVPSHealthReader(svc ConnectorService, reader VPSSlotHealthReader) {
+	if cs, ok := svc.(*connectorService); ok {
+		cs.vpsHealth = reader
+	}
 }
 
 func (s *connectorService) BuildMT5SetContent(ctx context.Context, userID, accountID, rawToken, serverURL string) (string, string, error) {

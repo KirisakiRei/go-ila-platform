@@ -73,6 +73,7 @@ const (
 	FeatureMaxDailyTrades          = "max_daily_trades"
 	FeatureDailyTradeWarnAt        = "daily_trade_warn_at"
 	FeatureLocalConnector          = "local_connector"
+	FeatureManagedVPSSlots         = "managed_vps_slots"
 	FeatureBacktestEnabled         = "backtest_enabled"
 	FeatureBacktestDailyQuota      = "backtest_daily_quota"
 	FeatureAIDailyQuota            = "ai_daily_quota"
@@ -145,12 +146,12 @@ type Coupon struct {
 	// (mis. 2027-02-01 00:00 WIB -> klaim 27 Des maupun 15 Jan sama-sama berakhir 1 Feb).
 	ActivationEndsAt *time.Time `gorm:"column:activation_ends_at" json:"activation_ends_at,omitempty"`
 	StartsAt         time.Time  `json:"starts_at"`
-	EndsAt             time.Time  `json:"ends_at"`
-	MaxRedemptions     int        `gorm:"not null;default:0" json:"max_redemptions"`
-	MaxPerUser         int        `gorm:"not null;default:1" json:"max_per_user"`
-	IsActive           bool       `gorm:"not null;default:true" json:"is_active"`
-	CreatedBy          string     `gorm:"type:varchar(36);not null" json:"created_by"`
-	CreatedAt          time.Time  `json:"created_at"`
+	EndsAt           time.Time  `json:"ends_at"`
+	MaxRedemptions   int        `gorm:"not null;default:0" json:"max_redemptions"`
+	MaxPerUser       int        `gorm:"not null;default:1" json:"max_per_user"`
+	IsActive         bool       `gorm:"not null;default:true" json:"is_active"`
+	CreatedBy        string     `gorm:"type:varchar(36);not null" json:"created_by"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 // TableName menetapkan nama tabel.

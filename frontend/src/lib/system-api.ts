@@ -76,6 +76,81 @@ export const adminSystemApi = {
       method: 'POST',
       body: payload,
     }),
+  vpsNodes: () => request<import('@/types/api').VPSNodeItem[]>(`${ADMIN}/vps/nodes`),
+  createVpsNode: (payload: {
+    name: string
+    region?: string
+    allowed_ip: string
+    max_slots: number
+    pool_type?: import('@/types/api').VPSPoolType
+    max_retail_slots?: number
+    max_prop_slots?: number
+  }) =>
+    request<import('@/types/api').CreateVPSNodeResponse>(`${ADMIN}/vps/nodes`, {
+      method: 'POST',
+      body: payload,
+    }),
+  updateVpsNode: (
+    nodeID: string,
+    payload: {
+      name?: string
+      region?: string
+      allowed_ip?: string
+      max_slots?: number
+      pool_type?: import('@/types/api').VPSPoolType
+      max_retail_slots?: number
+      max_prop_slots?: number
+      status?: import('@/types/api').VPSNodeStatus
+    },
+  ) =>
+    request<import('@/types/api').VPSNodeItem>(`${ADMIN}/vps/nodes/${encodeURIComponent(nodeID)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+  rotateVpsNodeToken: (nodeID: string) =>
+    request<{ node_token: string }>(
+      `${ADMIN}/vps/nodes/${encodeURIComponent(nodeID)}/rotate-token`,
+      { method: 'POST' },
+    ),
+  syncVpsServers: () =>
+    request<{ nodes_notified: number }>(`${ADMIN}/vps/nodes/sync-servers`, { method: 'POST' }),
+  vpsSlots: (params: { page?: number; per_page?: number; node_id?: string; status?: string; slot_class?: string; search?: string } = {}) =>
+    requestList<import('@/types/api').AdminVPSSlotItem>(`${ADMIN}/vps/slots`, {
+      query: {
+        page: params.page,
+        per_page: params.per_page,
+        node_id: params.node_id || undefined,
+        status: params.status || undefined,
+        slot_class: params.slot_class || undefined,
+        search: params.search || undefined,
+      },
+    }),
+  restartVpsSlot: (slotID: string) =>
+    request<void>(`${ADMIN}/vps/slots/${encodeURIComponent(slotID)}/restart`, { method: 'POST' }),
+  destroyVpsSlot: (slotID: string) =>
+    request<void>(`${ADMIN}/vps/slots/${encodeURIComponent(slotID)}`, { method: 'DELETE' }),
+  vpsBrokerServers: (search = '') =>
+    request<import('@/types/api').VPSBrokerServerItem[]>(`${ADMIN}/vps/servers`, {
+      query: { search: search.trim() || undefined },
+    }),
+  upsertVpsBrokerServer: (payload: {
+    server_name: string
+    broker_brand: string
+    is_prop_firm: boolean
+  }) =>
+    request<import('@/types/api').VPSBrokerServerItem>(`${ADMIN}/vps/servers`, {
+      method: 'POST',
+      body: payload,
+    }),
+  deleteVpsBrokerServer: (id: string) =>
+    request<void>(`${ADMIN}/vps/servers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  vpsBetaUsers: () =>
+    request<import('@/types/api').VPSBetaUserItem[]>(`${ADMIN}/vps/beta-users`),
+  setVpsBetaUserSlots: (payload: { email: string; slots: number }) =>
+    request<import('@/types/api').VPSBetaUserItem>(`${ADMIN}/vps/beta-users`, {
+      method: 'PUT',
+      body: payload,
+    }),
 }
 
 /** Konten: FAQ dan pengumuman diubah tanpa deploy ulang. */

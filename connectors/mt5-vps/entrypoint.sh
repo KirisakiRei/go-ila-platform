@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MT5_DIR="/opt/mt5"
+RUN_DIR="/run/ila"
+SERVERS_DIR="/servers"
+WINEPREFIX="/wine"
+export WINEPREFIX
+export WINEDEBUG="-all"
+export DISPLAY=":99"
+
+mkdir -p "$MT5_DIR/Config" "$MT5_DIR/MQL5/Experts" "$MT5_DIR/MQL5/Presets" "$MT5_DIR/Logs"
+
+# Seed portable MT5 binaries from read-only base mount if slot profile is empty.
+if [ ! -f "$MT5_DIR/terminal64.exe" ] && [ -f "/opt/mt5-base/terminal64.exe" ]; then
+    cp -a /opt/mt5-base/. "$MT5_DIR/"
+fi
+
+# Seed common.ini defaults if absent in portable profile.
+if [ ! -f "$MT5_DIR/Config/common.ini" ] && [ -f "/opt/ila-defaults/common.ini" ]; then
+    cp /opt/ila-defaults/common.ini "$MT5_DIR/Config/common.ini"
+fi
+
+# Sync read-only master servers.dat from shared host volume.
+if [ -f "$SERVERS_DIR/servers.dat" ]; then
+    cp -f "$SERVERS_DIR/servers.dat" "$MT5_DIR/Config/servers.dat"
+fi
+
+# Sync latest EA binary if mounted read-only from host, else use bundled copy.
+if [ -f "/opt/ila-ea/ILAConnector.ex5" ]; then
+    cp -f "/opt/ila-ea/ILAConnector.ex5" "$MT5_DIR/MQL5/Experts/ILAConnector.ex5"
+fi
+
+# Copy preset file from RAM-only mount into MT5 portable Presets folder.
+if [ -f "$RUN_DIR/ila.set" ]; then
+    cp -f "$RUN_DIR/ila.set" "$MT5_DIR/MQL5/Presets/ila.set"
+    chmod 600 "$MT5_DIR/MQL5/Presets/ila.set"
+fi
+
+# Start headless virtual framebuffer (minimal 16-bit depth to save RAM).
+rm -f /tmp/.X99-lock
+Xvfb :99 -screen 0 1024x768x16 -nolisten tcp >/dev/null 2>&1 &
+XVFB_PID=$!
+
+# Start native Go HTTPS bridge pointing to Wine FILE_COMMON\rekavia_bridge.
+COMMON_FILES_DIR="$WINEPREFIX/drive_c/users/ila/AppData/Roaming/MetaQuotes/Terminal/Common/Files/rekavia_bridge"
+mkdir -p "$COMMON_FILES_DIR"
+ILA_BRIDGE_DIR="$COMMON_FILES_DIR" \
+ILA_ALLOWED_BASE_URLS="${ILA_ALLOWED_BASE_URLS:-https://api.ilatrading.com}" \
+    /usr/local/bin/ila-mt5-bridge &
+BRIDGE_PID=$!
+
+cleanup() {
+    kill "$BRIDGE_PID" "$XVFB_PID" 2>/dev/null || true
+    rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+# Watch MT5 journal log in background to emit structured status lines for ila-vps-agent
+# and wipe startup.ini from RAM as soon as authorization completes.
+watch_journal() {
+    local today
+    today="$(date -u +%Y%m%d)"
+    local attempts=0
+    local wiped=0
+
+    while [ "$attempts" -lt 90 ]; do
+        attempts=$((attempts + 1))
+        local logfile=""
+        if [ -f "$MT5_DIR/Logs/${today}.log" ]; then
+            logfile="$MT5_DIR/Logs/${today}.log"
+        elif [ -f "$MT5_DIR/logs/${today}.log" ]; then
+            logfile="$MT5_DIR/logs/${today}.log"
+        fi
+        if [ -n "$logfile" ]; then
+            # MT5 writes UTF-16LE logs; convert safely to UTF-8 for pattern checks.
+            local text
+            text="$(iconv -f UTF-16LE -t UTF-8 "$logfile" 2>/dev/null || cat "$logfile" 2>/dev/null || true)"
+            if echo "$text" | grep -qiE "authorized on|login on .* through"; then
+                echo "[ILA-MT5-STATUS] CONNECTED"
+                if [ "$wiped" -eq 0 ] && [ -f "$RUN_DIR/startup.ini" ]; then
+                    rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
+                    wiped=1
+                fi
+                return 0
+            fi
+            if echo "$text" | grep -qiE "authorization failed|invalid account|common error|account disabled|invalid password"; then
+                echo "[ILA-MT5-STATUS] AUTH_FAILED"
+                rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
+                return 0
+            fi
+            if echo "$text" | grep -qiE "server .* not found|no connection|connection failed|invalid server"; then
+                if [ "$attempts" -ge 15 ]; then
+                    echo "[ILA-MT5-STATUS] INVALID_SERVER"
+                    rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
+                    return 0
+                fi
+            fi
+        fi
+        sleep 1
+    done
+    # Always wipe startup.ini after initial boot window so password never lingers in RAM.
+    rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
+}
+
+watch_journal &
+
+MT5_ARGS=("/portable")
+if [ -f "$RUN_DIR/startup.ini" ]; then
+    MT5_ARGS+=("/config:Z:\\run\\ila\\startup.ini")
+fi
+
+echo "[ila-mt5] launching terminal64.exe ${MT5_ARGS[*]}"
+exec wine "$MT5_DIR/terminal64.exe" "${MT5_ARGS[@]}"

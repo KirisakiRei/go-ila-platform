@@ -9,22 +9,23 @@ import (
 // ConnectorHealthResponse merangkum status kesehatan konektor lokal per akun.
 type ConnectorHealthResponse struct {
 	// Status: "online" | "standby" | "offline" | "unconfigured"
-	Status             string     `json:"status"`
-	ExecutionVia       string     `json:"execution_via"`
-	IsPropFirm         bool       `json:"is_prop_firm"`
-	HasToken           bool       `json:"has_token"`
-	ClientType         string     `json:"client_type,omitempty"`
-	DeviceName         string     `json:"device_name,omitempty"`
-	ClientVersion      string     `json:"client_version,omitempty"`
-	BrokerLoginBound   string     `json:"broker_login_bound,omitempty"`
-	BrokerServer       string     `json:"broker_server,omitempty"`
-	LatencyMS          int        `json:"latency_ms"`
-	Balance            float64    `json:"balance"`
-	Equity             float64    `json:"equity"`
-	Currency           string     `json:"currency,omitempty"`
-	OpenPositionsCount int        `json:"open_positions_count"`
-	LastHeartbeatAt    *time.Time `json:"last_heartbeat_at,omitempty"`
-	HasFCM             bool       `json:"has_fcm"`
+	Status             string            `json:"status"`
+	ExecutionVia       string            `json:"execution_via"`
+	IsPropFirm         bool              `json:"is_prop_firm"`
+	HasToken           bool              `json:"has_token"`
+	ClientType         string            `json:"client_type,omitempty"`
+	DeviceName         string            `json:"device_name,omitempty"`
+	ClientVersion      string            `json:"client_version,omitempty"`
+	BrokerLoginBound   string            `json:"broker_login_bound,omitempty"`
+	BrokerServer       string            `json:"broker_server,omitempty"`
+	LatencyMS          int               `json:"latency_ms"`
+	Balance            float64           `json:"balance"`
+	Equity             float64           `json:"equity"`
+	Currency           string            `json:"currency,omitempty"`
+	OpenPositionsCount int               `json:"open_positions_count"`
+	LastHeartbeatAt    *time.Time        `json:"last_heartbeat_at,omitempty"`
+	HasFCM             bool              `json:"has_fcm"`
+	ManagedVPS         *VPSSlotHealthDTO `json:"managed_vps,omitempty"`
 }
 
 // CreateMT5AccountRequest membuat akun MetaTrader 5 yang terhubung lewat EA.
