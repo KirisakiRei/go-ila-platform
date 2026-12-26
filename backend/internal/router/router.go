@@ -628,6 +628,20 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).
 		WithDiscord(adminDiscordService).
 		WithServerMetrics(serverMetricSvc)
+	showcaseRepo := repository.NewShowcaseRepository(db)
+	showcaseService := service.NewShowcaseService(service.ShowcaseServiceDeps{
+		Store:         showcaseRepo,
+		Snapshots:     signalSnapshotRepo,
+		CandleFetcher: marketProvider.FetchCandles,
+		Discord:       discord.NewClient(nil),
+		Sealer:        sealer,
+		Audit:         adminAudit,
+		Logger:        logger,
+		DefaultBase:   cfg.EffectiveAppURL(),
+	})
+	service.SetConnectorShowcaseObserver(connectorService, showcaseService)
+	publicShowcaseHandler := handler.NewPublicShowcaseHandler(showcaseService)
+	adminShowcaseHandler := handler.NewAdminShowcaseHandler(showcaseService)
 	turnstileVerifier := turnstile.NewVerifier(cfg.TurnstileSecretKey)
 	publicStatusHandler := handler.NewPublicStatusHandler(systemOpsService)
 	publicStatusHandler.SetTurnstileSiteKey(cfg.TurnstileSiteKey)
@@ -780,6 +794,13 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		discordLinkHandler.RegisterPublic(publicStatus)
 		cmsHandler.PublicRegister(publicStatus.Group(""))
 		pageHandler.PublicRegister(publicStatus.Group(""))
+	}
+
+	// Live Showcase publik (read-only, dibatasi rate-limit IP ketat + cache 20 detik).
+	publicShowcase := r.Group("/api/v1/public")
+	publicShowcase.Use(middleware.RateLimitByIP(middleware.NewRateLimiter(60, time.Minute)))
+	{
+		publicShowcaseHandler.RegisterPublic(publicShowcase)
 	}
 
 	// Jalur internal dari Runner untuk membangunkan koneksi konektor lokal & kirim alert native.
@@ -1011,7 +1032,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	}
 
 	backtestCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
-	registerAdmin(r, cfg, logger, userRepo, permCache, adminAuthHandler, adminRoleHandler, twoFactorHandler, legalHandler, adminUserHandler, auditAdminHandler, adminBillingHandler, adminReportHandler, adminSystemHandler, cmsHandler, pageHandler, adminPairHandler, adminSignalHandler, inviteHandler, inviteRequestHandler, bugHandler, backtestHandler, pairHandler, vpsHandler, backtestCreateLimiter)
+	registerAdmin(r, cfg, logger, userRepo, permCache, adminAuthHandler, adminRoleHandler, twoFactorHandler, legalHandler, adminUserHandler, auditAdminHandler, adminBillingHandler, adminReportHandler, adminSystemHandler, adminShowcaseHandler, cmsHandler, pageHandler, adminPairHandler, adminSignalHandler, inviteHandler, inviteRequestHandler, bugHandler, backtestHandler, pairHandler, vpsHandler, backtestCreateLimiter)
 
 	// Tidak ada endpoint admin tanpa izin: bila ada yang lupa dideklarasikan,
 	// proses berhenti sebelum menerima permintaan (plans/04 §5.2).
@@ -1054,6 +1075,7 @@ func registerAdmin(
 	billingHandler *handler.AdminBillingHandler,
 	reportHandler *handler.AdminReportHandler,
 	systemHandler *handler.AdminSystemHandler,
+	showcaseHandler *handler.AdminShowcaseHandler,
 	cmsHandler *handler.CMSHandler,
 	pageHandler *handler.PageHandler,
 	adminPairHandler *handler.AdminPairHandler,
@@ -1177,6 +1199,9 @@ func registerAdmin(
 	}
 	if vpsHandler != nil {
 		vpsHandler.RegisterAdmin(admin.Group(""), guard)
+	}
+	if showcaseHandler != nil {
+		showcaseHandler.Register(admin.Group(""), guard)
 	}
 	logger.Info("pintu admin siap", "base", "/api/v1/admin")
 }

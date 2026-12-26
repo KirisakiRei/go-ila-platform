@@ -3,6 +3,11 @@ import { AdminTabbedHub } from '@/features/admin/components/AdminTabbedHub'
 
 const AdminMaintenancePage = lazy(() => import('@/pages/admin/AdminMaintenancePage'))
 const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminSettingsPage'))
+const AdminShowcasePanel = lazy(() =>
+  import('@/features/admin/components/AdminShowcasePanel').then((m) => ({
+    default: m.AdminShowcasePanel,
+  })),
+)
 const AdminInvoicesPage = lazy(() => import('@/pages/admin/AdminInvoicesPage'))
 const AdminPlansPage = lazy(() => import('@/pages/admin/AdminPlansPage'))
 const AdminPaymentSandboxPage = lazy(() => import('@/pages/admin/AdminPaymentSandboxPage'))
@@ -29,6 +34,7 @@ export function AdminSystemControlHub() {
       tabs={[
         { id: 'mode', label: 'Mode Pemeliharaan', permission: 'system.maintenance', render: () => <AdminMaintenancePage /> },
         { id: 'flags', label: 'System Flags & ILA 3.0', permission: 'system.settings', render: () => <AdminSettingsPage /> },
+        { id: 'showcase', label: 'Live Showcase', permission: 'system.settings', render: () => <AdminShowcasePanel /> },
         { id: 'sandbox', label: 'Sandbox Pembayaran', permission: 'billing.view', render: () => <AdminPaymentSandboxPage /> },
       ]}
     />

@@ -45,6 +45,7 @@ const BacktestHistoryPage = lazy(() => import('@/pages/BacktestHistoryPage'))
 const BacktestDetailPage = lazy(() => import('@/pages/BacktestDetailPage'))
 const BacktestEntryPage = lazy(() => import('@/pages/BacktestEntryPage'))
 const LegalCenterPage = lazy(() => import('@/pages/public/legal/LegalCenterPage'))
+const PublicShowcasePage = lazy(() => import('@/pages/public/PublicShowcasePage'))
 const HelpPage = lazy(() => import('@/pages/HelpPage'))
 const UserInvitesPage = lazy(() => import('@/pages/UserInvitesPage'))
 const DiscordCallbackPage = lazy(() => import('@/pages/DiscordCallbackPage'))
@@ -218,7 +219,9 @@ export function AppRoutes() {
     return <NotFoundPage />
   }
   const isPublicLegalPath =
-    location.pathname === '/legal' || location.pathname.startsWith('/legal/')
+    location.pathname === '/legal' ||
+    location.pathname.startsWith('/legal/') ||
+    location.pathname.startsWith('/live/')
   const needsPreRegisterGate = Boolean(user) && !canBypassPreRegister(user) && !isAdminPath && !isPublicLegalPath
 
   if (isLoading || (needsPreRegisterGate && isAccessModeLoading)) {
@@ -243,6 +246,7 @@ export function AppRoutes() {
             <Route path="/discord/callback" element={<DiscordCallbackPage />} />
             <Route path="/legal" element={<LegalCenterPage />} />
             <Route path="/legal/:slug" element={<LegalCenterPage />} />
+            <Route path="/live/:slug" element={<PublicShowcasePage />} />
             <Route path="*" element={<Navigate to="/lobby" replace />} />
           </Routes>
         </Suspense>
@@ -256,6 +260,7 @@ export function AppRoutes() {
       <ScrollToTop />
       <Suspense fallback={<FullPageLoading label="Memuat halaman…" />}>
       <Routes>
+        <Route path="/live/:slug" element={<PublicShowcasePage />} />
         <Route
           path="/login"
           element={

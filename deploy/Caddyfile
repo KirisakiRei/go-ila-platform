@@ -125,7 +125,7 @@
 				flush_interval -1
 			}
 		}
-		@apiAllowed path /health /api/v1/status /api/v1/billing/plans /api/v1/legal /api/v1/legal/* /api/v1/faq /api/v1/announcements /api/v1/pages/* /api/v1/signals/preview /api/v1/invites/* /api/v1/invite-requests /api/v1/connector/* /api/v1/connectors/* /api/v1/vps-agent/* /api/v1/webhook/* /api/v1/telegram/webhook
+		@apiAllowed path /health /api/v1/status /api/v1/billing/plans /api/v1/legal /api/v1/legal/* /api/v1/faq /api/v1/announcements /api/v1/pages/* /api/v1/signals/preview /api/v1/public/showcases/* /api/v1/invites/* /api/v1/invite-requests /api/v1/connector/* /api/v1/connectors/* /api/v1/vps-agent/* /api/v1/webhook/* /api/v1/telegram/webhook
 		handle @apiAllowed {
 			reverse_proxy backend-api:8080
 		}

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { FullPageLoading } from '@/app/FullPageLoading'
@@ -16,6 +16,8 @@ import LegalCenterPage from '@/pages/public/legal/LegalCenterPage'
 import NotFoundPage from '@/pages/public/NotFoundPage'
 import PricingPage from '@/pages/public/PricingPage'
 import { PublicLayout } from '@/pages/public/PublicLayout'
+
+const PublicShowcasePage = lazy(() => import('@/pages/public/PublicShowcasePage'))
 
 /**
  * Entri publik memakai cache sendiri dan tidak memuat AuthProvider.
@@ -51,6 +53,14 @@ function PublicRoutes() {
         <Route path="bantuan/:topik/:subtopik" element={<HelpCenterPage />} />
         <Route path="legal" element={<LegalCenterPage />} />
         <Route path="legal/:slug" element={<LegalCenterPage />} />
+        <Route
+          path="live/:slug"
+          element={
+            <Suspense fallback={<FullPageLoading label="Memuat Live Showcase…" />}>
+              <PublicShowcasePage />
+            </Suspense>
+          }
+        />
 
         {/* Alur akun tanpa sesi: tautan dari surel menunjuk ke akar situs,
             bukan ke /app, sehingga rutenya harus ada di entri ini. */}

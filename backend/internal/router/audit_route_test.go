@@ -128,6 +128,12 @@ var harapanAksiAudit = map[string]audit.Action{
 	"POST /api/v1/admin/vps/servers":                audit.SystemFlagChange,
 	"DELETE /api/v1/admin/vps/servers/:id":          audit.SystemFlagChange,
 	"PUT /api/v1/admin/vps/beta-users":              audit.SystemFlagChange,
+
+	// Live Showcase & channel Discord khusus showcase.
+	"POST /api/v1/admin/showcases":                  audit.SystemFlagChange,
+	"PUT /api/v1/admin/showcases/:id":               audit.SystemFlagChange,
+	"DELETE /api/v1/admin/showcases/:id":            audit.SystemFlagChange,
+	"POST /api/v1/admin/showcases/:id/test-discord": audit.SystemFlagChange,
 }
 
 // Setiap route mutasi admin harus punya kode aksi audit yang terdaftar.

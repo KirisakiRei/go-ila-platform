@@ -122,6 +122,7 @@ type connectorService struct {
 	audit               AuditRepository
 	hub                 *connector.Hub
 	snapshots           snapshot.Store
+	showcase            ShowcasePositionObserver
 	vpsHealth           VPSSlotHealthReader
 	signalLookup        func(ctx context.Context, signalID string) (*model.Signal, error)
 	candleFetcher       snapshot.CandleFetcher
@@ -181,6 +182,14 @@ func SetConnectorSnapshotter(
 		svc.snapshots = store
 		svc.signalLookup = signalLookup
 		svc.candleFetcher = fetcher
+	}
+}
+
+// SetConnectorShowcaseObserver memasang penerima event posisi live (OPEN/BE/Partial/CLOSE)
+// untuk pembaruan Live Showcase dan siaran Discord khusus showcase.
+func SetConnectorShowcaseObserver(target ConnectorService, observer ShowcasePositionObserver) {
+	if svc, ok := target.(*connectorService); ok {
+		svc.showcase = observer
 	}
 }
 
@@ -781,6 +790,9 @@ func (s *connectorService) ReportCommand(ctx context.Context, account *model.Bro
 	_ = s.repo.IncrementAccountDailyTrade(ctx, account.UserID, account.ID, dayKey)
 	_ = s.repo.UpdateUserSignalPosition(ctx, account.UserID, cmd.SignalID, pos.ID, account.ID)
 	_ = s.repo.CompleteExecution(ctx, cmd.IdempotencyKey, pos.ID)
+	if s.showcase != nil {
+		s.showcase.OnPositionOpened(pos)
+	}
 	return nil
 }
 
@@ -824,7 +836,13 @@ func (s *connectorService) IngestEvent(ctx context.Context, account *model.Broke
 			pos.BreakevenMovedAt = &occurredAt
 		}
 		pos.SLRuleStepDone++
-		return true, s.repo.UpdatePosition(ctx, pos)
+		if err := s.repo.UpdatePosition(ctx, pos); err != nil {
+			return true, err
+		}
+		if s.showcase != nil {
+			s.showcase.OnPositionUpdated(pos, model.ConnectorEventBreakeven)
+		}
+		return true, nil
 
 	case model.ConnectorEventPartialClose:
 		// EA MT5 v1.22 mengirim PARTIAL_CLOSE dua kali untuk satu eksekusi parsial:
@@ -858,7 +876,13 @@ func (s *connectorService) IngestEvent(ctx context.Context, account *model.Broke
 			total := math.Round((prev+*req.PartialProfit)*100) / 100
 			pos.PartialClosedProfit = &total
 		}
-		return true, s.repo.UpdatePosition(ctx, pos)
+		if err := s.repo.UpdatePosition(ctx, pos); err != nil {
+			return true, err
+		}
+		if s.showcase != nil {
+			s.showcase.OnPositionUpdated(pos, model.ConnectorEventPartialClose)
+		}
+		return true, nil
 
 	case model.ConnectorEventClosedTP, model.ConnectorEventClosedSL, model.ConnectorEventClosedManual:
 		_, closeErr := s.finalizeConnectorClose(ctx, account, pos, req.EventType, req.ExitPrice, req.ProfitLoss, occurredAt)
@@ -942,6 +966,10 @@ func (s *connectorService) finalizeConnectorClose(
 	}
 	if !closedNow {
 		return false, nil
+	}
+
+	if s.showcase != nil {
+		s.showcase.OnPositionClosed(pos)
 	}
 
 	if s.snapshots != nil && s.candleFetcher != nil && pos.SourceSignalID != "" && pos.ClosedAt != nil {

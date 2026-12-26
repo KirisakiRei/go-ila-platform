@@ -123,6 +123,8 @@ func main() {
 		&model.VPSSlot{},
 		&model.VPSJob{},
 		&model.VPSBrokerServer{},
+		&model.PublicShowcase{},
+		&model.ShowcaseDiscordPost{},
 	}
 
 	// Siapkan skema multi-server sebelum AutoMigrate membuat indeks komposit
