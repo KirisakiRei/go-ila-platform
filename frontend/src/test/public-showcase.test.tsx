@@ -1,8 +1,10 @@
+import { useRef, useState } from 'react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import PublicShowcasePage from '@/pages/public/PublicShowcasePage'
+import { useDialogAccessibility } from '@/features/showcase/useDialogAccessibility'
 import type {
   PublicShowcaseOverview,
   PublicShowcasePositionItem,
@@ -194,5 +196,37 @@ describe('PublicShowcasePage', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('mock-price-chart')).not.toBeInTheDocument()
     })
+  })
+
+  it('useDialogAccessibility tidak mencuri fokus input saat form re-render dengan inline onClose', async () => {
+    function FormDialogHarness() {
+      const [open, setOpen] = useState(true)
+      const [val, setVal] = useState('')
+      const panelRef = useRef<HTMLDivElement | null>(null)
+      useDialogAccessibility(open, panelRef, () => setOpen(false))
+      if (!open) return null
+      return (
+        <div ref={panelRef} tabIndex={-1} role="dialog">
+          <button type="button" onClick={() => setOpen(false)}>
+            Tutup
+          </button>
+          <input
+            aria-label="Nama Broker"
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+          />
+        </div>
+      )
+    }
+
+    render(<FormDialogHarness />)
+    await new Promise((r) => window.requestAnimationFrame(() => r(undefined)))
+    const input = screen.getByLabelText('Nama Broker')
+    input.focus()
+    expect(input).toHaveFocus()
+
+    fireEvent.change(input, { target: { value: 'MetaQuotes' } })
+    await new Promise((r) => window.requestAnimationFrame(() => r(undefined)))
+    expect(input).toHaveFocus()
   })
 })

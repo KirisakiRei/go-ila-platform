@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -19,6 +19,9 @@ export function useDialogAccessibility(
   containerRef: RefObject<HTMLElement | null>,
   onClose: () => void,
 ) {
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
   useEffect(() => {
     if (!open) return
 
@@ -30,6 +33,7 @@ export function useDialogAccessibility(
     const focusInitial = () => {
       const panel = containerRef.current
       if (!panel) return
+      if (panel.contains(document.activeElement)) return
       const focusables = panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
       const first = focusables[0]
       if (first) {
@@ -44,7 +48,7 @@ export function useDialogAccessibility(
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (e.key !== 'Tab') return
@@ -85,5 +89,5 @@ export function useDialogAccessibility(
         previousFocus.focus()
       }
     }
-  }, [open, containerRef, onClose])
+  }, [open, containerRef])
 }
