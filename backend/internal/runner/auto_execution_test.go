@@ -173,3 +173,53 @@ func TestDryRunTicketMuatKolomVarchar64(t *testing.T) {
 		t.Errorf("panjang tiket %d melewati batas varchar(64): %q", len(ticket), ticket)
 	}
 }
+
+// TestAntiDoubleEntryAliasAsetSama memastikan satu akun + cycle tidak membuka
+// dua posisi bersamaan ketika sinyal datang dari simbol berbeda namun aset dasarnya
+// sama (BTCUSDT vs BTCUSD, NAS100 vs USTEC), sambil tetap mengizinkan cycle lain.
+func TestAntiDoubleEntryAliasAsetSama(t *testing.T) {
+	cur := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	store := newFakeStore()
+	pub := &fakePublisher{}
+	addUser(store, "u1", "plus", "auto", true)
+	store.accounts["acct-u1"].MaxDailyTrades = 5
+	store.subs = append(store.subs,
+		model.Subscription{UserID: "u1", Symbol: "BTCUSDT", IsActive: true},
+		model.Subscription{UserID: "u1", Symbol: "BTCUSD", IsActive: true},
+		model.Subscription{UserID: "u1", Symbol: "NAS100", IsActive: true},
+		model.Subscription{UserID: "u1", Symbol: "USTEC", IsActive: true},
+	)
+
+	svc := newWeekdayService(store, pub, func() time.Time { return cur })
+
+	sigBTCUSDT := weekdaySignal("sig-btcusdt-h1", "BTCUSDT", cur, 0)
+	sigBTCUSDT.Htf, sigBTCUSDT.Ltf = "H1", "M5"
+	svc.HandleSignal(context.Background(), sigBTCUSDT)
+
+	// Sinyal BTCUSD di cycle H1/M5 yang sama harus ditahan (aset dasar sama).
+	sigBTCUSD := weekdaySignal("sig-btcusd-h1", "BTCUSD", cur, 0)
+	sigBTCUSD.Htf, sigBTCUSD.Ltf = "H1", "M5"
+	svc.HandleSignal(context.Background(), sigBTCUSD)
+
+	// Sinyal BTCUSD di cycle H4/M15 yang berbeda tetap boleh masuk.
+	sigBTCUSDH4 := weekdaySignal("sig-btcusd-h4", "BTCUSD", cur, 10)
+	sigBTCUSDH4.Htf, sigBTCUSDH4.Ltf = "H4", "M15"
+	svc.HandleSignal(context.Background(), sigBTCUSDH4)
+
+	// Sinyal NAS100 & USTEC pada cycle sama -> hanya 1 yang boleh terbuka.
+	sigNAS := weekdaySignal("sig-nas100-h1", "NAS100", cur, 20)
+	sigNAS.Htf, sigNAS.Ltf = "H1", "M5"
+	svc.HandleSignal(context.Background(), sigNAS)
+
+	sigUSTEC := weekdaySignal("sig-ustec-h1", "USTEC", cur, 20)
+	sigUSTEC.Htf, sigUSTEC.Ltf = "H1", "M5"
+	svc.HandleSignal(context.Background(), sigUSTEC)
+
+	positions, err := store.ListOpenPositionsByUser(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("ListOpenPositionsByUser: %v", err)
+	}
+	if len(positions) != 3 {
+		t.Fatalf("ingin tepat 3 posisi (BTCUSDT H1, BTCUSD H4, NAS100 H1), dapat %d: %+v", len(positions), positions)
+	}
+}

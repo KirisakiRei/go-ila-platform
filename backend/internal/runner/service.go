@@ -1558,6 +1558,17 @@ func (s *Service) executableAccounts(ctx context.Context, user *model.User, tier
 	return out, nil
 }
 
+// canonicalOpenAsset menyamakan alias instrumen & pasangan USDT/USD
+// (mis. BTCUSDT/BTCUSD, ETHUSDT/ETHUSD, NAS100/US100/USTEC, XAUUSD/GOLD)
+// untuk mencegah double entry pada satu akun dan cycle yang sama.
+func canonicalOpenAsset(symbol string) string {
+	c := symmatch.Canonical(symbol)
+	if len(c) > 4 && strings.HasSuffix(c, "USDT") {
+		return c[:len(c)-1]
+	}
+	return c
+}
+
 // AccountIdentity mengembalikan penanda unik akun di sisi broker.
 // Akun tanpa penanda tidak pernah digabung: lebih baik dianggap berbeda.
 func AccountIdentity(account model.BrokerAccount) string {
@@ -1656,10 +1667,12 @@ func (s *Service) evaluateWithSnapshot(ctx context.Context, user *model.User, ac
 		}
 	}
 
-	// Posisi terbuka dihitung per akun + per pair + per cycle agar posisi yang
+	// Posisi terbuka dihitung per akun + per aset dasar + per cycle agar posisi yang
 	// masih berjalan di pair/cycle lain (mis. XAUUSD Monthly) tidak menahan
-	// sinyal di pair/cycle berbeda (mis. BTCUSDT 90M atau XAUUSD Micro).
-	sigSym := strings.ToUpper(strings.TrimSpace(signal.Symbol))
+	// sinyal di pair/cycle berbeda (mis. BTCUSDT 90M atau XAUUSD Micro), sementara
+	// alias aset yang sama (BTCUSD/BTCUSDT, ETHUSD/ETHUSDT, NAS100/US100/USTEC)
+	// tetap ditahan agar tidak terjadi double entry pada satu akun.
+	sigAsset := canonicalOpenAsset(signal.Symbol)
 	sigHtf := repository.CanonTimeframe(signal.Htf)
 	sigLtf := repository.CanonTimeframe(signal.Ltf)
 	openCount := 0
@@ -1667,7 +1680,7 @@ func (s *Service) evaluateWithSnapshot(ctx context.Context, user *model.User, ac
 		if p.BrokerAccountID != "" && p.BrokerAccountID != account.ID {
 			continue
 		}
-		if sigSym != "" && p.Symbol != "" && !strings.EqualFold(strings.TrimSpace(p.Symbol), sigSym) {
+		if sigAsset != "" && p.Symbol != "" && canonicalOpenAsset(p.Symbol) != sigAsset {
 			continue
 		}
 		if sigHtf != "" && sigLtf != "" && p.Htf != "" && p.Ltf != "" {

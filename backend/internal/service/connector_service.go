@@ -779,7 +779,7 @@ func (s *connectorService) ReportCommand(ctx context.Context, account *model.Bro
 
 	dayKey := timezone.TradingDayKey(openedAt)
 	_ = s.repo.IncrementAccountDailyTrade(ctx, account.UserID, account.ID, dayKey)
-	_ = s.repo.UpdateUserSignalPosition(ctx, account.UserID, cmd.SignalID, pos.ID)
+	_ = s.repo.UpdateUserSignalPosition(ctx, account.UserID, cmd.SignalID, pos.ID, account.ID)
 	_ = s.repo.CompleteExecution(ctx, cmd.IdempotencyKey, pos.ID)
 	return nil
 }

@@ -593,6 +593,115 @@ describe('PengaturanPairModal', () => {
     })
   })
 
+  it('menampilkan accordion multi-broker tertutup dengan ringkasan Eksekusi/Pantau dan mengurutkan akun Eksekusi di atas', async () => {
+    vi.spyOn(strategySwitchApi, 'matrix').mockResolvedValue({
+      symbol: 'BTCUSDT',
+      accounts: [
+        {
+          account_id: 'acc-demo',
+          label: 'demo-prop',
+          broker_type: 'matchtrader',
+          is_active: true,
+          is_dry_run: false,
+          strategies: { 'ila-2.0': true, 'ila-3.0': false },
+          allowed: { 'ila-2.0': true, 'ila-3.0': true },
+        },
+        {
+          account_id: 'acc-off',
+          label: 'demo-mt5',
+          broker_type: 'mt5',
+          is_active: true,
+          is_dry_run: false,
+          strategies: { 'ila-2.0': false, 'ila-3.0': false },
+          allowed: { 'ila-2.0': true, 'ila-3.0': true },
+        },
+        {
+          account_id: 'acc-cent',
+          label: 'cent-10dolar-exness',
+          broker_type: 'mt5',
+          is_active: true,
+          is_dry_run: false,
+          strategies: { 'ila-2.0': true, 'ila-3.0': false },
+          allowed: { 'ila-2.0': true, 'ila-3.0': true },
+        },
+      ],
+    })
+    vi.spyOn(timeframeSwitchApi, 'matrix').mockResolvedValue({
+      symbol: 'BTCUSDT',
+      tersedia: {
+        'ila-2.0': [{ htf: 'H1', ltf: 'M5', label: 'H1 · M5' }],
+      },
+      auto_allowed: true,
+      groups: [
+        {
+          strategy: 'ila-2.0',
+          accounts: [
+            {
+              account_id: 'acc-demo',
+              label: 'demo-prop',
+              pair_allowed: false,
+              pairs: [{ htf: 'H1', ltf: 'M5', watch: true, auto: false }],
+            },
+            {
+              account_id: 'acc-off',
+              label: 'demo-mt5',
+              pair_allowed: true,
+              pairs: [{ htf: 'H1', ltf: 'M5', watch: false, auto: false }],
+            },
+            {
+              account_id: 'acc-cent',
+              label: 'cent-10dolar-exness',
+              pair_allowed: true,
+              pairs: [{ htf: 'H1', ltf: 'M5', watch: true, auto: true }],
+            },
+          ],
+        },
+      ],
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: 0 } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <PengaturanPairModal
+          open
+          onClose={() => {}}
+          symbol="BTCUSDT"
+          initialStrategy="ila-2.0"
+          adaIla3={false}
+        />
+      </QueryClientProvider>,
+    )
+
+    // Ringkasan multi-broker di atas wajib tampil.
+    expect(await screen.findByText('3 Akun Broker')).toBeInTheDocument()
+    expect(screen.getByText('1 Eksekusi Aktif')).toBeInTheDocument()
+
+    // Semua accordion tertutup secara default sehingga daftar cycle belum terbuka.
+    expect(screen.queryByText('90M Cycle')).not.toBeInTheDocument()
+
+    // Urutan accordion: akun dengan Eksekusi aktif (cent-10dolar-exness) wajib di paling atas.
+    const accordionButtons = screen
+      .getAllByRole('button')
+      .filter((btn) => btn.hasAttribute('aria-expanded'))
+    expect(accordionButtons).toHaveLength(3)
+    expect(accordionButtons[0]).toHaveTextContent('cent-10dolar-exness')
+    expect(accordionButtons[0]).toHaveTextContent('1 Eksekusi')
+    expect(accordionButtons[1]).toHaveTextContent('demo-prop')
+    expect(accordionButtons[1]).toHaveTextContent('1 Pantau')
+    expect(accordionButtons[2]).toHaveTextContent('demo-mt5')
+    expect(accordionButtons[2]).toHaveTextContent('Off')
+
+    // Klik header cent-10dolar-exness -> terbuka dan menampilkan 90M Cycle + toggle Eksekusi.
+    const firstAccordion = accordionButtons[0]
+    expect(firstAccordion).toBeDefined()
+    fireEvent.click(firstAccordion!)
+    expect(firstAccordion).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText('90M Cycle')).toBeInTheDocument()
+    expect(
+      screen.getByRole('switch', { name: /Eksekusi 90M Cycle untuk cent-10dolar-exness/i }),
+    ).toBeInTheDocument()
+  })
+
   it('menampilkan indikator Bullish & IRL Only beserta tombol gear di TimeframeRadarMatrix', () => {
     const onOpenCycle = vi.fn()
     const filters = buildCycleFilterMap(

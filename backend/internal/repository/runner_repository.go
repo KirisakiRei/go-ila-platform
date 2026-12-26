@@ -387,13 +387,17 @@ func (r *runnerRepository) UpsertUserSignal(ctx context.Context, us *model.UserS
 	// tetap memegang posisinya saat status diperbarui tanpa membawa posisi
 	// (mis. kemajuan radar atau penolakan akun lain). Pengosongan kolom ini akan
 	// memutus jejak sinyal ke posisi yang sudah terbuka.
+	cols := []string{
+		"status", "reject_reason", "not_before",
+		"decided_at", "updated_at",
+	}
+	if strings.TrimSpace(us.BrokerAccountID) != "" {
+		cols = append(cols, "broker_account_id")
+	}
 	err := r.db.WithContext(ctx).
 		Clauses(clause.OnConflict{
-			Columns: []clause.Column{{Name: "user_id"}, {Name: "signal_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{
-				"status", "reject_reason", "not_before",
-				"decided_at", "updated_at",
-			}),
+			Columns:   []clause.Column{{Name: "user_id"}, {Name: "signal_id"}},
+			DoUpdates: clause.AssignmentColumns(cols),
 		}).
 		Create(us).Error
 	if err != nil {

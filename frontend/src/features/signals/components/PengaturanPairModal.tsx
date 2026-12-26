@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import {
   ArrowLeft,
   ArrowUpDown,
+  ChevronDown,
   ChevronRight,
   Layers,
   Lock,
@@ -138,6 +139,7 @@ export function PengaturanPairModal({
   const [selectedTab, setSelectedTab] = useState<Metode | null>(null)
   const [manualEditing, setManualEditing] = useState<EditingCycleTarget | null>(null)
   const [dismissedCycleKey, setDismissedCycleKey] = useState<string | null>(null)
+  const [expandedAccounts, setExpandedAccounts] = useState<Record<string, boolean>>({})
   const initialCycleKey = initialCycle ? `${normTF(initialCycle.htf)}|${normTF(initialCycle.ltf)}` : null
   const ila3Selectable = adaIla3 && !ila3UnderDev
   const tab: Metode = !ila3Selectable ? 'ila-2.0' : (selectedTab ?? initialStrategy)
@@ -146,6 +148,7 @@ export function PengaturanPairModal({
     setSelectedTab(null)
     setManualEditing(null)
     setDismissedCycleKey(null)
+    setExpandedAccounts({})
     onClose()
   }
 
@@ -174,8 +177,54 @@ export function PengaturanPairModal({
   const tfGroup = tfMatrix?.groups?.find((g) => g.strategy === tab)
   const autoAllowed = Boolean(tfMatrix?.auto_allowed)
   const isSingleAccount = Boolean(accountId)
+  const isMultiAccount = accounts.length > 1
   const isWatchOnlyScope =
     !isSingleAccount && accounts.length === 1 && accounts[0]?.broker_type === 'watch'
+
+  // Ringkasan status per akun pada tab metode aktif agar di mode multi-broker
+  // akun yang aktif Eksekusi/Pantau selalu terlihat paling atas tanpa scroll.
+  const accountEntries = useMemo(() => {
+    const entries = accounts.map((account, originalIndex) => {
+      const metodeNyala = Boolean(account.strategies[tab])
+      const tfAccount = tfGroup?.accounts.find((a) => a.account_id === account.account_id)
+      const pairDiizinkan = tfAccount?.pair_allowed !== false
+      const pairs = metodeNyala && tfAccount ? tfAccount.pairs : []
+      const watchCount = pairs.filter((p) => p.watch).length
+      const autoCount =
+        autoAllowed && pairDiizinkan ? pairs.filter((p) => p.watch && p.auto).length : 0
+      const priority = autoCount > 0 ? 0 : watchCount > 0 ? 1 : metodeNyala ? 2 : 3
+      return {
+        account,
+        tfAccount,
+        metodeNyala,
+        pairDiizinkan,
+        watchCount,
+        autoCount,
+        priority,
+        originalIndex,
+      }
+    })
+    if (entries.length <= 1) return entries
+    return entries.sort((a, b) => a.priority - b.priority || a.originalIndex - b.originalIndex)
+  }, [accounts, tab, tfGroup, autoAllowed])
+
+  const multiSummary = useMemo(() => {
+    let accountsWithAuto = 0
+    let accountsWithWatch = 0
+    for (const entry of accountEntries) {
+      if (entry.autoCount > 0) accountsWithAuto++
+      if (entry.watchCount > 0) accountsWithWatch++
+    }
+    return {
+      total: accountEntries.length,
+      accountsWithAuto,
+      accountsWithWatch,
+    }
+  }, [accountEntries])
+
+  const toggleAccordion = (accId: string) => {
+    setExpandedAccounts((prev) => ({ ...prev, [accId]: !prev[accId] }))
+  }
 
   // Bila dibuka lewat tombol gear pada satu cycle spesifik dan user hanya punya
   // 1 akun (atau mode watch-only), langsung arahkan ke View 2 Advanced cycle tsb.
@@ -357,246 +406,384 @@ export function PengaturanPairModal({
               : `Belum ada akun broker terhubung. Hubungkan akun terlebih dahulu untuk mengatur ${symbol}.`}
           </div>
         ) : (
-          <div className="space-y-4">
-            {accounts.map((account) => {
-              const metodeNyala = Boolean(account.strategies[tab])
-              const sibukMetode =
-                ubahMetode.isPending && ubahMetode.variables?.accountID === account.account_id
-              const tfAccount = tfGroup?.accounts.find((a) => a.account_id === account.account_id)
-              const pairDiizinkan = tfAccount?.pair_allowed !== false
-              const sibukTf =
-                ubahTf.isPending &&
-                ubahTf.variables?.accountID === account.account_id &&
-                ubahTf.variables?.strategy === tab
-              const namaAkun = account.label || accountLabel || 'Akun Broker'
-              const isVirtualWatch = account.broker_type === 'watch'
+          <div className="space-y-3">
+            {/* Bar ringkasan seluruh broker di paling atas untuk mode multi-broker */}
+            {isMultiAccount && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/35 px-3.5 py-2.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-foreground">
+                    {multiSummary.total} Akun Broker
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Pilih akun untuk atur cycle
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {multiSummary.accountsWithAuto > 0 && (
+                    <span className="inline-flex items-center rounded-md border border-emerald-500/30 bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      {multiSummary.accountsWithAuto} Eksekusi Aktif
+                    </span>
+                  )}
+                  {multiSummary.accountsWithWatch > 0 && (
+                    <span className="inline-flex items-center rounded-md border border-border bg-background px-2 py-0.5 text-[10.5px] font-medium text-foreground">
+                      {multiSummary.accountsWithWatch} Pantau
+                    </span>
+                  )}
+                  {multiSummary.accountsWithAuto === 0 && multiSummary.accountsWithWatch === 0 && (
+                    <span className="text-[11px] text-muted-foreground">Semua nonaktif</span>
+                  )}
+                </div>
+              </div>
+            )}
 
-              return (
-                <section
-                  key={account.account_id}
-                  className="overflow-hidden rounded-xl border border-border bg-card"
-                >
-                  {/* Header Akun + Toggle Aktifkan Metode */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/35 px-4 py-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-xs font-bold text-foreground">
-                          {namaAkun}
-                        </span>
-                        {isVirtualWatch ? (
-                          <Badge variant="outline" className="text-[9.5px]">
-                            Mode Pantau
-                          </Badge>
-                        ) : (
-                          <span className="font-mono text-[10px] uppercase text-muted-foreground">
-                            {account.broker_type}
+            {accountEntries.map(
+              ({ account, tfAccount, metodeNyala, pairDiizinkan, watchCount, autoCount }) => {
+                const sibukMetode =
+                  ubahMetode.isPending && ubahMetode.variables?.accountID === account.account_id
+                const sibukTf =
+                  ubahTf.isPending &&
+                  ubahTf.variables?.accountID === account.account_id &&
+                  ubahTf.variables?.strategy === tab
+                const namaAkun = account.label || accountLabel || 'Akun Broker'
+                const isVirtualWatch = account.broker_type === 'watch'
+                const isExpanded = !isMultiAccount || Boolean(expandedAccounts[account.account_id])
+
+                return (
+                  <section
+                    key={account.account_id}
+                    className="overflow-hidden rounded-xl border border-border bg-card"
+                  >
+                    {/* Header Akun: tombol accordion di multi-broker, header langsung di single-account */}
+                    {isMultiAccount ? (
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        aria-controls={`pair-acc-panel-${account.account_id}`}
+                        onClick={() => toggleAccordion(account.account_id)}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 bg-secondary/35 px-4 py-3 text-left transition-colors hover:bg-secondary/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                          isExpanded && 'border-b border-border',
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-xs font-bold text-foreground">
+                              {namaAkun}
+                            </span>
+                            {isVirtualWatch ? (
+                              <Badge variant="outline" className="text-[9.5px]">
+                                Mode Pantau
+                              </Badge>
+                            ) : (
+                              <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                                {account.broker_type}
+                              </span>
+                            )}
+                            {!account.is_active && (
+                              <Badge variant="outline" className="text-[9.5px]">
+                                Nonaktif
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {!metodeNyala ? (
+                            <span className="inline-flex items-center rounded-md border border-border bg-background/70 px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+                              Off
+                            </span>
+                          ) : (
+                            <>
+                              {autoCount > 0 && (
+                                <span className="inline-flex items-center rounded-md border border-emerald-500/30 bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                  {autoCount} Eksekusi
+                                </span>
+                              )}
+                              {watchCount > 0 && (
+                                <span className="inline-flex items-center rounded-md border border-border bg-background px-2 py-0.5 text-[10.5px] font-medium text-foreground">
+                                  {watchCount} Pantau
+                                </span>
+                              )}
+                              {autoCount === 0 && watchCount === 0 && (
+                                <span className="inline-flex items-center rounded-md border border-border bg-background/70 px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+                                  Belum dipantau
+                                </span>
+                              )}
+                            </>
+                          )}
+                          <ChevronDown
+                            className={cn(
+                              'h-4 w-4 text-muted-foreground transition-transform duration-150',
+                              isExpanded && 'rotate-180',
+                            )}
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/35 px-4 py-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate text-xs font-bold text-foreground">
+                              {namaAkun}
+                            </span>
+                            {isVirtualWatch ? (
+                              <Badge variant="outline" className="text-[9.5px]">
+                                Mode Pantau
+                              </Badge>
+                            ) : (
+                              <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                                {account.broker_type}
+                              </span>
+                            )}
+                            {!account.is_active && (
+                              <Badge variant="outline" className="text-[9.5px]">
+                                Nonaktif
+                              </Badge>
+                            )}
+                            {metodeNyala && autoCount > 0 && (
+                              <span className="inline-flex items-center rounded-md border border-emerald-500/30 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                {autoCount} Eksekusi
+                              </span>
+                            )}
+                            {metodeNyala && watchCount > 0 && (
+                              <span className="inline-flex items-center rounded-md border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-foreground">
+                                {watchCount} Pantau
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="ml-auto flex shrink-0 items-center gap-2.5">
+                          <span className="text-[11px] font-medium text-muted-foreground">
+                            {metodeNyala ? `${METODE_LABEL[tab]} Aktif` : `${METODE_LABEL[tab]} Nonaktif`}
                           </span>
-                        )}
-                        {!account.is_active && (
-                          <Badge variant="outline" className="text-[9.5px]">
-                            Nonaktif
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                    <div className="ml-auto flex shrink-0 items-center gap-2.5">
-                      <span className="text-[11px] font-medium text-muted-foreground">
-                        {metodeNyala ? `${METODE_LABEL[tab]} Aktif` : `${METODE_LABEL[tab]} Nonaktif`}
-                      </span>
-                      <Switch
-                        aria-label={`Aktifkan ${METODE_LABEL[tab]} untuk ${namaAkun}`}
-                        checked={metodeNyala}
-                        loading={sibukMetode}
-                        onCheckedChange={(nilai) =>
-                          ubahMetode.mutate({
-                            accountID: account.account_id,
-                            strategies: { ...account.strategies, [tab]: nilai },
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  {/* Daftar Time Cycle */}
-                  {!metodeNyala ? (
-                    <div className="px-4 py-4 text-xs text-muted-foreground">
-                      Aktifkan saklar{' '}
-                      <span className="font-semibold text-foreground">{METODE_LABEL[tab]}</span> di
-                      atas untuk memilih time cycle yang dipantau dan dieksekusi pada akun ini.
-                    </div>
-                  ) : !tfAccount || tfAccount.pairs.length === 0 ? (
-                    <div className="px-4 py-4 text-xs text-muted-foreground">
-                      Daftar time cycle {METODE_LABEL[tab]} sedang diselaraskan dengan engine. Coba
-                      muat ulang sesaat lagi.
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-border/60">
-                      <div className="flex items-center justify-between gap-3 bg-secondary/15 px-4 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                        <span>{tab === 'ila-2.0' ? 'Time Cycle' : 'Siklus Timeframe'}</span>
-                        <div className="flex shrink-0 items-center gap-4">
-                          <span className="w-12 text-center">Pantau</span>
-                          {autoAllowed && <span className="w-14 text-center">Eksekusi</span>}
+                          <Switch
+                            aria-label={`Aktifkan ${METODE_LABEL[tab]} untuk ${namaAkun}`}
+                            checked={metodeNyala}
+                            loading={sibukMetode}
+                            onCheckedChange={(nilai) =>
+                              ubahMetode.mutate({
+                                accountID: account.account_id,
+                                strategies: { ...account.strategies, [tab]: nilai },
+                              })
+                            }
+                          />
                         </div>
                       </div>
+                    )}
 
-                      {tfAccount.pairs.map((pair) => {
-                        const cycle = getCycleBadge(tab, pair.htf, pair.ltf)
-                        const tfLabel = `${pair.htf} · ${pair.ltf}`
-                        const hasOverride = !isVirtualWatch && Boolean(pair.has_trade_management_override)
-                        const bias = normalizeBiasFilter(pair.bias_filter)
-                        const htfType = normalizeHTFTypeFilter(pair.htf_type_filter)
-                        const hasFilter = hasCustomCycleFilter(pair)
-                        const hasAnyCustom = hasFilter || hasOverride
+                    {/* Isi panel akun */}
+                    {isExpanded && (
+                      <div id={`pair-acc-panel-${account.account_id}`}>
+                        {isMultiAccount && (
+                          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-secondary/15 px-4 py-2.5">
+                            <span className="text-[11px] font-medium text-muted-foreground">
+                              {metodeNyala
+                                ? `${METODE_LABEL[tab]} Aktif`
+                                : `${METODE_LABEL[tab]} Nonaktif`}
+                            </span>
+                            <Switch
+                              aria-label={`Aktifkan ${METODE_LABEL[tab]} untuk ${namaAkun}`}
+                              checked={metodeNyala}
+                              loading={sibukMetode}
+                              onCheckedChange={(nilai) =>
+                                ubahMetode.mutate({
+                                  accountID: account.account_id,
+                                  strategies: { ...account.strategies, [tab]: nilai },
+                                })
+                              }
+                            />
+                          </div>
+                        )}
 
-                        return (
-                          <div
-                            key={`${account.account_id}-${pair.htf}-${pair.ltf}`}
-                            className="space-y-2.5 px-4 py-3"
-                          >
-                            {/* Baris atas: Nama Cycle + Switch Pantau & Eksekusi */}
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="min-w-0">
-                                <p className="truncate text-xs font-semibold text-foreground">
-                                  {cycle ?? tfLabel}
-                                </p>
-                                {cycle && (
-                                  <p className="font-mono text-[10.5px] text-muted-foreground">
-                                    {tfLabel}
-                                  </p>
-                                )}
-                              </div>
-
+                        {/* Daftar Time Cycle */}
+                        {!metodeNyala ? (
+                          <div className="px-4 py-4 text-xs text-muted-foreground">
+                            Aktifkan saklar{' '}
+                            <span className="font-semibold text-foreground">
+                              {METODE_LABEL[tab]}
+                            </span>{' '}
+                            di atas untuk memilih time cycle yang dipantau dan dieksekusi pada akun
+                            ini.
+                          </div>
+                        ) : !tfAccount || tfAccount.pairs.length === 0 ? (
+                          <div className="px-4 py-4 text-xs text-muted-foreground">
+                            Daftar time cycle {METODE_LABEL[tab]} sedang diselaraskan dengan engine.
+                            Coba muat ulang sesaat lagi.
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-border/60">
+                            <div className="flex items-center justify-between gap-3 bg-secondary/15 px-4 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                              <span>{tab === 'ila-2.0' ? 'Time Cycle' : 'Siklus Timeframe'}</span>
                               <div className="flex shrink-0 items-center gap-4">
-                                <div className="flex w-12 justify-center">
-                                  <Switch
-                                    aria-label={`Pantau ${cycle ?? tfLabel} untuk ${namaAkun}`}
-                                    checked={pair.watch}
-                                    loading={sibukTf}
-                                    onCheckedChange={(nilai) =>
-                                      toggleTf(tfAccount, tab, pair, {
-                                        watch: nilai,
-                                        auto: nilai ? pair.auto : false,
-                                      })
-                                    }
-                                  />
-                                </div>
-                                {autoAllowed && (
-                                  <div className="flex w-14 justify-center">
-                                    <Switch
-                                      aria-label={`Eksekusi ${cycle ?? tfLabel} untuk ${namaAkun}`}
-                                      checked={pairDiizinkan ? pair.auto : false}
-                                      loading={sibukTf}
-                                      disabled={!pair.watch || !pairDiizinkan}
-                                      title={
-                                        !pairDiizinkan
-                                          ? `${symbol} tidak dicentang di Pengaturan Pair akun ini`
-                                          : !pair.watch
-                                            ? 'Nyalakan Pantau lebih dulu'
-                                            : undefined
-                                      }
-                                      onCheckedChange={(nilai) =>
-                                        toggleTf(tfAccount, tab, pair, {
-                                          watch: pair.watch,
-                                          auto: nilai,
+                                <span className="w-12 text-center">Pantau</span>
+                                {autoAllowed && <span className="w-14 text-center">Eksekusi</span>}
+                              </div>
+                            </div>
+
+                            {tfAccount.pairs.map((pair) => {
+                              const cycle = getCycleBadge(tab, pair.htf, pair.ltf)
+                              const tfLabel = `${pair.htf} · ${pair.ltf}`
+                              const hasOverride =
+                                !isVirtualWatch && Boolean(pair.has_trade_management_override)
+                              const bias = normalizeBiasFilter(pair.bias_filter)
+                              const htfType = normalizeHTFTypeFilter(pair.htf_type_filter)
+                              const hasFilter = hasCustomCycleFilter(pair)
+                              const hasAnyCustom = hasFilter || hasOverride
+
+                              return (
+                                <div
+                                  key={`${account.account_id}-${pair.htf}-${pair.ltf}`}
+                                  className="space-y-2.5 px-4 py-3"
+                                >
+                                  {/* Baris atas: Nama Cycle + Switch Pantau & Eksekusi */}
+                                  <div className="flex items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                      <p className="truncate text-xs font-semibold text-foreground">
+                                        {cycle ?? tfLabel}
+                                      </p>
+                                      {cycle && (
+                                        <p className="font-mono text-[10.5px] text-muted-foreground">
+                                          {tfLabel}
+                                        </p>
+                                      )}
+                                    </div>
+
+                                    <div className="flex shrink-0 items-center gap-4">
+                                      <div className="flex w-12 justify-center">
+                                        <Switch
+                                          aria-label={`Pantau ${cycle ?? tfLabel} untuk ${namaAkun}`}
+                                          checked={pair.watch}
+                                          loading={sibukTf}
+                                          onCheckedChange={(nilai) =>
+                                            toggleTf(tfAccount, tab, pair, {
+                                              watch: nilai,
+                                              auto: nilai ? pair.auto : false,
+                                            })
+                                          }
+                                        />
+                                      </div>
+                                      {autoAllowed && (
+                                        <div className="flex w-14 justify-center">
+                                          <Switch
+                                            aria-label={`Eksekusi ${cycle ?? tfLabel} untuk ${namaAkun}`}
+                                            checked={pairDiizinkan ? pair.auto : false}
+                                            loading={sibukTf}
+                                            disabled={!pair.watch || !pairDiizinkan}
+                                            title={
+                                              !pairDiizinkan
+                                                ? `${symbol} tidak dicentang di Pengaturan Pair akun ini`
+                                                : !pair.watch
+                                                  ? 'Nyalakan Pantau lebih dulu'
+                                                  : undefined
+                                            }
+                                            onCheckedChange={(nilai) =>
+                                              toggleTf(tfAccount, tab, pair, {
+                                                watch: pair.watch,
+                                                auto: nilai,
+                                              })
+                                            }
+                                          />
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Baris bawah: Ringkasan chip filter/override + tombol Advanced */}
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                      {bias !== 'both' && (
+                                        <span
+                                          className={cn(
+                                            'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold leading-none',
+                                            BIAS_FILTER_META[bias].chipClass,
+                                          )}
+                                        >
+                                          {bias === 'bullish' ? (
+                                            <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                                          ) : (
+                                            <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                                          )}
+                                          {BIAS_FILTER_META[bias].shortLabel}
+                                        </span>
+                                      )}
+                                      {htfType !== 'both' && (
+                                        <span
+                                          className={cn(
+                                            'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-semibold leading-none',
+                                            HTF_TYPE_FILTER_META[htfType].chipClass,
+                                          )}
+                                        >
+                                          {HTF_TYPE_FILTER_META[htfType].shortLabel}
+                                        </span>
+                                      )}
+                                      {hasOverride && (
+                                        <span className="inline-flex max-w-[200px] items-center truncate rounded-md border border-foreground/25 bg-secondary/70 px-2 py-0.5 text-[10.5px] font-medium leading-none text-foreground">
+                                          {pair.trade_management_summary || 'TM Khusus'}
+                                        </span>
+                                      )}
+                                      {!hasAnyCustom && (
+                                        <span className="text-[11px] text-muted-foreground">
+                                          {isVirtualWatch
+                                            ? 'Standar · Semua arah & HTF'
+                                            : 'Standar · Default akun'}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setManualEditing({
+                                          accountId: account.account_id,
+                                          accountLabel: namaAkun,
+                                          isVirtualWatch,
+                                          strategy: tab,
+                                          htf: pair.htf,
+                                          ltf: pair.ltf,
+                                          cycleLabel: cycle ? `${cycle} (${tfLabel})` : tfLabel,
                                         })
                                       }
-                                    />
+                                      aria-label={`Pengaturan lanjutan ${cycle ?? tfLabel} untuk ${namaAkun}`}
+                                      className={cn(
+                                        'inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]',
+                                        hasAnyCustom
+                                          ? 'border-foreground/30 bg-secondary/60 text-foreground hover:border-foreground/55'
+                                          : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground',
+                                      )}
+                                    >
+                                      <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                                      <span>Advanced</span>
+                                      <ChevronRight className="h-3 w-3 opacity-70" aria-hidden="true" />
+                                    </button>
                                   </div>
-                                )}
-                              </div>
-                            </div>
+                                </div>
+                              )
+                            })}
 
-                            {/* Baris bawah: Ringkasan chip filter/override + tombol Advanced */}
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                {bias !== 'both' && (
-                                  <span
-                                    className={cn(
-                                      'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-semibold leading-none',
-                                      BIAS_FILTER_META[bias].chipClass,
-                                    )}
-                                  >
-                                    {bias === 'bullish' ? (
-                                      <TrendingUp className="h-3 w-3" aria-hidden="true" />
-                                    ) : (
-                                      <TrendingDown className="h-3 w-3" aria-hidden="true" />
-                                    )}
-                                    {BIAS_FILTER_META[bias].shortLabel}
-                                  </span>
-                                )}
-                                {htfType !== 'both' && (
-                                  <span
-                                    className={cn(
-                                      'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-semibold leading-none',
-                                      HTF_TYPE_FILTER_META[htfType].chipClass,
-                                    )}
-                                  >
-                                    {HTF_TYPE_FILTER_META[htfType].shortLabel}
-                                  </span>
-                                )}
-                                {hasOverride && (
-                                  <span className="inline-flex max-w-[200px] items-center truncate rounded-md border border-foreground/25 bg-secondary/70 px-2 py-0.5 text-[10.5px] font-medium leading-none text-foreground">
-                                    {pair.trade_management_summary || 'TM Khusus'}
-                                  </span>
-                                )}
-                                {!hasAnyCustom && (
-                                  <span className="text-[11px] text-muted-foreground">
-                                    {isVirtualWatch
-                                      ? 'Standar · Semua arah & HTF'
-                                      : 'Standar · Default akun'}
-                                  </span>
-                                )}
+                            {autoAllowed && !pairDiizinkan && (
+                              <div className="bg-secondary/20 px-4 py-2.5 text-[11px] text-muted-foreground">
+                                Eksekusi otomatis nonaktif karena {symbol} belum dicentang di
+                                Pengaturan Pair akun ini. Setelan pantau tetap mengikuti pilihan
+                                Anda.
                               </div>
+                            )}
 
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setManualEditing({
-                                    accountId: account.account_id,
-                                    accountLabel: namaAkun,
-                                    isVirtualWatch,
-                                    strategy: tab,
-                                    htf: pair.htf,
-                                    ltf: pair.ltf,
-                                    cycleLabel: cycle ? `${cycle} (${tfLabel})` : tfLabel,
-                                  })
-                                }
-                                aria-label={`Pengaturan lanjutan ${cycle ?? tfLabel} untuk ${namaAkun}`}
-                                className={cn(
-                                  'inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]',
-                                  hasAnyCustom
-                                    ? 'border-foreground/30 bg-secondary/60 text-foreground hover:border-foreground/55'
-                                    : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground',
-                                )}
-                              >
-                                <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
-                                <span>Advanced</span>
-                                <ChevronRight className="h-3 w-3 opacity-70" aria-hidden="true" />
-                              </button>
-                            </div>
+                            {!autoAllowed && (
+                              <div className="bg-secondary/10 px-4 py-2.5 text-[11px] text-muted-foreground">
+                                {isVirtualWatch
+                                  ? 'Mode pantau tanpa broker — hubungkan akun broker di menu Akun Broker untuk mengaktifkan eksekusi otomatis.'
+                                  : 'Eksekusi otomatis tidak tersedia pada paket saat ini.'}
+                              </div>
+                            )}
                           </div>
-                        )
-                      })}
-
-                      {autoAllowed && !pairDiizinkan && (
-                        <div className="bg-secondary/20 px-4 py-2.5 text-[11px] text-muted-foreground">
-                          Eksekusi otomatis nonaktif karena {symbol} belum dicentang di Pengaturan
-                          Pair akun ini. Setelan pantau tetap mengikuti pilihan Anda.
-                        </div>
-                      )}
-
-                      {!autoAllowed && (
-                        <div className="bg-secondary/10 px-4 py-2.5 text-[11px] text-muted-foreground">
-                          {isVirtualWatch
-                            ? 'Mode pantau tanpa broker — hubungkan akun broker di menu Akun Broker untuk mengaktifkan eksekusi otomatis.'
-                            : 'Eksekusi otomatis tidak tersedia pada paket saat ini.'}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </section>
-              )
-            })}
+                        )}
+                      </div>
+                    )}
+                  </section>
+                )
+              },
+            )}
           </div>
         )}
       </div>

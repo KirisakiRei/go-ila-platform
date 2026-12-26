@@ -48,7 +48,7 @@ type ConnectorRepository interface {
 	IncrementAccountDailyTrade(ctx context.Context, userID, accountID, dayKey string) error
 	RecordAccountDailyOutcome(ctx context.Context, userID, accountID, dayKey string, won bool) (*model.AccountDailySummary, error)
 	LockAccountDaily(ctx context.Context, userID, accountID, dayKey, reason string) error
-	UpdateUserSignalPosition(ctx context.Context, userID, signalID, positionID string) error
+	UpdateUserSignalPosition(ctx context.Context, userID, signalID, positionID, accountID string) error
 	UpdateUserSignalRejected(ctx context.Context, userID, signalID, reason string) error
 	UpsertBrokerAccountState(ctx context.Context, state *model.BrokerAccountState) error
 }
@@ -477,18 +477,22 @@ func (r *connectorRepository) LockAccountDaily(ctx context.Context, userID, acco
 		}).Error
 }
 
-func (r *connectorRepository) UpdateUserSignalPosition(ctx context.Context, userID, signalID, positionID string) error {
+func (r *connectorRepository) UpdateUserSignalPosition(ctx context.Context, userID, signalID, positionID, accountID string) error {
 	if signalID == "" {
 		return nil
+	}
+	updates := map[string]any{
+		"status":        "CONSUMED",
+		"position_id":   positionID,
+		"reject_reason": "",
+	}
+	if strings.TrimSpace(accountID) != "" {
+		updates["broker_account_id"] = strings.TrimSpace(accountID)
 	}
 	return r.db.WithContext(ctx).
 		Model(&model.UserSignal{}).
 		Where("user_id = ? AND signal_id = ?", userID, signalID).
-		Updates(map[string]any{
-			"status":        "CONSUMED",
-			"position_id":   positionID,
-			"reject_reason": "",
-		}).Error
+		Updates(updates).Error
 }
 
 // UpdateUserSignalRejected menulis alasan penolakan asli dari konektor/broker lokal
