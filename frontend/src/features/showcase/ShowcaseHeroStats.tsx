@@ -37,8 +37,8 @@ export function ShowcaseHeroStats({ stats, currency }: ShowcaseHeroStatsProps) {
             <span
               className={cn(
                 'font-mono text-4xl font-semibold tracking-tight tabular-nums sm:text-[42px]',
-                pnlPositive && 'text-emerald-700',
-                pnlNegative && 'text-red-600',
+                pnlPositive && 'text-emerald-700 dark:text-emerald-400',
+                pnlNegative && 'text-red-600 dark:text-red-400',
                 !pnlPositive && !pnlNegative && 'text-foreground',
               )}
             >
@@ -47,8 +47,8 @@ export function ShowcaseHeroStats({ stats, currency }: ShowcaseHeroStatsProps) {
             <span
               className={cn(
                 'font-mono text-base font-medium tabular-nums',
-                pnlPositive && 'text-emerald-700',
-                pnlNegative && 'text-red-600',
+                pnlPositive && 'text-emerald-700 dark:text-emerald-400',
+                pnlNegative && 'text-red-600 dark:text-red-400',
                 !pnlPositive && !pnlNegative && 'text-muted-foreground',
               )}
             >
@@ -56,7 +56,7 @@ export function ShowcaseHeroStats({ stats, currency }: ShowcaseHeroStatsProps) {
             </span>
           </div>
           <p className="mt-1.5 font-mono text-sm text-muted-foreground tabular-nums">
-            Akumulasi {formatSignedR(stats.total_r)} dari modal awal{' '}
+            Total {formatSignedR(stats.total_r)} dari modal awal{' '}
             <span className="text-foreground">
               {formatShowcaseMoney(stats.initial_balance, currency)}
             </span>
@@ -81,8 +81,8 @@ export function ShowcaseHeroStats({ stats, currency }: ShowcaseHeroStatsProps) {
             <p
               className={cn(
                 'mt-0.5 font-mono text-sm font-semibold tabular-nums',
-                stats.floating_pnl > 0 && 'text-emerald-700',
-                stats.floating_pnl < 0 && 'text-red-600',
+                stats.floating_pnl > 0 && 'text-emerald-700 dark:text-emerald-400',
+                stats.floating_pnl < 0 && 'text-red-600 dark:text-red-400',
                 stats.floating_pnl === 0 && 'text-muted-foreground',
               )}
             >
@@ -111,7 +111,7 @@ export function ShowcaseHeroStats({ stats, currency }: ShowcaseHeroStatsProps) {
             {profitFactorText}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Rasio profit kotor vs loss kotor
+            Perbandingan total profit dan loss
           </p>
         </div>
 
@@ -120,25 +120,25 @@ export function ShowcaseHeroStats({ stats, currency }: ShowcaseHeroStatsProps) {
           <p
             className={cn(
               'mt-1.5 font-mono text-2xl font-semibold tabular-nums',
-              stats.max_drawdown_pct >= 10 ? 'text-red-600' : 'text-foreground',
+              stats.max_drawdown_pct >= 10 ? 'text-red-600 dark:text-red-400' : 'text-foreground',
             )}
           >
             {stats.max_drawdown_pct.toFixed(2)}%
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Penurunan terbesar dari puncak saldo
+            Penurunan terdalam dari puncak saldo
           </p>
         </div>
 
         <div className="py-5 pl-5 lg:pl-8">
-          <p className="text-xs text-muted-foreground">Total Trade</p>
+          <p className="text-xs text-muted-foreground">Total Transaksi</p>
           <p className="mt-1.5 font-mono text-2xl font-semibold text-foreground tabular-nums">
             {stats.total_trades}
           </p>
           <p className="mt-1 font-mono text-xs text-muted-foreground tabular-nums">
             {stats.open_count > 0
               ? `${stats.open_count} posisi sedang berjalan`
-              : 'Tidak ada posisi terbuka'}
+              : 'Belum ada posisi terbuka'}
           </p>
         </div>
       </div>

@@ -598,15 +598,15 @@ func (s *showcaseService) TestDiscordWebhook(ctx context.Context, actor AdminAct
 	publicURL := s.buildPublicURL(*sc)
 	now := s.clock()
 	embed := discord.Embed{
-		Title:       fmt.Sprintf("TEST KONEKSI · %s", sc.Title),
-		Description: fmt.Sprintf("Channel live trading showcase **%s** berhasil terhubung.\nSetiap eksekusi nyata akun tertaut akan dilaporkan otomatis di sini.\n\n[Buka Halaman Live Showcase](%s)", sc.Title, publicURL),
+		Title:       fmt.Sprintf("Tes Koneksi · %s", sc.Title),
+		Description: fmt.Sprintf("Channel untuk **%s** sudah terhubung.\nSetiap transaksi yang dibuka dan ditutup di akun ini akan langsung masuk ke sini.\n\n[Buka halaman pantauan](%s)", sc.Title, publicURL),
 		Color:       showcaseColorProtected,
 		Fields: []discord.EmbedField{
 			{Name: "Akun", Value: fmt.Sprintf("%s · %s", fallbackStr(sc.BrokerDisplayName, "MT5"), fallbackStr(sc.AccountTierLabel, "Demo · MT5")), Inline: true},
 			{Name: "Modal Awal", Value: formatMoney(sc.InitialBalance, sc.Currency), Inline: true},
-			{Name: "Status", Value: showcaseBoolLabel(sc.IsEnabled, "Aktif", "Draft / Nonaktif"), Inline: true},
+			{Name: "Status", Value: showcaseBoolLabel(sc.IsEnabled, "Aktif", "Belum aktif"), Inline: true},
 		},
-		Footer:    &discord.EmbedFooter{Text: "ILA Live Showcase · Tes Koneksi Admin"},
+		Footer:    &discord.EmbedFooter{Text: "ILA Live Trade · Tes Koneksi"},
 		Timestamp: now.Format(time.RFC3339),
 	}
 
@@ -825,11 +825,11 @@ func (s *showcaseService) buildOpenEmbed(sc model.PublicShowcase, pos model.Posi
 	cycle := formatCycleLabel(pos.Htf, pos.Ltf)
 	publicURL := s.buildPublicURL(sc)
 
-	desc := fmt.Sprintf("Eksekusi otomatis nyata dari **%s**.", sc.Title)
+	desc := fmt.Sprintf("Posisi baru dibuka di **%s**.", sc.Title)
 	if protectionNote != "" {
-		desc += "\n\n**" + protectionNote + "**"
+		desc += "\n\n" + protectionNote
 	}
-	desc += fmt.Sprintf("\n\n[Pantau Chart & Performa Live](%s)", publicURL)
+	desc += fmt.Sprintf("\n\n[Pantau chart dan performa](%s)", publicURL)
 
 	riskText := fmt.Sprintf("%.2f lot", pos.LotSize)
 	if pos.RiskPercent > 0 {
@@ -840,8 +840,8 @@ func (s *showcaseService) buildOpenEmbed(sc model.PublicShowcase, pos model.Posi
 		{Name: "Entry", Value: "`" + discord.FormatPrice(pos.OpenPrice) + "`", Inline: true},
 		{Name: "Stop Loss", Value: "`" + discord.FormatPrice(pos.StopLoss) + "`", Inline: true},
 		{Name: "Take Profit", Value: "`" + discord.FormatPrice(pos.TakeProfit) + "`", Inline: true},
-		{Name: "Lot & Risk", Value: riskText, Inline: true},
-		{Name: "Cycle / Strategi", Value: fmt.Sprintf("%s · %s", cycle, formatStrategyShort(pos.StrategyVersion)), Inline: true},
+		{Name: "Lot & Risiko", Value: riskText, Inline: true},
+		{Name: "Cycle & Strategi", Value: fmt.Sprintf("%s · %s", cycle, formatStrategyShort(pos.StrategyVersion)), Inline: true},
 		{Name: "Tiket MT5", Value: "`#" + fallbackStr(pos.TicketNumber, "-") + "`", Inline: true},
 	}
 
@@ -855,7 +855,7 @@ func (s *showcaseService) buildOpenEmbed(sc model.PublicShowcase, pos model.Posi
 		Description: desc,
 		Color:       color,
 		Fields:      fields,
-		Footer:      &discord.EmbedFooter{Text: fmt.Sprintf("%s · %s · Posisi Aktif", sc.Title, fallbackStr(sc.AccountTierLabel, "Demo MT5"))},
+		Footer:      &discord.EmbedFooter{Text: fmt.Sprintf("%s · Posisi berjalan", sc.Title)},
 		Timestamp:   ts.UTC().Format(time.RFC3339),
 	}
 }
@@ -873,7 +873,7 @@ func (s *showcaseService) buildClosedEditEmbed(sc model.PublicShowcase, pos mode
 
 	fields := []discord.EmbedField{
 		{Name: "Hasil Real", Value: "**" + pnlText + "**", Inline: true},
-		{Name: "Outcome R", Value: fmt.Sprintf("**%+.2fR**", pos.OutcomeR), Inline: true},
+		{Name: "Hasil R", Value: fmt.Sprintf("**%+.2fR**", pos.OutcomeR), Inline: true},
 		{Name: "Entry → Exit", Value: fmt.Sprintf("`%s` → `%s`", discord.FormatPrice(pos.OpenPrice), discord.FormatPrice(pos.ExitPrice)), Inline: true},
 		{Name: "Lot", Value: fmt.Sprintf("%.2f lot", fallbackLot(pos)), Inline: true},
 		{Name: "Tiket MT5", Value: "`#" + fallbackStr(pos.TicketNumber, "-") + "`", Inline: true},
@@ -886,10 +886,10 @@ func (s *showcaseService) buildClosedEditEmbed(sc model.PublicShowcase, pos mode
 
 	return discord.Embed{
 		Title:       fmt.Sprintf("%s · %s %s", statusLabel, strings.ToUpper(pos.Direction), strings.ToUpper(pos.Symbol)),
-		Description: fmt.Sprintf("Posisi pada **%s** telah ditutup.\n\n[Lihat Chart & Detail Trade](%s)", sc.Title, publicURL),
+		Description: fmt.Sprintf("Posisi di **%s** sudah ditutup.\n\n[Lihat chart dan detail transaksi](%s)", sc.Title, publicURL),
 		Color:       color,
 		Fields:      fields,
-		Footer:      &discord.EmbedFooter{Text: fmt.Sprintf("%s · Ditutup", sc.Title)},
+		Footer:      &discord.EmbedFooter{Text: fmt.Sprintf("%s · Selesai", sc.Title)},
 		Timestamp:   ts.UTC().Format(time.RFC3339),
 	}
 }
@@ -905,7 +905,7 @@ func (s *showcaseService) buildClosedSummaryEmbed(sc model.PublicShowcase, pos m
 	}
 
 	fields := []discord.EmbedField{
-		{Name: "Real P/L", Value: fmt.Sprintf("**%s** (%+.2f%%)", formatSignedMoney(pos.ProfitLoss, cur), tradePct), Inline: true},
+		{Name: "Hasil Real", Value: fmt.Sprintf("**%s** (%+.2f%%)", formatSignedMoney(pos.ProfitLoss, cur), tradePct), Inline: true},
 		{Name: "Hasil R", Value: fmt.Sprintf("**%+.2fR**", pos.OutcomeR), Inline: true},
 		{Name: "Saldo Terkini", Value: fmt.Sprintf("**%s** (%+.2f%%)", formatMoney(updatedBalance, cur), totalNetPct), Inline: true},
 		{Name: "Entry → Exit", Value: fmt.Sprintf("`%s` → `%s`", discord.FormatPrice(pos.OpenPrice), discord.FormatPrice(pos.ExitPrice)), Inline: true},
@@ -920,10 +920,10 @@ func (s *showcaseService) buildClosedSummaryEmbed(sc model.PublicShowcase, pos m
 
 	return discord.Embed{
 		Title:       fmt.Sprintf("HASIL TRADE · %s · %s %s", statusLabel, strings.ToUpper(pos.Direction), strings.ToUpper(pos.Symbol)),
-		Description: fmt.Sprintf("Laporan penutupan otomatis dari **%s**.\n\n[Buka Kurva Ekuitas & Chart Lengkap](%s)", sc.Title, publicURL),
+		Description: fmt.Sprintf("Posisi di **%s** selesai ditutup.\n\n[Lihat kurva ekuitas dan chart lengkap](%s)", sc.Title, publicURL),
 		Color:       color,
 		Fields:      fields,
-		Footer:      &discord.EmbedFooter{Text: fmt.Sprintf("%s · %s", sc.Title, fallbackStr(sc.BrokerDisplayName, "MT5 Verified"))},
+		Footer:      &discord.EmbedFooter{Text: fmt.Sprintf("%s · %s", sc.Title, fallbackStr(sc.BrokerDisplayName, "MT5"))},
 		Timestamp:   ts.UTC().Format(time.RFC3339),
 	}
 }
@@ -1398,16 +1398,16 @@ func clonePosition(p model.Position) model.Position {
 func buildProtectionNote(pos model.Position, eventType, fallbackCurrency string) string {
 	switch eventType {
 	case model.ConnectorEventBreakeven:
-		return fmt.Sprintf("Proteksi aktif: Stop Loss digeser ke %s (Break Even / Lock Profit)", discord.FormatPrice(pos.StopLoss))
+		return fmt.Sprintf("Stop Loss sudah digeser ke `%s` (Break Even).", discord.FormatPrice(pos.StopLoss))
 	case model.ConnectorEventPartialClose:
 		cur := fallbackStr(pos.Currency, fallbackCurrency)
-		msg := fmt.Sprintf("Partial Close tereksekusi: ditutup %.2f lot (sisa %.2f lot)", pos.PartialClosedLot, pos.LotSize)
+		msg := fmt.Sprintf("Sebagian posisi ditutup sebesar %.2f lot (sisa %.2f lot).", pos.PartialClosedLot, pos.LotSize)
 		if pos.PartialClosedProfit != nil {
-			msg += fmt.Sprintf(" · Profit terkunci %s", formatSignedMoney(*pos.PartialClosedProfit, cur))
+			msg += fmt.Sprintf(" Profit yang dikunci: %s.", formatSignedMoney(*pos.PartialClosedProfit, cur))
 		}
 		return msg
 	default:
-		return "Pembaruan proteksi posisi"
+		return "Proteksi posisi diperbarui."
 	}
 }
 

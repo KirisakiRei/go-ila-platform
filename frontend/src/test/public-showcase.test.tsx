@@ -161,27 +161,38 @@ describe('PublicShowcasePage', () => {
     expect(await screen.findByText('Simulasi Live Demo MT5 $1,000')).toBeInTheDocument()
     expect(screen.getByText('+$125.50')).toBeInTheDocument()
     expect(screen.getByText('+12.55%')).toBeInTheDocument()
-    expect(screen.getByText('LIVE · Tersambung MT5')).toBeInTheDocument()
+    expect(screen.getByText('LIVE · Terhubung ke MT5')).toBeInTheDocument()
 
     const robotsMeta = document.querySelector('meta[name="robots"]')
     expect(robotsMeta?.getAttribute('content')).toBe('noindex, nofollow')
 
-    // Buka modal "Lihat Langsung di MT5"
-    fireEvent.click(screen.getByRole('button', { name: /Lihat Langsung di MT5/i }))
-    expect(await screen.findByText('Verifikasi Langsung di MetaTrader 5')).toBeInTheDocument()
+    // Buka modal "Lihat Langsung di MT5" dan uji Escape mengembalikan fokus
+    const mt5Button = screen.getByRole('button', { name: /Lihat Langsung di MT5/i })
+    mt5Button.focus()
+    fireEvent.click(mt5Button)
+    expect(await screen.findByText('Pantau Langsung di MetaTrader 5')).toBeInTheDocument()
     expect(screen.getAllByText('Exness-MT5Trial8').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('24567890')).toBeInTheDocument()
     expect(screen.getByText('InvestorOnly#2026')).toBeInTheDocument()
 
-    // Tutup modal MT5
-    fireEvent.click(screen.getByRole('button', { name: /Selesai/i }))
+    fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => {
-      expect(screen.queryByText('Verifikasi Langsung di MetaTrader 5')).not.toBeInTheDocument()
+      expect(screen.queryByText('Pantau Langsung di MetaTrader 5')).not.toBeInTheDocument()
     })
+    expect(mt5Button).toHaveFocus()
 
-    // Klik posisi OPEN -> buka drawer detail dengan PriceChart
-    fireEvent.click(screen.getByRole('button', { name: /XAUUSD/i }))
+    // Tekan Enter pada baris riwayat tertutup -> buka drawer detail dengan PriceChart
+    const historyRow = await screen.findByRole('button', {
+      name: /Lihat detail chart EURUSD SELL/i,
+    })
+    fireEvent.keyDown(historyRow, { key: 'Enter' })
     expect(await screen.findByTestId('mock-price-chart')).toBeInTheDocument()
     expect(await screen.findByText(/HTF sweep terkonfirmasi/i)).toBeInTheDocument()
+
+    // Escape menutup drawer
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByTestId('mock-price-chart')).not.toBeInTheDocument()
+    })
   })
 })

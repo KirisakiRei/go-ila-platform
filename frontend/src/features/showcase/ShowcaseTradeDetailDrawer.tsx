@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { publicShowcaseApi } from '@/lib/showcase-api'
@@ -10,6 +10,7 @@ import {
   type SegmentSpec,
 } from '@/features/charts/PriceChart'
 import type { PublicShowcasePositionItem } from '@/types/showcase'
+import { useDialogAccessibility } from './useDialogAccessibility'
 import {
   formatCycle,
   formatShowcaseDateTime,
@@ -35,24 +36,13 @@ export function ShowcaseTradeDetailDrawer({
   onClose,
 }: ShowcaseTradeDetailDrawerProps) {
   const [activeTF, setActiveTF] = useState<'ltf' | 'htf'>('ltf')
+  const panelRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     setActiveTF('ltf')
   }, [position?.id])
 
-  useEffect(() => {
-    if (!position) return
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    window.addEventListener('keydown', handleKey)
-    return () => {
-      document.body.style.overflow = prevOverflow
-      window.removeEventListener('keydown', handleKey)
-    }
-  }, [position, onClose])
+  useDialogAccessibility(Boolean(position), panelRef, onClose)
 
   const chartQuery = useQuery({
     queryKey: ['public-showcase-chart', slug, position?.id],
@@ -203,7 +193,9 @@ export function ShowcaseTradeDetailDrawer({
       aria-labelledby="showcase-trade-drawer-title"
     >
       <div
-        className="flex h-full w-full max-w-2xl flex-col border-l border-border bg-background text-foreground"
+        ref={panelRef}
+        tabIndex={-1}
+        className="flex h-full w-full max-w-2xl flex-col border-l border-border bg-background text-foreground focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -220,8 +212,8 @@ export function ShowcaseTradeDetailDrawer({
                 className={cn(
                   'rounded px-2 py-0.5 font-mono text-[11px] font-semibold',
                   pos.direction === 'BUY'
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-red-50 text-red-700',
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300',
                 )}
               >
                 {pos.direction}
@@ -229,16 +221,19 @@ export function ShowcaseTradeDetailDrawer({
               <span
                 className={cn(
                   'rounded border px-2 py-0.5 font-mono text-[11px] font-medium',
-                  badge.tone === 'win' && 'border-emerald-200 bg-emerald-50 text-emerald-700',
-                  badge.tone === 'loss' && 'border-red-200 bg-red-50 text-red-700',
-                  badge.tone === 'open' && 'border-sky-200 bg-sky-50 text-sky-700',
+                  badge.tone === 'win' &&
+                    'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
+                  badge.tone === 'loss' &&
+                    'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300',
+                  badge.tone === 'open' &&
+                    'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
                   badge.tone === 'neutral' && 'border-border bg-muted text-muted-foreground',
                 )}
               >
                 {badge.label}
               </span>
               <span className="font-mono text-xs text-muted-foreground">
-                #{pos.ticket_number || '—'}
+                #{pos.ticket_number || '-'}
               </span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -250,7 +245,7 @@ export function ShowcaseTradeDetailDrawer({
             type="button"
             onClick={onClose}
             aria-label="Tutup detail posisi"
-            className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
           >
             <X className="h-4 w-4" />
           </button>
@@ -261,12 +256,12 @@ export function ShowcaseTradeDetailDrawer({
           {/* Interactive HTF / LTF Chart */}
           <div>
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
+              <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1">
                 <button
                   type="button"
                   onClick={() => setActiveTF('ltf')}
                   className={cn(
-                    'rounded-md px-3 py-1 font-mono text-xs font-medium transition-colors',
+                    'min-h-9 rounded-md px-3.5 py-1.5 font-mono text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground',
                     activeTF === 'ltf'
                       ? 'bg-background text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground',
@@ -278,7 +273,7 @@ export function ShowcaseTradeDetailDrawer({
                   type="button"
                   onClick={() => setActiveTF('htf')}
                   className={cn(
-                    'rounded-md px-3 py-1 font-mono text-xs font-medium transition-colors',
+                    'min-h-9 rounded-md px-3.5 py-1.5 font-mono text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground',
                     activeTF === 'htf'
                       ? 'bg-background text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground',
@@ -290,7 +285,7 @@ export function ShowcaseTradeDetailDrawer({
 
               {chartData && (
                 <span className="font-mono text-[11px] text-muted-foreground">
-                  {chartData.is_live_candles ? 'Candle Live Feed' : 'Arsip Snapshot Setup'}
+                  {chartData.is_live_candles ? 'Chart live' : 'Arsip chart setup'}
                 </span>
               )}
             </div>
@@ -308,7 +303,7 @@ export function ShowcaseTradeDetailDrawer({
                 digits={digits}
                 height={320}
                 loading={chartQuery.isLoading}
-                emptyMessage="Data candle belum tersedia untuk posisi ini."
+                emptyMessage="Data chart untuk posisi ini belum tersedia."
                 fullscreenTitle={`${pos.symbol} · ${pos.direction} (${activeTimeframeName})`}
               />
             </div>
@@ -318,12 +313,12 @@ export function ShowcaseTradeDetailDrawer({
           {pos.status !== 'OPEN' ? (
             <div className="grid grid-cols-2 gap-4 rounded-lg border border-border bg-muted/20 p-4 sm:grid-cols-3">
               <div>
-                <p className="text-xs text-muted-foreground">Real P/L</p>
+                <p className="text-xs text-muted-foreground">Hasil Real</p>
                 <p
                   className={cn(
                     'mt-1 font-mono text-lg font-semibold tabular-nums',
-                    pos.profit_loss > 0 && 'text-emerald-700',
-                    pos.profit_loss < 0 && 'text-red-600',
+                    pos.profit_loss > 0 && 'text-emerald-700 dark:text-emerald-400',
+                    pos.profit_loss < 0 && 'text-red-600 dark:text-red-400',
                     pos.profit_loss === 0 && 'text-foreground',
                   )}
                 >
@@ -335,8 +330,8 @@ export function ShowcaseTradeDetailDrawer({
                 <p
                   className={cn(
                     'mt-1 font-mono text-lg font-semibold tabular-nums',
-                    pos.outcome_r > 0 && 'text-emerald-700',
-                    pos.outcome_r < 0 && 'text-red-600',
+                    pos.outcome_r > 0 && 'text-emerald-700 dark:text-emerald-400',
+                    pos.outcome_r < 0 && 'text-red-600 dark:text-red-400',
                     pos.outcome_r === 0 && 'text-foreground',
                   )}
                 >
@@ -351,8 +346,8 @@ export function ShowcaseTradeDetailDrawer({
               </div>
             </div>
           ) : (
-            <div className="rounded-lg border border-sky-200 bg-sky-50/50 px-4 py-3 text-xs text-sky-900">
-              Posisi ini masih aktif di MT5. Grafik di atas otomatis diperbarui setiap 30 detik.
+            <div className="rounded-lg border border-sky-200 bg-sky-50/50 px-4 py-3 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-200">
+              Posisi ini masih berjalan di MT5. Chart diperbarui otomatis setiap 30 detik.
             </div>
           )}
 

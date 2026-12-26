@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Check,
@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { adminShowcaseApi } from '@/lib/showcase-api'
+import { useDialogAccessibility } from '@/features/showcase/useDialogAccessibility'
 import type { AdminShowcaseItem, AdminShowcaseUpsertPayload } from '@/types/showcase'
 import { cn } from '@/lib/utils'
 
@@ -93,6 +94,9 @@ export function AdminShowcasePanel() {
   const [form, setForm] = useState<FormState>(() => emptyForm())
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const modalPanelRef = useRef<HTMLDivElement | null>(null)
+
+  useDialogAccessibility(formOpen, modalPanelRef, () => setFormOpen(false))
 
   const listQuery = useQuery({
     queryKey: ['admin-showcases'],
@@ -355,19 +359,23 @@ export function AdminShowcasePanel() {
           onClick={() => setFormOpen(false)}
           role="dialog"
           aria-modal="true"
+          aria-labelledby="admin-showcase-modal-title"
         >
           <div
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-border bg-background text-foreground"
+            ref={modalPanelRef}
+            tabIndex={-1}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-border bg-background text-foreground focus:outline-none"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-border px-6 py-4">
-              <h3 className="text-base font-semibold">
+              <h3 id="admin-showcase-modal-title" className="text-base font-semibold">
                 {form.id ? 'Edit Live Showcase' : 'Buat Live Showcase Baru'}
               </h3>
               <button
                 type="button"
+                aria-label="Tutup form Live Showcase"
                 onClick={() => setFormOpen(false)}
-                className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
               >
                 <X className="h-4 w-4" />
               </button>

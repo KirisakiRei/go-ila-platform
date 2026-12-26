@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Check, Copy, ShieldCheck, X } from 'lucide-react'
 import type { PublicShowcaseInvestorAccess } from '@/types/showcase'
+import { useDialogAccessibility } from './useDialogAccessibility'
 
 interface Mt5InvestorModalProps {
   open: boolean
@@ -20,20 +21,9 @@ export function Mt5InvestorModal({
   access,
 }: Mt5InvestorModalProps) {
   const [copiedKey, setCopiedKey] = useState<FieldKey | null>(null)
+  const panelRef = useRef<HTMLDivElement | null>(null)
 
-  useEffect(() => {
-    if (!open) return
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    window.addEventListener('keydown', handleKey)
-    return () => {
-      document.body.style.overflow = prevOverflow
-      window.removeEventListener('keydown', handleKey)
-    }
-  }, [open, onClose])
+  useDialogAccessibility(open, panelRef, onClose)
 
   if (!open) return null
 
@@ -64,7 +54,9 @@ export function Mt5InvestorModal({
       aria-labelledby="mt5-investor-modal-title"
     >
       <div
-        className="w-full max-w-lg rounded-xl border border-border bg-background text-foreground"
+        ref={panelRef}
+        tabIndex={-1}
+        className="w-full max-w-lg rounded-xl border border-border bg-background text-foreground focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-5">
@@ -73,7 +65,7 @@ export function Mt5InvestorModal({
               id="mt5-investor-modal-title"
               className="text-lg font-semibold tracking-tight text-foreground"
             >
-              Verifikasi Langsung di MetaTrader 5
+              Pantau Langsung di MetaTrader 5
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               {title}
@@ -84,19 +76,19 @@ export function Mt5InvestorModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup modal akses MT5"
-            className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="space-y-5 px-6 py-5">
-          <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-3 text-xs leading-relaxed text-emerald-900">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+          <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3.5 py-3 text-xs leading-relaxed text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
             <span>
-              Kredensial di bawah menggunakan <strong>Investor Password (Read-Only)</strong> resmi
-              MT5. Pengunjung hanya dapat memantau posisi berjalan dan riwayat eksekusi — tidak
-              dapat membuka, mengubah, atau menutup order.
+              Login ini memakai <strong>Investor Password (Read-Only)</strong> resmi MT5. Kamu bisa
+              melihat posisi berjalan dan riwayat transaksi secara langsung, tanpa bisa membuka atau
+              mengubah order.
             </span>
           </div>
 
@@ -117,11 +109,11 @@ export function Mt5InvestorModal({
                   <button
                     type="button"
                     onClick={() => void copyValue(row.key, row.value)}
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-3.5 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
                   >
                     {isCopied ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                         <span>Tersalin</span>
                       </>
                     ) : (
@@ -137,17 +129,17 @@ export function Mt5InvestorModal({
           </div>
 
           <div>
-            <p className="text-xs font-medium text-foreground">Cara membuka di aplikasi MT5</p>
+            <p className="text-xs font-medium text-foreground">Cara buka di aplikasi MT5</p>
             <ol className="mt-2 space-y-1.5 text-xs leading-relaxed text-muted-foreground">
-              <li>1. Buka aplikasi MetaTrader 5 di HP (iOS/Android) atau Desktop.</li>
+              <li>1. Buka aplikasi MetaTrader 5 di HP atau Desktop.</li>
               <li>
                 2. Pilih <span className="font-medium text-foreground">Login to an existing account</span>, lalu cari server{' '}
                 <span className="font-mono text-foreground">{access.server}</span>.
               </li>
               <li>
-                3. Masukkan nomor Login dan Investor Password di atas, lalu cek tab{' '}
-                <span className="font-medium text-foreground">Trade</span> &amp;{' '}
-                <span className="font-medium text-foreground">History</span> secara real-time.
+                3. Masukkan Login dan Investor Password di atas, lalu cek tab{' '}
+                <span className="font-medium text-foreground">Trade</span> dan{' '}
+                <span className="font-medium text-foreground">History</span>.
               </li>
             </ol>
           </div>
@@ -157,7 +149,7 @@ export function Mt5InvestorModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md bg-foreground px-4 py-2 text-xs font-medium text-background transition-opacity hover:opacity-90"
+            className="min-h-11 rounded-md bg-foreground px-5 py-2 text-xs font-medium text-background transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2"
           >
             Selesai
           </button>
