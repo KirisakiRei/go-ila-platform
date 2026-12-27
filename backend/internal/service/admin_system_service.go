@@ -21,12 +21,21 @@ type AdminSystemService interface {
 	Settings(ctx context.Context) ([]settings.Snapshot, error)
 	UpdateSetting(ctx context.Context, actor AdminActor, key string, req dto.SystemSettingRequest) (*settings.Snapshot, error)
 	ResetSetting(ctx context.Context, actor AdminActor, key string, req dto.SystemSettingRequest) error
+	ListILA3BetaUsers(ctx context.Context) ([]dto.ILA3BetaUserDTO, error)
+	SetILA3BetaUser(ctx context.Context, actor AdminActor, req dto.SetILA3BetaUserRequest) (*dto.ILA3BetaUserDTO, error)
+}
+
+// ILA3BetaUserStore adalah kebutuhan penyimpanan allowlist beta ILA 3.0.
+type ILA3BetaUserStore interface {
+	ListILA3BetaUsers(ctx context.Context) ([]model.User, error)
+	SetILA3BetaByEmail(ctx context.Context, email string, allowed bool) (*model.User, error)
 }
 
 type adminSystemService struct {
-	flags *settings.Service
-	store SettingsStore
-	audit AdminAudit
+	flags     *settings.Service
+	store     SettingsStore
+	audit     AdminAudit
+	betaUsers ILA3BetaUserStore
 }
 
 // SettingsStore adalah kebutuhan penyimpanan override milik service.
@@ -38,6 +47,14 @@ type SettingsStore interface {
 // NewAdminSystemService merangkai pengelola flag sistem.
 func NewAdminSystemService(flags *settings.Service, store SettingsStore, recorder AdminAudit) AdminSystemService {
 	return &adminSystemService{flags: flags, store: store, audit: recorder}
+}
+
+// WithILA3BetaStore memasang penyimpanan allowlist pengguna beta ILA 3.0.
+func WithILA3BetaStore(target AdminSystemService, store ILA3BetaUserStore) AdminSystemService {
+	if svc, ok := target.(*adminSystemService); ok {
+		svc.betaUsers = store
+	}
+	return target
 }
 
 func (s *adminSystemService) Settings(ctx context.Context) ([]settings.Snapshot, error) {
@@ -110,6 +127,63 @@ func (s *adminSystemService) ResetSetting(ctx context.Context, actor AdminActor,
 		Before: map[string]any{"key": key, "value": before, "source": "database"},
 		After:  map[string]any{"key": key, "value": after, "source": "env"},
 	})
+}
+
+func (s *adminSystemService) ListILA3BetaUsers(ctx context.Context) ([]dto.ILA3BetaUserDTO, error) {
+	if s.betaUsers == nil {
+		return []dto.ILA3BetaUserDTO{}, nil
+	}
+	users, err := s.betaUsers.ListILA3BetaUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]dto.ILA3BetaUserDTO, 0, len(users))
+	for _, u := range users {
+		out = append(out, dto.ILA3BetaUserDTO{
+			UserID:  u.ID,
+			Name:    u.Name,
+			Email:   u.Email,
+			Tier:    u.Tier,
+			Role:    u.Role,
+			Allowed: u.ILA3BetaAllowed,
+		})
+	}
+	return out, nil
+}
+
+func (s *adminSystemService) SetILA3BetaUser(ctx context.Context, actor AdminActor, req dto.SetILA3BetaUserRequest) (*dto.ILA3BetaUserDTO, error) {
+	if s.betaUsers == nil {
+		return nil, apperror.ErrServiceUnavailable
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if email == "" {
+		return nil, validation("email pengguna wajib diisi")
+	}
+	u, err := s.betaUsers.SetILA3BetaByEmail(ctx, email, req.Allowed)
+	if err != nil {
+		return nil, err
+	}
+	reason := "Buka akses beta ILA 3.0 untuk " + u.Email
+	if !req.Allowed {
+		reason = "Cabut akses beta ILA 3.0 untuk " + u.Email
+	}
+	if err := s.audit.Record(ctx, AuditEntry{
+		ActorID: actor.ID, Action: audit.SystemFlagChange,
+		TargetType: "user", TargetID: u.ID,
+		Reason: reason, RequestID: actor.RequestID,
+		Before: map[string]any{"email": u.Email, "ila3_beta_allowed": !req.Allowed},
+		After:  map[string]any{"email": u.Email, "ila3_beta_allowed": req.Allowed},
+	}); err != nil {
+		return nil, err
+	}
+	return &dto.ILA3BetaUserDTO{
+		UserID:  u.ID,
+		Name:    u.Name,
+		Email:   u.Email,
+		Tier:    u.Tier,
+		Role:    u.Role,
+		Allowed: u.ILA3BetaAllowed,
+	}, nil
 }
 
 // confirm mewajibkan pelaku mengetik ulang nama flag, sehingga flag berbahaya

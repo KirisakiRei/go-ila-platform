@@ -111,6 +111,10 @@ type User struct {
 	// ManagedVPSSlotOverride memberi kuota slot Managed VPS MT5 khusus per pengguna
 	// (tahap beta / whitelist admin) sementara fitur masih disembunyikan dari publik.
 	ManagedVPSSlotOverride int `gorm:"not null;default:0" json:"managed_vps_slot_override"`
+
+	// ILA3BetaAllowed memberi izin akses strategi ILA 3.0 khusus per pengguna
+	// (whitelist admin) sementara flag ILA3_UNDER_DEVELOPMENT masih aktif.
+	ILA3BetaAllowed bool `gorm:"not null;default:false" json:"ila3_beta_allowed"`
 }
 
 // TableName menetapkan nama tabel tanpa bentuk jamak.

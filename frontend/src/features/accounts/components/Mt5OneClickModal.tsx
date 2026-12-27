@@ -486,7 +486,7 @@ export function Mt5OneClickModal({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Latensi</dt>
+                    <dt className="text-muted-foreground">Ping Broker</dt>
                     <dd className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
                       {liveHealth.latency_ms} ms
                     </dd>

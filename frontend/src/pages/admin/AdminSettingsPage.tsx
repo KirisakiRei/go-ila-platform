@@ -285,6 +285,7 @@ export default function AdminSettingsPage() {
                 row={ila3Row}
                 disabled={busy}
                 onOpenModal={() => setActiveModal({ kind: 'ila3-release' })}
+                onNotice={setNotice}
               />
             )}
           </div>
@@ -593,12 +594,45 @@ function Ila3ReleaseSummaryCard({
   row,
   disabled,
   onOpenModal,
+  onNotice,
 }: {
   row: SettingRow
   disabled: boolean
   onOpenModal: () => void
+  onNotice: (notice: AdminNotice) => void
 }) {
   const isUnderDev = row.value === 'true'
+  const queryClient = useQueryClient()
+  const [betaEmail, setBetaEmail] = useState('')
+
+  const betaUsersQuery = useQuery({
+    queryKey: ['admin', 'system', 'ila3-beta-users'],
+    queryFn: adminSystemApi.ila3BetaUsers,
+    retry: false,
+  })
+  const betaUsers = betaUsersQuery.data ?? []
+
+  const setBetaMut = useMutation({
+    mutationFn: (payload: { email: string; allowed: boolean }) =>
+      adminSystemApi.setIla3BetaUser(payload),
+    onSuccess: (res) => {
+      setBetaEmail('')
+      onNotice({
+        kind: 'success',
+        text: res.allowed
+          ? `Akses beta ILA 3.0 dibuka untuk ${res.email}.`
+          : `Akses beta ILA 3.0 dicabut untuk ${res.email}.`,
+      })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'system', 'ila3-beta-users'] })
+      void queryClient.invalidateQueries({ queryKey: ['strategies'] })
+    },
+    onError: (err: unknown) => {
+      onNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Gagal memperbarui allowlist beta ILA 3.0.',
+      })
+    },
+  })
 
   return (
     <Card className="flex flex-col justify-between">
@@ -612,7 +646,7 @@ function Ila3ReleaseSummaryCard({
               <CardTitle className="text-sm font-semibold">Rilis Strategi ILA 3.0</CardTitle>
               <CardDescription className="mt-1 text-xs leading-relaxed">
                 {isUnderDev
-                  ? 'Hanya Pioneer, Admin, dan Superadmin yang dapat mengakses ILA 3.0. Pelanggan Plus ke bawah melihat status Dalam Pengembangan dan eksekusi Runner ditahan.'
+                  ? 'Hanya Admin, Superadmin, dan pengguna allowlist beta yang dapat mengakses ILA 3.0. Semua paket lain (termasuk Pioneer & Plus) melihat status Dalam Pengembangan.'
                   : 'ILA 3.0 terbuka di Radar & Sinyal, saklar metode, serta eksekusi otomatis Runner untuk seluruh pelanggan Plus ke atas.'}
               </CardDescription>
             </div>
@@ -643,15 +677,88 @@ function Ila3ReleaseSummaryCard({
       <CardContent className="space-y-4">
         <div className="rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5 text-xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">Akses pelanggan Plus</span>
+            <span className="text-muted-foreground">Akses Pioneer &amp; Plus publik</span>
             <span className="font-medium text-foreground">
-              {isUnderDev ? 'Dikunci (Dalam Pengembangan)' : 'Terbuka penuh'}
+              {isUnderDev ? 'Dikunci (hanya allowlist)' : 'Terbuka penuh'}
             </span>
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-2">
-            <span className="text-muted-foreground">Akses Pioneer &amp; Admin</span>
-            <span className="font-medium text-emerald-600 dark:text-emerald-400">Selalu aktif</span>
+            <span className="text-muted-foreground">Admin &amp; pengguna allowlist</span>
+            <span className="font-medium text-emerald-600 dark:text-emerald-400">
+              Aktif ({betaUsers.length} allowlist)
+            </span>
           </div>
+        </div>
+
+        {/* Allowlist beta per pengguna */}
+        <div className="space-y-2.5 rounded-lg border border-border/70 bg-background/60 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-foreground">Allowlist Beta ILA 3.0</p>
+            <span className="text-[11px] text-muted-foreground tabular-nums">
+              {betaUsers.length} akun diizinkan
+            </span>
+          </div>
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const email = betaEmail.trim()
+              if (!email) return
+              setBetaMut.mutate({ email, allowed: true })
+            }}
+          >
+            <Label htmlFor="ila3-beta-email" className="sr-only">
+              Email pengguna allowlist ILA 3.0
+            </Label>
+            <Input
+              id="ila3-beta-email"
+              type="email"
+              value={betaEmail}
+              onChange={(e) => setBetaEmail(e.target.value)}
+              placeholder="email.pengguna@domain.com"
+              className="h-8 min-w-[190px] flex-1 text-xs"
+              disabled={disabled || setBetaMut.isPending}
+              required
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs"
+              disabled={disabled || !betaEmail.trim()}
+              isLoading={setBetaMut.isPending}
+            >
+              Buka Akses
+            </Button>
+          </form>
+
+          {betaUsers.length === 0 ? (
+            <p className="text-[11px] text-muted-foreground">
+              Belum ada pengguna di allowlist beta ILA 3.0.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {betaUsers.map((u) => (
+                <div
+                  key={u.user_id}
+                  className="inline-flex items-center gap-2 rounded-md border border-border bg-secondary/35 px-2 py-1 text-[11px]"
+                >
+                  <span className="font-medium text-foreground">{u.email}</span>
+                  <span className="rounded bg-background px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                    {u.tier}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={disabled || setBetaMut.isPending}
+                    onClick={() => setBetaMut.mutate({ email: u.email, allowed: false })}
+                    className="text-[11px] font-medium text-muted-foreground transition-colors hover:text-destructive disabled:opacity-50"
+                  >
+                    Cabut
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
@@ -1415,7 +1522,7 @@ function Ila3ReleaseModal({
             {
               underDev: true,
               label: 'Mode Dev (Terbatas)',
-              desc: 'Hanya Pioneer, Admin, dan Superadmin. Pelanggan Plus melihat status Dalam Pengembangan.',
+              desc: 'Hanya Admin, Superadmin, dan pengguna allowlist beta. Pioneer & Plus di luar allowlist melihat status Dalam Pengembangan.',
             },
             {
               underDev: false,

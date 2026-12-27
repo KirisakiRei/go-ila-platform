@@ -47,7 +47,8 @@ func (s *fakeTokenStore) Create(_ context.Context, token *model.ApprovalToken) e
 }
 
 type fakeUserSignalStore struct {
-	signal *model.UserSignal
+	signal     *model.UserSignal
+	executions map[string]*model.ExecutionRecord
 }
 
 func (s *fakeUserSignalStore) FindUserSignal(_ context.Context, _, _ string) (*model.UserSignal, error) {
@@ -55,6 +56,15 @@ func (s *fakeUserSignalStore) FindUserSignal(_ context.Context, _, _ string) (*m
 		return nil, apperror.ErrNotFound
 	}
 	return s.signal, nil
+}
+
+func (s *fakeUserSignalStore) FindExecution(_ context.Context, key string) (*model.ExecutionRecord, error) {
+	if s.executions != nil {
+		if rec, ok := s.executions[key]; ok {
+			return rec, nil
+		}
+	}
+	return nil, apperror.ErrNotFound
 }
 
 type fakeSignalStore struct {
@@ -518,5 +528,51 @@ func TestIssueDitolakSaatKedaluwarsa(t *testing.T) {
 	}
 	if len(h.tokens.diterbitkan) != 0 {
 		t.Fatalf("token tidak boleh diterbitkan, dapat %d", len(h.tokens.diterbitkan))
+	}
+}
+
+func TestMultiAccountApproveBlocksExecutedAccountAllowsOtherAndSkipToken(t *testing.T) {
+	h := newHarness()
+	h.signals.signal = freshSignal()
+	h.users.signal = &model.UserSignal{
+		Status:          model.SignalStatusConsumed,
+		BrokerAccountID: "acct-A",
+	}
+	h.users.executions = map[string]*model.ExecutionRecord{
+		"exec:sig-1:acct-A": {
+			UserID:          "u1",
+			SignalID:        "sig-1",
+			BrokerAccountID: "acct-A",
+			IdempotencyKey:  "exec:sig-1:acct-A",
+			Status:          "COMPLETED",
+		},
+	}
+
+	// Akun A yang sudah dieksekusi ditolak untuk confirm, tetapi tetap mendapat token skip (Decline).
+	issueA, err := h.svc.Issue(context.Background(), "u1", "sig-1", "acct-A")
+	if err != nil {
+		t.Fatalf("Issue A: %v", err)
+	}
+	if issueA.CanConfirm {
+		t.Fatal("Akun A yang sudah tereksekusi tidak boleh CanConfirm=true")
+	}
+	if issueA.Token == "" {
+		t.Fatal("sinyal aktif yang terblokir di satu akun tetap harus menerbitkan token agar tombol Lewati berfungsi")
+	}
+
+	// Akun B yang belum dieksekusi tetap bisa Issue dan Confirm.
+	issueB, err := h.svc.Issue(context.Background(), "u1", "sig-1", "acct-B")
+	if err != nil {
+		t.Fatalf("Issue B: %v", err)
+	}
+	if !issueB.CanConfirm || issueB.Token == "" {
+		t.Fatalf("Akun B harus CanConfirm=true dan dapat token, dapat %+v", issueB)
+	}
+	resB, err := h.svc.Confirm(context.Background(), "u1", issueB.Token, "acct-B")
+	if err != nil {
+		t.Fatalf("Confirm B: %v", err)
+	}
+	if resB.Status != model.SignalStatusConsumed || !h.runner.approved {
+		t.Fatalf("Confirm B gagal: %+v", resB)
 	}
 }

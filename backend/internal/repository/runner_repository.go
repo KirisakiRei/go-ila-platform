@@ -799,6 +799,33 @@ func (r *runnerRepository) FindExecution(ctx context.Context, key string) (*mode
 	return &record, nil
 }
 
+// ListExecutedAccountsBySignals mengembalikan daftar broker_account_id yang
+// sudah mengklaim atau menyelesaikan eksekusi untuk daftar signalIDs milik user.
+func (r *runnerRepository) ListExecutedAccountsBySignals(ctx context.Context, userID string, signalIDs []string) (map[string][]string, error) {
+	out := make(map[string][]string)
+	if userID == "" || len(signalIDs) == 0 {
+		return out, nil
+	}
+	type row struct {
+		SignalID        string
+		BrokerAccountID string
+	}
+	var rows []row
+	err := r.db.WithContext(ctx).
+		Model(&model.ExecutionRecord{}).
+		Select("DISTINCT signal_id, broker_account_id").
+		Where("user_id = ? AND signal_id IN ? AND status IN ? AND broker_account_id <> ''",
+			userID, signalIDs, []string{"CLAIMED", "COMPLETED", "FILLED"}).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca akun tereksekusi per sinyal: %w", err)
+	}
+	for _, item := range rows {
+		out[item.SignalID] = append(out[item.SignalID], item.BrokerAccountID)
+	}
+	return out, nil
+}
+
 func (r *runnerRepository) GetDailySummary(ctx context.Context, userID, day string) (*model.DailySummary, error) {
 	var summary model.DailySummary
 	err := r.db.WithContext(ctx).

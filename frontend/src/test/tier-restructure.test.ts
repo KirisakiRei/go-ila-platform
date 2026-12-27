@@ -93,14 +93,14 @@ describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
     expect(tierDailyTradeWarnAt('basic')).toBe(0)
 
     expect(tierMaxSymbols('free')).toBe(1)
-    expect(tierMaxSymbols('basic')).toBe(15)
-    expect(tierMaxSymbols('plus')).toBe(-1)
-    expect(tierMaxSymbols('plus_5')).toBe(-1)
+    expect(tierMaxSymbols('basic')).toBe(5)
+    expect(tierMaxSymbols('plus')).toBe(30)
+    expect(tierMaxSymbols('plus_5')).toBe(30)
 
     expect(tierMaxSymbolsILA3('free')).toBe(0)
     expect(tierMaxSymbolsILA3('basic')).toBe(0)
-    expect(tierMaxSymbolsILA3('plus')).toBe(-1)
-    expect(tierMaxSymbolsILA3('pioneer')).toBe(-1)
+    expect(tierMaxSymbolsILA3('plus')).toBe(30)
+    expect(tierMaxSymbolsILA3('pioneer')).toBe(30)
 
     expect(tierAIDailyQuota('free')).toBe(0)
     expect(tierAIDailyQuota('basic')).toBe(25)

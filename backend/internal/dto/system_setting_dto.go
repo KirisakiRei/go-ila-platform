@@ -11,6 +11,22 @@ type SystemSettingRequest struct {
 	Confirm string `json:"confirm" binding:"required,max=60"`
 }
 
+// ILA3BetaUserDTO adalah ringkasan pengguna yang mendapat akses beta ILA 3.0.
+type ILA3BetaUserDTO struct {
+	UserID  string `json:"user_id"`
+	Name    string `json:"name"`
+	Email   string `json:"email"`
+	Tier    string `json:"tier"`
+	Role    string `json:"role"`
+	Allowed bool   `json:"allowed"`
+}
+
+// SetILA3BetaUserRequest menambah atau mencabut akses beta ILA 3.0 berdasarkan email.
+type SetILA3BetaUserRequest struct {
+	Email   string `json:"email" binding:"required,email,max=191"`
+	Allowed bool   `json:"allowed"`
+}
+
 // SystemOverview merangkum kondisi platform untuk halaman admin.
 type SystemOverview struct {
 	Mode           MaintenanceState `json:"mode"`

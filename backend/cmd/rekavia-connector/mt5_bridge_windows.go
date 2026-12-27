@@ -218,9 +218,7 @@ func (b *mt5Bridge) handleClaimedRequest(ctx context.Context, reqID, procPath st
 		httpReq.Header.Set("X-Device-Name", req.DeviceName)
 	}
 
-	start := time.Now()
 	resp, err := b.client.Do(httpReq)
-	latencyMS := int(time.Since(start).Milliseconds())
 	if err != nil {
 		b.writeResponse(reqID, 502, fmt.Sprintf(`{"success":false,"message":%q}`, err.Error()))
 		return
@@ -234,7 +232,7 @@ func (b *mt5Bridge) handleClaimedRequest(ctx context.Context, reqID, procPath st
 	}
 
 	if resp.StatusCode == http.StatusOK && strings.HasPrefix(req.Path, "/api/v1/connector/heartbeat") {
-		b.recordHeartbeat(req, latencyMS)
+		b.recordHeartbeat(req)
 	}
 
 	b.writeResponse(reqID, resp.StatusCode, string(respBytes))
@@ -252,13 +250,17 @@ func (b *mt5Bridge) writeResponse(reqID string, status int, body string) {
 	}
 }
 
-func (b *mt5Bridge) recordHeartbeat(req *mt5BridgeReq, latencyMS int) {
+func (b *mt5Bridge) recordHeartbeat(req *mt5BridgeReq) {
 	var hb struct {
-		Login     any     `json:"login"`
-		Server    string  `json:"server"`
-		Balance   float64 `json:"balance"`
-		Equity    float64 `json:"equity"`
-		OpenCount int     `json:"open_count"`
+		BrokerLogin        any     `json:"broker_login"`
+		Login              any     `json:"login"`
+		BrokerServer       string  `json:"broker_server"`
+		Server             string  `json:"server"`
+		LatencyMS          int     `json:"latency_ms"`
+		Balance            float64 `json:"balance"`
+		Equity             float64 `json:"equity"`
+		OpenPositionsCount int     `json:"open_positions_count"`
+		OpenCount          int     `json:"open_count"`
 	}
 	_ = json.Unmarshal([]byte(req.Body), &hb)
 
@@ -270,9 +272,25 @@ func (b *mt5Bridge) recordHeartbeat(req *mt5BridgeReq, latencyMS int) {
 		key = "MT5"
 	}
 
+	loginVal := hb.BrokerLogin
+	if loginVal == nil {
+		loginVal = hb.Login
+	}
 	loginStr := ""
-	if hb.Login != nil {
-		loginStr = fmt.Sprint(hb.Login)
+	if loginVal != nil {
+		loginStr = fmt.Sprint(loginVal)
+	}
+	serverStr := strings.TrimSpace(hb.BrokerServer)
+	if serverStr == "" {
+		serverStr = strings.TrimSpace(hb.Server)
+	}
+	openCount := hb.OpenPositionsCount
+	if openCount == 0 && hb.OpenCount > 0 {
+		openCount = hb.OpenCount
+	}
+	brokerPingMS := hb.LatencyMS
+	if brokerPingMS < 0 {
+		brokerPingMS = 0
 	}
 
 	b.mu.Lock()
@@ -280,19 +298,19 @@ func (b *mt5Bridge) recordHeartbeat(req *mt5BridgeReq, latencyMS int) {
 	b.peers[key] = &mt5LivePeer{
 		DeviceName: key,
 		Login:      loginStr,
-		Server:     strings.TrimSpace(hb.Server),
-		LatencyMS:  latencyMS,
+		Server:     serverStr,
+		LatencyMS:  brokerPingMS,
 		Balance:    hb.Balance,
 		Equity:     hb.Equity,
-		OpenCount:  hb.OpenCount,
+		OpenCount:  openCount,
 		LastSeen:   time.Now(),
 	}
 	b.mu.Unlock()
 
 	if !existed {
 		info := key
-		if hb.Server != "" {
-			info += " (" + hb.Server + ")"
+		if serverStr != "" {
+			info += " (" + serverStr + ")"
 		}
 		if b.logs != nil {
 			b.logs.Add("info", "MT5 Bridge", "Terhubung dengan "+info)

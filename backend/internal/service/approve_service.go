@@ -58,18 +58,19 @@ type ApproveIssue struct {
 
 // ApprovePreview adalah ringkasan yang ditampilkan sebelum konfirmasi.
 type ApprovePreview struct {
-	SignalID        string    `json:"signal_id"`
-	Symbol          string    `json:"symbol"`
-	Direction       string    `json:"direction"`
-	StrategyVersion string    `json:"strategy_version"`
-	EntryPrice      float64   `json:"entry_price"`
-	StopLoss        float64   `json:"stop_loss"`
-	TakeProfit      float64   `json:"take_profit"`
-	RiskReward      float64   `json:"risk_reward"`
-	ExpiresAt       time.Time `json:"expires_at"`
-	BrokerAccountID string    `json:"broker_account_id"`
-	CanConfirm      bool      `json:"can_confirm"`
-	BlockedReason   string    `json:"blocked_reason,omitempty"`
+	SignalID           string    `json:"signal_id"`
+	Symbol             string    `json:"symbol"`
+	Direction          string    `json:"direction"`
+	StrategyVersion    string    `json:"strategy_version"`
+	EntryPrice         float64   `json:"entry_price"`
+	StopLoss           float64   `json:"stop_loss"`
+	TakeProfit         float64   `json:"take_profit"`
+	RiskReward         float64   `json:"risk_reward"`
+	ExpiresAt          time.Time `json:"expires_at"`
+	BrokerAccountID    string    `json:"broker_account_id"`
+	EligibleAccountIDs []string  `json:"eligible_account_ids,omitempty"`
+	CanConfirm         bool      `json:"can_confirm"`
+	BlockedReason      string    `json:"blocked_reason,omitempty"`
 }
 
 // ApprovalRunner adalah operasi Runner yang dipanggil backend-api.
@@ -89,6 +90,10 @@ type ApprovalTokenStore interface {
 // UserSignalStore membaca status sinyal per user.
 type UserSignalStore interface {
 	FindUserSignal(ctx context.Context, userID, signalID string) (*model.UserSignal, error)
+}
+
+type executionFinder interface {
+	FindExecution(ctx context.Context, key string) (*model.ExecutionRecord, error)
 }
 
 // SignalStore membaca sinyal.
@@ -156,17 +161,19 @@ func (s *approveService) Resolve(ctx context.Context, userID, rawToken string) (
 		return nil, err
 	}
 
+	eligibleIDs := s.eligibleRemainingAccountIDs(ctx, userID, signal)
 	preview := &ApprovePreview{
-		SignalID:        signal.SignalID,
-		Symbol:          signal.Symbol,
-		Direction:       signal.Direction,
-		StrategyVersion: signal.StrategyVersion,
-		EntryPrice:      signal.EntryPrice,
-		StopLoss:        signal.StopLoss,
-		TakeProfit:      signal.TakeProfit,
-		RiskReward:      signal.RiskReward,
-		ExpiresAt:       signal.ExpiresAt,
-		BrokerAccountID: s.resolveAccountID(ctx, userID, signal, ""),
+		SignalID:           signal.SignalID,
+		Symbol:             signal.Symbol,
+		Direction:          signal.Direction,
+		StrategyVersion:    signal.StrategyVersion,
+		EntryPrice:         signal.EntryPrice,
+		StopLoss:           signal.StopLoss,
+		TakeProfit:         signal.TakeProfit,
+		RiskReward:         signal.RiskReward,
+		ExpiresAt:          signal.ExpiresAt,
+		BrokerAccountID:    s.resolveAccountID(ctx, userID, signal, ""),
+		EligibleAccountIDs: eligibleIDs,
 	}
 
 	// Alasan penolakan non-aktif selalu ditampilkan, bukan dibiarkan kosong.
@@ -277,7 +284,33 @@ func (s *approveService) Issue(ctx context.Context, userID, signalID string, bro
 
 	targetAccountID := s.resolveAccountID(ctx, userID, signal, preferred)
 	if reason := s.blockedReason(ctx, userID, signal, targetAccountID); reason != "" {
-		return &ApproveIssue{CanConfirm: false, BlockedReason: reason}, nil
+		// Tetap terbitkan token khusus untuk aksi Lewati (Decline) selama sinyal
+		// masih aktif dan belum dilewati/dibatalkan; Confirm tetap memeriksa ulang
+		// blockedReason sehingga eksekusi pada akun terblokir tetap ditolak.
+		if !s.canSkipSignal(ctx, userID, signal) {
+			return &ApproveIssue{CanConfirm: false, BlockedReason: reason}, nil
+		}
+		raw, hash, err := newApprovalTokenPair()
+		if err != nil {
+			return nil, err
+		}
+		expiresAt := s.clock().Add(ApprovalTokenTTL)
+		record := &model.ApprovalToken{
+			TokenHash: hash,
+			UserID:    userID,
+			SignalID:  signalID,
+			Action:    "ENTRY",
+			ExpiresAt: expiresAt,
+		}
+		if err := s.tokens.Create(ctx, record); err != nil {
+			return nil, err
+		}
+		return &ApproveIssue{
+			Token:         raw,
+			ExpiresAt:     expiresAt,
+			CanConfirm:    false,
+			BlockedReason: reason,
+		}, nil
 	}
 
 	raw, hash, err := newApprovalTokenPair()
@@ -363,6 +396,10 @@ func (s *approveService) blockedReason(ctx context.Context, userID string, signa
 		return "Ada setup yang lebih baru untuk pair ini."
 	case model.SignalStatusConsumed:
 		return "Sinyal ini sudah dieksekusi sebelumnya."
+	}
+
+	if s.accountAlreadyExecuted(ctx, signal.SignalID, targetAccountID) {
+		return "Sinyal ini sudah dieksekusi pada akun yang dipilih."
 	}
 
 	us, err := s.users.FindUserSignal(ctx, userID, signal.SignalID)
@@ -464,25 +501,54 @@ func firstNonBlank(vals ...string) string {
 	return ""
 }
 
-func (s *approveService) resolveAccountID(ctx context.Context, userID string, signal *model.Signal, preferredAccountID string) string {
-	if preferredAccountID != "" {
-		return preferredAccountID
+func (s *approveService) accountAlreadyExecuted(ctx context.Context, signalID, accountID string) bool {
+	if signalID == "" || accountID == "" {
+		return false
 	}
-	var rejectedFailedAccount string
-	if us, err := s.users.FindUserSignal(ctx, userID, signal.SignalID); err == nil && us != nil && us.BrokerAccountID != "" {
-		isBrokenReject := us.Status == model.SignalStatusRejected &&
-			!runner.OverrideKuotaManual(runner.RejectReason(us.RejectReason))
-		if !isBrokenReject {
-			return us.BrokerAccountID
-		}
-		rejectedFailedAccount = us.BrokerAccountID
+	finder, ok := s.users.(executionFinder)
+	if !ok {
+		return false
 	}
+	rec, err := finder.FindExecution(ctx, runner.IdempotencyKey(signalID, accountID))
+	if err != nil || rec == nil {
+		return false
+	}
+	switch rec.Status {
+	case "COMPLETED", "FILLED", "CLAIMED":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *approveService) canSkipSignal(ctx context.Context, userID string, signal *model.Signal) bool {
+	now := s.clock()
+	if !now.Before(signal.ExpiresAt) && !manualWindowOpen(signal, now) {
+		return false
+	}
+	switch signal.Status {
+	case model.SignalStatusCancelled, model.SignalStatusSuperseded, model.SignalStatusConsumed:
+		return false
+	}
+	us, err := s.users.FindUserSignal(ctx, userID, signal.SignalID)
+	if err != nil || us == nil {
+		return true
+	}
+	switch us.Status {
+	case model.SignalStatusSkipped, model.SignalStatusCancelled, model.SignalStatusSuperseded, model.SignalStatusExpired:
+		return false
+	default:
+		return true
+	}
+}
+
+func (s *approveService) eligibleRemainingAccountIDs(ctx context.Context, userID string, signal *model.Signal) []string {
 	if s.timeframes == nil || s.accounts == nil || signal == nil || signal.Htf == "" || signal.Ltf == "" {
-		return rejectedFailedAccount
+		return nil
 	}
 	accounts, err := s.accounts.ListByUser(ctx, userID)
 	if err != nil || len(accounts) == 0 {
-		return rejectedFailedAccount
+		return nil
 	}
 	activeAccounts := make(map[string]bool, len(accounts))
 	for _, acc := range accounts {
@@ -491,11 +557,68 @@ func (s *approveService) resolveAccountID(ctx context.Context, userID string, si
 		}
 	}
 	if len(activeAccounts) == 0 {
-		return rejectedFailedAccount
+		return nil
 	}
 	rows, err := s.timeframes.ListByUser(ctx, userID)
 	if err != nil || len(rows) == 0 {
-		return rejectedFailedAccount
+		return nil
+	}
+	targetKey := cycleFilterKey(signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf)
+	var out []string
+	seen := make(map[string]bool)
+	for _, row := range rows {
+		if !row.IsWatch || !activeAccounts[row.BrokerAccountID] || seen[row.BrokerAccountID] {
+			continue
+		}
+		if cycleFilterKey(row.Symbol, row.Strategy, row.Htf, row.Ltf) != targetKey {
+			continue
+		}
+		if !model.MatchesCycleFilter(row.BiasFilter, row.HTFTypeFilter, signal.Direction, signal.HtfSweepJSON) {
+			continue
+		}
+		if s.accountAlreadyExecuted(ctx, signal.SignalID, row.BrokerAccountID) {
+			continue
+		}
+		seen[row.BrokerAccountID] = true
+		out = append(out, row.BrokerAccountID)
+	}
+	return out
+}
+
+func (s *approveService) resolveAccountID(ctx context.Context, userID string, signal *model.Signal, preferredAccountID string) string {
+	if preferredAccountID != "" {
+		return preferredAccountID
+	}
+	var skipAccount string
+	if us, err := s.users.FindUserSignal(ctx, userID, signal.SignalID); err == nil && us != nil && us.BrokerAccountID != "" {
+		isBrokenReject := us.Status == model.SignalStatusRejected &&
+			!runner.OverrideKuotaManual(runner.RejectReason(us.RejectReason))
+		isAlreadyConsumed := us.Status == model.SignalStatusConsumed ||
+			s.accountAlreadyExecuted(ctx, signal.SignalID, us.BrokerAccountID)
+		if !isBrokenReject && !isAlreadyConsumed {
+			return us.BrokerAccountID
+		}
+		skipAccount = us.BrokerAccountID
+	}
+	if s.timeframes == nil || s.accounts == nil || signal == nil || signal.Htf == "" || signal.Ltf == "" {
+		return skipAccount
+	}
+	accounts, err := s.accounts.ListByUser(ctx, userID)
+	if err != nil || len(accounts) == 0 {
+		return skipAccount
+	}
+	activeAccounts := make(map[string]bool, len(accounts))
+	for _, acc := range accounts {
+		if acc.IsActive && !acc.IsFrozen {
+			activeAccounts[acc.ID] = true
+		}
+	}
+	if len(activeAccounts) == 0 {
+		return skipAccount
+	}
+	rows, err := s.timeframes.ListByUser(ctx, userID)
+	if err != nil || len(rows) == 0 {
+		return skipAccount
 	}
 	targetKey := cycleFilterKey(signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf)
 	var fallback string
@@ -503,7 +626,7 @@ func (s *approveService) resolveAccountID(ctx context.Context, userID string, si
 		if !row.IsWatch || !activeAccounts[row.BrokerAccountID] {
 			continue
 		}
-		if row.BrokerAccountID == rejectedFailedAccount {
+		if row.BrokerAccountID == skipAccount || s.accountAlreadyExecuted(ctx, signal.SignalID, row.BrokerAccountID) {
 			continue
 		}
 		if cycleFilterKey(row.Symbol, row.Strategy, row.Htf, row.Ltf) != targetKey {
@@ -522,5 +645,5 @@ func (s *approveService) resolveAccountID(ctx context.Context, userID string, si
 	if fallback != "" {
 		return fallback
 	}
-	return rejectedFailedAccount
+	return skipAccount
 }

@@ -293,3 +293,41 @@ func (r *userRepository) UpdatePassword(ctx context.Context, id, passwordHash st
 	}
 	return nil
 }
+
+// ListILA3BetaUsers mengembalikan daftar pengguna yang diizinkan mengakses beta ILA 3.0.
+func (r *userRepository) ListILA3BetaUsers(ctx context.Context) ([]model.User, error) {
+	var users []model.User
+	err := r.db.WithContext(ctx).
+		Where("ila3_beta_allowed = ?", true).
+		Order("updated_at DESC").
+		Limit(200).
+		Find(&users).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca daftar beta ILA 3.0: %w", err)
+	}
+	return users, nil
+}
+
+// SetILA3BetaByEmail menyalakan atau mencabut izin beta ILA 3.0 satu pengguna berdasarkan email.
+func (r *userRepository) SetILA3BetaByEmail(ctx context.Context, email string, allowed bool) (*model.User, error) {
+	var u model.User
+	err := r.db.WithContext(ctx).
+		Where("LOWER(email) = ?", strings.ToLower(strings.TrimSpace(email))).
+		First(&u).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrNotFound
+		}
+		return nil, fmt.Errorf("mencari user beta ILA 3.0: %w", err)
+	}
+	if err := r.db.WithContext(ctx).Model(&model.User{}).
+		Where("id = ?", u.ID).
+		Updates(map[string]any{
+			"ila3_beta_allowed": allowed,
+			"updated_at":        time.Now().UTC(),
+		}).Error; err != nil {
+		return nil, fmt.Errorf("memperbarui izin beta ILA 3.0: %w", err)
+	}
+	u.ILA3BetaAllowed = allowed
+	return &u, nil
+}

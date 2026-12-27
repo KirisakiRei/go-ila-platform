@@ -154,6 +154,7 @@ func TestPricingV2_ILA3UnderDevelopmentBlocksPlusAllowsPioneerAndAdmin(t *testin
 	store := newFakeStore()
 	store.users["u-plus"] = &model.User{Base: model.Base{ID: "u-plus"}, Tier: model.TierPlus, Role: "user", Status: model.UserStatusActive}
 	store.users["u-pioneer"] = &model.User{Base: model.Base{ID: "u-pioneer"}, Tier: model.TierPioneer, Role: "user", Status: model.UserStatusActive}
+	store.users["u-pioneer-beta"] = &model.User{Base: model.Base{ID: "u-pioneer-beta"}, Tier: model.TierPioneer, Role: "user", Status: model.UserStatusActive, ILA3BetaAllowed: true}
 	store.users["u-admin"] = &model.User{Base: model.Base{ID: "u-admin"}, Tier: model.TierPlus, Role: "admin", Status: model.UserStatusActive}
 	store.accounts["acc-plus"] = &model.BrokerAccount{
 		Base: model.Base{ID: "acc-plus", CreatedAt: now.Add(-time.Hour)}, UserID: "u-plus", BrokerType: "paper", Mode: "manual", RiskPercent: 0.5, IsActive: true, IsDryRun: true,
@@ -161,18 +162,25 @@ func TestPricingV2_ILA3UnderDevelopmentBlocksPlusAllowsPioneerAndAdmin(t *testin
 	store.accounts["acc-pioneer"] = &model.BrokerAccount{
 		Base: model.Base{ID: "acc-pioneer", CreatedAt: now.Add(-time.Hour)}, UserID: "u-pioneer", BrokerType: "paper", Mode: "manual", RiskPercent: 0.5, IsActive: true, IsDryRun: true,
 	}
+	store.accounts["acc-pioneer-beta"] = &model.BrokerAccount{
+		Base: model.Base{ID: "acc-pioneer-beta", CreatedAt: now.Add(-time.Hour)}, UserID: "u-pioneer-beta", BrokerType: "paper", Mode: "manual", RiskPercent: 0.5, IsActive: true, IsDryRun: true,
+	}
 	store.accounts["acc-admin"] = &model.BrokerAccount{
 		Base: model.Base{ID: "acc-admin", CreatedAt: now.Add(-time.Hour)}, UserID: "u-admin", BrokerType: "paper", Mode: "manual", RiskPercent: 0.5, IsActive: true, IsDryRun: true,
 	}
 	store.subs = append(store.subs,
 		model.Subscription{UserID: "u-plus", Symbol: "EURUSD", IsActive: true},
 		model.Subscription{UserID: "u-plus", Symbol: "XAUUSD", IsActive: true},
+		model.Subscription{UserID: "u-pioneer", Symbol: "GBPUSD", IsActive: true},
 		model.Subscription{UserID: "u-pioneer", Symbol: "XAUUSD", IsActive: true},
+		model.Subscription{UserID: "u-pioneer-beta", Symbol: "XAUUSD", IsActive: true},
 		model.Subscription{UserID: "u-admin", Symbol: "XAUUSD", IsActive: true},
 	)
 	store.switches["EURUSD|acc-plus"] = map[string]bool{"ila-3.0": true}
 	store.switches["XAUUSD|acc-plus"] = map[string]bool{"ila-3.0": true}
+	store.switches["GBPUSD|acc-pioneer"] = map[string]bool{"ila-3.0": true}
 	store.switches["XAUUSD|acc-pioneer"] = map[string]bool{"ila-3.0": true}
+	store.switches["XAUUSD|acc-pioneer-beta"] = map[string]bool{"ila-3.0": true}
 	store.switches["XAUUSD|acc-admin"] = map[string]bool{"ila-3.0": true}
 
 	reg := broker.NewRegistry()
@@ -209,8 +217,11 @@ func TestPricingV2_ILA3UnderDevelopmentBlocksPlusAllowsPioneerAndAdmin(t *testin
 	if rUser, err := svc.Approve(context.Background(), "u-plus", sig.SignalId, "acc-plus"); err != nil || rUser != runner.RejectEntitlement {
 		t.Fatalf("user Plus harus ditolak RejectEntitlement saat ILA 3.0 under development, dapat reason=%q err=%v", rUser, err)
 	}
-	if rPioneer, err := svc.Approve(context.Background(), "u-pioneer", sig.SignalId, "acc-pioneer"); err != nil || rPioneer != runner.RejectNone {
-		t.Fatalf("user Pioneer harus tetap boleh Approve ILA 3.0 saat under development, dapat reason=%q err=%v", rPioneer, err)
+	if rPioneer, err := svc.Approve(context.Background(), "u-pioneer", sig.SignalId, "acc-pioneer"); err != nil || rPioneer != runner.RejectEntitlement {
+		t.Fatalf("user Pioneer tanpa allowlist harus ditolak RejectEntitlement saat under development, dapat reason=%q err=%v", rPioneer, err)
+	}
+	if rPioneerBeta, err := svc.Approve(context.Background(), "u-pioneer-beta", sig.SignalId, "acc-pioneer-beta"); err != nil || rPioneerBeta != runner.RejectNone {
+		t.Fatalf("user allowlist beta harus boleh Approve ILA 3.0 saat under development, dapat reason=%q err=%v", rPioneerBeta, err)
 	}
 	if rAdmin, err := svc.Approve(context.Background(), "u-admin", sig.SignalId, "acc-admin"); err != nil || rAdmin != runner.RejectNone {
 		t.Fatalf("admin harus tetap boleh Approve ILA 3.0 saat under development, dapat reason=%q err=%v", rAdmin, err)

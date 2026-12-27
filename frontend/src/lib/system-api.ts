@@ -151,6 +151,13 @@ export const adminSystemApi = {
       method: 'PUT',
       body: payload,
     }),
+  ila3BetaUsers: () =>
+    request<import('@/types/api').ILA3BetaUserItem[]>(`${ADMIN}/system/ila3-beta-users`),
+  setIla3BetaUser: (payload: { email: string; allowed: boolean }) =>
+    request<import('@/types/api').ILA3BetaUserItem>(`${ADMIN}/system/ila3-beta-users`, {
+      method: 'PUT',
+      body: payload,
+    }),
 }
 
 /** Konten: FAQ dan pengumuman diubah tanpa deploy ulang. */

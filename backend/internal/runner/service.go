@@ -2634,9 +2634,13 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 		return RejectNone, findErr
 	}
 	if us != nil && IsTerminal(us.Status) {
-		// Sinyal yang tertahan kuota bukan alasan menutup pintu manual:
-		// sistem sudah bilang tidak, user masih boleh memutuskan.
-		if !(us.Status == SignalRejected && OverrideKuotaManual(RejectReason(us.RejectReason))) {
+		// Multi-account: status CONSUMED/REJECTED yang tercatat untuk akun lain
+		// tidak boleh menutup eksekusi manual pada akun target yang berbeda.
+		// Deduplikasi per akun tetap ditegakkan oleh ExecutionRecord di bawah.
+		otherAccountAllowed := (us.Status == SignalConsumed || us.Status == SignalRejected) &&
+			us.BrokerAccountID != "" && us.BrokerAccountID != accountID
+		quotaOverride := us.Status == SignalRejected && OverrideKuotaManual(RejectReason(us.RejectReason))
+		if !otherAccountAllowed && !quotaOverride {
 			return RejectNotReady, nil
 		}
 	}
@@ -2644,6 +2648,16 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 	account, err := s.store.FindBrokerAccount(ctx, accountID, userID)
 	if err != nil {
 		return RejectAccountFrozen, nil
+	}
+	if prevExec, execErr := s.store.FindExecution(ctx, IdempotencyKey(signal.SignalID, account.ID)); execErr == nil && prevExec != nil {
+		switch prevExec.Status {
+		case "COMPLETED", "FILLED":
+			return RejectDuplicate, nil
+		case "CLAIMED":
+			if !prevExec.CreatedAt.IsZero() && now.Sub(prevExec.CreatedAt) < ClaimStaleAfter {
+				return RejectDuplicate, nil
+			}
+		}
 	}
 	if model.IsCryptoBrokerType(account.BrokerType) && !s.isCryptoSymbol(signal.Symbol) {
 		return RejectCryptoSymbolOnly, nil
@@ -2718,6 +2732,10 @@ func (s *Service) Approve(ctx context.Context, userID, signalID, accountID strin
 	}
 	if err := s.execute(ctx, user, account, signal, false); err != nil {
 		return RejectNone, err
+	}
+	if execAfter, err := s.store.FindExecution(ctx, IdempotencyKey(signal.SignalID, account.ID)); err == nil && execAfter != nil &&
+		execAfter.Status == "FAILED" && strings.TrimSpace(execAfter.FailureReason) != "" {
+		return RejectReason(strings.TrimSpace(execAfter.FailureReason)), nil
 	}
 	if usAfter, err := s.store.FindUserSignal(ctx, userID, signalID); err == nil && usAfter != nil &&
 		usAfter.Status == SignalRejected && strings.TrimSpace(usAfter.RejectReason) != "" {
@@ -2977,6 +2995,11 @@ func (s *Service) recordUserSignal(ctx context.Context, userID, signalID, status
 	if lama, err := s.store.FindUserSignal(ctx, userID, signalID); err == nil && lama != nil {
 		asal = lama.Status
 		alasanLama = lama.RejectReason
+		// Multi-account: bila sinyal sudah berhasil dieksekusi (CONSUMED) di akun lain,
+		// kegagalan pada akun kedua tidak boleh menurunkan status sinyal user menjadi REJECTED.
+		if lama.Status == SignalConsumed && status == SignalRejected {
+			return false
+		}
 	}
 	// Alasan sesaat tidak boleh menempel setelah nasib sinyal berakhir.
 	reason = alasanTerbaru(alasanLama, reason)

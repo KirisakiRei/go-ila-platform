@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Info, Loader2, Plus, Search, Trash2, X } from 'lucide-react'
 import { Alert, Badge, Button, Input, Modal, Skeleton } from '@/components/ui'
 import { Ila2FlowGuide } from '@/features/strategies/components/Ila2FlowGuide'
+import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
 import {
   useCreateSubscription,
@@ -10,6 +11,7 @@ import {
   useStrategies,
   useSubscriptions,
 } from '@/lib/queries'
+import { tierMaxSymbols } from '@/lib/tier'
 import { cn } from '@/lib/utils'
 import type { PairCatalogResponse, StrategyVersion } from '@/types/api'
 import { formatFeedLabel, getFeedLogo } from '../lib/feed-label'
@@ -112,8 +114,7 @@ const METODE_INFO: Record<
 
 /**
  * WatchlistManagerModal menyatukan daftar Watchlist Pair aktif (hapus) dan
- * katalog penambahan pair (maksimal 8 simbol) ke dalam satu modal ringkas,
- * menggantikan halaman terpisah `/strategi`.
+ * katalog penambahan pair sesuai batas paket aktif user (dikelola admin).
  */
 export function WatchlistManagerModal({
   open,
@@ -122,6 +123,7 @@ export function WatchlistManagerModal({
   open: boolean
   onClose: () => void
 }) {
+  const { user } = useAuthContext()
   const { data: catalog, isLoading: loadingCatalog } = usePairCatalog()
   const { data: subs, isLoading: loadingSubs } = useSubscriptions()
   const create = useCreateSubscription()
@@ -151,7 +153,13 @@ export function WatchlistManagerModal({
     () => new Set(displaySubs.map((s) => pairKey(s.symbol, s.feed_source))),
     [displaySubs],
   )
-  const canAdd = displaySubs.length < 8
+  const rawMaxSymbols = user?.max_symbols
+  const maxSymbols =
+    typeof rawMaxSymbols === 'number' && (rawMaxSymbols === -1 || rawMaxSymbols > 0)
+      ? rawMaxSymbols
+      : tierMaxSymbols(user?.tier)
+  const isUnlimited = maxSymbols < 0
+  const canAdd = isUnlimited || displaySubs.length < maxSymbols
 
   const daftarKategori = useMemo(() => {
     const map = new Map<string, string>()
@@ -248,7 +256,11 @@ export function WatchlistManagerModal({
     }
   }
 
-  const remainingSlots = Math.max(0, 8 - displaySubs.length)
+  const remainingSlots = isUnlimited ? Number.POSITIVE_INFINITY : Math.max(0, maxSymbols - displaySubs.length)
+  const limitLabel = isUnlimited ? '∞' : String(maxSymbols)
+  const modalDescription = isUnlimited
+    ? 'Pilih instrumen & server data untuk dipantau radar tanpa batas slot. Eksekusi & time cycle diatur per akun broker.'
+    : `Pilih hingga ${maxSymbols} instrumen & server data sesuai paket Anda untuk dipantau radar. Eksekusi & time cycle diatur per akun broker.`
 
   return (
     <Modal
@@ -258,7 +270,7 @@ export function WatchlistManagerModal({
       className="flex h-[88dvh] flex-col overflow-hidden p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:h-[620px] sm:max-h-[86vh] sm:p-6"
       bodyClassName="flex min-h-0 flex-1 flex-col space-y-3"
       title="Kelola Watchlist Pair"
-      description="Pilih hingga 8 instrumen & server data untuk dipantau radar. Eksekusi & time cycle diatur per akun broker."
+      description={modalDescription}
     >
       {galat && (
         <Alert variant="destructive" className="shrink-0 text-xs">
@@ -310,7 +322,7 @@ export function WatchlistManagerModal({
                 : 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
             )}
           >
-            {displaySubs.length}/8
+            {displaySubs.length}/{limitLabel}
           </span>
         </button>
       </div>
@@ -337,7 +349,7 @@ export function WatchlistManagerModal({
                   : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
               )}
             >
-              {displaySubs.length} / 8
+              {displaySubs.length} / {limitLabel}
             </span>
           </div>
 
@@ -424,9 +436,11 @@ export function WatchlistManagerModal({
           </div>
 
           <p className="mt-2.5 shrink-0 border-t border-border/60 pt-2.5 text-[11px] text-muted-foreground">
-            {canAdd
-              ? `Tersisa ${remainingSlots} slot watchlist.`
-              : 'Slot penuh (8/8). Hapus salah satu untuk menambah pair baru.'}
+            {isUnlimited
+              ? `${displaySubs.length} pair aktif di watchlist (tanpa batas slot).`
+              : canAdd
+                ? `Tersisa ${remainingSlots} dari ${maxSymbols} slot watchlist.`
+                : `Slot penuh (${displaySubs.length}/${maxSymbols}). Hapus salah satu pair untuk menambah yang baru.`}
           </p>
         </section>
 
@@ -461,7 +475,9 @@ export function WatchlistManagerModal({
 
             {!canAdd && (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
-                <span>Slot penuh (8/8). Hapus pair aktif untuk menambah yang baru.</span>
+                <span>
+                  Slot penuh ({displaySubs.length}/{maxSymbols}). Hapus pair aktif untuk menambah yang baru.
+                </span>
                 <button
                   type="button"
                   onClick={() => setMobileTab('watchlist')}

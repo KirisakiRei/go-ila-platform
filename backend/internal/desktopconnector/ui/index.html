@@ -165,10 +165,11 @@
         } else {
           box.innerHTML = st.accounts.map((a) => {
             const wsPill = a.server_connected
-              ? '<span class="pill ok">Server WS OK · ' + (a.latency_ms || 0) + 'ms</span>'
+              ? '<span class="pill ok">Server WS OK</span>'
               : '<span class="pill err">Server Putus</span>';
+            const pingSuffix = a.broker_connected && a.latency_ms > 0 ? ' · ' + a.latency_ms + 'ms' : '';
             const brPill = a.broker_connected
-              ? '<span class="pill ok">Broker Warm</span>'
+              ? '<span class="pill ok">Broker Warm' + pingSuffix + '</span>'
               : '<span class="pill warn">Broker Menunggu</span>';
             const errHtml = a.last_error ? '<div style="color:#fca5a5;font-size:11px;margin-top:4px">' + esc(a.last_error) + '</div>' : '';
             return '<div class="acc"><div>'

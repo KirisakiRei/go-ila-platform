@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,6 +58,8 @@ type authService struct {
 	registrationOTP RegistrationOTPVerifier
 	// accessModeReader menentukan asal pendaftaran (pre_register vs public).
 	accessModeReader func(context.Context) string
+	// tierFeatures membaca kuota efektif tier dari katalog paket admin.
+	tierFeatures TierFeatureReader
 	// gate & challenges membuat 2FA opsional untuk user.
 	gate       TwoFactorGate
 	challenges *challengeService
@@ -102,6 +105,15 @@ func WithRegistrationOTP(s AuthService, verifier RegistrationOTPVerifier) AuthSe
 func WithAccessModeReader(s AuthService, reader func(context.Context) string) AuthService {
 	if svc, ok := s.(*authService); ok {
 		svc.accessModeReader = reader
+	}
+	return s
+}
+
+// WithTierFeatures memasang pembaca fitur paket agar profil user membawa batas
+// watchlist efektif (max_symbols) yang dikelola admin secara dinamis.
+func WithTierFeatures(s AuthService, reader TierFeatureReader) AuthService {
+	if svc, ok := s.(*authService); ok {
+		svc.tierFeatures = reader
 	}
 	return s
 }
@@ -428,12 +440,15 @@ func (s *authService) issueSession(ctx context.Context, user *model.User, device
 
 	s.recordAudit(ctx, user.ID, "auth.login", "user", user.ID)
 
+	userResp := toUserResponseAt(user, s.now())
+	userResp.MaxSymbols = s.resolveMaxSymbols(ctx, userResp.Tier)
+
 	return &dto.LoginResponse{
 		Step:      string(StepComplete),
 		Token:     token,
 		SessionID: sessionID,
 		ExpiresAt: expiresAt.Format(time.RFC3339),
-		User:      *toUserResponseAt(user, s.now()),
+		User:      *userResp,
 	}, nil
 }
 
@@ -442,7 +457,22 @@ func (s *authService) Profile(ctx context.Context, userID string) (*dto.UserResp
 	if err != nil {
 		return nil, err
 	}
-	return toUserResponseAt(user, s.now()), nil
+	resp := toUserResponseAt(user, s.now())
+	resp.MaxSymbols = s.resolveMaxSymbols(ctx, resp.Tier)
+	return resp, nil
+}
+
+func (s *authService) resolveMaxSymbols(ctx context.Context, tier string) int {
+	fallback := model.DefaultTierMaxSymbols(tier)
+	if s.tierFeatures == nil {
+		return fallback
+	}
+	raw := s.tierFeatures.Feature(ctx, tier, model.FeatureMaxSymbols, strconv.Itoa(fallback))
+	v, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || v < -1 || v == 0 {
+		return fallback
+	}
+	return v
 }
 
 func (s *authService) UpdateProfile(ctx context.Context, userID string, req dto.UpdateProfileRequest) (*dto.UserResponse, error) {

@@ -122,6 +122,8 @@ type accountService struct {
 	ila3UnderDev func(ctx context.Context) bool
 	// vpsCleaner menghentikan slot Managed VPS saat akun dihapus.
 	vpsCleaner VPSSlotCleaner
+	// vpsHealth opsional untuk mengisi connector_health.managed_vps pada List akun.
+	vpsHealth VPSSlotHealthReader
 }
 
 // CryptoKeyAuditor memverifikasi keamanan izin API Key bursa Crypto Perpetual Futures
@@ -253,6 +255,13 @@ func SetAccountVPSCleaner(svc AccountService, cleaner VPSSlotCleaner) {
 	}
 }
 
+// SetAccountVPSHealthReader memasang pembaca status Managed VPS pada AccountService.
+func SetAccountVPSHealthReader(svc AccountService, reader VPSSlotHealthReader) {
+	if as, ok := svc.(*accountService); ok {
+		as.vpsHealth = reader
+	}
+}
+
 // CryptoConfig mengembalikan IP Whitelist server dan daftar exchange aktif
 // agar onboarding UI selalu sinkron dengan konfigurasi server.
 func (s *accountService) CryptoConfig(_ context.Context) dto.CryptoConfigResponse {
@@ -347,6 +356,11 @@ func (s *accountService) List(ctx context.Context, userID string) ([]dto.Account
 		resp := s.toResponse(ctx, &accounts[i], states[accounts[i].ID])
 		resp.SlotExceeded = slotExceededIDs[accounts[i].ID]
 		health := BuildConnectorHealth(&accounts[i], sessions[accounts[i].ID], s.clock())
+		if s.vpsHealth != nil && accounts[i].BrokerType == model.BrokerTypeMT5 {
+			if slotHealth, err := s.vpsHealth.GetSlotHealthByAccount(ctx, accounts[i].ID); err == nil && slotHealth != nil {
+				health.ManagedVPS = slotHealth
+			}
+		}
 		resp.ConnectorHealth = &health
 		if health.Status == "online" {
 			resp.Connected = true
@@ -1120,7 +1134,7 @@ func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.C
 		if !isAdmin && !model.TierAllowsILA3(tier) {
 			return nil, fmt.Errorf("%w: ILA 3.0 tersedia mulai paket Plus", apperror.ErrForbidden)
 		}
-		if s.ila3UnderDev != nil && s.ila3UnderDev(ctx) && !model.UserCanBypassILA3UnderDev(user.Role, tier) {
+		if s.ila3UnderDev != nil && s.ila3UnderDev(ctx) && !model.UserCanBypassILA3UnderDev(user.Role, user.ILA3BetaAllowed) {
 			return nil, fmt.Errorf("%w: ILA 3.0 sedang dalam tahap pengembangan", apperror.ErrForbidden)
 		}
 		if !isAdmin && !s.strategies.StrategySelectable("ila-3.0") {
@@ -1261,7 +1275,7 @@ func (s *accountService) Strategies(ctx context.Context, userID string) ([]dto.S
 		allowed := isAdmin || strategyAllowedForTier(tier, def.version)
 		available := s.strategies.StrategySelectable(def.version)
 		status := s.strategies.StrategyStatus(def.version)
-		if def.version == "ila-3.0" && s.ila3UnderDev != nil && s.ila3UnderDev(ctx) && !model.UserCanBypassILA3UnderDev(user.Role, tier) {
+		if def.version == "ila-3.0" && s.ila3UnderDev != nil && s.ila3UnderDev(ctx) && !model.UserCanBypassILA3UnderDev(user.Role, user.ILA3BetaAllowed) {
 			status = "under_development"
 			available = false
 		}

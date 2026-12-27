@@ -128,6 +128,7 @@ var harapanAksiAudit = map[string]audit.Action{
 	"POST /api/v1/admin/vps/servers":                audit.SystemFlagChange,
 	"DELETE /api/v1/admin/vps/servers/:id":          audit.SystemFlagChange,
 	"PUT /api/v1/admin/vps/beta-users":              audit.SystemFlagChange,
+	"PUT /api/v1/admin/system/ila3-beta-users":      audit.SystemFlagChange,
 
 	// Live Showcase & channel Discord khusus showcase.
 	"POST /api/v1/admin/showcases":                  audit.SystemFlagChange,

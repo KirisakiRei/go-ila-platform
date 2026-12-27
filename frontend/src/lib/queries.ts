@@ -96,8 +96,8 @@ export function useAccounts() {
   return useQuery({
     queryKey: queryKeys.accounts,
     queryFn: accountApi.list,
-    staleTime: 3_000,
-    refetchInterval: 5_000,
+    staleTime: 8_000,
+    refetchInterval: 15_000,
     refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,
   })
@@ -429,7 +429,7 @@ export function useSignals(limit = 50) {
   return useQuery({
     queryKey: queryKeys.signals(limit),
     queryFn: () => tradingApi.signals(limit),
-    refetchInterval: 15_000,
+    refetchInterval: 20_000,
     refetchOnWindowFocus: true,
     // Daftar tetap tampil selama penyegaran berkala; tanpa ini setiap polling
     // sempat mengosongkan data dan memicu kedipan.
@@ -506,11 +506,11 @@ export function useJournal(params: JournalParams) {
   })
 }
 
-export function usePositions(limit = 100) {
+export function usePositions(limit = 50) {
   return useQuery({
     queryKey: queryKeys.positions(limit),
     queryFn: () => tradingApi.positions(limit),
-    refetchInterval: 10_000,
+    refetchInterval: 15_000,
     refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,
   })

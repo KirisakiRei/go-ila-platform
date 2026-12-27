@@ -405,26 +405,45 @@ func (w *accountWorker) sendHeartbeat(ctx context.Context) {
 	bal := w.status.Balance
 	eq := w.status.Equity
 	openCount := w.status.OpenCount
-	prevLat := w.status.LatencyMS
 	w.mu.Unlock()
+
+	brokerPingMS := 0
+	isCTrader := strings.EqualFold(strings.TrimSpace(w.acc.BrokerType), "ctrader")
 
 	brokerCtx, cancel := context.WithTimeout(ctx, brokerHeartbeatTimeout)
 	if c, err := w.ensureBroker(brokerCtx); err == nil {
-		if snap, snapErr := c.Account(brokerCtx); snapErr == nil {
-			bal = snap.Balance
-			eq = snap.Equity
-		}
-		if posList, posErr := c.ListPositions(brokerCtx); posErr == nil {
-			openCount = len(posList)
+		// Ukur ping broker 1-RTT asli:
+		// - cTrader: ListPositions() adalah 1 RTT tunggal (Account() melakukan 2 RTT berurutan).
+		// - Match-Trader / lainnya: Account() adalah 1 RTT tunggal.
+		if isCTrader {
+			if snap, snapErr := c.Account(brokerCtx); snapErr == nil {
+				bal = snap.Balance
+				eq = snap.Equity
+			}
+			pingStart := time.Now()
+			if posList, posErr := c.ListPositions(brokerCtx); posErr == nil {
+				brokerPingMS = max(1, int(time.Since(pingStart).Milliseconds()))
+				openCount = len(posList)
+			}
+		} else {
+			pingStart := time.Now()
+			if snap, snapErr := c.Account(brokerCtx); snapErr == nil {
+				brokerPingMS = max(1, int(time.Since(pingStart).Milliseconds()))
+				bal = snap.Balance
+				eq = snap.Equity
+			}
+			if posList, posErr := c.ListPositions(brokerCtx); posErr == nil {
+				openCount = len(posList)
+			}
 		}
 	}
 	cancel()
 
-	hbResp, lat, err := w.api.Heartbeat(ctx, dto.ConnectorHeartbeatRequest{
+	hbResp, _, err := w.api.Heartbeat(ctx, dto.ConnectorHeartbeatRequest{
 		DeviceName:         w.api.devName,
 		BrokerLogin:        w.acc.CTraderAccountID,
 		BrokerServer:       w.acc.BrokerType,
-		LatencyMS:          prevLat,
+		LatencyMS:          brokerPingMS,
 		Balance:            bal,
 		Equity:             eq,
 		OpenPositionsCount: openCount,
@@ -432,8 +451,9 @@ func (w *accountWorker) sendHeartbeat(ctx context.Context) {
 	w.mu.Lock()
 	if err != nil {
 		w.status.LastError = err.Error()
+		w.status.LatencyMS = brokerPingMS
 	} else {
-		w.status.LatencyMS = lat
+		w.status.LatencyMS = brokerPingMS
 		w.status.Balance = bal
 		w.status.Equity = eq
 		w.status.OpenCount = openCount

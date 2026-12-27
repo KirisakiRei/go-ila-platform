@@ -48,6 +48,7 @@ export type User = {
   role: Role
   tier: Tier
   tier_expires_at?: string | null
+  max_symbols?: number
   registration_source?: 'public' | 'invite' | 'pre_register' | string
   can_generate_invites?: boolean
   /** Memutuskan apakah modal "masih di sini?" ditampilkan. */
@@ -244,6 +245,15 @@ export type VPSBetaUserItem = {
   tier: string
   allowed_slots: number
   used_slots: number
+}
+
+export type ILA3BetaUserItem = {
+  user_id: string
+  name: string
+  email: string
+  tier: string
+  role: string
+  allowed: boolean
 }
 
 export type CreateMT5AccountPayload = {
@@ -829,8 +839,10 @@ export type Signal = {
   /** Sinyal berada di luar kuota harian tier Free (harga diredaksi di server). */
   locked?: boolean
   lock_reason?: string
-  /** Daftar ID akun aktif milik user yang eligible untuk eksekusi sinyal ini. */
+  /** Daftar ID akun aktif milik user yang masih eligible untuk eksekusi sinyal ini. */
   eligible_account_ids?: string[]
+  /** Daftar ID akun milik user yang sudah mengeksekusi sinyal ini. */
+  executed_account_ids?: string[]
   /** Hasil evaluasi setup pasar (forward test) selaras dengan jurnal. */
   eval_status?: JournalEvalStatus
   eval_entry_at?: string | null
@@ -1113,8 +1125,9 @@ export type Approval = {
   risk_reward: number
   expires_at: string
   broker_account_id: string
+  eligible_account_ids?: string[]
   can_confirm: boolean
-  blocked_reason: string
+  blocked_reason?: string
 }
 
 export type ApprovalResult = {

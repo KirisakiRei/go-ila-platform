@@ -222,7 +222,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 
 	// Katalog pair: sumber kebenaran simbol yang boleh dipilih user.
 	pairRepo := repository.NewPairRepository(db)
-	pairCatalogService := service.NewPairCatalogService(pairRepo)
+	pairCatalogService := service.WithPairCatalogCache(service.NewPairCatalogService(pairRepo), 30*time.Second)
 	accountPairStrategyRepo := repository.NewAccountPairStrategyRepository(db)
 	accountPairTimeframeRepo := repository.NewAccountPairTimeframeRepository(db)
 	service.SetApproveAccountFallback(approveService, accountPairTimeframeRepo, accountRepo)
@@ -241,7 +241,9 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	settingsService := settings.NewService(settingsRepo, func(key string) string {
 		return envFlag(cfg, key)
 	})
+	tierFeatures := repository.NewTierFeatureReader(db)
 	authService = service.WithAccessModeReader(authService, settingsService.EffectiveAccessMode)
+	authService = service.WithTierFeatures(authService, tierFeatures)
 	ila3UnderDevFn := func(ctx context.Context) bool {
 		return settingsService.Bool(ctx, settings.KeyILA3UnderDevelopment, true)
 	}
@@ -307,6 +309,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	vpsHandler := handler.NewVPSHandler(vpsService)
 	service.SetConnectorVPSHealthReader(connectorService, vpsService)
 	service.SetAccountVPSCleaner(accountService, vpsService)
+	service.SetAccountVPSHealthReader(accountService, vpsService)
 	backgroundWorkers = append(backgroundWorkers, func(ctx context.Context) {
 		vpsService.StartReconciler(ctx)
 	})
@@ -401,8 +404,12 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 
 	systemRepo := repository.NewSystemRepository(db)
 	systemOpsService := service.NewSystemOpsService(systemRepo, runnerRepo, settingsService, adminAudit).
-		WithPreRegisterCouponReader(pricingRepo)
+		WithPreRegisterCouponReader(pricingRepo).
+		WithStatusCache(5 * time.Second)
 	adminSystemService := service.NewAdminSystemService(settingsService, settingsRepo, adminAudit)
+	if betaStore, ok := userRepo.(service.ILA3BetaUserStore); ok {
+		adminSystemService = service.WithILA3BetaStore(adminSystemService, betaStore)
+	}
 
 	// Konten: FAQ dan pengumuman diubah tanpa deploy (plans/11 Fase J).
 	cmsService := service.NewCMSService(repository.NewCMSRepository(db))
@@ -485,12 +492,13 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	backtestRepo := repository.NewBacktestRepository(db)
 	backtestProvider := service.NewCachedBacktestProvider(market.NewTradingViewProvider(), nil, 0)
 	backtestService := service.NewBacktestService(service.BacktestServiceDeps{
-		Runs:     backtestRepo,
-		Users:    userRepo,
-		Coverage: service.NewBacktestCoverageService(backtestProvider),
-		Provider: backtestProvider,
-		Features: repository.NewTierFeatureReader(db),
-		Logger:   logger,
+		Runs:         backtestRepo,
+		Users:        userRepo,
+		Coverage:     service.NewBacktestCoverageService(backtestProvider),
+		Provider:     backtestProvider,
+		Features:     repository.NewTierFeatureReader(db),
+		Logger:       logger,
+		ILA3UnderDev: ila3UnderDevFn,
 	})
 	backtestHandler := handler.NewBacktestHandler(backtestService)
 
@@ -516,7 +524,9 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	service.SetConnectorSnapshotter(connectorService, signalSnapshotRepo, runnerRepo.FindSignal, marketProvider.FetchCandles)
 	marketService := market.NewService(marketProvider, 10*time.Second)
 	marketStreamHub := market.NewStreamHub(marketProvider, market.StreamHubOptions{
-		Cache: marketService,
+		MaxStreams:     cfg.StreamMaxStreams,
+		MaxSubscribers: cfg.StreamMaxSubscribers,
+		Cache:          marketService,
 	})
 	backgroundWorkers = append(backgroundWorkers, func(ctx context.Context) {
 		<-ctx.Done()

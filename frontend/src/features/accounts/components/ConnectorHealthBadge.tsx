@@ -81,13 +81,17 @@ export function ConnectorHealthBadge({
   if (status === 'online') {
     const latency = health && health.latency_ms > 0 ? ` · ${health.latency_ms}ms` : ''
     const Icon = clientType === 'android' ? Smartphone : clientType === 'desktop' ? Laptop : Wifi
+    const titleParts = [
+      health?.device_name ? `Perangkat: ${health.device_name}` : 'Konektor aktif',
+      health && health.latency_ms > 0 ? `Ping broker: ${health.latency_ms}ms` : '',
+    ].filter(Boolean)
     return (
       <span
         className={cn(
           'inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 font-medium text-emerald-700 dark:text-emerald-300',
           compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]',
         )}
-        title={health?.device_name ? `Perangkat: ${health.device_name}` : 'Konektor aktif'}
+        title={titleParts.join(' · ')}
       >
         <Icon className="h-3 w-3 shrink-0" />
         <span className="truncate">

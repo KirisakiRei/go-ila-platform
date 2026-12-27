@@ -52,6 +52,8 @@ func (h *AdminSystemHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 	g.GET("/system/settings", guard(http.MethodGet, "/system/settings", authz.SystemSettings), h.Settings)
 	g.PUT("/system/settings/:key", guard(http.MethodPut, "/system/settings/:key", authz.SystemSettings), h.UpdateSetting)
 	g.DELETE("/system/settings/:key", guard(http.MethodDelete, "/system/settings/:key", authz.SystemSettings), h.ResetSetting)
+	g.GET("/system/ila3-beta-users", guard(http.MethodGet, "/system/ila3-beta-users", authz.SystemSettings), h.ListILA3BetaUsers)
+	g.PUT("/system/ila3-beta-users", guard(http.MethodPut, "/system/ila3-beta-users", authz.SystemSettings), h.SetILA3BetaUser)
 
 	g.PUT("/system/mode", guard(http.MethodPut, "/system/mode", authz.SystemMaintenance), h.ChangeMode)
 
@@ -155,6 +157,31 @@ func (h *AdminSystemHandler) ResetSetting(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Flag dikembalikan ke nilai bawaan", nil)
+}
+
+// ListILA3BetaUsers menangani GET /api/v1/admin/system/ila3-beta-users.
+func (h *AdminSystemHandler) ListILA3BetaUsers(c *gin.Context) {
+	items, err := h.flags.ListILA3BetaUsers(c.Request.Context())
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Daftar allowlist beta ILA 3.0", items)
+}
+
+// SetILA3BetaUser menangani PUT /api/v1/admin/system/ila3-beta-users.
+func (h *AdminSystemHandler) SetILA3BetaUser(c *gin.Context) {
+	var req dto.SetILA3BetaUserRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(httpx.WrapValidation(err.Error()))
+		return
+	}
+	res, err := h.flags.SetILA3BetaUser(c.Request.Context(), actorOf(c), req)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Akses beta ILA 3.0 pengguna diperbarui", res)
 }
 
 // ChangeMode menangani PUT /api/v1/admin/system/mode.

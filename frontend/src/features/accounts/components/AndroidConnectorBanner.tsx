@@ -307,10 +307,10 @@ export function AndroidConnectorBanner() {
             const brokerOk = Boolean(acc.broker_connected)
             const statusLabel = serverOk
               ? brokerOk
-                ? `Tersambung · Server & Broker${acc.latency_ms ? ` · ${acc.latency_ms}ms` : ''}`
+                ? `Tersambung · Server & Broker${acc.latency_ms ? ` · Ping Broker ${acc.latency_ms}ms` : ''}`
                 : acc.last_error
                   ? `Server OK · Broker: ${acc.last_error}`
-                  : `Server Tersambung${acc.latency_ms ? ` · ${acc.latency_ms}ms` : ''}`
+                  : 'Server Tersambung'
               : acc.last_error || 'Menyambungkan...'
             return (
               <div

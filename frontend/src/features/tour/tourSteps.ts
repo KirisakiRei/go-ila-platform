@@ -50,7 +50,7 @@ export const TOUR_STEPS: TourStep[] = [
     target: '[data-tour="signals-watchlist"]',
     title: 'Kelola Watchlist & Alur Metode',
     description:
-      'Tambahkan hingga 8 instrumen pilihan (seperti XAUUSD atau EURUSD) lewat tombol Watchlist. Pair baru otomatis berstatus OFF di semua Time Cycle agar notifikasi tetap bersih.',
+      'Tambahkan instrumen pilihan sesuai kuota paket (seperti XAUUSD atau EURUSD) lewat tombol Watchlist. Pair baru otomatis berstatus OFF di semua Time Cycle agar notifikasi tetap bersih.',
     points: [
       'Klik Alur Metode untuk melihat panduan visual HTF C2 → LTF CISD → Entry RR 1:2',
       'Gunakan tombol Refresh untuk menyinkronkan data pasar secara instan',

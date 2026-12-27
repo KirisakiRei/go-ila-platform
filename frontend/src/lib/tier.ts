@@ -169,9 +169,9 @@ export function tierMaxSymbols(tier?: string | null): number {
     case 'free':
       return 1
     case 'basic':
-      return 15
+      return 5
     default:
-      return -1
+      return 30
   }
 }
 
@@ -182,7 +182,7 @@ export function tierMaxSymbolsILA3(tier?: string | null): number {
     case 'basic':
       return 0
     default:
-      return -1
+      return 30
   }
 }
 

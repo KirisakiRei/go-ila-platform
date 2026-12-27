@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
@@ -30,6 +32,11 @@ type PairCatalogService interface {
 
 type pairCatalogService struct {
 	pairs repository.PairRepository
+
+	cacheMu       sync.RWMutex
+	cacheTTL      time.Duration
+	catalogCached *dto.PairCatalogResponse
+	catalogAt     time.Time
 }
 
 // NewPairCatalogService membuat layanan katalog pair publik.
@@ -37,7 +44,29 @@ func NewPairCatalogService(pairs repository.PairRepository) PairCatalogService {
 	return &pairCatalogService{pairs: pairs}
 }
 
+// WithPairCatalogCache mengaktifkan cache singkat untuk katalog pair publik.
+func WithPairCatalogCache(target PairCatalogService, ttl time.Duration) PairCatalogService {
+	if svc, ok := target.(*pairCatalogService); ok {
+		svc.cacheMu.Lock()
+		svc.cacheTTL = ttl
+		svc.catalogCached = nil
+		svc.catalogAt = time.Time{}
+		svc.cacheMu.Unlock()
+	}
+	return target
+}
+
 func (s *pairCatalogService) Catalog(ctx context.Context) (dto.PairCatalogResponse, error) {
+	if s.cacheTTL > 0 {
+		s.cacheMu.RLock()
+		if s.catalogCached != nil && time.Since(s.catalogAt) < s.cacheTTL {
+			out := *s.catalogCached
+			s.cacheMu.RUnlock()
+			return out, nil
+		}
+		s.cacheMu.RUnlock()
+	}
+
 	categories, err := s.pairs.ListCategories(ctx, true)
 	if err != nil {
 		return dto.PairCatalogResponse{}, err
@@ -51,7 +80,15 @@ func (s *pairCatalogService) Catalog(ctx context.Context) (dto.PairCatalogRespon
 		return dto.PairCatalogResponse{}, err
 	}
 
-	return buildPairCatalog(categories, groups, pairs), nil
+	res := buildPairCatalog(categories, groups, pairs)
+	if s.cacheTTL > 0 {
+		s.cacheMu.Lock()
+		cp := res
+		s.catalogCached = &cp
+		s.catalogAt = time.Now()
+		s.cacheMu.Unlock()
+	}
+	return res, nil
 }
 
 func (s *pairCatalogService) EnabledSymbols(ctx context.Context) ([]string, error) {

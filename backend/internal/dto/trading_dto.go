@@ -91,6 +91,7 @@ type SignalResponse struct {
 	ExpiresAt          time.Time `json:"expires_at"`
 	CanConfirm         bool      `json:"can_confirm"`
 	EligibleAccountIDs []string  `json:"eligible_account_ids,omitempty"`
+	ExecutedAccountIDs []string  `json:"executed_account_ids,omitempty"`
 	Delayed            bool      `json:"delayed"`
 	// Locked menandakan sinyal berada di luar kuota harian tier Free.
 	// Seluruh angka harga dan arah dikosongkan di server agar tidak bocor di klien.

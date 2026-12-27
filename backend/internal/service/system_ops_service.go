@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
 	"ila/backend/internal/audit"
@@ -61,6 +62,11 @@ type systemOpsService struct {
 	audit            AdminAudit
 	clock            func() time.Time
 	preRegisterStore PreRegisterCouponReader
+
+	statusMu       sync.RWMutex
+	statusTTL      time.Duration
+	statusCached   *dto.PublicStatus
+	statusCachedAt time.Time
 }
 
 // NewSystemOpsService merangkai layanan operasional sistem.
@@ -77,6 +83,17 @@ func NewSystemOpsService(store SystemStateStore, engines EngineReader, flags *se
 // WithPreRegisterCouponReader menempelkan pembaca kupon pra-peluncuran ke status publik.
 func (s *systemOpsService) WithPreRegisterCouponReader(reader PreRegisterCouponReader) *systemOpsService {
 	s.preRegisterStore = reader
+	return s
+}
+
+// WithStatusCache mengaktifkan cache singkat untuk GET /system/status agar lonjakan
+// polling ratusan klien tidak membebani Postgres dengan query identik berulang.
+func (s *systemOpsService) WithStatusCache(ttl time.Duration) *systemOpsService {
+	s.statusMu.Lock()
+	s.statusTTL = ttl
+	s.statusCached = nil
+	s.statusCachedAt = time.Time{}
+	s.statusMu.Unlock()
 	return s
 }
 
@@ -317,6 +334,16 @@ func (s *systemOpsService) AddSupportNote(ctx context.Context, actor AdminActor,
 
 // Status mengembalikan mode platform untuk halaman publik & dashboard.
 func (s *systemOpsService) Status(ctx context.Context) (*dto.PublicStatus, error) {
+	if s.statusTTL > 0 {
+		s.statusMu.RLock()
+		if s.statusCached != nil && time.Since(s.statusCachedAt) < s.statusTTL {
+			cp := *s.statusCached
+			s.statusMu.RUnlock()
+			return &cp, nil
+		}
+		s.statusMu.RUnlock()
+	}
+
 	state, err := s.store.State(ctx)
 	if err != nil {
 		return nil, err
@@ -351,6 +378,13 @@ func (s *systemOpsService) Status(ctx context.Context) (*dto.PublicStatus, error
 	}
 	if state.Mode != model.ModeNormal {
 		out.ExpectedEnd = state.ExpectedEnd
+	}
+	if s.statusTTL > 0 {
+		s.statusMu.Lock()
+		cp := *out
+		s.statusCached = &cp
+		s.statusCachedAt = time.Now()
+		s.statusMu.Unlock()
 	}
 	return out, nil
 }

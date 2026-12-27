@@ -594,12 +594,31 @@ func TestSignalsBlokirILA3UntukFreeBasicDanSaatUnderDev(t *testing.T) {
 		t.Fatalf("saat ILA3_UNDER_DEVELOPMENT aktif, ila-3.0 wajib disembunyikan untuk Plus, dapat %+v", listDev)
 	}
 
-	// Pioneer dan Admin/Superadmin tetap melihat sinyal & radar ILA 3.0 saat mode pengembangan aktif.
+	// Pioneer tanpa allowlist juga wajib disembunyikan saat ILA3_UNDER_DEVELOPMENT aktif.
+	pioneerBlockedUsers := newFakeUserRepo()
+	pioneerBlockedUsers.users["u1@contoh.id"] = newTestUser("pioneer")
+	svcPioneerBlocked := NewTradingService(
+		pioneerBlockedUsers,
+		&fakeSignalLister{signals: []model.Signal{sigILA2, sigILA3}, radar: []model.Signal{radarILA3}},
+		&fakePositionLister{},
+		&fakeUserSignalReader{status: map[string]*model.UserSignal{}},
+	).WithILA3UnderDev(func(context.Context) bool { return true })
+	svcPioneerBlocked.clock = func() time.Time { return now }
+	listPioneerBlocked, err := svcPioneerBlocked.Build().Signals(context.Background(), userIDTest, 50)
+	if err != nil {
+		t.Fatalf("pioneer non-beta under dev signals: %v", err)
+	}
+	if len(listPioneerBlocked) != 1 || listPioneerBlocked[0].SignalID != "sig-ila2" {
+		t.Fatalf("Pioneer tanpa allowlist wajib disembunyikan ila-3.0 saat under dev, dapat %+v", listPioneerBlocked)
+	}
+
+	// Pengguna allowlist beta dan Admin/Superadmin tetap melihat sinyal & radar ILA 3.0 saat mode pengembangan aktif.
 	for _, tc := range []struct {
 		name string
 		user *model.User
 	}{
-		{"pioneer", newTestUser("pioneer")},
+		{"pioneer-beta", func() *model.User { u := newTestUser("pioneer"); u.ILA3BetaAllowed = true; return u }()},
+		{"plus-beta", func() *model.User { u := newTestUser("plus"); u.ILA3BetaAllowed = true; return u }()},
 		{"admin", func() *model.User { u := newTestUser("plus"); u.Role = "admin"; return u }()},
 		{"superadmin", func() *model.User { u := newTestUser("free"); u.Role = "superadmin"; return u }()},
 	} {

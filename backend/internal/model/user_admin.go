@@ -116,13 +116,14 @@ func TierAllowsILA3(tier string) bool {
 }
 
 // UserCanBypassILA3UnderDev menandai pengguna yang tetap boleh mengakses ILA 3.0
-// saat flag ILA3_UNDER_DEVELOPMENT aktif (Pioneer, Admin, dan Superadmin).
-func UserCanBypassILA3UnderDev(role, tier string) bool {
+// saat flag ILA3_UNDER_DEVELOPMENT aktif (Admin, Superadmin, dan pengguna
+// yang diizinkan secara eksplisit lewat allowlist beta).
+func UserCanBypassILA3UnderDev(role string, betaAllowed bool) bool {
 	r := strings.ToLower(strings.TrimSpace(role))
 	if r == "admin" || r == "superadmin" {
 		return true
 	}
-	return strings.EqualFold(strings.TrimSpace(tier), TierPioneer)
+	return betaAllowed
 }
 
 // DefaultTierAccountLimit mengembalikan cadangan batas slot akun broker per tier.
@@ -148,7 +149,7 @@ func DefaultTierAccountLimit(tier string) int {
 func DefaultTierMaxSymbols(tier string) int {
 	switch {
 	case tier == TierPioneer || IsPlusTier(tier) || tier == TierUltimate:
-		return -1
+		return 30
 	case tier == TierBasic:
 		return 5
 	default:
@@ -160,7 +161,7 @@ func DefaultTierMaxSymbols(tier string) int {
 // Nilai -1 berarti semua pair katalog terbuka tanpa batas; 0 berarti tertutup.
 func DefaultTierMaxSymbolsILA3(tier string) int {
 	if IsPlusTier(tier) || tier == TierUltimate || tier == TierPioneer {
-		return -1
+		return 30
 	}
 	return 0
 }

@@ -165,8 +165,8 @@ function RadarWatchlistPreview({ lang }: { lang: PublicLang }) {
       location={isEN ? 'Trading → Radar & Signals' : 'Trading → Radar & Sinyal'}
       caption={
         isEN
-          ? 'Add up to 8 pairs via Watchlist, then click any pair card to open its chart and Setup History.'
-          : 'Tambahkan hingga 8 pair lewat tombol Watchlist, lalu klik kartu pair untuk membuka chart dan Riwayat Setup.'
+          ? 'Add pairs according to your plan quota via Watchlist, then click any pair card to open its chart and Setup History.'
+          : 'Tambahkan pair sesuai kuota paket lewat tombol Watchlist, lalu klik kartu pair untuk membuka chart dan Riwayat Setup.'
       }
       lang={lang}
     >

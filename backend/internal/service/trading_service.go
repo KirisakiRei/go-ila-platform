@@ -74,6 +74,12 @@ type batchUserSignalReader interface {
 	FindUserSignals(ctx context.Context, userID string, signalIDs []string) (map[string]model.UserSignal, error)
 }
 
+// executedAccountsBatchReader membaca daftar akun broker yang sudah mengklaim
+// atau menyelesaikan eksekusi untuk sekumpulan signal_id dalam satu query.
+type executedAccountsBatchReader interface {
+	ListExecutedAccountsBySignals(ctx context.Context, userID string, signalIDs []string) (map[string][]string, error)
+}
+
 // SignalSnapshotReader membaca arsip potongan candle historis per setup sinyal.
 type SignalSnapshotReader interface {
 	FindBySignalOrCanonical(ctx context.Context, signalID, canonicalID string) (*model.SignalCandleSnapshot, error)
@@ -181,7 +187,7 @@ func (s *tradingService) canAccessILA3(ctx context.Context, user *model.User, no
 	}
 	tier := effectiveTier(user, now)
 	if s.ila3UnderDev != nil && s.ila3UnderDev(ctx) {
-		return model.UserCanBypassILA3UnderDev(user.Role, tier)
+		return model.UserCanBypassILA3UnderDev(user.Role, user.ILA3BetaAllowed)
 	}
 	if user.Role == "admin" || user.Role == "superadmin" {
 		return true
@@ -339,20 +345,27 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 	rows = gabungan
 
 	var batchSignals map[string]model.UserSignal
-	if batcher, ok := s.userSignal.(batchUserSignalReader); ok && len(rows) > 0 {
-		ids := make([]string, 0, len(rows))
+	var execAccountsBySignal map[string][]string
+	if len(rows) > 0 {
+		ids := make([]string, len(rows))
 		for i := range rows {
-			if rows[i].SignalID != "" {
-				ids = append(ids, rows[i].SignalID)
+			ids[i] = rows[i].SignalID
+		}
+		if batchReader, ok := s.userSignal.(batchUserSignalReader); ok {
+			if loaded, batchErr := batchReader.FindUserSignals(ctx, userID, ids); batchErr == nil {
+				batchSignals = loaded
 			}
 		}
-		if loaded, batchErr := batcher.FindUserSignals(ctx, userID, ids); batchErr == nil {
-			batchSignals = loaded
+		if execReader, ok := s.userSignal.(executedAccountsBatchReader); ok {
+			if loaded, execErr := execReader.ListExecutedAccountsBySignals(ctx, userID, ids); execErr == nil {
+				execAccountsBySignal = loaded
+			}
 		}
 	}
 
 	var posBySignalID map[string]model.Position
 	var posByID map[string]model.Position
+	posAccountsBySignal := make(map[string][]string)
 	if s.positions != nil && len(rows) > 0 {
 		if userPositions, posErr := s.positions.ListByUser(ctx, userID, DefaultPositionLimit*2); posErr == nil && len(userPositions) > 0 {
 			posBySignalID = make(map[string]model.Position, len(userPositions))
@@ -365,6 +378,9 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 				if p.SourceSignalID != "" {
 					if _, exists := posBySignalID[p.SourceSignalID]; !exists {
 						posBySignalID[p.SourceSignalID] = p
+					}
+					if p.BrokerAccountID != "" {
+						posAccountsBySignal[p.SourceSignalID] = append(posAccountsBySignal[p.SourceSignalID], p.BrokerAccountID)
 					}
 				}
 			}
@@ -455,9 +471,37 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 		view.HtfSweep = parseHtfSweep(signal.HtfSweepJSON)
 		view.Cisd = parseCISD(signal.CisdJSON)
 
-		eligibleIDs := eligibleAccountsForSignal(cycleFilters, signal)
+		allEligibleIDs := eligibleAccountsForSignal(cycleFilters, signal)
+		executedSet := make(map[string]bool)
+		var executedList []string
+		addExecuted := func(accountID string) {
+			if accountID == "" || executedSet[accountID] {
+				return
+			}
+			executedSet[accountID] = true
+			executedList = append(executedList, accountID)
+		}
+		for _, accID := range posAccountsBySignal[signal.SignalID] {
+			addExecuted(accID)
+		}
+		for _, accID := range execAccountsBySignal[signal.SignalID] {
+			addExecuted(accID)
+		}
+		if us != nil && us.Status == model.SignalStatusConsumed && us.BrokerAccountID != "" {
+			addExecuted(us.BrokerAccountID)
+		}
+
+		eligibleIDs := make([]string, 0, len(allEligibleIDs))
+		for _, accID := range allEligibleIDs {
+			if !executedSet[accID] {
+				eligibleIDs = append(eligibleIDs, accID)
+			}
+		}
 		if len(eligibleIDs) > 0 {
 			view.EligibleAccountIDs = eligibleIDs
+		}
+		if len(executedList) > 0 {
+			view.ExecutedAccountIDs = executedList
 		}
 		if us != nil {
 			view.RejectReason = us.RejectReason
@@ -465,7 +509,8 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 			if us.Status == model.SignalStatusReadyToEntry {
 				view.Status = model.SignalStatusReadyToEntry
 				view.CanConfirm = signal.Status == model.SignalStatusReadyToEntry &&
-					now.Before(signal.ExpiresAt)
+					now.Before(signal.ExpiresAt) &&
+					(len(allEligibleIDs) == 0 || len(eligibleIDs) > 0)
 			} else if us.Status == model.SignalStatusOpportunity && now.Before(signal.ExpiresAt) {
 				view.Status = model.SignalStatusOpportunity
 			} else if us.Status == model.SignalStatusRejected {
@@ -478,12 +523,18 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 					now.Before(signal.ExpiresAt) &&
 					(runner.OverrideKuotaManual(runner.RejectReason(us.RejectReason)) || hasOtherEligible)
 			} else if us.Status == model.SignalStatusConsumed {
-				view.Status = model.SignalStatusConsumed
+				// Bila user punya akun eligible lain yang belum mengeksekusi sinyal
+				// ini dan sinyal masih hidup, tetap buka eksekusi untuk sisa akun.
+				if len(eligibleIDs) > 0 && signal.Status == model.SignalStatusReadyToEntry && now.Before(signal.ExpiresAt) {
+					view.Status = model.SignalStatusReadyToEntry
+					view.CanConfirm = true
+				} else {
+					view.Status = model.SignalStatusConsumed
+				}
 			}
 		} else if !delayed &&
 			tier != "free" &&
 			!isRadarSignalRow(signal) &&
-			matchedPos == nil &&
 			signal.Status == model.SignalStatusReadyToEntry &&
 			now.Before(signal.ExpiresAt) &&
 			len(eligibleIDs) > 0 {

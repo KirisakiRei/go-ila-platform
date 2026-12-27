@@ -85,6 +85,7 @@ type BacktestService struct {
 	zonaHari      *time.Location
 	clock         func() time.Time
 	engineVersion string
+	ila3UnderDev  func(ctx context.Context) bool
 	// antrean mengirim ID run baru ke worker. Buffernya kecil: bila penuh,
 	// worker akan tetap menemukannya lewat pemindaian berkala, jadi tidak ada
 	// job yang hilang karena buffer sesak.
@@ -104,6 +105,7 @@ type BacktestServiceDeps struct {
 	Logger        *slog.Logger
 	Clock         func() time.Time
 	EngineVersion string
+	ILA3UnderDev  func(ctx context.Context) bool
 }
 
 // NewBacktestService merangkai layanan backtest.
@@ -130,6 +132,7 @@ func NewBacktestService(deps BacktestServiceDeps) *BacktestService {
 		zonaHari:      waktuHarian(),
 		clock:         clock,
 		engineVersion: engineVer,
+		ila3UnderDev:  deps.ILA3UnderDev,
 		antrean:       make(chan string, 64),
 	}
 }
@@ -150,12 +153,14 @@ func (s *BacktestService) now() time.Time {
 
 // backtestHak mengumpulkan batas yang berlaku untuk seorang pengguna.
 type backtestHak struct {
-	Tier        string
-	Admin       bool
-	Allowed     bool
-	KuotaHarian int
-	BatasBulan  int
-	MaksAktif   int
+	Tier            string
+	Role            string
+	ILA3BetaAllowed bool
+	Admin           bool
+	Allowed         bool
+	KuotaHarian     int
+	BatasBulan      int
+	MaksAktif       int
 }
 
 // hakUntuk menghitung batas dari tier efektif dan PlanFeature, bukan dari kolom mentah.
@@ -169,23 +174,27 @@ func (s *BacktestService) hakUntuk(ctx context.Context, userID string) (backtest
 	}
 	if user.Role == "admin" || user.Role == "superadmin" {
 		return backtestHak{
-			Tier:        model.TierPlus,
-			Admin:       true,
-			Allowed:     true,
-			KuotaHarian: 0, // 0 berarti tanpa batas
-			BatasBulan:  BatasBulanPlus,
-			MaksAktif:   MaksJobBersamaanPerAdmin,
+			Tier:            model.TierPlus,
+			Role:            user.Role,
+			ILA3BetaAllowed: user.ILA3BetaAllowed,
+			Admin:           true,
+			Allowed:         true,
+			KuotaHarian:     0, // 0 berarti tanpa batas
+			BatasBulan:      BatasBulanPlus,
+			MaksAktif:       MaksJobBersamaanPerAdmin,
 		}, nil
 	}
 
 	// Sejak Pricing v2, fitur Backtest dipindahkan khusus Admin/Superadmin.
 	tier := effectiveTier(user, s.now())
 	return backtestHak{
-		Tier:        tier,
-		Allowed:     false,
-		KuotaHarian: 0,
-		BatasBulan:  BatasBulanFree,
-		MaksAktif:   MaksJobAktifPerUser,
+		Tier:            tier,
+		Role:            user.Role,
+		ILA3BetaAllowed: user.ILA3BetaAllowed,
+		Allowed:         false,
+		KuotaHarian:     0,
+		BatasBulan:      BatasBulanFree,
+		MaksAktif:       MaksJobAktifPerUser,
 	}, nil
 }
 
@@ -383,17 +392,6 @@ func (s *BacktestService) Buat(ctx context.Context, userID string, req dto.Backt
 		sampai = time.Unix(rentang.Selesai, 0).UTC()
 	}
 
-	tanggal := s.now().In(s.zonaHari).Format("2006-01-02")
-	pakaiKuota := !hak.Admin && hak.KuotaHarian > 0
-	if pakaiKuota {
-		if err := s.runs.KlaimKuota(ctx, userID, tanggal, hak.KuotaHarian); err != nil {
-			if err == repository.ErrKuotaHabis {
-				return dto.BacktestRunResponse{}, fmt.Errorf("%w: jatah backtest hari ini sudah habis", apperror.ErrTooManyRequests)
-			}
-			return dto.BacktestRunResponse{}, err
-		}
-	}
-
 	strategyName := strings.ToLower(strings.TrimSpace(req.Strategy))
 	if strategyName == "" {
 		strategyName = "ila-2.0"
@@ -404,10 +402,24 @@ func (s *BacktestService) Buat(ctx context.Context, userID string, req dto.Backt
 		strategyVer = ila.Version
 		engineVer = s.versiEngine()
 	case "ila-3.0":
+		if s.ila3UnderDev != nil && s.ila3UnderDev(ctx) && !model.UserCanBypassILA3UnderDev(hak.Role, hak.ILA3BetaAllowed) {
+			return dto.BacktestRunResponse{}, fmt.Errorf("%w: ILA 3.0 sedang dalam tahap pengembangan", apperror.ErrForbidden)
+		}
 		strategyVer = ila3.Version
 		engineVer = ila3.EngineVersion
 	default:
 		return dto.BacktestRunResponse{}, fmt.Errorf("%w: strategi %q tidak didukung", apperror.ErrBadRequest, req.Strategy)
+	}
+
+	tanggal := s.now().In(s.zonaHari).Format("2006-01-02")
+	pakaiKuota := !hak.Admin && hak.KuotaHarian > 0
+	if pakaiKuota {
+		if err := s.runs.KlaimKuota(ctx, userID, tanggal, hak.KuotaHarian); err != nil {
+			if err == repository.ErrKuotaHabis {
+				return dto.BacktestRunResponse{}, fmt.Errorf("%w: jatah backtest hari ini sudah habis", apperror.ErrTooManyRequests)
+			}
+			return dto.BacktestRunResponse{}, err
+		}
 	}
 
 	run := &model.BacktestRun{

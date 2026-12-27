@@ -112,7 +112,7 @@ describe('CallEntryAlertBanner multi-account execution', () => {
 
     const select = screen.getByLabelText('Pilih akun eksekusi')
     await user.selectOptions(select, 'acc-2')
-    await user.click(screen.getByRole('button', { name: /Eksekusi Order Sekarang/i }))
+    await user.click(screen.getByRole('button', { name: /Eksekusi di Binance Live/i }))
 
     expect(issueMutateAsync).toHaveBeenCalledWith({
       signalID: 'sig-btc-1',
@@ -122,5 +122,52 @@ describe('CallEntryAlertBanner multi-account execution', () => {
       token: 'tok-123',
       brokerAccountID: 'acc-2',
     })
+
+    // Setelah acc-2 dieksekusi, dropdown hilang karena tinggal 1 akun (acc-1) yang masih bisa dieksekusi.
+    expect(screen.queryByLabelText('Pilih akun eksekusi')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Eksekusi di ryn-mt/i })).toBeEnabled()
+  })
+
+  it('executes all remaining eligible accounts when "Semua akun tersisa" is selected', async () => {
+    issueMutateAsync
+      .mockResolvedValueOnce({ token: 'tok-1', can_confirm: true })
+      .mockResolvedValueOnce({ token: 'tok-2', can_confirm: true })
+    confirmMutateAsync
+      .mockResolvedValueOnce({ status: 'CONSUMED', message: 'OK 1' })
+      .mockResolvedValueOnce({ status: 'CONSUMED', message: 'OK 2' })
+
+    const sig: Signal = {
+      signal_id: 'sig-btc-all',
+      symbol: 'BTCUSDT',
+      strategy_version: 'ila-2.0',
+      engine_version: '2.0',
+      htf: 'H1',
+      ltf: 'M5',
+      direction: 'BUY',
+      entry_price: 67000,
+      stop_loss: 66671.3,
+      take_profit: 67657.4,
+      risk_reward: 2.0,
+      status: 'READY_TO_ENTRY',
+      summary: 'CISD valid',
+      next_action: 'Entry',
+      reject_reason: '',
+      published_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+      can_confirm: true,
+      delayed: false,
+      eligible_account_ids: ['acc-1', 'acc-2'],
+    }
+
+    const user = userEvent.setup()
+    render(<CallEntryAlertBanner signals={[sig]} />)
+
+    const select = screen.getByLabelText('Pilih akun eksekusi')
+    await user.selectOptions(select, '__ALL__')
+    await user.click(screen.getByRole('button', { name: /Eksekusi di 2 Akun/i }))
+
+    expect(issueMutateAsync).toHaveBeenCalledTimes(2)
+    expect(confirmMutateAsync).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(/Order terkirim ke 2\/2 akun/i)).toBeInTheDocument()
   })
 })

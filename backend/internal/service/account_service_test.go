@@ -627,31 +627,44 @@ func TestILA3UnderDevelopmentBlocksPlusAllowsPioneerAndAdmin(t *testing.T) {
 		})
 	}
 
-	// 1. User Plus harus lihat status under_development dan ditolak saat Subscribe ila-3.0.
-	svcPlus := makeSvc(newTestUser("plus"))
-	listPlus, err := svcPlus.Strategies(context.Background(), userIDTest)
-	if err != nil {
-		t.Fatalf("strategies plus: %v", err)
-	}
-	for _, st := range listPlus {
-		if st.Version == "ila-3.0" && (st.Status != "under_development" || st.Available) {
-			t.Fatalf("Plus saat under dev harus under_development & unavailable, dapat %+v", st)
+	// 1. User Plus & Pioneer tanpa allowlist harus lihat status under_development dan ditolak saat Subscribe ila-3.0.
+	for _, tc := range []struct {
+		name string
+		user *model.User
+	}{
+		{"plus", newTestUser("plus")},
+		{"pioneer-non-beta", newTestUser("pioneer")},
+	} {
+		svc := makeSvc(tc.user)
+		list, err := svc.Strategies(context.Background(), userIDTest)
+		if err != nil {
+			t.Fatalf("strategies %s: %v", tc.name, err)
+		}
+		for _, st := range list {
+			if st.Version == "ila-3.0" && (st.Status != "under_development" || st.Available) {
+				t.Fatalf("%s saat under dev harus under_development & unavailable, dapat %+v", tc.name, st)
+			}
+		}
+		if _, err := svc.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{
+			Symbol: "XAUUSD", Strategy: "ila-3.0",
+		}); !errors.Is(err, apperror.ErrForbidden) {
+			t.Fatalf("%s subscribe ila-3.0 saat under dev harus Forbidden, dapat %v", tc.name, err)
 		}
 	}
-	if _, err := svcPlus.Subscribe(context.Background(), userIDTest, dto.CreateSubscriptionRequest{
-		Symbol: "XAUUSD", Strategy: "ila-3.0",
-	}); !errors.Is(err, apperror.ErrForbidden) {
-		t.Fatalf("Plus subscribe ila-3.0 saat under dev harus Forbidden, dapat %v", err)
-	}
 
-	// 2. Pioneer & Admin tetap dapat status aktif dan boleh Subscribe ila-3.0.
+	// 2. Pengguna allowlist (ILA3BetaAllowed=true) & Admin tetap dapat status aktif dan boleh Subscribe ila-3.0.
+	pioneerBeta := newTestUser("pioneer")
+	pioneerBeta.ILA3BetaAllowed = true
+	plusBeta := newTestUser("plus")
+	plusBeta.ILA3BetaAllowed = true
 	adminUser := newTestUser("plus")
 	adminUser.Role = "admin"
 	for _, tc := range []struct {
 		name string
 		user *model.User
 	}{
-		{"pioneer", newTestUser("pioneer")},
+		{"pioneer-beta", pioneerBeta},
+		{"plus-beta", plusBeta},
 		{"admin", adminUser},
 	} {
 		svc := makeSvc(tc.user)

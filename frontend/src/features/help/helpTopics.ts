@@ -117,7 +117,7 @@ export const QUICK_START_ID: QuickStartItem[] = [
   {
     step: 3,
     title: 'Pilih pair di Radar & Sinyal',
-    detail: 'Masukkan hingga 8 instrumen ke Watchlist lalu nyalakan pantauan sesuai kebutuhan.',
+    detail: 'Masukkan instrumen pilihan sesuai kuota paket ke Watchlist lalu nyalakan pantauan sesuai kebutuhan.',
     topicSlug: 'radar-sinyal',
     appRoute: '/sinyal?watchlist=1',
   },
@@ -148,7 +148,7 @@ export const QUICK_START_EN: QuickStartItem[] = [
   {
     step: 3,
     title: 'Pick pairs in Radar & Signals',
-    detail: 'Add up to 8 instruments to your Watchlist and enable the cycles you want to follow.',
+    detail: 'Add instruments within your plan quota to your Watchlist and enable the cycles you want to follow.',
     topicSlug: 'radar-sinyal',
     appRoute: '/sinyal?watchlist=1',
   },
@@ -232,7 +232,7 @@ Agar sinyal baru, persetujuan mode Manual, dan pembaruan posisi langsung masuk k
     appRoute: '/sinyal',
     appActionLabel: 'Buka Radar & Sinyal',
     highlights: [
-      'Mengelola Watchlist hingga 8 instrumen pilihan',
+      'Mengelola Watchlist instrumen sesuai kuota paket Anda',
       'Kapan sebuah setup berubah menjadi sinyal entry valid',
       'Perbedaan penting antara Riwayat Setup Sinyal dan halaman Posisi & Eksekusi',
     ],
@@ -253,7 +253,7 @@ Agar sinyal baru, persetujuan mode Manual, dan pembaruan posisi langsung masuk k
     ],
     contentMd: `## 1. Mengelola Watchlist dan kartu pair
 
-Di halaman **Radar & Sinyal**, klik tombol **Watchlist** untuk memilih hingga **8 instrumen** favorit Anda seperti XAUUSD, EURUSD, atau pair lain yang tersedia.
+Di halaman **Radar & Sinyal**, klik tombol **Watchlist** untuk memilih instrumen favorit Anda sesuai kuota paket (seperti XAUUSD, EURUSD, atau pair lain yang tersedia).
 
 - Setiap pair yang baru ditambahkan otomatis dalam keadaan **OFF** di semua Time Cycle agar notifikasi tidak langsung ramai.
 - Klik salah satu kartu pair untuk membuka chart lengkap, progres timeframe besar ke timeframe kecil, serta **Riwayat Setup Sinyal** khusus untuk pair dan Time Cycle tersebut.
@@ -820,14 +820,14 @@ To receive instant signal notifications, Manual approval prompts, and position u
     appRoute: '/sinyal',
     appActionLabel: 'Open Radar & Signals',
     highlights: [
-      'Managing up to 8 pairs in your Watchlist',
+      'Managing pairs in your Watchlist within your plan quota',
       'When a market setup becomes a confirmed entry signal',
       'Why Signal Setup History can differ from your Positions page',
     ],
     keywords: ['radar', 'signal', 'watchlist', 'ila 2.0', 'ila 3.0', 'strategy', 'cisd', 'sweep', 'running', 'tp', 'sl', 'break even'],
     contentMd: `## 1. Managing your Watchlist and pair cards
 
-On **Radar & Signals**, click **Watchlist** to pick up to **8 instruments** such as XAUUSD or EURUSD.
+On **Radar & Signals**, click **Watchlist** to pick instruments within your plan quota such as XAUUSD or EURUSD.
 
 - Newly added pairs start **OFF** across all Time Cycles so your alerts stay clean until you turn them on.
 - Click any pair card to open its live chart, higher-to-lower timeframe progress, and **Signal Setup History** filtered for that pair and Time Cycle.

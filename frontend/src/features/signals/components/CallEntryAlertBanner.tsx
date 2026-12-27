@@ -14,6 +14,13 @@ import { useAccounts, useConfirmApproval, useDeclineApproval, useIssueApproval }
 import { cn } from '@/lib/utils'
 import type { Signal } from '@/types/api'
 import { getCycleBadge } from '../lib/status'
+import {
+  ALL_REMAINING_ACCOUNTS,
+  ExecutionAccountPicker,
+  executeAccountsForSignal,
+  formatBatchOutcomeMessage,
+  sortEligibleAccounts,
+} from './ExecutionAccountPicker'
 import { TimeframeBadge } from './TimeframeBadge'
 
 const CRYPTO_BASES = [
@@ -123,6 +130,7 @@ export function CallEntryAlertBanner({
 
   return (
     <SingleCallEntryCard
+      key={activeSignal.signal_id}
       signal={activeSignal}
       totalEntries={activeEntries.length}
       currentIndex={safeIndex}
@@ -150,24 +158,44 @@ function SingleCallEntryCard({
   const tolak = useDeclineApproval()
   const accountsQuery = useAccounts()
 
+  const [executedLocalIds, setExecutedLocalIds] = useState<string[]>([])
+  const [executingProgress, setExecutingProgress] = useState<{ current: number; total: number } | null>(null)
+  const [feedback, setFeedback] = useState<{ text: string; hasError: boolean } | null>(null)
+
+  const executedSet = useMemo(() => {
+    const s = new Set<string>(signal.executed_account_ids ?? [])
+    for (const id of executedLocalIds) s.add(id)
+    return s
+  }, [signal.executed_account_ids, executedLocalIds])
+
   const eligibleAccounts = useMemo(() => {
     const all = accountsQuery.data ?? []
     const ids = signal.eligible_account_ids
     if (ids && ids.length > 0) {
       const idSet = new Set(ids)
-      return all.filter((acc) => acc.is_active && idSet.has(acc.id))
+      const remaining = all.filter((acc) => acc.is_active && idSet.has(acc.id) && !executedSet.has(acc.id))
+      return sortEligibleAccounts(remaining)
     }
     return []
-  }, [accountsQuery.data, signal.eligible_account_ids])
+  }, [accountsQuery.data, signal.eligible_account_ids, executedSet])
 
   const [selectedAccountId, setSelectedAccountId] = useState<string>('')
-  const effectiveAccountId = useMemo(() => {
-    if (eligibleAccounts.length === 0) return undefined
+  const effectiveSelection = useMemo(() => {
+    if (eligibleAccounts.length === 0) return ''
+    if (selectedAccountId === ALL_REMAINING_ACCOUNTS && eligibleAccounts.length > 1) {
+      return ALL_REMAINING_ACCOUNTS
+    }
     if (selectedAccountId && eligibleAccounts.some((a) => a.id === selectedAccountId)) {
       return selectedAccountId
     }
-    return eligibleAccounts[0]?.id
+    return eligibleAccounts[0]?.id ?? ''
   }, [eligibleAccounts, selectedAccountId])
+
+  const selectedAccount = useMemo(
+    () => eligibleAccounts.find((a) => a.id === effectiveSelection),
+    [eligibleAccounts, effectiveSelection],
+  )
+  const isAllSelected = effectiveSelection === ALL_REMAINING_ACCOUNTS && eligibleAccounts.length > 1
 
   const [sekarang, setSekarang] = useState(() => Date.now())
   useEffect(() => {
@@ -178,8 +206,11 @@ function SingleCallEntryCard({
   }, [signal.expires_at])
 
   const sisa = sisaWaktu(signal.expires_at, sekarang)
-  const sibuk = issue.isPending || konfirmasi.isPending || tolak.isPending
-  const bisaDieksekusi = signal.can_confirm && !sisa.habis
+  const allAccountsDone =
+    (signal.eligible_account_ids?.length ?? 0) > 0 && eligibleAccounts.length === 0
+  const sibuk =
+    executingProgress !== null || issue.isPending || konfirmasi.isPending || tolak.isPending
+  const bisaDieksekusi = signal.can_confirm && !sisa.habis && !allAccountsDone
 
   const cycle = getCycleBadge(signal.strategy_version, signal.htf, signal.ltf)
   const digits = priceDigits(signal.symbol, signal.entry_price)
@@ -199,33 +230,84 @@ function SingleCallEntryCard({
   )
 
   const eksekusi = async () => {
-    const hasil = await issue.mutateAsync(
-      effectiveAccountId
-        ? { signalID: signal.signal_id, brokerAccountID: effectiveAccountId }
-        : signal.signal_id,
-    )
-    if (!hasil.can_confirm) return
-    await konfirmasi.mutateAsync(
-      effectiveAccountId
-        ? { token: hasil.token, brokerAccountID: effectiveAccountId }
-        : hasil.token,
-    )
-    onSelesai?.()
+    setFeedback(null)
+    const targets = isAllSelected
+      ? eligibleAccounts
+      : selectedAccount
+        ? [selectedAccount]
+        : []
+
+    if (targets.length === 0) {
+      const hasil = await issue.mutateAsync(signal.signal_id)
+      if (!hasil.can_confirm) return
+      const res = await konfirmasi.mutateAsync(hasil.token)
+      setFeedback({
+        text: res.message || 'Eksekusi terkirim. Status akhir mengikuti broker.',
+        hasError: res.status === 'REJECTED',
+      })
+      onSelesai?.()
+      return
+    }
+
+    setExecutingProgress({ current: 1, total: targets.length })
+    try {
+      const outcome = await executeAccountsForSignal(
+        signal.signal_id,
+        targets,
+        (arg) => issue.mutateAsync(arg),
+        (arg) => konfirmasi.mutateAsync(arg),
+        (current, total) => setExecutingProgress({ current, total }),
+      )
+      if (outcome.succeededIDs.length > 0) {
+        setExecutedLocalIds((prev) => Array.from(new Set([...prev, ...outcome.succeededIDs])))
+        setSelectedAccountId('')
+      }
+      setFeedback(formatBatchOutcomeMessage(outcome, targets.length))
+      if (outcome.succeededIDs.length > 0) {
+        onSelesai?.()
+      }
+    } finally {
+      setExecutingProgress(null)
+    }
   }
 
   const lewati = async () => {
+    setFeedback(null)
     const hasil = await issue.mutateAsync(
-      effectiveAccountId
-        ? { signalID: signal.signal_id, brokerAccountID: effectiveAccountId }
+      selectedAccount
+        ? { signalID: signal.signal_id, brokerAccountID: selectedAccount.id }
         : signal.signal_id,
     )
-    if (!hasil.token) return
-    await tolak.mutateAsync(hasil.token)
+    if (!hasil.token) {
+      if (hasil.blocked_reason) {
+        setFeedback({ text: hasil.blocked_reason, hasError: true })
+      }
+      return
+    }
+    const res = await tolak.mutateAsync(hasil.token)
+    setFeedback({ text: res.message || 'Sinyal dilewati.', hasError: false })
     onSelesai?.()
   }
 
-  const blokir = issue.data && !issue.data.can_confirm ? issue.data.blocked_reason : ''
-  const pesan = konfirmasi.data?.message ?? konfirmasi.error?.message ?? tolak.data?.message ?? tolak.error?.message
+  const actionLabel = executingProgress
+    ? executingProgress.total > 1
+      ? `Mengirim ${executingProgress.current}/${executingProgress.total}...`
+      : 'Mengirim order...'
+    : isAllSelected
+      ? `Eksekusi di ${eligibleAccounts.length} Akun`
+      : selectedAccount
+        ? `Eksekusi di ${selectedAccount.label}`
+        : 'Eksekusi Order Sekarang'
+
+  const blokir = !feedback && issue.data && !issue.data.can_confirm ? issue.data.blocked_reason : ''
+  const pesan =
+    feedback?.text ??
+    konfirmasi.data?.message ??
+    konfirmasi.error?.message ??
+    tolak.data?.message ??
+    tolak.error?.message
+  const pesanError =
+    feedback?.hasError ?? (konfirmasi.isError || tolak.isError || konfirmasi.data?.status === 'REJECTED')
 
   return (
     <Card className="relative overflow-hidden border border-border bg-card shadow-sm">
@@ -360,24 +442,24 @@ function SingleCallEntryCard({
             <span>Terbit: {formatDualDateTime(signal.published_at)}</span>
             <span>·</span>
             <span>Konfirmasi: LTF CISD Valid</span>
+            {executedSet.size > 0 && (
+              <>
+                <span>·</span>
+                <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                  Terkirim ke {executedSet.size} akun
+                </span>
+              </>
+            )}
           </div>
 
           <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row sm:items-center">
-            {eligibleAccounts.length > 1 && (
-              <select
-                aria-label="Pilih akun eksekusi"
-                value={effectiveAccountId ?? ''}
-                disabled={sibuk}
-                onChange={(e) => setSelectedAccountId(e.target.value)}
-                className="h-10 w-full rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-ring sm:h-8 sm:w-auto"
-              >
-                {eligibleAccounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.label} ({acc.mode === 'auto' ? 'Auto' : 'Manual'})
-                  </option>
-                ))}
-              </select>
-            )}
+            <ExecutionAccountPicker
+              accounts={eligibleAccounts}
+              executedCount={executedSet.size}
+              value={effectiveSelection}
+              onChange={setSelectedAccountId}
+              disabled={sibuk}
+            />
 
             <Button
               size="sm"
@@ -397,12 +479,12 @@ function SingleCallEntryCard({
               onClick={() => void eksekusi()}
               className="h-10 w-full gap-1.5 px-4 text-xs font-semibold shadow-sm sm:h-8 sm:w-auto"
             >
-              {konfirmasi.isPending || issue.isPending ? (
+              {executingProgress !== null || konfirmasi.isPending || issue.isPending ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Check className="h-3.5 w-3.5" />
               )}
-              Eksekusi Order Sekarang
+              {actionLabel}
             </Button>
           </div>
         </div>
@@ -416,7 +498,14 @@ function SingleCallEntryCard({
         )}
 
         {pesan && (
-          <div className="rounded-md bg-muted px-3 py-2 text-xs border border-border text-foreground">
+          <div
+            className={cn(
+              'rounded-md px-3 py-2 text-xs border',
+              pesanError
+                ? 'border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-300'
+                : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300',
+            )}
+          >
             {pesan}
           </div>
         )}

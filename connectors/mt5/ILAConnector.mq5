@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.28"
+#property version   "1.29"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -304,6 +304,17 @@ void SendHeartbeat(const bool includeSymbols)
    double equity = AccountInfoDouble(ACCOUNT_EQUITY);
    int openCount = PositionsTotal();
 
+   // Gunakan ping broker asli dari terminal MT5 (mikrodetik -> milidetik), bukan HTTP RTT server.
+   long pingUs = TerminalInfoInteger(TERMINAL_PING_LAST);
+   int brokerPingMS = 0;
+   if(pingUs > 0)
+   {
+      brokerPingMS = (int)((pingUs + 500) / 1000);
+      if(brokerPingMS < 1)
+         brokerPingMS = 1;
+   }
+   g_lastLatencyMS = brokerPingMS;
+
    string body = StringFormat(
       "{\"device_name\":\"MT5-%I64d\",\"broker_login\":\"%I64d\",\"broker_server\":\"%s\",\"currency\":\"%s\",\"latency_ms\":%d,\"balance\":%.2f,\"equity\":%.2f,\"open_positions_count\":%d",
       login, login, JsonEscape(server), JsonEscape(currency), g_lastLatencyMS, balance, equity, openCount
@@ -318,7 +329,6 @@ void SendHeartbeat(const bool includeSymbols)
    int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/heartbeat", body, 5000, resp, lat);
    if(code == 200)
    {
-      g_lastLatencyMS = lat;
       g_lastHeartbeat = TimeGMT();
       ResetAuthBackoff();
       if(login > 0)

@@ -6,10 +6,10 @@ Folder `ila3/` adalah **salinan mandiri** aturan trading **New ILA 3.0 (v1)** (Q
 |---|---|
 | Repo asal | `go-trade` (engine live `engine3`, VPS 1) |
 | Path asal | `pkg/ila3` |
-| Commit SHA | `24bf3a1164e2b7a65a26a1f33edc53e4c8d70fd5` |
-| Versi aturan | `ila-3.0-v3.1.0` |
-| Acuan dokumen | `go-trade/New ILA 3.0/*.md` (termasuk 4 klarifikasi RnD: 1B, 2A, 3A, 4A) |
-| Disalin pada | 2026-12-25 |
+| Commit SHA | `2d6080f1e86a3aee447f5cc5dfea4c5b35a9a554` |
+| Versi aturan | `ila-3.0-v3.2.0` |
+| Acuan dokumen | `go-trade/New ILA 3.0/*.md` (termasuk 4 klarifikasi RnD: 1A, 2A, 3A, 4A) |
+| Disalin pada | 2026-12-27 |
 
 ## Pemisahan dari ILA 2.0
 

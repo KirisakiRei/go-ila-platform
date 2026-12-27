@@ -1,12 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Badge, Button, PageHeader, Section, Skeleton } from '@/components/ui'
 import { approvalApi } from '@/lib/api'
-import { queryKeys } from '@/lib/queries'
+import { queryKeys, useAccounts } from '@/lib/queries'
 import { ApiError } from '@/lib/api-error'
 import { formatDateTime, formatNumber } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
+import {
+  ALL_REMAINING_ACCOUNTS,
+  ExecutionAccountPicker,
+  executeAccountsForSignal,
+  formatBatchOutcomeMessage,
+  sortEligibleAccounts,
+} from '@/features/signals/components/ExecutionAccountPicker'
 
 /**
  * pesanTautanGagal menerjemahkan kegagalan token menjadi kalimat yang bisa
@@ -69,6 +76,9 @@ export default function ApprovePage() {
   const [hasil, setHasil] = useState<string | null>(null)
   const [galat, setGalat] = useState<string | null>(null)
   const [sekarang, setSekarang] = useState(() => Date.now())
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('')
+  const [batchPending, setBatchPending] = useState(false)
+  const accountsQuery = useAccounts()
 
   useEffect(() => {
     const id = window.setInterval(() => setSekarang(Date.now()), 1000)
@@ -84,10 +94,10 @@ export default function ApprovePage() {
   })
 
   const confirm = useMutation({
-    mutationFn: () => approvalApi.confirm(token),
+    mutationFn: (brokerAccountID?: string) => approvalApi.confirm(token, brokerAccountID),
     onSuccess: (res) => {
       setHasil(res.message || 'Entry dikonfirmasi.')
-      void qc.invalidateQueries({ queryKey: queryKeys.signals(50) })
+      void qc.invalidateQueries({ queryKey: ['signals'] })
       void qc.invalidateQueries({ queryKey: queryKeys.positions(100) })
     },
     onError: (err) => setGalat(err instanceof ApiError ? err.message : 'Konfirmasi gagal.'),
@@ -147,12 +157,98 @@ export default function ApprovePage() {
     )
   }
 
+  const eligibleAccounts = useMemo(() => {
+    const all = accountsQuery.data ?? []
+    const ids = data?.eligible_account_ids
+    if (!ids || ids.length === 0) return []
+    const idSet = new Set(ids)
+    return sortEligibleAccounts(all.filter((acc) => acc.is_active && idSet.has(acc.id)))
+  }, [accountsQuery.data, data?.eligible_account_ids])
+
+  const effectiveSelection = useMemo(() => {
+    if (eligibleAccounts.length === 0) return ''
+    if (selectedAccountId === ALL_REMAINING_ACCOUNTS && eligibleAccounts.length > 1) {
+      return ALL_REMAINING_ACCOUNTS
+    }
+    if (selectedAccountId && eligibleAccounts.some((a) => a.id === selectedAccountId)) {
+      return selectedAccountId
+    }
+    return data?.broker_account_id && eligibleAccounts.some((a) => a.id === data.broker_account_id)
+      ? data.broker_account_id
+      : (eligibleAccounts[0]?.id ?? '')
+  }, [eligibleAccounts, selectedAccountId, data?.broker_account_id])
+
+  const selectedAccount = eligibleAccounts.find((a) => a.id === effectiveSelection)
+  const isAllSelected = effectiveSelection === ALL_REMAINING_ACCOUNTS && eligibleAccounts.length > 1
+
   if (!data) return null
 
   const digits = priceDigits(data.symbol, data.entry_price)
   const expMs = new Date(data.expires_at).getTime()
   const sisaDetik = Number.isFinite(expMs) ? Math.max(0, Math.floor((expMs - sekarang) / 1000)) : null
   const sudahHabis = sisaDetik !== null && sisaDetik <= 0
+
+  const handleConfirm = async () => {
+    setGalat(null)
+    if (!isAllSelected) {
+      confirm.mutate(selectedAccount?.id)
+      return
+    }
+    setBatchPending(true)
+    try {
+      // Pakai token deep-link untuk akun pertama, lalu terbitkan token baru untuk sisa akun.
+      const [first, ...rest] = eligibleAccounts
+      const outcome: {
+        succeededIDs: string[]
+        succeededLabels: string[]
+        failures: { accountID: string; label: string; reason: string }[]
+      } = { succeededIDs: [], succeededLabels: [], failures: [] }
+      if (first) {
+        try {
+          const res = await approvalApi.confirm(token, first.id)
+          if (res.status === 'REJECTED') {
+            outcome.failures.push({ accountID: first.id, label: first.label, reason: res.message || 'Order ditolak.' })
+          } else {
+            outcome.succeededIDs.push(first.id)
+            outcome.succeededLabels.push(first.label)
+          }
+        } catch (err) {
+          outcome.failures.push({
+            accountID: first.id,
+            label: first.label,
+            reason: err instanceof ApiError ? err.message : 'Konfirmasi gagal.',
+          })
+        }
+      }
+      if (rest.length > 0) {
+        const restOutcome = await executeAccountsForSignal(
+          data.signal_id,
+          rest,
+          ({ signalID, brokerAccountID }) => approvalApi.issue(signalID, brokerAccountID),
+          ({ token: tok, brokerAccountID }) => approvalApi.confirm(tok, brokerAccountID),
+        )
+        outcome.succeededIDs.push(...restOutcome.succeededIDs)
+        outcome.succeededLabels.push(...restOutcome.succeededLabels)
+        outcome.failures.push(...restOutcome.failures)
+      }
+      void qc.invalidateQueries({ queryKey: ['signals'] })
+      void qc.invalidateQueries({ queryKey: queryKeys.positions(100) })
+      const summary = formatBatchOutcomeMessage(outcome, eligibleAccounts.length)
+      if (outcome.succeededIDs.length > 0) {
+        setHasil(summary.text)
+      } else {
+        setGalat(summary.text)
+      }
+    } finally {
+      setBatchPending(false)
+    }
+  }
+
+  const confirmLabel = isAllSelected
+    ? `Eksekusi di ${eligibleAccounts.length} Akun`
+    : selectedAccount
+      ? `Eksekusi di ${selectedAccount.label}`
+      : 'Konfirmasi entry'
 
   return (
     <>
@@ -193,30 +289,42 @@ export default function ApprovePage() {
           {galat && <Alert variant="destructive">{galat}</Alert>}
 
           {data.can_confirm && (
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Button
-                className="h-11 flex-1 sm:h-10"
-                disabled={sudahHabis}
-                isLoading={confirm.isPending}
-                onClick={() => {
-                  setGalat(null)
-                  confirm.mutate()
-                }}
-              >
-                Konfirmasi entry
-              </Button>
-              <Button
-                variant="outline"
-                className="h-11 flex-1 sm:h-10"
-                disabled={sudahHabis}
-                isLoading={decline.isPending}
-                onClick={() => {
-                  setGalat(null)
-                  decline.mutate()
-                }}
-              >
-                Tolak
-              </Button>
+            <div className="flex flex-col gap-3">
+              {eligibleAccounts.length > 1 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Akun tujuan eksekusi
+                  </span>
+                  <ExecutionAccountPicker
+                    accounts={eligibleAccounts}
+                    value={effectiveSelection}
+                    onChange={setSelectedAccountId}
+                    disabled={sudahHabis || confirm.isPending || batchPending || decline.isPending}
+                  />
+                </div>
+              )}
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Button
+                  className="h-11 flex-1 sm:h-10"
+                  disabled={sudahHabis || batchPending}
+                  isLoading={confirm.isPending || batchPending}
+                  onClick={() => void handleConfirm()}
+                >
+                  {confirmLabel}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-11 flex-1 sm:h-10"
+                  disabled={sudahHabis || batchPending}
+                  isLoading={decline.isPending}
+                  onClick={() => {
+                    setGalat(null)
+                    decline.mutate()
+                  }}
+                >
+                  Lewati
+                </Button>
+              </div>
             </div>
           )}
         </div>

@@ -45,16 +45,18 @@ type Config struct {
 	// Kosong berarti mengikuti PublicURL.
 	APIURL string
 
-	DBDSN           string
-	DBMaxIdleConns  int
-	DBMaxOpenConns  int
-	DBConnMaxLife   time.Duration
-	DBAutoMigrate   bool
-	JWTSecret       string
-	JWTExpiry       time.Duration
-	AllowedOrigins  []string
-	ShutdownTimeout time.Duration
-	LogLevel        string
+	DBDSN                string
+	DBMaxIdleConns       int
+	DBMaxOpenConns       int
+	DBConnMaxLife        time.Duration
+	DBAutoMigrate        bool
+	StreamMaxStreams     int
+	StreamMaxSubscribers int
+	JWTSecret            string
+	JWTExpiry            time.Duration
+	AllowedOrigins       []string
+	ShutdownTimeout      time.Duration
+	LogLevel             string
 	// UploadDir adalah akar penyimpanan lampiran. Berada di volume yang sama
 	// dengan log agar tidak perlu volume baru; isinya tidak pernah disajikan
 	// langsung sebagai berkas statis.
@@ -240,48 +242,50 @@ type Config struct {
 // Proses tidak boleh mulai dengan konfigurasi setengah jadi.
 func Load(service string) (*Config, error) {
 	cfg := &Config{
-		AppEnv:              env("APP_ENV", "development"),
-		ServiceName:         service,
-		HTTPPort:            env("HTTP_PORT", "8080"),
-		PublicURL:           env("PUBLIC_BASE_URL", "http://localhost:3000"),
-		AppURL:              env("APP_BASE_URL", ""),
-		APIURL:              env("API_BASE_URL", ""),
-		DBDSN:               env("DB_DSN", ""),
-		DBMaxIdleConns:      envInt("DB_MAX_IDLE_CONNS", 5),
-		DBMaxOpenConns:      envInt("DB_MAX_OPEN_CONNS", 20),
-		DBConnMaxLife:       envDuration("DB_CONN_MAX_LIFETIME", time.Hour),
-		DBAutoMigrate:       envBool("DB_AUTO_MIGRATE", false),
-		JWTSecret:           env("JWT_SECRET", ""),
-		JWTExpiry:           envDuration("JWT_EXPIRY", 12*time.Hour),
-		AllowedOrigins:      envList("ALLOWED_ORIGINS", []string{"http://localhost:3000"}),
-		ShutdownTimeout:     envDuration("SHUTDOWN_TIMEOUT", 15*time.Second),
-		LogLevel:            env("LOG_LEVEL", "info"),
-		UploadDir:           env("UPLOAD_DIR", "/var/log/ila/lampiran"),
-		SessionCookieName:   env("SESSION_COOKIE_NAME", "ila_session"),
-		CSRFCookieName:      env("CSRF_COOKIE_NAME", "ila_csrf"),
-		AdminCookieName:     env("ADMIN_COOKIE_NAME", "ila_admin_session"),
-		AdminCSRFCookieName: env("ADMIN_CSRF_COOKIE_NAME", "ila_admin_csrf"),
-		AdminJWTExpiry:      envDuration("ADMIN_JWT_EXPIRY", 2*time.Hour),
-		AdminIdleTimeout:    envDuration("ADMIN_IDLE_TIMEOUT", 10*time.Minute),
-		CookieSecure:        envBool("COOKIE_SECURE", false),
-		CookieDomain:        env("COOKIE_DOMAIN", ""),
-		EngineGRPCAddr:      env("ENGINE_GRPC_ADDR", ""),
-		EngineMTLSCert:      env("ENGINE_MTLS_CERT", ""),
-		EngineMTLSKey:       env("ENGINE_MTLS_KEY", ""),
-		EngineMTLSCA:        env("ENGINE_MTLS_CA", ""),
-		EngineServerName:    env("ENGINE_SERVER_NAME", ""),
-		EngineStrategy:      env("ENGINE_STRATEGY", "ila-2.0"),
-		Engine3GRPCAddr:     env("ENGINE3_GRPC_ADDR", ""),
-		Engine3MTLSCert:     env("ENGINE3_MTLS_CERT", ""),
-		Engine3MTLSKey:      env("ENGINE3_MTLS_KEY", ""),
-		Engine3MTLSCA:       env("ENGINE3_MTLS_CA", ""),
-		Engine3ServerName:   env("ENGINE3_SERVER_NAME", ""),
-		ILA3Availability:    env("ILA3_AVAILABILITY", "off"),
-		RunnerSubscriber:    env("RUNNER_SUBSCRIBER_ID", "runner-1"),
-		DailyTimezone:       env("DAILY_TZ", "Asia/Jakarta"),
-		MaxDailyTrades:      envInt("MAX_DAILY_TRADES", 2),
-		MaxDailyLosses:      envInt("MAX_DAILY_LOSSES", 2),
-		StopAfterWin:        envBool("STOP_AFTER_WIN", true),
+		AppEnv:               env("APP_ENV", "development"),
+		ServiceName:          service,
+		HTTPPort:             env("HTTP_PORT", "8080"),
+		PublicURL:            env("PUBLIC_BASE_URL", "http://localhost:3000"),
+		AppURL:               env("APP_BASE_URL", ""),
+		APIURL:               env("API_BASE_URL", ""),
+		DBDSN:                env("DB_DSN", ""),
+		DBMaxIdleConns:       envInt("DB_MAX_IDLE_CONNS", 5),
+		DBMaxOpenConns:       envInt("DB_MAX_OPEN_CONNS", 20),
+		DBConnMaxLife:        envDuration("DB_CONN_MAX_LIFETIME", time.Hour),
+		DBAutoMigrate:        envBool("DB_AUTO_MIGRATE", false),
+		StreamMaxStreams:     envInt("STREAM_MAX_STREAMS", 16),
+		StreamMaxSubscribers: envInt("STREAM_MAX_SUBSCRIBERS", 128),
+		JWTSecret:            env("JWT_SECRET", ""),
+		JWTExpiry:            envDuration("JWT_EXPIRY", 12*time.Hour),
+		AllowedOrigins:       envList("ALLOWED_ORIGINS", []string{"http://localhost:3000"}),
+		ShutdownTimeout:      envDuration("SHUTDOWN_TIMEOUT", 15*time.Second),
+		LogLevel:             env("LOG_LEVEL", "info"),
+		UploadDir:            env("UPLOAD_DIR", "/var/log/ila/lampiran"),
+		SessionCookieName:    env("SESSION_COOKIE_NAME", "ila_session"),
+		CSRFCookieName:       env("CSRF_COOKIE_NAME", "ila_csrf"),
+		AdminCookieName:      env("ADMIN_COOKIE_NAME", "ila_admin_session"),
+		AdminCSRFCookieName:  env("ADMIN_CSRF_COOKIE_NAME", "ila_admin_csrf"),
+		AdminJWTExpiry:       envDuration("ADMIN_JWT_EXPIRY", 2*time.Hour),
+		AdminIdleTimeout:     envDuration("ADMIN_IDLE_TIMEOUT", 10*time.Minute),
+		CookieSecure:         envBool("COOKIE_SECURE", false),
+		CookieDomain:         env("COOKIE_DOMAIN", ""),
+		EngineGRPCAddr:       env("ENGINE_GRPC_ADDR", ""),
+		EngineMTLSCert:       env("ENGINE_MTLS_CERT", ""),
+		EngineMTLSKey:        env("ENGINE_MTLS_KEY", ""),
+		EngineMTLSCA:         env("ENGINE_MTLS_CA", ""),
+		EngineServerName:     env("ENGINE_SERVER_NAME", ""),
+		EngineStrategy:       env("ENGINE_STRATEGY", "ila-2.0"),
+		Engine3GRPCAddr:      env("ENGINE3_GRPC_ADDR", ""),
+		Engine3MTLSCert:      env("ENGINE3_MTLS_CERT", ""),
+		Engine3MTLSKey:       env("ENGINE3_MTLS_KEY", ""),
+		Engine3MTLSCA:        env("ENGINE3_MTLS_CA", ""),
+		Engine3ServerName:    env("ENGINE3_SERVER_NAME", ""),
+		ILA3Availability:     env("ILA3_AVAILABILITY", "off"),
+		RunnerSubscriber:     env("RUNNER_SUBSCRIBER_ID", "runner-1"),
+		DailyTimezone:        env("DAILY_TZ", "Asia/Jakarta"),
+		MaxDailyTrades:       envInt("MAX_DAILY_TRADES", 2),
+		MaxDailyLosses:       envInt("MAX_DAILY_LOSSES", 2),
+		StopAfterWin:         envBool("STOP_AFTER_WIN", true),
 		// Default true mengikuti katalog settings, supaya perilaku tanpa env
 		// sama dengan perilaku setelah flag diubah lewat admin.
 		TimeframeSwitch: envBool("TIMEFRAME_SWITCH_ENABLED", true),

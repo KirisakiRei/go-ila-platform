@@ -1,10 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Clock, Loader2, X } from 'lucide-react'
 import { Button } from '@/components/ui'
-import { useConfirmApproval, useDeclineApproval, useIssueApproval } from '@/lib/queries'
+import { useAccounts, useConfirmApproval, useDeclineApproval, useIssueApproval } from '@/lib/queries'
 import type { Signal } from '@/types/api'
 import { cn } from '@/lib/utils'
+import {
+  ALL_REMAINING_ACCOUNTS,
+  ExecutionAccountPicker,
+  executeAccountsForSignal,
+  formatBatchOutcomeMessage,
+  sortEligibleAccounts,
+} from './ExecutionAccountPicker'
 
 /**
  * sisaWaktu memecah selisih waktu menjadi menit dan detik yang aman ditampilkan.
@@ -41,6 +48,43 @@ export function TombolEksekusi({
   const issue = useIssueApproval()
   const konfirmasi = useConfirmApproval()
   const tolak = useDeclineApproval()
+  const accountsQuery = useAccounts()
+
+  const [executedLocalIds, setExecutedLocalIds] = useState<string[]>([])
+  const [executingProgress, setExecutingProgress] = useState<{ current: number; total: number } | null>(null)
+  const [feedback, setFeedback] = useState<{ text: string; hasError: boolean } | null>(null)
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('')
+
+  const executedSet = useMemo(() => {
+    const s = new Set<string>(signal.executed_account_ids ?? [])
+    for (const id of executedLocalIds) s.add(id)
+    return s
+  }, [signal.executed_account_ids, executedLocalIds])
+
+  const eligibleAccounts = useMemo(() => {
+    const all = accountsQuery.data ?? []
+    const ids = signal.eligible_account_ids
+    if (!ids || ids.length === 0) return []
+    const idSet = new Set(ids)
+    return sortEligibleAccounts(all.filter((acc) => acc.is_active && idSet.has(acc.id) && !executedSet.has(acc.id)))
+  }, [accountsQuery.data, signal.eligible_account_ids, executedSet])
+
+  const effectiveSelection = useMemo(() => {
+    if (eligibleAccounts.length === 0) return ''
+    if (selectedAccountId === ALL_REMAINING_ACCOUNTS && eligibleAccounts.length > 1) {
+      return ALL_REMAINING_ACCOUNTS
+    }
+    if (selectedAccountId && eligibleAccounts.some((a) => a.id === selectedAccountId)) {
+      return selectedAccountId
+    }
+    return eligibleAccounts[0]?.id ?? ''
+  }, [eligibleAccounts, selectedAccountId])
+
+  const selectedAccount = useMemo(
+    () => eligibleAccounts.find((a) => a.id === effectiveSelection),
+    [eligibleAccounts, effectiveSelection],
+  )
+  const isAllSelected = effectiveSelection === ALL_REMAINING_ACCOUNTS && eligibleAccounts.length > 1
 
   // Waktu sekarang diperbarui tiap detik hanya selama masih ada sisa waktu.
   const [sekarang, setSekarang] = useState(() => Date.now())
@@ -71,30 +115,83 @@ export function TombolEksekusi({
   }, [konfirmasi.isSuccess, konfirmasi.data?.status, queryClient])
 
   const sisa = sisaWaktu(signal.expires_at, sekarang)
-  const sudahDikirim = konfirmasi.isSuccess || tolak.isSuccess
-  const sibuk = issue.isPending || konfirmasi.isPending || tolak.isPending || sudahDikirim
-  const pesan = konfirmasi.data?.message ?? konfirmasi.error?.message ?? tolak.data?.message ?? tolak.error?.message
-  const ditolakBroker = konfirmasi.data?.status === 'REJECTED'
+  const hasMultiEligible = (signal.eligible_account_ids?.length ?? 0) > 0
+  const allAccountsDone = hasMultiEligible && eligibleAccounts.length === 0
+  const sudahSelesai = tolak.isSuccess || (!hasMultiEligible && konfirmasi.isSuccess) || allAccountsDone
+  const sibuk =
+    executingProgress !== null || issue.isPending || konfirmasi.isPending || tolak.isPending || sudahSelesai
+  const pesan =
+    feedback?.text ??
+    konfirmasi.data?.message ??
+    konfirmasi.error?.message ??
+    tolak.data?.message ??
+    tolak.error?.message
+  const ditolakBroker = feedback?.hasError ?? konfirmasi.data?.status === 'REJECTED'
 
-  const bisaDieksekusi = signal.can_confirm && !sisa.habis && !sudahDikirim
+  const bisaDieksekusi = signal.can_confirm && !sisa.habis && !sudahSelesai
 
   const eksekusi = async () => {
-    // Token diterbitkan saat tombol ditekan, bukan saat halaman dibuka: token
-    // berumur pendek, dan menerbitkannya lebih awal hanya membuatnya basi.
-    const hasil = await issue.mutateAsync(signal.signal_id)
-    if (!hasil.can_confirm) return
-    await konfirmasi.mutateAsync(hasil.token)
-    onSelesai?.()
+    setFeedback(null)
+    const targets = isAllSelected
+      ? eligibleAccounts
+      : selectedAccount
+        ? [selectedAccount]
+        : []
+
+    if (targets.length === 0) {
+      // Token diterbitkan saat tombol ditekan, bukan saat halaman dibuka: token
+      // berumur pendek, dan menerbitkannya lebih awal hanya membuatnya basi.
+      const hasil = await issue.mutateAsync(signal.signal_id)
+      if (!hasil.can_confirm) return
+      await konfirmasi.mutateAsync(hasil.token)
+      onSelesai?.()
+      return
+    }
+
+    setExecutingProgress({ current: 1, total: targets.length })
+    try {
+      const outcome = await executeAccountsForSignal(
+        signal.signal_id,
+        targets,
+        (arg) => issue.mutateAsync(arg),
+        (arg) => konfirmasi.mutateAsync(arg),
+        (current, total) => setExecutingProgress({ current, total }),
+      )
+      if (outcome.succeededIDs.length > 0) {
+        setExecutedLocalIds((prev) => Array.from(new Set([...prev, ...outcome.succeededIDs])))
+        setSelectedAccountId('')
+      }
+      setFeedback(formatBatchOutcomeMessage(outcome, targets.length))
+      if (outcome.succeededIDs.length > 0) {
+        onSelesai?.()
+      }
+    } finally {
+      setExecutingProgress(null)
+    }
   }
 
   const lewati = async () => {
-    const hasil = await issue.mutateAsync(signal.signal_id)
+    setFeedback(null)
+    const hasil = await issue.mutateAsync(
+      selectedAccount
+        ? { signalID: signal.signal_id, brokerAccountID: selectedAccount.id }
+        : signal.signal_id,
+    )
     if (!hasil.token) return
     await tolak.mutateAsync(hasil.token)
     onSelesai?.()
   }
 
-  const blokir = issue.data && !issue.data.can_confirm ? issue.data.blocked_reason : ''
+  const blokir = !feedback && issue.data && !issue.data.can_confirm ? issue.data.blocked_reason : ''
+  const actionLabel = executingProgress
+    ? executingProgress.total > 1
+      ? `Mengirim ${executingProgress.current}/${executingProgress.total}...`
+      : 'Mengirim...'
+    : isAllSelected
+      ? `Eksekusi di ${eligibleAccounts.length} Akun`
+      : selectedAccount && hasMultiEligible
+        ? `Eksekusi di ${selectedAccount.label}`
+        : 'Eksekusi'
 
   return (
     <div className="flex flex-col gap-2">
@@ -111,18 +208,27 @@ export function TombolEksekusi({
           </span>
         )}
 
+        <ExecutionAccountPicker
+          accounts={eligibleAccounts}
+          executedCount={executedSet.size}
+          value={effectiveSelection}
+          onChange={setSelectedAccountId}
+          disabled={sibuk}
+          compact
+        />
+
         <Button
           size="sm"
           className="h-8 gap-1.5 text-xs"
           disabled={!bisaDieksekusi || sibuk}
           onClick={() => void eksekusi()}
         >
-          {konfirmasi.isPending ? (
+          {executingProgress !== null || konfirmasi.isPending ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
             <Check className="h-3.5 w-3.5" />
           )}
-          Eksekusi
+          {actionLabel}
         </Button>
 
         <Button
