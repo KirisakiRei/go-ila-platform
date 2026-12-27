@@ -248,8 +248,13 @@ func (r *adminUserRepository) Anonymize(ctx context.Context, id string) error {
 
 	updates := map[string]any{
 		"name":                    "Pengguna dihapus",
+		"username":                "del_" + hashed,
+		"phone":                   "",
 		"email":                   placeholder,
 		"password_hash":           "",
+		"discord_user_id":         nil,
+		"discord_username":        "",
+		"discord_linked_at":       nil,
 		"telegram_chat_id":        nil,
 		"telegram_linked_at":      nil,
 		"device_fingerprint_hash": "",
