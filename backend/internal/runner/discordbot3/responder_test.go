@@ -379,6 +379,89 @@ func TestSignalStoreAndToolsStrictILA3Isolation(t *testing.T) {
 	}
 }
 
+type scriptedLLMClient struct {
+	mu       sync.Mutex
+	requests []assistant.ChatRequest
+	fn       func(callIdx int, req assistant.ChatRequest) (*assistant.ChatResult, error)
+}
+
+func (s *scriptedLLMClient) Complete(ctx context.Context, req assistant.ChatRequest) (*assistant.ChatResult, error) {
+	s.mu.Lock()
+	idx := len(s.requests)
+	s.requests = append(s.requests, req)
+	fn := s.fn
+	s.mu.Unlock()
+	return fn(idx, req)
+}
+
+func (s *scriptedLLMClient) Stream(ctx context.Context, req assistant.ChatRequest, onDelta func(text string) error) (*assistant.ChatResult, error) {
+	return s.Complete(ctx, req)
+}
+
+func TestResponderLengthCutoffContinuesPartialReply(t *testing.T) {
+	ctx := context.Background()
+	const botID = "1586694585764286638"
+	const chID = "1586696010028154900"
+
+	api := &fakeDiscordAPI{}
+	llm := &scriptedLLMClient{
+		fn: func(callIdx int, req assistant.ChatRequest) (*assistant.ChatResult, error) {
+			switch callIdx {
+			case 0:
+				if req.MaxTokens < 4608 {
+					t.Errorf("MaxTokens putaran utama terlalu kecil: %d (ingin >= 4608)", req.MaxTokens)
+				}
+				return &assistant.ChatResult{
+					Content:      "Status HTF valid. Karena CISD sudah terkonfirm",
+					FinishReason: "length",
+				}, nil
+			case 1:
+				if len(req.Tools) != 0 {
+					t.Errorf("continuation tidak boleh membawa tools, dapat %d", len(req.Tools))
+				}
+				if req.MaxTokens < 6144 {
+					t.Errorf("MaxTokens continuation terlalu kecil: %d (ingin >= 6144)", req.MaxTokens)
+				}
+				return &assistant.ChatResult{
+					Content:      "asi di M15, rencana Entry 49700, SL 49950, TP 49200 (RR 1:2).",
+					FinishReason: "stop",
+				}, nil
+			default:
+				t.Fatalf("panggilan LLM tak terduga ke-%d", callIdx)
+				return nil, nil
+			}
+		},
+	}
+
+	r, err := NewResponder(api, nil, discardLogger(), Config{
+		AllowedChannels: []string{chID},
+		Cooldown:        time.Millisecond,
+		SystemPrompt:    "test prompt",
+		ToolLLM:         llm,
+		Model:           "deepseek/deepseek-v4.1-flash",
+	})
+	if err != nil {
+		t.Fatalf("NewResponder: %v", err)
+	}
+
+	r.HandleMessage(ctx, botID, IncomingMessage{
+		ID:             "m-cutoff",
+		ChannelID:      chID,
+		Content:        "<@" + botID + "> analisa BTCUSDT H4",
+		AuthorID:       "u1",
+		AuthorUsername: "owner",
+		Mentions:       []string{botID},
+	})
+
+	if api.count() != 1 {
+		t.Fatalf("diharapkan 1 balasan gabungan, dapat %d", api.count())
+	}
+	want := "Status HTF valid. Karena CISD sudah terkonfirmasi di M15, rencana Entry 49700, SL 49950, TP 49200 (RR 1:2)."
+	if got := api.last().Content; got != want {
+		t.Fatalf("balasan gabungan tidak sesuai:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
 func TestSplitDiscordReplyRespectsLimit(t *testing.T) {
 	line := strings.Repeat("A", 120)
 	var b strings.Builder
@@ -388,8 +471,8 @@ func TestSplitDiscordReplyRespectsLimit(t *testing.T) {
 	}
 
 	chunks := splitDiscordReply(b.String(), maxDiscordChunkRunes, maxDiscordReplyChunks)
-	if len(chunks) != 2 {
-		t.Fatalf("diharapkan 2 chunk, dapat %d", len(chunks))
+	if len(chunks) != 3 {
+		t.Fatalf("diharapkan 3 chunk, dapat %d", len(chunks))
 	}
 	for i, ch := range chunks {
 		if n := len([]rune(ch)); n == 0 || n > maxDiscordChunkRunes {

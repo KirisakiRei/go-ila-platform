@@ -34,7 +34,7 @@ const (
 	maxUserTextRunes      = 2000
 	maxReplyTextRunes     = 1000
 	maxDiscordChunkRunes  = 1900
-	maxDiscordReplyChunks = 2
+	maxDiscordReplyChunks = 3
 	maxHistoryBuckets     = 16
 	maxCooldownBuckets    = 256
 	typingRefreshEvery    = 8 * time.Second
@@ -454,9 +454,12 @@ func (r *Responder) runToolLoop(
 	hasImages bool,
 ) (string, int, []string, error) {
 	temp := 0.2
-	maxTok := 1600
+	// Model reasoning (DeepSeek via CommandCode) menghitung reasoningTokens + textTokens
+	// ke dalam max_tokens. Beri budget lega agar reasoning + analisa 6 lapis New ILA 3.0
+	// tidak pernah terpotong di tengah kalimat.
+	maxTok := 4608
 	if hasImages {
-		maxTok = 1800
+		maxTok = 5120
 	}
 
 	var toolsUsed []string
@@ -479,6 +482,7 @@ func (r *Responder) runToolLoop(
 			)
 		}
 
+		roundStart := r.now()
 		res, err := r.toolLLM.Complete(ctx, assistant.ChatRequest{
 			Model:       r.modelName,
 			Messages:    reqMsgs,
@@ -491,10 +495,41 @@ func (r *Responder) runToolLoop(
 			return "", rounds, toolsUsed, err
 		}
 
-		cleanedContent, extraLeak, _ := assistant.SanitizeModelText(res.Content)
+		cleanedContent, extraLeak, extraSample := assistant.SanitizeModelText(res.Content)
 		roundDSML := res.DSMLLeaked || assistant.ContainsDSMLMarkup(res.Content)
 		roundLeaked := res.MarkupLeaked || extraLeak || roundDSML
+		leakedSample := res.LeakedSample
+		if leakedSample == "" {
+			leakedSample = extraSample
+		}
 		lastCleaned = strings.TrimSpace(cleanedContent)
+
+		r.logger.Info("putaran LLM discord ILA AI 3.0 selesai",
+			"evt", "discord3.ai.llm_round",
+			"req_id", reqID,
+			"round", rounds,
+			"model", r.modelName,
+			"finish_reason", res.FinishReason,
+			"in_tok", res.Usage.InputTokens,
+			"cached_in_tok", res.Usage.CachedInputTokens,
+			"reason_tok", res.Usage.ReasoningTokens,
+			"text_tok", res.Usage.TextTokens,
+			"tool_calls", len(res.ToolCalls),
+			"markup_leaked", roundLeaked,
+			"dsml_leaked", roundDSML,
+			"recovery", "",
+			"dur_ms", r.now().Sub(roundStart).Milliseconds(),
+		)
+		if roundLeaked {
+			r.logger.Warn("kebocoran markup DSML/thinking disaring pada discord ILA AI 3.0",
+				"evt", "discord3.ai.markup_leaked",
+				"req_id", reqID,
+				"round", rounds,
+				"finish_reason", res.FinishReason,
+				"dsml_leaked", roundDSML,
+				"sample", leakedSample,
+			)
+		}
 
 		if len(res.ToolCalls) == 0 {
 			content := lastCleaned
@@ -506,23 +541,111 @@ func (r *Responder) runToolLoop(
 					messages,
 					"Langsung berikan jawaban terstruktur dalam bahasa Indonesia berdasarkan data yang sudah ada. Dilarang memanggil tool dan dilarang menulis tag internal apa pun.",
 				)
+				retryStart := r.now()
 				retryRes, retryErr := r.toolLLM.Complete(ctx, assistant.ChatRequest{
 					Model:       r.modelName,
 					Messages:    retryMsgs,
 					Temperature: &temp,
-					MaxTokens:   4096,
+					MaxTokens:   6144,
 					SessionID:   sessionID,
 				})
 				if retryErr != nil {
+					r.logger.Warn("recovery empty-reply discord ILA AI 3.0 gagal",
+						"evt", "discord3.ai.llm_round",
+						"req_id", reqID,
+						"round", rounds,
+						"model", r.modelName,
+						"recovery", "empty_retry",
+						"timeout", assistant.IsTimeoutError(retryErr),
+						"error", retryErr.Error(),
+						"dur_ms", r.now().Sub(retryStart).Milliseconds(),
+					)
 					if assistant.IsTimeoutError(retryErr) {
 						return "", rounds, toolsUsed, retryErr
 					}
 				} else if retryRes != nil {
-					retryClean, _, _ := assistant.SanitizeModelText(retryRes.Content)
-					if retryRes.DSMLLeaked || assistant.ContainsDSMLMarkup(retryRes.Content) {
+					retryClean, retryExtraLeak, _ := assistant.SanitizeModelText(retryRes.Content)
+					retryDSML := retryRes.DSMLLeaked || assistant.ContainsDSMLMarkup(retryRes.Content)
+					retryLeaked := retryRes.MarkupLeaked || retryExtraLeak || retryDSML
+					r.logger.Info("recovery empty-reply discord ILA AI 3.0 selesai",
+						"evt", "discord3.ai.llm_round",
+						"req_id", reqID,
+						"round", rounds,
+						"model", r.modelName,
+						"finish_reason", retryRes.FinishReason,
+						"in_tok", retryRes.Usage.InputTokens,
+						"cached_in_tok", retryRes.Usage.CachedInputTokens,
+						"reason_tok", retryRes.Usage.ReasoningTokens,
+						"text_tok", retryRes.Usage.TextTokens,
+						"tool_calls", len(retryRes.ToolCalls),
+						"markup_leaked", retryLeaked,
+						"dsml_leaked", retryDSML,
+						"recovery", "empty_retry",
+						"dur_ms", r.now().Sub(retryStart).Milliseconds(),
+					)
+					if retryDSML {
 						content = ""
 					} else {
 						content = strings.TrimSpace(retryClean)
+					}
+				}
+			} else if content != "" && res.FinishReason == "length" {
+				// Jawaban terpotong di tengah kalimat karena max_tokens habis oleh reasoning+text:
+				// lakukan 1x continuation otomatis agar analisis tetap utuh sampai poin akhir.
+				contMsgs := assistant.FlattenToolContextForFinalRound(
+					messages,
+					"Semua data tool sudah final. Dilarang memanggil tool dan dilarang menulis tag internal apa pun.",
+				)
+				contMsgs = append(contMsgs,
+					assistant.ChatMessage{Role: "assistant", Content: content},
+					assistant.ChatMessage{
+						Role:    "user",
+						Content: "Jawabanmu di atas terpotong karena batas token. Lanjutkan TEPAT dari karakter terakhir tanpa mengulang bagian yang sudah ditulis, dan selesaikan analisa New ILA 3.0 sampai poin terakhir.",
+					},
+				)
+				contStart := r.now()
+				contRes, contErr := r.toolLLM.Complete(ctx, assistant.ChatRequest{
+					Model:       r.modelName,
+					Messages:    contMsgs,
+					Temperature: &temp,
+					MaxTokens:   6144,
+					SessionID:   sessionID,
+				})
+				if contErr != nil {
+					r.logger.Warn("continuation partial-reply discord ILA AI 3.0 gagal",
+						"evt", "discord3.ai.llm_round",
+						"req_id", reqID,
+						"round", rounds,
+						"model", r.modelName,
+						"recovery", "length_continue",
+						"timeout", assistant.IsTimeoutError(contErr),
+						"error", contErr.Error(),
+						"dur_ms", r.now().Sub(contStart).Milliseconds(),
+					)
+				} else if contRes != nil {
+					contClean, contExtraLeak, _ := assistant.SanitizeModelText(contRes.Content)
+					contDSML := contRes.DSMLLeaked || assistant.ContainsDSMLMarkup(contRes.Content)
+					contLeaked := contRes.MarkupLeaked || contExtraLeak || contDSML
+					r.logger.Info("continuation partial-reply discord ILA AI 3.0 selesai",
+						"evt", "discord3.ai.llm_round",
+						"req_id", reqID,
+						"round", rounds,
+						"model", r.modelName,
+						"finish_reason", contRes.FinishReason,
+						"in_tok", contRes.Usage.InputTokens,
+						"cached_in_tok", contRes.Usage.CachedInputTokens,
+						"reason_tok", contRes.Usage.ReasoningTokens,
+						"text_tok", contRes.Usage.TextTokens,
+						"tool_calls", len(contRes.ToolCalls),
+						"markup_leaked", contLeaked,
+						"dsml_leaked", contDSML,
+						"recovery", "length_continue",
+						"dur_ms", r.now().Sub(contStart).Milliseconds(),
+					)
+					if !contDSML {
+						if piece := strings.TrimSpace(contClean); piece != "" {
+							content = joinContinuedReply(content, piece)
+						}
 					}
 				}
 			}
@@ -944,6 +1067,49 @@ func sanitizeReply(text string) string {
 	s = reRoleMention.ReplaceAllString(s, "@role")
 	s = reSecretLeak.ReplaceAllString(s, "[disensor]")
 	return strings.TrimSpace(s)
+}
+
+// joinContinuedReply menyambung lanjutan teks yang terpotong FinishReason="length"
+// tanpa merusak potongan kata di tengah kalimat atau struktur markdown.
+func joinContinuedReply(head, tail string) string {
+	head = strings.TrimRight(head, " \t")
+	tail = strings.TrimLeft(tail, " \t")
+	if head == "" {
+		return tail
+	}
+	if tail == "" {
+		return head
+	}
+	if strings.HasPrefix(tail, "\n") || strings.HasSuffix(head, "\n") {
+		return head + tail
+	}
+	// Jika lanjutan diawali heading/bullet markdown atau poin bernomor, pisahkan dengan newline.
+	if strings.HasPrefix(tail, "#") || strings.HasPrefix(tail, "- ") || strings.HasPrefix(tail, "* ") || strings.HasPrefix(tail, "**") {
+		return head + "\n" + tail
+	}
+	headRunes := []rune(head)
+	tailRunes := []rune(tail)
+	last := headRunes[len(headRunes)-1]
+	first := tailRunes[0]
+	// Jika berakhir di tengah kata/tanda buka (mis. "terkonfirm" + "asi", "Q2 (" + "00-06 NY)"),
+	// sambung langsung tanpa spasi tambahan.
+	if isWordContinuation(last, first) {
+		return head + tail
+	}
+	return head + " " + tail
+}
+
+func isWordContinuation(last, first rune) bool {
+	if last == '(' || last == '[' || last == '`' || last == '/' || last == '-' {
+		return true
+	}
+	if first == ')' || first == ']' || first == ',' || first == '.' || first == ':' || first == ';' || first == '`' {
+		return true
+	}
+	isAlphaNum := func(r rune) bool {
+		return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+	}
+	return isAlphaNum(last) && (first >= 'a' && first <= 'z')
 }
 
 // splitDiscordReply memecah teks panjang menjadi maksimal maxChunks pesan yang
