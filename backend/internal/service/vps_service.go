@@ -237,6 +237,23 @@ func (s *vpsService) sealJobPayload(jobOwner string, payload dto.VPSAgentJobPayl
 	return s.sealer.SealString(string(raw), vpsSealerContextPrefix+jobOwner)
 }
 
+func (s *vpsService) sealSlotPassword(slotID, password string) (string, error) {
+	if strings.TrimSpace(password) == "" {
+		return "", nil
+	}
+	if s.sealer == nil {
+		return "", errors.New("enkripsi kredensial VPS belum disiapkan")
+	}
+	return s.sealer.SealString(password, vpsSealerContextPrefix+"pass:"+slotID)
+}
+
+func (s *vpsService) openSlotPassword(slotID, encrypted string) (string, error) {
+	if strings.TrimSpace(encrypted) == "" || s.sealer == nil {
+		return "", nil
+	}
+	return s.sealer.OpenString(encrypted, vpsSealerContextPrefix+"pass:"+slotID)
+}
+
 func (s *vpsService) openJobPayload(jobOwner, encoded string) (*dto.VPSAgentJobPayload, error) {
 	if strings.TrimSpace(encoded) == "" {
 		return nil, nil
@@ -539,6 +556,12 @@ func (s *vpsService) ProvisionSlot(ctx context.Context, userID, accountID string
 		return nil, err
 	}
 
+	encPass, err := s.sealSlotPassword(slot.ID, req.BrokerPassword)
+	if err != nil {
+		return nil, err
+	}
+	slot.PasswordEncrypted = encPass
+
 	encPayload, err := s.sealJobPayload(slot.ID, dto.VPSAgentJobPayload{
 		SlotID:         slot.ID,
 		ContainerName:  containerName,
@@ -601,13 +624,20 @@ func (s *vpsService) UpdateCredentials(ctx context.Context, userID, accountID st
 		return nil, err
 	}
 
+	encPass, err := s.sealSlotPassword(slot.ID, req.BrokerPassword)
+	if err != nil {
+		return nil, err
+	}
 	slot.BrokerServer = strings.TrimSpace(req.BrokerServer)
 	slot.BrokerLogin = strings.TrimSpace(req.BrokerLogin)
+	slot.PasswordEncrypted = encPass
 	if acc, accErr := s.accounts.FindAccountByID(ctx, accountID); accErr == nil && acc != nil {
 		slot.SlotClass, slot.BrokerBrand = s.classifyBrokerSlot(ctx, acc.IsPropFirm, slot.BrokerServer)
 	}
 	slot.Status = model.VPSSlotStatusProvisioning
 	slot.LastError = ""
+	slot.AutoHealCount = 0
+	slot.AutoHealWindow = nil
 	if err := s.repo.UpdateSlot(ctx, slot); err != nil {
 		return nil, err
 	}
@@ -651,6 +681,10 @@ func (s *vpsService) RestartUserSlot(ctx context.Context, userID, accountID stri
 	if slot.UserID != userID {
 		return nil, apperror.ErrNotFound
 	}
+	slot.AutoHealCount = 0
+	slot.AutoHealWindow = nil
+	slot.LastError = ""
+	_ = s.repo.UpdateSlot(ctx, slot)
 	if err := s.enqueueSimpleSlotJob(ctx, slot, model.VPSJobActionRestart); err != nil {
 		return nil, err
 	}
@@ -682,6 +716,7 @@ func (s *vpsService) DestroySlotIfExists(ctx context.Context, accountID string) 
 
 func (s *vpsService) destroySlot(ctx context.Context, actorID string, slot *model.VPSSlot) error {
 	slot.Status = model.VPSSlotStatusDestroying
+	slot.PasswordEncrypted = ""
 	if err := s.repo.UpdateSlot(ctx, slot); err != nil {
 		return err
 	}
@@ -693,11 +728,23 @@ func (s *vpsService) destroySlot(ctx context.Context, actorID string, slot *mode
 }
 
 func (s *vpsService) enqueueSimpleSlotJob(ctx context.Context, slot *model.VPSSlot, action string) error {
-	encPayload, err := s.sealJobPayload(slot.ID, dto.VPSAgentJobPayload{
+	payload := dto.VPSAgentJobPayload{
 		SlotID:        slot.ID,
 		ContainerName: slot.ContainerName,
 		AccountID:     slot.BrokerAccountID,
-	})
+	}
+	// Pada RESTART (manual maupun auto-heal), sertakan kredensial MT5 terenkripsi bila
+	// tersedia agar terminal64.exe selalu auto-login ulang lewat startup.ini RAM-only.
+	if action == model.VPSJobActionRestart && strings.TrimSpace(slot.PasswordEncrypted) != "" {
+		if plainPass, err := s.openSlotPassword(slot.ID, slot.PasswordEncrypted); err == nil && plainPass != "" {
+			payload.BrokerServer = slot.BrokerServer
+			payload.BrokerLogin = slot.BrokerLogin
+			payload.BrokerPassword = plainPass
+		} else if err != nil {
+			s.logger.Warn("gagal membuka password terenkripsi slot untuk restart", "slot_id", slot.ID, "error", err.Error())
+		}
+	}
+	encPayload, err := s.sealJobPayload(slot.ID, payload)
 	if err != nil {
 		return err
 	}
@@ -876,6 +923,10 @@ func (s *vpsService) AdminRestartSlot(ctx context.Context, adminID, slotID strin
 	if err != nil {
 		return err
 	}
+	slot.AutoHealCount = 0
+	slot.AutoHealWindow = nil
+	slot.LastError = ""
+	_ = s.repo.UpdateSlot(ctx, slot)
 	if err := s.enqueueSimpleSlotJob(ctx, slot, model.VPSJobActionRestart); err != nil {
 		return err
 	}

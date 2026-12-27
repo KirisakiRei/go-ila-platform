@@ -141,6 +141,13 @@ func TestConnectorLifecycle_HeartbeatLeaseAckReportEventsAndSync(t *testing.T) {
 		t.Fatalf("broker login beda harus ditolak, dapat %v", err)
 	}
 
+	// MT5 yang belum selesai login mengirim broker_login="0" -> wajib 503 (bukan 403 TOKEN TERIKAT).
+	if _, err := svc.Heartbeat(ctx, acc, "dev-1", "mt5_ea", "1.0.0", "PC-Ryan", dto.ConnectorHeartbeatRequest{
+		BrokerLogin: "0",
+	}); !errors.Is(err, apperror.ErrServiceUnavailable) {
+		t.Fatalf("broker login 0 harus ErrServiceUnavailable, dapat %v", err)
+	}
+
 	// Status health harus online.
 	health, err := svc.GetHealth(ctx, user.ID, acc.ID)
 	if err != nil || health.Status != "online" || health.LatencyMS != 42 {

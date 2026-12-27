@@ -352,23 +352,29 @@ func (a *agent) handleSpawn(ctx context.Context, p *jobPayload) jobReportPayload
 		"-v", slotDataDir + ":/opt/mt5",
 		a.cfg.MT5Image,
 	}
+	startedAt := time.Now().UTC().Add(-1 * time.Second)
 	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
 	if err != nil {
 		return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "DOCKER_RUN", ErrorMessage: strings.TrimSpace(string(out))}
 	}
 
+	return a.waitMT5Boot(ctx, p.ContainerName, slotDataDir, startedAt, true)
+}
+
+func (a *agent) waitMT5Boot(ctx context.Context, containerName, slotDataDir string, since time.Time, removeOnAuthFail bool) jobReportPayload {
 	deadline := time.Now().Add(time.Duration(a.cfg.LogWaitSec) * time.Second)
 	for time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
-			return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "CANCELLED", ErrorMessage: "Agen dihentikan"}
+			return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "CANCELED", ErrorMessage: ctx.Err().Error()}
 		case <-time.After(2 * time.Second):
 		}
-
-		combined := a.readSlotLogs(ctx, p.ContainerName, slotDataDir)
+		combined := a.readSlotLogs(ctx, containerName, slotDataDir, since)
 		switch classifyMT5Log(combined) {
 		case "AUTH_FAILED":
-			_ = exec.CommandContext(ctx, "docker", "rm", "-f", p.ContainerName).Run()
+			if removeOnAuthFail {
+				_ = exec.CommandContext(ctx, "docker", "rm", "-f", containerName).Run()
+			}
 			return jobReportPayload{
 				Status:       "FAILED",
 				SlotStatus:   "AUTH_FAILED",
@@ -376,7 +382,9 @@ func (a *agent) handleSpawn(ctx context.Context, p *jobPayload) jobReportPayload
 				ErrorMessage: "Login atau password MT5 ditolak broker. Periksa kembali kredensial Anda.",
 			}
 		case "INVALID_SERVER":
-			_ = exec.CommandContext(ctx, "docker", "rm", "-f", p.ContainerName).Run()
+			if removeOnAuthFail {
+				_ = exec.CommandContext(ctx, "docker", "rm", "-f", containerName).Run()
+			}
 			return jobReportPayload{
 				Status:       "FAILED",
 				SlotStatus:   "INVALID_SERVER",
@@ -388,7 +396,7 @@ func (a *agent) handleSpawn(ctx context.Context, p *jobPayload) jobReportPayload
 		}
 	}
 
-	if a.isContainerRunning(ctx, p.ContainerName) {
+	if a.isContainerRunning(ctx, containerName) {
 		return jobReportPayload{Status: "DONE", SlotStatus: "RUNNING"}
 	}
 	return jobReportPayload{
@@ -419,9 +427,14 @@ func archiveTodayLogs(slotDataDir string, now time.Time) {
 	}
 }
 
-func (a *agent) readSlotLogs(ctx context.Context, containerName, slotDataDir string) string {
+func (a *agent) readSlotLogs(ctx context.Context, containerName, slotDataDir string, since time.Time) string {
 	var sb strings.Builder
-	if out, err := exec.CommandContext(ctx, "docker", "logs", "--tail", "80", containerName).CombinedOutput(); err == nil {
+	args := []string{"logs", "--tail", "80"}
+	if !since.IsZero() {
+		args = append(args, "--since", since.UTC().Format(time.RFC3339))
+	}
+	args = append(args, containerName)
+	if out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err == nil {
 		sb.Write(out)
 		sb.WriteByte('\n')
 	}
@@ -445,9 +458,37 @@ func (a *agent) handleRestart(ctx context.Context, p *jobPayload) jobReportPaylo
 	if p == nil || p.ContainerName == "" {
 		return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "BAD_PAYLOAD", ErrorMessage: "Container tidak ditentukan"}
 	}
+
+	var slotDataDir string
+	hasCreds := p.SlotID != "" && p.BrokerLogin != "" && p.BrokerPassword != "" && p.BrokerServer != ""
+	if p.SlotID != "" {
+		slotDataDir = filepath.Join(a.cfg.DataDir, "slots", p.SlotID)
+		archiveTodayLogs(slotDataDir, time.Now())
+	}
+
+	if hasCreds {
+		slotRunDir := filepath.Join(a.cfg.RunDir, p.SlotID)
+		if err := os.MkdirAll(slotRunDir, 0o700); err != nil {
+			return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "FS_ERROR", ErrorMessage: err.Error()}
+		}
+		startupPath := filepath.Join(slotRunDir, "startup.ini")
+		defer func() {
+			_ = os.Remove(startupPath)
+		}()
+		if err := os.WriteFile(startupPath, []byte(buildStartupINI(p.BrokerLogin, p.BrokerPassword, p.BrokerServer)), 0o600); err != nil {
+			return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "FS_ERROR", ErrorMessage: err.Error()}
+		}
+		_ = chownRecursive(slotRunDir, containerUID, containerGID)
+	}
+
+	startedAt := time.Now().UTC().Add(-1 * time.Second)
 	out, err := exec.CommandContext(ctx, "docker", "restart", "-t", "25", p.ContainerName).CombinedOutput()
 	if err != nil {
 		return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "DOCKER_RESTART", ErrorMessage: strings.TrimSpace(string(out))}
+	}
+
+	if hasCreds {
+		return a.waitMT5Boot(ctx, p.ContainerName, slotDataDir, startedAt, false)
 	}
 	return jobReportPayload{Status: "DONE", SlotStatus: "RUNNING"}
 }

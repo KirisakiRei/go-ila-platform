@@ -56,11 +56,22 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Record current daily journal byte offset before terminal64 starts so watch_journal
+# never mistakes stale lines from an earlier session on the same day for a fresh login.
+TODAY_UTC="$(date -u +%Y%m%d)"
+INITIAL_LOG_OFFSET=0
+for cand in "$MT5_DIR/Logs/${TODAY_UTC}.log" "$MT5_DIR/logs/${TODAY_UTC}.log"; do
+    if [ -f "$cand" ]; then
+        INITIAL_LOG_OFFSET="$(stat -c%s "$cand" 2>/dev/null || echo 0)"
+        break
+    fi
+done
+
 # Watch MT5 journal log in background to emit structured status lines for ila-vps-agent
 # and wipe startup.ini from RAM as soon as authorization completes.
 watch_journal() {
-    local today
-    today="$(date -u +%Y%m%d)"
+    local today="$TODAY_UTC"
+    local offset="$INITIAL_LOG_OFFSET"
     local attempts=0
     local wiped=0
 
@@ -73,27 +84,35 @@ watch_journal() {
             logfile="$MT5_DIR/logs/${today}.log"
         fi
         if [ -n "$logfile" ]; then
-            # MT5 writes UTF-16LE logs; convert safely to UTF-8 for pattern checks.
-            local text
-            text="$(iconv -f UTF-16LE -t UTF-8 "$logfile" 2>/dev/null || cat "$logfile" 2>/dev/null || true)"
-            if echo "$text" | grep -qiE "authorized on|login on .* through"; then
-                echo "[ILA-MT5-STATUS] CONNECTED"
-                if [ "$wiped" -eq 0 ] && [ -f "$RUN_DIR/startup.ini" ]; then
-                    rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
-                    wiped=1
+            local cur_size
+            cur_size="$(stat -c%s "$logfile" 2>/dev/null || echo 0)"
+            if [ "$cur_size" -lt "$offset" ]; then
+                offset=0
+            fi
+            if [ "$cur_size" -gt "$offset" ]; then
+                # MT5 writes UTF-16LE logs; slice from even byte offset before converting to UTF-8.
+                local start_byte=$((offset + 1))
+                local text
+                text="$(tail -c +"$start_byte" "$logfile" 2>/dev/null | iconv -f UTF-16LE -t UTF-8 2>/dev/null || tail -c +"$start_byte" "$logfile" 2>/dev/null || true)"
+                if echo "$text" | grep -qiE "authorized on|login on .* through"; then
+                    echo "[ILA-MT5-STATUS] CONNECTED"
+                    if [ "$wiped" -eq 0 ] && [ -f "$RUN_DIR/startup.ini" ]; then
+                        rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
+                        wiped=1
+                    fi
+                    return 0
                 fi
-                return 0
-            fi
-            if echo "$text" | grep -qiE "authorization failed|invalid account|common error|account disabled|invalid password"; then
-                echo "[ILA-MT5-STATUS] AUTH_FAILED"
-                rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
-                return 0
-            fi
-            if echo "$text" | grep -qiE "server .* not found|no connection|connection failed|invalid server"; then
-                if [ "$attempts" -ge 15 ]; then
-                    echo "[ILA-MT5-STATUS] INVALID_SERVER"
+                if echo "$text" | grep -qiE "authorization failed|invalid account|common error|account disabled|invalid password"; then
+                    echo "[ILA-MT5-STATUS] AUTH_FAILED"
                     rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
                     return 0
+                fi
+                if echo "$text" | grep -qiE "server .* not found|no connection|connection failed|invalid server"; then
+                    if [ "$attempts" -ge 15 ]; then
+                        echo "[ILA-MT5-STATUS] INVALID_SERVER"
+                        rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
+                        return 0
+                    fi
                 fi
             fi
         fi
@@ -104,6 +123,15 @@ watch_journal() {
 }
 
 watch_journal &
+
+# Prune duplicate startup charts accumulated across restarts to keep MT5 RAM usage flat.
+CHARTS_DIR="$MT5_DIR/Profiles/Charts/Default"
+if [ -d "$CHARTS_DIR" ]; then
+    chart_count="$(find "$CHARTS_DIR" -maxdepth 1 -name 'chart*.chr' 2>/dev/null | wc -l)"
+    if [ "$chart_count" -gt 4 ]; then
+        find "$CHARTS_DIR" -maxdepth 1 -name 'chart*.chr' | sort | tail -n +5 | xargs -r rm -f
+    fi
+fi
 
 # Non-sensitive fallback startup config so ILAConnector is always re-attached on container restart
 # even after RAM-only startup.ini (containing login credentials) has been wiped.

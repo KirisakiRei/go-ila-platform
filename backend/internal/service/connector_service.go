@@ -449,6 +449,12 @@ func (s *connectorService) Heartbeat(
 	}
 
 	brokerLogin := strings.TrimSpace(req.BrokerLogin)
+	// Saat MT5 baru menyala sebelum autentikasi broker selesai, AccountInfoInteger(ACCOUNT_LOGIN)
+	// bernilai "0". Jangan perlakukan "0" sebagai nomor akun lain (HTTP 403 TOKEN TERIKAT)
+	// yang memicu backoff 300 detik di EA; kembalikan 503 agar EA menunggu dan retry ringan.
+	if brokerLogin == "0" {
+		return nil, fmt.Errorf("%w: terminal MT5 belum login ke akun broker (login=0); menunggu koneksi broker", apperror.ErrServiceUnavailable)
+	}
 	if existing != nil {
 		// Tolak bila ada perangkat berbeda yang lease-nya masih aktif.
 		if existing.DeviceID != "" && existing.DeviceID != deviceID && now.Sub(existing.LastHeartbeatAt) <= ConnectorLeaseTTL {

@@ -298,6 +298,17 @@ void ApplyAuthBackoff(const int code)
 void SendHeartbeat(const bool includeSymbols)
 {
    long login = AccountInfoInteger(ACCOUNT_LOGIN);
+   if(login <= 0)
+   {
+      static datetime s_lastWaitLog = 0;
+      datetime nowWait = TimeGMT();
+      if(nowWait - s_lastWaitLog >= 30)
+      {
+         s_lastWaitLog = nowWait;
+         Print("[ILA] Menunggu terminal MT5 login ke akun broker sebelum mengirim heartbeat...");
+      }
+      return;
+   }
    string server = AccountInfoString(ACCOUNT_SERVER);
    string currency = AccountInfoString(ACCOUNT_CURRENCY);
    double balance = AccountInfoDouble(ACCOUNT_BALANCE);

@@ -97,22 +97,26 @@ func (n VPSNode) EffectiveSlotLimits() (retailMax int, propMax int) {
 // ke satu akun broker pengguna.
 type VPSSlot struct {
 	Base
-	VPSNodeID       string     `gorm:"type:varchar(36);index;not null" json:"vps_node_id"`
-	BrokerAccountID string     `gorm:"type:varchar(36);uniqueIndex;not null" json:"broker_account_id"`
-	UserID          string     `gorm:"type:varchar(36);index;not null" json:"user_id"`
-	BrokerServer    string     `gorm:"type:varchar(120);not null" json:"broker_server"`
-	BrokerLogin     string     `gorm:"type:varchar(64);not null" json:"broker_login"`
-	SlotClass       string     `gorm:"type:varchar(20);index;not null;default:retail" json:"slot_class"`
-	BrokerBrand     string     `gorm:"type:varchar(80);index;not null;default:''" json:"broker_brand"`
-	ContainerName   string     `gorm:"type:varchar(96);uniqueIndex;not null" json:"container_name"`
-	Status          string     `gorm:"type:varchar(24);index;not null;default:PROVISIONING" json:"status"`
-	LastError       string     `gorm:"type:varchar(255);not null;default:''" json:"last_error"`
-	RestartCount    int        `gorm:"not null;default:0" json:"restart_count"`
-	AutoHealCount   int        `gorm:"not null;default:0" json:"auto_heal_count"`
-	AutoHealWindow  *time.Time `json:"auto_heal_window,omitempty"`
-	RAMMB           int        `gorm:"not null;default:0" json:"ram_mb"`
-	StartedAt       *time.Time `json:"started_at,omitempty"`
-	StoppedAt       *time.Time `json:"stopped_at,omitempty"`
+	VPSNodeID       string `gorm:"type:varchar(36);index;not null" json:"vps_node_id"`
+	BrokerAccountID string `gorm:"type:varchar(36);uniqueIndex;not null" json:"broker_account_id"`
+	UserID          string `gorm:"type:varchar(36);index;not null" json:"user_id"`
+	BrokerServer    string `gorm:"type:varchar(120);not null" json:"broker_server"`
+	BrokerLogin     string `gorm:"type:varchar(64);not null" json:"broker_login"`
+	// PasswordEncrypted menyimpan password MT5 terenkripsi AES-256-GCM (terikat AAD slot.ID)
+	// agar RESTART / auto-heal / reboot VPS bisa login ulang lewat startup.ini RAM-only
+	// tanpa pernah menyimpan password plaintext di disk VPS MT5.
+	PasswordEncrypted string     `gorm:"type:text;not null;default:''" json:"-"`
+	SlotClass         string     `gorm:"type:varchar(20);index;not null;default:retail" json:"slot_class"`
+	BrokerBrand       string     `gorm:"type:varchar(80);index;not null;default:''" json:"broker_brand"`
+	ContainerName     string     `gorm:"type:varchar(96);uniqueIndex;not null" json:"container_name"`
+	Status            string     `gorm:"type:varchar(24);index;not null;default:PROVISIONING" json:"status"`
+	LastError         string     `gorm:"type:varchar(255);not null;default:''" json:"last_error"`
+	RestartCount      int        `gorm:"not null;default:0" json:"restart_count"`
+	AutoHealCount     int        `gorm:"not null;default:0" json:"auto_heal_count"`
+	AutoHealWindow    *time.Time `json:"auto_heal_window,omitempty"`
+	RAMMB             int        `gorm:"not null;default:0" json:"ram_mb"`
+	StartedAt         *time.Time `json:"started_at,omitempty"`
+	StoppedAt         *time.Time `json:"stopped_at,omitempty"`
 }
 
 func (VPSSlot) TableName() string {

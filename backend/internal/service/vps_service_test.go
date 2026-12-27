@@ -482,3 +482,87 @@ func TestVPSService_AntiAffinityPropFirmAndRetailPool(t *testing.T) {
 		}
 	}
 }
+
+func TestVPSService_RestartCarriesEncryptedCredentialsAndDestroyWipes(t *testing.T) {
+	ctx := context.Background()
+	db, svc, accts, _ := newVPSTestFixture(t, "2")
+
+	created, err := svc.CreateNode(ctx, "admin-1", dto.CreateVPSNodeRequest{
+		Name:      "tencent-restart-01",
+		Region:    "ap-singapore",
+		AllowedIP: "43.133.124.229",
+		MaxSlots:  3,
+	})
+	if err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+	node, err := svc.AuthenticateNode(ctx, created.NodeToken, "43.133.124.229")
+	if err != nil {
+		t.Fatalf("AuthenticateNode: %v", err)
+	}
+	_, _ = svc.AgentHeartbeat(ctx, node, dto.VPSAgentHeartbeatRequest{RAMTotalMB: 2048})
+
+	accts.accounts["acc-r"] = &model.BrokerAccount{
+		Base:       model.Base{ID: "acc-r"},
+		UserID:     "user-1",
+		BrokerType: model.BrokerTypeMT5,
+	}
+	res, err := svc.ProvisionSlot(ctx, "user-1", "acc-r", dto.ProvisionVPSSlotRequest{
+		BrokerServer:   "MetaQuotes-Demo",
+		BrokerLogin:    "117638442",
+		BrokerPassword: "SuperSecretRestart!",
+		ConsentCustody: true,
+	})
+	if err != nil {
+		t.Fatalf("ProvisionSlot: %v", err)
+	}
+
+	var stored model.VPSSlot
+	if err := db.Where("id = ?", res.SlotID).First(&stored).Error; err != nil {
+		t.Fatalf("load slot: %v", err)
+	}
+	if stored.PasswordEncrypted == "" || stored.PasswordEncrypted == "SuperSecretRestart!" {
+		t.Fatalf("expected encrypted slot password, got %q", stored.PasswordEncrypted)
+	}
+
+	spawnJob, err := svc.AgentPollJob(ctx, node, 0)
+	if err != nil || spawnJob == nil || spawnJob.Action != model.VPSJobActionSpawn {
+		t.Fatalf("expected SPAWN job, got %+v err=%v", spawnJob, err)
+	}
+	if err := svc.AgentReportJob(ctx, node, spawnJob.JobID, dto.VPSAgentJobReportRequest{
+		Status:     model.VPSJobStatusDone,
+		SlotStatus: model.VPSSlotStatusRunning,
+	}); err != nil {
+		t.Fatalf("report spawn: %v", err)
+	}
+
+	if _, err := svc.RestartUserSlot(ctx, "user-1", "acc-r"); err != nil {
+		t.Fatalf("RestartUserSlot: %v", err)
+	}
+	restartJob, err := svc.AgentPollJob(ctx, node, 0)
+	if err != nil || restartJob == nil || restartJob.Action != model.VPSJobActionRestart {
+		t.Fatalf("expected RESTART job, got %+v err=%v", restartJob, err)
+	}
+	if restartJob.Payload == nil ||
+		restartJob.Payload.BrokerLogin != "117638442" ||
+		restartJob.Payload.BrokerServer != "MetaQuotes-Demo" ||
+		restartJob.Payload.BrokerPassword != "SuperSecretRestart!" {
+		t.Fatalf("expected credentials in RESTART payload, got %+v", restartJob.Payload)
+	}
+	if err := svc.AgentReportJob(ctx, node, restartJob.JobID, dto.VPSAgentJobReportRequest{
+		Status:     model.VPSJobStatusDone,
+		SlotStatus: model.VPSSlotStatusRunning,
+	}); err != nil {
+		t.Fatalf("report restart: %v", err)
+	}
+
+	if err := svc.DestroyUserSlot(ctx, "user-1", "acc-r"); err != nil {
+		t.Fatalf("DestroyUserSlot: %v", err)
+	}
+	if err := db.Where("id = ?", res.SlotID).First(&stored).Error; err != nil {
+		t.Fatalf("reload slot after destroy: %v", err)
+	}
+	if stored.PasswordEncrypted != "" {
+		t.Fatalf("expected PasswordEncrypted wiped on destroy, still has %d bytes", len(stored.PasswordEncrypted))
+	}
+}
