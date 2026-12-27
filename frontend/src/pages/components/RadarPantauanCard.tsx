@@ -18,6 +18,7 @@ import {
   StatusPill,
 } from '@/components/ui'
 import { useSignals, useSubscriptions } from '@/lib/queries'
+import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SIGNAL_LABEL, SIGNAL_TONE } from '@/features/signals/lib/status'
@@ -31,6 +32,8 @@ function waktuSinyal(s: { published_at: string }): number {
 
 export function RadarPantauanCard() {
   const navigate = useNavigate()
+  const { user } = useAuthContext()
+  const watchlistLocked = Boolean(user?.promo_pair_restriction?.allowed_pairs?.length)
   const { data: subscriptions, isLoading: loadingSubs } = useSubscriptions()
   const { data: signals, isLoading: loadingSignals } = useSignals(100)
 
@@ -88,9 +91,11 @@ export function RadarPantauanCard() {
           title="Watchlist masih kosong"
           description="Tambahkan instrumen ke Watchlist Pair untuk memantau sinyal dan setup pasar secara real-time."
           action={
-            <Button asChild variant="outline" size="sm">
-              <Link to="/sinyal?watchlist=1">Kelola Watchlist</Link>
-            </Button>
+            watchlistLocked ? undefined : (
+              <Button asChild variant="outline" size="sm">
+                <Link to="/sinyal?watchlist=1">Kelola Watchlist</Link>
+              </Button>
+            )
           }
         />
       </Section>

@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Plan adalah paket langganan yang dijual. Harga berbasis USD cents ($3 = 300)
 // dan disalin ke invoice saat terbit sehingga perubahan harga tidak mengubah
@@ -74,8 +77,6 @@ const (
 	FeatureDailyTradeWarnAt        = "daily_trade_warn_at"
 	FeatureLocalConnector          = "local_connector"
 	FeatureManagedVPSSlots         = "managed_vps_slots"
-	FeatureBacktestEnabled         = "backtest_enabled"
-	FeatureBacktestDailyQuota      = "backtest_daily_quota"
 	FeatureAIDailyQuota            = "ai_daily_quota"
 	FeatureMaxDailySignalsPerCycle = "max_daily_signals_per_cycle"
 )
@@ -139,6 +140,9 @@ type Coupon struct {
 	PreventRepeatFreePromo bool   `gorm:"not null;default:false" json:"prevent_repeat_free_promo"`
 	ShowOnPricing          bool   `gorm:"not null;default:false" json:"show_on_pricing"`
 	PromoBadge             string `gorm:"type:varchar(60);not null;default:''" json:"promo_badge"`
+	// AllowedPairs membatasi pair watchlist selama masa aktif paket promo kupon ini
+	// (mis. "XAUUSD:FOREXCOM,BTCUSD,BTCUSDT"). Kosong berarti bebas sesuai kuota tier.
+	AllowedPairs string `gorm:"type:varchar(500);not null;default:''" json:"allowed_pairs"`
 	// ActivationStartsAt menunda mulainya masa aktif paket saat kupon gratis diklaim
 	// di fase pre-register (mis. 2027-01-01 00:00 WIB -> aktif 1 Jan s.d. 1 Feb).
 	ActivationStartsAt *time.Time `gorm:"column:activation_starts_at" json:"activation_starts_at,omitempty"`
@@ -157,6 +161,79 @@ type Coupon struct {
 // TableName menetapkan nama tabel.
 func (Coupon) TableName() string {
 	return "coupon"
+}
+
+// PromoPairRule adalah satu entri aturan pair promo (mis. XAUUSD:FOREXCOM atau BTCUSD).
+type PromoPairRule struct {
+	Symbol     string
+	FeedSource string
+}
+
+// PromoPairRestriction merepresentasikan pembatasan watchlist sementara yang
+// aktif dari klaim kupon promo hingga masa promo berakhir atau user membeli paket berbayar.
+type PromoPairRestriction struct {
+	CouponCode   string
+	AllowedPairs []string
+	LockedUntil  *time.Time
+	Rules        []PromoPairRule
+}
+
+// ParseAllowedPairs mem-parsing daftar pair dipisah koma ("XAUUSD:FOREXCOM,BTCUSD,BTCUSDT")
+// menjadi aturan terstruktur + daftar string kanonik tanpa duplikat.
+func ParseAllowedPairs(raw string) ([]PromoPairRule, []string) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	rules := make([]PromoPairRule, 0, len(parts))
+	canonical := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		token := strings.TrimSpace(part)
+		if token == "" {
+			continue
+		}
+		sym := token
+		feed := ""
+		if idx := strings.Index(token, ":"); idx >= 0 {
+			sym = strings.TrimSpace(token[:idx])
+			feed = strings.TrimSpace(token[idx+1:])
+		}
+		sym = strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(sym, "/", ""), "-", ""))
+		feed = strings.ToUpper(feed)
+		if sym == "" {
+			continue
+		}
+		key := sym
+		if feed != "" {
+			key = sym + ":" + feed
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		rules = append(rules, PromoPairRule{Symbol: sym, FeedSource: feed})
+		canonical = append(canonical, key)
+	}
+	return rules, canonical
+}
+
+// Matches memeriksa apakah pasangan (symbol, feedSource) diizinkan oleh aturan promo.
+func (r *PromoPairRestriction) Matches(symbol, feedSource string) bool {
+	if r == nil || len(r.Rules) == 0 {
+		return true
+	}
+	sym := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(symbol), "/", ""), "-", ""))
+	feed := strings.ToUpper(strings.TrimSpace(feedSource))
+	for _, rule := range r.Rules {
+		if rule.Symbol != sym {
+			continue
+		}
+		if rule.FeedSource == "" || feed == "" || strings.EqualFold(rule.FeedSource, feed) {
+			return true
+		}
+	}
+	return false
 }
 
 // CouponRedemption mencatat pemakaian kupon oleh satu user.

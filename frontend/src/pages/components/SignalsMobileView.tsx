@@ -78,6 +78,8 @@ type SignalsMobileViewProps = {
   onOpenSettings?: () => void
   onOpenCycleSettings?: (slot: { htf: string; ltf: string }) => void
   onOpenWatchlist?: () => void
+  watchlistLocked?: boolean
+  watchlistLockedTooltip?: string
   onOpenGuide?: () => void
 }
 export function SignalsMobileView({
@@ -107,6 +109,8 @@ export function SignalsMobileView({
   onOpenSettings,
   onOpenCycleSettings,
   onOpenWatchlist,
+  watchlistLocked = false,
+  watchlistLockedTooltip,
   onOpenGuide,
 }: SignalsMobileViewProps) {
   const [activeTab, setActiveTab] = useState<TabFilter>('all')
@@ -587,10 +591,16 @@ export function SignalsMobileView({
           {!activePair && onOpenWatchlist && (
             <Button
               size="sm"
+              disabled={watchlistLocked}
+              title={watchlistLockedTooltip}
               onClick={onOpenWatchlist}
               className="h-8 gap-1 px-2.5 text-xs font-semibold"
             >
-              <Plus className="h-3.5 w-3.5" />
+              {watchlistLocked ? (
+                <Lock className="h-3.5 w-3.5" />
+              ) : (
+                <Plus className="h-3.5 w-3.5" />
+              )}
               <span>Watchlist</span>
             </Button>
           )}

@@ -13,7 +13,6 @@ import (
 
 	"ila/backend/internal/connector"
 	"ila/backend/internal/dto"
-	"ila/backend/internal/market"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/pkg/apperror"
@@ -44,9 +43,6 @@ func setupFase3DB(t *testing.T) *gorm.DB {
 		&model.ConnectorSession{},
 		&model.ConnectorCommand{},
 		&model.ConnectorEventLog{},
-		&model.BacktestRun{},
-		&model.BacktestTrade{},
-		&model.BacktestQuota{},
 	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -155,88 +151,5 @@ func TestFase3_LocalConnectorGatePerTier(t *testing.T) {
 				t.Fatalf("heartbeat user downgrade ke Free harus ErrForbidden, dapat %v", err)
 			}
 		}
-	}
-}
-
-type fakeBacktestProvider struct {
-	from int64
-	to   int64
-}
-
-func (f *fakeBacktestProvider) FetchCandles(_ context.Context, _, _, _ string, _ int) ([]market.Candle, error) {
-	return []market.Candle{
-		{Time: f.from, Open: 2600, High: 2610, Low: 2595, Close: 2605},
-		{Time: f.to, Open: 2605, High: 2620, Low: 2600, Close: 2615},
-	}, nil
-}
-
-func TestFase3_BacktestGateDanKuotaHarianWIB(t *testing.T) {
-	db := setupFase3DB(t)
-	// Selasa 8 Des 2026 pukul 23:30 WIB (= 16:30 UTC).
-	cur := time.Date(2026, 12, 8, 16, 30, 0, 0, time.UTC)
-	ctx := context.Background()
-
-	rangeFrom := cur.AddDate(0, 0, -14).Unix()
-	rangeTo := cur.AddDate(0, 0, -1).Unix()
-	provider := &fakeBacktestProvider{from: rangeFrom - 86400, to: cur.Unix()}
-
-	features := &fakeTierFeature{values: map[string]map[string]string{
-		model.TierFree:     {model.FeatureBacktestEnabled: "false", model.FeatureBacktestDailyQuota: "0"},
-		model.TierBasic:    {model.FeatureBacktestEnabled: "false", model.FeatureBacktestDailyQuota: "0"},
-		model.TierPlus:     {model.FeatureBacktestEnabled: "true", model.FeatureBacktestDailyQuota: "2"},
-		model.TierUltimate: {model.FeatureBacktestEnabled: "true", model.FeatureBacktestDailyQuota: "20"},
-		model.TierPioneer:  {model.FeatureBacktestEnabled: "true", model.FeatureBacktestDailyQuota: "30"},
-	}}
-
-	svc := NewBacktestService(BacktestServiceDeps{
-		Runs:     repository.NewBacktestRepository(db),
-		Users:    repository.NewUserRepository(db),
-		Coverage: NewBacktestCoverageService(provider),
-		Provider: provider,
-		Features: features,
-		Clock:    func() time.Time { return cur },
-	})
-
-	req := dto.BacktestCreateRequest{
-		Symbol: "XAUUSD",
-		HTF:    "H4",
-		LTF:    "M15",
-		Dari:   rangeFrom,
-		Sampai: rangeTo,
-	}
-
-	// 1. Semua user biasa (Free, Basic, Plus, Ultimate, Pioneer) ditolak karena Backtest khusus admin.
-	for _, tier := range []string{model.TierFree, model.TierBasic, model.TierPlus, model.TierUltimate, model.TierPioneer} {
-		u := seedFase3User(t, db, "bt-"+tier+"@example.com", tier, cur)
-		q, err := svc.Kuota(ctx, u.ID)
-		if err != nil {
-			t.Fatalf("Kuota %s: %v", tier, err)
-		}
-		if q.BisaJalankan || q.BatasHarian != 0 || q.Sisa != 0 {
-			t.Fatalf("Kuota %s seharusnya terkunci (admin-only), dapat %+v", tier, q)
-		}
-		if _, err := svc.Buat(ctx, u.ID, req); !errors.Is(err, apperror.ErrForbidden) {
-			t.Fatalf("Buat %s harus ErrForbidden, dapat %v", tier, err)
-		}
-	}
-
-	// 2. Admin dapat menjalankan backtest dengan kuota tak terbatas (BatasHarian=0, Sisa=-1).
-	uAdmin := seedFase3User(t, db, "bt-admin@example.com", model.TierFree, cur)
-	if err := db.Model(&model.User{}).Where("id = ?", uAdmin.ID).Update("role", "admin").Error; err != nil {
-		t.Fatalf("set admin role: %v", err)
-	}
-	qAdmin, err := svc.Kuota(ctx, uAdmin.ID)
-	if err != nil || !qAdmin.BisaJalankan || qAdmin.BatasHarian != 0 || qAdmin.Sisa != -1 {
-		t.Fatalf("Kuota Admin salah: %+v err=%v", qAdmin, err)
-	}
-	run, err := svc.Buat(ctx, uAdmin.ID, req)
-	if err != nil {
-		t.Fatalf("run Admin gagal: %v", err)
-	}
-	if err := db.Model(&model.BacktestRun{}).Where("id = ?", run.ID).Update("status", model.BacktestStatusDone).Error; err != nil {
-		t.Fatalf("mark done: %v", err)
-	}
-	if _, err := svc.Buat(ctx, uAdmin.ID, req); err != nil {
-		t.Fatalf("run Admin ke-2 harus tetap lolos: %v", err)
 	}
 }

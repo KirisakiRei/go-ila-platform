@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -15,11 +16,44 @@ import (
 
 type signalRepository struct {
 	db *gorm.DB
+
+	radarMu       sync.Mutex
+	radarTTL      time.Duration
+	radarCached   []model.Signal
+	radarCachedAt time.Time
+	radarClock    func() time.Time
 }
 
 // NewSignalRepository membuat repository sinyal.
 func NewSignalRepository(db *gorm.DB) SignalRepository {
-	return &signalRepository{db: db}
+	return &signalRepository{
+		db:         db,
+		radarClock: time.Now,
+	}
+}
+
+// WithSignalRadarCache mengaktifkan micro-cache singkat untuk baris radar global
+// (`status-%`) agar ratusan polling dashboard tidak mengulang query tabel signal
+// identik ke PostgreSQL. Penyaringan per langganan user tetap dijalankan ketat.
+func WithSignalRadarCache(target SignalRepository, ttl time.Duration) SignalRepository {
+	if repo, ok := target.(*signalRepository); ok {
+		repo.radarMu.Lock()
+		repo.radarTTL = ttl
+		repo.radarCached = nil
+		repo.radarCachedAt = time.Time{}
+		repo.radarMu.Unlock()
+	}
+	return target
+}
+
+func (r *signalRepository) invalidateRadarCache() {
+	if r.radarTTL <= 0 {
+		return
+	}
+	r.radarMu.Lock()
+	r.radarCached = nil
+	r.radarCachedAt = time.Time{}
+	r.radarMu.Unlock()
 }
 
 // Upsert menulis sinyal; signal_id unik sehingga pengiriman ulang tidak menggandakan data.
@@ -31,6 +65,7 @@ func (r *signalRepository) Upsert(ctx context.Context, signal *model.Signal) err
 	if err != nil {
 		return fmt.Errorf("menyimpan sinyal: %w", err)
 	}
+	r.invalidateRadarCache()
 	return nil
 }
 
@@ -61,6 +96,7 @@ func (r *signalRepository) UpdateStatus(ctx context.Context, signalID, status, r
 	if res.RowsAffected == 0 {
 		return apperror.ErrNotFound
 	}
+	r.invalidateRadarCache()
 	return nil
 }
 

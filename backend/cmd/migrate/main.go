@@ -107,7 +107,6 @@ func main() {
 		&model.TradingPair{},
 		&model.AccountPairStrategy{},
 		&model.AccountPairTimeframe{},
-		&model.BacktestRun{}, &model.BacktestTrade{}, &model.BacktestQuota{},
 		&model.WebPushVAPID{}, &model.WebPushSubscription{},
 		&model.AISession{}, &model.AIMessage{}, &model.AIUserMemory{}, &model.AIQuota{},
 		&model.ManualJournalAccount{}, &model.ManualJournalCapital{}, &model.ManualJournalEntry{},

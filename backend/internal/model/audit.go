@@ -79,7 +79,7 @@ type NotificationLog struct {
 	Attempts   int        `gorm:"not null;default:0" json:"attempts"`
 	LastError  string     `gorm:"type:varchar(255)" json:"last_error"`
 	SentAt     *time.Time `json:"sent_at"`
-	CreatedAt  time.Time  `json:"created_at"`
+	CreatedAt  time.Time  `gorm:"index" json:"created_at"`
 }
 
 // TableName menetapkan nama tabel.

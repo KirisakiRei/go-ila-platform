@@ -38,6 +38,7 @@ import (
 	"ila/backend/internal/repository"
 	"ila/backend/internal/runner"
 	"ila/backend/internal/runner/discordbot"
+	"ila/backend/internal/runner/discordbot3"
 	"ila/backend/internal/runner/discordnotify"
 	"ila/backend/internal/runner/notify"
 	"ila/backend/internal/runner/pushnotify"
@@ -235,6 +236,7 @@ func main() {
 		AsyncWatchOnly:         true,
 		Flags:                  flags,
 		TierFeatures:           repository.NewTierFeatureReader(db),
+		PromoPairRestrictions:  repository.NewPricingRepository(db),
 		Mode:                   modeSource,
 		// Engine yang mengaku buka di akhir pekan hampir pasti salah zona
 		// waktu; ini satu-satunya cara mengetahuinya tanpa menunggu keluhan.
@@ -345,12 +347,11 @@ func main() {
 		defer wg.Done()
 		runTelemetry(ctx, svc, logger)
 	}()
-	// Pembersih jejak pesan bertombol: catatan lebih dari tiga hari tidak
-	// mungkin diedit lagi oleh Telegram, jadi tidak perlu disimpan.
+	// Pembersih jejak pesan bertombol & tabel historis lama secara bertahap.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		pruneLoop(ctx, repository.NewTelegramMessageRepository(db), logger)
+		pruneLoop(ctx, repository.NewTelegramMessageRepository(db), repository.NewPruneRepository(db), logger)
 	}()
 
 	// Agregasi statistik rekomendasi Trade Management komunitas tiap 15 menit.
@@ -410,6 +411,41 @@ func main() {
 			go func() {
 				defer wg.Done()
 				gw.Run(ctx)
+			}()
+		}
+	}
+
+	// Bot internal Discord @ILA AI 3.0 (mandiri, khusus channel private Owner/Head).
+	if cfg.DiscordILA3BotToken != "" && cfg.IsAIConfigured() && len(cfg.DiscordILA3AllowedChannels) > 0 {
+		discord3Client := discord.NewClient(nil).WithBotToken(cfg.DiscordILA3BotToken)
+		toolLLM3 := assistant.NewClient(assistant.ClientConfig{
+			Provider:           cfg.AIProvider,
+			BaseURL:            cfg.AIBaseURL,
+			APIKey:             cfg.AIAPIKey,
+			CommandCodeVersion: cfg.AICommandCodeVersion,
+			Timeout:            cfg.AITimeout,
+		})
+		ai3Responder, err := discordbot3.NewResponder(discord3Client, discordbot3.NewSignalStore(db), logger, discordbot3.Config{
+			AllowedChannels: cfg.DiscordILA3AllowedChannels,
+			AllowedRoles:    cfg.DiscordILA3AllowedRoles,
+			Cooldown:        cfg.DiscordILA3Cooldown,
+			LLMTimeout:      cfg.AITimeout,
+			ToolLLM:         toolLLM3,
+			Model:           cfg.AIModel,
+			CompactModel:    cfg.AICompactModel,
+			CandleFetcher: func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
+				return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
+			},
+			PairCatalog: pairCatalog,
+		})
+		if err != nil {
+			logger.Error("gagal menyiapkan responder Discord ILA AI 3.0", "error", err.Error())
+		} else {
+			gw3 := discordbot3.NewGateway(cfg.DiscordILA3BotToken, ai3Responder, logger)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				gw3.Run(ctx)
 			}()
 		}
 	}

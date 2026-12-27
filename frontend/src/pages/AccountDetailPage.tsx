@@ -6,6 +6,7 @@ import {
   Calculator,
   Check,
   Laptop,
+  Lock,
   Plus,
   RotateCcw,
   Save,
@@ -1690,6 +1691,9 @@ function TabPairFilter({
   initialConfigStrategy?: 'ila-2.0' | 'ila-3.0'
   onCloseDeepLinkPair?: () => void
 }) {
+  const { user } = useAuthContext()
+  const promoPairRestriction = user?.promo_pair_restriction ?? null
+  const watchlistLocked = Boolean(promoPairRestriction && promoPairRestriction.allowed_pairs.length > 0)
   const { data, isLoading, isError, error } = useAccountPairs(accountId)
   const { data: subscriptions, isLoading: loadingSubs } = useSubscriptions()
   const updatePairs = useUpdateAccountPairs()
@@ -1794,10 +1798,20 @@ function TabPairFilter({
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={watchlistLocked}
+                title={
+                  watchlistLocked && promoPairRestriction
+                    ? `Promo ${promoPairRestriction.coupon_code}: kelola watchlist penuh terbuka otomatis setelah masa promo berakhir.`
+                    : undefined
+                }
                 onClick={() => setWatchlistOpen(true)}
                 className="gap-1.5 text-xs"
               >
-                <Plus className="h-3.5 w-3.5" />
+                {watchlistLocked ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
                 Kelola Watchlist
               </Button>
               {allPairs.length > 0 && (

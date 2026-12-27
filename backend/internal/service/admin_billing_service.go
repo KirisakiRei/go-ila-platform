@@ -427,6 +427,7 @@ func (s *adminBillingService) buildCoupon(req dto.CouponRequest) (model.Coupon, 
 		maxPerUser = 1
 	}
 	requireDiscordLink := req.RequireDiscordLink || req.RequireDiscordMember || req.MinDiscordAgeDays > 0
+	_, canonicalPairs := model.ParseAllowedPairs(req.AllowedPairs)
 	return model.Coupon{
 		Code:                   code,
 		Description:            strings.TrimSpace(req.Description),
@@ -444,6 +445,7 @@ func (s *adminBillingService) buildCoupon(req dto.CouponRequest) (model.Coupon, 
 		PreventRepeatFreePromo: req.PreventRepeatFreePromo,
 		ShowOnPricing:          req.ShowOnPricing,
 		PromoBadge:             strings.TrimSpace(req.PromoBadge),
+		AllowedPairs:           strings.Join(canonicalPairs, ","),
 		ActivationStartsAt:     activationStartsAt,
 		ActivationEndsAt:       activationEndsAt,
 		StartsAt:               startsAt.UTC(),
@@ -486,6 +488,7 @@ func toCouponItem(row model.Coupon, used int64, now time.Time) dto.CouponItem {
 		RequireDiscordLink: row.RequireDiscordLink, RequireDiscordMember: row.RequireDiscordMember,
 		MinDiscordAgeDays: row.MinDiscordAgeDays, PreventRepeatFreePromo: row.PreventRepeatFreePromo,
 		ShowOnPricing: row.ShowOnPricing, PromoBadge: row.PromoBadge,
+		AllowedPairs:       row.AllowedPairs,
 		ActivationStartsAt: activationPair,
 		ActivationEndsAt:   activationEndPair,
 		StartsAt:           dto.NewTimePair(row.StartsAt), EndsAt: dto.NewTimePair(row.EndsAt),

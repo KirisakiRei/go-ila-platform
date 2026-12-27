@@ -82,7 +82,7 @@ const PILL_BASE =
 
 /**
  * Badge status trade tunggal yang konsisten di seluruh tabel (Posisi, Riwayat,
- * Sinyal, Dashboard, Backtest, dan Jurnal Manual).
+ * Sinyal, Dashboard, dan Jurnal Manual).
  */
 export function TradeStatusBadge({
   status,

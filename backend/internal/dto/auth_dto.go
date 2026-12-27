@@ -72,20 +72,29 @@ type UpdateProfileRequest struct {
 	Username string `json:"username" binding:"required,min=3,max=40"`
 }
 
+// PromoPairRestrictionResponse menjelaskan pembatasan watchlist sementara yang
+// berlaku dari kupon promo hingga masa promo berakhir atau user berlangganan berbayar.
+type PromoPairRestrictionResponse struct {
+	CouponCode   string   `json:"coupon_code"`
+	AllowedPairs []string `json:"allowed_pairs"`
+	LockedUntil  *string  `json:"locked_until,omitempty"`
+}
+
 // UserResponse adalah representasi akun yang aman dikirim ke klien.
 type UserResponse struct {
-	ID                 string  `json:"id"`
-	Name               string  `json:"name"`
-	Username           string  `json:"username"`
-	UsernameUpdatedAt  *string `json:"username_updated_at,omitempty"`
-	Email              string  `json:"email"`
-	Phone              string  `json:"phone"`
-	Role               string  `json:"role"`
-	Tier               string  `json:"tier"`
-	TierExpiresAt      *string `json:"tier_expires_at,omitempty"`
-	MaxSymbols         int     `json:"max_symbols,omitempty"`
-	RegistrationSource string  `json:"registration_source,omitempty"`
-	CanGenerateInvites bool    `json:"can_generate_invites"`
+	ID                   string                        `json:"id"`
+	Name                 string                        `json:"name"`
+	Username             string                        `json:"username"`
+	UsernameUpdatedAt    *string                       `json:"username_updated_at,omitempty"`
+	Email                string                        `json:"email"`
+	Phone                string                        `json:"phone"`
+	Role                 string                        `json:"role"`
+	Tier                 string                        `json:"tier"`
+	TierExpiresAt        *string                       `json:"tier_expires_at,omitempty"`
+	MaxSymbols           int                           `json:"max_symbols,omitempty"`
+	PromoPairRestriction *PromoPairRestrictionResponse `json:"promo_pair_restriction,omitempty"`
+	RegistrationSource   string                        `json:"registration_source,omitempty"`
+	CanGenerateInvites   bool                          `json:"can_generate_invites"`
 	// IdleWarning memutuskan apakah modal "masih di sini?" ditampilkan.
 	// Batas diam di server tidak terpengaruh nilai ini (plans/23 §5).
 	IdleWarning     bool    `json:"idle_warning"`

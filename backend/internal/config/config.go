@@ -178,6 +178,11 @@ type Config struct {
 	DiscordBotToken          string
 	DiscordAIAllowedChannels []string
 	DiscordAICooldown        time.Duration
+	// DiscordILA3BotToken dipakai bot mandiri @ILA AI 3.0 khusus channel private internal Head.
+	DiscordILA3BotToken        string
+	DiscordILA3AllowedChannels []string
+	DiscordILA3AllowedRoles    []string
+	DiscordILA3Cooldown        time.Duration
 	// Discord OAuth2 dipakai untuk menautkan akun Discord user pada syarat klaim voucher promo.
 	DiscordClientID        string
 	DiscordClientSecret    string
@@ -334,6 +339,10 @@ func Load(service string) (*Config, error) {
 		DiscordBotToken:              env("DISCORD_BOT_TOKEN", ""),
 		DiscordAIAllowedChannels:     envList("DISCORD_AI_ALLOWED_CHANNELS", nil),
 		DiscordAICooldown:            envDuration("DISCORD_AI_COOLDOWN", 15*time.Second),
+		DiscordILA3BotToken:          env("DISCORD_ILA3_BOT_TOKEN", ""),
+		DiscordILA3AllowedChannels:   envList("DISCORD_ILA3_ALLOWED_CHANNELS", nil),
+		DiscordILA3AllowedRoles:      envList("DISCORD_ILA3_ALLOWED_ROLES", nil),
+		DiscordILA3Cooldown:          envDuration("DISCORD_ILA3_COOLDOWN", 3*time.Second),
 		DiscordClientID:              env("DISCORD_CLIENT_ID", ""),
 		DiscordClientSecret:          env("DISCORD_CLIENT_SECRET", ""),
 		DiscordGuildID:               env("DISCORD_GUILD_ID", ""),

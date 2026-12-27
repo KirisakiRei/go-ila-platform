@@ -60,6 +60,8 @@ type authService struct {
 	accessModeReader func(context.Context) string
 	// tierFeatures membaca kuota efektif tier dari katalog paket admin.
 	tierFeatures TierFeatureReader
+	// promoPairs membaca pembatasan pair sementara dari kupon promo aktif.
+	promoPairs PromoPairRestrictionReader
 	// gate & challenges membuat 2FA opsional untuk user.
 	gate       TwoFactorGate
 	challenges *challengeService
@@ -114,6 +116,14 @@ func WithAccessModeReader(s AuthService, reader func(context.Context) string) Au
 func WithTierFeatures(s AuthService, reader TierFeatureReader) AuthService {
 	if svc, ok := s.(*authService); ok {
 		svc.tierFeatures = reader
+	}
+	return s
+}
+
+// WithAuthPromoPairReader memasang pembaca pembatasan pair promo dari kupon aktif.
+func WithAuthPromoPairReader(s AuthService, reader PromoPairRestrictionReader) AuthService {
+	if svc, ok := s.(*authService); ok {
+		svc.promoPairs = reader
 	}
 	return s
 }
@@ -442,6 +452,7 @@ func (s *authService) issueSession(ctx context.Context, user *model.User, device
 
 	userResp := toUserResponseAt(user, s.now())
 	userResp.MaxSymbols = s.resolveMaxSymbols(ctx, userResp.Tier)
+	userResp.PromoPairRestriction = s.resolvePromoPairRestriction(ctx, user, userResp.Tier)
 
 	return &dto.LoginResponse{
 		Step:      string(StepComplete),
@@ -459,7 +470,35 @@ func (s *authService) Profile(ctx context.Context, userID string) (*dto.UserResp
 	}
 	resp := toUserResponseAt(user, s.now())
 	resp.MaxSymbols = s.resolveMaxSymbols(ctx, resp.Tier)
+	resp.PromoPairRestriction = s.resolvePromoPairRestriction(ctx, user, resp.Tier)
 	return resp, nil
+}
+
+func (s *authService) resolvePromoPairRestriction(ctx context.Context, user *model.User, tier string) *dto.PromoPairRestrictionResponse {
+	if s.promoPairs == nil || user == nil || promoPairBypassed(user.Role, tier) {
+		return nil
+	}
+	res, err := s.promoPairs.ActivePromoPairRestriction(ctx, user.ID, s.now())
+	if err != nil || res == nil || len(res.AllowedPairs) == 0 {
+		return nil
+	}
+	out := &dto.PromoPairRestrictionResponse{
+		CouponCode:   res.CouponCode,
+		AllowedPairs: res.AllowedPairs,
+	}
+	if res.LockedUntil != nil && !res.LockedUntil.IsZero() {
+		v := res.LockedUntil.UTC().Format(time.RFC3339)
+		out.LockedUntil = &v
+	}
+	return out
+}
+
+func promoPairBypassed(role, tier string) bool {
+	r := strings.ToLower(strings.TrimSpace(role))
+	if r == "admin" || r == "superadmin" {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(tier), model.TierPioneer)
 }
 
 func (s *authService) resolveMaxSymbols(ctx context.Context, tier string) int {

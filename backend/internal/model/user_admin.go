@@ -200,17 +200,6 @@ func DefaultTierLocalConnector(tier string) bool {
 	return tier == TierBasic || IsPlusTier(tier) || tier == TierUltimate || tier == TierPioneer
 }
 
-// DefaultTierBacktestEnabled menandai tier publik yang berhak menjalankan backtest.
-// Sejak Pricing v2, backtest dipindahkan khusus admin/superadmin (bypass lewat role).
-func DefaultTierBacktestEnabled(_ string) bool {
-	return false
-}
-
-// DefaultTierBacktestDailyQuota mengembalikan jatah run backtest harian (WIB) per tier.
-func DefaultTierBacktestDailyQuota(_ string) int {
-	return 0
-}
-
 // DefaultTierReasonAI menandai tier yang berhak mengakses ILA AI.
 func DefaultTierReasonAI(tier string) bool {
 	return tier == TierBasic || IsPlusTier(tier) || tier == TierUltimate || tier == TierPioneer

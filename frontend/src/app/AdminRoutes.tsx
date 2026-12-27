@@ -20,10 +20,6 @@ const AdminUsersPage = lazy(() => import('@/pages/admin/AdminUsersPage'))
 const AdminInvitesPage = lazy(() => import('@/pages/admin/AdminInvitesPage'))
 const AdminHealthPage = lazy(() => import('@/pages/admin/AdminHealthPage'))
 const AdminDiscordPage = lazy(() => import('@/pages/admin/AdminDiscordPage'))
-const BacktestPage = lazy(() => import('@/pages/BacktestPage'))
-const BacktestHistoryPage = lazy(() => import('@/pages/BacktestHistoryPage'))
-const BacktestDetailPage = lazy(() => import('@/pages/BacktestDetailPage'))
-const BacktestEntryPage = lazy(() => import('@/pages/BacktestEntryPage'))
 const AdminSystemControlHub = lazy(() =>
   import('@/pages/admin/AdminHubPages').then((m) => ({ default: m.AdminSystemControlHub })),
 )
@@ -290,46 +286,6 @@ export function AdminRoutes() {
               <AdminPage>
                 <RequireAdminPermission permission="signal.trace">
                   <AdminSignalTracePage />
-                </RequireAdminPermission>
-              </AdminPage>
-            }
-          />
-          <Route
-            path="/admin/backtest"
-            element={
-              <AdminPage>
-                <RequireAdminPermission permission="signal.view">
-                  <BacktestPage />
-                </RequireAdminPermission>
-              </AdminPage>
-            }
-          />
-          <Route
-            path="/admin/backtest/riwayat"
-            element={
-              <AdminPage>
-                <RequireAdminPermission permission="signal.view">
-                  <BacktestHistoryPage />
-                </RequireAdminPermission>
-              </AdminPage>
-            }
-          />
-          <Route
-            path="/admin/backtest/:id"
-            element={
-              <AdminPage>
-                <RequireAdminPermission permission="signal.view">
-                  <BacktestDetailPage />
-                </RequireAdminPermission>
-              </AdminPage>
-            }
-          />
-          <Route
-            path="/admin/backtest/:id/:seq"
-            element={
-              <AdminPage>
-                <RequireAdminPermission permission="signal.view">
-                  <BacktestEntryPage />
                 </RequireAdminPermission>
               </AdminPage>
             }

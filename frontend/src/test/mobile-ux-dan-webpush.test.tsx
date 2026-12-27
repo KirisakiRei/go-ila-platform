@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { Pagination } from '@/components/ui'
-import { BacktestTradeTable } from '@/features/backtest/components/BacktestTradeTable'
 import SecuritySettingsPage from '@/pages/SecuritySettingsPage'
 import { PushNotificationPanel } from '@/features/notifications/PushNotificationPanel'
 import { pushApi } from '@/lib/push-notifications'
@@ -41,43 +40,6 @@ describe('Mobile UI/UX (360px) & Web Push', () => {
     expect(screen.getByText('Hal 4 / 20')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Halaman berikutnya' }))
     expect(onChange).toHaveBeenCalledWith(5)
-  })
-
-  it('BacktestTradeTable merender kartu mobile (bukan tabel 10 kolom) pada layar 360px', () => {
-    setViewportWidth(360)
-
-    render(
-      <MemoryRouter>
-        <BacktestTradeTable
-          runID="run-1"
-          symbol="XAUUSD"
-          trades={[
-            {
-              seq: 1,
-              arah: 'BUY',
-              waktu_masuk: 1746093600,
-              waktu_keluar: 1746100800,
-              entry: 2650.25,
-              stop_loss: 2640.0,
-              take_profit: 2670.75,
-              rr_rencana: 2.0,
-              hasil: 'TP',
-              r: 2.0,
-              durasi_detik: 7200,
-              ekuitas_akhir: 10200,
-              ambigu: false,
-              ringkasan: '',
-              langkah_berikut: '',
-              chart_tersedia: true,
-            },
-          ]}
-        />
-      </MemoryRouter>,
-    )
-
-    expect(document.querySelector('table')).toBeNull()
-    expect(screen.getByText('#1')).toBeInTheDocument()
-    expect(screen.getByText('+2.00R')).toBeInTheDocument()
   })
 
   it('SecuritySettingsPage merender menu hub drill-down di layar 360px', () => {

@@ -2,8 +2,8 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   BarChart3,
+  BookOpen,
   CreditCard,
-  FlaskConical,
   Grid,
   Landmark,
   ListChecks,
@@ -111,7 +111,7 @@ export function DashboardQuickActions({ onOpenMore, onOpenOnboarding }: Dashboar
             <span className="text-[11px] font-medium text-foreground leading-tight">Checklist</span>
           </button>
 
-          {/* 6. Billing (dengan badge tier) — pada aplikasi native dan user Pioneer diganti Backtest. */}
+          {/* 6. Billing (dengan badge tier) — pada aplikasi native dan user Pioneer diganti Jurnal. */}
           {!hideBilling ? (
             <Link
               to="/langganan"
@@ -127,13 +127,13 @@ export function DashboardQuickActions({ onOpenMore, onOpenOnboarding }: Dashboar
             </Link>
           ) : (
             <Link
-              to="/backtest"
+              to="/jurnal"
               className="group flex flex-col items-center gap-1 text-center transition-transform active:scale-95"
             >
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-secondary text-foreground transition-colors group-hover:bg-secondary/80">
-                <FlaskConical className="h-5 w-5" />
+                <BookOpen className="h-5 w-5" />
               </div>
-              <span className="text-[11px] font-medium leading-tight text-foreground">Backtest</span>
+              <span className="text-[11px] font-medium leading-tight text-foreground">Jurnal</span>
             </Link>
           )}
 

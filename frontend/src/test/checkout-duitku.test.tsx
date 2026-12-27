@@ -25,7 +25,6 @@ const SAMPLE_PLANS = [
     allowed_methods: ['manual'],
     auto_execution: false,
     signal_delay_minutes: 0,
-    backtest_daily_limit: 5,
     assistant_daily_limit: 20,
     ila3_coming_soon: false,
   },

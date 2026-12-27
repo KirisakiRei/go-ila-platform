@@ -45,8 +45,6 @@ const TITLES: Record<string, string> = {
   '/jurnal': 'Jurnal',
   '/akun': 'Akun Broker',
   '/asisten': 'ILA AI',
-  '/backtest': 'Backtest ILA 2.0',
-  '/backtest/riwayat': 'Riwayat Backtest',
   '/langganan': 'Langganan',
   '/langganan/bayar': 'Checkout Langganan',
   '/pengaturan': 'Pengaturan',
@@ -153,9 +151,7 @@ function AppShellInner({ user, children }: AppShellProps) {
         ? 'Detail Jurnal'
         : pathname.startsWith('/panduan/')
           ? 'Pusat Bantuan'
-          : pathname.startsWith('/backtest/')
-            ? 'Detail Backtest'
-            : 'ILA Platform')
+          : 'ILA Platform')
 
   // State sidebar collapse / expand (tersimpan di localStorage)
   const [isCollapsed, setIsCollapsed] = useState(() => {

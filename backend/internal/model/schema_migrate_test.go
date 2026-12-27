@@ -36,7 +36,6 @@ func allModels() []any {
 		&model.TelegramMessage{}, &model.AccountExecutionLock{},
 		&model.PairCategory{}, &model.PairGroup{}, &model.TradingPair{},
 		&model.AccountPairStrategy{}, &model.AccountPairTimeframe{},
-		&model.BacktestRun{}, &model.BacktestTrade{}, &model.BacktestQuota{},
 		&model.WebPushVAPID{}, &model.WebPushSubscription{},
 		&model.AISession{}, &model.AIMessage{}, &model.AIUserMemory{}, &model.AIQuota{},
 		&model.ConnectorSession{}, &model.ConnectorCommand{}, &model.ConnectorEventLog{},

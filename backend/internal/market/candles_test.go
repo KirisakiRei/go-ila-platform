@@ -2,7 +2,9 @@ package market
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 )
 
 // TestMapSymbolMemakaiFeedAdmin memastikan prefiks feed pilihan admin dipakai,
@@ -155,6 +157,74 @@ func TestServiceCacheMenahanPermintaanBerulang(t *testing.T) {
 
 	if provider.calls != 1 {
 		t.Errorf("provider dipanggil %d kali, ingin 1 (cache)", provider.calls)
+	}
+}
+
+func TestServiceCacheEvictsExpiredAndCapsMaxEntries(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	provider := &hitungProvider{candles: []Candle{{Time: 1, Open: 1, High: 2, Low: 1, Close: 2}}}
+	svc := NewService(provider, 10*time.Second)
+	svc.maxEntries = 3
+	svc.staleGrace = 30 * time.Second
+	svc.clock = func() time.Time { return now }
+
+	// Isi 3 key berbeda.
+	for i := 1; i <= 3; i++ {
+		if _, _, err := svc.Candles(t.Context(), fmt.Sprintf("PAIR%d", i), "FOREXCOM", "H4", 100); err != nil {
+			t.Fatalf("Candles %d: %v", i, err)
+		}
+		now = now.Add(time.Second)
+	}
+	// Sentuh PAIR1 agar lastUsed terbaru, sehingga PAIR2 menjadi paling tua.
+	if _, _, err := svc.Candles(t.Context(), "PAIR1", "FOREXCOM", "H4", 100); err != nil {
+		t.Fatalf("Candles PAIR1 touch: %v", err)
+	}
+	now = now.Add(time.Second)
+
+	// Tambah PAIR4 -> kapasitas 3 harus membuang PAIR2 (LRU) dan menjaga len <= 3.
+	if _, _, err := svc.Candles(t.Context(), "PAIR4", "FOREXCOM", "H4", 100); err != nil {
+		t.Fatalf("Candles PAIR4: %v", err)
+	}
+	svc.mu.Lock()
+	if got := len(svc.cache); got != 3 {
+		svc.mu.Unlock()
+		t.Fatalf("len(cache) = %d, ingin 3", got)
+	}
+	if _, exists := svc.cache["PAIR2|FOREXCOM|H4|100"]; exists {
+		svc.mu.Unlock()
+		t.Fatal("PAIR2 seharusnya sudah dievict karena paling lama tidak dipakai")
+	}
+	if _, exists := svc.locks["PAIR2|FOREXCOM|H4|100"]; exists {
+		svc.mu.Unlock()
+		t.Fatal("lock PAIR2 yang idle seharusnya ikut dibersihkan")
+	}
+	// Pegang lock PAIR3 untuk memastikan lock aktif tidak pernah dihapus saat sweep.
+	activeKey := "PAIR3|FOREXCOM|H4|100"
+	activeLock := svc.locks[activeKey]
+	svc.mu.Unlock()
+
+	activeLock.Lock()
+	defer activeLock.Unlock()
+
+	// Majukan waktu melewati ttl + staleGrace dan trigger sweep lewat PAIR5.
+	now = now.Add(2 * time.Minute)
+	if _, _, err := svc.Candles(t.Context(), "PAIR5", "FOREXCOM", "H4", 100); err != nil {
+		t.Fatalf("Candles PAIR5: %v", err)
+	}
+
+	svc.mu.Lock()
+	defer svc.mu.Unlock()
+	if got := len(svc.cache); got != 1 {
+		t.Fatalf("entri kedaluwarsa seharusnya habis dibersihkan: len(cache) = %d, ingin 1", got)
+	}
+	if _, ok := svc.cache["PAIR5|FOREXCOM|H4|100"]; !ok {
+		t.Fatal("PAIR5 harus tetap ada di cache")
+	}
+	if _, ok := svc.locks[activeKey]; !ok {
+		t.Fatal("lock yang sedang aktif tidak boleh dihapus oleh eviction")
+	}
+	if _, ok := svc.locks["PAIR1|FOREXCOM|H4|100"]; ok {
+		t.Fatal("lock PAIR1 yang sudah expired & idle seharusnya dibersihkan")
 	}
 }
 

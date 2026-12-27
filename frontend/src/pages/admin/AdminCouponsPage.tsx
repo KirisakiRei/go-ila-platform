@@ -377,6 +377,11 @@ export default function AdminCouponsPage() {
                               : `Paket berakhir ${formatDateWIB(row.activation_ends_at!.utc)}`}
                         </div>
                       )}
+                      {row.allowed_pairs && (
+                        <div className="mt-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400">
+                          Pair: {row.allowed_pairs}
+                        </div>
+                      )}
                     </TableCell>
 
                     <TableCell className="whitespace-nowrap">
@@ -711,6 +716,7 @@ function CouponEditorDrawer({
   )
   const [showOnPricing, setShowOnPricing] = useState(initial?.show_on_pricing ?? false)
   const [promoBadge, setPromoBadge] = useState(initial?.promo_badge ?? '')
+  const [allowedPairs, setAllowedPairs] = useState(initial?.allowed_pairs ?? '')
   const [reason, setReason] = useState('')
 
   function togglePlan(planCode: string) {
@@ -770,6 +776,9 @@ function CouponEditorDrawer({
         prevent_repeat_free_promo: preventRepeatFreePromo,
         show_on_pricing: showOnPricing,
         promo_badge: promoBadge.trim(),
+        ...(allowedPairs.trim() || initial?.allowed_pairs
+          ? { allowed_pairs: allowedPairs.trim() }
+          : {}),
         ...(activationStartsAt.trim()
           ? { activation_starts_at: new Date(activationStartsAt).toISOString() }
           : {}),
@@ -1061,6 +1070,21 @@ function CouponEditorDrawer({
               onChange={setPreventRepeatFreePromo}
               label="Cegah klaim ulang promo gratis"
               hint="Akun atau Discord ID yang pernah mengklaim promo $0 tidak dapat mengklaim promo $0 lain."
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <FieldLabel
+              htmlFor="coupon-allowed-pairs"
+              tooltip="Batasi daftar pair watchlist khusus selama masa promo kupon ini. Pisahkan dengan koma; tambahkan :FEED untuk mengunci server (mis. XAUUSD:FOREXCOM,BTCUSD,BTCUSDT). Kosongkan agar seluruh pair paket terbuka."
+            >
+              Batas Pair Watchlist · Opsional
+            </FieldLabel>
+            <Input
+              id="coupon-allowed-pairs"
+              placeholder="Contoh: XAUUSD:FOREXCOM,BTCUSD,BTCUSDT (kosongkan = bebas)"
+              value={allowedPairs}
+              className="font-mono text-xs"
+              onChange={(event) => setAllowedPairs(event.target.value)}
             />
           </div>
         </section>

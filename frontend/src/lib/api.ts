@@ -1,14 +1,7 @@
-import { request, requestList, requestWithMeta } from './http'
+import { request, requestWithMeta } from './http'
 import type {
   AccountCycleOverrideSummary,
   AccountPairSelectionResponse,
-  BacktestCoverage,
-  BacktestCreatePayload,
-  BacktestQuota,
-  BacktestRun,
-  BacktestRunDetail,
-  BacktestTrade,
-  BacktestTradeDetail,
   Approval,
   ApprovalIssue,
   ApprovalResult,
@@ -148,18 +141,8 @@ export const accountApi = {
     }),
 }
 
-function isAdminBacktestContext(): boolean {
-  return typeof window !== 'undefined' && window.location.pathname.startsWith('/admin/backtest')
-}
-
-function backtestPrefix(): string {
-  return isAdminBacktestContext() ? '/admin/backtest' : '/backtest'
-}
-
 export const pairApi = {
   catalog: () => request<PairCatalogResponse>('/pairs'),
-  backtestCatalog: () =>
-    request<PairCatalogResponse>(isAdminBacktestContext() ? '/admin/backtest/pairs' : '/pairs'),
 }
 
 /** Simulasi risiko: satu tempat hitungan lot, dipakai pratinjau di detail akun. */
@@ -311,41 +294,6 @@ export const tradingApi = {
  * Feed tidak dikirim dari klien: server memakai feed milik pair yang dipilih
  * admin, lalu mengembalikan feed yang benar-benar dipakai.
  */
-/**
- * Backtest ILA 2.0 atas data historis.
- *
- * Cakupan dibaca sekali per pasangan lalu dipakai untuk mengunci pemilih
- * tanggal: pengguna tidak bisa memilih rentang yang datanya tidak ada.
- */
-export const backtestApi = {
-  coverage: (symbol: string, periksaUlang = false) =>
-    request<BacktestCoverage>(`${backtestPrefix()}/coverage`, {
-      query: { symbol, periksa_ulang: periksaUlang },
-      // Pemeriksaan pertama menghubungi feed empat kali, jadi butuh waktu jauh
-      // lebih panjang daripada permintaan biasa.
-      timeoutMs: 60_000,
-    }),
-  quota: () => request<BacktestQuota>(`${backtestPrefix()}/quota`),
-  create: (payload: BacktestCreatePayload) =>
-    request<BacktestRun>(backtestPrefix(), { method: 'POST', body: payload }),
-  detail: (id: string) => request<BacktestRunDetail>(`${backtestPrefix()}/${encodeURIComponent(id)}`),
-  trades: (id: string, limit = 200, offset = 0) =>
-    requestList<BacktestTrade>(`${backtestPrefix()}/${encodeURIComponent(id)}/trades`, {
-      query: { limit, offset },
-    }),
-  trade: (id: string, seq: number) =>
-    request<BacktestTradeDetail>(`${backtestPrefix()}/${encodeURIComponent(id)}/trades/${seq}`),
-  /**
-   * history mengambil daftar run yang sudah ada.
-   *
-   * Jumlah halaman dikembalikan di meta.total supaya antarmuka bisa
-   * menampilkan tombol halaman tanpa memuat seluruh riwayat sekali jalan.
-   */
-  history: (limit = 20, offset = 0) =>
-    requestList<BacktestRun>(`${backtestPrefix()}/history`, { query: { limit, offset } }),
-  remove: (id: string) => request<void>(`${backtestPrefix()}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-}
-
 export const marketApi = {
   candles: (symbol: string, tf: string, limit = 200, feed?: string) =>
     request<MarketCandlesResponse>('/market/candles', {

@@ -9,7 +9,6 @@ import {
   Coins,
   FileClock,
   FileText,
-  FlaskConical,
   Gauge,
   LayoutDashboard,
   LifeBuoy,
@@ -95,12 +94,6 @@ const NAV_GROUPS: NavGroup[] = [
         icon: MessageSquare,
         permissions: ['system.settings'],
       },
-      {
-        to: '/admin/backtest',
-        label: 'Backtest',
-        icon: FlaskConical,
-        permissions: ['signal.view'],
-      },
     ],
   },
   {
@@ -183,7 +176,6 @@ const COMMAND_ENTRIES: CommandPaletteEntry[] = [
   { id: 'signals', group: 'Trading & Sinyal', label: 'Sinyal & Trace', keywords: 'signal radar trace', to: '/admin/sinyal', permissions: ['signal.view'] },
   { id: 'pairs', group: 'Trading & Sinyal', label: 'Katalog Pair', keywords: 'pair symbol xauusd', to: '/admin/pair', permissions: ['subscription.edit'] },
   { id: 'discord', group: 'Trading & Sinyal', label: 'Siaran Discord', keywords: 'discord webhook rekap', to: '/admin/discord', permissions: ['system.settings'] },
-  { id: 'backtest', group: 'Trading & Sinyal', label: 'Backtest ILA 2.0', keywords: 'backtest simulasi historis', to: '/admin/backtest', permissions: ['signal.view'] },
   { id: 'invoices', group: 'Bisnis & Konten', label: 'Tagihan & Paket — Tagihan', keywords: 'invoice pembayaran refund', to: '/admin/tagihan', permissions: ['billing.view'] },
   { id: 'plans', group: 'Bisnis & Konten', label: 'Tagihan & Paket — Paket & Harga', keywords: 'pricing plan diskon coret', to: '/admin/tagihan?tab=paket', permissions: ['billing.plan'] },
   { id: 'coupons', group: 'Bisnis & Konten', label: 'Promo & Voucher — Kupon', keywords: 'voucher promo diskon gratis', to: '/admin/promo', permissions: ['billing.voucher'] },
@@ -226,8 +218,6 @@ function findActiveCrumb(
           if (item.to === '/admin/pengguna') sublabel = 'Detail Pengguna'
           else if (item.to === '/admin/sinyal') {
             sublabel = pathname.startsWith('/admin/sinyal/pair/') ? 'Detail Pair' : 'Trace Sinyal'
-          } else if (item.to === '/admin/backtest') {
-            sublabel = pathname.includes('/riwayat') ? 'Riwayat Backtest' : 'Detail Run'
           }
         }
         return { category: group.category, label: item.label, sublabel }

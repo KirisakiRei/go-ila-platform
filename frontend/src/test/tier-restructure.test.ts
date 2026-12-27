@@ -5,12 +5,10 @@ import {
   PUBLIC_PAID_TIERS,
   canAutoExecute,
   canUseAI,
-  canUseBacktest,
   canUseLocalConnector,
   isPlusTier,
   normalizeTier,
   tierAIDailyQuota,
-  tierBacktestDailyQuota,
   tierDailyTradeWarnAt,
   tierLabel,
   tierLabelAdmin,
@@ -58,12 +56,6 @@ describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
     expect(canUseLocalConnector('plus_5')).toBe(true)
     expect(canUseLocalConnector('pioneer')).toBe(true)
 
-    // Backtest hanya khusus admin/superadmin
-    expect(canUseBacktest('plus', 'user')).toBe(false)
-    expect(canUseBacktest('pioneer', 'user')).toBe(false)
-    expect(canUseBacktest('free', 'admin')).toBe(true)
-    expect(canUseBacktest('free', 'superadmin')).toBe(true)
-
     // ILA AI aktif mulai Basic ke atas
     expect(canUseAI('free')).toBe(false)
     expect(canUseAI('basic')).toBe(true)
@@ -108,7 +100,6 @@ describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
     expect(tierAIDailyQuota('plus_10')).toBe(80)
     expect(tierAIDailyQuota('pioneer')).toBe(100)
 
-    expect(tierBacktestDailyQuota('plus')).toBe(0)
     expect(tierLabel('plus_5')).toBe('Plus')
     expect(tierLabelAdmin('plus_5')).toBe('Plus · 5 akun')
   })

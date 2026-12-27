@@ -120,11 +120,6 @@ export function canUseLocalConnector(tier?: string | null): boolean {
   return normalizeTier(tier) !== 'free'
 }
 
-/** Backtest historis sejak Pricing v2 hanya tersedia bagi Admin & Superadmin. */
-export function canUseBacktest(_tier?: string | null, role?: string | null): boolean {
-  return role === 'admin' || role === 'superadmin'
-}
-
 /** ILA AI tersedia mulai Basic ke atas. */
 export function canUseAI(tier?: string | null): boolean {
   return normalizeTier(tier) !== 'free'
@@ -201,10 +196,6 @@ export function tierAIDailyQuota(tier?: string | null): number {
     default:
       return 0
   }
-}
-
-export function tierBacktestDailyQuota(_tier?: string | null): number {
-  return 0
 }
 
 const PLUS_SUMMARY = (accounts: number) => ({

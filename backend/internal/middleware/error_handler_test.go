@@ -135,9 +135,9 @@ func TestErrorHandlerMenghapusPrefixSentinelDomain(t *testing.T) {
 		},
 		{
 			nama:   "too many requests dengan keterangan",
-			err:    fmt.Errorf("%w: jatah backtest hari ini sudah habis", apperror.ErrTooManyRequests),
+			err:    fmt.Errorf("%w: batas permintaan hari ini sudah habis", apperror.ErrTooManyRequests),
 			status: http.StatusTooManyRequests,
-			ingin:  "jatah backtest hari ini sudah habis",
+			ingin:  "batas permintaan hari ini sudah habis",
 		},
 		{
 			nama:   "sentinel polos memakai pesan default bahasa Indonesia",

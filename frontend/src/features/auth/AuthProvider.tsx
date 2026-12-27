@@ -42,7 +42,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           queryClient.invalidateQueries({ queryKey: ['system-status'] }),
           queryClient.invalidateQueries({ queryKey: ['signals'] }),
           queryClient.invalidateQueries({ queryKey: ['assistant'] }),
-          queryClient.invalidateQueries({ queryKey: ['backtest'] }),
           queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
         ])
         return freshUser

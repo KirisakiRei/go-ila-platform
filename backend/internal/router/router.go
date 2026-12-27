@@ -165,7 +165,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	accountRepo := repository.NewBrokerAccountRepository(db)
 	credentialRepo := repository.NewCredentialRepository(db)
 	subscriptionRepo := repository.NewSubscriptionRepository(db)
-	signalRepo := repository.NewSignalRepository(db)
+	signalRepo := repository.WithSignalRadarCache(repository.NewSignalRepository(db), 3*time.Second)
 	positionRepo := repository.NewPositionRepository(db)
 	stateRepo := repository.NewBrokerAccountStateRepository(db)
 	onboardingRepo := repository.NewOnboardingTokenRepository(db)
@@ -241,9 +241,11 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	settingsService := settings.NewService(settingsRepo, func(key string) string {
 		return envFlag(cfg, key)
 	})
+	pricingRepo := repository.NewPricingRepository(db)
 	tierFeatures := repository.NewTierFeatureReader(db)
 	authService = service.WithAccessModeReader(authService, settingsService.EffectiveAccessMode)
 	authService = service.WithTierFeatures(authService, tierFeatures)
+	authService = service.WithAuthPromoPairReader(authService, pricingRepo)
 	ila3UnderDevFn := func(ctx context.Context) bool {
 		return settingsService.Bool(ctx, settings.KeyILA3UnderDevelopment, true)
 	}
@@ -341,12 +343,14 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	notifDismissalRepo := repository.NewNotificationDismissalRepository(db)
 	notifDismissalService := service.NewNotificationDismissalService(notifDismissalRepo)
 	notifDismissalHandler := handler.NewNotificationDismissalHandler(notifDismissalService)
+	service.SetAccountPromoPairReader(accountService, pricingRepo)
 	tradingService := service.NewTradingService(userRepo, signalRepo, positionRepo, runnerRepo).
 		WithJournal(journalRepo, signalReader{repo: signalRepo}).
 		WithTimeframeFilter(accountPairTimeframeRepo, accountRepo).
 		WithAccountStates(stateRepo).
 		WithSignalSnapshots(signalSnapshotRepo).
 		WithILA3UnderDev(ila3UnderDevFn).
+		WithPromoPairRestriction(pricingRepo).
 		Build()
 	systemService := service.NewSystemService(service.SystemServiceDeps{
 		Accounts:  accountRepo,
@@ -391,7 +395,6 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	)
 	auditAdminService := service.NewAdminAuditService(repository.NewAuditReader(db), adminAudit)
 
-	pricingRepo := repository.NewPricingRepository(db)
 	fxService := fx.NewClient()
 	pricingService := service.NewPricingService(pricingRepo)
 	service.SetPricingFX(pricingService, fxService)
@@ -486,22 +489,6 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	adminPairHandler := handler.NewAdminPairHandler(service.NewPairAdminService(pairRepo, auditRepo))
 	tradingHandler := handler.NewTradingHandler(tradingService)
 
-	// Backtest ILA 2.0: mesin simulasi hidup di proses ini, bukan di Runner.
-	// Runner mengurus uang sungguhan; backtest hanya membaca data historis dan
-	// tidak boleh berbagi jalur dengan eksekusi live.
-	backtestRepo := repository.NewBacktestRepository(db)
-	backtestProvider := service.NewCachedBacktestProvider(market.NewTradingViewProvider(), nil, 0)
-	backtestService := service.NewBacktestService(service.BacktestServiceDeps{
-		Runs:         backtestRepo,
-		Users:        userRepo,
-		Coverage:     service.NewBacktestCoverageService(backtestProvider),
-		Provider:     backtestProvider,
-		Features:     repository.NewTierFeatureReader(db),
-		Logger:       logger,
-		ILA3UnderDev: ila3UnderDevFn,
-	})
-	backtestHandler := handler.NewBacktestHandler(backtestService)
-
 	webPushRepo := repository.NewWebPushRepository(db)
 	webPushService := service.NewWebPushService(service.WebPushServiceDeps{
 		Repo:          webPushRepo,
@@ -511,11 +498,6 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		Subject:       cfg.VAPIDSubject,
 	})
 	webPushHandler := handler.NewWebPushHandler(webPushService)
-	backgroundWorkers = append(backgroundWorkers, func(ctx context.Context) {
-		service.RunBacktestWorker(ctx, backtestService)
-	}, func(ctx context.Context) {
-		service.RunBacktestSweeper(ctx, backtestService, logger)
-	})
 
 	// Data candle untuk chart dashboard. Cache pendek disimpan di proses ini
 	// agar satu halaman yang terus diperbarui tidak menembak feed untuk setiap
@@ -572,7 +554,6 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 			Journal:         journalRepo,
 			Accounts:        accountService,
 			WatchTimeframes: accountPairTimeframeRepo,
-			Backtest:        backtestService,
 			Pairs:           pairCatalogService,
 			PairMeta:        pairRepo,
 			Candles:         marketService,
@@ -994,12 +975,6 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 			// Rekomendasi setelan Trade Management komunitas.
 			tradeManagementPresetHandler.Register(launched)
 
-			// Backtest ILA 2.0 atas data historis: sejak Pricing v2 dipindahkan khusus Admin/Superadmin.
-			backtestCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
-			backtestGroup := launched.Group("")
-			backtestGroup.Use(middleware.RequireRole("admin", "superadmin"))
-			backtestHandler.Register(backtestGroup, backtestCreateLimiter)
-
 			manualJournalHandler.Register(launched)
 			manualJournalReviewHandler.Register(launched)
 
@@ -1041,8 +1016,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		}
 	}
 
-	backtestCreateLimiter := middleware.RateLimitByUser(middleware.NewRateLimiter(5, time.Minute))
-	registerAdmin(r, cfg, logger, userRepo, permCache, adminAuthHandler, adminRoleHandler, twoFactorHandler, legalHandler, adminUserHandler, auditAdminHandler, adminBillingHandler, adminReportHandler, adminSystemHandler, adminShowcaseHandler, cmsHandler, pageHandler, adminPairHandler, adminSignalHandler, inviteHandler, inviteRequestHandler, bugHandler, backtestHandler, pairHandler, vpsHandler, backtestCreateLimiter)
+	registerAdmin(r, cfg, logger, userRepo, permCache, adminAuthHandler, adminRoleHandler, twoFactorHandler, legalHandler, adminUserHandler, auditAdminHandler, adminBillingHandler, adminReportHandler, adminSystemHandler, adminShowcaseHandler, cmsHandler, pageHandler, adminPairHandler, adminSignalHandler, inviteHandler, inviteRequestHandler, bugHandler, vpsHandler)
 
 	// Tidak ada endpoint admin tanpa izin: bila ada yang lupa dideklarasikan,
 	// proses berhenti sebelum menerima permintaan (plans/04 §5.2).
@@ -1093,10 +1067,7 @@ func registerAdmin(
 	inviteHandler *handler.InviteHandler,
 	inviteRequestHandler *handler.InviteRequestHandler,
 	bugHandler *handler.BugHandler,
-	backtestHandler *handler.BacktestHandler,
-	pairHandler *handler.PairHandler,
 	vpsHandler *handler.VPSHandler,
-	backtestCreateLimiter gin.HandlerFunc,
 ) {
 	issuer := newAdminTokenIssuer(cfg)
 
@@ -1200,13 +1171,6 @@ func registerAdmin(
 	// Sinyal lintas pengguna: baca tingkat lanjut untuk operasional.
 	adminSignalHandler.Register(admin.Group(""), guard)
 	pageHandler.Register(admin.Group(""), guard)
-	if backtestHandler != nil {
-		var catalogFn gin.HandlerFunc
-		if pairHandler != nil {
-			catalogFn = pairHandler.Catalog
-		}
-		backtestHandler.RegisterAdmin(admin.Group(""), guard, catalogFn, backtestCreateLimiter)
-	}
 	if vpsHandler != nil {
 		vpsHandler.RegisterAdmin(admin.Group(""), guard)
 	}

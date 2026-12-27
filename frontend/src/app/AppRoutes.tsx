@@ -40,10 +40,6 @@ import { ScrollToTop } from './ScrollToTop'
 const ManualJournalPage = lazy(() => import('@/pages/ManualJournalPage'))
 const ManualJournalDetailPage = lazy(() => import('@/pages/ManualJournalDetailPage'))
 const AssistantPage = lazy(() => import('@/pages/AssistantPage'))
-const BacktestPage = lazy(() => import('@/pages/BacktestPage'))
-const BacktestHistoryPage = lazy(() => import('@/pages/BacktestHistoryPage'))
-const BacktestDetailPage = lazy(() => import('@/pages/BacktestDetailPage'))
-const BacktestEntryPage = lazy(() => import('@/pages/BacktestEntryPage'))
 const LegalCenterPage = lazy(() => import('@/pages/public/legal/LegalCenterPage'))
 const PublicShowcasePage = lazy(() => import('@/pages/public/PublicShowcasePage'))
 const HelpPage = lazy(() => import('@/pages/HelpPage'))
@@ -133,15 +129,6 @@ function RedirectIfAdmin({ children }: { children: ReactNode }) {
 
   if (isLoading) return <FullPageLoading label="Memeriksa sesi admin…" />
   if (admin) return <Navigate to="/admin" replace />
-  return <>{children}</>
-}
-
-/** RequireAdminRole menjaga rute khusus admin/superadmin di dalam app pelanggan (mis. Backtest). */
-function RequireAdminRole({ children }: { children: ReactNode }) {
-  const { user } = useAuthContext()
-  if (user?.role !== 'admin' && user?.role !== 'superadmin') {
-    return <Navigate to="/dashboard" replace />
-  }
   return <>{children}</>
 }
 
@@ -431,57 +418,6 @@ export function AppRoutes() {
                   <AssistantPage />
                 </Suspense>
               </ShellPage>
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/backtest"
-          element={
-            <RequireAuth>
-              <RequireAdminRole>
-                <ShellPage>
-                  <BacktestPage />
-                </ShellPage>
-              </RequireAdminRole>
-            </RequireAuth>
-          }
-        />
-        {/* Riwayat didahulukan sebelum pola :id supaya "riwayat" tidak
-            terbaca sebagai ID run. Dua rute terakhir bertingkat: satu run,
-            lalu satu entry di dalamnya. */}
-        <Route
-          path="/backtest/riwayat"
-          element={
-            <RequireAuth>
-              <RequireAdminRole>
-                <ShellPage>
-                  <BacktestHistoryPage />
-                </ShellPage>
-              </RequireAdminRole>
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/backtest/:id"
-          element={
-            <RequireAuth>
-              <RequireAdminRole>
-                <ShellPage>
-                  <BacktestDetailPage />
-                </ShellPage>
-              </RequireAdminRole>
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/backtest/:id/:seq"
-          element={
-            <RequireAuth>
-              <RequireAdminRole>
-                <ShellPage>
-                  <BacktestEntryPage />
-                </ShellPage>
-              </RequireAdminRole>
             </RequireAuth>
           }
         />
@@ -865,47 +801,6 @@ export function AppRoutes() {
             <AdminPage>
               <RequireAdminPermission permission="signal.trace">
                 <AdminSignalTracePage />
-              </RequireAdminPermission>
-            </AdminPage>
-          }
-        />
-        {/* Backtest di dalam panel admin tanpa perlu keluar ke dashboard pelanggan. */}
-        <Route
-          path="/admin/backtest"
-          element={
-            <AdminPage>
-              <RequireAdminPermission permission="signal.view">
-                <BacktestPage />
-              </RequireAdminPermission>
-            </AdminPage>
-          }
-        />
-        <Route
-          path="/admin/backtest/riwayat"
-          element={
-            <AdminPage>
-              <RequireAdminPermission permission="signal.view">
-                <BacktestHistoryPage />
-              </RequireAdminPermission>
-            </AdminPage>
-          }
-        />
-        <Route
-          path="/admin/backtest/:id"
-          element={
-            <AdminPage>
-              <RequireAdminPermission permission="signal.view">
-                <BacktestDetailPage />
-              </RequireAdminPermission>
-            </AdminPage>
-          }
-        />
-        <Route
-          path="/admin/backtest/:id/:seq"
-          element={
-            <AdminPage>
-              <RequireAdminPermission permission="signal.view">
-                <BacktestEntryPage />
               </RequireAdminPermission>
             </AdminPage>
           }

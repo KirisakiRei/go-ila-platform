@@ -197,7 +197,7 @@ export function AccountsPanel({
                 maxLength={100}
                 value={form.broker}
                 onChange={(e) => setForm({ ...form, broker: e.target.value })}
-                placeholder="Mis. Exness, Demo, Backtest"
+                placeholder="Mis. Exness, IC Markets, Demo"
               />
             </label>
           </div>

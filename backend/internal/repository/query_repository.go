@@ -177,6 +177,9 @@ func (r *signalRepository) ListForUserFiltered(ctx context.Context, userID strin
 //
 // `batas` membatasi jumlah baris agar respons tetap wajar bila jumlah slot tumbuh.
 func (r *signalRepository) ListRadarForUser(ctx context.Context, userID string, batas int) ([]model.Signal, error) {
+	if r.radarTTL > 0 {
+		return r.listRadarForUserCached(ctx, userID, batas)
+	}
 	var signals []model.Signal
 
 	err := r.db.WithContext(ctx).
@@ -190,6 +193,94 @@ func (r *signalRepository) ListRadarForUser(ctx context.Context, userID string, 
 		return nil, fmt.Errorf("membaca radar user: %w", err)
 	}
 	return signals, nil
+}
+
+func (r *signalRepository) loadGlobalRadarCached(ctx context.Context) ([]model.Signal, error) {
+	nowFn := r.radarClock
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+
+	r.radarMu.Lock()
+	defer r.radarMu.Unlock()
+
+	now := nowFn()
+	if !r.radarCachedAt.IsZero() && now.Sub(r.radarCachedAt) < r.radarTTL {
+		return r.radarCached, nil
+	}
+
+	// Batas 2000 slot radar global cukup untuk ratusan pair x strategi x cycle
+	// sambil menjaga konsumsi RAM micro-cache tetap kecil (<2 MB).
+	var global []model.Signal
+	err := r.db.WithContext(ctx).
+		Model(&model.Signal{}).
+		Where("signal.signal_id LIKE ?", "status-%").
+		Order("COALESCE(signal.updated_at, signal.published_at) DESC").
+		Limit(2000).
+		Find(&global).Error
+	if err != nil {
+		return nil, fmt.Errorf("membaca radar global: %w", err)
+	}
+	r.radarCached = global
+	r.radarCachedAt = now
+	return global, nil
+}
+
+func (r *signalRepository) listRadarForUserCached(ctx context.Context, userID string, batas int) ([]model.Signal, error) {
+	type subFilter struct {
+		Symbol     string
+		FeedSource string
+	}
+	var subs []subFilter
+	if err := r.db.WithContext(ctx).
+		Model(&model.Subscription{}).
+		Select("symbol, feed_source").
+		Where("user_id = ? AND is_active = ? AND deleted_at IS NULL", userID, true).
+		Find(&subs).Error; err != nil {
+		return nil, fmt.Errorf("membaca langganan radar user: %w", err)
+	}
+	if len(subs) == 0 {
+		return []model.Signal{}, nil
+	}
+
+	global, err := r.loadGlobalRadarCached(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	bySym := make(map[string][]string, len(subs))
+	for _, s := range subs {
+		bySym[s.Symbol] = append(bySym[s.Symbol], strings.ToUpper(strings.TrimSpace(s.FeedSource)))
+	}
+
+	capHint := len(global)
+	if batas > 0 && batas < capHint {
+		capHint = batas
+	}
+	out := make([]model.Signal, 0, capHint)
+	for i := range global {
+		sig := global[i]
+		feeds, ok := bySym[sig.Symbol]
+		if !ok {
+			continue
+		}
+		sigFeed := strings.ToUpper(strings.TrimSpace(sig.FeedSource))
+		matched := false
+		for _, f := range feeds {
+			if f == "" || sigFeed == "" || f == sigFeed {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		out = append(out, sig)
+		if batas > 0 && len(out) >= batas {
+			break
+		}
+	}
+	return out, nil
 }
 
 // ListByUser mengembalikan posisi user, terbaru lebih dulu.

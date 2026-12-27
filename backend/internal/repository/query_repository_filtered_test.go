@@ -133,3 +133,100 @@ func TestListForUserFilteredIsolatesCycleAndSupportsTimeframeAliases(t *testing.
 		t.Fatalf("diharapkan 1 sinyal ILA 3.0 (sig-xau-ila3-4h), dapat %d: %+v", len(ila3), ila3)
 	}
 }
+
+func TestSignalRadarMicroCacheSharesGlobalRowsWithoutCrossUserLeak(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "radar_cache.db")), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.Signal{}, &model.Subscription{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+
+	// Dua user memantau simbol berbeda.
+	if err := db.Create(&model.Subscription{
+		Base: model.Base{ID: uuid.NewString()}, UserID: "user-a", Symbol: "XAUUSD", FeedSource: "FOREXCOM", IsActive: true,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.Subscription{
+		Base: model.Base{ID: uuid.NewString()}, UserID: "user-b", Symbol: "BTCUSD", FeedSource: "BINANCE", IsActive: true,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Baris radar global untuk kedua simbol + satu feed lain yang tidak cocok.
+	for _, s := range []model.Signal{
+		{
+			Base: model.Base{ID: uuid.NewString(), UpdatedAt: now}, SignalID: "status-XAUUSD-H4-M15",
+			Symbol: "XAUUSD", FeedSource: "FOREXCOM", StrategyVersion: "ila-2.0", Status: "WAIT_HTF_SWEEP",
+			PublishedAt: now, ExpiresAt: now.Add(time.Hour),
+		},
+		{
+			Base: model.Base{ID: uuid.NewString(), UpdatedAt: now.Add(-time.Minute)}, SignalID: "status-XAUUSD-OANDA-H4-M15",
+			Symbol: "XAUUSD", FeedSource: "OANDA", StrategyVersion: "ila-2.0", Status: "WAIT_HTF_SWEEP",
+			PublishedAt: now, ExpiresAt: now.Add(time.Hour),
+		},
+		{
+			Base: model.Base{ID: uuid.NewString(), UpdatedAt: now.Add(-2 * time.Minute)}, SignalID: "status-BTCUSD-H4-M15",
+			Symbol: "BTCUSD", FeedSource: "BINANCE", StrategyVersion: "ila-2.0", Status: "WAIT_LTF_BOS",
+			PublishedAt: now, ExpiresAt: now.Add(time.Hour),
+		},
+	} {
+		if err := db.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	signalQueries := 0
+	if err := db.Callback().Query().After("gorm:query").Register("test:count_signal_radar_sql", func(d *gorm.DB) {
+		if d.Statement.Table == "signal" {
+			signalQueries++
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := WithSignalRadarCache(NewSignalRepository(db), 3*time.Second)
+	rawRepo := repo.(*signalRepository)
+	curNow := now
+	rawRepo.radarClock = func() time.Time { return curNow }
+
+	radarA, err := repo.ListRadarForUser(ctx, "user-a", 50)
+	if err != nil {
+		t.Fatalf("ListRadarForUser user-a: %v", err)
+	}
+	radarB, err := repo.ListRadarForUser(ctx, "user-b", 50)
+	if err != nil {
+		t.Fatalf("ListRadarForUser user-b: %v", err)
+	}
+
+	if signalQueries != 1 {
+		t.Fatalf("query tabel signal = %d, ingin 1 (dibagi lewat micro-cache 3s)", signalQueries)
+	}
+	if len(radarA) != 1 || radarA[0].SignalID != "status-XAUUSD-H4-M15" {
+		t.Fatalf("radar user-a salah / bocor feed: %+v", radarA)
+	}
+	if len(radarB) != 1 || radarB[0].SignalID != "status-BTCUSD-H4-M15" {
+		t.Fatalf("radar user-b salah / bocor pair: %+v", radarB)
+	}
+
+	// Lewati TTL 3 detik -> query tabel signal harus refresh ulang.
+	curNow = curNow.Add(4 * time.Second)
+	if _, err := repo.ListRadarForUser(ctx, "user-a", 50); err != nil {
+		t.Fatalf("ListRadarForUser after TTL: %v", err)
+	}
+	if signalQueries != 2 {
+		t.Fatalf("query tabel signal setelah TTL = %d, ingin 2", signalQueries)
+	}
+}

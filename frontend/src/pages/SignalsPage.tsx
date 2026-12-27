@@ -166,7 +166,23 @@ export default function SignalsPage() {
   const [drawerInitialCycle, setDrawerInitialCycle] = useState<{ htf: string; ltf: string } | null>(null)
   const [watchlistOpenState, setWatchlistOpenState] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
-  const watchlistOpen = watchlistOpenState || params.get('watchlist') === '1'
+  const promoPairRestriction = user?.promo_pair_restriction ?? null
+  const watchlistLocked = Boolean(promoPairRestriction && promoPairRestriction.allowed_pairs.length > 0)
+  const promoUnlockLabel = useMemo(() => {
+    if (!promoPairRestriction?.locked_until) return null
+    const dt = new Date(promoPairRestriction.locked_until)
+    if (Number.isNaN(dt.getTime())) return null
+    return new Intl.DateTimeFormat('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Jakarta',
+    }).format(dt)
+  }, [promoPairRestriction?.locked_until])
+  const watchlistLockedTooltip = promoPairRestriction
+    ? `Promo ${promoPairRestriction.coupon_code}: watchlist dibatasi ke ${promoPairRestriction.allowed_pairs.join(', ')}${promoUnlockLabel ? ` hingga ${promoUnlockLabel}` : ''}.`
+    : undefined
+  const watchlistOpen = !watchlistLocked && (watchlistOpenState || params.get('watchlist') === '1')
   const closeWatchlist = () => {
     setWatchlistOpenState(false)
     if (params.has('watchlist')) {
@@ -466,7 +482,11 @@ export default function SignalsPage() {
           activeFeed={activeFeed}
           onOpenSettings={handleOpenSettings}
           onOpenCycleSettings={handleOpenCycleSettings}
-          onOpenWatchlist={() => setWatchlistOpenState(true)}
+          onOpenWatchlist={() => {
+            if (!watchlistLocked) setWatchlistOpenState(true)
+          }}
+          watchlistLocked={watchlistLocked}
+          watchlistLockedTooltip={watchlistLockedTooltip}
           onOpenGuide={() => setGuideOpen(true)}
         />
         {sharedModals}
@@ -503,10 +523,16 @@ export default function SignalsPage() {
                   </Button>
                   <Button
                     size="sm"
+                    disabled={watchlistLocked}
+                    title={watchlistLockedTooltip}
                     onClick={() => setWatchlistOpenState(true)}
                     className="gap-1.5 text-xs"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    {watchlistLocked ? (
+                      <Lock className="h-3.5 w-3.5" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
                     Kelola Watchlist
                   </Button>
                 </>
@@ -534,6 +560,25 @@ export default function SignalsPage() {
             </div>
           }
         />
+
+      {watchlistLocked && promoPairRestriction && !activePair && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-secondary/40 px-3.5 py-2.5 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-foreground/70" />
+            <span>
+              <strong className="font-semibold text-foreground">Akses Promo {promoPairRestriction.coupon_code}:</strong>{' '}
+              Watchlist aktif untuk{' '}
+              <span className="font-mono font-medium text-foreground">
+                {promoPairRestriction.allowed_pairs.join(', ')}
+              </span>
+              . Anda tetap dapat mengatur centang pair per akun &amp; saklar time cycle seperti biasa.
+              {promoUnlockLabel
+                ? ` Kelola seluruh pair paket Plus terbuka otomatis mulai ${promoUnlockLabel}.`
+                : ' Kelola seluruh pair terbuka otomatis setelah masa promo berakhir.'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Skeleton hanya untuk pemuatan pertama. Saat data sudah pernah ada,
           perpindahan pair atau penyegaran berkala tidak mengosongkan layar. */}
@@ -1179,8 +1224,17 @@ export default function SignalsPage() {
                   sinyal trading otomatis muncul di sini.
                 </p>
                 <div className="mt-5">
-                  <Button size="sm" onClick={() => setWatchlistOpenState(true)}>
-                    <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  <Button
+                    size="sm"
+                    disabled={watchlistLocked}
+                    title={watchlistLockedTooltip}
+                    onClick={() => setWatchlistOpenState(true)}
+                  >
+                    {watchlistLocked ? (
+                      <Lock className="mr-1.5 h-3.5 w-3.5" />
+                    ) : (
+                      <Plus className="mr-1.5 h-3.5 w-3.5" />
+                    )}
                     Kelola Watchlist Pair
                   </Button>
                 </div>

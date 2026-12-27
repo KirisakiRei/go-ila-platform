@@ -197,9 +197,6 @@ export function PerformanceCurveCard({
                   <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
                 </Link>
               </Button>
-              <Button asChild size="sm" variant="ghost" className="h-8 text-xs active:scale-[0.97]">
-                <Link to="/backtest">Uji Backtest</Link>
-              </Button>
             </div>
           </div>
         ) : (

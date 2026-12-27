@@ -70,6 +70,13 @@ type TierFeatureReader interface {
 	Feature(ctx context.Context, tier, key, fallback string) string
 }
 
+// PromoPairRestrictionReader membaca pembatasan pair sementara dari kupon promo
+// secara satuan maupun batch (untuk menghindari N+1 saat fan-out).
+type PromoPairRestrictionReader interface {
+	ActivePromoPairRestriction(ctx context.Context, userID string, now time.Time) (*model.PromoPairRestriction, error)
+	ActivePromoPairRestrictionsByUsers(ctx context.Context, userIDs []string, now time.Time) (map[string]*model.PromoPairRestriction, error)
+}
+
 // DailyOutcome menjelaskan sisa kuota setelah sebuah posisi ditutup.
 type DailyOutcome struct {
 	TotalTrades int
@@ -125,6 +132,12 @@ type Options struct {
 	// eksternal yang lambat tidak menahan eksekusi akun lokal.
 	LocalFanOutConcurrency int
 	CloudFanOutConcurrency int
+	// MonitorConcurrency membatasi jumlah akun broker yang dipantau paralel
+	// pada satu siklus MonitorPositions (default 8).
+	MonitorConcurrency int
+	// MonitorAccountTimeout membatasi waktu sinkronisasi per akun broker pada
+	// satu siklus MonitorPositions agar 1 broker lambat tidak menahan yang lain (default 10s).
+	MonitorAccountTimeout time.Duration
 	// AsyncWatchOnly memindahkan fan-out pemantau tanpa broker (watch-only) ke
 	// goroutine latar terbatas agar tidak menahan SignalWorkers untuk sinyal berikutnya.
 	AsyncWatchOnly bool
@@ -134,6 +147,9 @@ type Options struct {
 	// TierFeatures membaca batas per tier (max_daily_trades, daily_trade_warn_at)
 	// dari katalog paket. Bila nil, dipakai nilai bawaan per tier.
 	TierFeatures TierFeatureReader
+	// PromoPairRestrictions opsional untuk menyaring sinyal di luar pair kupon
+	// promo selama masa promo aktif (otomatis berakhir setelah masa promo / bayar).
+	PromoPairRestrictions PromoPairRestrictionReader
 	// Mode membaca mode platform (normal/read-only/pemeliharaan).
 	// Bila nil, mode dianggap normal.
 	Mode ModeSource
@@ -850,32 +866,95 @@ func (s *Service) fanOutIntermediate(ctx context.Context, signal *model.Signal) 
 		s.logger.Error("gagal membaca pemantau simbol", "error", err.Error())
 		return
 	}
-	for _, user := range users {
-		if !s.userWantsSignal(ctx, user.ID, signal) {
+	if len(users) == 0 {
+		return
+	}
+
+	now := s.opts.Clock()
+	snap := s.buildIntermediateSnapshot(ctx, signal, users, now)
+
+	for i := range users {
+		user := &users[i]
+		if !s.userWantsSignalWithSnapshot(ctx, user, signal, now, snap) {
 			continue
 		}
 		// Kemajuan radar datang berkali-kali untuk slot yang sama. Baris user yang
 		// sudah punya posisi atau sudah berstatus final tidak boleh disentuh lagi:
 		// menimpanya akan mengembalikan sinyal yang sudah dieksekusi ke keadaan
 		// menunggu, sehingga radar meminta entry ulang padahal posisinya terbuka.
-		if _, posErr := s.store.FindOpenPositionBySignal(ctx, user.ID, signal.SignalID); posErr == nil {
+		if s.userHasOpenPositionForSignal(ctx, user.ID, signal.SignalID, snap) {
 			continue
 		}
-		existing, findErr := s.store.FindUserSignal(ctx, user.ID, signal.SignalID)
-		if findErr != nil && !errors.Is(findErr, apperror.ErrNotFound) {
-			continue
+
+		var existing *model.UserSignal
+		if snap != nil && snap.hasUserSignals {
+			existing = snap.userSignalByUser[user.ID]
+		} else {
+			var findErr error
+			existing, findErr = s.store.FindUserSignal(ctx, user.ID, signal.SignalID)
+			if findErr != nil && !errors.Is(findErr, apperror.ErrNotFound) {
+				continue
+			}
 		}
 		if existing != nil && IsTerminal(existing.Status) {
+			continue
+		}
+		// Status identik tidak perlu menyentuh DB maupun mengirim notifikasi ulang.
+		if existing != nil && existing.Status == signal.Status {
 			continue
 		}
 		// Kiriman dengan status yang sama tidak dicatat ulang dan tidak
 		// dinotifikasi lagi; hanya perpindahan tahap, termasuk mundur ke tahap
 		// sebelumnya, yang layak dikabari.
-		if !s.recordUserSignal(ctx, user.ID, signal.SignalID, signal.Status, "", nil) {
+		if !s.recordUserSignalWithContext(ctx, user.ID, signal, existing, signal.Status, "", nil) {
 			continue
 		}
 		s.pub.PublishSignal(ctx, user.ID, signal.SignalID, signal.Status, "")
 	}
+}
+
+func (s *Service) promoPairBlockedWithSnapshot(
+	ctx context.Context,
+	user *model.User,
+	tier string,
+	signal *model.Signal,
+	now time.Time,
+	snap *fanoutSnapshot,
+) bool {
+	if s.opts.PromoPairRestrictions == nil || user == nil || signal == nil {
+		return false
+	}
+	role := strings.ToLower(strings.TrimSpace(user.Role))
+	if role == "admin" || role == "superadmin" || strings.EqualFold(strings.TrimSpace(tier), model.TierPioneer) {
+		return false
+	}
+	var restriction *model.PromoPairRestriction
+	if snap != nil && snap.hasPromoPairs {
+		restriction = snap.promoPairByUser[user.ID]
+	} else {
+		var err error
+		restriction, err = s.opts.PromoPairRestrictions.ActivePromoPairRestriction(ctx, user.ID, now)
+		if err != nil {
+			return false
+		}
+	}
+	if restriction == nil || len(restriction.Rules) == 0 {
+		return false
+	}
+	return !restriction.Matches(signal.Symbol, signal.FeedSource)
+}
+
+func (s *Service) userHasOpenPositionForSignal(ctx context.Context, userID, signalID string, snap *fanoutSnapshot) bool {
+	if snap != nil && snap.hasOpenPositions {
+		for _, pos := range snap.openPositionsByUser[userID] {
+			if pos.SourceSignalID == signalID {
+				return true
+			}
+		}
+		return false
+	}
+	_, posErr := s.store.FindOpenPositionBySignal(ctx, userID, signalID)
+	return posErr == nil
 }
 
 // userWantsSignal menentukan apakah user menginginkan notifikasi atau pencatatan
@@ -885,9 +964,19 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 	if err != nil || user == nil {
 		return false
 	}
+	return s.userWantsSignalWithSnapshot(ctx, user, signal, s.opts.Clock(), nil)
+}
 
-	now := s.opts.Clock()
+func (s *Service) userWantsSignalWithSnapshot(ctx context.Context, user *model.User, signal *model.Signal, now time.Time, snap *fanoutSnapshot) bool {
+	if user == nil {
+		return false
+	}
+
 	tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
+
+	if s.promoPairBlockedWithSnapshot(ctx, user, tier, signal, now, snap) {
+		return false
+	}
 
 	// User berhak atas strategi ini?
 	if !StrategyAllowed(tier, signal.StrategyVersion) {
@@ -900,21 +989,31 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 		return false
 	}
 
-	accounts, err := s.store.ListBrokerAccountsByUser(ctx, userID)
-	if err != nil {
-		return false
+	var accounts []model.BrokerAccount
+	if snap != nil && snap.hasAccountsByUser {
+		accounts = snap.accountsByUser[user.ID]
+	} else {
+		var err error
+		accounts, err = s.store.ListBrokerAccountsByUser(ctx, user.ID)
+		if err != nil {
+			return false
+		}
 	}
 	if len(accounts) == 0 {
 		// User tanpa akun broker: ikuti setelan pantau khusus scope user (`u:<userID>`).
 		// Jika fitur timeframe switch mati, tetap izinkan sesuai langganan simbol.
-		if !s.timeframeSwitchActive(ctx) {
+		tfActive := s.timeframeSwitchActive(ctx)
+		if snap != nil {
+			tfActive = snap.timeframeSwitchOn
+		}
+		if !tfActive {
 			return true
 		}
-		scopeID := model.UserWatchScopeID(userID)
-		if !s.akunMengizinkanMetode(ctx, scopeID, signal.Symbol, signal.StrategyVersion) {
+		scopeID := model.UserWatchScopeID(user.ID)
+		if !s.akunMengizinkanMetodeWithSnapshot(ctx, scopeID, signal.Symbol, signal.StrategyVersion, snap) {
 			return false
 		}
-		return s.putuskanTimeframe(ctx, scopeID, signal) != TimeframeAbaikan
+		return s.putuskanTimeframeWithSnapshot(ctx, scopeID, signal, snap) != TimeframeAbaikan
 	}
 	// Begitu user memiliki minimal satu akun broker, logic pantau tanpa broker
 	// tidak lagi berjalan: evaluasi murni berdasarkan akun broker aktif milik user.
@@ -922,10 +1021,10 @@ func (s *Service) userWantsSignal(ctx context.Context, userID string, signal *mo
 		if !acc.IsActive || acc.IsFrozen {
 			continue
 		}
-		if !s.akunMengizinkanMetode(ctx, acc.ID, signal.Symbol, signal.StrategyVersion) {
+		if !s.akunMengizinkanMetodeWithSnapshot(ctx, acc.ID, signal.Symbol, signal.StrategyVersion, snap) {
 			continue
 		}
-		tindakan := s.putuskanTimeframe(ctx, acc.ID, signal)
+		tindakan := s.putuskanTimeframeWithSnapshot(ctx, acc.ID, signal, snap)
 		if tindakan != TimeframeAbaikan {
 			return true
 		}
@@ -1259,6 +1358,10 @@ func (s *Service) processSignalForAccountWithSnapshot(ctx context.Context, user 
 	now := s.opts.Clock()
 	tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
 
+	if s.promoPairBlockedWithSnapshot(ctx, user, tier, signal, now, snap) {
+		return nil
+	}
+
 	if signal.StrategyVersion == "ila-3.0" && s.ila3BlockedForUser(ctx, user, tier) {
 		return nil
 	}
@@ -1375,6 +1478,10 @@ func (s *Service) processSignalForUser(ctx context.Context, user *model.User, si
 	now := s.opts.Clock()
 
 	tier := EffectiveTierWindow(user.Tier, user.TierStartedAt, user.TierExpiresAt, now)
+
+	if s.promoPairBlockedWithSnapshot(ctx, user, tier, signal, now, nil) {
+		return nil
+	}
 
 	// [1] Sinyal sah?
 	if reason := s.validateSignal(ctx, signal, now); reason != RejectNone {
@@ -2985,19 +3092,32 @@ func (s *Service) SetAckSender(strategy string, sender AckSender) {
 // Nilai balik kedua menunjukkan apakah status berubah, sehingga pemanggil tahu
 // kapan notifikasi masih perlu dikirim.
 func (s *Service) recordUserSignal(ctx context.Context, userID, signalID, status, reason string, accountID *string) bool {
-	now := s.opts.Clock()
+	var existing *model.UserSignal
+	if lama, err := s.store.FindUserSignal(ctx, userID, signalID); err == nil && lama != nil {
+		existing = lama
+	}
+	return s.recordUserSignalWithContext(ctx, userID, &model.Signal{SignalID: signalID}, existing, status, reason, accountID)
+}
 
-	// Status tersimpan dibaca untuk mengetahui tahap asal dan mendeteksi kiriman
-	// berulang. Kegagalan baca diperlakukan sebagai "belum ada": status tetap
-	// disimpan, hanya jejak asalnya yang kosong.
+func (s *Service) recordUserSignalWithContext(
+	ctx context.Context,
+	userID string,
+	signal *model.Signal,
+	existing *model.UserSignal,
+	status, reason string,
+	accountID *string,
+) bool {
+	now := s.opts.Clock()
+	signalID := signal.SignalID
+
 	asal := ""
 	alasanLama := ""
-	if lama, err := s.store.FindUserSignal(ctx, userID, signalID); err == nil && lama != nil {
-		asal = lama.Status
-		alasanLama = lama.RejectReason
+	if existing != nil {
+		asal = existing.Status
+		alasanLama = existing.RejectReason
 		// Multi-account: bila sinyal sudah berhasil dieksekusi (CONSUMED) di akun lain,
 		// kegagalan pada akun kedua tidak boleh menurunkan status sinyal user menjadi REJECTED.
-		if lama.Status == SignalConsumed && status == SignalRejected {
+		if existing.Status == SignalConsumed && status == SignalRejected {
 			return false
 		}
 	}
@@ -3030,10 +3150,12 @@ func (s *Service) recordUserSignal(ctx context.Context, userID, signalID, status
 		Reason:     truncate(reason, model.RejectReasonMaxLen),
 		CreatedAt:  now,
 	}
-	// Slot diisi supaya kunci notifikasi bisa menyatukan tahap awal (baris
-	// status) dan tahap eksekusi (sinyal baru) yang memakai signal_id berbeda.
-	// Kegagalan baca dibiarkan: event tetap tercatat, hanya tanpa slot.
-	if sig, err := s.store.FindSignal(ctx, signalID); err == nil && sig != nil {
+	// Pakai metadata sinyal yang sudah ada di memori bila tersedia; hanya query
+	// FindSignal jika pemanggil hanya memberikan SignalID kosong metadata.
+	if signal != nil && signal.Symbol != "" {
+		event.Symbol, event.Htf, event.Ltf, event.Direction =
+			signal.Symbol, signal.Htf, signal.Ltf, signal.Direction
+	} else if sig, err := s.store.FindSignal(ctx, signalID); err == nil && sig != nil {
 		event.Symbol, event.Htf, event.Ltf, event.Direction =
 			sig.Symbol, sig.Htf, sig.Ltf, sig.Direction
 	}

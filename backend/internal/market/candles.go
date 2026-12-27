@@ -404,16 +404,20 @@ type Service struct {
 	provider Provider
 	ttl      time.Duration
 
-	mu     sync.Mutex
-	cache  map[string]cacheEntry
-	locks  map[string]*sync.Mutex
-	clock  func() time.Time
-	maxBar int
+	mu         sync.Mutex
+	cache      map[string]cacheEntry
+	locks      map[string]*sync.Mutex
+	clock      func() time.Time
+	maxBar     int
+	maxEntries int
+	staleGrace time.Duration
+	lastEvict  time.Time
 }
 
 type cacheEntry struct {
-	candles []Candle
-	expires time.Time
+	candles  []Candle
+	expires  time.Time
+	lastUsed time.Time
 }
 
 // NewService merangkai layanan candle dengan umur cache tertentu.
@@ -421,13 +425,19 @@ func NewService(provider Provider, ttl time.Duration) *Service {
 	if ttl <= 0 {
 		ttl = 10 * time.Second
 	}
+	staleGrace := 5 * ttl
+	if staleGrace < 2*time.Minute {
+		staleGrace = 2 * time.Minute
+	}
 	return &Service{
-		provider: provider,
-		ttl:      ttl,
-		cache:    make(map[string]cacheEntry),
-		locks:    make(map[string]*sync.Mutex),
-		clock:    func() time.Time { return time.Now() },
-		maxBar:   500,
+		provider:   provider,
+		ttl:        ttl,
+		cache:      make(map[string]cacheEntry),
+		locks:      make(map[string]*sync.Mutex),
+		clock:      func() time.Time { return time.Now() },
+		maxBar:     500,
+		maxEntries: 128,
+		staleGrace: staleGrace,
 	}
 }
 
@@ -459,20 +469,26 @@ func (s *Service) Candles(ctx context.Context, symbol, feed, timeframe string, l
 	lock.Lock()
 	defer lock.Unlock()
 
+	now := s.clock()
 	s.mu.Lock()
 	entry, ok := s.cache[key]
-	s.mu.Unlock()
-	if ok && s.clock().Before(entry.expires) {
+	if ok && now.Before(entry.expires) {
+		entry.lastUsed = now
+		s.cache[key] = entry
+		s.mu.Unlock()
 		return entry.candles, feed, nil
 	}
+	s.mu.Unlock()
 
 	candles, err := s.provider.FetchCandles(ctx, symbol, feed, timeframe, limit)
+	now = s.clock()
 	if err != nil {
 		// Data lama masih lebih berguna daripada layar kosong saat feed sesaat
 		// gagal; umurnya diperpendek agar cepat dicoba ulang.
 		if ok && len(entry.candles) > 0 {
 			s.mu.Lock()
-			s.cache[key] = cacheEntry{candles: entry.candles, expires: s.clock().Add(s.ttl / 2)}
+			s.cache[key] = cacheEntry{candles: entry.candles, expires: now.Add(s.ttl / 2), lastUsed: now}
+			s.maybeEvictLocked(now, key)
 			s.mu.Unlock()
 			return entry.candles, feed, nil
 		}
@@ -480,10 +496,67 @@ func (s *Service) Candles(ctx context.Context, symbol, feed, timeframe string, l
 	}
 
 	s.mu.Lock()
-	s.cache[key] = cacheEntry{candles: candles, expires: s.clock().Add(s.ttl)}
+	s.cache[key] = cacheEntry{candles: candles, expires: now.Add(s.ttl), lastUsed: now}
+	s.maybeEvictLocked(now, key)
 	s.mu.Unlock()
 
 	return candles, feed, nil
+}
+
+// maybeEvictLocked membersihkan entri cache yang sudah lewat masa tenggang
+// staleGrace, membatasi ukuran cache ke maxEntries (LRU), dan melepas mutex
+// kunci yang tidak lagi dipakai. Wajib dipanggil saat s.mu terkunci.
+func (s *Service) maybeEvictLocked(now time.Time, protectKey string) {
+	needSweep := (s.maxEntries > 0 && len(s.cache) > s.maxEntries) ||
+		s.lastEvict.IsZero() ||
+		now.Sub(s.lastEvict) >= time.Minute
+	if !needSweep {
+		return
+	}
+	s.lastEvict = now
+
+	for k, entry := range s.cache {
+		if k == protectKey {
+			continue
+		}
+		if now.After(entry.expires.Add(s.staleGrace)) {
+			delete(s.cache, k)
+		}
+	}
+
+	if s.maxEntries > 0 {
+		for len(s.cache) > s.maxEntries {
+			var oldestKey string
+			var oldestUsed time.Time
+			for k, entry := range s.cache {
+				if k == protectKey {
+					continue
+				}
+				if oldestKey == "" || entry.lastUsed.Before(oldestUsed) {
+					oldestKey = k
+					oldestUsed = entry.lastUsed
+				}
+			}
+			if oldestKey == "" {
+				break
+			}
+			delete(s.cache, oldestKey)
+		}
+	}
+
+	for k, lk := range s.locks {
+		if k == protectKey {
+			continue
+		}
+		if _, cached := s.cache[k]; cached {
+			continue
+		}
+		// Jangan hapus mutex yang sedang dipegang goroutine lain agar tidak orphan.
+		if lk.TryLock() {
+			lk.Unlock()
+			delete(s.locks, k)
+		}
+	}
 }
 
 func (s *Service) lockFor(key string) *sync.Mutex {
@@ -540,9 +613,11 @@ func (s *Service) UpdateLatestBars(bars []Candle, streamKey string) {
 				updated[lastIdx-1] = bar
 			}
 		}
+		now := s.clock()
 		s.cache[k] = cacheEntry{
-			candles: updated,
-			expires: s.clock().Add(s.ttl),
+			candles:  updated,
+			expires:  now.Add(s.ttl),
+			lastUsed: now,
 		}
 	}
 }

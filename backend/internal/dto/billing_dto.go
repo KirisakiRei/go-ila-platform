@@ -130,6 +130,7 @@ type CouponRequest struct {
 	PreventRepeatFreePromo bool    `json:"prevent_repeat_free_promo"`
 	ShowOnPricing          bool    `json:"show_on_pricing"`
 	PromoBadge             string  `json:"promo_badge" binding:"max=60"`
+	AllowedPairs           string  `json:"allowed_pairs" binding:"max=500"`
 	ActivationStartsAt     *string `json:"activation_starts_at,omitempty"`
 	ActivationEndsAt       *string `json:"activation_ends_at,omitempty"`
 	StartsAt               string  `json:"starts_at" binding:"required"`
@@ -158,6 +159,7 @@ type CouponItem struct {
 	PreventRepeatFreePromo bool      `json:"prevent_repeat_free_promo"`
 	ShowOnPricing          bool      `json:"show_on_pricing"`
 	PromoBadge             string    `json:"promo_badge,omitempty"`
+	AllowedPairs           string    `json:"allowed_pairs,omitempty"`
 	ActivationStartsAt     *TimePair `json:"activation_starts_at,omitempty"`
 	ActivationEndsAt       *TimePair `json:"activation_ends_at,omitempty"`
 	StartsAt               TimePair  `json:"starts_at"`

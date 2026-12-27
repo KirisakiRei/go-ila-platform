@@ -21,7 +21,7 @@ export type SmoothCurvePoint = {
 export type SmoothEquityCurveProps = {
   /** Daftar titik kurva (diurutkan kronologis). */
   points: SmoothCurvePoint[]
-  /** Nilai patokan horizontal (0 untuk dashboard, modal awal untuk backtest). */
+  /** Nilai patokan horizontal (mis. 0 untuk kurva kumulatif). */
   baseline: number
   /** Kunci animasi unik saat periode/metrik berubah. */
   animationKey: string
@@ -53,7 +53,7 @@ export type SmoothEquityCurveProps = {
 }
 
 /**
- * SmoothEquityCurve menyatukan tampilan grafik kurva ekuitas Dashboard & Backtest:
+ * SmoothEquityCurve merender grafik kurva ekuitas:
  * garis cubic spline halus, gradasi hijau di atas baseline / merah di bawah baseline,
  * titik hover interaktif, bar detail tanpa layout shift, dan mode layar penuh.
  */
@@ -154,7 +154,7 @@ export function SmoothEquityCurve({
   const pointColor = (v: number) =>
     v > baseline ? '#10b981' : v < baseline ? '#f43f5e' : '#71717a'
 
-  // Saat titik terlalu banyak (mis. backtest > 45 trade), kurangi kepadatan dot
+  // Saat titik terlalu banyak (> 45 trade), kurangi kepadatan dot
   // visual agar grafik tetap rapi, namun seluruh titik tetap bisa di-hover lewat
   // zona interaktif.
   const showAllDots = points.length <= 45

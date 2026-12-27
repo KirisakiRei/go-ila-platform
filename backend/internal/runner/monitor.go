@@ -5,6 +5,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"ila/backend/internal/broker"
@@ -21,6 +23,13 @@ const MonitorInterval = 20 * time.Second
 // FastMonitorInterval adalah jeda lebih cepat ketika ada posisi terbuka dengan
 // proteksi Break Even atau Partial Close yang masih menunggu trigger R.
 const FastMonitorInterval = 8 * time.Second
+
+// DefaultMonitorConcurrency membatasi jumlah akun broker yang dipantau bersamaan.
+const DefaultMonitorConcurrency = 8
+
+// DefaultMonitorAccountTimeout menjaga satu akun broker yang lambat/macet tidak
+// pernah menunda pemantauan dan trigger Auto BE / Partial Close akun lain.
+const DefaultMonitorAccountTimeout = 10 * time.Second
 
 // NextMonitorInterval mengembalikan jeda polling monitor berikutnya secara
 // adaptif: cepat saat ada proteksi pending, normal saat tidak ada.
@@ -93,17 +102,86 @@ func (s *Service) MonitorPositions(ctx context.Context) {
 		s.logger.Error("gagal membaca posisi terbuka", "error", err.Error())
 		return
 	}
-
-	hasPending := false
-	for i := range positions {
-		if ctx.Err() != nil {
-			return
-		}
-		if s.syncPosition(ctx, &positions[i]) {
-			hasPending = true
-		}
+	if len(positions) == 0 {
+		s.hasPendingProtection.Store(false)
+		return
 	}
-	s.hasPendingProtection.Store(hasPending)
+
+	// Kelompokkan per akun broker agar posisi dalam akun yang sama tetap
+	// diproses berurutan (tidak memukul API broker akun yang sama secara ganda),
+	// sementara antar akun diproses paralel dalam worker pool terbatas.
+	byAccount := make(map[string][]*model.Position)
+	accountOrder := make([]string, 0)
+	for i := range positions {
+		accID := positions[i].BrokerAccountID
+		if _, exists := byAccount[accID]; !exists {
+			accountOrder = append(accountOrder, accID)
+		}
+		byAccount[accID] = append(byAccount[accID], &positions[i])
+	}
+
+	accTimeout := s.opts.MonitorAccountTimeout
+	if accTimeout <= 0 {
+		accTimeout = DefaultMonitorAccountTimeout
+	}
+
+	syncAccount := func(accPositions []*model.Position) bool {
+		accCtx, cancel := context.WithTimeout(ctx, accTimeout)
+		defer cancel()
+		pending := false
+		for _, pos := range accPositions {
+			if accCtx.Err() != nil {
+				break
+			}
+			if s.syncPosition(accCtx, pos) {
+				pending = true
+			}
+		}
+		return pending
+	}
+
+	if len(accountOrder) == 1 {
+		s.hasPendingProtection.Store(syncAccount(byAccount[accountOrder[0]]))
+		return
+	}
+
+	workers := s.opts.MonitorConcurrency
+	if workers <= 0 {
+		workers = DefaultMonitorConcurrency
+	}
+	if workers > len(accountOrder) {
+		workers = len(accountOrder)
+	}
+
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	var hasPending atomic.Bool
+
+	for _, accID := range accountOrder {
+		if ctx.Err() != nil {
+			break
+		}
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			goto waitDone
+		}
+		accPositions := byAccount[accID]
+		wg.Add(1)
+		go func(list []*model.Position) {
+			defer func() {
+				<-sem
+				wg.Done()
+			}()
+			if syncAccount(list) {
+				hasPending.Store(true)
+			}
+		}(accPositions)
+	}
+
+waitDone:
+	wg.Wait()
+	s.hasPendingProtection.Store(hasPending.Load())
 }
 
 // MonitorDryRunPositions menilai penutupan posisi simulasi (IsDryRun=true)

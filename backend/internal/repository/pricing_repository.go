@@ -182,6 +182,129 @@ func (r *pricingRepository) HasFreePromoRedemption(ctx context.Context, userID, 
 	return total > 0, nil
 }
 
+// ActivePromoPairRestriction memeriksa apakah user sedang terikat pembatasan pair
+// dari kupon promo yang diklaim. Pembatasan otomatis gugur bila masa berlaku
+// promo berakhir atau user sudah melunasi invoice berbayar setelah klaim kupon.
+func (r *pricingRepository) ActivePromoPairRestriction(ctx context.Context, userID string, now time.Time) (*model.PromoPairRestriction, error) {
+	if userID == "" {
+		return nil, nil
+	}
+	byUser, err := r.ActivePromoPairRestrictionsByUsers(ctx, []string{userID}, now)
+	if err != nil {
+		return nil, err
+	}
+	return byUser[userID], nil
+}
+
+// ActivePromoPairRestrictionsByUsers memuat pembatasan pair promo aktif untuk
+// sekumpulan user sekaligus (tanpa N+1 di runner fan-out).
+func (r *pricingRepository) ActivePromoPairRestrictionsByUsers(ctx context.Context, userIDs []string, now time.Time) (map[string]*model.PromoPairRestriction, error) {
+	out := make(map[string]*model.PromoPairRestriction)
+	if len(userIDs) == 0 {
+		return out, nil
+	}
+
+	type claimRow struct {
+		UserID           string
+		CouponCode       string
+		AllowedPairs     string
+		ActivationEndsAt *time.Time
+		RedeemedAt       time.Time
+		InvoicePeriodEnd *time.Time
+	}
+
+	const chunkSize = 500
+	candidates := make(map[string]claimRow)
+	for start := 0; start < len(userIDs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(userIDs) {
+			end = len(userIDs)
+		}
+		var rows []claimRow
+		err := r.db.WithContext(ctx).
+			Table("coupon_redemption AS cr").
+			Select("cr.user_id AS user_id, c.code AS coupon_code, c.allowed_pairs AS allowed_pairs, c.activation_ends_at AS activation_ends_at, cr.redeemed_at AS redeemed_at, inv.period_end AS invoice_period_end").
+			Joins("JOIN coupon AS c ON c.id = cr.coupon_id").
+			Joins("LEFT JOIN invoice AS inv ON inv.id = cr.invoice_id").
+			Where("cr.user_id IN ? AND c.allowed_pairs <> ''", userIDs[start:end]).
+			Order("cr.redeemed_at DESC").
+			Scan(&rows).Error
+		if err != nil {
+			return nil, fmt.Errorf("membaca pembatasan pair kupon promo: %w", err)
+		}
+		for _, row := range rows {
+			if _, exists := candidates[row.UserID]; exists {
+				continue
+			}
+			var lockedUntil *time.Time
+			if row.ActivationEndsAt != nil && !row.ActivationEndsAt.IsZero() {
+				t := row.ActivationEndsAt.UTC()
+				lockedUntil = &t
+			} else if row.InvoicePeriodEnd != nil && !row.InvoicePeriodEnd.IsZero() {
+				t := row.InvoicePeriodEnd.UTC()
+				lockedUntil = &t
+			}
+			// Bila batas akhir promo sudah lewat (mis. masuk 1 Feb), otomatis terbuka penuh.
+			if lockedUntil != nil && !now.Before(*lockedUntil) {
+				continue
+			}
+			rules, canonical := model.ParseAllowedPairs(row.AllowedPairs)
+			if len(rules) == 0 {
+				continue
+			}
+			candidates[row.UserID] = row
+			out[row.UserID] = &model.PromoPairRestriction{
+				CouponCode:   row.CouponCode,
+				AllowedPairs: canonical,
+				LockedUntil:  lockedUntil,
+				Rules:        rules,
+			}
+		}
+	}
+
+	if len(out) == 0 {
+		return out, nil
+	}
+
+	// User yang sudah melunasi invoice berbayar setelah klaim kupon langsung
+	// keluar dari pembatasan promo tanpa menunggu bulan berikutnya.
+	candIDs := make([]string, 0, len(out))
+	for uid := range out {
+		candIDs = append(candIDs, uid)
+	}
+	type paidRow struct {
+		UserID    string
+		PaidAt    *time.Time
+		CreatedAt time.Time
+	}
+	for start := 0; start < len(candIDs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(candIDs) {
+			end = len(candIDs)
+		}
+		var paid []paidRow
+		err := r.db.WithContext(ctx).
+			Table("invoice").
+			Select("user_id, paid_at, created_at").
+			Where("user_id IN ? AND status = ? AND (total_usd_cents > 0 OR total_idr > 0)", candIDs[start:end], model.InvoicePaid).
+			Scan(&paid).Error
+		if err != nil {
+			return nil, fmt.Errorf("memeriksa invoice berbayar pengguna promo: %w", err)
+		}
+		for _, p := range paid {
+			effPaidAt := p.CreatedAt
+			if p.PaidAt != nil && !p.PaidAt.IsZero() {
+				effPaidAt = *p.PaidAt
+			}
+			if cand, ok := candidates[p.UserID]; ok && !effPaidAt.Before(cand.RedeemedAt) {
+				delete(out, p.UserID)
+			}
+		}
+	}
+
+	return out, nil
+}
+
 func (r *pricingRepository) CountRedemptions(ctx context.Context, couponID string) (int64, error) {
 	var total int64
 	err := r.db.WithContext(ctx).Model(&model.CouponRedemption{}).

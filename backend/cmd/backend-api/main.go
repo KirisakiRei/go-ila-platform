@@ -141,7 +141,7 @@ func main() {
 		}
 	}()
 
-	// Pekerjaan latar (backtest dan review jurnal) dikumpulkan saat perakitan lalu dijalankan di
+	// Pekerjaan latar (review jurnal, stream hub, dll.) dikumpulkan saat perakitan lalu dijalankan di
 	// sini, supaya siklus hidupnya jelas milik proses utama dan tidak berlipat
 	// saat router dirakit ulang.
 	var pekerjaanLatar []func(ctx context.Context)

@@ -22,15 +22,20 @@ import (
 
 type batchCountingStore struct {
 	*fakeStore
-	enabledStratCalls atomic.Int32
-	configuredCalls   atomic.Int32
-	timeframeCalls    atomic.Int32
-	singleDailyCalls  atomic.Int32
-	batchDailyCalls   atomic.Int32
-	singleOpenCalls   atomic.Int32
-	batchOpenCalls    atomic.Int32
-	singleAccCalls    atomic.Int32
-	batchAccCalls     atomic.Int32
+	enabledStratCalls    atomic.Int32
+	configuredCalls      atomic.Int32
+	timeframeCalls       atomic.Int32
+	singleDailyCalls     atomic.Int32
+	batchDailyCalls      atomic.Int32
+	singleOpenCalls      atomic.Int32
+	batchOpenCalls       atomic.Int32
+	singleAccCalls       atomic.Int32
+	batchAccCalls        atomic.Int32
+	singleUserCalls      atomic.Int32
+	singleUserSigCalls   atomic.Int32
+	batchUserSigCalls    atomic.Int32
+	singleOpenBySigCalls atomic.Int32
+	findSignalCalls      atomic.Int32
 }
 
 func (b *batchCountingStore) EnabledAccountStrategies(ctx context.Context, symbol string) (map[string]map[string]bool, error) {
@@ -61,6 +66,38 @@ func (b *batchCountingStore) ListOpenPositionsByUser(ctx context.Context, userID
 func (b *batchCountingStore) ListBrokerAccountsByUser(ctx context.Context, userID string) ([]model.BrokerAccount, error) {
 	b.singleAccCalls.Add(1)
 	return b.fakeStore.ListBrokerAccountsByUser(ctx, userID)
+}
+
+func (b *batchCountingStore) FindUserByID(ctx context.Context, id string) (*model.User, error) {
+	b.singleUserCalls.Add(1)
+	return b.fakeStore.FindUserByID(ctx, id)
+}
+
+func (b *batchCountingStore) FindUserSignal(ctx context.Context, userID, signalID string) (*model.UserSignal, error) {
+	b.singleUserSigCalls.Add(1)
+	return b.fakeStore.FindUserSignal(ctx, userID, signalID)
+}
+
+func (b *batchCountingStore) FindOpenPositionBySignal(ctx context.Context, userID, signalID string) (*model.Position, error) {
+	b.singleOpenBySigCalls.Add(1)
+	return b.fakeStore.FindOpenPositionBySignal(ctx, userID, signalID)
+}
+
+func (b *batchCountingStore) FindSignal(ctx context.Context, signalID string) (*model.Signal, error) {
+	b.findSignalCalls.Add(1)
+	return b.fakeStore.FindSignal(ctx, signalID)
+}
+
+func (b *batchCountingStore) ListUserSignalsBySignal(ctx context.Context, signalID string, userIDs []string) (map[string]*model.UserSignal, error) {
+	b.batchUserSigCalls.Add(1)
+	out := make(map[string]*model.UserSignal, len(userIDs))
+	for _, uid := range userIDs {
+		if us, err := b.fakeStore.FindUserSignal(ctx, uid, signalID); err == nil && us != nil {
+			cp := *us
+			out[uid] = &cp
+		}
+	}
+	return out, nil
 }
 
 func (b *batchCountingStore) ListAccountDailySummariesByAccounts(ctx context.Context, accountIDs []string, day string) (map[string]*model.AccountDailySummary, error) {
@@ -436,5 +473,127 @@ func TestFanOutAsyncWatchOnly_PublishesWithoutBlocking(t *testing.T) {
 	defer pub.mu.Unlock()
 	if len(pub.signals) != 1 || pub.signals[0].Status != model.SignalStatusOpportunity {
 		t.Fatalf("pemantau watch-only seharusnya menerima 1 OPPORTUNITY, dapat %+v", pub.signals)
+	}
+}
+
+func TestFanOutIntermediateUsesBatchQueriesWithoutNPlusOne(t *testing.T) {
+	now := time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC)
+	base := newFakeStore()
+	store := &batchCountingStore{fakeStore: base}
+
+	const totalUsers = 40
+	for i := 0; i < totalUsers; i++ {
+		uid := fmt.Sprintf("u-int-%02d", i)
+		accID := fmt.Sprintf("acc-int-%02d", i)
+		base.users[uid] = &model.User{
+			Base:   model.Base{ID: uid},
+			Name:   uid,
+			Tier:   model.TierPlus,
+			Status: "active",
+		}
+		base.accounts[accID] = &model.BrokerAccount{
+			Base:       model.Base{ID: accID},
+			UserID:     uid,
+			BrokerType: "paper",
+			Mode:       "manual",
+			IsActive:   true,
+			IsDryRun:   true,
+		}
+		base.subs = append(base.subs, model.Subscription{
+			UserID:   uid,
+			Symbol:   "XAUUSD",
+			IsActive: true,
+		})
+		base.timeframes[accID+"|XAUUSD|ila-2.0|H4|M15"] = repository.TimeframeState{Watch: true}
+	}
+	// User 0 sudah punya posisi OPEN untuk sinyal ini -> wajib dilewati.
+	base.positions["pos-0"] = &model.Position{
+		Base:            model.Base{ID: "pos-0"},
+		UserID:          "u-int-00",
+		BrokerAccountID: "acc-int-00",
+		SourceSignalID:  "status-XAUUSD-H4-M15",
+		Symbol:          "XAUUSD",
+		Status:          model.PositionStatusOpen,
+	}
+	// User 1 sudah CONSUMED -> wajib dilewati.
+	base.userSignals["u-int-01|status-XAUUSD-H4-M15"] = &model.UserSignal{
+		UserID:   "u-int-01",
+		SignalID: "status-XAUUSD-H4-M15",
+		Status:   model.SignalStatusConsumed,
+	}
+
+	pub := &fakePublisher{}
+	svc := runner.NewService(store, broker.NewRegistry(), pub, discardLogger(), runner.Options{
+		AutoExecute:     true,
+		MarketOpenCheck: false,
+		Clock:           func() time.Time { return now },
+		Flags: staticFlags{
+			bools: map[string]bool{
+				settings.KeyPairSwitch:      true,
+				settings.KeyTimeframeSwitch: true,
+			},
+		},
+	})
+
+	sig := &enginev1.Signal{
+		SignalId:        "status-XAUUSD-H4-M15",
+		Symbol:          "XAUUSD",
+		StrategyVersion: "ila-2.0",
+		Htf:             "H4",
+		Ltf:             "M15",
+		Status:          enginev1.SignalStatus_WAIT_HTF_SWEEP,
+		Action:          enginev1.SignalAction_SIGNAL_ACTION_PUBLISH,
+		PublishedAt:     timestamppb.New(now),
+		ExpiresAt:       timestamppb.New(now.Add(15 * time.Minute)),
+	}
+	svc.HandleSignal(context.Background(), sig)
+
+	// Cek tidak ada satupun query N+1 per user.
+	if got := store.singleUserCalls.Load(); got != 0 {
+		t.Fatalf("FindUserByID dipanggil %d kali (N+1), ingin 0", got)
+	}
+	if got := store.singleAccCalls.Load(); got != 0 {
+		t.Fatalf("ListBrokerAccountsByUser dipanggil %d kali (N+1), ingin 0", got)
+	}
+	if got := store.singleUserSigCalls.Load(); got != 0 {
+		t.Fatalf("FindUserSignal dipanggil %d kali (N+1), ingin 0", got)
+	}
+	if got := store.singleOpenBySigCalls.Load(); got != 0 {
+		t.Fatalf("FindOpenPositionBySignal dipanggil %d kali (N+1), ingin 0", got)
+	}
+	if got := store.batchAccCalls.Load(); got != 1 {
+		t.Fatalf("ListBrokerAccountsByUsers batch = %d, ingin 1", got)
+	}
+	if got := store.batchOpenCalls.Load(); got != 1 {
+		t.Fatalf("ListOpenPositionsByUsers batch = %d, ingin 1", got)
+	}
+	if got := store.batchUserSigCalls.Load(); got != 1 {
+		t.Fatalf("ListUserSignalsBySignal batch = %d, ingin 1", got)
+	}
+	if got := store.enabledStratCalls.Load(); got != 1 {
+		t.Fatalf("EnabledAccountStrategies = %d, ingin 1", got)
+	}
+	if got := store.timeframeCalls.Load(); got != 1 {
+		t.Fatalf("TimeframeSwitches = %d, ingin 1", got)
+	}
+
+	// 40 user - 2 (user 0 open pos, user 1 CONSUMED) = 38 user menerima notifikasi.
+	pub.mu.Lock()
+	gotPub := len(pub.signals)
+	pub.mu.Unlock()
+	if gotPub != totalUsers-2 {
+		t.Fatalf("published = %d, ingin %d", gotPub, totalUsers-2)
+	}
+
+	// Pemanggilan ulang dengan status identik tidak boleh mengirim ulang notifikasi.
+	svc.HandleSignal(context.Background(), sig)
+	pub.mu.Lock()
+	gotPub2 := len(pub.signals)
+	pub.mu.Unlock()
+	if gotPub2 != totalUsers-2 {
+		t.Fatalf("status identik tidak boleh memicu publish ulang: dapat %d, ingin %d", gotPub2, totalUsers-2)
+	}
+	if got := store.singleUserSigCalls.Load(); got != 0 {
+		t.Fatalf("FindUserSignal pada ulang = %d, ingin 0", got)
 	}
 }

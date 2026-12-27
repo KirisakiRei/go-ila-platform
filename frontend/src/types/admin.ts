@@ -421,6 +421,7 @@ export type CouponItem = {
   prevent_repeat_free_promo: boolean
   show_on_pricing: boolean
   promo_badge?: string
+  allowed_pairs?: string
   activation_starts_at?: TimePair
   activation_ends_at?: TimePair
   starts_at: TimePair

@@ -452,6 +452,33 @@ func (r *runnerRepository) FindUserSignals(ctx context.Context, userID string, s
 	return out, nil
 }
 
+// ListUserSignalsBySignal memuat baris user_signal untuk satu sinyal milik
+// sekumpulan user dalam satu batch query agar fanOutIntermediate bebas N+1.
+func (r *runnerRepository) ListUserSignalsBySignal(ctx context.Context, signalID string, userIDs []string) (map[string]*model.UserSignal, error) {
+	out := make(map[string]*model.UserSignal, len(userIDs))
+	if signalID == "" || len(userIDs) == 0 {
+		return out, nil
+	}
+	const chunkSize = 500
+	for start := 0; start < len(userIDs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(userIDs) {
+			end = len(userIDs)
+		}
+		var rows []model.UserSignal
+		if err := r.db.WithContext(ctx).
+			Where("signal_id = ? AND user_id IN ?", signalID, userIDs[start:end]).
+			Find(&rows).Error; err != nil {
+			return nil, fmt.Errorf("membaca batch status sinyal user: %w", err)
+		}
+		for i := range rows {
+			row := rows[i]
+			out[row.UserID] = &row
+		}
+	}
+	return out, nil
+}
+
 func (r *runnerRepository) FindUserSignalByPosition(ctx context.Context, positionID string) (*model.UserSignal, error) {
 	var us model.UserSignal
 	err := r.db.WithContext(ctx).Where("position_id = ?", positionID).First(&us).Error

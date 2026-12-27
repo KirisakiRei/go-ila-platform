@@ -25,6 +25,12 @@ type connectorSessionBatchReader interface {
 	ListSessionsByAccounts(ctx context.Context, accountIDs []string) (map[string]*model.ConnectorSession, error)
 }
 
+// userSignalBatchStore adalah antarmuka opsional pada Store untuk memuat baris
+// user_signal satu sinyal bagi sekumpulan user dalam satu query batch.
+type userSignalBatchStore interface {
+	ListUserSignalsBySignal(ctx context.Context, signalID string, userIDs []string) (map[string]*model.UserSignal, error)
+}
+
 // fanoutSnapshot menyimpan hasil pembacaan batch read-only untuk SATU sinyal
 // READY_TO_ENTRY agar fan-out 200-1000+ akun tidak memicu ribuan query N+1/O(N^2).
 // Semua field map (kecuali tierFeatures) bersifat read-only setelah build selesai.
@@ -57,6 +63,12 @@ type fanoutSnapshot struct {
 
 	hasLegalPending    bool
 	legalPendingByUser map[string]bool
+
+	hasUserSignals   bool
+	userSignalByUser map[string]*model.UserSignal
+
+	hasPromoPairs   bool
+	promoPairByUser map[string]*model.PromoPairRestriction
 
 	tierFeatureMu sync.RWMutex
 	tierFeatures  map[string]string
@@ -197,6 +209,114 @@ func (s *Service) buildFanoutSnapshot(
 	if snap.legalGateOn && s.opts.LegalGateBatch != nil {
 		snap.legalPendingByUser = s.opts.LegalGateBatch(ctx, userIDs)
 		snap.hasLegalPending = true
+	}
+
+	if s.opts.PromoPairRestrictions != nil {
+		if loaded, err := s.opts.PromoPairRestrictions.ActivePromoPairRestrictionsByUsers(ctx, userIDs, now); err == nil {
+			snap.hasPromoPairs = true
+			snap.promoPairByUser = loaded
+		} else {
+			s.logger.Warn("gagal pre-load pembatasan pair promo", "error", err.Error())
+		}
+	}
+
+	return snap
+}
+
+// buildIntermediateSnapshot memuat data read-only sekali untuk seluruh pemantau
+// satu event radar tengah (WAIT_*) agar fanOutIntermediate berjalan dalam O(1) query.
+func (s *Service) buildIntermediateSnapshot(
+	ctx context.Context,
+	signal *model.Signal,
+	users []model.User,
+	now time.Time,
+) *fanoutSnapshot {
+	if signal == nil {
+		return nil
+	}
+
+	snap := &fanoutSnapshot{
+		symbol:            signal.Symbol,
+		day:               DayKey(now),
+		pairSwitchOn:      s.pairSwitchActive(ctx),
+		timeframeSwitchOn: s.timeframeSwitchActive(ctx),
+		tierFeatures:      make(map[string]string, 8),
+	}
+
+	if snap.pairSwitchOn {
+		enabled, err1 := s.store.EnabledAccountStrategies(ctx, signal.Symbol)
+		configured, err2 := s.store.ConfiguredAccounts(ctx, signal.Symbol)
+		if err1 == nil && err2 == nil {
+			snap.hasStrategySwitches = true
+			snap.enabledStrategies = enabled
+			snap.configuredAccounts = configured
+		} else {
+			if err1 != nil {
+				s.logger.Warn("gagal pre-load saklar metode akun (radar)", "symbol", signal.Symbol, "error", err1.Error())
+			}
+			if err2 != nil {
+				s.logger.Warn("gagal pre-load daftar akun saklar metode (radar)", "symbol", signal.Symbol, "error", err2.Error())
+			}
+		}
+	}
+
+	if strings.TrimSpace(signal.Htf) != "" && strings.TrimSpace(signal.Ltf) != "" {
+		if switches, err := s.store.TimeframeSwitches(ctx, signal.Symbol); err == nil {
+			snap.hasTimeframeSwitches = true
+			snap.timeframeSwitches = switches
+		} else {
+			s.logger.Warn("gagal pre-load saklar timeframe (radar)", "symbol", signal.Symbol, "error", err.Error())
+		}
+	}
+
+	if len(users) == 0 {
+		return snap
+	}
+
+	userIDs := make([]string, 0, len(users))
+	seen := make(map[string]struct{}, len(users))
+	for i := range users {
+		uid := users[i].ID
+		if uid == "" {
+			continue
+		}
+		if _, dup := seen[uid]; !dup {
+			seen[uid] = struct{}{}
+			userIDs = append(userIDs, uid)
+		}
+	}
+
+	if batchStore, ok := s.store.(fanoutBatchStore); ok {
+		if openPos, err := batchStore.ListOpenPositionsByUsers(ctx, userIDs); err == nil {
+			snap.hasOpenPositions = true
+			snap.openPositionsByUser = openPos
+		} else {
+			s.logger.Warn("gagal pre-load posisi terbuka (radar)", "error", err.Error())
+		}
+		if accsByUser, err := batchStore.ListBrokerAccountsByUsers(ctx, userIDs); err == nil {
+			snap.hasAccountsByUser = true
+			snap.accountsByUser = accsByUser
+		} else {
+			s.logger.Warn("gagal pre-load daftar akun user (radar)", "error", err.Error())
+		}
+	}
+
+	if usBatch, ok := s.store.(userSignalBatchStore); ok {
+		if existingMap, err := usBatch.ListUserSignalsBySignal(ctx, signal.SignalID, userIDs); err == nil {
+			snap.hasUserSignals = true
+			snap.userSignalByUser = existingMap
+		} else {
+			s.logger.Warn("gagal pre-load status user_signal (radar)", "signal_id", signal.SignalID, "error", err.Error())
+		}
+	}
+
+	if s.opts.PromoPairRestrictions != nil {
+		if loaded, err := s.opts.PromoPairRestrictions.ActivePromoPairRestrictionsByUsers(ctx, userIDs, now); err == nil {
+			snap.hasPromoPairs = true
+			snap.promoPairByUser = loaded
+		} else {
+			s.logger.Warn("gagal pre-load pembatasan pair promo (radar)", "error", err.Error())
+		}
 	}
 
 	return snap

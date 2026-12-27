@@ -18,8 +18,8 @@ type SignalCandleSnapshot struct {
 	ClosedAt         *time.Time
 	HTFCount         int
 	LTFCount         int
-	PayloadGzip      []byte `gorm:"type:bytea;not null"`
-	CreatedAt        time.Time
+	PayloadGzip      []byte    `gorm:"type:bytea;not null"`
+	CreatedAt        time.Time `gorm:"index"`
 	UpdatedAt        time.Time
 }
 

@@ -124,6 +124,14 @@ type accountService struct {
 	vpsCleaner VPSSlotCleaner
 	// vpsHealth opsional untuk mengisi connector_health.managed_vps pada List akun.
 	vpsHealth VPSSlotHealthReader
+	// promoPairs membaca pembatasan pair sementara dari klaim kupon promo.
+	promoPairs PromoPairRestrictionReader
+}
+
+// PromoPairRestrictionReader membaca pembatasan watchlist sementara yang aktif
+// dari klaim kupon promo milik satu pengguna.
+type PromoPairRestrictionReader interface {
+	ActivePromoPairRestriction(ctx context.Context, userID string, now time.Time) (*model.PromoPairRestriction, error)
 }
 
 // CryptoKeyAuditor memverifikasi keamanan izin API Key bursa Crypto Perpetual Futures
@@ -260,6 +268,37 @@ func SetAccountVPSHealthReader(svc AccountService, reader VPSSlotHealthReader) {
 	if as, ok := svc.(*accountService); ok {
 		as.vpsHealth = reader
 	}
+}
+
+// SetAccountPromoPairReader memasang pembaca pembatasan pair promo dari kupon aktif.
+func SetAccountPromoPairReader(svc AccountService, reader PromoPairRestrictionReader) {
+	if as, ok := svc.(*accountService); ok {
+		as.promoPairs = reader
+	}
+}
+
+func (s *accountService) activePromoRestriction(ctx context.Context, user *model.User) *model.PromoPairRestriction {
+	if s.promoPairs == nil || user == nil {
+		return nil
+	}
+	now := s.clock()
+	tier := effectiveTier(user, now)
+	if promoPairBypassed(user.Role, tier) {
+		return nil
+	}
+	res, err := s.promoPairs.ActivePromoPairRestriction(ctx, user.ID, now)
+	if err != nil || res == nil || len(res.Rules) == 0 {
+		return nil
+	}
+	return res
+}
+
+func promoPairDeniedMessage(res *model.PromoPairRestriction) string {
+	return fmt.Sprintf(
+		"Promo kupon %s hanya mencakup pair %s selama masa promo; seluruh pair paket terbuka otomatis setelah masa promo berakhir",
+		res.CouponCode,
+		strings.Join(res.AllowedPairs, ", "),
+	)
 }
 
 // CryptoConfig mengembalikan IP Whitelist server dan daftar exchange aktif
@@ -1085,11 +1124,69 @@ func (s *accountService) ListSubscriptions(ctx context.Context, userID string) (
 		return nil, err
 	}
 
+	var restriction *model.PromoPairRestriction
+	if s.promoPairs != nil && s.users != nil {
+		if user, uErr := s.users.FindByID(ctx, userID); uErr == nil && user != nil {
+			restriction = s.activePromoRestriction(ctx, user)
+		}
+	}
+
+	// Saat user sedang dalam pembatasan kupon promo, pastikan pair promo sudah
+	// terpasang di watchlist agar langsung tampil tanpa perlu buka Kelola Watchlist.
+	if restriction != nil {
+		changed := false
+		for _, rule := range restriction.Rules {
+			hasRule := false
+			for _, row := range rows {
+				if !strings.EqualFold(strings.TrimSpace(row.Symbol), rule.Symbol) {
+					continue
+				}
+				rowFeed := strings.ToUpper(strings.TrimSpace(row.FeedSource))
+				if rule.FeedSource == "" || rowFeed == "" || strings.EqualFold(rowFeed, rule.FeedSource) {
+					hasRule = true
+					break
+				}
+			}
+			if hasRule {
+				continue
+			}
+			feed := rule.FeedSource
+			if feed == "" {
+				feed = defaultFeedForSymbol(rule.Symbol)
+				if s.catalog != nil {
+					if _, resolvedFeed, cErr := s.catalog.ResolvePair(ctx, rule.Symbol, ""); cErr == nil && resolvedFeed != "" {
+						feed = resolvedFeed
+					}
+				}
+			}
+			sub := &model.Subscription{
+				UserID:     userID,
+				Symbol:     rule.Symbol,
+				FeedSource: feed,
+				IsActive:   true,
+			}
+			if cErr := s.subs.Create(ctx, sub); cErr == nil {
+				changed = true
+				if s.seeder != nil {
+					_ = s.seeder.EnsureDefaults(ctx, userID, rule.Symbol)
+				}
+			}
+		}
+		if changed {
+			if reloaded, rErr := s.subs.ListActiveByUser(ctx, userID); rErr == nil {
+				rows = reloaded
+			}
+		}
+	}
+
 	seen := make(map[string]bool, len(rows))
 	out := make([]dto.SubscriptionResponse, 0, len(rows))
 	for _, row := range rows {
 		sym := strings.ToUpper(strings.TrimSpace(row.Symbol))
 		feed := strings.ToUpper(strings.TrimSpace(row.FeedSource))
+		if restriction != nil && !restriction.Matches(sym, feed) {
+			continue
+		}
 		key := sym + "|" + feed
 		if !seen[key] {
 			seen[key] = true
@@ -1120,6 +1217,10 @@ func (s *accountService) Subscribe(ctx context.Context, userID string, req dto.C
 	symbol = resolved
 	if resolvedFeed != "" {
 		feedSource = resolvedFeed
+	}
+
+	if restriction := s.activePromoRestriction(ctx, user); restriction != nil && !restriction.Matches(symbol, feedSource) {
+		return nil, fmt.Errorf("%w: %s", apperror.ErrForbidden, promoPairDeniedMessage(restriction))
 	}
 
 	// Metode tidak lagi ditentukan saat memantau pair. Satu pair dipantau
@@ -2292,6 +2393,7 @@ func (s *accountService) UpdateAccountPairs(ctx context.Context, userID, account
 	}
 	tier := effectiveTier(user, s.clock())
 	limit := s.tierSymbolLimit(ctx, tier)
+	restriction := s.activePromoRestriction(ctx, user)
 
 	canonical := make([]string, 0, len(req.Symbols))
 	seen := make(map[string]bool, len(req.Symbols))
@@ -2299,6 +2401,9 @@ func (s *accountService) UpdateAccountPairs(ctx context.Context, userID, account
 		symbol, err := s.validateSymbolAgainstCatalog(ctx, raw)
 		if err != nil {
 			return nil, err
+		}
+		if restriction != nil && !restriction.Matches(symbol, "") {
+			return nil, fmt.Errorf("%w: %s", apperror.ErrForbidden, promoPairDeniedMessage(restriction))
 		}
 		if seen[symbol] {
 			continue

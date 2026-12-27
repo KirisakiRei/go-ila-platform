@@ -115,6 +115,7 @@ type tradingService struct {
 	accountStates repository.BrokerAccountStateRepository
 	snapshots     SignalSnapshotReader
 	ila3UnderDev  func(ctx context.Context) bool
+	promoPairs    PromoPairRestrictionReader
 }
 
 // NewTradingService membuat service tampilan trading.
@@ -178,6 +179,12 @@ func (b *TradingServiceBuilder) WithSignalSnapshots(snapshots SignalSnapshotRead
 // sinyal & radar ILA 3.0 tidak bocor saat mode pengembangan aktif.
 func (b *TradingServiceBuilder) WithILA3UnderDev(fn func(ctx context.Context) bool) *TradingServiceBuilder {
 	b.ila3UnderDev = fn
+	return b
+}
+
+// WithPromoPairRestriction memasang penyaring pair promo pada daftar sinyal & radar.
+func (b *TradingServiceBuilder) WithPromoPairRestriction(reader PromoPairRestrictionReader) *TradingServiceBuilder {
+	b.promoPairs = reader
 	return b
 }
 
@@ -270,6 +277,12 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 	now := s.clock()
 	tier := effectiveTier(user, now)
 	canViewILA3 := s.canAccessILA3(ctx, user, now)
+	var promoRestriction *model.PromoPairRestriction
+	if s.promoPairs != nil && !promoPairBypassed(user.Role, tier) {
+		if res, pErr := s.promoPairs.ActivePromoPairRestriction(ctx, userID, now); pErr == nil && res != nil && len(res.Rules) > 0 {
+			promoRestriction = res
+		}
+	}
 
 	filter := repository.SignalListFilter{
 		Symbol:     strings.ToUpper(strings.TrimSpace(query.Symbol)),
@@ -393,6 +406,9 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 	out := make([]dto.SignalResponse, 0, len(rows))
 	for i := range rows {
 		signal := &rows[i]
+		if promoRestriction != nil && !promoRestriction.Matches(signal.Symbol, signal.FeedSource) {
+			continue
+		}
 
 		// Sinyal Free baru terlihat setelah jeda; yang TTL-nya habis sebelum
 		// jeda selesai tidak ditampilkan sama sekali.

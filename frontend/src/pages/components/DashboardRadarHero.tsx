@@ -2,11 +2,14 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, ChevronDown, TrendingDown, TrendingUp } from 'lucide-react'
 import { usePairCatalog, useSignals, useSubscriptions } from '@/lib/queries'
+import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 export function DashboardRadarHero() {
   const navigate = useNavigate()
+  const { user } = useAuthContext()
+  const watchlistLocked = Boolean(user?.promo_pair_restriction?.allowed_pairs?.length)
   const { data: subscriptions } = useSubscriptions()
   const { data: signals } = useSignals(50)
   const { data: catalog } = usePairCatalog()
@@ -129,12 +132,14 @@ export function DashboardRadarHero() {
           <p className="mt-1 text-[11.5px] text-muted-foreground">
             Tambahkan instrumen seperti XAUUSD atau EURUSD di Watchlist Pair agar radar aktif.
           </p>
-          <Link
-            to="/sinyal?watchlist=1"
-            className="mt-3 inline-flex items-center gap-1 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background"
-          >
-            + Kelola Watchlist
-          </Link>
+          {!watchlistLocked && (
+            <Link
+              to="/sinyal?watchlist=1"
+              className="mt-3 inline-flex items-center gap-1 rounded-lg bg-foreground px-3 py-1.5 text-xs font-medium text-background"
+            >
+              + Kelola Watchlist
+            </Link>
+          )}
         </div>
       ) : latestSignal ? (
         <div

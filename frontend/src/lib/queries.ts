@@ -2,7 +2,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   accountApi,
   approvalApi,
-  backtestApi,
   marketApi,
   pairApi,
   riskApi,
@@ -19,7 +18,6 @@ import {
 } from '@/lib/api'
 import { tradingApi } from '@/lib/api'
 import type {
-  BacktestCreatePayload,
   CreateAccountPayload,
   CreateMT5AccountPayload,
   CreateSubscriptionPayload,
@@ -81,23 +79,15 @@ export const queryKeys = {
   sessions: ['me', 'sessions'] as const,
   accountPairs: (id: string) => ['accounts', id, 'pairs'] as const,
   pairCatalog: ['pairs', 'catalog'] as const,
-  backtestCoverage: (symbol: string) => ['backtest', 'coverage', symbol] as const,
-  backtestQuota: ['backtest', 'quota'] as const,
-  backtestRun: (id: string) => ['backtest', 'run', id] as const,
-  backtestTrades: (id: string) => ['backtest', 'trades', id] as const,
-  backtestTrade: (id: string, seq: number) => ['backtest', 'trade', id, seq] as const,
-  backtestHistory: ['backtest', 'history'] as const,
-  /** Satu halaman riwayat. Awalan yang sama membuat penghapusan run menyegarkan semua halaman. */
-  backtestHistoryPage: (limit: number, offset: number) =>
-    ['backtest', 'history', limit, offset] as const,
 }
 
 export function useAccounts() {
   return useQuery({
     queryKey: queryKeys.accounts,
     queryFn: accountApi.list,
-    staleTime: 8_000,
-    refetchInterval: 15_000,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,
   })
@@ -229,13 +219,6 @@ export function usePairCatalog() {
   return useQuery({
     queryKey: queryKeys.pairCatalog,
     queryFn: pairApi.catalog,
-  })
-}
-
-export function useBacktestPairCatalog() {
-  return useQuery({
-    queryKey: ['backtest', 'pairs', 'catalog'] as const,
-    queryFn: pairApi.backtestCatalog,
   })
 }
 
@@ -429,7 +412,9 @@ export function useSignals(limit = 50) {
   return useQuery({
     queryKey: queryKeys.signals(limit),
     queryFn: () => tradingApi.signals(limit),
+    staleTime: 5_000,
     refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     // Daftar tetap tampil selama penyegaran berkala; tanpa ini setiap polling
     // sempat mengosongkan data dan memicu kedipan.
@@ -459,8 +444,9 @@ export function useSignalHistory(
     queryFn: () => tradingApi.signalHistory(params!),
     enabled: Boolean(params && params.symbol && params.strategy && params.htf && params.ltf),
     staleTime: 30_000,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: true,
+    refetchInterval: 45_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -502,6 +488,7 @@ export function useJournal(params: JournalParams) {
         skippedPage: params.skippedPage,
       }),
     refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
   })
 }
@@ -510,7 +497,13 @@ export function usePositions(limit = 50) {
   return useQuery({
     queryKey: queryKeys.positions(limit),
     queryFn: () => tradingApi.positions(limit),
-    refetchInterval: 15_000,
+    staleTime: 8_000,
+    refetchInterval: (query) => {
+      const items = query.state.data
+      const hasOpen = Array.isArray(items) && items.some((p) => p.status === 'OPEN')
+      return hasOpen ? 15_000 : 60_000
+    },
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
     placeholderData: keepPreviousData,
   })
@@ -549,6 +542,7 @@ export function useMarketCandles(
     enabled: Boolean(symbol) && enabled,
     staleTime: isStatic ? 60_000 : 8_000,
     refetchInterval: isStatic ? false : isStreaming ? 60_000 : 20_000,
+    refetchIntervalInBackground: false,
     // Pertahankan candle sebelumnya saat timeframe berganti, supaya chart tidak
     // berkedip kembali ke skeleton di tengah pemakaian.
     placeholderData: keepPreviousData,
@@ -560,9 +554,10 @@ export function useSystemStatus() {
   return useQuery({
     queryKey: queryKeys.systemStatus,
     queryFn: systemApi.status,
-    staleTime: 5_000,
-    refetchInterval: 15_000,
-    refetchOnWindowFocus: true,
+    staleTime: 15_000,
+    refetchInterval: 45_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
   })
 }
@@ -609,109 +604,4 @@ export function useTelegramUnlink() {
   })
 }
 
-/**
- * Cakupan data historis satu pair.
- *
- * Dibaca saat pengguna memilih pair, bukan saat halaman dibuka: pemeriksaan
- * pertama menghubungi feed empat kali sehingga tidak boleh berjalan untuk
- * setiap pair di katalog sekaligus. Server menyimpan hasilnya sampai tengah
- * malam WIB, jadi membuka pair yang sama lagi hampir seketika.
- */
-export function useBacktestCoverage(symbol: string | null) {
-  return useQuery({
-    queryKey: queryKeys.backtestCoverage(symbol ?? ''),
-    queryFn: () => backtestApi.coverage(symbol ?? ''),
-    enabled: Boolean(symbol),
-    staleTime: 30 * 60_000,
-    retry: 1,
-    placeholderData: keepPreviousData,
-  })
-}
 
-/** Sisa jatah backtest hari ini. */
-export function useBacktestQuota() {
-  return useQuery({
-    queryKey: queryKeys.backtestQuota,
-    queryFn: backtestApi.quota,
-    staleTime: 60_000,
-  })
-}
-
-/**
- * Satu run backtest. Selama statusnya belum selesai, hook ini memeriksa ulang
- * secara berkala; setelah selesai, polling berhenti sendiri.
- */
-export function useBacktestRun(id: string | null) {
-  return useQuery({
-    queryKey: queryKeys.backtestRun(id ?? ''),
-    queryFn: () => backtestApi.detail(id ?? ''),
-    enabled: Boolean(id),
-    refetchInterval: (query) => {
-      const status = query.state.data?.status
-      return status === 'queued' || status === 'running' ? 2_000 : false
-    },
-  })
-}
-
-/** Daftar entry sebuah run. */
-export function useBacktestTrades(id: string | null, aktif: boolean) {
-  return useQuery({
-    queryKey: queryKeys.backtestTrades(id ?? ''),
-    queryFn: async () => (await backtestApi.trades(id ?? '', 200, 0)).data,
-    enabled: Boolean(id) && aktif,
-    staleTime: 5 * 60_000,
-  })
-}
-
-/** Detail satu entry beserta candle dan levelnya untuk chart. */
-export function useBacktestTrade(id: string | null, seq: number | null) {
-  return useQuery({
-    queryKey: queryKeys.backtestTrade(id ?? '', seq ?? 0),
-    queryFn: () => backtestApi.trade(id ?? '', seq ?? 0),
-    enabled: Boolean(id) && Boolean(seq) && (seq ?? 0) > 0,
-    staleTime: 10 * 60_000,
-  })
-}
-
-/**
- * Riwayat run milik pengguna.
- *
- * Halaman dan jumlah per halaman ikut jadi bagian kunci query: berpindah
- * halaman harus memuat data lain, dan halaman yang pernah dibuka tetap
- * tersimpan di cache supaya kembali ke sana tidak meminta ulang ke server.
- */
-export function useBacktestHistory(limit = 20, offset = 0) {
-  return useQuery({
-    queryKey: queryKeys.backtestHistoryPage(limit, offset),
-    queryFn: async () => {
-      const balasan = await backtestApi.history(limit, offset)
-      return { daftar: balasan.data, total: balasan.meta?.total ?? balasan.data.length }
-    },
-    staleTime: 30_000,
-  })
-}
-
-/** Membuat backtest baru. */
-export function useCreateBacktest() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (payload: BacktestCreatePayload) => backtestApi.create(payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.backtestQuota })
-      void queryClient.invalidateQueries({ queryKey: queryKeys.backtestHistory })
-    },
-  })
-}
-
-/** Menghapus satu run. */
-export function useDeleteBacktest() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => backtestApi.remove(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.backtestHistory })
-      // Run yang dihapus tidak boleh terlihat lagi di halaman detailnya.
-      void queryClient.invalidateQueries({ queryKey: ['backtest', 'run'] })
-    },
-  })
-}
