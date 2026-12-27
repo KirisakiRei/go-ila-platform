@@ -83,13 +83,14 @@ func discord3ToolDefinitions() []assistant.ToolDefinition {
 			Type: "function",
 			Function: assistant.ToolFunctionSchema{
 				Name:        "evaluate_ila3_setup",
-				Description: "Menjalankan evaluator matematis New ILA 3.0 resmi (v3.2.0: Quarterly Theory + SSMT Opsi 1A + LTF CISD ERL Model 1/2/3) pada candle pasar real untuk pasangan HTF->LTF tertentu. Mengembalikan status fase, quarter_info, HTF key level (ERL/IRL + q_masuk), detail SSMT, detail CISD, Entry, SL, dan TP RR 1:2.",
+				Description: "Menjalankan evaluator matematis New ILA 3.0 resmi (v3.2.0: Quarterly Theory + SSMT Opsi 1A + LTF CISD ERL Model 1/2/3) pada candle pasar real untuk pasangan HTF->LTF tertentu (live maupun historis via as_of_time_wib). Mengembalikan status fase, quarter_info, HTF key level (ERL/IRL + q_masuk), detail SSMT, detail CISD, Entry, SL, dan TP RR 1:2.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
 						"symbol": {"type": "string", "description": "Simbol pair, mis. XAUUSD, BTCUSDT, EURUSD, USTEC"},
 						"htf": {"type": "string", "enum": ["Q", "MN", "W", "D", "H4", "H1", "M15"], "description": "HTF sesuai tabel Time Cycle New ILA 3.0 (Q=Quarterly/3M, MN=Monthly/1M, W, D, H4, H1, M15). LTF ditentukan otomatis."},
-						"feed": {"type": "string", "description": "Sumber feed opsional (mis. FOREXCOM, BINANCE, OANDA); kosong = otomatis dari katalog"}
+						"feed": {"type": "string", "description": "Sumber feed opsional (mis. FOREXCOM, BINANCE, OANDA); kosong = otomatis dari katalog"},
+						"as_of_time_wib": {"type": "string", "description": "Waktu evaluasi historis opsional dalam WIB format YYYY-MM-DD HH:MM (isi jika user menanyakan setup/chart pada jam historis tertentu; kosong = live sekarang)"}
 					},
 					"required": ["symbol", "htf"]
 				}`),
@@ -277,9 +278,10 @@ func (e *discord3ToolExecutor) fetchCandlesCached(ctx context.Context, symbol, f
 
 func (e *discord3ToolExecutor) toolEvaluateILA3Setup(ctx context.Context, rawArgs string) (any, bool, error) {
 	var args struct {
-		Symbol string `json:"symbol"`
-		HTF    string `json:"htf"`
-		Feed   string `json:"feed"`
+		Symbol     string `json:"symbol"`
+		HTF        string `json:"htf"`
+		Feed       string `json:"feed"`
+		AsOfTimeWB string `json:"as_of_time_wib"`
 	}
 	if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
 		return nil, false, fmt.Errorf("parameter evaluate_ila3_setup tidak valid")
@@ -303,6 +305,17 @@ func (e *discord3ToolExecutor) toolEvaluateILA3Setup(ctx context.Context, rawArg
 	}
 
 	sym, feed := e.resolvePairAndFeed(ctx, args.Symbol, args.Feed)
+	now := e.now()
+	evalAt := now
+	hasAsOf := false
+	htfLimit := 120
+	ltfLimit := 240
+	if parsed, ok := parseWIBTime(args.AsOfTimeWB, e.wib); ok {
+		evalAt = parsed
+		hasAsOf = true
+		htfLimit = estimateHistoricalFetchLimit(htfCanon, evalAt, now, 120)
+		ltfLimit = estimateHistoricalFetchLimit(ltfCanon, evalAt, now, 240)
+	}
 
 	var (
 		htfCandles []market.Candle
@@ -316,11 +329,11 @@ func (e *discord3ToolExecutor) toolEvaluateILA3Setup(ctx context.Context, rawArg
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		htfCandles, htfHit, htfErr = e.fetchCandlesCached(ctx, sym, feed, htfTV, 120)
+		htfCandles, htfHit, htfErr = e.fetchCandlesCached(ctx, sym, feed, htfTV, htfLimit)
 	}()
 	go func() {
 		defer wg.Done()
-		ltfCandles, ltfHit, ltfErr = e.fetchCandlesCached(ctx, sym, feed, ltfTV, 240)
+		ltfCandles, ltfHit, ltfErr = e.fetchCandlesCached(ctx, sym, feed, ltfTV, ltfLimit)
 	}()
 	wg.Wait()
 
@@ -331,14 +344,33 @@ func (e *discord3ToolExecutor) toolEvaluateILA3Setup(ctx context.Context, rawArg
 	if ltfErr != nil {
 		return nil, cacheHit, fmt.Errorf("gagal menarik candle LTF %s %s: %w", sym, ltfCanon, ltfErr)
 	}
+	if hasAsOf {
+		if len(ltfCandles) > 0 {
+			firstLTF := time.Unix(ltfCandles[0].Time, 0).UTC()
+			if evalAt.UTC().Before(firstLTF) {
+				return map[string]any{
+					"ok":                 false,
+					"out_of_range":       true,
+					"symbol":             sym,
+					"feed":               feed,
+					"htf":                htfCanon,
+					"ltf":                ltfCanon,
+					"requested_wib":      evalAt.In(e.wib).Format("2006-01-02 15:04 WIB"),
+					"available_from_wib": firstLTF.In(e.wib).Format("2006-01-02 15:04 WIB"),
+					"error":              "as_of_time_wib di luar rentang candle LTF yang tersedia dari feed",
+				}, cacheHit, nil
+			}
+		}
+		htfCandles = sliceCandlesUpTo(htfCandles, evalAt, 120)
+		ltfCandles = sliceCandlesUpTo(ltfCandles, evalAt, 240)
+	}
 	if len(htfCandles) < 5 || len(ltfCandles) < 5 {
 		return nil, cacheHit, fmt.Errorf("jumlah candle %s %s/%s belum cukup untuk evaluasi New ILA 3.0", sym, htfCanon, ltfCanon)
 	}
 
-	now := e.now()
 	setup := e.evaluator.EvaluateILA3(
-		toIndicatorCandles(htfCandles, htfCanon, now),
-		toIndicatorCandles(ltfCandles, ltfCanon, now),
+		toIndicatorCandles(htfCandles, htfCanon, evalAt),
+		toIndicatorCandles(ltfCandles, ltfCanon, evalAt),
 		htfCanon,
 		ltfCanon,
 		sym,
@@ -365,8 +397,9 @@ func (e *discord3ToolExecutor) toolEvaluateILA3Setup(ctx context.Context, rawArg
 		"rr":             setup.RiskReward,
 		"htf_latest":     htfCandles[len(htfCandles)-1].Close,
 		"ltf_latest":     ltfCandles[len(ltfCandles)-1].Close,
-		"eval_wib":       now.In(e.wib).Format("2006-01-02 15:04 WIB"),
-		"eval_ny":        now.In(timezone.NY).Format("2006-01-02 15:04 NY"),
+		"eval_wib":       evalAt.In(e.wib).Format("2006-01-02 15:04 WIB"),
+		"eval_ny":        evalAt.In(timezone.NY).Format("2006-01-02 15:04 NY"),
+		"historical":     hasAsOf,
 	}
 
 	if setup.HTFContext != nil {
@@ -477,15 +510,10 @@ func (e *discord3ToolExecutor) toolFetchChartCandles(ctx context.Context, rawArg
 	fetchLimit := limit
 	var aroundTime time.Time
 	hasAround := false
-	if s := strings.TrimSpace(args.AroundTimeWIB); s != "" {
-		for _, layout := range []string{"2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02"} {
-			if parsed, perr := time.ParseInLocation(layout, s, e.wib); perr == nil {
-				aroundTime = parsed
-				hasAround = true
-				fetchLimit = estimateHistoricalFetchLimit(canonTF, aroundTime, e.now(), limit)
-				break
-			}
-		}
+	if parsed, ok := parseWIBTime(args.AroundTimeWIB, e.wib); ok {
+		aroundTime = parsed
+		hasAround = true
+		fetchLimit = estimateHistoricalFetchLimit(canonTF, aroundTime, e.now(), limit)
 	}
 
 	rawCandles, cacheHit, err := e.fetchCandlesCached(ctx, sym, feed, tvTF, fetchLimit)
@@ -817,6 +845,32 @@ func timeframeDuration(canonTF string) time.Duration {
 	default:
 		return 15 * time.Minute
 	}
+}
+
+func parseWIBTime(raw string, loc *time.Location) (time.Time, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, false
+	}
+	for _, layout := range []string{"2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02"} {
+		if parsed, err := time.ParseInLocation(layout, s, loc); err == nil {
+			return parsed, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func sliceCandlesUpTo(candles []market.Candle, cutoff time.Time, maxKeep int) []market.Candle {
+	cutoffUnix := cutoff.UTC().Unix()
+	end := len(candles)
+	for end > 0 && candles[end-1].Time > cutoffUnix {
+		end--
+	}
+	start := 0
+	if maxKeep > 0 && end > maxKeep {
+		start = end - maxKeep
+	}
+	return candles[start:end]
 }
 
 func estimateHistoricalFetchLimit(canonTF string, around, now time.Time, reqLimit int) int {

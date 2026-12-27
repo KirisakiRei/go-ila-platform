@@ -267,6 +267,33 @@ func TestToolEvaluateILA3Setup(t *testing.T) {
 	if strings.TrimSpace(parsed["quarter_info"].(string)) == "" {
 		t.Fatalf("quarter_info kosong: %s", res.OutputJSON)
 	}
+
+	// Mode historis via as_of_time_wib harus memotong candle di titik waktu tersebut
+	// tanpa membocorkan candle masa depan.
+	histRes := exec.Execute(context.Background(), "evaluate_ila3_setup", `{"symbol":"XAUUSD","htf":"D","as_of_time_wib":"2026-12-27 16:00"}`)
+	if !histRes.OK {
+		t.Fatalf("evaluate_ila3_setup historis gagal: %s", histRes.OutputJSON)
+	}
+	var histParsed map[string]any
+	if err := json.Unmarshal([]byte(histRes.OutputJSON), &histParsed); err != nil {
+		t.Fatalf("unmarshal hasil historis: %v", err)
+	}
+	if histParsed["historical"] != true {
+		t.Fatalf("historical=%v, want true", histParsed["historical"])
+	}
+	if histParsed["eval_wib"] != "2026-12-27 16:00 WIB" {
+		t.Fatalf("eval_wib=%v, want 2026-12-27 16:00 WIB", histParsed["eval_wib"])
+	}
+
+	// Waktu sebelum rentang candle LTF harus mengembalikan out_of_range=true.
+	oorRes := exec.Execute(context.Background(), "evaluate_ila3_setup", `{"symbol":"XAUUSD","htf":"D","as_of_time_wib":"2020-01-01 00:00"}`)
+	var oorParsed map[string]any
+	if err := json.Unmarshal([]byte(oorRes.OutputJSON), &oorParsed); err != nil {
+		t.Fatalf("unmarshal hasil out_of_range: %v", err)
+	}
+	if oorParsed["out_of_range"] != true {
+		t.Fatalf("out_of_range=%v, want true (raw=%s)", oorParsed["out_of_range"], oorRes.OutputJSON)
+	}
 }
 
 func TestToolFetchChartCandlesValidationAndHistorical(t *testing.T) {

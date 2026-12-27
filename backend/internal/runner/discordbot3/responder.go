@@ -539,7 +539,7 @@ func (r *Responder) runToolLoop(
 			if content == "" && (res.FinishReason == "length" || roundLeaked) {
 				retryMsgs := assistant.FlattenToolContextForFinalRound(
 					messages,
-					"Langsung berikan jawaban terstruktur dalam bahasa Indonesia berdasarkan data yang sudah ada. Dilarang memanggil tool dan dilarang menulis tag internal apa pun.",
+					"Putaran sebelumnya habis di penalaran internal tanpa menghasilkan teks jawaban. JANGAN hitung ulang seluruh candle satu per satu dari awal. Berpikir singkat saja lalu LANGSUNG tulis jawaban akhir terstruktur dalam bahasa Indonesia berdasarkan data yang sudah ada. Dilarang memanggil tool dan dilarang menulis tag internal apa pun.",
 				)
 				retryStart := r.now()
 				retryRes, retryErr := r.toolLLM.Complete(ctx, assistant.ChatRequest{

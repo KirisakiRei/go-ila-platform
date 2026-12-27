@@ -418,18 +418,23 @@ func main() {
 	// Bot internal Discord @ILA AI 3.0 (mandiri, khusus channel private Owner/Head).
 	if cfg.DiscordILA3BotToken != "" && cfg.IsAIConfigured() && len(cfg.DiscordILA3AllowedChannels) > 0 {
 		discord3Client := discord.NewClient(nil).WithBotToken(cfg.DiscordILA3BotToken)
+		// Pisahkan timeout per-HTTP call dan total multi-round loop (hingga 4 round + recovery)
+		// agar stream penuh reasoning (~8k tok @ ~50-60 tok/s) dan analisa konteks tinggi ILA AI 3.0
+		// tidak terpotong di tengah jalan.
+		ila3HTTPTimeout := max(cfg.AITimeout, 240*time.Second)
+		ila3LoopTimeout := max(cfg.AITimeout*4, 480*time.Second)
 		toolLLM3 := assistant.NewClient(assistant.ClientConfig{
 			Provider:           cfg.AIProvider,
 			BaseURL:            cfg.AIBaseURL,
 			APIKey:             cfg.AIAPIKey,
 			CommandCodeVersion: cfg.AICommandCodeVersion,
-			Timeout:            cfg.AITimeout,
+			Timeout:            ila3HTTPTimeout,
 		})
 		ai3Responder, err := discordbot3.NewResponder(discord3Client, discordbot3.NewSignalStore(db), logger, discordbot3.Config{
 			AllowedChannels: cfg.DiscordILA3AllowedChannels,
 			AllowedRoles:    cfg.DiscordILA3AllowedRoles,
 			Cooldown:        cfg.DiscordILA3Cooldown,
-			LLMTimeout:      cfg.AITimeout,
+			LLMTimeout:      ila3LoopTimeout,
 			ToolLLM:         toolLLM3,
 			Model:           cfg.AIModel,
 			CompactModel:    cfg.AICompactModel,
