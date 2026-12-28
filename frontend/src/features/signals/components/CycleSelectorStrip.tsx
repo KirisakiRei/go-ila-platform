@@ -52,6 +52,13 @@ function ringkasOverview(
   if (slot.status === 'WAIT_CISD') {
     return { badge: 'WAIT CISD', badgeTone: 'wait', note: SIGNAL_LABEL[sig.status] ?? 'Menunggu CISD' }
   }
+  if (
+    sig.status === 'WAIT_ILA3_SSMT' ||
+    sig.status === 'WAIT_ILA3_MTF_REVERSAL' ||
+    sig.status === 'WAIT_ILA3_MTF_FVG_RETR'
+  ) {
+    return { badge: 'WAIT SSMT', badgeTone: 'wait', note: SIGNAL_LABEL[sig.status] ?? 'Menunggu SSMT' }
+  }
   if (slot.status === 'WAIT_SWEEP') {
     return { badge: 'WAIT HTF', badgeTone: 'muted', note: SIGNAL_LABEL[sig.status] ?? 'Pantau HTF' }
   }
@@ -89,8 +96,7 @@ export function CycleSelectorStrip({
       role="group"
       aria-label={strategy === 'ila-2.0' ? 'Pilih Time Cycle' : 'Pilih Siklus Timeframe'}
       className={cn(
-        'flex gap-2 overflow-x-auto pb-1 snap-x snap-mandatory scrollbar-none sm:grid sm:gap-2.5 sm:overflow-visible sm:pb-0',
-        strategy === 'ila-2.0' ? 'sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-4',
+        'flex gap-2 overflow-x-auto pb-1 snap-x snap-mandatory scrollbar-none sm:grid sm:grid-cols-3 sm:gap-2.5 sm:overflow-visible sm:pb-0 lg:grid-cols-5',
       )}
     >
       {slots.map((slot) => {
