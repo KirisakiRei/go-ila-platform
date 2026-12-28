@@ -5,7 +5,7 @@ package ila3
 // pernah bercampur dengan hasil backtest ILA 2.0 maupun versi ILA 3.0 lama.
 const (
 	StrategyName  = "ila-3.0"
-	Version       = "ila-3.0-v3.2.0"
-	VersionNumber = "3.2.0"
+	Version       = "ila-3.0-v3.2.1"
+	VersionNumber = "3.2.1"
 	EngineVersion = Version
 )

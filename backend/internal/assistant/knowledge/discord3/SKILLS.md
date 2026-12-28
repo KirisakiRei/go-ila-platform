@@ -2,7 +2,7 @@
 
 ## 1. Daftar Tool Khusus New ILA 3.0
 1. **`evaluate_ila3_setup`** *(PRIORITAS UTAMA CEK SETUP LIVE & HISTORIS ILA 3.0)*
-   - Memanggil evaluator matematis resmi **New ILA 3.0 (`ila-3.0-v3.2.0`)** langsung pada candle pasar real (`HTF` & `LTF` otomatis sesuai tabel Time Cycle). Mendukung mode live maupun **evaluasi titik waktu historis** lewat parameter opsional `as_of_time_wib` (`YYYY-MM-DD HH:MM`).
+   - Memanggil evaluator matematis resmi **New ILA 3.0 (`ila-3.0-v3.2.1`)** langsung pada candle pasar real (`HTF` & `LTF` otomatis sesuai tabel Time Cycle). Mendukung mode live maupun **evaluasi titik waktu historis** lewat parameter opsional `as_of_time_wib` (`YYYY-MM-DD HH:MM`).
    - Mengembalikan: `status` (`WAIT_HTF_KEY_LEVEL`, `WAIT_SSMT`, `WAIT_LTF_CISD`, `READY_TO_ENTRY`, `INVALIDATED`), `bias`, `quarter_info`, detail `htf_context` (`kind`, `name`, `enter_quarter`, `enter_time_ny`, level/zona), detail `ssmt` (`pair`, `label`, `prev_swing`, `curr_swing`, `confirm_time_ny`), detail `cisd` (`model`, `level`, `entry_price`, `extreme_sl`, `details`), serta `entry`, `sl`, `tp`, `rr`.
    - Gunakan setiap kali user bertanya kondisi live maupun historis ILA 3.0 pada suatu pair & HTF/cycle (mis. *"cek XAUUSD H4 ILA 3.0 sekarang"*, *"BTCUSDT Micro cycle jam 21:56 WIB tadi ada setup gak?"*) — **selalu utamakan tool ini dibanding menghitung 6 lapis ILA 3.0 secara manual dari puluhan candle mentah `fetch_chart_candles`**.
 2. **`fetch_chart_candles`**

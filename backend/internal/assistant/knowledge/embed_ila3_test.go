@@ -23,7 +23,7 @@ func TestDiscordILA3SystemPromptLoadsCompleteKnowledgeIndependently(t *testing.T
 		"Quarterly Theory",
 		"SSMT",
 		"q_masuk",
-		"ila-3.0-v3.2.0",
+		"ila-3.0-v3.2.1",
 		"RR 1:2",
 		"CISD model 1",
 		"CISD model 2",

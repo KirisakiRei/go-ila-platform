@@ -253,7 +253,7 @@ func (r *Responder) HandleMessage(ctx context.Context, botUserID string, msg Inc
 	hasAttachments := len(collectImageAttachments(msg.Attachments, nil)) > 0
 
 	if cleanedText == "" && !hasAttachments && strings.TrimSpace(msg.ReferencedMessageID) == "" {
-		reply := "Siap! **ILA AI 3.0** aktif (Quarterly Theory + SSMT 1A + CISD `v3.2.0`). Kirim pair/cycle, screenshot chart, atau pertanyaan aturan New ILA 3.0 untuk dicek."
+		reply := "Siap! **ILA AI 3.0** aktif (Quarterly Theory + SSMT 1A + CISD `v3.2.1`). Kirim pair/cycle, screenshot chart, atau pertanyaan aturan New ILA 3.0 untuk dicek."
 		if err := r.discord.SendChannelReply(ctx, msg.ChannelID, msg.ID, reply); err != nil {
 			r.logger.Warn("gagal balas sapaan discord ILA AI 3.0", "channel_id", msg.ChannelID, "error", err.Error())
 		}

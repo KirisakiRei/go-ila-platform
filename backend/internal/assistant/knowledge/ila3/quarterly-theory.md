@@ -208,6 +208,7 @@ Jangan menyebut setup valid hanya karena candle sudah masuk key level.
 - Entry boleh **langsung** saat CISD terkonfirmasi, selama HTF key level masih valid saat itu. Tidak perlu menunggu candle HTF yang menyentuh key level close.
 - Jika setelah entry candle HTF close di luar level key level (FTM atau iFVG), **dibiarkan saja** karena posisi sudah entry. Pembatalan hanya berlaku sebelum CISD terkonfirmasi.
 - **Masa tunggu CISD tidak punya batas waktu.** Masa tunggu berakhir hanya saat HTF key level menjadi invalid (FTM, iFVG, atau digantikan key level sejenis yang lebih baru), dan setup batal. SSMT baru tidak mengakhiri masa tunggu, yang berubah hanya SSMT yang dipakai (selalu yang terakhir sebelum CISD terkonfirmasi).
+- Setelah CISD terkonfirmasi, **tidak ada CISD searah berikutnya** yang dipakai sampai harga **kembali masuk area HTF key level** dan terbentuk **SSMT baru**. Urutannya sama seperti awal: masuk key level, lalu SSMT baru, lalu CISD. Contoh: key level bullish, SSMT Q1-Q2, +CISD di Q2, maka +CISD berikutnya (misalnya di Q4) baru dipakai setelah harga mengulang ke key level dan terbentuk SSMT baru.
 
 ## 5.3 Entry, stop loss, dan target
 

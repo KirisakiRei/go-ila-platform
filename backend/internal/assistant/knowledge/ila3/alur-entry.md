@@ -79,6 +79,7 @@ Aturan lengkap SSMT ada di `quarterly-theory.md`. Ringkasan:
 - CISD dicari di LTF dan harus terbentuk **setelah** SSMT dan setelah candle masuk area key level HTF.
 - CISD **tidak dibatasi quarter atau cycle**. Jika setup CISD melewati batas quarter atau cycle, tidak masalah.
 - Pencarian CISD **tidak punya batas waktu**. Pencarian berakhir hanya saat HTF key level menjadi invalid (FTM, iFVG, atau digantikan key level sejenis yang lebih baru), dan setup batal. SSMT baru tidak mengakhiri pencarian, tetapi SSMT yang dipakai selalu yang terakhir sebelum CISD terkonfirmasi.
+- Setelah CISD terkonfirmasi, **tidak ada CISD searah berikutnya** yang dipakai sampai harga **kembali masuk area HTF key level** dan terbentuk **SSMT baru**. Urutannya sama seperti awal: masuk key level, lalu SSMT baru, lalu CISD. Contoh: key level bullish, SSMT Q1-Q2, +CISD di Q2, maka +CISD berikutnya (misalnya di Q4) baru dipakai setelah harga mengulang ke key level dan terbentuk SSMT baru.
 - LTF yang dipakai mengikuti **pasangan timeframe** di tabel di atas.
 - Penilaian CISD (tiga model: CISD model 1, model 2, dan model 3, serta konfirmasi body) mengikuti `cisd.md` saja.
 - Di LTF key level yang dipakai **wajib ERL**. IRL tidak dipakai sebagai key level di LTF.

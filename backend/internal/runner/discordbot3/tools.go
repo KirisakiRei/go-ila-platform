@@ -83,7 +83,7 @@ func discord3ToolDefinitions() []assistant.ToolDefinition {
 			Type: "function",
 			Function: assistant.ToolFunctionSchema{
 				Name:        "evaluate_ila3_setup",
-				Description: "Menjalankan evaluator matematis New ILA 3.0 resmi (v3.2.0: Quarterly Theory + SSMT Opsi 1A + LTF CISD ERL Model 1/2/3) pada candle pasar real untuk pasangan HTF->LTF tertentu (live maupun historis via as_of_time_wib). Mengembalikan status fase, quarter_info, HTF key level (ERL/IRL + q_masuk), detail SSMT, detail CISD, Entry, SL, dan TP RR 1:2.",
+				Description: "Menjalankan evaluator matematis New ILA 3.0 resmi (v3.2.1: Quarterly Theory + SSMT Opsi 1A + LTF CISD ERL Model 1/2/3 + reset pasca-CISD) pada candle pasar real untuk pasangan HTF->LTF tertentu (live maupun historis via as_of_time_wib). Mengembalikan status fase, quarter_info, HTF key level (ERL/IRL + q_masuk), detail SSMT, detail CISD, Entry, SL, dan TP RR 1:2.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
