@@ -53,6 +53,9 @@ backups/
 # Rancangan internal
 plans/
 
+# Indikator TradingView pribadi (berisi seluruh aturan strategi)
+tradingview/
+
 # Coverage
 coverage.out
 coverage.html
