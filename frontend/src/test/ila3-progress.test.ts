@@ -83,6 +83,34 @@ describe('buildIla3Timeline & status ILA 3.0', () => {
     )
     expect(tl.completedSteps).toBe(3)
     expect(tl.steps.every((s) => s.state === 'done')).toBe(true)
+    expect(tl.entry.confirmed).toBe(true)
+    expect(tl.entry.entryPrice).toBe(2650)
     expect(getIla3Progress('READY_TO_ENTRY').step).toBe(3)
+  })
+
+  it('WAIT_ILA3_CISD saat CISD sebelumnya sudah lewat tetap menjaga substeps berurutan dan menyembunyikan level CISD lama', () => {
+    const tl = buildIla3Timeline(
+      makeSignal({
+        status: 'WAIT_ILA3_CISD',
+        direction: 'BUY',
+        quarter_info: 'Daily Cycle · Q1 (18:00–00:00 NY)',
+        ssmt_result: 'Daily Cycle SSMT Q3-Q4 (Low 3626.45 < 3628.41)',
+        summary: 'Daily Cycle · Q1 | ⏳ CISD sebelumnya sudah lewat (candle close lalu), tetap memantau M15 selama HTF key level valid.',
+        cisd: {
+          detected: true,
+          direction: 'BUY',
+          cisd_level: 3638.665,
+          extreme_sl: 3630.0,
+          entry_price: 3640.09,
+          details: '+CISD terkonfirmasi (CISD model 2), level 3638.66, entry 3640.09 (27 Dec 20:00 NY)',
+        },
+      }),
+    )
+    expect(tl.cisdLevel).toBeUndefined()
+    expect(tl.steps[2].state).toBe('active')
+    expect(tl.steps[2].substeps[0]?.state).toBe('active')
+    expect(tl.steps[2].substeps[1]?.state).toBe('pending')
+    expect(tl.steps[2].detail).not.toMatch(/\+CISD terkonfirmasi/i)
+    expect(tl.entry.confirmed).toBe(false)
   })
 })

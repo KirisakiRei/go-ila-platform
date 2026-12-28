@@ -1,15 +1,10 @@
 import {
   CheckCircle2,
   Clock,
-  Compass,
-  Crosshair,
-  Layers,
   Radio,
-  Target,
   TrendingDown,
   TrendingUp,
   XCircle,
-  Zap,
 } from 'lucide-react'
 import {
   Badge,
@@ -34,118 +29,6 @@ import { buildIla3Timeline } from '../lib/ila3-progress'
 import { SIGNAL_LABEL, SIGNAL_TONE, getCycleBadge } from '../lib/status'
 import { TimeframeBadge } from './TimeframeBadge'
 import { TombolEksekusi } from './TombolEksekusi'
-
-type AnalysisPoint = {
-  id: string
-  title: string
-  detail: string
-  iconType: 'sweep' | 'trigger' | 'target' | 'context'
-}
-
-function parseAnalysisSummary(rawSummary: string, strategyVersion?: string): AnalysisPoint[] {
-  if (!rawSummary || !rawSummary.trim()) return []
-
-  const cleaned = rawSummary.replace(/^💎\s*SETUP[^\n:]+:\s*/gi, '').trim()
-  const rawParts = cleaned
-    .split(/(?:•|\n)+/)
-    .map((p) => p.trim())
-    .filter(Boolean)
-
-  const points: AnalysisPoint[] = []
-
-  for (let i = 0; i < rawParts.length; i++) {
-    const part = rawParts[i]
-    if (!part) continue
-
-    // Abaikan baris redundan "Level: Entry=..." karena sudah ditampilkan di kotak parameter harga
-    if (/^level:\s*entry=/i.test(part) || /^entry=/i.test(part)) {
-      continue
-    }
-
-    const cleanDetail = part.replace(/^[•\s\-_]+/, '').replace(/^💎\s*/, '')
-    if (!cleanDetail) continue
-
-    if (strategyVersion === 'ila-3.0') {
-      if (/htf|macro|q1/i.test(cleanDetail)) {
-        points.push({
-          id: `htf-${i}`,
-          title: 'HTF Macro Bias & Key Level',
-          detail: cleanDetail,
-          iconType: 'sweep',
-        })
-      } else if (/mtf|reversal|retrace|internal|smt/i.test(cleanDetail)) {
-        points.push({
-          id: `mtf-${i}`,
-          title: 'MTF Structure & Alignment',
-          detail: cleanDetail,
-          iconType: 'trigger',
-        })
-      } else if (/ltf|cisd|entry\s*1|entry\s*2|trigger|break/i.test(cleanDetail)) {
-        points.push({
-          id: `ltf-${i}`,
-          title: 'LTF Trigger (CISD)',
-          detail: cleanDetail,
-          iconType: 'trigger',
-        })
-      } else if (/stdev|target|tp\s*1|dol|proyeksi|fibo/i.test(cleanDetail)) {
-        points.push({
-          id: `target-${i}`,
-          title: 'Target & Risk-Reward',
-          detail: cleanDetail,
-          iconType: 'target',
-        })
-      } else {
-        points.push({
-          id: `point-${i}`,
-          title: 'Market Structure Context',
-          detail: cleanDetail,
-          iconType: 'context',
-        })
-      }
-    } else {
-      if (/sweep|fvg|sibi|bisi|c2|masuk ke|menyapu|liquidity|erl|irl|htf/i.test(cleanDetail)) {
-        points.push({
-          id: `sweep-${i}`,
-          title: 'HTF Key Level (C2 Closure)',
-          detail: cleanDetail,
-          iconType: 'sweep',
-        })
-      } else if (/cisd|trigger|break|tembus|valid|konfirmasi|reversal|ltf/i.test(cleanDetail)) {
-        points.push({
-          id: `trigger-${i}`,
-          title: 'LTF Trigger (CISD)',
-          detail: cleanDetail,
-          iconType: 'trigger',
-        })
-      } else if (/stdev|target|tp\s*1|dol|rr|proyeksi|fibo/i.test(cleanDetail)) {
-        points.push({
-          id: `target-${i}`,
-          title: 'Target & Risk-Reward',
-          detail: cleanDetail,
-          iconType: 'target',
-        })
-      } else {
-        points.push({
-          id: `point-${i}`,
-          title: 'Market Structure Context',
-          detail: cleanDetail,
-          iconType: 'context',
-        })
-      }
-    }
-  }
-
-  return points
-}
-
-function Field({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</dt>
-      <dd className="tabular font-mono text-[13px] font-medium">{value}</dd>
-    </div>
-  )
-}
 
 function SubstepList({ items }: { items: Ila2Substep[] }) {
   return (
@@ -280,62 +163,109 @@ export function SignalDetail({ signal }: { signal: Signal }) {
           </div>
 
           {isILA3 && ila3 ? (
-            /* Layout Khusus New ILA 3.0: 3 Tahap (HTF Key Level -> Quarterly SSMT -> LTF CISD) */
-            <div className="grid gap-3 sm:grid-cols-3">
+            /* Layout Vertical Stepper (Left Alignment) untuk New ILA 3.0 — seragam dengan ILA 2.0 */
+            <ol className="relative text-left rounded-xl border border-border/80 bg-secondary/10 p-4">
               {ila3.steps.map((step) => (
-                <div
-                  key={step.id}
-                  className={cn(
-                    'rounded-xl border p-3.5 transition-all',
-                    step.state === 'done'
-                      ? 'border-border bg-card'
-                      : step.state === 'active'
-                        ? 'border-border/80 bg-muted/20'
-                        : step.state === 'invalid'
-                          ? 'border-destructive/40 bg-destructive/5'
-                          : 'border-border/50 bg-muted/10 opacity-60',
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-semibold text-xs">
-                      {step.state === 'done' ? (
-                        <CheckCircle2 className="h-4 w-4 text-foreground" />
-                      ) : step.state === 'active' ? (
-                        <Clock className="h-4 w-4 text-muted-foreground animate-pulse" />
-                      ) : (
-                        <Layers className="h-4 w-4 text-muted-foreground" />
-                      )}
-                      <span>{step.title}</span>
-                    </div>
+                <li key={step.id} className="relative pl-7 pb-5">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'absolute left-[8.5px] top-5 bottom-0 w-px',
+                      step.state === 'done' ? 'bg-emerald-500/60' : 'bg-border',
+                    )}
+                  />
+                  <span className="absolute left-0 top-0.5">
+                    <StepMarker state={step.state} />
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wide text-foreground">
+                      {step.title}
+                    </span>
                     <Badge
                       variant={step.state === 'done' ? 'default' : 'outline'}
                       className="text-[10px] font-mono"
                     >
                       {step.badge}
                     </Badge>
+                    {step.id === 'cisd' && ila3.cisdLevel !== undefined && (
+                      <span className="ml-auto rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        CISD{' '}
+                        <strong className="font-semibold text-foreground">
+                          {formatPrice(ila3.cisdLevel, digits)}
+                        </strong>
+                      </span>
+                    )}
                   </div>
-                  <p className="mt-2 text-[12px] font-medium leading-snug text-foreground">
+                  <p className="mt-1 text-[13px] font-medium text-foreground">
                     {step.headline}
                   </p>
-                  <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
-                    {step.detail}
-                  </p>
-                  {step.meta && (
-                    <div className="mt-2.5 border-t border-border/50 pt-2 text-[11px] font-mono text-foreground/90">
-                      {step.meta}
-                    </div>
-                  )}
-                  {step.id === 'cisd' && signal.cisd && signal.cisd.cisd_level > 0 && (
-                    <div className="mt-2.5 flex items-center justify-between border-t border-border/50 pt-2 text-[11px] font-mono">
-                      <span className="text-muted-foreground">CISD Level:</span>
-                      <span className="font-semibold tabular-nums">
-                        {formatNumber(signal.cisd.cisd_level, 5)}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                  <SubstepList items={step.substeps} />
+                </li>
               ))}
-            </div>
+
+              {/* Step 4: Entry */}
+              <li className="relative pl-7">
+                <span className="absolute left-0 top-0.5">
+                  <StepMarker state={ila3.entry.state} />
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wide text-foreground">
+                    Entry
+                  </span>
+                  <Badge
+                    variant={ila3.entry.confirmed ? 'default' : 'outline'}
+                    className="text-[10px] font-mono"
+                  >
+                    {ila3.entry.confirmed
+                      ? 'Terkonfirmasi'
+                      : ila3.entry.state === 'invalid'
+                        ? 'Invalid'
+                        : 'Belum ada'}
+                  </Badge>
+                </div>
+                <p className="mt-1 text-[13px] font-medium text-foreground">
+                  {ila3.entry.headline}
+                </p>
+                {ila3.entry.confirmed && ila3.entry.entryPrice !== undefined ? (
+                  <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-lg border border-border/70 bg-card p-3 sm:grid-cols-4">
+                    <div>
+                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Posisi
+                      </dt>
+                      <dd className={cn('mt-0.5 font-mono text-sm font-bold', dirColor)}>
+                        {ila3.entry.direction}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Entry
+                      </dt>
+                      <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-foreground">
+                        {formatPrice(ila3.entry.entryPrice, digits)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        SL
+                      </dt>
+                      <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                        {ila3.entry.stopLoss !== undefined ? formatPrice(ila3.entry.stopLoss, digits) : '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        TP{ila3.entry.riskReward ? ` (1:${formatNumber(ila3.entry.riskReward, 0)})` : ''}
+                      </dt>
+                      <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                        {ila3.entry.takeProfit !== undefined ? formatPrice(ila3.entry.takeProfit, digits) : '—'}
+                      </dd>
+                    </div>
+                  </dl>
+                ) : ila3.entry.note ? (
+                  <p className="mt-1 text-xs text-muted-foreground">{ila3.entry.note}</p>
+                ) : null}
+              </li>
+            </ol>
           ) : ila2 ? (
             /* Layout Vertical Stepper (Left Alignment) untuk New ILA 2.0 */
             <ol className="relative text-left rounded-xl border border-border/80 bg-secondary/10 p-4">
@@ -477,81 +407,6 @@ export function SignalDetail({ signal }: { signal: Signal }) {
           ) : null}
         </div>
 
-        {/* Parameter Order & Konteks Analisis (khusus ILA 3.0; ILA 2.0 sudah terangkum di vertical stepper) */}
-        {isILA3 && (
-          signal.entry_price > 0 ? (
-            <div className="rounded-xl border border-border bg-secondary/10 p-4">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Parameter Setup Order
-              </span>
-              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-                <Field label="Entry Price" value={formatNumber(signal.entry_price, 5)} />
-                <Field label="Risk : Reward" value={`1 : ${formatNumber(signal.risk_reward, 2)}`} />
-                <Field label="Stop Loss" value={formatNumber(signal.stop_loss, 5)} />
-                <Field label="Take Profit" value={formatNumber(signal.take_profit, 5)} />
-              </dl>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 rounded-xl border border-dashed border-border bg-secondary/15 p-3.5 text-xs text-muted-foreground">
-              <Clock className="h-4 w-4 shrink-0 text-amber-500" />
-              <span>
-                Level Entry, Stop Loss, dan Take Profit otomatis aktif seketika
-                konfirmasi LTF CISD terpenuhi.
-              </span>
-            </div>
-          )
-        )}
-
-        {/* Ringkasan Analisis (khusus ILA 3.0) */}
-        {isILA3 && signal.summary && (() => {
-          const points = parseAnalysisSummary(signal.summary, signal.strategy_version)
-          return (
-            <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-card p-3.5 shadow-xs">
-              <div className="flex items-center justify-between border-b border-border/50 pb-2">
-                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                  <Compass className="h-3.5 w-3.5 text-primary" />
-                  Konteks Analisis Setup
-                </span>
-                <span className="text-[10px] font-medium text-muted-foreground">
-                  {signal.strategy_version === 'ila-3.0' ? 'ILA 3.0 Sequence' : 'ILA 2.0 Engine'}
-                </span>
-              </div>
-
-              {points.length > 0 ? (
-                <div className="flex flex-col gap-2 pt-1">
-                  {points.map((pt) => {
-                    const icon =
-                      pt.iconType === 'sweep' ? (
-                        <Crosshair className="h-3.5 w-3.5 shrink-0 text-foreground mt-0.5" />
-                      ) : pt.iconType === 'trigger' ? (
-                        <Zap className="h-3.5 w-3.5 shrink-0 text-foreground mt-0.5" />
-                      ) : pt.iconType === 'target' ? (
-                        <Target className="h-3.5 w-3.5 shrink-0 text-foreground mt-0.5" />
-                      ) : (
-                        <Layers className="h-3.5 w-3.5 shrink-0 text-muted-foreground mt-0.5" />
-                      )
-
-                    return (
-                      <div
-                        key={pt.id}
-                        className="flex items-start gap-2.5 rounded-lg border border-border/50 bg-secondary/15 p-2.5 transition-colors hover:bg-secondary/25"
-                      >
-                        {icon}
-                        <div className="flex flex-col gap-0.5">
-                          <span className="text-[11px] font-semibold text-foreground/90">{pt.title}</span>
-                          <span className="text-[12px] leading-relaxed text-muted-foreground">{pt.detail}</span>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              ) : (
-                <p className="text-[12.5px] leading-relaxed text-foreground/90 pt-1">{signal.summary}</p>
-              )}
-            </div>
-          )
-        })()}
-
         {signal.reject_reason && (() => {
           const isBrokerReject =
             signal.status === 'REJECTED' &&
@@ -579,43 +434,47 @@ export function SignalDetail({ signal }: { signal: Signal }) {
           )
         })()}
 
-        {(ila2?.nextStepSummary || signal.next_action) && (
-          <div className="space-y-1.5 rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5 text-xs">
-            <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-2">
-              <span className="shrink-0 font-semibold text-muted-foreground">
-                Langkah Berikutnya:
-              </span>
-              <span className="min-w-0 break-words font-medium text-foreground">
-                {ila2?.nextStepSummary ?? signal.next_action}
-              </span>
+        {(() => {
+          const nextSummary = ila3?.nextStepSummary ?? ila2?.nextStepSummary ?? null
+          if (!nextSummary && !signal.next_action) return null
+          return (
+            <div className="space-y-1.5 rounded-xl border border-border bg-secondary/20 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-2">
+                <span className="shrink-0 font-semibold text-muted-foreground">
+                  Langkah Berikutnya:
+                </span>
+                <span className="min-w-0 break-words font-medium text-foreground">
+                  {nextSummary ?? signal.next_action}
+                </span>
+              </div>
+              {nextSummary &&
+                signal.next_action &&
+                signal.next_action.trim() !== nextSummary.trim() && (() => {
+                  const detailItems = formatSignalDetailItems(signal.next_action, digits)
+                  if (detailItems.length === 0) return null
+                  return (
+                    <details className="pt-0.5 text-[11px] text-muted-foreground">
+                      <summary className="cursor-pointer select-none font-medium text-muted-foreground/90 hover:text-foreground">
+                        Detail
+                      </summary>
+                      <ul className="mt-1.5 space-y-1 rounded-lg border border-border/60 bg-background/70 px-2.5 py-2 text-[11px] leading-relaxed">
+                        {detailItems.map((item, idx) => (
+                          <li key={`${item.label}-${idx}`} className="flex items-start gap-2">
+                            <span className="shrink-0 font-semibold text-foreground/80">
+                              {item.label}:
+                            </span>
+                            <span className="min-w-0 break-words text-muted-foreground">
+                              {item.text}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )
+                })()}
             </div>
-            {ila2?.nextStepSummary &&
-              signal.next_action &&
-              signal.next_action.trim() !== ila2.nextStepSummary.trim() && (() => {
-                const detailItems = formatSignalDetailItems(signal.next_action, digits)
-                if (detailItems.length === 0) return null
-                return (
-                  <details className="pt-0.5 text-[11px] text-muted-foreground">
-                    <summary className="cursor-pointer select-none font-medium text-muted-foreground/90 hover:text-foreground">
-                      Detail
-                    </summary>
-                    <ul className="mt-1.5 space-y-1 rounded-lg border border-border/60 bg-background/70 px-2.5 py-2 text-[11px] leading-relaxed">
-                      {detailItems.map((item, idx) => (
-                        <li key={`${item.label}-${idx}`} className="flex items-start gap-2">
-                          <span className="shrink-0 font-semibold text-foreground/80">
-                            {item.label}:
-                          </span>
-                          <span className="min-w-0 break-words text-muted-foreground">
-                            {item.text}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )
-              })()}
-          </div>
-        )}
+          )
+        })()}
 
         <div className="flex flex-wrap items-center justify-between border-t border-border pt-3 text-[11px] text-muted-foreground">
           <span>Terbit: {formatDualDateTime(signal.published_at)}</span>

@@ -240,6 +240,28 @@ describe('buildIla2Timeline', () => {
     expect(res.ltf.substeps[0]?.detail).not.toContain('-3717')
     expect(res.nextStepSummary).toContain('Swing Low 3716.01')
     expect(res.nextStepSummary).toContain('+CISD')
+    expect(res.ltf.substeps[1]?.state).toBe('pending')
+  })
+
+  it('Break Body CISD tidak boleh ceklis done sebelum syarat ERL LTF terpenuhi', () => {
+    const res = buildIla2Timeline(
+      makeIla2Signal({
+        status: 'WAIT_LTF_CISD',
+        direction: 'SELL',
+        cisd: {
+          detected: false,
+          direction: 'SELL',
+          cisd_level: 3602.76,
+          extreme_sl: 3608.43,
+          entry_price: 0,
+          details:
+            '-CISD belum terkonfirmasi: level CISD 3602.76, SL 3608.43. puncak sapuan 3608.43 belum menyentuh swing high 3611.91',
+        },
+      }),
+    )
+    expect(res.ltf.substeps[0]?.state).toBe('active')
+    expect(res.ltf.substeps[1]?.state).toBe('pending')
+    expect(res.ltf.substeps[1]?.detail).not.toMatch(/sudah menembus/i)
   })
 })
 
