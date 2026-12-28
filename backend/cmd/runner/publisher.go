@@ -152,10 +152,9 @@ func (p *runnerPublisher) PublishSignal(ctx context.Context, userID, signalID, s
 		return
 	}
 
-	// Penanda kejadian memakai SLOT agar histori satu setup tetap konsisten.
-	messageKey := fmt.Sprintf("slot:%s:%s:%s:%s:%s:%d",
-		signal.Symbol, signal.Htf, signal.Ltf, signal.Direction, userID,
-		p.kejadianSlot(ctx, userID, signal))
+	// Penanda kejadian memakai SLOT agar histori satu setup tetap konsisten,
+	// namun tetap dipisah antara ILA 2.0 dan ILA 3.0 yang berjalan paralel.
+	messageKey := slotMessageKey(signal, userID, p.kejadianSlot(ctx, userID, signal))
 
 	if p.notifier != nil && !(status == model.SignalStatusRejected && !runner.RejectTerkirimKeTelegram(runner.RejectReason(reason))) {
 		p.notifier.EnqueueSignal(userID, messageKey, signalID, func(chatID string) telegram.Message {
@@ -319,6 +318,15 @@ func (p *runnerPublisher) PublishSignal(ctx context.Context, userID, signalID, s
 
 // isEntryAlertStatus menandai status entry yang tidak boleh dibisukan meskipun
 // user sudah memiliki posisi terbuka pada pair & arah yang sama.
+func slotMessageKey(signal *model.Signal, userID string, kejadian int) string {
+	if signal != nil && signal.StrategyVersion == "ila-3.0" {
+		return fmt.Sprintf("slot:ila-3.0:%s:%s:%s:%s:%s:%d",
+			signal.Symbol, signal.Htf, signal.Ltf, signal.Direction, userID, kejadian)
+	}
+	return fmt.Sprintf("slot:%s:%s:%s:%s:%s:%d",
+		signal.Symbol, signal.Htf, signal.Ltf, signal.Direction, userID, kejadian)
+}
+
 func isEntryAlertStatus(status, reason string) bool {
 	switch status {
 	case model.SignalStatusReadyToEntry, model.SignalStatusOpportunity, model.SignalStatusConsumed:

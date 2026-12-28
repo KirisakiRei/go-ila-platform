@@ -139,3 +139,88 @@ func TestSubscriptionRepository_AccountPairFilterAndDisableAuto(t *testing.T) {
 		}
 	}
 }
+
+func TestSubscriptionRepository_ReplaceAccountPairsPreservesFeedSource(t *testing.T) {
+	db, err := gorm.Open(
+		sqlite.Open("file:"+uuid.NewString()+"?mode=memory&cache=shared"),
+		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	if err := db.AutoMigrate(&model.Subscription{}, &model.TradingPair{}); err != nil {
+		t.Fatalf("automigrate: %v", err)
+	}
+
+	ctx := context.Background()
+	subRepo := NewSubscriptionRepository(db)
+	userID := uuid.NewString()
+	accID := uuid.NewString()
+
+	// Seed katalog pair aktif sebagai fallback.
+	if err := db.Create(&model.TradingPair{
+		Symbol:     "EURUSD",
+		CategoryID: "cat-fx",
+		FeedSource: "OANDA",
+		IsEnabled:  true,
+	}).Error; err != nil {
+		t.Fatalf("seed trading_pair: %v", err)
+	}
+
+	// Seed watchlist global XAUUSD dengan feed FOREXCOM.
+	if err := subRepo.Create(ctx, &model.Subscription{
+		UserID:     userID,
+		Symbol:     "XAUUSD",
+		FeedSource: "FOREXCOM",
+		IsActive:   true,
+	}); err != nil {
+		t.Fatalf("seed global XAUUSD: %v", err)
+	}
+
+	// Seed baris lama per-akun untuk GBPUSD yang feed_source-nya kosong (legacy).
+	if err := db.Create(&model.TradingPair{
+		Symbol:     "GBPUSD",
+		CategoryID: "cat-fx",
+		FeedSource: "FOREXCOM",
+		IsEnabled:  true,
+	}).Error; err != nil {
+		t.Fatalf("seed trading_pair GBPUSD: %v", err)
+	}
+	if err := subRepo.Create(ctx, &model.Subscription{
+		UserID:          userID,
+		Symbol:          "GBPUSD",
+		FeedSource:      "",
+		IsActive:        false,
+		BrokerAccountID: strPtr(accID),
+	}); err != nil {
+		t.Fatalf("seed legacy GBPUSD: %v", err)
+	}
+
+	if err := subRepo.ReplaceAccountPairs(ctx, userID, accID, []string{"XAUUSD", "EURUSD", "GBPUSD"}); err != nil {
+		t.Fatalf("ReplaceAccountPairs: %v", err)
+	}
+
+	subs, err := subRepo.ListActiveByAccount(ctx, userID, accID)
+	if err != nil {
+		t.Fatalf("ListActiveByAccount: %v", err)
+	}
+	gotFeed := map[string]string{}
+	for _, s := range subs {
+		gotFeed[s.Symbol] = s.FeedSource
+	}
+	if gotFeed["XAUUSD"] != "FOREXCOM" {
+		t.Fatalf("XAUUSD feed = %q, ingin FOREXCOM (dari watchlist global)", gotFeed["XAUUSD"])
+	}
+	if gotFeed["EURUSD"] != "OANDA" {
+		t.Fatalf("EURUSD feed = %q, ingin OANDA (fallback katalog trading_pair)", gotFeed["EURUSD"])
+	}
+	if gotFeed["GBPUSD"] != "FOREXCOM" {
+		t.Fatalf("GBPUSD feed = %q, ingin FOREXCOM (backfill saat re-aktivasi)", gotFeed["GBPUSD"])
+	}
+}

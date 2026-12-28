@@ -157,6 +157,11 @@ func (s *Service) ComputeRequirements(ctx context.Context, available []StrategyL
 		}
 	}
 
+	// Hilangkan simbol polos legacy bila feed berkualifikasi untuk simbol yang
+	// sama sudah ada atau tersedia di katalog aktif, agar engine tidak men-scan
+	// ganda dengan feed fallback (mis. CAPITALCOM).
+	normalizeEmptyFeedTargets(byStrategy, enabled)
+
 	// Strategi SMT butuh lilin instrumen pembanding. Tanpa feed itu engine
 	// tidak dapat menghitung divergence, walau user hanya melanggan simbol
 	// utamanya.
@@ -247,6 +252,46 @@ func (s *Service) metodeMenyala(ctx context.Context, userID, symbol string) []st
 		}
 	}
 	return out
+}
+
+// normalizeEmptyFeedTargets mencegah subscription legacy tanpa feed_source
+// mengirim target polos (mis. "XAUUSD") ke engine saat target ber-feed
+// ("FOREXCOM:XAUUSD") sudah diminta atau tersedia di katalog PairGate.
+func normalizeEmptyFeedTargets(byStrategy map[string]map[string]bool, enabled map[string]bool) {
+	for _, targets := range byStrategy {
+		qualifiedSyms := make(map[string]bool, len(targets))
+		bareTargets := make([]string, 0)
+		for target := range targets {
+			sym, feed := splitFeedTarget(target)
+			if feed != "" {
+				qualifiedSyms[sym] = true
+			} else {
+				bareTargets = append(bareTargets, target)
+			}
+		}
+
+		for _, bare := range bareTargets {
+			if qualifiedSyms[bare] {
+				delete(targets, bare)
+				continue
+			}
+			if enabled == nil || enabled[bare] {
+				continue
+			}
+			suffix := ":" + bare
+			var matches []string
+			for k, ok := range enabled {
+				if ok && strings.HasSuffix(k, suffix) {
+					matches = append(matches, k)
+				}
+			}
+			if len(matches) > 0 {
+				sort.Strings(matches)
+				delete(targets, bare)
+				targets[matches[0]] = true
+			}
+		}
+	}
 }
 
 // expandCorrelations menambahkan instrumen pembanding SMT ke kebutuhan engine.

@@ -13,8 +13,8 @@ import (
 // storeSlot menyajikan jumlah peristiwa slot tetap untuk menguji kunci notifikasi.
 type storeSlot struct {
 	repository.RunnerRepository
-	jumlah int
-	err    error
+	jumlah    int
+	err       error
 	dipanggil bool
 }
 
@@ -69,5 +69,30 @@ func TestSiklusCandleMemakaiZonaNewYork(t *testing.T) {
 func TestSiklusCandleKosongTanpaHtf(t *testing.T) {
 	if got := siklusCandle("", time.Now()); got != "" {
 		t.Fatalf("siklus tanpa HTF = %q, ingin kosong", got)
+	}
+}
+
+func TestSlotMessageKeyDipisahAntarStrategi(t *testing.T) {
+	userID := "12345678-1234-1234-1234-123456789012"
+	sig2 := &model.Signal{
+		Symbol: "XAUUSD", Htf: "H4", Ltf: "M15", Direction: "BUY", StrategyVersion: "ila-2.0",
+	}
+	sig3 := &model.Signal{
+		Symbol: "XAUUSD", Htf: "H4", Ltf: "M15", Direction: "BUY", StrategyVersion: "ila-3.0",
+	}
+
+	k2 := slotMessageKey(sig2, userID, 1)
+	k3 := slotMessageKey(sig3, userID, 1)
+	if k2 != "slot:XAUUSD:H4:M15:BUY:"+userID+":1" {
+		t.Fatalf("key ila-2.0 berubah: %q", k2)
+	}
+	if k3 != "slot:ila-3.0:XAUUSD:H4:M15:BUY:"+userID+":1" {
+		t.Fatalf("key ila-3.0 = %q, ingin slot:ila-3.0:...", k3)
+	}
+	if k2 == k3 {
+		t.Fatal("messageKey ila-2.0 dan ila-3.0 tidak boleh sama")
+	}
+	if len(k3) > 115 {
+		t.Fatalf("key ila-3.0 melebihi batas safeWebPushKey (%d): %q", len(k3), k3)
 	}
 }

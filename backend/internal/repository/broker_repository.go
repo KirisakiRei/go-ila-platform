@@ -361,6 +361,47 @@ func (r *subscriptionRepository) ReplaceAccountPairs(ctx context.Context, userID
 			wanted[strings.ToUpper(s)] = true
 		}
 
+		// Baca watchlist global aktif milik user sejak awal agar feed_source
+		// setiap simbol bisa diwariskan ke baris subscription per akun.
+		var globalSubs []model.Subscription
+		if err := tx.Where("user_id = ? AND is_active = ? AND broker_account_id IS NULL", userID, true).
+			Find(&globalSubs).Error; err != nil {
+			return fmt.Errorf("membaca watchlist global user: %w", err)
+		}
+
+		feedBySym := make(map[string]string, len(globalSubs)+len(symbols))
+		for _, g := range globalSubs {
+			sym := strings.ToUpper(strings.TrimSpace(g.Symbol))
+			feed := strings.ToUpper(strings.TrimSpace(g.FeedSource))
+			if sym != "" && feed != "" && feedBySym[sym] == "" {
+				feedBySym[sym] = feed
+			}
+		}
+
+		// Fallback feed_source dari katalog trading_pair aktif untuk simbol
+		// yang belum memiliki feed di watchlist global.
+		missingFeed := make([]string, 0, len(symbols))
+		for sym := range wanted {
+			if feedBySym[sym] == "" {
+				missingFeed = append(missingFeed, sym)
+			}
+		}
+		if len(missingFeed) > 0 && tx.Migrator().HasTable(&model.TradingPair{}) {
+			var catalogPairs []model.TradingPair
+			if err := tx.Where("UPPER(symbol) IN ? AND is_enabled = ? AND feed_source <> ''", missingFeed, true).
+				Order("sort_order ASC, created_at ASC").
+				Find(&catalogPairs).Error; err != nil {
+				return fmt.Errorf("membaca katalog pair: %w", err)
+			}
+			for _, p := range catalogPairs {
+				sym := strings.ToUpper(strings.TrimSpace(p.Symbol))
+				feed := strings.ToUpper(strings.TrimSpace(p.FeedSource))
+				if sym != "" && feed != "" && feedBySym[sym] == "" {
+					feedBySym[sym] = feed
+				}
+			}
+		}
+
 		// Nonaktifkan langganan akun ini yang tidak lagi dipilih.
 		var existing []model.Subscription
 		if err := tx.Where("user_id = ? AND broker_account_id = ?", userID, accountID).Find(&existing).Error; err != nil {
@@ -384,11 +425,19 @@ func (r *subscriptionRepository) ReplaceAccountPairs(ctx context.Context, userID
 		// Aktifkan atau buat baris untuk simbol yang dipilih.
 		for _, raw := range symbols {
 			canonical := strings.ToUpper(raw)
+			resolvedFeed := feedBySym[canonical]
 			if row, ok := byPairKey[canonical]; ok {
-				if row.IsActive {
+				updates := map[string]any{}
+				if !row.IsActive {
+					updates["is_active"] = true
+				}
+				if strings.TrimSpace(row.FeedSource) == "" && resolvedFeed != "" {
+					updates["feed_source"] = resolvedFeed
+				}
+				if len(updates) == 0 {
 					continue
 				}
-				if err := tx.Model(&model.Subscription{}).Where("id = ?", row.ID).Update("is_active", true).Error; err != nil {
+				if err := tx.Model(&model.Subscription{}).Where("id = ?", row.ID).Updates(updates).Error; err != nil {
 					return fmt.Errorf("mengaktifkan subscription: %w", err)
 				}
 				continue
@@ -397,6 +446,7 @@ func (r *subscriptionRepository) ReplaceAccountPairs(ctx context.Context, userID
 			sub := &model.Subscription{
 				UserID:          userID,
 				Symbol:          canonical,
+				FeedSource:      resolvedFeed,
 				IsActive:        true,
 				BrokerAccountID: strPtr(accountID),
 			}
@@ -408,11 +458,6 @@ func (r *subscriptionRepository) ReplaceAccountPairs(ctx context.Context, userID
 
 		// Tandai simbol watchlist global yang tidak dipilih akun ini sebagai nonaktif
 		// secara eksplisit agar ListActiveByAccount tidak jatuh balik ke watchlist global.
-		var globalSubs []model.Subscription
-		if err := tx.Where("user_id = ? AND is_active = ? AND broker_account_id IS NULL", userID, true).
-			Find(&globalSubs).Error; err != nil {
-			return fmt.Errorf("membaca watchlist global user: %w", err)
-		}
 		for _, g := range globalSubs {
 			canonical := strings.ToUpper(g.Symbol)
 			if wanted[canonical] {
@@ -424,6 +469,7 @@ func (r *subscriptionRepository) ReplaceAccountPairs(ctx context.Context, userID
 			sub := &model.Subscription{
 				UserID:          userID,
 				Symbol:          canonical,
+				FeedSource:      feedBySym[canonical],
 				IsActive:        false,
 				BrokerAccountID: strPtr(accountID),
 			}

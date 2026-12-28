@@ -107,7 +107,7 @@ func (s *fakeStore) FindLiveDuplicate(_ context.Context, signal *model.Signal) (
 		if lain.SignalID == signal.SignalID {
 			continue
 		}
-		if lain.Symbol != signal.Symbol || lain.Htf != signal.Htf || lain.Ltf != signal.Ltf {
+		if lain.Symbol != signal.Symbol || lain.StrategyVersion != signal.StrategyVersion || lain.Htf != signal.Htf || lain.Ltf != signal.Ltf {
 			continue
 		}
 		if lain.Direction != signal.Direction {

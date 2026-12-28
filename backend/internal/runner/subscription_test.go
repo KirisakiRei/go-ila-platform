@@ -85,3 +85,48 @@ func TestFormatAndSplitFeedTarget(t *testing.T) {
 		t.Error("OANDA:NZDUSD tidak aktif di gate, harus ditolak")
 	}
 }
+
+func TestNormalizeEmptyFeedTargets(t *testing.T) {
+	t.Run("buang simbol polos bila target ber-feed sudah ada", func(t *testing.T) {
+		byStrategy := map[string]map[string]bool{
+			"ila-2.0": {"FOREXCOM:XAUUSD": true, "XAUUSD": true},
+			"ila-3.0": {"OANDA:XAUUSD": true, "XAUUSD": true},
+		}
+		enabled := map[string]bool{"FOREXCOM:XAUUSD": true, "OANDA:XAUUSD": true}
+
+		normalizeEmptyFeedTargets(byStrategy, enabled)
+
+		if !reflect.DeepEqual(byStrategy["ila-2.0"], map[string]bool{"FOREXCOM:XAUUSD": true}) {
+			t.Fatalf("ila-2.0 = %v, ingin hanya FOREXCOM:XAUUSD", byStrategy["ila-2.0"])
+		}
+		if !reflect.DeepEqual(byStrategy["ila-3.0"], map[string]bool{"OANDA:XAUUSD": true}) {
+			t.Fatalf("ila-3.0 = %v, ingin hanya OANDA:XAUUSD", byStrategy["ila-3.0"])
+		}
+	})
+
+	t.Run("selaraskan simbol polos legacy ke katalog berkualifikasi", func(t *testing.T) {
+		byStrategy := map[string]map[string]bool{
+			"ila-2.0": {"XAUUSD": true},
+		}
+		enabled := map[string]bool{"FOREXCOM:XAUUSD": true}
+
+		normalizeEmptyFeedTargets(byStrategy, enabled)
+
+		if !reflect.DeepEqual(byStrategy["ila-2.0"], map[string]bool{"FOREXCOM:XAUUSD": true}) {
+			t.Fatalf("ila-2.0 = %v, ingin FOREXCOM:XAUUSD", byStrategy["ila-2.0"])
+		}
+	})
+
+	t.Run("tetap utuh untuk gate polos di pengujian lama", func(t *testing.T) {
+		byStrategy := map[string]map[string]bool{
+			"ila-2.0": {"XAUUSD": true},
+		}
+		enabled := map[string]bool{"XAUUSD": true}
+
+		normalizeEmptyFeedTargets(byStrategy, enabled)
+
+		if !reflect.DeepEqual(byStrategy["ila-2.0"], map[string]bool{"XAUUSD": true}) {
+			t.Fatalf("ila-2.0 = %v, ingin XAUUSD tetap utuh", byStrategy["ila-2.0"])
+		}
+	})
+}

@@ -216,8 +216,8 @@ func (r *runnerRepository) FindLiveDuplicate(ctx context.Context, signal *model.
 	var lain model.Signal
 	err := r.db.WithContext(ctx).
 		Where("signal_id <> ?", signal.SignalID).
-		Where("symbol = ? AND feed_source = ? AND htf = ? AND ltf = ? AND direction = ?",
-			signal.Symbol, signal.FeedSource, signal.Htf, signal.Ltf, signal.Direction).
+		Where("symbol = ? AND feed_source = ? AND strategy_version = ? AND htf = ? AND ltf = ? AND direction = ?",
+			signal.Symbol, signal.FeedSource, signal.StrategyVersion, signal.Htf, signal.Ltf, signal.Direction).
 		Where("entry_price = ? AND stop_loss = ? AND take_profit = ?",
 			signal.EntryPrice, signal.StopLoss, signal.TakeProfit).
 		Where("status NOT IN ?", terminalStatuses()).

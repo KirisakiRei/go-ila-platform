@@ -121,3 +121,24 @@ func TestPenerbitanUlangSaatPosisiTerbukaTetapDicatat(t *testing.T) {
 		t.Fatalf("posisi tidak boleh bertambah, dapat %d", len(posisiSetelah))
 	}
 }
+
+// TestSetupSamaLintasStrategiTidakDitahanSebagaiDuplikat memastikan sinyal
+// ILA 2.0 dan ILA 3.0 yang terbit paralel dengan harga/pair/TF identik tetap
+// diproses mandiri tanpa saling menahan.
+func TestSetupSamaLintasStrategiTidakDitahanSebagaiDuplikat(t *testing.T) {
+	store := newFakeStore()
+	svc := newService(store, &fakePublisher{})
+	addUser(store, "u1", "plus", "manual", true)
+
+	ila2 := siapkanDuplikat("sig-FXC-XAUUSD-H4-M15-100-1", enginev1.SignalStatus_READY_TO_ENTRY)
+	ila2.StrategyVersion = "ila-2.0"
+	svc.HandleSignal(context.Background(), ila2)
+
+	ila3 := siapkanDuplikat("sig-ila3-FXC-XAUUSD-H4-M15-100-1", enginev1.SignalStatus_READY_TO_ENTRY)
+	ila3.StrategyVersion = "ila-3.0"
+	svc.HandleSignal(context.Background(), ila3)
+
+	if got := len(store.userSignals); got != 2 {
+		t.Fatalf("baris user_signal = %d, ingin 2 (ila-2.0 dan ila-3.0 tidak boleh saling tahan)", got)
+	}
+}
