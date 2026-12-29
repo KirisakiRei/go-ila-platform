@@ -251,7 +251,7 @@ export function PengaturanPairModal({
     const tfLabel = `${matched.htf} · ${matched.ltf}`
     return {
       accountId: onlyAcc.account_id,
-      accountLabel: onlyAcc.label || accountLabel || 'Akun Broker',
+      accountLabel: onlyAcc.label || accountLabel || 'Akun Trading',
       isVirtualWatch: onlyAcc.broker_type === 'watch',
       strategy: tab,
       htf: matched.htf,
@@ -403,7 +403,7 @@ export function PengaturanPairModal({
           <div className="rounded-xl border border-border bg-secondary/20 px-4 py-6 text-center text-xs text-muted-foreground">
             {isSingleAccount
               ? `Data pengaturan ${symbol} untuk akun ini belum tersedia. Muat ulang halaman atau coba sesaat lagi.`
-              : `Belum ada akun broker terhubung. Hubungkan akun terlebih dahulu untuk mengatur ${symbol}.`}
+              : `Belum ada akun trading terhubung. Hubungkan akun terlebih dahulu untuk mengatur ${symbol}.`}
           </div>
         ) : (
           <div className="space-y-3">
@@ -412,7 +412,7 @@ export function PengaturanPairModal({
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-secondary/35 px-3.5 py-2.5 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-foreground">
-                    {multiSummary.total} Akun Broker
+                    {multiSummary.total} Akun Trading
                   </span>
                   <span className="text-[11px] text-muted-foreground">
                     Pilih akun untuk atur cycle
@@ -444,7 +444,7 @@ export function PengaturanPairModal({
                   ubahTf.isPending &&
                   ubahTf.variables?.accountID === account.account_id &&
                   ubahTf.variables?.strategy === tab
-                const namaAkun = account.label || accountLabel || 'Akun Broker'
+                const namaAkun = account.label || accountLabel || 'Akun Trading'
                 const isVirtualWatch = account.broker_type === 'watch'
                 const isExpanded = !isMultiAccount || Boolean(expandedAccounts[account.account_id])
 
@@ -772,7 +772,7 @@ export function PengaturanPairModal({
                             {!autoAllowed && (
                               <div className="bg-secondary/10 px-4 py-2.5 text-[11px] text-muted-foreground">
                                 {isVirtualWatch
-                                  ? 'Mode pantau tanpa broker — hubungkan akun broker di menu Akun Broker untuk mengaktifkan eksekusi otomatis.'
+                                  ? 'Mode pantau tanpa akun trading — hubungkan akun trading di menu Akun Trading untuk mengaktifkan eksekusi otomatis.'
                                   : 'Eksekusi otomatis tidak tersedia pada paket saat ini.'}
                               </div>
                             )}

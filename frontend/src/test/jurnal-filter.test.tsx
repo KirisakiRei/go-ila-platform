@@ -100,7 +100,7 @@ describe('Filter jurnal eksekusi', () => {
 
     bungkus()
 
-    expect(await screen.findByLabelText('Akun Broker')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Akun Trading')).toBeInTheDocument()
     expect(screen.queryByLabelText('Dari tanggal')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Export CSV/i })).not.toBeInTheDocument()
 
@@ -303,7 +303,7 @@ describe('Filter jurnal eksekusi', () => {
     )
 
     await waitFor(() => expect(screen.getAllByRole('option', { name: /Akun A/ }).length).toBeGreaterThan(0))
-    const select = screen.getAllByLabelText('Akun Broker')[0]!
+    const select = screen.getAllByLabelText('Akun Trading')[0]!
     await pengguna.selectOptions(select, 'acc-a')
 
     await waitFor(() => {

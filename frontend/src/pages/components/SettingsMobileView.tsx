@@ -26,6 +26,7 @@ import { getAppPlatform, isNativeConnectorApp, openExternalSafe, publicSiteUrl }
 import { pushApi } from '@/lib/push-notifications'
 import { useSignOut, useAuthContext } from '@/features/auth/hooks/use-auth'
 import { accountFlowApi } from '@/lib/auth-api'
+import { useIsBillingHidden } from '@/lib/billing-visibility'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { tierLabel } from '@/lib/tier'
@@ -136,6 +137,7 @@ export function SettingsMobileView() {
   const notifAktif = isTelegramConnected || pushDeviceCount > 0
 
   const profile: User | null = user ?? null
+  const hideBilling = useIsBillingHidden(profile)
   const initial = (profile?.name || profile?.email || 'I').trim().charAt(0).toUpperCase()
   const isVerified = Boolean(profile?.email_verified_at)
 
@@ -209,7 +211,7 @@ export function SettingsMobileView() {
           trailing={nativeApp || notifAktif ? 'Aktif' : 'Belum'}
           to="/pengaturan/notifikasi"
         />
-        {!nativeApp && profile?.tier !== 'pioneer' && (
+        {!hideBilling && (
           <MenuRow
             icon={CreditCard}
             label="Langganan & Tagihan"
@@ -229,8 +231,8 @@ export function SettingsMobileView() {
       <Group title="Trading">
         <MenuRow
           icon={Wallet}
-          label="Akun Broker"
-          description="Kelola koneksi cTrader & Match-Trader"
+          label="Akun Trading"
+          description="Kelola koneksi MT5, cTrader, & broker lainnya"
           to="/akun"
         />
         <MenuRow
@@ -278,7 +280,7 @@ export function SettingsMobileView() {
         <MenuRow
           icon={Sparkles}
           label="Putar Ulang Tour Panduan"
-          description="Kenali alur radar, akun broker, & posisi secara interaktif"
+          description="Kenali alur radar, akun trading, & posisi secara interaktif"
           onClick={startTour}
         />
         <MenuRow

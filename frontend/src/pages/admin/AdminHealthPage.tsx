@@ -29,7 +29,7 @@ export default function AdminHealthPage() {
   return (
     <AdminTabbedHub
       title="Kesehatan Sistem"
-      description="Pantau status Execution Runner, akun broker, Engine Analisis, serta pemakaian resource VPS 1 dan VPS 2."
+      description="Pantau status Execution Runner, akun trading, Engine Analisis, serta pemakaian resource VPS 1 dan VPS 2."
       tabs={[
         {
           id: 'layanan',
@@ -93,7 +93,7 @@ function ServiceHealthPanel() {
         <div className="space-y-4">
           <section className="space-y-2.5">
             <div>
-              <h2 className="text-sm font-semibold text-foreground">Ringkasan Akun Broker</h2>
+              <h2 className="text-sm font-semibold text-foreground">Ringkasan Akun Trading</h2>
               <p className="text-xs text-muted-foreground">
                 Kredensial akun tidak pernah ditampilkan. Satu token kedaluwarsa tidak menghentikan akun lain.
               </p>
@@ -106,7 +106,7 @@ function ServiceHealthPanel() {
             </StatGrid>
             {brokerFailing && (
               <Alert variant="warning">
-                Ada {data.broker_health.error_count} akun broker yang gagal tersambung. Bila hanya satu atau dua,
+                Ada {data.broker_health.error_count} akun trading yang gagal tersambung. Bila hanya satu atau dua,
                 minta pengguna menghubungkan ulang token brokernya. Bila banyak sekaligus, pertimbangkan mode
                 hanya-baca sampai gangguan broker mereda.
               </Alert>

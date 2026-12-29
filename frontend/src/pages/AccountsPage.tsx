@@ -16,6 +16,7 @@ import { AndroidConnectorBanner } from '@/features/accounts/components/AndroidCo
 import { ConnectorDownloadsCard } from '@/features/accounts/components/ConnectorDownloadsCard'
 import { DesktopConnectorBanner } from '@/features/accounts/components/DesktopConnectorBanner'
 import { TierLockPanel, TierLockSlotCard } from '@/components/ui/tier-lock'
+import { useIsBillingHidden } from '@/lib/billing-visibility'
 import { isNativeConnectorApp } from '@/lib/platform'
 import { useAccounts, useCTraderCallback } from '@/lib/queries'
 import { isPlusTier, tierLabel, tierMaxAccounts } from '@/lib/tier'
@@ -83,6 +84,7 @@ export default function AccountsPage() {
   }, [searchParams, setSearchParams, ctraderCallback])
 
   const tier = user?.tier ?? 'free'
+  const hideBilling = useIsBillingHidden(user)
   const limit = tierMaxAccounts(tier)
   const jumlah = data?.length ?? 0
   const activeCount = (data ?? []).filter((a) => a.is_active).length
@@ -93,11 +95,11 @@ export default function AccountsPage() {
     <>
       <div data-tour="accounts-hub">
         <PageHeader
-          title="Akun Broker"
+          title="Akun Trading"
           description={
             limit === 0
-              ? 'Upgrade ke paket Basic atau lebih tinggi untuk mulai menghubungkan akun broker.'
-              : `Terhubung ${jumlah} dari ${limit} akun pada paket ${tierLabel(tier)}.`
+              ? 'Aktifkan paket Plus atau lebih tinggi untuk mulai menghubungkan Akun Trading.'
+              : `Terhubung ${jumlah} dari ${limit} Akun Trading pada paket ${tierLabel(tier)}.`
           }
           actions={
             bisaTambah && !menambah ? (
@@ -118,10 +120,10 @@ export default function AccountsPage() {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="leading-relaxed">
               {limit === 0
-                ? `Anda memiliki ${activeCount} akun broker aktif, sedangkan paket ${tierLabel(tier)} hanya mendukung mode pantau sinyal. Perpanjang paket berbayar atau nonaktifkan akun broker Anda.`
-                : `Anda memiliki ${activeCount} akun broker aktif, melebihi batas paket ${tierLabel(tier)} (${limit} akun). Nonaktifkan ${activeCount - limit} akun agar hanya akun pilihan Anda yang menerima eksekusi, atau tingkatkan paket.`}
+                ? `Anda memiliki ${activeCount} Akun Trading aktif, sedangkan paket ${tierLabel(tier)} hanya mendukung mode pantau sinyal. Perpanjang paket berbayar atau nonaktifkan Akun Trading Anda.`
+                : `Anda memiliki ${activeCount} Akun Trading aktif, melebihi batas paket ${tierLabel(tier)} (${limit} akun). Nonaktifkan ${activeCount - limit} akun agar hanya akun pilihan Anda yang menerima eksekusi, atau tingkatkan paket.`}
             </p>
-            {!isNativeConnectorApp() && (
+            {!hideBilling && (
               <Button size="sm" variant="outline" asChild className="shrink-0 text-xs">
                 <Link to="/langganan">Kelola Paket</Link>
               </Button>
@@ -155,9 +157,9 @@ export default function AccountsPage() {
         <div data-tour="accounts-list">
           {limit === 0 ? (
             <TierLockPanel
-              title="Hubungkan akun broker mulai paket Basic"
+              title="Hubungkan Akun Trading mulai paket Plus"
               description="Jalankan eksekusi 1-tap lewat Telegram atau otomatis penuh lewat MT5 EA, Windows Desktop, dan Android dengan aturan risiko per akun."
-              ctaLabel="Upgrade ke Basic"
+              ctaLabel="Upgrade ke Plus"
               targetPlan="basic"
               from="akun"
             />
@@ -181,17 +183,17 @@ export default function AccountsPage() {
                 <TierLockSlotCard
                   title={
                     limit === 0
-                      ? 'Akun broker terkunci di paket Free'
-                      : `Slot akun penuh (${jumlah}/${limit} pada paket ${tierLabel(tier)})`
+                      ? 'Akun Trading terkunci di paket Free'
+                      : `Slot Akun Trading penuh (${jumlah}/${limit} pada paket ${tierLabel(tier)})`
                   }
                   description={
                     limit === 0
-                      ? 'Aktifkan paket Basic atau Plus untuk menjalankan eksekusi sinyal di akun broker Anda.'
+                      ? 'Aktifkan paket Plus atau Pro untuk menjalankan eksekusi sinyal di Akun Trading Anda.'
                       : isPlusTier(tier)
-                        ? 'Tingkatkan kapasitas akun Plus Anda hingga 10 akun aktif sekaligus.'
-                        : 'Upgrade ke paket Plus untuk menghubungkan 2 hingga 10 akun broker sekaligus.'
+                        ? 'Tingkatkan kapasitas paket Pro Anda hingga 10 Akun Trading aktif sekaligus.'
+                        : 'Upgrade ke paket Pro untuk menghubungkan 2 hingga 10 Akun Trading sekaligus.'
                   }
-                  ctaLabel={limit === 0 ? 'Upgrade ke Basic' : isPlusTier(tier) ? 'Tambah Slot Akun' : 'Upgrade ke Plus'}
+                  ctaLabel={limit === 0 ? 'Upgrade ke Plus' : isPlusTier(tier) ? 'Tambah Slot Akun' : 'Upgrade ke Pro'}
                   targetPlan={limit === 0 ? 'basic' : isPlusTier(tier) ? 'plus_3' : 'plus'}
                   from="akun"
                 />
@@ -201,7 +203,7 @@ export default function AccountsPage() {
         </div>
       )}
 
-      {/* Drawer Tambah Akun Broker */}
+      {/* Drawer Tambah Akun Trading */}
       <Drawer
         open={menambah}
         onClose={() => {
@@ -209,9 +211,9 @@ export default function AccountsPage() {
           setSelectedPlatformTitle(null)
         }}
         size="lg"
-        title={selectedPlatformTitle ?? 'Hubungkan Akun Broker'}
+        title={selectedPlatformTitle ?? 'Hubungkan Akun Trading'}
         description={
-          selectedPlatformTitle ? undefined : 'Pilih platform broker yang ingin Anda hubungkan.'
+          selectedPlatformTitle ? undefined : 'Pilih platform trading yang ingin Anda hubungkan.'
         }
       >
         <div className="py-1">

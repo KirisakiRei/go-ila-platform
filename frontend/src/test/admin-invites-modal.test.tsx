@@ -83,7 +83,7 @@ describe('AdminInvitesPage — Modal Salin tautan sekarang', () => {
       screen.getByText('Template pesan untuk Telegram, Discord, atau email'),
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/Kuota 1 akun · Paket Plus · 2 akun · Aktif 30 hari/i),
+      screen.getByText(/Kuota 1 akun · Paket Pro · 2 akun · Aktif 30 hari/i),
     ).toBeInTheDocument()
   })
 })

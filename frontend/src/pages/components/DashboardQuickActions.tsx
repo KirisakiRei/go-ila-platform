@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { accountFlowApi } from '@/lib/auth-api'
-import { isNativeConnectorApp } from '@/lib/platform'
+import { useIsBillingHidden } from '@/lib/billing-visibility'
 import { tierLabel as formatTierLabel } from '@/lib/tier'
 
 type DashboardQuickActionsProps = {
@@ -23,7 +23,7 @@ type DashboardQuickActionsProps = {
 
 export function DashboardQuickActions({ onOpenMore, onOpenOnboarding }: DashboardQuickActionsProps) {
   const { user } = useAuthContext()
-  const hideBilling = isNativeConnectorApp() || user?.tier === 'pioneer'
+  const hideBilling = useIsBillingHidden(user)
 
   // Ambil progres checklist onboarding
   const { data: onboarding } = useQuery({
@@ -74,7 +74,7 @@ export function DashboardQuickActions({ onOpenMore, onOpenOnboarding }: Dashboar
             <span className="text-[11px] font-medium text-foreground leading-tight">Posisi</span>
           </Link>
 
-          {/* 3. Broker */}
+          {/* 3. Akun Trading */}
           <Link
             to="/akun"
             className="flex flex-col items-center gap-1 text-center transition-transform active:scale-95 group"
@@ -82,7 +82,7 @@ export function DashboardQuickActions({ onOpenMore, onOpenOnboarding }: Dashboar
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-secondary text-foreground transition-colors group-hover:bg-secondary/80">
               <Landmark className="h-5 w-5" />
             </div>
-            <span className="text-[11px] font-medium text-foreground leading-tight">Broker</span>
+            <span className="text-[11px] font-medium text-foreground leading-tight">Akun</span>
           </Link>
 
           {/* 4. Watchlist */}

@@ -59,17 +59,21 @@ func TestSeedAndSyncFiveTierPlans(t *testing.T) {
 	for _, p := range plans {
 		byCode[p.Code] = p
 	}
-	if byCode[model.TierBasic].PriceUSDCents != 300 ||
-		byCode[model.TierPlus].PriceUSDCents != 500 ||
-		byCode[model.TierPlus3].PriceUSDCents != 700 ||
-		byCode[model.TierPlus5].PriceUSDCents != 1000 ||
-		byCode[model.TierPlus10].PriceUSDCents != 1700 {
+	if byCode[model.TierBasic].PriceUSDCents != 500 ||
+		byCode[model.TierPlus].PriceUSDCents != 1200 ||
+		byCode[model.TierPlus3].PriceUSDCents != 1600 ||
+		byCode[model.TierPlus5].PriceUSDCents != 2400 ||
+		byCode[model.TierPlus10].PriceUSDCents != 4200 {
 		t.Fatalf("harga paket tidak sesuai: basic=%d plus=%d plus_3=%d plus_5=%d plus_10=%d",
 			byCode[model.TierBasic].PriceUSDCents, byCode[model.TierPlus].PriceUSDCents,
 			byCode[model.TierPlus3].PriceUSDCents, byCode[model.TierPlus5].PriceUSDCents,
 			byCode[model.TierPlus10].PriceUSDCents)
 	}
-	if byCode[model.TierPlus].CompareAtUSDCents != 900 || model.ComputeDiscountPercent(byCode[model.TierPlus].CompareAtUSDCents, byCode[model.TierPlus].PriceUSDCents) != 44 {
+	if byCode[model.TierBasic].Name != "Plus" || byCode[model.TierPlus].Name != "Pro (2 Akun)" || byCode[model.TierPlus10].Name != "Pro (10 Akun)" {
+		t.Fatalf("nama paket tidak sesuai: basic=%q plus=%q plus_10=%q",
+			byCode[model.TierBasic].Name, byCode[model.TierPlus].Name, byCode[model.TierPlus10].Name)
+	}
+	if byCode[model.TierPlus].CompareAtUSDCents != 1900 || model.ComputeDiscountPercent(byCode[model.TierPlus].CompareAtUSDCents, byCode[model.TierPlus].PriceUSDCents) != 37 {
 		t.Fatalf("harga coret plus tidak sesuai: compare=%d discount=%d",
 			byCode[model.TierPlus].CompareAtUSDCents,
 			model.ComputeDiscountPercent(byCode[model.TierPlus].CompareAtUSDCents, byCode[model.TierPlus].PriceUSDCents))
@@ -105,11 +109,17 @@ func TestSeedAndSyncFiveTierPlans(t *testing.T) {
 	}
 	var basicAfterSync model.Plan
 	_ = db.Where("code = ?", model.TierBasic).First(&basicAfterSync).Error
-	if basicAfterSync.PriceUSDCents != 300 {
-		t.Fatalf("SyncFiveTierPlans gagal menyelaraskan harga basic: dapat %d, ingin 300", basicAfterSync.PriceUSDCents)
+	if basicAfterSync.PriceUSDCents != 500 {
+		t.Fatalf("SyncFiveTierPlans gagal menyelaraskan harga basic: dapat %d, ingin 500", basicAfterSync.PriceUSDCents)
 	}
 	if got := TierFeature(ctx, db, model.TierFree, model.FeatureAccountLimit, "99"); got != "0" {
 		t.Fatalf("free.account_limit = %q, ingin 0", got)
+	}
+	if got := TierFeature(ctx, db, model.TierBasic, model.FeatureMaxSymbols, "0"); got != "30" {
+		t.Fatalf("basic.max_symbols = %q, ingin 30", got)
+	}
+	if got := TierFeature(ctx, db, model.TierPlus, model.FeatureAIDailyQuota, "0"); got != "35" {
+		t.Fatalf("plus.ai_daily_quota = %q, ingin 35", got)
 	}
 }
 

@@ -365,7 +365,7 @@ describe('Plan 37 Frontend Flows', () => {
     )
 
     expect((await screen.findAllByText('ILA-2026-0888')).length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/Paket Plus/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Paket Pro/i).length).toBeGreaterThan(0)
     expect(screen.queryByText(/Plus \(3 Akun\)/i)).not.toBeInTheDocument()
     unmount()
 
@@ -378,7 +378,7 @@ describe('Plan 37 Frontend Flows', () => {
 
     expect(await screen.findByText('#ILA-2026-0888')).toBeInTheDocument()
     expect(screen.getByText('ILA PLATFORM')).toBeInTheDocument()
-    expect(screen.getByText('Paket ILA Plus')).toBeInTheDocument()
+    expect(screen.getByText('Paket ILA Pro')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Unduh Invoice PDF/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Unduh Receipt PDF/i })).toBeInTheDocument()
   })

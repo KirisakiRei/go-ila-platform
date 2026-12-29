@@ -362,9 +362,10 @@ func (s *systemOpsService) Status(ctx context.Context) (*dto.PublicStatus, error
 		TimePair:   dto.NewTimePair(now),
 		Market:     marketWindow(now),
 		// InviteOnly dijaga sinkron dengan 3-state AccessMode agar klien lama tetap akurat.
-		InviteOnly: accessMode == settings.AccessModeInviteOnly,
-		AccessMode: accessMode,
-		LaunchAt:   launchAtPair,
+		InviteOnly:               accessMode == settings.AccessModeInviteOnly,
+		AccessMode:               accessMode,
+		LaunchAt:                 launchAtPair,
+		BillingHideUntilDaysLeft: s.flags.BillingHideUntilDaysLeft(ctx),
 		SocialLinks: dto.SocialLinks{
 			Discord:  s.flags.Value(ctx, KeySocialDiscordURL),
 			X:        s.flags.Value(ctx, KeySocialXURL),
@@ -372,8 +373,13 @@ func (s *systemOpsService) Status(ctx context.Context) (*dto.PublicStatus, error
 		},
 	}
 	if s.preRegisterStore != nil && (accessMode == settings.AccessModePreRegister || accessMode == settings.AccessModeOpen) {
-		if promo := s.loadPreRegisterPromo(ctx, now); promo != nil {
+		if promo := s.loadCouponPromoSummary(ctx, now, s.flags.PreRegisterCouponCode(ctx)); promo != nil {
 			out.PreRegisterPromo = promo
+		}
+		if accessMode == settings.AccessModeOpen {
+			if launchPromo := s.loadCouponPromoSummary(ctx, now, s.flags.LaunchPromoCouponCode(ctx)); launchPromo != nil {
+				out.LaunchPromo = launchPromo
+			}
 		}
 	}
 	if state.Mode != model.ModeNormal {
@@ -389,8 +395,8 @@ func (s *systemOpsService) Status(ctx context.Context) (*dto.PublicStatus, error
 	return out, nil
 }
 
-func (s *systemOpsService) loadPreRegisterPromo(ctx context.Context, now time.Time) *dto.PreRegisterPromoSummary {
-	code := s.flags.PreRegisterCouponCode(ctx)
+func (s *systemOpsService) loadCouponPromoSummary(ctx context.Context, now time.Time, code string) *dto.PreRegisterPromoSummary {
+	code = strings.ToUpper(strings.TrimSpace(code))
 	if code == "" {
 		return nil
 	}

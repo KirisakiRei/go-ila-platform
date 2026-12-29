@@ -20,6 +20,8 @@ import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { discordLinkApi } from '@/lib/api'
 import { preRegisterApi } from '@/lib/system-api'
 import { publicSiteUrl } from '@/lib/platform'
+import { tierLabel } from '@/lib/tier'
+import { useAccessMode } from '@/lib/use-invite-only'
 import { cn } from '@/lib/utils'
 
 type CountdownParts = {
@@ -83,7 +85,9 @@ function formatLaunchWIBWithYear(
 
 export default function PreLaunchLobbyPage() {
   const { user, signOut, refreshUser } = useAuthContext()
+  const { status: publicStatus } = useAccessMode()
   const queryClient = useQueryClient()
+  const hideRenewalPrice = (publicStatus?.billing_hide_until_days_left ?? 0) > 0
 
   const statusQuery = useQuery({
     queryKey: ['pre-register', 'status'],
@@ -183,8 +187,8 @@ export default function PreLaunchLobbyPage() {
 
   const singlePlanTitle =
     plans.length === 1 && plans[0]
-      ? `Pre-Register · Plus (${plans[0].max_accounts} Akun) Gratis 1 Bulan`
-      : 'Pre-Register · Gratis 1 Bulan Paket Plus'
+      ? `Pre-Register · ${tierLabel(plans[0].code)} (${plans[0].max_accounts} Akun) Gratis 1 Bulan`
+      : 'Pre-Register · Gratis 1 Bulan Paket Pro'
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -228,7 +232,7 @@ export default function PreLaunchLobbyPage() {
                 <div className="space-y-0.5">
                   <p className="text-sm font-semibold text-foreground">Akses penuh sudah dibuka</p>
                   <p className="text-xs text-muted-foreground">
-                    Dashboard, radar sinyal, dan koneksi akun broker kini sudah aktif.
+                    Dashboard, radar sinyal, dan koneksi akun trading kini sudah aktif.
                   </p>
                 </div>
                 <Button size="sm" asChild className="gap-1.5 active:scale-[0.97]">
@@ -319,7 +323,9 @@ export default function PreLaunchLobbyPage() {
                     </span>
                     <div className="space-y-1">
                       <h2 className="text-base font-semibold tracking-tight text-foreground">
-                        {data?.claimed_plan_name || 'Paket Plus'} · Gratis 1 Bulan
+                        {data?.claimed_plan_name ||
+                          (data?.claimed_plan_code ? `Paket ${tierLabel(data.claimed_plan_code)}` : 'Paket Pro')}{' '}
+                        · Gratis 1 Bulan
                       </h2>
                       <p className="text-xs leading-relaxed text-muted-foreground">
                         {data?.claimed_period_start?.wib && data?.claimed_period_end?.wib
@@ -450,7 +456,7 @@ export default function PreLaunchLobbyPage() {
                   </section>
                 ) : (
                   <section
-                    aria-label="Penawaran Paket Plus Pre-Register"
+                    aria-label="Penawaran Paket Pre-Register"
                     className="overflow-hidden rounded-2xl border border-foreground/20 bg-card shadow-sm"
                   >
                     {/* Header paket & harga coret -> $0 */}
@@ -459,7 +465,7 @@ export default function PreLaunchLobbyPage() {
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <h2 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
-                              Paket Plus · {activePlan.max_accounts} Akun
+                              Paket {tierLabel(activePlan.code)} · {activePlan.max_accounts} Akun Trading
                             </h2>
                             <Badge
                               variant="outline"
@@ -467,16 +473,22 @@ export default function PreLaunchLobbyPage() {
                             >
                               Gratis Bulan ke-1
                             </Badge>
+                            <Badge
+                              variant="muted"
+                              className="text-[11px] font-semibold"
+                            >
+                              Khusus Pre-Register
+                            </Badge>
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            Semua pair, multi-akun, eksekusi otomatis, dan kuota ILA AI penuh.
+                            30 pair ILA 2.0 &amp; 3.0, multi Akun Trading, eksekusi otomatis, dan kuota Private ILA AI penuh.
                           </p>
                         </div>
 
                         {hasMultiplePlans && (
                           <div
                             role="radiogroup"
-                            aria-label="Pilih kapasitas paket Plus"
+                            aria-label="Pilih kapasitas paket"
                             className="inline-flex items-center rounded-lg border border-border bg-background p-0.5"
                           >
                             {plans.map((plan) => {
@@ -504,7 +516,7 @@ export default function PreLaunchLobbyPage() {
                       </div>
 
                       <div className="mt-5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                        {activePlan.renewal_price_usd_cents > 0 && (
+                        {!hideRenewalPrice && activePlan.renewal_price_usd_cents > 0 && (
                           <span
                             aria-label={`Harga normal ${formatUSD(activePlan.renewal_price_usd_cents)}`}
                             className="text-xl font-medium text-muted-foreground/80 line-through decoration-muted-foreground/70 decoration-2 tabular-nums"
@@ -521,8 +533,9 @@ export default function PreLaunchLobbyPage() {
                       </div>
 
                       <p className="mt-2 text-xs tabular-nums text-muted-foreground">
-                        Aktif otomatis mulai {launchLabel ? launchLabel.split(' · ')[0] : '01 Jan 2027'} · lanjut{' '}
-                        {formatUSD(activePlan.renewal_price_usd_cents)}/bln opsional, tanpa perpanjangan otomatis.
+                        {hideRenewalPrice
+                          ? `Aktif otomatis mulai ${launchLabel ? launchLabel.split(' · ')[0] : '01 Jan 2027'} · gratis bulan pertama, tanpa perpanjangan otomatis.`
+                          : `Aktif otomatis mulai ${launchLabel ? launchLabel.split(' · ')[0] : '01 Jan 2027'} · lanjut ${formatUSD(activePlan.renewal_price_usd_cents)}/bln opsional, tanpa perpanjangan otomatis.`}
                       </p>
                     </div>
 
@@ -530,12 +543,12 @@ export default function PreLaunchLobbyPage() {
                     <div className="space-y-5 p-5 sm:p-6">
                       <ul className="grid gap-2.5 sm:grid-cols-2">
                         {[
-                          `${activePlan.max_accounts} akun broker aktif sekaligus`,
-                          'Semua pair ILA 2.0 tanpa batas',
+                          `${activePlan.max_accounts} Akun Trading aktif sekaligus`,
+                          '30 pair di strategi ILA 2.0 & 3.0',
                           'Sinyal entry penuh di semua cycle tanpa kuota harian',
-                          'Eksekusi otomatis & manual (MT5 EA, Desktop & Android)',
-                          'Asisten ILA AI hingga 50 pertanyaan per hari',
-                          'Akses awal strategi ILA 3.0 saat rilis',
+                          'Auto Position Management & eksekusi otomatis (MT5 EA, Desktop & Android)',
+                          'Private ILA AI hingga 35 pertanyaan per hari',
+                          'Live Education & Live Trade ILA 2.0 & 3.0',
                         ].map((benefit) => (
                           <li
                             key={benefit}

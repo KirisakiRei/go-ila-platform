@@ -25,6 +25,7 @@ import { LiveSessionClock } from '@/features/dashboard/components/LiveSessionClo
 import { PerformanceCurveCard } from '@/features/dashboard/components/PerformanceCurveCard'
 import { RadarPriorityCard } from '@/features/dashboard/components/RadarPriorityCard'
 import { BrokerStatusCard } from '@/features/dashboard/components/BrokerStatusCard'
+import { LaunchPromoClaimCard } from '@/features/dashboard/components/LaunchPromoClaimCard'
 import {
   EASE_OUT,
   findActionableSignals,
@@ -242,7 +243,7 @@ function DashboardAccountSelector({
       <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:flex-initial">
         <span className="hidden items-center gap-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex">
           <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-          Akun Broker
+          Akun Trading
         </span>
 
         <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-initial">
@@ -250,7 +251,7 @@ function DashboardAccountSelector({
             <StatusDot state={dotState} label={selectedAccount.label || selectedAccount.broker_type} />
           </span>
           <select
-            aria-label="Pilih akun broker dashboard"
+            aria-label="Pilih Akun Trading dashboard"
             value={selectedAccount.id}
             onChange={(e) => onSelect(e.target.value)}
             className="h-9 w-full appearance-none rounded-lg border border-border bg-background pl-7 pr-8 text-xs font-semibold text-foreground transition-colors hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -380,7 +381,10 @@ export default function DashboardPage() {
           <LiveSessionClock />
         </header>
 
-        {/* Dropdown Pemilih Akun Broker (Kiri Atas) */}
+        {/* Kartu Klaim Promo Peluncuran Januari (Wajib Discord) untuk user Free di fase Open */}
+        <LaunchPromoClaimCard />
+
+        {/* Dropdown Pemilih Akun Trading (Kiri Atas) */}
         {selectedAccount && (
           <DashboardAccountSelector
             accounts={accountList}

@@ -59,6 +59,14 @@ export type PricingCardGridProps = {
   surface?: 'light' | 'dark'
   /** Bahasa tampilan kartu (default 'id' agar halaman Billing/Admin internal tetap konsisten). */
   lang?: PublicLang
+  /** Sembunyikan kartu Pro (dipakai saat BILLING_HIDE_UNTIL_DAYS_LEFT > 0 di publik). */
+  hideProTier?: boolean
+  /** Badge audiens tambahan di sebelah pill promo (mis. "Khusus Pre-Register"). */
+  promoAudienceBadge?: string
+  /** Sembunyikan harga bulan berikutnya di subtext promo gratis (tampilkan "tanpa perpanjangan otomatis"). */
+  hideRenewalSubtext?: boolean
+  /** Tautan invite server Discord untuk tombol CTA di popover Discord ILA AI. */
+  discordUrl?: string
 }
 
 export function PricingCardGrid({
@@ -76,6 +84,10 @@ export function PricingCardGrid({
   inviteOnly = false,
   surface = 'light',
   lang = 'id',
+  hideProTier = false,
+  promoAudienceBadge,
+  hideRenewalSubtext = false,
+  discordUrl,
 }: PricingCardGridProps) {
   const planByCode = useMemo(() => {
     const map = new Map<string, PublicPlan>()
@@ -112,10 +124,12 @@ export function PricingCardGrid({
   const cards = useMemo(() => {
     const list: { key: 'free' | 'basic' | 'plus'; plan: PublicPlan; highlight: boolean }[] = []
     if (freePlan) list.push({ key: 'free', plan: freePlan, highlight: false })
-    if (basicPlan) list.push({ key: 'basic', plan: basicPlan, highlight: false })
-    if (activePlusPlan) list.push({ key: 'plus', plan: activePlusPlan, highlight: true })
+    if (basicPlan) list.push({ key: 'basic', plan: basicPlan, highlight: hideProTier })
+    if (!hideProTier && activePlusPlan) {
+      list.push({ key: 'plus', plan: activePlusPlan, highlight: true })
+    }
     return list
-  }, [freePlan, basicPlan, activePlusPlan])
+  }, [freePlan, basicPlan, activePlusPlan, hideProTier])
 
   const handleSelectPlusVariant = (code: Tier) => {
     setUncontrolledPlusCode(code)
@@ -137,9 +151,14 @@ export function PricingCardGrid({
   const curRank = tierRank(currentTier)
 
   return (
-    <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-3 lg:gap-6">
+    <div
+      className={cn(
+        'grid grid-cols-1 items-stretch gap-5 lg:gap-6',
+        cards.length === 2 ? 'mx-auto max-w-4xl md:grid-cols-2' : 'lg:grid-cols-3',
+      )}
+    >
       {cards.map(({ key, plan, highlight }) => {
-        const copy = getPlanCardCopy(plan, lang)
+        const copy = getPlanCardCopy(plan, lang, { discordUrl })
         // Promo voucher hanya ditampilkan pada mode publik atau user billing dengan paket Free.
         const activePromo = mode === 'billing' && currentTier !== 'free' ? undefined : plan.active_promo
         const hasPromoPrice =
@@ -179,25 +198,25 @@ export function PricingCardGrid({
             } else {
               ctaLabel = hasActivePaidSub
                 ? 'Perpanjang paket'
-                : `Aktifkan ${key === 'plus' ? 'Plus' : 'Basic'}`
+                : `Aktifkan ${key === 'plus' ? 'Pro' : 'Plus'}`
               ctaAction = hasActivePaidSub ? 'renew' : 'checkout'
             }
           } else if (isScheduled) {
             ctaLabel = 'Beralih di akhir periode'
             ctaDisabled = true
           } else if (hasActivePaidSub && targetRank < curRank) {
-            ctaLabel = key === 'plus' ? 'Pindah ke Plus' : 'Pindah ke Basic'
+            ctaLabel = key === 'plus' ? 'Pindah ke Pro' : 'Pindah ke Plus'
             ctaAction = 'downgrade'
           } else if (hasActivePaidSub && targetRank > curRank) {
-            ctaLabel = key === 'plus' ? 'Upgrade ke Plus' : 'Upgrade ke Basic'
+            ctaLabel = key === 'plus' ? 'Upgrade ke Pro' : 'Upgrade ke Plus'
             ctaAction = 'upgrade'
           } else {
             ctaLabel =
               hasPromoPrice && effectivePriceCents === 0
                 ? pickLang(lang, 'Claim 1st Month Free', 'Klaim Gratis Bulan Pertama')
                 : key === 'plus'
-                  ? pickLang(lang, 'Choose Plus', 'Pilih Plus')
-                  : pickLang(lang, 'Choose Basic', 'Pilih Basic')
+                  ? pickLang(lang, 'Choose Pro', 'Pilih Pro')
+                  : pickLang(lang, 'Choose Plus', 'Pilih Plus')
             ctaAction = 'checkout'
           }
         } else if (hasPromoPrice && effectivePriceCents === 0) {
@@ -255,7 +274,7 @@ export function PricingCardGrid({
           ? 'inline-flex items-center rounded-md border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300'
           : 'inline-flex items-center rounded-md border border-emerald-500/25 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400'
 
-        const tierTitle = key === 'plus' ? 'Plus' : copy.headline
+        const tierTitle = key === 'plus' ? 'Pro' : copy.headline
 
         return (
           <article key={key} className={articleClass} data-plan-card={plan.code}>
@@ -291,7 +310,7 @@ export function PricingCardGrid({
                   </span>
                   <div
                     role="tablist"
-                    aria-label={pickLang(lang, 'Select Plus account limit', 'Pilih jumlah akun paket Plus')}
+                    aria-label={pickLang(lang, 'Select Pro account limit', 'Pilih jumlah Akun Trading paket Pro')}
                     className={cn(
                       'inline-flex items-center rounded-lg p-0.5',
                       isDarkCard
@@ -308,7 +327,7 @@ export function PricingCardGrid({
                           role="tab"
                           aria-selected={active}
                           aria-label={
-                            lang === 'en' ? `Plus ${opt.accounts} accounts` : `Plus ${opt.accounts} akun`
+                            lang === 'en' ? `Pro ${opt.accounts} accounts` : `Pro ${opt.accounts} akun`
                           }
                           onClick={() => handleSelectPlusVariant(opt.code)}
                           onKeyDown={(e) => handlePlusTabKeyDown(e, idx)}
@@ -356,6 +375,18 @@ export function PricingCardGrid({
                           ? pickLang(lang, '1st Month Free', 'Gratis Bulan ke-1')
                           : pickLang(lang, 'Active Promo', 'Promo Aktif'))}
                     </span>
+                    {promoAudienceBadge ? (
+                      <span
+                        className={cn(
+                          'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold',
+                          isDarkCard
+                            ? 'border border-white/15 bg-white/[0.08] text-zinc-200'
+                            : 'border border-zinc-300 bg-zinc-100 text-zinc-800 dark:border-border dark:bg-secondary dark:text-foreground',
+                        )}
+                      >
+                        {promoAudienceBadge}
+                      </span>
+                    ) : null}
                   </>
                 ) : showCompareAt && plan.compare_at_usd_cents ? (
                   <>
@@ -393,17 +424,23 @@ export function PricingCardGrid({
                 {plan.price_usd_cents === 0
                   ? pickLang(lang, 'No credit card required', 'Tanpa kartu kredit')
                   : hasPromoPrice && activePromo
-                    ? lang === 'en'
-                      ? `Then ${formatUSD(plan.price_usd_cents)}/mo${
-                          activePromo.max_redemptions > 0
-                            ? ` · ${activePromo.remaining_quota} slots left`
-                            : ''
-                        }`
-                      : `Bulan berikutnya ${formatUSD(plan.price_usd_cents)}/bln${
-                          activePromo.max_redemptions > 0
-                            ? ` · Sisa ${activePromo.remaining_quota} slot`
-                            : ''
-                        }`
+                    ? hideRenewalSubtext && effectivePriceCents === 0
+                      ? pickLang(
+                          lang,
+                          'First month free · no auto-renewal',
+                          'Gratis bulan pertama · tanpa perpanjangan otomatis',
+                        )
+                      : lang === 'en'
+                        ? `Then ${formatUSD(plan.price_usd_cents)}/mo${
+                            activePromo.max_redemptions > 0
+                              ? ` · ${activePromo.remaining_quota} slots left`
+                              : ''
+                          }`
+                        : `Bulan berikutnya ${formatUSD(plan.price_usd_cents)}/bln${
+                            activePromo.max_redemptions > 0
+                              ? ` · Sisa ${activePromo.remaining_quota} slot`
+                              : ''
+                          }`
                     : plan.estimated_idr
                       ? pickLang(
                           lang,
@@ -498,10 +535,15 @@ export function PricingCardGrid({
                   <ul className="space-y-2.5">
                     {group.items.map((benefit) => {
                       const helpBase = mode === 'billing' ? '/panduan' : '/bantuan'
-                      const learnMoreHref =
-                        mode === 'preview' || benefit.tooltip.helpSubpath === undefined
+                      const isExternal = Boolean(benefit.tooltip.externalUrl)
+                      const learnMoreHref = isExternal
+                        ? benefit.tooltip.externalUrl
+                        : mode === 'preview' || benefit.tooltip.helpSubpath === undefined
                           ? undefined
                           : `${helpBase}${benefit.tooltip.helpSubpath}`
+                      const learnMoreLabel = isExternal
+                        ? (benefit.tooltip.externalLabel ?? pickLang(lang, 'Join Discord →', 'Gabung Discord →'))
+                        : pickLang(lang, 'Learn more', 'Pelajari lebih lanjut')
 
                       return (
                         <li
@@ -538,15 +580,31 @@ export function PricingCardGrid({
                               ? pickLang(lang, 'Included: ', 'Termasuk: ')
                               : pickLang(lang, 'Not included: ', 'Tidak termasuk: ')}
                           </span>
-                          <FeatureInfoPopover
-                            label={benefit.label}
-                            title={benefit.tooltip.title}
-                            description={benefit.tooltip.description}
-                            learnMoreHref={learnMoreHref}
-                            learnMoreLabel={pickLang(lang, 'Learn more', 'Pelajari lebih lanjut')}
-                            included={benefit.included}
-                            isDark={isDarkCard}
-                          />
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <FeatureInfoPopover
+                              label={benefit.label}
+                              title={benefit.tooltip.title}
+                              description={benefit.tooltip.description}
+                              learnMoreHref={learnMoreHref}
+                              learnMoreLabel={learnMoreLabel}
+                              learnMoreExternal={isExternal}
+                              learnMoreVariant={isExternal ? 'button' : 'link'}
+                              included={benefit.included}
+                              isDark={isDarkCard}
+                            />
+                            {benefit.badge ? (
+                              <span
+                                className={cn(
+                                  'inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-tight',
+                                  isDarkCard
+                                    ? 'border border-white/12 bg-white/[0.06] text-zinc-400'
+                                    : 'border border-zinc-200 bg-zinc-100 text-zinc-600 dark:border-border dark:bg-secondary dark:text-muted-foreground',
+                                )}
+                              >
+                                {benefit.badge}
+                              </span>
+                            ) : null}
+                          </span>
                         </li>
                       )
                     })}

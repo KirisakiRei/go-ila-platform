@@ -500,7 +500,7 @@ export function ConnectorFlowPanel({ lang, active, reducedMotion }: MotionProps)
 }
 
 /**
- * PositionProtectionDiagram menggambar alur Auto Break Even dan Trailing SL
+ * PositionProtectionDiagram menggambar alur Auto Position Management (proteksi BE dan profit bertahap)
  * dengan garis vektor halus yang tergambar sekali saat masuk viewport.
  */
 export function PositionProtectionDiagram({ lang, active, reducedMotion }: MotionProps) {
@@ -526,7 +526,7 @@ export function PositionProtectionDiagram({ lang, active, reducedMotion }: Motio
       x: 720,
       y: 44,
       delay: 680,
-      label: '+2R · Trailing SL',
+      label: pickLang(lang, '+2R · Profit Lock', '+2R · Kunci Profit'),
       sub: pickLang(lang, 'SL steps up with price', 'SL ikut naik bertahap'),
     },
   ]
@@ -545,13 +545,13 @@ export function PositionProtectionDiagram({ lang, active, reducedMotion }: Motio
       <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
         <div>
           <h3 className="text-[17px] font-semibold tracking-tight text-white">
-            {pickLang(lang, 'Auto Break Even & Trailing SL', 'Auto Break Even & Trailing SL')}
+            {pickLang(lang, 'Auto Position Management', 'Auto Position Management')}
           </h3>
           <p className="mt-1 max-w-2xl text-[13.5px] leading-relaxed text-zinc-400">
             {pickLang(
               lang,
-              'Once price reaches your RR milestone, SL moves to your actual broker fill price and trails upside step by step.',
-              'Begitu harga mencapai target RR, SL bergeser ke harga fill broker lalu mengawal profit secara bertahap.',
+              'Once price reaches your RR milestone, SL shifts automatically to your broker fill price and steps up to protect profit.',
+              'Begitu harga mencapai target RR, SL bergeser otomatis ke harga fill lalu mengawal profit secara bertahap.',
             )}
           </p>
         </div>
@@ -568,8 +568,8 @@ export function PositionProtectionDiagram({ lang, active, reducedMotion }: Motio
           role="img"
           aria-label={pickLang(
             lang,
-            'Position protection progression from Entry Fill to Auto Break Even and Trailing Stop Loss',
-            'Alur proteksi posisi dari Entry Fill ke Auto Break Even dan Trailing Stop Loss',
+            'Auto Position Management progression from Entry Fill to Auto Break Even and stepped profit protection',
+            'Alur Auto Position Management dari Entry Fill ke Auto Break Even dan proteksi profit bertahap',
           )}
         >
           <defs>
@@ -818,7 +818,7 @@ export function RiskAndJournalShowcase({ lang, active, reducedMotion }: MotionPr
                   </span>
                 </div>
                 <span className="font-mono text-[12px] text-[#71717a] tabular-nums">
-                  {pickLang(lang, 'Closed via Trailing SL', 'Tutup via Trailing SL')}
+                  {pickLang(lang, 'Closed via Auto Position Management', 'Tutup via Auto Position Management')}
                 </span>
               </div>
 

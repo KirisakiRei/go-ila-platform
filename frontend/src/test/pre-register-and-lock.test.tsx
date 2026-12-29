@@ -139,12 +139,12 @@ describe('resolveAccessMode & Track A/B UI', () => {
     // Kedua opsi Plus 2 & 3 akun muncul sebagai toggle di header offer card
     const opt3 = await screen.findByRole('radio', { name: /3 Akun/i })
     expect(screen.getByLabelText(/Harga normal \$35/i)).toBeTruthy()
-    expect(screen.getByText(/2 akun broker aktif sekaligus/i)).toBeTruthy()
+    expect(screen.getByText(/2 Akun Trading aktif sekaligus/i)).toBeTruthy()
     expect(screen.getByText(/Sisa 42 slot dari 100/i)).toBeTruthy()
 
     fireEvent.click(opt3)
     expect(screen.getByLabelText(/Harga normal \$49/i)).toBeTruthy()
-    expect(screen.getByText(/3 akun broker aktif sekaligus/i)).toBeTruthy()
+    expect(screen.getByText(/3 Akun Trading aktif sekaligus/i)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Klaim Gratis 1 Bulan/i }))
 
     await waitFor(() => {
@@ -285,7 +285,7 @@ describe('resolveAccessMode & Track A/B UI', () => {
     })
 
     // Setelah status masuk sebagai pre_register, langsung mendarat di Lobby tanpa flash dashboard.
-    expect(await screen.findByText(/Pre-Register · Gratis 1 Bulan Paket Plus/i)).toBeTruthy()
+    expect(await screen.findByText(/Pre-Register · Gratis 1 Bulan Paket Pro/i)).toBeTruthy()
     expect(screen.queryByRole('navigation')).toBeNull()
 
     publicStatusSpy.mockRestore()

@@ -39,9 +39,9 @@ function getFeatureFaq(lang: PublicLang): FaqItem[] {
           'Yes. Link any compatible MT5 account through our Local Connector (MT5 EA, Windows Desktop app, or Android) without moving brokers.',
       },
       {
-        question: 'Can each broker account use different risk limits?',
+        question: 'Can each trading account use different risk limits?',
         answer:
-          'Yes. You set risk per trade, daily trade caps, daily loss limits, pair selection, Manual or Auto mode, Auto Break Even, and Trailing SL separately per account.',
+          'Yes. You set risk per trade, daily trade caps, daily loss limits, pair selection, Manual or Auto mode, and Auto Position Management separately per account.',
       },
       {
         question: 'What happens if my device is offline when a setup confirms?',
@@ -64,7 +64,7 @@ function getFeatureFaq(lang: PublicLang): FaqItem[] {
     {
       question: 'Apakah risiko dan mode tiap akun bisa diatur berbeda?',
       answer:
-        'Bisa. Risiko per transaksi, kuota harian, batas rugi harian, pilihan pair, mode Manual atau Auto, serta Auto Break Even dan Trailing SL diatur terpisah di setiap akun.',
+        'Bisa. Risiko per transaksi, kuota harian, batas rugi harian, pilihan pair, mode Manual atau Auto, serta Auto Position Management diatur terpisah di setiap akun.',
     },
     {
       question: 'Apa yang terjadi jika perangkat sedang offline saat setup muncul?',

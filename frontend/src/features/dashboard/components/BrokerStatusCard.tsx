@@ -29,7 +29,7 @@ export function BrokerStatusCard({
       <CardContent className="flex flex-1 flex-col gap-3 p-3.5 sm:gap-3.5 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold tracking-tight text-foreground">Akun Broker</h2>
+            <h2 className="text-sm font-bold tracking-tight text-foreground">Akun Trading</h2>
             {list.length > 0 && (
               <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-muted-foreground">
                 {list.filter((a) => a.is_active).length}/{list.length} aktif
@@ -54,10 +54,10 @@ export function BrokerStatusCard({
           <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-secondary/20 px-4 py-7 text-center">
             <Wallet className="h-6 w-6 text-muted-foreground" />
             <p className="mt-2.5 text-xs font-semibold text-foreground">
-              Belum ada akun broker terhubung
+              Belum ada akun trading terhubung
             </p>
             <p className="mt-1 text-[11.5px] text-muted-foreground">
-              Hubungkan akun broker untuk mulai menerima eksekusi.
+              Hubungkan akun trading untuk mulai menerima eksekusi.
             </p>
             <Link
               to="/akun"

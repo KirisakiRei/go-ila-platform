@@ -85,7 +85,7 @@ describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
     expect(tierDailyTradeWarnAt('basic')).toBe(0)
 
     expect(tierMaxSymbols('free')).toBe(1)
-    expect(tierMaxSymbols('basic')).toBe(5)
+    expect(tierMaxSymbols('basic')).toBe(30)
     expect(tierMaxSymbols('plus')).toBe(30)
     expect(tierMaxSymbols('plus_5')).toBe(30)
 
@@ -95,47 +95,49 @@ describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
     expect(tierMaxSymbolsILA3('pioneer')).toBe(30)
 
     expect(tierAIDailyQuota('free')).toBe(0)
-    expect(tierAIDailyQuota('basic')).toBe(25)
-    expect(tierAIDailyQuota('plus')).toBe(80)
-    expect(tierAIDailyQuota('plus_10')).toBe(80)
+    expect(tierAIDailyQuota('basic')).toBe(15)
+    expect(tierAIDailyQuota('plus')).toBe(35)
+    expect(tierAIDailyQuota('plus_10')).toBe(35)
     expect(tierAIDailyQuota('pioneer')).toBe(100)
 
-    expect(tierLabel('plus_5')).toBe('Plus')
-    expect(tierLabelAdmin('plus_5')).toBe('Plus · 5 akun')
+    expect(tierLabel('basic')).toBe('Plus')
+    expect(tierLabel('plus_5')).toBe('Pro')
+    expect(tierLabelAdmin('plus_5')).toBe('Pro · 5 akun')
   })
 
   it('formats Pricing v2 plan features into concise Indonesian ChatGPT x Claude copy', () => {
     const plusPlan: PublicPlan = {
       code: 'plus_5',
-      name: 'Plus (5 Akun)',
-      description: 'Paket Plus 5 Akun',
-      price_usd_cents: 1000,
-      compare_at_usd_cents: 1800,
-      discount_percent: 44,
+      name: 'Pro (5 Akun)',
+      description: 'Paket Pro 5 Akun',
+      price_usd_cents: 2400,
+      compare_at_usd_cents: 3900,
+      discount_percent: 38,
       interval: 'monthly',
       ila3_coming_soon: true,
       active: true,
       features: {
-        max_symbols: '-1',
+        max_symbols: '30',
         max_cycles: '4',
-        max_symbols_ila3: '-1',
+        max_symbols_ila3: '30',
         account_limit: '5',
         auto_execute: 'true',
         max_daily_trades: '-1',
         local_connector: 'true',
-        ai_daily_quota: '50',
+        ai_daily_quota: '35',
       },
     }
 
     const copy = getPlanCardCopy(plusPlan)
-    expect(copy.headline).toBe('Plus')
-    expect(copy.groups).toHaveLength(3)
+    expect(copy.headline).toBe('Pro')
+    expect(copy.groups).toHaveLength(4)
     const labels = formatPlanBenefits(plusPlan).map((b) => b.label)
-    expect(labels).toHaveLength(8)
-    expect(labels).toContain('5 akun broker aktif')
-    expect(labels).toContain('Semua pair di strategi ILA 2.0')
-    expect(labels).toContain('Strategi ILA 3.0 (akses awal)')
-    expect(labels).toContain('Asisten ILA AI (50 pertanyaan/hari)')
+    expect(labels).toContain('5 Akun Trading aktif')
+    expect(labels).toContain('30 pair di strategi ILA 2.0 & 3.0')
+    expect(labels).toContain('Strategi ILA 3.0')
+    expect(labels).toContain('Private ILA AI (35 pertanyaan/hari)')
+    expect(labels).toContain('Auto Position Management')
+    expect(labels.some((l) => l.toLowerCase().includes('trailing'))).toBe(false)
     expect(labels.some((l) => l.toLowerCase().includes('backtest'))).toBe(false)
   })
 

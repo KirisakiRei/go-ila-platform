@@ -41,7 +41,7 @@ function getCurveMetrics(lang: PublicLang) {
     {
       step: '04',
       value: pickLang(lang, 'Protection', 'Proteksi'),
-      label: pickLang(lang, 'Auto BE, Trailing SL & Journal', 'Auto BE, Trailing SL & Jurnal'),
+      label: pickLang(lang, 'Auto Position Management & Journal', 'Auto Position Management & Jurnal'),
       posClass: 'left-[78%] top-[23.5%]',
     },
   ]
@@ -145,9 +145,45 @@ export default function LandingPage() {
     enabled: accessMode === 'open',
     staleTime: 60_000,
   })
-  const publicPlans = (publicPlansQuery.data ?? []).filter(
-    (p) => p.code !== 'pioneer' && p.code !== 'ultimate',
-  )
+  const hideProTier = (status?.billing_hide_until_days_left ?? 0) > 0
+  const discordUrl = status?.social_links?.discord
+  const activeLandingPromo =
+    accessMode === 'pre_register'
+      ? status?.pre_register_promo
+      : accessMode === 'open'
+        ? status?.launch_promo
+        : null
+  const promoAudienceBadge =
+    accessMode === 'pre_register'
+      ? pickLang(lang, 'Pre-Register Only', 'Khusus Pre-Register')
+      : accessMode === 'open' && status?.launch_promo
+        ? pickLang(lang, 'Launch Promo', 'Promo Peluncuran')
+        : undefined
+  const publicPlans = (publicPlansQuery.data ?? [])
+    .filter((p) => p.code !== 'pioneer' && p.code !== 'ultimate')
+    .map((p) => {
+      if (hideProTier && p.code === 'basic' && !p.active_promo && activeLandingPromo) {
+        return {
+          ...p,
+          active_promo: {
+            code: activeLandingPromo.code,
+            badge: activeLandingPromo.badge || pickLang(lang, '1st Month Free', 'Gratis Bulan ke-1'),
+            description: activeLandingPromo.description,
+            discount_type: 'percent' as const,
+            discount_value: 100,
+            promo_price_usd_cents: 0,
+            allow_free_checkout: true,
+            max_redemptions: activeLandingPromo.max_redemptions,
+            remaining_quota: activeLandingPromo.remaining_quota,
+            ends_at: activeLandingPromo.activation_ends_at ?? { utc: '', wib: '', ny: '' },
+            require_discord_link: true,
+            require_discord_member: true,
+            min_discord_age_days: 0,
+          },
+        }
+      }
+      return p
+    })
 
   const primaryCtaHref =
     accessMode === 'invite_only'
@@ -221,8 +257,8 @@ export default function LandingPage() {
                 <p className="text-[15px] leading-relaxed text-zinc-200">
                   {pickLang(
                     lang,
-                    'Automated signal radar and direct execution straight to your broker account.',
-                    'Radar sinyal dan eksekusi otomatis langsung ke akun broker Anda.',
+                    'Automated signal radar and direct execution straight to your trading account.',
+                    'Radar sinyal dan eksekusi otomatis langsung ke akun trading Anda.',
                   )}
                 </p>
               </div>
@@ -527,8 +563,8 @@ export default function LandingPage() {
                   <p className="text-[14.5px] leading-relaxed text-zinc-300">
                     {pickLang(
                       lang,
-                      'Start on Free to inspect the radar, or upgrade to Basic and Plus for direct broker execution.',
-                      'Mulai dari Free untuk memantau radar, atau pilih Basic dan Plus untuk eksekusi langsung ke broker.',
+                      'Start on Free to monitor signals, or choose Plus and Pro for direct execution on your trading accounts.',
+                      'Mulai dari Free untuk memantau sinyal, atau pilih Plus dan Pro untuk eksekusi langsung ke Akun Trading Anda.',
                     )}
                   </p>
                 </div>
@@ -545,7 +581,16 @@ export default function LandingPage() {
               </div>
               <div className="mt-10">
                 {publicPlans.length > 0 ? (
-                  <PricingCardGrid plans={publicPlans} mode="public" surface="dark" lang={lang} />
+                  <PricingCardGrid
+                    plans={publicPlans}
+                    mode="public"
+                    surface="dark"
+                    lang={lang}
+                    hideProTier={hideProTier}
+                    promoAudienceBadge={promoAudienceBadge}
+                    hideRenewalSubtext={hideProTier}
+                    discordUrl={discordUrl}
+                  />
                 ) : (
                   <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.1] bg-[#0c0c0f] p-6">
                     <p className="text-sm text-zinc-300">

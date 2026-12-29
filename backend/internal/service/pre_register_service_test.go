@@ -2,13 +2,16 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"ila/backend/internal/dto"
+	"ila/backend/internal/fx"
 	"ila/backend/internal/model"
 	"ila/backend/internal/payment"
 	"ila/backend/internal/settings"
+	"ila/backend/pkg/apperror"
 )
 
 type scheduledCouponLookup struct {
@@ -202,3 +205,174 @@ type fakeSettingStore struct {
 func (f fakeSettingStore) Load(context.Context) (map[string]string, error)            { return f.values, nil }
 func (f fakeSettingStore) Save(context.Context, string, string, string, string) error { return nil }
 func (f fakeSettingStore) Delete(context.Context, string) error                       { return nil }
+
+type staticUserReader struct {
+	user *model.User
+}
+
+func (r staticUserReader) FindByID(context.Context, string) (*model.User, error) {
+	return r.user, nil
+}
+
+func TestBillingVisibilityGateBlocksPaidCheckoutUntilHideDaysAndAllowsFreeCoupon(t *testing.T) {
+	now := time.Date(2027, 1, 10, 10, 0, 0, 0, time.UTC)
+	verifiedAt := now.Add(-24 * time.Hour)
+	exp10Days := now.Add(10 * 24 * time.Hour)
+	exp2Days := now.Add(2 * 24 * time.Hour)
+
+	pricingStore := newFakePricingStore()
+	pricingStore.plans[model.TierBasic] = model.Plan{
+		Code: model.TierBasic, Name: "Plus", PriceUSDCents: 500, Interval: "monthly", IsActive: true, IsPublic: true,
+	}
+	pricingStore.plans[model.TierPlus] = model.Plan{
+		Code: model.TierPlus, Name: "Pro (2 Akun)", PriceUSDCents: 1200, Interval: "monthly", IsActive: true, IsPublic: true,
+	}
+	openCoupon := &model.Coupon{
+		Base:              model.Base{ID: "cpn-open"},
+		Code:              "OPENJAN2027",
+		DiscountType:      model.DiscountPercent,
+		DiscountValue:     100,
+		AppliesToPlans:    "basic",
+		AllowFreeCheckout: true,
+		StartsAt:          now.Add(-time.Hour),
+		EndsAt:            now.Add(18 * 24 * time.Hour),
+		MaxPerUser:        1,
+		IsActive:          true,
+	}
+	pricingStore.coupons["OPENJAN2027"] = *openCoupon
+
+	pricingSvc := NewPricingService(pricingStore).(*pricingService)
+	pricingSvc.now = func() time.Time { return now }
+
+	// 1. User basic sisa 10 hari -> paid checkout upgrade ke plus DITOLAK saat hideDays=3.
+	u10 := &model.User{Base: model.Base{ID: "u10"}, Email: "u10@test.id", Tier: model.TierBasic, TierExpiresAt: &exp10Days, EmailVerifiedAt: &verifiedAt}
+	pricingSvc.users = staticUserReader{user: u10}
+	svc10 := NewBillingService(staticUserReader{user: u10}, newFakeBillingStore(), pricingSvc, scheduledCouponLookup{coupon: openCoupon}, payment.NewManual(), &fakeAdminAudit{}, nil).(*billingService)
+	svc10.now = func() time.Time { return now }
+	svc10.SetVisibilityGate(func(context.Context) int { return 3 }, func(context.Context) bool { return true })
+	if _, err := svc10.Checkout(context.Background(), "u10", dto.CheckoutRequest{PlanCode: model.TierPlus}); !errors.Is(err, apperror.ErrForbidden) {
+		t.Fatalf("user sisa 10 hari seharusnya ditolak ErrForbidden, dapat: %v", err)
+	}
+
+	// 2. User basic sisa 2 hari (<= 3) -> paid checkout LOLOS.
+	u2 := &model.User{Base: model.Base{ID: "u2"}, Email: "u2@test.id", Tier: model.TierBasic, TierExpiresAt: &exp2Days, EmailVerifiedAt: &verifiedAt}
+	pricingSvc.users = staticUserReader{user: u2}
+	svc2 := NewBillingService(staticUserReader{user: u2}, newFakeBillingStore(), pricingSvc, scheduledCouponLookup{coupon: openCoupon}, &stubDirectFiatGateway{}, &fakeAdminAudit{}, nil).(*billingService)
+	svc2.SetFXProvider(fx.StaticProvider{Rate: 16500, Source: "test"})
+	svc2.now = func() time.Time { return now }
+	svc2.SetVisibilityGate(func(context.Context) int { return 3 }, func(context.Context) bool { return true })
+	if _, err := svc2.Checkout(context.Background(), "u2", dto.CheckoutRequest{PlanCode: model.TierPlus}); err != nil {
+		t.Fatalf("user sisa 2 hari seharusnya lolos checkout, dapat error: %v", err)
+	}
+
+	// 3. User free saat promo open aktif -> paid checkout ditolak, tapi kupon $0 OPENJAN2027 LOLOS.
+	uFree := &model.User{Base: model.Base{ID: "ufree"}, Email: "ufree@test.id", Tier: model.TierFree, EmailVerifiedAt: &verifiedAt}
+	pricingSvc.users = staticUserReader{user: uFree}
+	svcFree := NewBillingService(staticUserReader{user: uFree}, newFakeBillingStore(), pricingSvc, scheduledCouponLookup{coupon: openCoupon}, payment.NewManual(), &fakeAdminAudit{}, nil).(*billingService)
+	svcFree.now = func() time.Time { return now }
+	svcFree.SetVisibilityGate(func(context.Context) int { return 3 }, func(context.Context) bool { return true })
+	if _, err := svcFree.Checkout(context.Background(), "ufree", dto.CheckoutRequest{PlanCode: model.TierBasic}); !errors.Is(err, apperror.ErrForbidden) {
+		t.Fatalf("user free saat promo open aktif seharusnya ditolak paid checkout, dapat: %v", err)
+	}
+	resFree, err := svcFree.Checkout(context.Background(), "ufree", dto.CheckoutRequest{PlanCode: model.TierBasic, CouponCode: "OPENJAN2027"})
+	if err != nil || resFree.TotalUSDCents != 0 {
+		t.Fatalf("kupon $0 wajib lolos meski billing disembunyikan: res=%+v err=%v", resFree, err)
+	}
+}
+
+func TestOpenPhaseLaunchPromoUsesLaunchCouponAndBlocksDoubleClaim(t *testing.T) {
+	now := time.Date(2027, 1, 5, 10, 0, 0, 0, time.UTC)
+	verifiedAt := now.Add(-24 * time.Hour)
+	fixedEnd := time.Date(2027, 1, 31, 16, 59, 59, 0, time.UTC)
+
+	openCoupon := &model.Coupon{
+		Base:              model.Base{ID: "cpn-open"},
+		Code:              "OPENJAN2027",
+		DiscountType:      model.DiscountPercent,
+		DiscountValue:     100,
+		AppliesToPlans:    "basic",
+		AllowFreeCheckout: true,
+		ActivationEndsAt:  &fixedEnd,
+		StartsAt:          now.Add(-4 * 24 * time.Hour),
+		EndsAt:            time.Date(2027, 1, 27, 17, 0, 0, 0, time.UTC),
+		IsActive:          true,
+	}
+
+	flags := settings.NewService(fakeSettingStore{
+		values: map[string]string{
+			settings.KeyAccessMode:            settings.AccessModeOpen,
+			settings.KeyPreRegisterCouponCode: "LAUNCH2027",
+			settings.KeyLaunchPromoCouponCode: "OPENJAN2027",
+		},
+	}, nil)
+
+	// Member pre-register yang sudah aktif paket plus s/d 31 Jan tidak boleh klaim dobel.
+	preRegUser := &model.User{
+		Base:            model.Base{ID: "u-prereg"},
+		Email:           "prereg@test.id",
+		Tier:            model.TierPlus,
+		TierExpiresAt:   &fixedEnd,
+		EmailVerifiedAt: &verifiedAt,
+	}
+	prStore := &fakePreRegisterStore{coupon: openCoupon}
+	prSvc := NewPreRegisterService(flags, staticUserReader{user: preRegUser}, prStore, nil, newTestBilling(newFakeBillingStore(), payment.NewManual()), nil).(*preRegisterService)
+	prSvc.now = func() time.Time { return now }
+
+	st, err := prSvc.Status(context.Background(), "u-prereg", false)
+	if err != nil {
+		t.Fatalf("Status gagal: %v", err)
+	}
+	if !st.Claimed || st.ClaimedPlanName != "Pro (2 Akun)" || st.CouponCode != "OPENJAN2027" {
+		t.Fatalf("status open promo tidak sesuai: claimed=%v plan=%q code=%q", st.Claimed, st.ClaimedPlanName, st.CouponCode)
+	}
+
+	claimRes, err := prSvc.Claim(context.Background(), "u-prereg", dto.PreRegisterClaimRequest{PlanCode: model.TierBasic})
+	if err != nil {
+		t.Fatalf("Claim idempoten gagal: %v", err)
+	}
+	if !claimRes.AlreadyClaimed || claimRes.PlanCode != model.TierPlus {
+		t.Fatalf("member pre-register harus dapat AlreadyClaimed=true dengan plan plus, dapat: %+v", claimRes)
+	}
+}
+
+type fakeBannerStore struct {
+	EmailAccountStore
+	user *model.User
+}
+
+func (f fakeBannerStore) FindByID(context.Context, string) (*model.User, error) {
+	return f.user, nil
+}
+
+func TestEmailBannerRespectsBillingHideDaysThreshold(t *testing.T) {
+	now := time.Date(2027, 1, 26, 12, 0, 0, 0, time.UTC)
+	exp5Days := now.Add(5 * 24 * time.Hour)
+	exp3Days := now.Add(3 * 24 * time.Hour)
+
+	svc := NewEmailAccountService(fakeBannerStore{
+		user: &model.User{Base: model.Base{ID: "u1"}, Tier: model.TierPlus, TierExpiresAt: &exp5Days},
+	}, nil, "https://app.test").(*emailAccountService)
+	svc.now = func() time.Time { return now }
+
+	// Tanpa hideDays (default 0) -> sisa 5 hari masuk state "ending" (<= 7 hari).
+	bDefault, err := svc.Banner(context.Background(), "u1")
+	if err != nil || bDefault.State != "ending" {
+		t.Fatalf("default hideDays=0 sisa 5 hari harus ending, dapat state=%q err=%v", bDefault.State, err)
+	}
+
+	// Dengan hideDays=3 -> sisa 5 hari masih "normal".
+	svc.SetBillingHideDaysReader(func(context.Context) int { return 3 })
+	bHidden, err := svc.Banner(context.Background(), "u1")
+	if err != nil || bHidden.State != "normal" {
+		t.Fatalf("hideDays=3 sisa 5 hari harus normal, dapat state=%q err=%v", bHidden.State, err)
+	}
+
+	// Dengan hideDays=3 -> sisa 3 hari masuk "ending" dengan label Pro (2 Akun).
+	svc.store = fakeBannerStore{
+		user: &model.User{Base: model.Base{ID: "u1"}, Tier: model.TierPlus, TierExpiresAt: &exp3Days},
+	}
+	bH3, err := svc.Banner(context.Background(), "u1")
+	if err != nil || bH3.State != "ending" {
+		t.Fatalf("hideDays=3 sisa 3 hari harus ending, dapat state=%q err=%v", bH3.State, err)
+	}
+}

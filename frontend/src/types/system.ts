@@ -292,6 +292,10 @@ export type PublicStatus = {
   launch_at?: { wib: string; ny: string; utc: string }
   /** Ringkasan kuota promo pra-peluncuran bila kupon aktif. */
   pre_register_promo?: PreRegisterPromoSummary | null
+  /** Ambang hari penyembunyian sementara menu & checkout billing (0 = tampil penuh). */
+  billing_hide_until_days_left?: number
+  /** Ringkasan promo kupon fase Open wajib Discord bila aktif. */
+  launch_promo?: PreRegisterPromoSummary | null
   /** Site key Cloudflare Turnstile bila aktif di server. */
   turnstile_site_key?: string
   /** Tautan komunitas publik yang dikelola dari dashboard admin. */

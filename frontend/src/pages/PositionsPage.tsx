@@ -210,16 +210,16 @@ export default function PositionsPage() {
         description="Posisi berjalan, riwayat transaksi, dan sinyal terlewat"
       />
 
-      {/* --- Toolbar Akun Broker & Panel Filter (collapsible) -------------- */}
+      {/* --- Toolbar Akun Trading & Panel Filter (collapsible) ------------- */}
       <Card className="p-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-xs">
             <Label htmlFor="jurnal-akun" className="sr-only">
-              Akun Broker
+              Akun Trading
             </Label>
             <Select
               id="jurnal-akun"
-              aria-label="Akun Broker"
+              aria-label="Akun Trading"
               className="h-9 py-1.5 text-sm leading-normal"
               value={accountId}
               onChange={(event) => {
@@ -228,7 +228,7 @@ export default function PositionsPage() {
                 paginasiMobile.setPage(1)
               }}
             >
-              <option value="">Semua akun broker</option>
+              <option value="">Semua akun trading</option>
               {accountList.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {formatAccountOption(acc)}
@@ -484,7 +484,7 @@ export default function PositionsPage() {
           title={tab === 'aktif' ? 'Belum ada posisi berjalan' : 'Belum ada riwayat posisi'}
           description={
             tab === 'aktif'
-              ? 'Posisi muncul setelah sinyal dieksekusi pada akun broker Anda.'
+              ? 'Posisi muncul setelah sinyal dieksekusi pada akun trading Anda.'
               : 'Riwayat terisi begitu posisi ditutup oleh broker.'
           }
         />

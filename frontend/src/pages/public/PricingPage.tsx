@@ -35,12 +35,50 @@ export default function PricingPage() {
     staleTime: 30_000,
   })
   const accessMode = statusQuery.data ? resolveAccessMode(statusQuery.data) : 'open'
-  const inviteOnly = accessMode !== 'open'
+  const inviteOnly = accessMode === 'invite_only'
+  const hideProTier = (statusQuery.data?.billing_hide_until_days_left ?? 0) > 0
+  const discordUrl = statusQuery.data?.social_links?.discord
+  const activePublicPromo =
+    accessMode === 'pre_register'
+      ? statusQuery.data?.pre_register_promo
+      : accessMode === 'open'
+        ? statusQuery.data?.launch_promo
+        : null
+  const promoAudienceBadge =
+    accessMode === 'pre_register'
+      ? pickLang(lang, 'Pre-Register Only', 'Khusus Pre-Register')
+      : accessMode === 'open' && statusQuery.data?.launch_promo
+        ? pickLang(lang, 'Launch Promo', 'Promo Peluncuran')
+        : undefined
   const page = usePageContent('harga')
 
   const [selectedPlusCode, setSelectedPlusCode] = useState<Tier>('plus')
 
-  const plans = (plansQuery.data ?? []).filter((p) => p.code !== 'pioneer' && p.code !== 'ultimate')
+  const rawPlans = (plansQuery.data ?? []).filter((p) => p.code !== 'pioneer' && p.code !== 'ultimate')
+  // Gate 1: saat billing hide aktif, tampilkan hanya Free & Plus dengan harga $5 dicoret -> $0.
+  const plans = rawPlans.map((p) => {
+    if (hideProTier && p.code === 'basic' && !p.active_promo && activePublicPromo) {
+      return {
+        ...p,
+        active_promo: {
+          code: activePublicPromo.code,
+          badge: activePublicPromo.badge || pickLang(lang, '1st Month Free', 'Gratis Bulan ke-1'),
+          description: activePublicPromo.description,
+          discount_type: 'percent' as const,
+          discount_value: 100,
+          promo_price_usd_cents: 0,
+          allow_free_checkout: true,
+          max_redemptions: activePublicPromo.max_redemptions,
+          remaining_quota: activePublicPromo.remaining_quota,
+          ends_at: activePublicPromo.activation_ends_at ?? { utc: '', wib: '', ny: '' },
+          require_discord_link: true,
+          require_discord_member: true,
+          min_discord_age_days: 0,
+        },
+      }
+    }
+    return p
+  })
   const sections = page.data?.sections ?? []
   const faqSection = sections.find((section) => section.kind === 'faq')
   const noteSection = sections.find((section) => section.kind === 'callout')
@@ -170,17 +208,23 @@ export default function PricingPage() {
             lang={lang}
             selectedPlusCode={selectedPlusCode}
             onPlusVariantChange={setSelectedPlusCode}
+            hideProTier={hideProTier}
+            promoAudienceBadge={promoAudienceBadge}
+            hideRenewalSubtext={hideProTier}
+            discordUrl={discordUrl}
           />
         )}
       </div>
 
-      {/* Tabel perbandingan: 3 kolom (Free, Basic, Plus terpilih) dengan header sticky & popover penjelasan. */}
+      {/* Tabel perbandingan: Free, Plus, dan (bila tidak disembunyikan) Pro. */}
       {plans.length > 0 && (
         <PlanComparisonTable
           allPlans={plans}
           selectedPlusCode={selectedPlusCode}
           onPlusVariantChange={setSelectedPlusCode}
           inviteOnly={inviteOnly}
+          hideProTier={hideProTier}
+          discordUrl={discordUrl}
           lang={lang}
           title={comparisonSection?.title}
           lead={comparisonSection?.lead}

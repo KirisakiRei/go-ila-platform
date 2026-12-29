@@ -62,6 +62,13 @@ func EnvFromConfig(cfg *config.Config) func(key string) string {
 				return cfg.PreRegisterCouponCode
 			}
 			return "LAUNCH2027"
+		case KeyBillingHideUntilDaysLeft:
+			return strconv.Itoa(cfg.BillingHideUntilDaysLeft)
+		case KeyLaunchPromoCouponCode:
+			if cfg.LaunchPromoCouponCode != "" {
+				return cfg.LaunchPromoCouponCode
+			}
+			return "OFF"
 		// Bawaan NYALA agar tab ILA 3.0 tampil Under Development sampai admin siap merilis.
 		case KeyILA3UnderDevelopment:
 			return "true"

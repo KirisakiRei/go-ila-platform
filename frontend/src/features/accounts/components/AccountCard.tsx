@@ -28,6 +28,7 @@ import {
 } from '@/features/accounts/components/ConnectorHealthBadge'
 import { Mt5OneClickModal } from '@/features/accounts/components/Mt5OneClickModal'
 import { ManagedVpsPanel } from '@/features/accounts/components/ManagedVpsPanel'
+import { useSafeBillingHidden } from '@/lib/billing-visibility'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { canUseLocalConnector } from '@/lib/tier'
 import { accountApi } from '@/lib/api'
@@ -53,9 +54,10 @@ function Field({ label, value }: { label: string; value: string }) {
   )
 }
 
-/** AccountCard menampilkan satu akun broker beserta aksi yang tersedia. */
+/** AccountCard menampilkan satu akun trading beserta aksi yang tersedia. */
 export function AccountCard({ account }: { account: BrokerAccount }) {
   const { user } = useAuthContext()
+  const hideBilling = useSafeBillingHidden()
   const connectorAllowed = canUseLocalConnector(user?.tier ?? 'free')
   const qc = useQueryClient()
   const update = useUpdateAccount()
@@ -668,11 +670,13 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                 <Button size="sm" variant="outline" onClick={() => setModalKonektor(false)}>
                   Tutup
                 </Button>
-                <Button size="sm" asChild>
-                  <Link to="/langganan" onClick={() => setModalKonektor(false)}>
-                    Upgrade ke Basic
-                  </Link>
-                </Button>
+                {!hideBilling && (
+                  <Button size="sm" asChild>
+                    <Link to="/langganan" onClick={() => setModalKonektor(false)}>
+                      Upgrade ke Plus
+                    </Link>
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="flex w-full items-center justify-end gap-2">
@@ -812,7 +816,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
         <Modal
           open={konfirmasiHapus}
           onClose={() => setKonfirmasiHapus(false)}
-          title="Hapus Akun Broker?"
+          title="Hapus Akun Trading?"
           description={`Anda akan menghapus akun ${account.label} (${account.external_account_id || account.broker_type}) secara permanen.`}
           footer={
             <div className="flex justify-end gap-2">

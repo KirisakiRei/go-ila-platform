@@ -431,6 +431,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		subscriptionRepo: subscriptionRepo,
 	}
 	emailAccountService := service.NewEmailAccountService(emailAccountStore, auditRepo, cfg.EffectiveAppURL())
+	service.SetEmailAccountBillingHideDaysReader(emailAccountService, settingsService.BillingHideUntilDaysLeft)
 
 	adminAuthService := service.NewAdminAuthService(service.AdminAuthDeps{
 		Users:      userRepo,
@@ -694,6 +695,17 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Pembayaran ditutup selama mode undangan, memakai gerbang yang sama
 	// dengan pendaftaran dan uji coba.
 	service.SetBillingAccessGate(billingService, accessGate)
+	service.SetBillingVisibilityGate(
+		billingService,
+		settingsService.BillingHideUntilDaysLeft,
+		func(ctx context.Context) bool {
+			st, err := systemOpsService.Status(ctx)
+			if err != nil || st == nil || st.AccessMode != settings.AccessModeOpen || st.LaunchPromo == nil {
+				return false
+			}
+			return st.LaunchPromo.MaxRedemptions == 0 || st.LaunchPromo.RemainingQuota > 0
+		},
+	)
 	adminBillingService := service.NewAdminBillingService(billingRepo, adminAudit, billingService, registry.Fiat)
 	service.SetAdminBillingRegistry(adminBillingService, registry)
 	service.SetAdminBillingFX(adminBillingService, fxService)

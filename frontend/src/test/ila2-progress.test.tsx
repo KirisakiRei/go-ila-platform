@@ -695,7 +695,7 @@ describe('PengaturanPairModal', () => {
     )
 
     // Ringkasan multi-broker di atas wajib tampil.
-    expect(await screen.findByText('3 Akun Broker')).toBeInTheDocument()
+    expect(await screen.findByText('3 Akun Trading')).toBeInTheDocument()
     expect(screen.getByText('1 Eksekusi Aktif')).toBeInTheDocument()
 
     // Semua accordion tertutup secara default sehingga daftar cycle belum terbuka.

@@ -51,6 +51,12 @@ const (
 	KeyLaunchAt = "LAUNCH_AT"
 	// KeyPreRegisterCouponCode menetapkan kode kupon gratis 1 bulan untuk lobby pra-peluncuran.
 	KeyPreRegisterCouponCode = "PRE_REGISTER_COUPON_CODE"
+	// KeyBillingHideUntilDaysLeft menyembunyikan menu Langganan & checkout berbayar
+	// sementara selama masa promo awal sampai sisa masa aktif <= N hari (0 = selalu tampil).
+	KeyBillingHideUntilDaysLeft = "BILLING_HIDE_UNTIL_DAYS_LEFT"
+	// KeyLaunchPromoCouponCode menetapkan kode kupon gratis fase Open (mis. OPENJAN2027).
+	// Isi OFF atau NONE untuk menonaktifkan promo fase Open.
+	KeyLaunchPromoCouponCode = "LAUNCH_PROMO_COUPON_CODE"
 )
 
 // Nilai sah untuk KeyAccessMode.
@@ -96,6 +102,8 @@ var Catalog = []Definition{
 	{KeyAccessMode, "Mode Akses Platform", "Tiga tahap rilis: invite_only (hanya undangan), pre_register (daftar akun + klaim slot 1 Jan di Lobby), atau open (terbuka penuh).", KindString, 0, 0, true},
 	{KeyLaunchAt, "Jadwal Peluncuran (RFC3339)", "Waktu auto-launch dari pre_register ke open (mis. 2027-01-01T00:00:00+07:00).", KindString, 0, 0, true},
 	{KeyPreRegisterCouponCode, "Kode Kupon Pre-Register", "Kode kupon $0 (AllowFreeCheckout) yang dipakai pendaftar di Pre-Launch Lobby.", KindString, 0, 0, false},
+	{KeyBillingHideUntilDaysLeft, "Sembunyikan Billing Hingga H-N", "Jika > 0 (mis. 3), menu Langganan & checkout berbayar disembunyikan sampai sisa masa aktif <= N hari dan halaman publik menyembunyikan paket Pro. Set 0 untuk membuka penuh.", KindInt, 0, 31, true},
+	{KeyLaunchPromoCouponCode, "Kode Kupon Promo Launch (Open)", "Kode kupon $0 (AllowFreeCheckout) untuk promo fase Open wajib Discord (isi OFF atau NONE untuk menonaktifkan).", KindString, 0, 0, false},
 	{KeyILA3UnderDevelopment, "ILA 3.0 mode pengembangan", "Bila nyala, tab ILA 3.0 di Radar & Sinyal menampilkan status Under Development, saklar aktivasi ILA 3.0 dikunci, dan eksekusi ILA 3.0 ditahan untuk user biasa.", KindBool, 0, 0, true},
 }
 
@@ -250,6 +258,24 @@ func (s *Service) PreRegisterCouponCode(ctx context.Context) string {
 	return strings.ToUpper(strings.TrimSpace(s.raw(ctx, KeyPreRegisterCouponCode)))
 }
 
+// BillingHideUntilDaysLeft mengembalikan ambang hari penyembunyian billing (0..31).
+// Nilai 0 berarti billing selalu tampil normal.
+func (s *Service) BillingHideUntilDaysLeft(ctx context.Context) int {
+	return s.Int(ctx, KeyBillingHideUntilDaysLeft, 0)
+}
+
+// LaunchPromoCouponCode mengembalikan kode kupon promo fase Open dalam huruf besar.
+// Nilai OFF, NONE, atau "-" dianggap nonaktif (string kosong).
+func (s *Service) LaunchPromoCouponCode(ctx context.Context) string {
+	code := strings.ToUpper(strings.TrimSpace(s.raw(ctx, KeyLaunchPromoCouponCode)))
+	switch code {
+	case "", "OFF", "NONE", "-":
+		return ""
+	default:
+		return code
+	}
+}
+
 // EffectiveAccessMode mengembalikan mode akses aktif saat ini dengan auto-launch.
 func (s *Service) EffectiveAccessMode(ctx context.Context) string {
 	return s.EffectiveAccessModeAt(ctx, s.now())
@@ -384,7 +410,7 @@ func Validate(key, value string) error {
 			if _, err := time.Parse(time.RFC3339, value); err != nil {
 				return ErrBadValue
 			}
-		case KeyPreRegisterCouponCode:
+		case KeyPreRegisterCouponCode, KeyLaunchPromoCouponCode:
 			if len(value) > 40 {
 				return ErrOutOfRange
 			}

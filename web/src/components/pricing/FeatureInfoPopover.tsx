@@ -11,10 +11,14 @@ export type FeatureInfoPopoverProps = {
   title: string
   /** Penjelasan cara kerja fitur (format ASD-STE100). */
   description: string
-  /** Tautan opsional ke halaman dokumentasi/bantuan terkait. */
+  /** Tautan opsional ke halaman dokumentasi/bantuan atau tautan eksternal (mis. Discord). */
   learnMoreHref?: string
-  /** Label tautan opsional ("Pelajari lebih lanjut" / "Learn more"). */
+  /** Label tautan opsional ("Pelajari lebih lanjut" / "Gabung Discord"). */
   learnMoreLabel?: string
+  /** Buka tautan di tab baru sebagai anchor eksternal. */
+  learnMoreExternal?: boolean
+  /** Tampilkan tautan sebagai link teks atau tombol ringkas. */
+  learnMoreVariant?: 'link' | 'button'
   /** Apakah fitur termasuk di paket ini (menentukan kontras teks trigger). */
   included?: boolean
   /** Menentukan kontras garis bawah & teks trigger pada permukaan gelap/terang. */
@@ -33,6 +37,8 @@ export function FeatureInfoPopover({
   description,
   learnMoreHref,
   learnMoreLabel = 'Pelajari lebih lanjut',
+  learnMoreExternal = false,
+  learnMoreVariant = 'link',
   included = true,
   isDark = false,
   triggerClassName,
@@ -160,22 +166,40 @@ export function FeatureInfoPopover({
           role="region"
           aria-label={title}
           className={cn(
-            'absolute z-50 w-[288px] max-w-[calc(100vw-2rem)] rounded-xl border border-white/12 bg-[#141418] p-4 text-left text-white shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]',
-            placement.vertical === 'top' ? 'bottom-full mb-2.5' : 'top-full mt-2.5',
+            'absolute z-50 w-[292px] max-w-[calc(100vw-2rem)]',
+            placement.vertical === 'top' ? 'bottom-full pb-2.5' : 'top-full pt-2.5',
             placement.align === 'right' ? 'right-0' : 'left-0',
           )}
         >
-          <p className="text-[13px] font-semibold leading-snug text-white">{title}</p>
-          <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-300">{description}</p>
-          {learnMoreHref ? (
-            <Link
-              to={learnMoreHref}
-              onClick={() => setOpen(false)}
-              className="mt-2.5 inline-flex items-center text-[12.5px] font-medium text-emerald-400 transition-colors hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:rounded-sm"
-            >
-              {learnMoreLabel}
-            </Link>
-          ) : null}
+          <div className="rounded-xl border border-white/12 bg-[#141418] p-4 text-left text-white shadow-[0_18px_40px_-14px_rgba(0,0,0,0.65)]">
+            <p className="text-[13px] font-semibold leading-snug text-white">{title}</p>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-zinc-300">{description}</p>
+            {learnMoreHref ? (
+              learnMoreExternal ? (
+                <a
+                  href={learnMoreHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setOpen(false)}
+                  className={cn(
+                    learnMoreVariant === 'button'
+                      ? 'mt-3 inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-[12px] font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/30 transition-colors hover:bg-emerald-500/25 hover:text-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70'
+                      : 'mt-2.5 inline-flex items-center text-[12.5px] font-medium text-emerald-400 transition-colors hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:rounded-sm',
+                  )}
+                >
+                  {learnMoreLabel}
+                </a>
+              ) : (
+                <Link
+                  to={learnMoreHref}
+                  onClick={() => setOpen(false)}
+                  className="mt-2.5 inline-flex items-center text-[12.5px] font-medium text-emerald-400 transition-colors hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60 focus-visible:rounded-sm"
+                >
+                  {learnMoreLabel}
+                </Link>
+              )
+            ) : null}
+          </div>
         </div>
       ) : null}
     </span>

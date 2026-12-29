@@ -68,6 +68,20 @@ func NewPreRegisterService(
 	}
 }
 
+func (s *preRegisterService) activePromoCouponCode(ctx context.Context, mode string) string {
+	if s.flags == nil {
+		return ""
+	}
+	switch mode {
+	case settings.AccessModePreRegister:
+		return s.flags.PreRegisterCouponCode(ctx)
+	case settings.AccessModeOpen:
+		return s.flags.LaunchPromoCouponCode(ctx)
+	default:
+		return ""
+	}
+}
+
 func (s *preRegisterService) Status(ctx context.Context, userID string, refreshDiscord bool) (*dto.PreRegisterStatusResponse, error) {
 	now := s.now()
 	user, err := s.users.FindByID(ctx, userID)
@@ -84,7 +98,7 @@ func (s *preRegisterService) Status(ctx context.Context, userID string, refreshD
 			p := dto.NewTimePair(t)
 			launchAtPair = &p
 		}
-		couponCode = s.flags.PreRegisterCouponCode(ctx)
+		couponCode = s.activePromoCouponCode(ctx, mode)
 	}
 
 	resp := &dto.PreRegisterStatusResponse{
@@ -104,39 +118,44 @@ func (s *preRegisterService) Status(ctx context.Context, userID string, refreshD
 	var coupon *model.Coupon
 	if couponCode != "" && s.store != nil {
 		if found, cErr := s.store.FindCouponByCode(ctx, couponCode); cErr == nil && found != nil && found.IsActive && found.AllowFreeCheckout {
-			coupon = found
-			resp.CouponConfigured = true
-			resp.CouponCode = found.Code
-			resp.PromoBadge = found.PromoBadge
-			resp.PromoDescription = found.Description
-			resp.MaxRedemptions = found.MaxRedemptions
-			if found.ActivationStartsAt != nil && !found.ActivationStartsAt.IsZero() {
-				p := dto.NewTimePair(*found.ActivationStartsAt)
-				resp.ActivationStartsAt = &p
-			}
-			if found.ActivationEndsAt != nil && !found.ActivationEndsAt.IsZero() {
-				p := dto.NewTimePair(*found.ActivationEndsAt)
-				resp.ActivationEndsAt = &p
-			}
-			if found.MaxRedemptions > 0 {
-				if used, uErr := s.store.CountRedemptions(ctx, found.ID); uErr == nil {
-					rem := found.MaxRedemptions - int(used)
-					if rem < 0 {
-						rem = 0
-					}
-					resp.RemainingQuota = rem
+			withinWindow := (found.StartsAt.IsZero() || !now.Before(found.StartsAt)) &&
+				(found.EndsAt.IsZero() || !now.After(found.EndsAt))
+			if withinWindow {
+				coupon = found
+				resp.CouponConfigured = true
+				resp.CouponCode = found.Code
+				resp.PromoBadge = found.PromoBadge
+				resp.PromoDescription = found.Description
+				resp.MaxRedemptions = found.MaxRedemptions
+				if found.ActivationStartsAt != nil && !found.ActivationStartsAt.IsZero() {
+					p := dto.NewTimePair(*found.ActivationStartsAt)
+					resp.ActivationStartsAt = &p
 				}
-			}
-			if userUsed, uErr := s.store.CountUserRedemptions(ctx, found.ID, userID); uErr == nil && userUsed > 0 {
-				resp.Claimed = true
+				if found.ActivationEndsAt != nil && !found.ActivationEndsAt.IsZero() {
+					p := dto.NewTimePair(*found.ActivationEndsAt)
+					resp.ActivationEndsAt = &p
+				}
+				if found.MaxRedemptions > 0 {
+					if used, uErr := s.store.CountRedemptions(ctx, found.ID); uErr == nil {
+						rem := found.MaxRedemptions - int(used)
+						if rem < 0 {
+							rem = 0
+						}
+						resp.RemainingQuota = rem
+					}
+				}
+				if userUsed, uErr := s.store.CountUserRedemptions(ctx, found.ID, userID); uErr == nil && userUsed > 0 {
+					resp.Claimed = true
+				}
 			}
 		}
 	}
 
-	// Cek langganan terjadwal atau aktif saat ini (mendukung idempoten & display slot terkunci).
+	// Cek langganan terjadwal atau aktif saat ini (mendukung idempoten, display slot terkunci,
+	// dan mencegah klaim dobel di fase Open bagi member yang sudah punya paket aktif/pre-register).
 	if s.store != nil {
 		if sub, sErr := s.store.ActiveSubscription(ctx, userID); sErr == nil && sub != nil {
-			if resp.Claimed || (sub.CurrentPeriodStart.After(now) && !isFreeTier(sub.PlanCode)) {
+			if resp.Claimed || (!isFreeTier(sub.PlanCode) && (sub.CurrentPeriodStart.After(now) || sub.CurrentPeriodEnd.After(now))) {
 				resp.Claimed = true
 				resp.ClaimedPlanCode = sub.PlanCode
 				resp.ClaimedPlanName = preRegisterPlanLabel(sub.PlanCode)
@@ -147,12 +166,15 @@ func (s *preRegisterService) Status(ctx context.Context, userID string, refreshD
 			}
 		}
 	}
-	if !resp.Claimed && user.TierStartedAt != nil && user.TierStartedAt.After(now) && !isFreeTier(user.Tier) {
+	if !resp.Claimed && !isFreeTier(user.Tier) && user.Tier != model.TierPioneer &&
+		((user.TierStartedAt != nil && user.TierStartedAt.After(now)) || (user.TierExpiresAt != nil && user.TierExpiresAt.After(now))) {
 		resp.Claimed = true
 		resp.ClaimedPlanCode = user.Tier
 		resp.ClaimedPlanName = preRegisterPlanLabel(user.Tier)
-		ps := dto.NewTimePair(*user.TierStartedAt)
-		resp.ClaimedPeriodStart = &ps
+		if user.TierStartedAt != nil {
+			ps := dto.NewTimePair(*user.TierStartedAt)
+			resp.ClaimedPeriodStart = &ps
+		}
 		if user.TierExpiresAt != nil {
 			pe := dto.NewTimePair(*user.TierExpiresAt)
 			resp.ClaimedPeriodEnd = &pe
@@ -206,28 +228,31 @@ func (s *preRegisterService) Claim(ctx context.Context, userID string, req dto.P
 	now := s.now()
 	planCode := strings.ToLower(strings.TrimSpace(req.PlanCode))
 	if planCode == "" {
-		return nil, validation("pilih paket Plus terlebih dahulu")
+		return nil, validation("pilih paket terlebih dahulu")
 	}
 
 	mode := settings.AccessModeInviteOnly
 	couponCode := ""
 	if s.flags != nil {
 		mode = s.flags.EffectiveAccessModeAt(ctx, now)
-		couponCode = s.flags.PreRegisterCouponCode(ctx)
+		couponCode = s.activePromoCouponCode(ctx, mode)
 	}
 	if mode == settings.AccessModeInviteOnly {
 		return nil, ErrInviteOnly
 	}
 	if couponCode == "" || s.store == nil {
-		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("kupon pra-peluncuran belum dikonfigurasi"))
+		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("promo gratis saat ini belum dikonfigurasi"))
 	}
 
 	coupon, err := s.store.FindCouponByCode(ctx, couponCode)
 	if err != nil || coupon == nil || !coupon.IsActive || !coupon.AllowFreeCheckout {
-		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("promo pra-peluncuran sedang tidak aktif"))
+		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("promo gratis sedang tidak aktif"))
+	}
+	if (!coupon.StartsAt.IsZero() && now.Before(coupon.StartsAt)) || (!coupon.EndsAt.IsZero() && now.After(coupon.EndsAt)) {
+		return nil, errors.Join(apperror.ErrServiceUnavailable, errors.New("periode klaim promo gratis sudah berakhir"))
 	}
 
-	// Validasi pilihan paket ada di daftar yang diizinkan kupon pre-register (mis. plus atau plus_3).
+	// Validasi pilihan paket ada di daftar yang diizinkan kupon aktif.
 	allowed := parseAllowedPlansList(coupon.AppliesToPlans)
 	validPlan := false
 	for _, a := range allowed {
@@ -237,7 +262,29 @@ func (s *preRegisterService) Claim(ctx context.Context, userID string, req dto.P
 		}
 	}
 	if !validPlan {
-		return nil, validation("paket ini tidak termasuk dalam promo pra-peluncuran")
+		return nil, validation("paket ini tidak termasuk dalam promo saat ini")
+	}
+
+	// Cegah klaim dobel: bila user sudah punya paket berbayar aktif/terjadwal (mis. member
+	// pre-register yang sudah mengunci Pro 2 Akun), kembalikan status paketnya.
+	if user, uErr := s.users.FindByID(ctx, userID); uErr == nil && user != nil &&
+		!isFreeTier(user.Tier) && user.Tier != model.TierPioneer &&
+		((user.TierStartedAt != nil && user.TierStartedAt.After(now)) || (user.TierExpiresAt != nil && user.TierExpiresAt.After(now))) {
+		status, sErr := s.Status(ctx, userID, false)
+		if sErr != nil {
+			return nil, sErr
+		}
+		claimedCode := status.ClaimedPlanCode
+		if claimedCode == "" {
+			claimedCode = user.Tier
+		}
+		return &dto.PreRegisterClaimResponse{
+			AlreadyClaimed: true,
+			PlanCode:       claimedCode,
+			PlanName:       preRegisterPlanLabel(claimedCode),
+			PeriodStart:    status.ClaimedPeriodStart,
+			PeriodEnd:      status.ClaimedPeriodEnd,
+		}, nil
 	}
 
 	// Idempoten: jika user sudah pernah klaim kupon ini, kembalikan status slot yang sudah terkunci.
@@ -307,18 +354,12 @@ func resolvePlanMaxAccounts(plan dto.PublicPlan) int {
 }
 
 func preRegisterPlanLabel(code string) string {
-	switch strings.ToLower(strings.TrimSpace(code)) {
-	case "plus":
-		return "Plus (2 Akun)"
-	case "plus_3":
-		return "Plus (3 Akun)"
-	case "plus_5":
-		return "Plus (5 Akun)"
-	case "plus_10":
-		return "Plus (10 Akun)"
-	case "basic":
-		return "Basic"
-	default:
-		return strings.ToUpper(strings.TrimSpace(code))
+	normalized := strings.ToLower(strings.TrimSpace(code))
+	if normalized == "" {
+		return ""
 	}
+	if label := model.TierDisplayName(normalized); label != normalized {
+		return label
+	}
+	return strings.ToUpper(normalized)
 }

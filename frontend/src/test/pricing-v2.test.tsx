@@ -22,17 +22,17 @@ const SAMPLE_PLANS: PublicPlan[] = [
   },
   {
     code: 'basic',
-    name: 'Basic',
-    description: 'Basic',
-    price_usd_cents: 300,
-    compare_at_usd_cents: 500,
-    discount_percent: 40,
+    name: 'Plus',
+    description: 'Plus',
+    price_usd_cents: 500,
+    compare_at_usd_cents: 900,
+    discount_percent: 44,
     interval: 'monthly',
     ila3_coming_soon: false,
     active: true,
     features: {
       account_limit: '1',
-      max_symbols: '5',
+      max_symbols: '30',
       auto_execute: 'true',
       max_daily_trades: '-1',
       local_connector: 'true',
@@ -41,51 +41,51 @@ const SAMPLE_PLANS: PublicPlan[] = [
   },
   {
     code: 'plus',
-    name: 'Plus (2 Akun)',
-    description: 'Plus 2',
-    price_usd_cents: 500,
-    compare_at_usd_cents: 900,
-    discount_percent: 44,
+    name: 'Pro (2 Akun)',
+    description: 'Pro 2',
+    price_usd_cents: 1200,
+    compare_at_usd_cents: 1900,
+    discount_percent: 37,
     interval: 'monthly',
     ila3_coming_soon: true,
     active: true,
-    features: { account_limit: '2', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '50' },
+    features: { account_limit: '2', max_symbols: '30', max_symbols_ila3: '30', ai_daily_quota: '35' },
   },
   {
     code: 'plus_3',
-    name: 'Plus (3 Akun)',
-    description: 'Plus 3',
-    price_usd_cents: 700,
-    compare_at_usd_cents: 1200,
-    discount_percent: 42,
+    name: 'Pro (3 Akun)',
+    description: 'Pro 3',
+    price_usd_cents: 1600,
+    compare_at_usd_cents: 2500,
+    discount_percent: 36,
     interval: 'monthly',
     ila3_coming_soon: true,
     active: true,
-    features: { account_limit: '3', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '50' },
+    features: { account_limit: '3', max_symbols: '30', max_symbols_ila3: '30', ai_daily_quota: '35' },
   },
   {
     code: 'plus_5',
-    name: 'Plus (5 Akun)',
-    description: 'Plus 5',
-    price_usd_cents: 1000,
-    compare_at_usd_cents: 1800,
-    discount_percent: 44,
+    name: 'Pro (5 Akun)',
+    description: 'Pro 5',
+    price_usd_cents: 2400,
+    compare_at_usd_cents: 3900,
+    discount_percent: 38,
     interval: 'monthly',
     ila3_coming_soon: false,
     active: true,
-    features: { account_limit: '5', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '50' },
+    features: { account_limit: '5', max_symbols: '30', max_symbols_ila3: '30', ai_daily_quota: '35' },
   },
   {
     code: 'plus_10',
-    name: 'Plus (10 Akun)',
-    description: 'Plus 10',
-    price_usd_cents: 1700,
-    compare_at_usd_cents: 3000,
-    discount_percent: 43,
+    name: 'Pro (10 Akun)',
+    description: 'Pro 10',
+    price_usd_cents: 4200,
+    compare_at_usd_cents: 6900,
+    discount_percent: 39,
     interval: 'monthly',
     ila3_coming_soon: false,
     active: true,
-    features: { account_limit: '10', max_symbols: '-1', max_symbols_ila3: '-1', ai_daily_quota: '50' },
+    features: { account_limit: '10', max_symbols: '30', max_symbols_ila3: '30', ai_daily_quota: '35' },
   },
 ]
 
@@ -105,30 +105,32 @@ describe('PricingCardGrid (Plan 35)', () => {
       </MemoryRouter>,
     )
 
-    // Default Plus 2 akun ($5, coret $9, Hemat 44%, ILA 3.0 coming soon)
+    // Default Pro 2 akun ($12, coret $19, Hemat 37%)
     expect(screen.getByRole('heading', { name: 'Free' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Basic' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Plus' })).toBeInTheDocument()
-    expect(screen.getByText('5 pair di strategi ILA 2.0')).toBeInTheDocument()
-    expect(screen.getByText('Asisten ILA AI (15 pertanyaan/hari)')).toBeInTheDocument()
-    expect(screen.getByText('Asisten ILA AI (50 pertanyaan/hari)')).toBeInTheDocument()
-    expect(screen.getByText('2 akun broker aktif')).toBeInTheDocument()
-    expect(screen.getByText('Strategi ILA 3.0 (akses awal)')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Pro' })).toBeInTheDocument()
+    expect(screen.getByText('30 pair di strategi ILA 2.0')).toBeInTheDocument()
+    expect(screen.getByText('30 pair di strategi ILA 2.0 & 3.0')).toBeInTheDocument()
+    expect(screen.getByText('Discord ILA AI')).toBeInTheDocument()
+    expect(screen.getByText('Private ILA AI (15 pertanyaan/hari)')).toBeInTheDocument()
+    expect(screen.getByText('Private ILA AI (35 pertanyaan/hari)')).toBeInTheDocument()
+    expect(screen.getByText('2 Akun Trading aktif')).toBeInTheDocument()
+    expect(screen.getAllByText('Strategi ILA 3.0').length).toBeGreaterThan(0)
 
-    // Klik fitur membuka popover penjelasan ASD-STE100 dan Escape menutupnya
-    fireEvent.click(screen.getByRole('button', { name: '5 pair di strategi ILA 2.0' }))
+    // Klik fitur membuka popover penjelasan dan Escape menutupnya
+    fireEvent.click(screen.getByRole('button', { name: '30 pair di strategi ILA 2.0' }))
     expect(screen.getByText('Pantau pair sesuai pilihan Anda')).toBeInTheDocument()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByText('Pantau pair sesuai pilihan Anda')).not.toBeInTheDocument()
 
-    // Pindah ke tab 10 akun ($17, coret $30, Hemat 43%, ILA 3.0 aktif)
-    fireEvent.click(screen.getByRole('tab', { name: 'Plus 10 akun' }))
-    expect(screen.getByText('10 akun broker aktif')).toBeInTheDocument()
-    expect(screen.getByText('Hemat 43%')).toBeInTheDocument()
-    expect(screen.getByText('Strategi ILA 3.0 (semua pair)')).toBeInTheDocument()
+    // Pindah ke tab 10 akun ($42, coret $69, Hemat 39%, Bonus 2 Slot VPS aktif)
+    fireEvent.click(screen.getByRole('tab', { name: 'Pro 10 akun' }))
+    expect(screen.getByText('10 Akun Trading aktif')).toBeInTheDocument()
+    expect(screen.getByText('Hemat 39%')).toBeInTheDocument()
+    expect(screen.getByText('Bonus 2 Slot VPS (sesuai ketersediaan)')).toBeInTheDocument()
   })
 
-  it('renders PlanComparisonTable with grouped rows and syncs Plus selector', () => {
+  it('renders PlanComparisonTable with grouped rows and syncs Pro selector', () => {
     const onPlusChange = vi.fn()
     render(
       <MemoryRouter>
@@ -140,14 +142,15 @@ describe('PricingCardGrid (Plan 35)', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Sinyal & Strategi')).toBeInTheDocument()
-    expect(screen.getByText('Eksekusi & Akun Broker')).toBeInTheDocument()
-    expect(screen.getByText('Notifikasi & Asisten AI')).toBeInTheDocument()
-    expect(screen.getByText('5 pair')).toBeInTheDocument()
-    expect(screen.getByText('15 / hari')).toBeInTheDocument()
-    expect(screen.getByText('50 / hari')).toBeInTheDocument()
+    expect(screen.getByText('ILA Signal')).toBeInTheDocument()
+    expect(screen.getByText('ILA Auto Trade')).toBeInTheDocument()
+    expect(screen.getByText('ILA AI')).toBeInTheDocument()
+    expect(screen.getByText('Mentorship & Perks')).toBeInTheDocument()
+    expect(screen.getByText('30 pair (ILA 2.0)')).toBeInTheDocument()
+    expect(screen.getByText('Private (15/hari)')).toBeInTheDocument()
+    expect(screen.getByText('Private (35/hari)')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Plus 5 akun' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Pro 5 akun' }))
     expect(onPlusChange).toHaveBeenCalledWith('plus_5')
   })
 
@@ -165,13 +168,13 @@ describe('PricingCardGrid (Plan 35)', () => {
       </MemoryRouter>,
     )
 
-    // Basic < Plus -> Pindah ke Basic (downgrade)
-    fireEvent.click(screen.getByRole('button', { name: /Pindah ke Basic/i }))
+    // Plus (basic) < Pro (plus) -> Pindah ke Plus (downgrade)
+    fireEvent.click(screen.getByRole('button', { name: /Pindah ke Plus/i }))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: 'basic' }), 'downgrade')
 
-    // Plus 5 > Plus -> Upgrade
-    fireEvent.click(screen.getByRole('tab', { name: 'Plus 5 akun' }))
-    fireEvent.click(screen.getByRole('button', { name: /Upgrade ke Plus/i }))
+    // Pro 5 > Pro 2 -> Upgrade
+    fireEvent.click(screen.getByRole('tab', { name: 'Pro 5 akun' }))
+    fireEvent.click(screen.getByRole('button', { name: /Upgrade ke Pro/i }))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: 'plus_5' }), 'upgrade')
   })
 

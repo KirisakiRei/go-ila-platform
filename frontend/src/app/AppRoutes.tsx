@@ -6,7 +6,8 @@ import { AdminIdleGuard } from '@/features/admin/components/AdminIdleGuard'
 import { RequireAdminPermission } from '@/features/admin/components/RequireAdminPermission'
 import { useAdminAuth } from '@/features/admin/admin-auth-context'
 import { resolveSafeNextPath, useAuthContext } from '@/features/auth/hooks/use-auth'
-import { isAppSubdomainHost } from '@/lib/platform'
+import { isBillingHiddenForUser } from '@/lib/billing-visibility'
+import { isAppSubdomainHost, isNativeConnectorApp } from '@/lib/platform'
 import { useAccessMode } from '@/lib/use-invite-only'
 import ApprovePage from '@/pages/ApprovePage'
 import DashboardPage from '@/pages/DashboardPage'
@@ -137,6 +138,19 @@ function RedirectIfAdmin({ children }: { children: ReactNode }) {
 function HalamanNonPioneer({ children }: { children: ReactNode }) {
   const { user } = useAuthContext()
   if (user?.tier === 'pioneer') {
+    return <Navigate to="/dashboard" replace />
+  }
+  return <>{children}</>
+}
+
+/** Mengunci /langganan & /langganan/bayar saat billing sedang disembunyikan (tetap izinkan riwayat & invoice). */
+function HalamanBillingTersedia({ children }: { children: ReactNode }) {
+  const { user } = useAuthContext()
+  const { status, isLoading } = useAccessMode()
+  if (isLoading) {
+    return <FullPageLoading label="Memuat…" />
+  }
+  if (isBillingHiddenForUser(user, status, { nativeApp: isNativeConnectorApp() })) {
     return <Navigate to="/dashboard" replace />
   }
   return <>{children}</>
@@ -538,11 +552,11 @@ export function AppRoutes() {
           path="/langganan"
           element={
             <RequireAuth>
-              <HalamanNonPioneer>
+              <HalamanBillingTersedia>
                 <ShellPage>
                   <BillingPage />
                 </ShellPage>
-              </HalamanNonPioneer>
+              </HalamanBillingTersedia>
             </RequireAuth>
           }
         />
@@ -574,11 +588,11 @@ export function AppRoutes() {
           path="/langganan/bayar"
           element={
             <RequireAuth>
-              <HalamanNonPioneer>
+              <HalamanBillingTersedia>
                 <ShellPage>
                   <CheckoutPage />
                 </ShellPage>
-              </HalamanNonPioneer>
+              </HalamanBillingTersedia>
             </RequireAuth>
           }
         />

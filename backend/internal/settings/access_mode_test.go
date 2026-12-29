@@ -71,4 +71,46 @@ func TestValidateAccessModeDanLaunchAt(t *testing.T) {
 	if err := Validate(KeyLaunchAt, "besok"); err == nil {
 		t.Fatal("LAUNCH_AT bukan RFC3339 harus ditolak")
 	}
+	if err := Validate(KeyBillingHideUntilDaysLeft, "3"); err != nil {
+		t.Fatalf("BILLING_HIDE_UNTIL_DAYS_LEFT=3 harus valid: %v", err)
+	}
+	if err := Validate(KeyBillingHideUntilDaysLeft, "0"); err != nil {
+		t.Fatalf("BILLING_HIDE_UNTIL_DAYS_LEFT=0 harus valid: %v", err)
+	}
+	if err := Validate(KeyBillingHideUntilDaysLeft, "32"); err == nil {
+		t.Fatal("BILLING_HIDE_UNTIL_DAYS_LEFT=32 harus ditolak")
+	}
+	if err := Validate(KeyLaunchPromoCouponCode, "OPENJAN2027"); err != nil {
+		t.Fatalf("LAUNCH_PROMO_COUPON_CODE harus valid: %v", err)
+	}
+}
+
+func TestBillingHideAndLaunchPromoHelpers(t *testing.T) {
+	svc := NewService(
+		storeTetap{nilai: map[string]string{
+			KeyBillingHideUntilDaysLeft: "3",
+			KeyLaunchPromoCouponCode:    " openjan2027 ",
+		}},
+		EnvFromConfig(&config.Config{}),
+	)
+	if got := svc.BillingHideUntilDaysLeft(context.Background()); got != 3 {
+		t.Fatalf("BillingHideUntilDaysLeft = %d, ingin 3", got)
+	}
+	if got := svc.LaunchPromoCouponCode(context.Background()); got != "OPENJAN2027" {
+		t.Fatalf("LaunchPromoCouponCode = %q, ingin OPENJAN2027", got)
+	}
+
+	svcOff := NewService(
+		storeTetap{nilai: map[string]string{
+			KeyBillingHideUntilDaysLeft: "0",
+			KeyLaunchPromoCouponCode:    "OFF",
+		}},
+		EnvFromConfig(&config.Config{}),
+	)
+	if got := svcOff.BillingHideUntilDaysLeft(context.Background()); got != 0 {
+		t.Fatalf("BillingHideUntilDaysLeft = %d, ingin 0", got)
+	}
+	if got := svcOff.LaunchPromoCouponCode(context.Background()); got != "" {
+		t.Fatalf("LaunchPromoCouponCode OFF = %q, ingin kosong", got)
+	}
 }
