@@ -264,7 +264,7 @@ export function PreRegisterSection({
                 to="/legal/risk"
                 className="text-zinc-200 underline underline-offset-4 hover:text-white"
               >
-                {pickLang(lang, 'Read risk disclosure', 'Baca pengungkapan risiko')}
+                {pickLang(lang, 'Read Risk Disclaimer', 'Baca Disclaimer Risiko')}
               </Link>
               .
             </p>

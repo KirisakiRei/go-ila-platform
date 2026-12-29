@@ -396,7 +396,7 @@ export default function FeaturesPage() {
         <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
           <div className="rounded-2xl border border-zinc-200 bg-[#fafafa] p-6">
             <p className="text-[13px] font-semibold text-[#09090b]">
-              {pickLang(lang, 'Risk disclosure', 'Transparansi risiko')}
+              {pickLang(lang, 'Risk Disclaimer', 'Disclaimer Risiko')}
             </p>
             <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-[#52525b]">
               {pickLang(

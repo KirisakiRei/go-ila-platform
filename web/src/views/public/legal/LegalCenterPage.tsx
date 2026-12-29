@@ -245,7 +245,7 @@ function LegalHubPage({ lang, isAppPanel }: { lang: PublicLang; isAppPanel: bool
             {page.data?.lead ||
               (isEN
                 ? 'All terms of service, privacy policy, trading risk disclosures, refund terms, and fair use rules for Imaginary Liquidity are openly available here.'
-                : 'Seluruh syarat penggunaan, kebijakan privasi, pengungkapan risiko trading, kebijakan pengembalian dana, dan aturan penggunaan wajar Imaginary Liquidity tersedia terbuka di sini.')}
+                : 'Seluruh syarat penggunaan, kebijakan privasi, disclaimer risiko trading, kebijakan pengembalian dana, dan aturan penggunaan wajar Imaginary Liquidity tersedia terbuka di sini.')}
           </p>
         </header>
 
