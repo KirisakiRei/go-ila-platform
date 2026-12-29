@@ -458,6 +458,7 @@ func (w *accountWorker) sendHeartbeat(ctx context.Context) {
 
 	hbResp, _, err := w.api.Heartbeat(ctx, dto.ConnectorHeartbeatRequest{
 		DeviceName:         w.api.devName,
+		ClientVersion:      w.api.clientVersion,
 		BrokerLogin:        w.acc.CTraderAccountID,
 		BrokerServer:       w.acc.BrokerType,
 		LatencyMS:          brokerPingMS,

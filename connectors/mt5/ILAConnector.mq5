@@ -326,8 +326,8 @@ void SendHeartbeat(const bool includeSymbols)
    g_lastLatencyMS = brokerPingMS;
 
    string body = StringFormat(
-      "{\"device_name\":\"MT5-%I64d\",\"broker_login\":\"%I64d\",\"broker_server\":\"%s\",\"currency\":\"%s\",\"latency_ms\":%d,\"balance\":%.2f,\"equity\":%.2f,\"open_positions_count\":%d",
-      login, login, JsonEscape(server), JsonEscape(currency), g_lastLatencyMS, balance, equity, openCount
+      "{\"device_name\":\"MT5-%I64d\",\"client_version\":\"%s\",\"broker_login\":\"%I64d\",\"broker_server\":\"%s\",\"currency\":\"%s\",\"latency_ms\":%d,\"balance\":%.2f,\"equity\":%.2f,\"open_positions_count\":%d",
+      login, REKAVIA_CLIENT_VERSION, login, JsonEscape(server), JsonEscape(currency), g_lastLatencyMS, balance, equity, openCount
    );
    if(includeSymbols)
       body += ",\"symbols\":" + BuildMarketWatchSymbolsJSON();

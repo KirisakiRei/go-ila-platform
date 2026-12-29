@@ -16,6 +16,8 @@ type ConnectorHealthResponse struct {
 	ClientType         string            `json:"client_type,omitempty"`
 	DeviceName         string            `json:"device_name,omitempty"`
 	ClientVersion      string            `json:"client_version,omitempty"`
+	LatestVersion      string            `json:"latest_version,omitempty"`
+	UpdateAvailable    bool              `json:"update_available,omitempty"`
 	BrokerLoginBound   string            `json:"broker_login_bound,omitempty"`
 	BrokerServer       string            `json:"broker_server,omitempty"`
 	LatencyMS          int               `json:"latency_ms"`
@@ -60,6 +62,7 @@ type UpdateExecutionModeRequest struct {
 // ConnectorHeartbeatRequest dikirim berkala oleh MT5 EA, Desktop, atau Android APK.
 type ConnectorHeartbeatRequest struct {
 	DeviceName         string   `json:"device_name" binding:"omitempty,max=100"`
+	ClientVersion      string   `json:"client_version,omitempty" binding:"omitempty,max=24"`
 	BrokerLogin        string   `json:"broker_login" binding:"omitempty,max=64"`
 	BrokerServer       string   `json:"broker_server" binding:"omitempty,max=120"`
 	LatencyMS          int      `json:"latency_ms" binding:"omitempty,min=0,max=60000"`

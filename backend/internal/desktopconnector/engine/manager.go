@@ -24,12 +24,13 @@ type AlertEvent struct {
 // Manager mengorkestrasi seluruh worker akun pada Desktop Connector dengan
 // lifecycle context terstruktur (zero goroutine leak saat reload atau keluar).
 type Manager struct {
-	vault      *store.Vault
-	factory    BrokerFactory
-	logs       *RingLog
-	paused     atomic.Bool
-	devName    string
-	clientType string
+	vault         *store.Vault
+	factory       BrokerFactory
+	logs          *RingLog
+	paused        atomic.Bool
+	devName       string
+	clientType    string
+	clientVersion string
 
 	mu           sync.Mutex
 	rootCtx      context.Context
@@ -57,13 +58,14 @@ func NewManager(vault *store.Vault, factory BrokerFactory, logs *RingLog) *Manag
 		host = "Windows-PC"
 	}
 	return &Manager{
-		vault:        vault,
-		factory:      factory,
-		logs:         logs,
-		devName:      host,
-		clientType:   "desktop",
-		workers:      make(map[string]*managedWorker),
-		recentAlerts: make(map[string]time.Time),
+		vault:         vault,
+		factory:       factory,
+		logs:          logs,
+		devName:       host,
+		clientType:    "desktop",
+		clientVersion: desktopClientVersion,
+		workers:       make(map[string]*managedWorker),
+		recentAlerts:  make(map[string]time.Time),
 	}
 }
 
@@ -121,6 +123,15 @@ func (m *Manager) SetIdentity(clientType, deviceName string) {
 	}
 	if deviceName != "" {
 		m.devName = deviceName
+	}
+}
+
+// SetClientVersion menyetel versi aplikasi yang dikirim pada header & heartbeat ke server.
+func (m *Manager) SetClientVersion(version string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if v := strings.TrimSpace(version); v != "" {
+		m.clientVersion = v
 	}
 }
 
@@ -230,6 +241,9 @@ func (m *Manager) Reload() {
 			},
 			m.EmitAlert,
 		)
+		if m.clientVersion != "" {
+			w.api.clientVersion = m.clientVersion
+		}
 		m.workers[acc.ID] = &managedWorker{worker: w, cancel: wCancel}
 		m.wg.Add(1)
 		go func(ctx context.Context, wk *accountWorker) {

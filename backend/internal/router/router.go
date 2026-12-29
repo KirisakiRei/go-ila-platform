@@ -580,6 +580,12 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 			Timeout:  cfg.TelegramTimeout,
 		}, logger)
 	}
+	service.SetConnectorUpdateNotifier(connectorService, service.ConnectorUpdateNotifierDeps{
+		DownloadsDir: cfg.ConnectorDownloadsDir,
+		NotifRepo:    repository.NewNotificationRepository(db),
+		Telegram:     tgClient,
+		AppURL:       cfg.EffectiveAppURL(),
+	})
 	telegramHandler := handler.NewTelegramHandler(telegramService, cfg.TelegramBotUsername, cfg.TelegramWebhookSecret, tgClient).
 		RequireSecret(cfg.IsProduction()).
 		WithMenu(service.NewTelegramMenuServiceWithRadar(journalRepo, runnerRepo, signalRepo, cfg.MaxDailyTrades), approveService, cfg.EffectiveAppURL(), logger)

@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1113,5 +1116,173 @@ func TestConnectorService_SyncPositionsPicksLatestDealAndAggregatesPartial(t *te
 	if got2.Status != model.PositionStatusClosedTP || got2.ExitPrice != 3597.00 || got2.ProfitLoss != 110.0 {
 		t.Fatalf("posOfflinePartial salah: status=%s exit=%.2f pnl=%.2f (ingin CLOSED_TP, 3597.00, 110.00)",
 			got2.Status, got2.ExitPrice, got2.ProfitLoss)
+	}
+}
+
+func TestConnectorService_HeartbeatZeroOpenSafetyNetAndAntiFalsePositive(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label: "MT5-SafetyNet",
+		Mode:  "auto",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	stalePos := &model.Position{
+		Base:            model.Base{ID: "pos-stale-hb"},
+		UserID:          user.ID,
+		BrokerAccountID: acc.ID,
+		TicketNumber:    "W-STALE-1",
+		Symbol:          "XAUUSD",
+		Direction:       "SELL",
+		LotSize:         0.10,
+		OpenPrice:       3604.44,
+		StopLoss:        3615.08,
+		TakeProfit:      3576.93,
+		Status:          model.PositionStatusOpen,
+		OpenedAt:        cur.Add(-20 * time.Minute),
+	}
+	if err := repo.CreatePosition(ctx, stalePos); err != nil {
+		t.Fatalf("create stalePos: %v", err)
+	}
+
+	// 1. Bila masih ada floating P/L (equity != balance), TIDAK boleh menutup walau open_positions_count=0.
+	for i := 0; i < 6; i++ {
+		cur = cur.Add(1 * time.Minute)
+		if _, err := svc.Heartbeat(ctx, acc, "dev-hb", "desktop", "1.0.0", "PC", dto.ConnectorHeartbeatRequest{
+			BrokerLogin:        "111",
+			Balance:            10000.00,
+			Equity:             9995.50,
+			OpenPositionsCount: 0,
+		}); err != nil {
+			t.Fatalf("heartbeat floating #%d: %v", i, err)
+		}
+	}
+	var stillOpen model.Position
+	_ = db.Where("id = ?", stalePos.ID).First(&stillOpen).Error
+	if stillOpen.Status != model.PositionStatusOpen {
+		t.Fatalf("posisi dengan floating P/L tidak boleh ditutup paksa, dapat status=%s", stillOpen.Status)
+	}
+
+	// 2. Heartbeat flat (balance==equity, open=0) 3 kali dalam 2 menit -> belum cukup (< 4 hb / < 3 menit).
+	for i := 0; i < 3; i++ {
+		cur = cur.Add(40 * time.Second)
+		if _, err := svc.Heartbeat(ctx, acc, "dev-hb", "desktop", "1.0.0", "PC", dto.ConnectorHeartbeatRequest{
+			BrokerLogin:        "111",
+			Balance:            9986.80,
+			Equity:             9986.80,
+			OpenPositionsCount: 0,
+		}); err != nil {
+			t.Fatalf("heartbeat flat #%d: %v", i, err)
+		}
+	}
+	_ = db.Where("id = ?", stalePos.ID).First(&stillOpen).Error
+	if stillOpen.Status != model.PositionStatusOpen {
+		t.Fatalf("posisi belum melewati window 3 menit seharusnya masih OPEN, dapat %s", stillOpen.Status)
+	}
+
+	// 3. Heartbeat ke-4 setelah >= 3 menit -> jaring pengaman menutup sebagai CLOSED_MANUAL tanpa PnL.
+	cur = cur.Add(2 * time.Minute)
+	hbResp, err := svc.Heartbeat(ctx, acc, "dev-hb", "desktop", "1.0.0", "PC", dto.ConnectorHeartbeatRequest{
+		BrokerLogin:        "111",
+		Balance:            9986.80,
+		Equity:             9986.80,
+		OpenPositionsCount: 0,
+	})
+	if err != nil {
+		t.Fatalf("heartbeat flat #4: %v", err)
+	}
+	if len(hbResp.OpenPositions) != 0 {
+		t.Fatalf("open_positions pada balasan heartbeat seharusnya kosong, dapat %d", len(hbResp.OpenPositions))
+	}
+	var closed model.Position
+	_ = db.Where("id = ?", stalePos.ID).First(&closed).Error
+	if closed.Status != model.PositionStatusClosedManual || closed.ProfitLoss != 0 {
+		t.Fatalf("posisi stale seharusnya ditutup CLOSED_MANUAL tanpa PnL, dapat status=%s pnl=%.2f", closed.Status, closed.ProfitLoss)
+	}
+}
+
+func TestConnectorService_OutdatedConnectorTriggersSingleUpdateNotification(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 29, 9, 30, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	dir := t.TempDir()
+	manifest := `{"desktop_win":{"version":"1.4.17","notes":"Fix close sync"},"mt5_ea":{"version":"1.30","notes":"Immediate sync"}}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	SetConnectorUpdateNotifier(svc, ConnectorUpdateNotifierDeps{
+		DownloadsDir: dir,
+		AppURL:       "https://app.ilatrading.com",
+	})
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label: "Tumbal Testing",
+		Mode:  "auto",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	alerts, unsub := svc.SubscribeAlerts(user.ID)
+	defer unsub()
+
+	// Heartbeat versi lama ("1.0.0") -> wajib memicu tepat 1 notifikasi update.
+	for i := 0; i < 3; i++ {
+		if _, err := svc.Heartbeat(ctx, acc, "dev-upd", "desktop", "1.0.0", "PC", dto.ConnectorHeartbeatRequest{
+			BrokerLogin: "222",
+			Balance:     1000,
+			Equity:      1000,
+		}); err != nil {
+			t.Fatalf("heartbeat #%d: %v", i, err)
+		}
+	}
+
+	select {
+	case ev := <-alerts:
+		if !strings.Contains(ev.Title, "1.4.17") || ev.URL != "/app/akun" {
+			t.Fatalf("alert update tidak sesuai: %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("alert update tidak terkirim untuk konektor usang")
+	}
+
+	// Tidak boleh kirim duplikat pada heartbeat berikutnya.
+	select {
+	case dup := <-alerts:
+		t.Fatalf("notifikasi update tidak boleh duplikat, dapat: %+v", dup)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// GetHealth wajib menandai update_available=true dan latest_version="1.4.17".
+	health, err := svc.GetHealth(ctx, user.ID, acc.ID)
+	if err != nil {
+		t.Fatalf("GetHealth: %v", err)
+	}
+	if !health.UpdateAvailable || health.LatestVersion != "1.4.17" {
+		t.Fatalf("health update info salah: %+v", health)
+	}
+
+	// Versi -vps tidak boleh dianggap perlu update manual.
+	if isConnectorVersionOutdated("1.28-vps", "1.30") {
+		t.Fatal("versi -vps tidak boleh memicu pengingat update manual")
+	}
+	if isConnectorVersionOutdated("1.4.17", "1.4.17") {
+		t.Fatal("versi terbaru tidak boleh dianggap usang")
 	}
 }
