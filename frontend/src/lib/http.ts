@@ -88,6 +88,34 @@ export async function selamaPemulihan<T>(fn: () => Promise<T>): Promise<T> {
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+let cachedNativeAppHeaders: { client: string; version: string } | null | undefined
+
+/**
+ * Membaca versi aplikasi native (Android APK) dari JavaScript bridge WebView
+ * agar server mencatat versi APK yang dipakai user tanpa perlu rebuild APK.
+ */
+function readNativeAppHeaders(): { client: string; version: string } | null {
+  if (cachedNativeAppHeaders !== undefined) return cachedNativeAppHeaders
+  if (typeof window === 'undefined') return null
+  const w = window as unknown as {
+    ILANative?: { getUpdateStateJson?: () => string }
+    RekaviaNative?: { getUpdateStateJson?: () => string }
+  }
+  const bridge = w.ILANative ?? w.RekaviaNative
+  if (!bridge || typeof bridge.getUpdateStateJson !== 'function') {
+    cachedNativeAppHeaders = null
+    return null
+  }
+  try {
+    const parsed = JSON.parse(bridge.getUpdateStateJson()) as { current_version?: string }
+    const version = String(parsed.current_version ?? '').trim()
+    cachedNativeAppHeaders = version ? { client: 'android', version } : null
+  } catch {
+    cachedNativeAppHeaders = null
+  }
+  return cachedNativeAppHeaders
+}
+
 /**
  * request menangani satu panggilan API: header, CSRF, timeout, parsing balasan
  * seragam, dan penerjemahan kegagalan menjadi ApiError.
@@ -148,6 +176,15 @@ async function requestEnvelope<T>(
   if (!SAFE_METHODS.has(method)) {
     const csrf = readCsrfToken(path)
     if (csrf) headers.set(CSRF_HEADER, csrf)
+  }
+
+  // Lampirkan versi APK saat berjalan di dalam WebView Android (non-admin).
+  if (!isAdminEndpoint(path)) {
+    const nativeApp = readNativeAppHeaders()
+    if (nativeApp) {
+      headers.set('X-App-Client', nativeApp.client)
+      headers.set('X-App-Version', nativeApp.version)
+    }
   }
 
   try {

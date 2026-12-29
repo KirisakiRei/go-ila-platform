@@ -31,6 +31,12 @@ type SessionActiveChecker interface {
 	IsSessionActive(ctx context.Context, sessionID, userID string) (bool, error)
 }
 
+// SessionAppVersionUpdater adalah perluasan opsional Reader untuk mencatat
+// identitas aplikasi native (mis. "android" + "1.2.5") yang dikirim WebView.
+type SessionAppVersionUpdater interface {
+	TouchSessionAppVersion(ctx context.Context, sessionID, userID, appClient, appVersion string)
+}
+
 // Status akun yang dikenal platform.
 const (
 	StatusActive    = "active"

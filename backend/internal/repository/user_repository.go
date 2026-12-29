@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -14,13 +15,20 @@ import (
 	"ila/backend/pkg/apperror"
 )
 
+const sessionAppVersionCacheCap = 4096
+
 type userRepository struct {
-	db *gorm.DB
+	db              *gorm.DB
+	appVerMu        sync.Mutex
+	appVerBySession map[string]string
 }
 
 // NewUserRepository membuat repository akun di atas koneksi GORM.
 func NewUserRepository(db *gorm.DB) UserRepository {
-	return &userRepository{db: db}
+	return &userRepository{
+		db:              db,
+		appVerBySession: make(map[string]string),
+	}
 }
 
 func (r *userRepository) Create(ctx context.Context, user *model.User) error {
@@ -265,6 +273,43 @@ func (r *userRepository) IsSessionActive(ctx context.Context, sessionID, userID 
 			UpdateColumn("last_seen_at", now).Error
 	}
 	return true, nil
+}
+
+// TouchSessionAppVersion mencatat versi aplikasi native (mis. Android APK) pada
+// sesi aktif. Pembaruan dide-duplikasi di memori sehingga tidak menulis DB berulang
+// pada setiap permintaan HTTP.
+func (r *userRepository) TouchSessionAppVersion(ctx context.Context, sessionID, userID, appClient, appVersion string) {
+	if sessionID == "" || userID == "" || appClient == "" || appVersion == "" {
+		return
+	}
+	stamp := appClient + "|" + appVersion
+	r.appVerMu.Lock()
+	if r.appVerBySession != nil && r.appVerBySession[sessionID] == stamp {
+		r.appVerMu.Unlock()
+		return
+	}
+	r.appVerMu.Unlock()
+
+	err := r.db.WithContext(ctx).
+		Model(&model.Session{}).
+		Where("id = ? AND user_id = ? AND revoked_at IS NULL AND (app_client <> ? OR app_version <> ?)",
+			sessionID, userID, appClient, appVersion).
+		Updates(map[string]any{
+			"app_client":  appClient,
+			"app_version": appVersion,
+		}).Error
+	if err != nil {
+		// Best-effort: kegagalan tulis telemetry versi tidak boleh memutus request user.
+		return
+	}
+
+	r.appVerMu.Lock()
+	if r.appVerBySession == nil || len(r.appVerBySession) >= sessionAppVersionCacheCap {
+		// shortcut: reset penuh saat cap tercapai, cukup sampai concurrent session >4096.
+		r.appVerBySession = make(map[string]string)
+	}
+	r.appVerBySession[sessionID] = stamp
+	r.appVerMu.Unlock()
 }
 
 // RevokeSessions menaikkan session_version sehingga seluruh token lama ditolak.

@@ -626,9 +626,14 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		setter.SetRoleSyncer(discordRoleSyncSvc)
 	}
 	serverMetricSvc := service.NewServerMetricService(repository.NewServerMetricRepository(db))
+	adminClientVersionSvc := service.NewAdminClientVersionService(
+		repository.NewAdminClientVersionRepository(db),
+		cfg.ConnectorDownloadsDir,
+	)
 	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).
 		WithDiscord(adminDiscordService).
-		WithServerMetrics(serverMetricSvc)
+		WithServerMetrics(serverMetricSvc).
+		WithClientVersions(adminClientVersionSvc)
 	showcaseRepo := repository.NewShowcaseRepository(db)
 	showcaseService := service.NewShowcaseService(service.ShowcaseServiceDeps{
 		Store:         showcaseRepo,

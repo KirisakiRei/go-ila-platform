@@ -20,11 +20,15 @@ type Session struct {
 	IPHash    string `gorm:"type:varchar(64)" json:"-"`
 	UserAgent string `gorm:"type:varchar(255)" json:"user_agent"`
 	// DeviceLabel adalah sebutan ramah, mis. "Chrome di Windows".
-	DeviceLabel string     `gorm:"type:varchar(80)" json:"device_label"`
-	LastSeenAt  time.Time  `gorm:"index;not null" json:"last_seen_at"`
-	ExpiresAt   time.Time  `gorm:"index;not null" json:"expires_at"`
-	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
+	DeviceLabel string `gorm:"type:varchar(80)" json:"device_label"`
+	// AppClient dan AppVersion melacak aplikasi native yang memuat WebView
+	// (mis. "android" + "1.2.5") tanpa perlu rebuild APK.
+	AppClient  string     `gorm:"type:varchar(20);not null;default:''" json:"app_client,omitempty"`
+	AppVersion string     `gorm:"type:varchar(24);not null;default:''" json:"app_version,omitempty"`
+	LastSeenAt time.Time  `gorm:"index;not null" json:"last_seen_at"`
+	ExpiresAt  time.Time  `gorm:"index;not null" json:"expires_at"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
 }
 
 // TableName menetapkan nama tabel.

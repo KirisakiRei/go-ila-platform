@@ -15,6 +15,7 @@ import {
   StatusDot,
 } from '@/components/ui'
 import { AdminTabbedHub } from '@/features/admin/components/AdminTabbedHub'
+import { AdminClientVersionsPanel } from '@/features/admin/components/AdminClientVersionsPanel'
 import { AdminVpsFleetPanel } from '@/features/admin/components/AdminVpsFleetPanel'
 import { ServerMonitoringPanel } from '@/features/admin/components/ServerMonitoringPanel'
 import { adminSystemApi } from '@/lib/system-api'
@@ -47,6 +48,12 @@ export default function AdminHealthPage() {
           label: 'Managed VPS MT5',
           permission: 'system.view',
           render: () => <AdminVpsFleetPanel />,
+        },
+        {
+          id: 'versi-klien',
+          label: 'Versi Klien',
+          permission: 'system.view',
+          render: () => <AdminClientVersionsPanel />,
         },
       ]}
     />
