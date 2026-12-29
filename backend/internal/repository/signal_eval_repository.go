@@ -45,6 +45,7 @@ func openEval(q *gorm.DB) *gorm.DB {
 // Claim durably rotates attempted work, including feed failures. A crashed worker's
 // lease becomes eligible again without needing a browser request or an expiry event.
 func (r *SignalEvalRepository) Claim(ctx context.Context, now time.Time, limit int) ([]SignalEvalCandidate, error) {
+	now = now.UTC().Truncate(time.Microsecond)
 	if limit <= 0 || limit > SignalEvalBatchLimit {
 		limit = SignalEvalBatchLimit
 	}

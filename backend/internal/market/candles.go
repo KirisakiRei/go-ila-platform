@@ -241,6 +241,8 @@ func (p *TradingViewProvider) FetchCandles(ctx context.Context, symbol, feed, ti
 	// pesan, koneksi tidak diputus.
 	const batasBaca = 12 * time.Second
 
+	var fallbackDU []Candle
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -279,6 +281,14 @@ func (p *TradingViewProvider) FetchCandles(ctx context.Context, symbol, feed, ti
 				return nil, fmt.Errorf("simbol %s tidak tersedia pada feed (%s)", tvSymbol, tvErrorText(raw))
 			case "series_error", "critical_error", "protocol_error":
 				return nil, fmt.Errorf("feed menolak permintaan %s (%s)", tvSymbol, tvErrorText(raw))
+			case "series_completed":
+				if len(fallbackDU) > 0 {
+					if len(fallbackDU) > limit {
+						fallbackDU = fallbackDU[len(fallbackDU)-limit:]
+					}
+					return fallbackDU, nil
+				}
+				continue
 			}
 
 			if method != "timescale_update" && method != "du" {
@@ -287,6 +297,13 @@ func (p *TradingViewProvider) FetchCandles(ctx context.Context, symbol, feed, ti
 
 			candles, ok := parseBars(raw)
 			if !ok || len(candles) == 0 {
+				continue
+			}
+			// Paket "du" dapat berisi 1 bar live yang sedang terbentuk sebelum
+			// "timescale_update" memuat seluruh seri historis. Jangan kembalikan
+			// secara prematur ketika caller meminta banyak bar.
+			if method == "du" && limit > 1 && len(candles) < limit {
+				fallbackDU = candles
 				continue
 			}
 			if len(candles) > limit {

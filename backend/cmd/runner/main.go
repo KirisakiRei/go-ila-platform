@@ -100,6 +100,13 @@ func main() {
 
 	store := repository.NewRunnerRepository(db)
 	candleProvider := market.NewTradingViewProvider()
+	// Cache pendek 15 detik mencegah runner membuka puluhan WebSocket TradingView
+	// duplikat untuk simbol/timeframe yang sama setiap tick evaluasi & Discord.
+	candleService := market.NewService(candleProvider, 15*time.Second)
+	fetchCandles := func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
+		candles, _, err := candleService.Candles(ctx, symbol, feed, timeframe, limit)
+		return candles, err
+	}
 	// Katalog pair dipakai untuk nilai kontrak saat menghitung R posisi.
 	pairCatalog := repository.NewPairRepository(db)
 
@@ -169,9 +176,7 @@ func main() {
 	discordRepo := repository.NewDiscordRepository(db)
 	discordClient := discord.NewClient(nil).WithBotToken(cfg.DiscordBotToken)
 	discordNotifier := discordnotify.New(discordRepo, discordClient, vapidSealer, logger)
-	discordNotifier.SetCandleFetcher(func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
-		return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
-	})
+	discordNotifier.SetCandleFetcher(fetchCandles)
 	defer discordNotifier.Close()
 
 	// Peringatan gangguan platform ke admin; anti-banjir 15 menit per pemicu.
@@ -186,9 +191,7 @@ func main() {
 		flags:    flags,
 		jejak:    repository.NewTelegramMessageRepository(db),
 		tg:       tgClient,
-		candles: func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
-			return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
-		},
+		candles:  fetchCandles,
 	}
 
 	// --- Broker ---------------------------------------------------------------
@@ -261,11 +264,9 @@ func main() {
 		// Setup yang berakhir tanpa dieksekusi dinilai di sini, selagi candle
 		// masih segar. Tanpa ini hasil TP/SL-nya hanya bisa dihitung saat jurnal
 		// dibuka, dan setelah beberapa hari feed tidak lagi memuat waktunya.
-		CandleFetcher: func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
-			return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
-		},
-		Evaluations: repository.NewSignalEvalRepository(db),
-		Snapshots:   repository.NewSignalSnapshotRepository(db),
+		CandleFetcher: fetchCandles,
+		Evaluations:   repository.NewSignalEvalRepository(db),
+		Snapshots:     repository.NewSignalSnapshotRepository(db),
 		// Tanpa ini gerbang strategi memakai env saja dan seluruh permintaan
 		// ILA 3.0 tersaring habis walau engine-nya sudah berjalan.
 		Settings:       strategySettings,
@@ -332,8 +333,10 @@ func main() {
 		for {
 			svc.MonitorDryRunPositions(ctx)
 			svc.MonitorSignalEvaluations(ctx)
-			discordNotifier.MaybeSendOutcomeUpdates(ctx)
-			discordNotifier.MaybeSendDailyRecap(ctx)
+			notifyCtx, notifyCancel := context.WithTimeout(ctx, 30*time.Second)
+			discordNotifier.MaybeSendOutcomeUpdates(notifyCtx)
+			discordNotifier.MaybeSendDailyRecap(notifyCtx)
+			notifyCancel()
 			select {
 			case <-ctx.Done():
 				return
@@ -395,13 +398,11 @@ func main() {
 			SaveSessionState: func(sctx context.Context, raw string) error {
 				return discordRepo.SaveSetting(sctx, discord.SettingKeyAISessionState, raw, "auto-sync kuota sesi ILA AI", "system:runner")
 			},
-			ToolLLM:      toolLLM,
-			Model:        cfg.AIModel,
-			CompactModel: cfg.AICompactModel,
-			CandleFetcher: func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
-				return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
-			},
-			PairCatalog: pairCatalog,
+			ToolLLM:       toolLLM,
+			Model:         cfg.AIModel,
+			CompactModel:  cfg.AICompactModel,
+			CandleFetcher: fetchCandles,
+			PairCatalog:   pairCatalog,
 		})
 		if err != nil {
 			logger.Error("gagal menyiapkan responder Discord ILA AI", "error", err.Error())
@@ -439,10 +440,8 @@ func main() {
 			ToolLLM:         toolLLM3,
 			Model:           cfg.AIModel,
 			CompactModel:    cfg.AICompactModel,
-			CandleFetcher: func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
-				return candleProvider.FetchCandles(ctx, symbol, feed, timeframe, limit)
-			},
-			PairCatalog: pairCatalog,
+			CandleFetcher:   fetchCandles,
+			PairCatalog:     pairCatalog,
 		})
 		if err != nil {
 			logger.Error("gagal menyiapkan responder Discord ILA AI 3.0", "error", err.Error())

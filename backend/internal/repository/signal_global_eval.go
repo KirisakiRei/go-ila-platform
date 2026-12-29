@@ -79,15 +79,22 @@ func SignalCohortIdentityKey(signal *model.Signal) (string, error) {
 }
 
 func openGlobalSignalEval(q *gorm.DB) *gorm.DB {
+	// Sinyal CANCELLED/INVALIDATED yang belum sempat masuk forward-test tidak perlu
+	// dinilai; namun yang sudah telanjur RUNNING (mis. saat engine ILA 3.0 mereset
+	// jendela entry pada candle berikutnya) wajib tetap dituntaskan hingga TP/SL
+	// agar tidak membeku di status "Sedang Berjalan" selamanya.
 	return q.Where("signal.signal_id NOT LIKE ?", "status-%").
 		Where("signal.entry_price > 0 AND signal.stop_loss > 0 AND signal.take_profit > 0").
-		Where("signal.status NOT IN ?", []string{model.SignalStatusCancelled, model.SignalStatusInvalidated}).
+		Where("(signal.status NOT IN ? OR signal.setup_eval_status = ?)",
+			[]string{model.SignalStatusCancelled, model.SignalStatusInvalidated},
+			model.EvalRunning).
 		Where("COALESCE(signal.setup_eval_status, '') IN ?", []string{"", model.EvalPending, model.EvalRunning, model.EvalUnknown}).
 		Where("NOT (signal.setup_eval_status = ? AND COALESCE(signal.setup_evidence, '') <> '')", model.EvalUnknown)
 }
 
 // ClaimSignals mengklaim akar setup global yang belum memiliki hasil akhir TP/SL.
 func (r *SignalEvalRepository) ClaimSignals(ctx context.Context, now time.Time, limit int) ([]GlobalSignalEvalCandidate, error) {
+	now = now.UTC().Truncate(time.Microsecond)
 	if limit <= 0 || limit > SignalEvalBatchLimit {
 		limit = SignalEvalBatchLimit
 	}
@@ -113,7 +120,7 @@ func (r *SignalEvalRepository) ClaimSignals(ctx context.Context, now time.Time, 
 		for _, row := range rows {
 			ids = append(ids, row.ID)
 		}
-		lease := now.Add(50 * time.Second)
+		lease := now.Add(65 * time.Second)
 		if err := tx.Model(&model.Signal{}).Where("id IN ?", ids).UpdateColumn("setup_next_at", lease).Error; err != nil {
 			return err
 		}
@@ -136,6 +143,7 @@ func classifyGlobalSignalCohorts(ctx context.Context, tx *gorm.DB) error {
 		Where("COALESCE(setup_canonical_id, '') = ''").
 		Where("signal_id NOT LIKE ?", "status-%").
 		Where("entry_price > 0 AND stop_loss > 0 AND take_profit > 0").
+		Where("status NOT IN ?", []string{model.SignalStatusCancelled, model.SignalStatusInvalidated}).
 		Order("published_at ASC, id ASC").
 		Limit(SignalEvalBatchLimit).
 		Find(&rows).Error; err != nil {
@@ -162,6 +170,7 @@ func classifyGlobalSignalCohorts(ctx context.Context, tx *gorm.DB) error {
 
 	var roots []model.Signal
 	if err := tx.Where("setup_canonical_id = signal_id AND setup_cohort_key IN ?", keys).
+		Where("status NOT IN ?", []string{model.SignalStatusCancelled, model.SignalStatusInvalidated}).
 		Order("published_at ASC, id ASC").
 		Limit(10001).
 		Find(&roots).Error; err != nil {
