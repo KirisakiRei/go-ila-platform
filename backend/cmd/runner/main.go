@@ -330,6 +330,7 @@ func main() {
 		ticker := time.NewTicker(runner.MonitorInterval)
 		defer ticker.Stop()
 		for {
+			svc.MonitorDryRunPositions(ctx)
 			svc.MonitorSignalEvaluations(ctx)
 			discordNotifier.MaybeSendOutcomeUpdates(ctx)
 			discordNotifier.MaybeSendDailyRecap(ctx)

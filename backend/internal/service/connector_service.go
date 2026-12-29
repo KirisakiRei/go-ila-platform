@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -911,9 +912,13 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 	for _, t := range req.OpenTickets {
 		stillOpen[strings.TrimSpace(t)] = true
 	}
-	closedByTicket := make(map[string]dto.ConnectorClosedPositionItem, len(req.Closed))
+	closedSlicesByTicket := make(map[string][]dto.ConnectorClosedPositionItem, len(req.Closed))
 	for _, item := range req.Closed {
-		closedByTicket[strings.TrimSpace(item.Ticket)] = item
+		ticket := strings.TrimSpace(item.Ticket)
+		if ticket == "" {
+			continue
+		}
+		closedSlicesByTicket[ticket] = append(closedSlicesByTicket[ticket], item)
 	}
 
 	synced := 0
@@ -923,8 +928,8 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 		if stillOpen[pos.TicketNumber] {
 			continue
 		}
-		item, found := closedByTicket[pos.TicketNumber]
-		if !found {
+		slices := closedSlicesByTicket[pos.TicketNumber]
+		if len(slices) == 0 {
 			// Jika posisi sudah tidak ada di daftar live broker dan berumur >= 5 menit
 			// namun juga tidak muncul di jendela riwayat closed terbaru, tutup rekonsiliasi
 			// sebagai CLOSED_MANUAL tanpa PnL agar tidak nyangkut OPEN selamanya maupun
@@ -936,6 +941,27 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 			}
 			continue
 		}
+		// Urutkan slice berdasarkan waktu tutup agar deal penutup terakhir (bukan
+		// partial close lebih awal) yang menentukan status akhir & exit_price.
+		if len(slices) >= 2 {
+			sort.SliceStable(slices, func(a, b int) bool {
+				if slices[a].ClosedAt != slices[b].ClosedAt {
+					return slices[a].ClosedAt < slices[b].ClosedAt
+				}
+				return syncCloseReasonPriority(slices[a].Reason) < syncCloseReasonPriority(slices[b].Reason)
+			})
+		}
+		item := slices[len(slices)-1]
+		profitLoss := item.ProfitLoss
+		// Bila konektor sebelumnya offline sehingga event PARTIAL_CLOSE belum tercatat,
+		// jumlahkan profit seluruh slice agar total PnL tidak kehilangan bagian partial.
+		if len(slices) >= 2 && pos.PartialClosedProfit == nil {
+			var total float64
+			for _, sl := range slices {
+				total += sl.ProfitLoss
+			}
+			profitLoss = math.Round(total*100) / 100
+		}
 		reason := item.Reason
 		if reason == "" {
 			reason = inferCloseStatus(pos, item.ExitPrice)
@@ -944,7 +970,7 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 		if item.ClosedAt > 0 {
 			closedAt = time.Unix(item.ClosedAt, 0).UTC()
 		}
-		if closedNow, err := s.finalizeConnectorClose(ctx, account, pos, reason, item.ExitPrice, item.ProfitLoss, closedAt); err == nil && closedNow {
+		if closedNow, err := s.finalizeConnectorClose(ctx, account, pos, reason, item.ExitPrice, profitLoss, closedAt); err == nil && closedNow {
 			synced++
 		}
 	}
@@ -1583,6 +1609,17 @@ func applyConnectorClose(pos *model.Position, status string, exitPrice, profitLo
 		} else {
 			pos.OutcomeR = math.Round(((pos.ExitPrice-pos.OpenPrice)*dir/riskDist)*100) / 100
 		}
+	}
+}
+
+func syncCloseReasonPriority(reason string) int {
+	switch reason {
+	case model.PositionStatusClosedTP, model.PositionStatusClosedSL:
+		return 2
+	case model.PositionStatusClosedManual:
+		return 1
+	default:
+		return 0
 	}
 }
 

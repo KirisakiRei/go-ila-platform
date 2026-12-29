@@ -1017,3 +1017,101 @@ func TestConnectorPollCommands_SinglePendingQueryBeforeWait(t *testing.T) {
 		t.Fatal("PollCommands tidak bangun setelah Hub.Notify")
 	}
 }
+
+func TestConnectorService_SyncPositionsPicksLatestDealAndAggregatesPartial(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 29, 0, 30, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label: "MT5-MultiSlice",
+		Mode:  "auto",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	// Kasus 1: partial close sudah tercatat lewat event sebelumnya -> SyncPositions
+	// menerima urutan terbaru-dulu (TP dulu, lalu partial lama) tidak boleh menimpa TP
+	// maupun menggandakan profit partial.
+	partialProfit := 40.0
+	partialAt := cur.Add(-15 * time.Minute)
+	posWithEvent := &model.Position{
+		Base:                model.Base{ID: "pos-ms-1"},
+		UserID:              user.ID,
+		BrokerAccountID:     acc.ID,
+		TicketNumber:        "T-MS-1",
+		Symbol:              "XAUUSD",
+		Direction:           "BUY",
+		LotSize:             0.10,
+		InitialLotSize:      0.20,
+		PartialClosedLot:    0.10,
+		PartialClosePrice:   3594.00,
+		PartialClosedAt:     &partialAt,
+		PartialClosedProfit: &partialProfit,
+		OpenPrice:           3590.00,
+		StopLoss:            3587.00,
+		InitialStopLoss:     3587.00,
+		TakeProfit:          3597.00,
+		Status:              model.PositionStatusOpen,
+		OpenedAt:            cur.Add(-30 * time.Minute),
+	}
+
+	// Kasus 2: konektor sempat offline saat partial close, jadi kedua slice datang
+	// sekaligus lewat SyncPositions -> status ambil slice terbaru (CLOSED_TP) dan PnL dijumlahkan.
+	posOfflinePartial := &model.Position{
+		Base:            model.Base{ID: "pos-ms-2"},
+		UserID:          user.ID,
+		BrokerAccountID: acc.ID,
+		TicketNumber:    "T-MS-2",
+		Symbol:          "XAUUSD",
+		Direction:       "BUY",
+		LotSize:         0.20,
+		InitialLotSize:  0.20,
+		OpenPrice:       3590.00,
+		StopLoss:        3587.00,
+		InitialStopLoss: 3587.00,
+		TakeProfit:      3597.00,
+		Status:          model.PositionStatusOpen,
+		OpenedAt:        cur.Add(-30 * time.Minute),
+	}
+
+	if err := repo.CreatePosition(ctx, posWithEvent); err != nil {
+		t.Fatalf("create posWithEvent: %v", err)
+	}
+	if err := repo.CreatePosition(ctx, posOfflinePartial); err != nil {
+		t.Fatalf("create posOfflinePartial: %v", err)
+	}
+
+	synced, err := svc.SyncPositions(ctx, acc, dto.ConnectorPositionsSyncRequest{
+		OpenTickets: []string{},
+		Closed: []dto.ConnectorClosedPositionItem{
+			// Urutan terbaru-dulu seperti ILAConnector.mq5
+			{Ticket: "T-MS-1", Reason: model.PositionStatusClosedTP, ExitPrice: 3597.00, ProfitLoss: 70.0, ClosedAt: cur.Add(-5 * time.Minute).Unix()},
+			{Ticket: "T-MS-1", Reason: model.PositionStatusClosedManual, ExitPrice: 3594.00, ProfitLoss: 40.0, ClosedAt: cur.Add(-15 * time.Minute).Unix()},
+			{Ticket: "T-MS-2", Reason: "", ExitPrice: 3597.00, ProfitLoss: 70.0, ClosedAt: cur.Add(-5 * time.Minute).Unix()},
+			{Ticket: "T-MS-2", Reason: model.PositionStatusClosedManual, ExitPrice: 3594.00, ProfitLoss: 40.0, ClosedAt: cur.Add(-15 * time.Minute).Unix()},
+		},
+	})
+	if err != nil || synced != 2 {
+		t.Fatalf("SyncPositions: synced=%d err=%v, ingin 2", synced, err)
+	}
+
+	var got1, got2 model.Position
+	_ = db.Where("id = ?", posWithEvent.ID).First(&got1).Error
+	_ = db.Where("id = ?", posOfflinePartial.ID).First(&got2).Error
+
+	if got1.Status != model.PositionStatusClosedTP || got1.ExitPrice != 3597.00 || got1.ProfitLoss != 110.0 {
+		t.Fatalf("posWithEvent salah: status=%s exit=%.2f pnl=%.2f (ingin CLOSED_TP, 3597.00, 110.00)",
+			got1.Status, got1.ExitPrice, got1.ProfitLoss)
+	}
+	if got2.Status != model.PositionStatusClosedTP || got2.ExitPrice != 3597.00 || got2.ProfitLoss != 110.0 {
+		t.Fatalf("posOfflinePartial salah: status=%s exit=%.2f pnl=%.2f (ingin CLOSED_TP, 3597.00, 110.00)",
+			got2.Status, got2.ExitPrice, got2.ProfitLoss)
+	}
+}

@@ -280,3 +280,102 @@ func TestWorkerDisconnectGracePeriodAndSilentReconnect(t *testing.T) {
 		t.Fatalf("urutan alert tidak sesuai: %+v", alerts)
 	}
 }
+
+func TestWorkerRehydratesOpenPositionWithoutProtectionAndRetriesDelayedBrokerHistory(t *testing.T) {
+	origRetry := missingSyncRetryInterval
+	missingSyncRetryInterval = 20 * time.Millisecond
+	t.Cleanup(func() { missingSyncRetryInterval = origRetry })
+
+	var (
+		mu       sync.Mutex
+		syncReqs []dto.ConnectorPositionsSyncRequest
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/connector/positions/sync", func(w http.ResponseWriter, r *http.Request) {
+		var body dto.ConnectorPositionsSyncRequest
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		syncReqs = append(syncReqs, body)
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]int{"closed_synced": len(body.Closed)}})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	fb := &fakeDesktopBroker{connected: true}
+	w := newAccountWorker(
+		srv.URL, "dev-1", "PC", "desktop",
+		store.AccountConfig{ID: "acc-1", Label: "90min cycle", BrokerType: "ctrader", ConnectorToken: "tok", Enabled: true},
+		func(_ store.AccountConfig, _ func(string, string)) (broker.Client, broker.Credentials, error) {
+			return fb, broker.Credentials{Platform: "ctrader"}, nil
+		},
+		NewRingLog(""), &atomic.Bool{}, nil, nil,
+	)
+
+	// 1. Rehydrate posisi OPEN tanpa SL/Partial rules tetap harus dipantau penutupannya.
+	initialChk := w.lastClosedChk
+	w.mu.Lock()
+	w.rehydrateTrackedLocked([]dto.ConnectorTrackedPosition{{
+		Ticket:      "TICKET-TP-1",
+		Symbol:      "XAUUSD",
+		Side:        "BUY",
+		OpenPrice:   3590.74,
+		InitialSL:   3587.13,
+		InitialLots: 0.15,
+		CurrentLots: 0.15,
+	}})
+	if _, ok := w.tracked["TICKET-TP-1"]; !ok {
+		w.mu.Unlock()
+		t.Fatal("posisi OPEN tanpa SL/Partial rules wajib tetap masuk w.tracked")
+	}
+	w.mu.Unlock()
+
+	// 2. Posisi sudah hilang dari live broker, tapi history broker masih lag (kosong).
+	ctx := context.Background()
+	w.monitorOpenPositions(ctx)
+
+	w.mu.Lock()
+	_, stillTracked := w.tracked["TICKET-TP-1"]
+	chkAfterMiss := w.lastClosedChk
+	w.mu.Unlock()
+	if !stillTracked {
+		t.Fatal("tiket tidak boleh dihapus dari w.tracked saat history broker belum mengindeks deal tutupnya")
+	}
+	if chkAfterMiss != initialChk {
+		t.Fatalf("lastClosedChk bergeser terlalu cepat (%d != %d) saat deal tutup belum ditemukan", chkAfterMiss, initialChk)
+	}
+
+	// 3. Setelah jeda singkat, broker history mengembalikan deal tutup (Reason: CloseReasonOther -> kirim "" agar backend infer TP/SL).
+	fb.mu.Lock()
+	fb.closed = []broker.ClosedPosition{{
+		Ticket:    "TICKET-TP-1",
+		ExitPrice: 3597.36,
+		Profit:    99.30,
+		Reason:    broker.CloseReasonOther,
+		ClosedAt:  time.Now().Unix(),
+	}}
+	fb.mu.Unlock()
+
+	time.Sleep(30 * time.Millisecond)
+	w.monitorOpenPositions(ctx)
+
+	w.mu.Lock()
+	_, stillTrackedAfterClose := w.tracked["TICKET-TP-1"]
+	w.mu.Unlock()
+	if stillTrackedAfterClose {
+		t.Fatal("tiket seharusnya dibersihkan dari w.tracked setelah deal tutup berhasil dikirim")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(syncReqs) < 2 {
+		t.Fatalf("seharusnya ada minimal 2 panggilan SyncPositions (awal + retry), dapat %d", len(syncReqs))
+	}
+	lastReq := syncReqs[len(syncReqs)-1]
+	if len(lastReq.Closed) != 1 || lastReq.Closed[0].Ticket != "TICKET-TP-1" {
+		t.Fatalf("payload closed terakhir tidak sesuai: %+v", lastReq.Closed)
+	}
+	if lastReq.Closed[0].Reason != "" {
+		t.Fatalf("CloseReasonOther seharusnya dikirim kosong agar backend infer TP/SL, dapat %q", lastReq.Closed[0].Reason)
+	}
+}
