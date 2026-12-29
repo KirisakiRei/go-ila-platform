@@ -47,11 +47,11 @@ const STATUS_TEXT: Record<string, string> = {
 }
 
 const PLAN_OPTIONS: { code: string; label: string }[] = [
-  { code: 'plus', label: 'Plus 2 Akun' },
-  { code: 'plus_3', label: 'Plus 3 Akun' },
-  { code: 'plus_5', label: 'Plus 5 Akun' },
-  { code: 'plus_10', label: 'Plus 10 Akun' },
-  { code: 'pro', label: 'Pro' },
+  { code: 'basic', label: 'Plus (1 Akun)' },
+  { code: 'plus', label: 'Pro 2 Akun' },
+  { code: 'plus_3', label: 'Pro 3 Akun' },
+  { code: 'plus_5', label: 'Pro 5 Akun' },
+  { code: 'plus_10', label: 'Pro 10 Akun' },
 ]
 
 const PLAN_LABEL: Record<string, string> = Object.fromEntries(

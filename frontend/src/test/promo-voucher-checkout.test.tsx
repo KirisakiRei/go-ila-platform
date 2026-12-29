@@ -112,8 +112,8 @@ describe('Plan 37 Frontend Flows', () => {
     await user.click(screen.getByRole('button', { name: 'Selesai' }))
 
     await user.click(screen.getByRole('checkbox', { name: /Izinkan checkout gratis/i }))
-    await user.click(screen.getByRole('checkbox', { name: 'Plus 2 Akun' }))
-    await user.click(screen.getByRole('checkbox', { name: 'Plus 3 Akun' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Pro 2 Akun' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Pro 3 Akun' }))
     await user.click(screen.getByRole('checkbox', { name: /Hanya untuk pembelian pertama/i }))
     await user.click(screen.getByRole('checkbox', { name: /Wajib tautkan akun Discord/i }))
     await user.click(screen.getByRole('checkbox', { name: /Wajib anggota server Discord/i }))
