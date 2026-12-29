@@ -502,9 +502,12 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Data candle untuk chart dashboard. Cache pendek disimpan di proses ini
 	// agar satu halaman yang terus diperbarui tidak menembak feed untuk setiap
 	// permintaan, ditambah hub SSE berbagi-pakai untuk pergerakan lilin live.
-	marketProvider := market.NewTradingViewProvider()
-	service.SetConnectorSnapshotter(connectorService, signalSnapshotRepo, runnerRepo.FindSignal, marketProvider.FetchCandles)
+	marketProvider := market.NewCompositeProvider()
 	marketService := market.NewService(marketProvider, 10*time.Second)
+	service.SetConnectorSnapshotter(connectorService, signalSnapshotRepo, runnerRepo.FindSignal, func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
+		candles, _, err := marketService.Candles(ctx, symbol, feed, timeframe, limit)
+		return candles, err
+	})
 	marketStreamHub := market.NewStreamHub(marketProvider, market.StreamHubOptions{
 		MaxStreams:     cfg.StreamMaxStreams,
 		MaxSubscribers: cfg.StreamMaxSubscribers,
@@ -513,6 +516,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	backgroundWorkers = append(backgroundWorkers, func(ctx context.Context) {
 		<-ctx.Done()
 		marketStreamHub.Close()
+		marketProvider.Close()
 	})
 	marketHandler := handler.NewMarketHandler(marketService, pairRepo).WithStream(marketStreamHub)
 
@@ -807,9 +811,10 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Manifest versi tetap publik agar auto-updater bisa mengecek versi terbaru,
 	// sedangkan unduhan binary (.ex5/.exe/.apk) wajib autentikasi (sesi user atau
 	// token konektor) serta lolos gate FeatureLocalConnector (Ultimate/Pioneer).
+	connManifestLimiter := middleware.NewRateLimiter(180, time.Minute)
 	connDownloadsLimiter := middleware.NewRateLimiter(30, time.Minute)
 	userSessionAuth := middleware.Auth(newTokenIssuer(cfg), cfg.SessionCookieName, userRepo)
-	r.GET("/api/v1/connectors/latest", middleware.RateLimitByIP(connDownloadsLimiter), connectorHandler.LatestManifest)
+	r.GET("/api/v1/connectors/latest", middleware.RateLimitByIP(connManifestLimiter), connectorHandler.LatestManifest)
 	r.GET("/api/v1/connectors/downloads/:artifact",
 		middleware.RateLimitByIP(connDownloadsLimiter),
 		connectorHandler.DownloadAuthMiddleware(userSessionAuth),

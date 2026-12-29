@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -14,14 +15,45 @@ import (
 	"ila/backend/pkg/apperror"
 )
 
+type cachedSignalListEntry struct {
+	rows     []model.Signal
+	cachedAt time.Time
+	lastUsed time.Time
+}
+
+type userSubFilter struct {
+	Symbol     string
+	FeedSource string
+}
+
+type cachedUserSubsEntry struct {
+	subs     []userSubFilter
+	key      string
+	cachedAt time.Time
+}
+
+const (
+	signalListCacheMaxEntries = 64
+	signalListCacheFetchLimit = 300
+	userSubsCacheMaxEntries   = 512
+)
+
 type signalRepository struct {
 	db *gorm.DB
 
-	radarMu       sync.Mutex
+	radarMu       sync.RWMutex
 	radarTTL      time.Duration
 	radarCached   []model.Signal
 	radarCachedAt time.Time
 	radarClock    func() time.Time
+	radarGroup    singleflight.Group
+
+	listMu    sync.RWMutex
+	listCache map[string]cachedSignalListEntry
+	listGroup singleflight.Group
+
+	subMu    sync.RWMutex
+	subCache map[string]cachedUserSubsEntry
 }
 
 // NewSignalRepository membuat repository sinyal.
@@ -29,12 +61,15 @@ func NewSignalRepository(db *gorm.DB) SignalRepository {
 	return &signalRepository{
 		db:         db,
 		radarClock: time.Now,
+		listCache:  make(map[string]cachedSignalListEntry),
+		subCache:   make(map[string]cachedUserSubsEntry),
 	}
 }
 
 // WithSignalRadarCache mengaktifkan micro-cache singkat untuk baris radar global
-// (`status-%`) agar ratusan polling dashboard tidak mengulang query tabel signal
-// identik ke PostgreSQL. Penyaringan per langganan user tetap dijalankan ketat.
+// (`status-%`) dan daftar sinyal terfilter agar ratusan polling dashboard tidak
+// mengulang query tabel signal identik ke PostgreSQL. Penyaringan per langganan
+// user tetap dijalankan ketat.
 func WithSignalRadarCache(target SignalRepository, ttl time.Duration) SignalRepository {
 	if repo, ok := target.(*signalRepository); ok {
 		repo.radarMu.Lock()
@@ -42,6 +77,14 @@ func WithSignalRadarCache(target SignalRepository, ttl time.Duration) SignalRepo
 		repo.radarCached = nil
 		repo.radarCachedAt = time.Time{}
 		repo.radarMu.Unlock()
+
+		repo.listMu.Lock()
+		repo.listCache = make(map[string]cachedSignalListEntry)
+		repo.listMu.Unlock()
+
+		repo.subMu.Lock()
+		repo.subCache = make(map[string]cachedUserSubsEntry)
+		repo.subMu.Unlock()
 	}
 	return target
 }
@@ -54,6 +97,10 @@ func (r *signalRepository) invalidateRadarCache() {
 	r.radarCached = nil
 	r.radarCachedAt = time.Time{}
 	r.radarMu.Unlock()
+
+	r.listMu.Lock()
+	clear(r.listCache)
+	r.listMu.Unlock()
 }
 
 // Upsert menulis sinyal; signal_id unik sehingga pengiriman ulang tidak menggandakan data.

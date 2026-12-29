@@ -92,19 +92,39 @@ func openGlobalSignalEval(q *gorm.DB) *gorm.DB {
 		Where("NOT (signal.setup_eval_status = ? AND COALESCE(signal.setup_evidence, '') <> '')", model.EvalUnknown)
 }
 
+func filterSignalStrategy(q *gorm.DB, strategyVersion string) *gorm.DB {
+	if strings.EqualFold(strategyVersion, "ila-3.0") {
+		return q.Where("signal.strategy_version = ?", "ila-3.0")
+	}
+	if strings.EqualFold(strategyVersion, "ila-2.0") {
+		return q.Where("COALESCE(NULLIF(signal.strategy_version, ''), 'ila-2.0') = ?", "ila-2.0")
+	}
+	return q
+}
+
 // ClaimSignals mengklaim akar setup global yang belum memiliki hasil akhir TP/SL.
 func (r *SignalEvalRepository) ClaimSignals(ctx context.Context, now time.Time, limit int) ([]GlobalSignalEvalCandidate, error) {
+	return r.claimSignalsInternal(ctx, now, limit, "")
+}
+
+// ClaimSignalsByStrategy mengklaim akar setup global khusus satu versi strategi
+// ("ila-2.0" atau "ila-3.0") agar backlog satu strategi tidak memakan jatah lainnya.
+func (r *SignalEvalRepository) ClaimSignalsByStrategy(ctx context.Context, now time.Time, limit int, strategyVersion string) ([]GlobalSignalEvalCandidate, error) {
+	return r.claimSignalsInternal(ctx, now, limit, strings.TrimSpace(strategyVersion))
+}
+
+func (r *SignalEvalRepository) claimSignalsInternal(ctx context.Context, now time.Time, limit int, strategyVersion string) ([]GlobalSignalEvalCandidate, error) {
 	now = now.UTC().Truncate(time.Microsecond)
 	if limit <= 0 || limit > SignalEvalBatchLimit {
 		limit = SignalEvalBatchLimit
 	}
 	var result []GlobalSignalEvalCandidate
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := classifyGlobalSignalCohorts(ctx, tx); err != nil {
+		if err := classifyGlobalSignalCohorts(ctx, tx, strategyVersion); err != nil {
 			return err
 		}
 		var rows []model.Signal
-		q := openGlobalSignalEval(tx.Model(&model.Signal{})).
+		q := filterSignalStrategy(openGlobalSignalEval(tx.Model(&model.Signal{})), strategyVersion).
 			Where("signal.setup_canonical_id = signal.signal_id").
 			Where("signal.setup_next_at IS NULL OR signal.setup_next_at <= ?", now).
 			Order("COALESCE(signal.setup_next_at, signal.published_at), signal.id").
@@ -132,21 +152,25 @@ func (r *SignalEvalRepository) ClaimSignals(ctx context.Context, now time.Time, 
 	return result, err
 }
 
-func classifyGlobalSignalCohorts(ctx context.Context, tx *gorm.DB) error {
+func classifyGlobalSignalCohorts(ctx context.Context, tx *gorm.DB, strategyVersion string) error {
 	if tx.Dialector.Name() == "postgres" {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(712346902)").Error; err != nil {
+		lockKey := int64(712346902)
+		if strings.EqualFold(strategyVersion, "ila-3.0") {
+			lockKey = 712346912
+		}
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", lockKey).Error; err != nil {
 			return err
 		}
 	}
 	var rows []model.Signal
-	if err := tx.WithContext(ctx).Model(&model.Signal{}).
+	q := filterSignalStrategy(tx.WithContext(ctx).Model(&model.Signal{}), strategyVersion).
 		Where("COALESCE(setup_canonical_id, '') = ''").
 		Where("signal_id NOT LIKE ?", "status-%").
 		Where("entry_price > 0 AND stop_loss > 0 AND take_profit > 0").
 		Where("status NOT IN ?", []string{model.SignalStatusCancelled, model.SignalStatusInvalidated}).
 		Order("published_at ASC, id ASC").
-		Limit(SignalEvalBatchLimit).
-		Find(&rows).Error; err != nil {
+		Limit(SignalEvalBatchLimit)
+	if err := q.Find(&rows).Error; err != nil {
 		return err
 	}
 	if len(rows) == 0 {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"ila/backend/internal/model"
@@ -45,20 +46,35 @@ func openEval(q *gorm.DB) *gorm.DB {
 // Claim durably rotates attempted work, including feed failures. A crashed worker's
 // lease becomes eligible again without needing a browser request or an expiry event.
 func (r *SignalEvalRepository) Claim(ctx context.Context, now time.Time, limit int) ([]SignalEvalCandidate, error) {
+	return r.claimInternal(ctx, now, limit, "")
+}
+
+// ClaimByStrategy mengklaim evaluasi sinyal khusus satu versi strategi ("ila-2.0"
+// atau "ila-3.0") sehingga backlog satu strategi tidak memakan jatah strategi lain.
+func (r *SignalEvalRepository) ClaimByStrategy(ctx context.Context, now time.Time, limit int, strategyVersion string) ([]SignalEvalCandidate, error) {
+	return r.claimInternal(ctx, now, limit, strings.TrimSpace(strategyVersion))
+}
+
+func (r *SignalEvalRepository) claimInternal(ctx context.Context, now time.Time, limit int, strategyVersion string) ([]SignalEvalCandidate, error) {
 	now = now.UTC().Truncate(time.Microsecond)
 	if limit <= 0 || limit > SignalEvalBatchLimit {
 		limit = SignalEvalBatchLimit
 	}
 	var result []SignalEvalCandidate
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := classifyEvalCohorts(ctx, tx); err != nil {
+		if err := classifyEvalCohorts(ctx, tx, strategyVersion); err != nil {
 			return err
 		}
 		var rows []model.UserSignal
 		q := openEval(tx.Model(&model.UserSignal{})).Where("eval_canonical_id = user_signal.id").
 			Where("eval_next_at IS NULL OR eval_next_at <= ?", now).
-			Where("COALESCE(eval_snapshot, '') <> ''").
-			Order("COALESCE(eval_next_at, user_signal.created_at), user_signal.id").
+			Where("COALESCE(eval_snapshot, '') <> ''")
+		if strings.EqualFold(strategyVersion, "ila-3.0") {
+			q = q.Where("EXISTS (SELECT 1 FROM signal s WHERE s.signal_id = user_signal.signal_id AND s.strategy_version = ?)", "ila-3.0")
+		} else if strings.EqualFold(strategyVersion, "ila-2.0") {
+			q = q.Where("EXISTS (SELECT 1 FROM signal s WHERE s.signal_id = user_signal.signal_id AND COALESCE(NULLIF(s.strategy_version, ''), 'ila-2.0') = ?)", "ila-2.0")
+		}
+		q = q.Order("COALESCE(eval_next_at, user_signal.created_at), user_signal.id").
 			Limit(limit).Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 		if err := q.Find(&rows).Error; err != nil {
 			return err
@@ -111,18 +127,27 @@ func (r *SignalEvalRepository) Claim(ctx context.Context, now time.Time, limit i
 // classifyEvalCohorts freezes at most 100 publications in chronological order.
 // Serializing this short transaction prevents concurrent classifiers from making
 // two roots for the same publication window; evaluation/feed work stays outside.
-func classifyEvalCohorts(ctx context.Context, tx *gorm.DB) error {
+func classifyEvalCohorts(ctx context.Context, tx *gorm.DB, strategyVersion string) error {
 	if tx.Dialector.Name() == "postgres" {
-		if err := tx.Exec("SELECT pg_advisory_xact_lock(712346901)").Error; err != nil {
+		lockKey := int64(712346901)
+		if strings.EqualFold(strategyVersion, "ila-3.0") {
+			lockKey = 712346911
+		}
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", lockKey).Error; err != nil {
 			return err
 		}
 	}
 	var rows []model.UserSignal
-	if err := nonexecutedEval(tx.WithContext(ctx).Model(&model.UserSignal{})).
+	q := nonexecutedEval(tx.WithContext(ctx).Model(&model.UserSignal{})).
 		Joins("JOIN signal ON signal.signal_id = user_signal.signal_id").
 		Where("COALESCE(eval_canonical_id, '') = ''").
-		Where("COALESCE(eval_snapshot, '') <> '' OR (signal.entry_price > 0 AND signal.stop_loss > 0 AND signal.take_profit > 0)").
-		Select("user_signal.*").Order("signal.published_at, user_signal.id").Limit(SignalEvalBatchLimit).Find(&rows).Error; err != nil {
+		Where("COALESCE(eval_snapshot, '') <> '' OR (signal.entry_price > 0 AND signal.stop_loss > 0 AND signal.take_profit > 0)")
+	if strings.EqualFold(strategyVersion, "ila-3.0") {
+		q = q.Where("signal.strategy_version = ?", "ila-3.0")
+	} else if strings.EqualFold(strategyVersion, "ila-2.0") {
+		q = q.Where("COALESCE(NULLIF(signal.strategy_version, ''), 'ila-2.0') = ?", "ila-2.0")
+	}
+	if err := q.Select("user_signal.*").Order("signal.published_at, user_signal.id").Limit(SignalEvalBatchLimit).Find(&rows).Error; err != nil {
 		return err
 	}
 	if len(rows) == 0 {

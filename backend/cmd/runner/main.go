@@ -99,7 +99,8 @@ func main() {
 	}
 
 	store := repository.NewRunnerRepository(db)
-	candleProvider := market.NewTradingViewProvider()
+	candleProvider := market.NewCompositeProvider()
+	defer candleProvider.Close()
 	// Cache pendek 15 detik mencegah runner membuka puluhan WebSocket TradingView
 	// duplikat untuk simbol/timeframe yang sama setiap tick evaluasi & Discord.
 	candleService := market.NewService(candleProvider, 15*time.Second)
@@ -126,9 +127,8 @@ func main() {
 
 	notifRepo := repository.NewNotificationRepository(db)
 	notifier := notify.New(store, notifRepo, tgClient,
-		repository.NewTelegramMessageRepository(db), logger, 2)
+		repository.NewTelegramMessageRepository(db), logger, 6)
 	defer notifier.Close()
-
 	pushRepo := repository.NewWebPushRepository(db)
 	vapidSealer, _ := cryptox.NewSealer(cfg.MasterKeyVersion, cfg.MasterKey)
 	vapidSvc := service.NewWebPushService(service.WebPushServiceDeps{
@@ -138,7 +138,7 @@ func main() {
 		EnvPrivateKey: cfg.VAPIDPrivateKey,
 		Subject:       cfg.VAPIDSubject,
 	})
-	pushNotifier := pushnotify.New(pushRepo, notifRepo, vapidSvc, nil, logger, 2)
+	pushNotifier := pushnotify.New(pushRepo, notifRepo, vapidSvc, nil, logger, 8)
 	if base := strings.TrimRight(strings.TrimSpace(cfg.BackendBaseURL), "/"); base != "" && strings.TrimSpace(cfg.InternalSecret) != "" {
 		nativeAlertHTTP := &http.Client{Timeout: 2 * time.Second}
 		secret := strings.TrimSpace(cfg.InternalSecret)
@@ -763,7 +763,7 @@ func streamOnce(
 				svc.HandleSignalAsync(ctx, signal)
 			},
 			OnUpdate: func(update *enginev1.SignalUpdate) {
-				svc.HandleUpdateAsync(ctx, update)
+				svc.HandleUpdateAsyncForStrategy(ctx, target.Strategy, update)
 			},
 			OnMarketState: func(state *enginev1.MarketStateEvent) {
 				svc.SetMarketState(state.GetState())

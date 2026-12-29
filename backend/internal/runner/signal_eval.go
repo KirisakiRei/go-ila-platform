@@ -20,50 +20,178 @@ type globalSignalEvaluator interface {
 	SaveSignal(context.Context, repository.GlobalSignalEvalCandidate, *model.UserSignalEval) error
 }
 
+type strategySignalEvaluator interface {
+	ClaimByStrategy(context.Context, time.Time, int, string) ([]repository.SignalEvalCandidate, error)
+}
+
+type strategyGlobalSignalEvaluator interface {
+	ClaimSignalsByStrategy(context.Context, time.Time, int, string) ([]repository.GlobalSignalEvalCandidate, error)
+}
+
+type evalFeedKey struct{ symbol, feed, timeframe string }
+
+type evalCachedFetch struct {
+	once    sync.Once
+	candles []market.Candle
+	ok      bool
+}
+
+type evalTickCandleCache struct {
+	mu      sync.Mutex
+	entries map[evalFeedKey]*evalCachedFetch
+}
+
+func newEvalTickCandleCache() *evalTickCandleCache {
+	return &evalTickCandleCache{entries: make(map[evalFeedKey]*evalCachedFetch)}
+}
+
+func (c *evalTickCandleCache) fetchClosed(
+	ctx context.Context,
+	now time.Time,
+	fetcher func(context.Context, string, string, string, int) ([]market.Candle, error),
+	logger interface{ Warn(string, ...any) },
+	symbol, feed, tf string,
+) ([]market.Candle, bool) {
+	sec := evalCandleSeconds(tf)
+	if sec == 0 {
+		return nil, false
+	}
+	ck := evalFeedKey{
+		symbol:    strings.ToUpper(strings.TrimSpace(symbol)),
+		feed:      strings.ToUpper(strings.TrimSpace(feed)),
+		timeframe: strings.ToUpper(strings.TrimSpace(tf)),
+	}
+	c.mu.Lock()
+	entry, exists := c.entries[ck]
+	if !exists {
+		entry = &evalCachedFetch{}
+		c.entries[ck] = entry
+	}
+	c.mu.Unlock()
+
+	entry.once.Do(func() {
+		fCtx, fStop := context.WithTimeout(ctx, 10*time.Second)
+		raw, fErr := fetcher(fCtx, symbol, feed, tf, EvalCandleLimit)
+		fStop()
+		if fErr != nil || len(raw) == 0 {
+			logger.Warn("signal evaluation feed unavailable", "symbol", symbol, "tf", tf, "error", fErr)
+			return
+		}
+		raw = append([]market.Candle(nil), raw...)
+		sort.Slice(raw, func(i, j int) bool { return raw[i].Time < raw[j].Time })
+		// A forming candle cannot prove entry order or a terminal outcome.
+		closed := raw[:0]
+		for _, bar := range raw {
+			if bar.Time+sec <= now.Unix() {
+				closed = append(closed, bar)
+			}
+		}
+		if len(closed) == 0 {
+			return
+		}
+		entry.candles = closed
+		entry.ok = true
+	})
+	return entry.candles, entry.ok
+}
+
 // MonitorSignalEvaluations runs on the existing monitor cadence, independently
 // of signal expiry and journal reads. Failed fetches leave checkpoints intact.
+// Ketika repository mendukung isolasi per strategi, ILA 2.0 dan ILA 3.0 berjalan
+// di dua lane terpisah (kuota batch & timeout sendiri) sambil berbagi cache candle
+// dalam satu tick agar tidak menggandakan permintaan ke upstream.
 func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 	if s.opts.Evaluations == nil || s.opts.CandleFetcher == nil {
 		return
 	}
+	now := s.opts.Clock().UTC().Truncate(time.Microsecond)
+	sharedCache := newEvalTickCandleCache()
+
+	_, hasStratEval := s.opts.Evaluations.(strategySignalEvaluator)
+	_, hasStratGlobal := s.opts.Evaluations.(strategyGlobalSignalEvaluator)
+	if hasStratEval || hasStratGlobal {
+		var wg sync.WaitGroup
+		for _, strategy := range []string{strategyLaneILA2, strategyLaneILA3} {
+			strat := strategy
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				defer func() {
+					if r := recover(); r != nil {
+						s.logger.Error("panic pada evaluasi sinyal strategi", "strategy", strat, "recover", r)
+					}
+				}()
+				s.monitorSignalEvaluationsLane(ctx, now, strat, sharedCache)
+			}()
+		}
+		wg.Wait()
+		return
+	}
+	s.monitorSignalEvaluationsLane(ctx, now, "", sharedCache)
+}
+
+func (s *Service) monitorSignalEvaluationsLane(ctx context.Context, now time.Time, strategy string, sharedCache *evalTickCandleCache) {
 	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
 	defer cancel()
-	now := s.opts.Clock().UTC().Truncate(time.Microsecond)
-	jobs, err := s.opts.Evaluations.Claim(ctx, now, repository.SignalEvalBatchLimit)
+
+	var (
+		jobs []repository.SignalEvalCandidate
+		err  error
+	)
+	if strategy != "" {
+		if stratEval, ok := s.opts.Evaluations.(strategySignalEvaluator); ok {
+			jobs, err = stratEval.ClaimByStrategy(ctx, now, repository.SignalEvalBatchLimit, strategy)
+		} else {
+			jobs, err = s.opts.Evaluations.Claim(ctx, now, repository.SignalEvalBatchLimit)
+		}
+	} else {
+		jobs, err = s.opts.Evaluations.Claim(ctx, now, repository.SignalEvalBatchLimit)
+	}
 	if err != nil {
-		s.logger.Warn("claim signal evaluations", "error", err)
+		s.logger.Warn("claim signal evaluations", "strategy", strategy, "error", err)
 		return
 	}
 
 	var globalJobs []repository.GlobalSignalEvalCandidate
 	globalEval, hasGlobalEval := s.opts.Evaluations.(globalSignalEvaluator)
 	if hasGlobalEval {
-		claimedGlobal, gErr := globalEval.ClaimSignals(ctx, now, repository.SignalEvalBatchLimit)
+		var (
+			claimedGlobal []repository.GlobalSignalEvalCandidate
+			gErr          error
+		)
+		if strategy != "" {
+			if stratGlobal, ok := s.opts.Evaluations.(strategyGlobalSignalEvaluator); ok {
+				claimedGlobal, gErr = stratGlobal.ClaimSignalsByStrategy(ctx, now, repository.SignalEvalBatchLimit, strategy)
+			} else {
+				claimedGlobal, gErr = globalEval.ClaimSignals(ctx, now, repository.SignalEvalBatchLimit)
+			}
+		} else {
+			claimedGlobal, gErr = globalEval.ClaimSignals(ctx, now, repository.SignalEvalBatchLimit)
+		}
 		if gErr != nil {
-			s.logger.Warn("claim global signal evaluations", "error", gErr)
+			s.logger.Warn("claim global signal evaluations", "strategy", strategy, "error", gErr)
 		} else {
 			globalJobs = claimedGlobal
 		}
 	}
 
-	type feedKey struct{ symbol, feed, timeframe string }
-	groups := make(map[feedKey][]repository.SignalEvalCandidate)
-	globalGroups := make(map[feedKey][]repository.GlobalSignalEvalCandidate)
-	seenKeys := make(map[feedKey]struct{})
-	var keys []feedKey
-	addKey := func(k feedKey) {
+	groups := make(map[evalFeedKey][]repository.SignalEvalCandidate)
+	globalGroups := make(map[evalFeedKey][]repository.GlobalSignalEvalCandidate)
+	seenKeys := make(map[evalFeedKey]struct{})
+	var keys []evalFeedKey
+	addKey := func(k evalFeedKey) {
 		if _, ok := seenKeys[k]; !ok {
 			seenKeys[k] = struct{}{}
 			keys = append(keys, k)
 		}
 	}
 	for _, job := range jobs {
-		key := feedKey{job.Signal.Symbol, job.Signal.FeedSource, job.Signal.Ltf}
+		key := evalFeedKey{job.Signal.Symbol, job.Signal.FeedSource, job.Signal.Ltf}
 		addKey(key)
 		groups[key] = append(groups[key], job)
 	}
 	for _, gjob := range globalJobs {
-		key := feedKey{gjob.Signal.Symbol, gjob.Signal.FeedSource, gjob.Signal.Ltf}
+		key := evalFeedKey{gjob.Signal.Symbol, gjob.Signal.FeedSource, gjob.Signal.Ltf}
 		addKey(key)
 		globalGroups[key] = append(globalGroups[key], gjob)
 	}
@@ -71,57 +199,8 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 		return
 	}
 
-	// Shared closed-candle cache across all timeframe groups in this tick so e.g.
-	// XAUUSD M5/M15/H1/H4 share a single M1 fetch instead of opening 4 WebSockets.
-	type cachedFetch struct {
-		once    sync.Once
-		candles []market.Candle
-		ok      bool
-	}
-	var cacheMu sync.Mutex
-	closedCache := make(map[feedKey]*cachedFetch)
 	fetchClosed := func(symbol, feed, tf string) ([]market.Candle, bool) {
-		sec := evalCandleSeconds(tf)
-		if sec == 0 {
-			return nil, false
-		}
-		ck := feedKey{
-			symbol:    strings.ToUpper(strings.TrimSpace(symbol)),
-			feed:      strings.ToUpper(strings.TrimSpace(feed)),
-			timeframe: strings.ToUpper(strings.TrimSpace(tf)),
-		}
-		cacheMu.Lock()
-		entry, exists := closedCache[ck]
-		if !exists {
-			entry = &cachedFetch{}
-			closedCache[ck] = entry
-		}
-		cacheMu.Unlock()
-
-		entry.once.Do(func() {
-			fCtx, fStop := context.WithTimeout(ctx, 10*time.Second)
-			raw, fErr := s.opts.CandleFetcher(fCtx, symbol, feed, tf, EvalCandleLimit)
-			fStop()
-			if fErr != nil || len(raw) == 0 {
-				s.logger.Warn("signal evaluation feed unavailable", "symbol", symbol, "tf", tf, "error", fErr)
-				return
-			}
-			raw = append([]market.Candle(nil), raw...)
-			sort.Slice(raw, func(i, j int) bool { return raw[i].Time < raw[j].Time })
-			// A forming candle cannot prove entry order or a terminal outcome.
-			closed := raw[:0]
-			for _, c := range raw {
-				if c.Time+sec <= now.Unix() {
-					closed = append(closed, c)
-				}
-			}
-			if len(closed) == 0 {
-				return
-			}
-			entry.candles = closed
-			entry.ok = true
-		})
-		return entry.candles, entry.ok
+		return sharedCache.fetchClosed(ctx, now, s.opts.CandleFetcher, s.logger, symbol, feed, tf)
 	}
 
 	// Shared feed fetches cover both per-user journal evaluations and global signal

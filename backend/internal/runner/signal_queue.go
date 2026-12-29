@@ -2,8 +2,23 @@ package runner
 
 import (
 	"context"
+	"strings"
 	"sync"
 )
+
+const (
+	strategyLaneILA2 = "ila-2.0"
+	strategyLaneILA3 = "ila-3.0"
+)
+
+// normalizeStrategyLane memetakan versi strategi ke jalur runtime terisolasi.
+// Nilai kosong atau tidak dikenal diarahkan ke ILA 2.0 demi kompatibilitas lama.
+func normalizeStrategyLane(strategy string) string {
+	if strings.EqualFold(strings.TrimSpace(strategy), strategyLaneILA3) {
+		return strategyLaneILA3
+	}
+	return strategyLaneILA2
+}
 
 // SignalPriority memisahkan sinyal yang butuh kecepatan dari yang hanya perlu
 // tercatat.
@@ -136,17 +151,46 @@ func (q *signalQueue) stats() (siap, tunggu, dibuang int) {
 // sinyal simbol lain, tanpa membuka terlalu banyak koneksi broker sekaligus.
 const SignalWorkers = 3
 
-// RunSignalWorkers memproses antrean sinyal sampai ctx berakhir.
+// RunSignalWorkers memproses antrean sinyal ILA 2.0 dan ILA 3.0 secara terisolasi
+// sampai ctx berakhir. Masing-masing strategi memiliki antrean prioritas dan
+// worker pool sendiri sehingga lonjakan atau keterlambatan di satu strategi tidak
+// pernah menahan strategi lainnya.
 //
 // Harus dijalankan sebelum stream engine dibuka: tanpa pekerja, sinyal yang
 // masuk hanya menumpuk di antrean dan tidak pernah disimpan.
 func (s *Service) RunSignalWorkers(ctx context.Context) {
-	s.jalankanAntrean(ctx, s.antrean, SignalWorkers)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		s.jalankanAntrean(ctx, s.antreanILA2, SignalWorkers)
+	}()
+	go func() {
+		defer wg.Done()
+		s.jalankanAntrean(ctx, s.antreanILA3, SignalWorkers)
+	}()
+	wg.Wait()
 }
 
-// SignalQueueStats melaporkan isi antrean untuk pemantauan.
+// SignalQueueStats melaporkan total isi antrean gabungan untuk pemantauan.
 func (s *Service) SignalQueueStats() (siap, tunggu, dibuang int) {
-	return s.antrean.stats()
+	s2, t2, d2 := s.antreanILA2.stats()
+	s3, t3, d3 := s.antreanILA3.stats()
+	return s2 + s3, t2 + t3, d2 + d3
+}
+
+// SignalQueueStatsForStrategy melaporkan isi antrean khusus satu strategi.
+func (s *Service) SignalQueueStatsForStrategy(strategy string) (siap, tunggu, dibuang int) {
+	q, _ := s.antreanUntuk(strategy)
+	return q.stats()
+}
+
+func (s *Service) antreanUntuk(strategy string) (*signalQueue, string) {
+	lane := normalizeStrategyLane(strategy)
+	if lane == strategyLaneILA3 {
+		return s.antreanILA3, lane
+	}
+	return s.antreanILA2, lane
 }
 
 // jalankanAntrean memproses isi antrean sampai ctx berakhir.

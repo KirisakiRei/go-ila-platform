@@ -17,7 +17,7 @@ import (
 const (
 	configCacheTTL    = 10 * time.Second
 	crossFeedDedupWin = 30 * time.Minute
-	queueCapacity     = 64
+	queueCapacity     = 256
 	chartFetchTimeout = 6 * time.Second
 )
 

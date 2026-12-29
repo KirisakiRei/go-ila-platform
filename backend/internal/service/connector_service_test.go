@@ -1286,3 +1286,86 @@ func TestConnectorService_OutdatedConnectorTriggersSingleUpdateNotification(t *t
 		t.Fatal("versi terbaru tidak boleh dianggap usang")
 	}
 }
+
+func TestConnectorService_HeartbeatThrottlesUnchangedDBWrites(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return now })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label: "MT5-Throttle",
+		Mode:  "auto",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	var stateWrites, accountWrites int
+	countWrite := func(d *gorm.DB) {
+		switch d.Statement.Table {
+		case "broker_account_state":
+			stateWrites++
+		case "broker_account":
+			accountWrites++
+		}
+	}
+	if err := db.Callback().Create().After("gorm:create").Register("test:hb_create_count", countWrite); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Callback().Update().After("gorm:update").Register("test:hb_update_count", countWrite); err != nil {
+		t.Fatal(err)
+	}
+
+	req := dto.ConnectorHeartbeatRequest{
+		BrokerLogin:        "551100",
+		BrokerServer:       "Exness-MT5Real",
+		Balance:            1000,
+		Equity:             1000,
+		Currency:           "USD",
+		OpenPositionsCount: 0,
+	}
+
+	// Heartbeat 1 menulis state & field akun.
+	if _, err := svc.Heartbeat(ctx, acc, "dev-throttle", "desktop", "1.4.17", "PC", req); err != nil {
+		t.Fatalf("Heartbeat 1: %v", err)
+	}
+	if stateWrites != 1 || accountWrites != 1 {
+		t.Fatalf("Heartbeat 1 writes = (state:%d, account:%d), ingin (1, 1)", stateWrites, accountWrites)
+	}
+
+	// Heartbeat 2 & 3 dalam 40 detik dengan saldo identik -> tidak boleh tulis ulang.
+	for i := 0; i < 2; i++ {
+		now = now.Add(20 * time.Second)
+		if _, err := svc.Heartbeat(ctx, acc, "dev-throttle", "desktop", "1.4.17", "PC", req); err != nil {
+			t.Fatalf("Heartbeat %d: %v", i+2, err)
+		}
+	}
+	if stateWrites != 1 || accountWrites != 1 {
+		t.Fatalf("Heartbeat identik dalam <60s writes = (state:%d, account:%d), ingin tetap (1, 1)", stateWrites, accountWrites)
+	}
+
+	// Equity berubah -> state wajib langsung ditulis ke DB.
+	now = now.Add(10 * time.Second)
+	req.Equity = 1012.50
+	if _, err := svc.Heartbeat(ctx, acc, "dev-throttle", "desktop", "1.4.17", "PC", req); err != nil {
+		t.Fatalf("Heartbeat equity changed: %v", err)
+	}
+	if stateWrites != 2 {
+		t.Fatalf("stateWrites setelah perubahan equity = %d, ingin 2", stateWrites)
+	}
+
+	// Lewati 65 detik tanpa perubahan -> state tetap di-refresh periodik.
+	now = now.Add(65 * time.Second)
+	if _, err := svc.Heartbeat(ctx, acc, "dev-throttle", "desktop", "1.4.17", "PC", req); err != nil {
+		t.Fatalf("Heartbeat periodic refresh: %v", err)
+	}
+	if stateWrites != 3 {
+		t.Fatalf("stateWrites setelah >=60s = %d, ingin 3", stateWrites)
+	}
+	_ = user
+}

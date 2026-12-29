@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -42,9 +43,17 @@ type Provider interface {
 var tvMsgRegex = regexp.MustCompile(`~m~\d+~m~`)
 
 // TradingViewProvider membaca candle dari websocket TradingView.
+// Secara bawaan memakai pool koneksi persisten bermultipleks agar puluhan
+// simbol/timeframe hanya membuka 2-4 koneksi WS alih-alih 1 WS per permintaan.
 type TradingViewProvider struct {
-	wsURL   string
-	headers http.Header
+	wsURL            string
+	headers          http.Header
+	multiplexEnabled bool
+	poolMaxConns     int
+	poolMaxSessions  int
+
+	poolMu sync.Mutex
+	pool   *tvConnPool
 }
 
 // NewTradingViewProvider menyiapkan klien feed TradingView.
@@ -54,8 +63,9 @@ func NewTradingViewProvider() *TradingViewProvider {
 	headers.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 
 	return &TradingViewProvider{
-		wsURL:   "wss://data.tradingview.com/socket.io/websocket?from=chart%2F",
-		headers: headers,
+		wsURL:            "wss://data.tradingview.com/socket.io/websocket?from=chart%2F",
+		headers:          headers,
+		multiplexEnabled: envBoolDefault("TV_WS_MULTIPLEX_ENABLED", true),
 	}
 }
 
@@ -220,7 +230,25 @@ func (p *TradingViewProvider) FetchCandles(ctx context.Context, symbol, feed, ti
 	}
 
 	tvSymbol := MapSymbol(symbol, feed)
+	if p.multiplexEnabled {
+		candles, err := p.fetchPooled(ctx, tvSymbol, resolution, limit)
+		if err == nil {
+			return candles, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		// Bila koneksi pool putus atau 1 sesi timeout di tengah pembacaan, coba ulang 1x
+		// dengan koneksi baru agar permintaan tidak gagal sesaat.
+		if errors.Is(err, errTVConnClosed) || errors.Is(err, errTVReadTimeout) {
+			return p.fetchEphemeral(ctx, tvSymbol, resolution, limit)
+		}
+		return nil, err
+	}
+	return p.fetchEphemeral(ctx, tvSymbol, resolution, limit)
+}
 
+func (p *TradingViewProvider) fetchEphemeral(ctx context.Context, tvSymbol, resolution string, limit int) ([]Candle, error) {
 	dialer := websocket.DefaultDialer
 	conn, _, err := dialer.DialContext(ctx, p.wsURL, p.headers)
 	if err != nil {

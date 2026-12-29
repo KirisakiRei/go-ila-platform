@@ -118,6 +118,21 @@ type zeroOpenObservation struct {
 	count     int
 }
 
+type connectorStateSnapshot struct {
+	balance   float64
+	equity    float64
+	currency  string
+	openCount int
+	writtenAt time.Time
+}
+
+const (
+	authCacheSweepInterval      = 2 * time.Minute
+	authCacheSweepThreshold     = 512
+	heartbeatStateWriteInterval = 60 * time.Second
+	heartbeatAccountVerifyStep  = 5 * time.Minute
+)
+
 type connectorManifestEntry struct {
 	Version string `json:"version"`
 	Notes   string `json:"notes"`
@@ -157,10 +172,16 @@ type connectorService struct {
 	updateAppURL        string
 	clock               func() time.Time
 	authCacheTTL        time.Duration
-	cacheMu             sync.Mutex
+	authCacheMu         sync.RWMutex
 	accountCache        map[string]cachedConnectorAccount
 	accessCache         map[string]cachedConnectorAccess
+	lastAccountSweep    time.Time
+	lastAccessSweep     time.Time
+	streakMu            sync.Mutex
 	zeroOpenStreak      map[string]zeroOpenObservation
+	lastAccountState    map[string]connectorStateSnapshot
+	lastAccountFieldAt  map[string]time.Time
+	manifestMu          sync.RWMutex
 	manifestCache       map[string]connectorManifestEntry
 	manifestCacheUntil  time.Time
 	updateAlerted       map[string]bool
@@ -193,6 +214,8 @@ func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
 		accountCache:        make(map[string]cachedConnectorAccount),
 		accessCache:         make(map[string]cachedConnectorAccess),
 		zeroOpenStreak:      make(map[string]zeroOpenObservation),
+		lastAccountState:    make(map[string]connectorStateSnapshot),
+		lastAccountFieldAt:  make(map[string]time.Time),
 		updateAlerted:       make(map[string]bool),
 	}
 }
@@ -334,14 +357,18 @@ func (s *connectorService) cachedAccount(tokenHash string) (*model.BrokerAccount
 		return nil, false
 	}
 	now := s.clock()
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
+	s.authCacheMu.RLock()
 	entry, ok := s.accountCache[tokenHash]
+	s.authCacheMu.RUnlock()
 	if !ok {
 		return nil, false
 	}
 	if !now.Before(entry.expires) {
-		delete(s.accountCache, tokenHash)
+		s.authCacheMu.Lock()
+		if cur, exists := s.accountCache[tokenHash]; exists && !now.Before(cur.expires) {
+			delete(s.accountCache, tokenHash)
+		}
+		s.authCacheMu.Unlock()
 		return nil, false
 	}
 	copied := entry.account
@@ -353,12 +380,17 @@ func (s *connectorService) storeCachedAccount(tokenHash string, account *model.B
 		return
 	}
 	now := s.clock()
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
-	for k, v := range s.accountCache {
-		if !now.Before(v.expires) {
-			delete(s.accountCache, k)
+	s.authCacheMu.Lock()
+	defer s.authCacheMu.Unlock()
+	if len(s.accountCache) >= authCacheSweepThreshold || (!s.lastAccountSweep.IsZero() && now.Sub(s.lastAccountSweep) >= authCacheSweepInterval) {
+		for k, v := range s.accountCache {
+			if !now.Before(v.expires) {
+				delete(s.accountCache, k)
+			}
 		}
+		s.lastAccountSweep = now
+	} else if s.lastAccountSweep.IsZero() {
+		s.lastAccountSweep = now
 	}
 	s.accountCache[tokenHash] = cachedConnectorAccount{
 		account: *account,
@@ -371,14 +403,18 @@ func (s *connectorService) hasCachedAccess(userID string) bool {
 		return false
 	}
 	now := s.clock()
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
+	s.authCacheMu.RLock()
 	entry, ok := s.accessCache[userID]
+	s.authCacheMu.RUnlock()
 	if !ok {
 		return false
 	}
 	if !now.Before(entry.expires) {
-		delete(s.accessCache, userID)
+		s.authCacheMu.Lock()
+		if cur, exists := s.accessCache[userID]; exists && !now.Before(cur.expires) {
+			delete(s.accessCache, userID)
+		}
+		s.authCacheMu.Unlock()
 		return false
 	}
 	return true
@@ -389,12 +425,17 @@ func (s *connectorService) storeCachedAccess(userID string) {
 		return
 	}
 	now := s.clock()
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
-	for k, v := range s.accessCache {
-		if !now.Before(v.expires) {
-			delete(s.accessCache, k)
+	s.authCacheMu.Lock()
+	defer s.authCacheMu.Unlock()
+	if len(s.accessCache) >= authCacheSweepThreshold || (!s.lastAccessSweep.IsZero() && now.Sub(s.lastAccessSweep) >= authCacheSweepInterval) {
+		for k, v := range s.accessCache {
+			if !now.Before(v.expires) {
+				delete(s.accessCache, k)
+			}
 		}
+		s.lastAccessSweep = now
+	} else if s.lastAccessSweep.IsZero() {
+		s.lastAccessSweep = now
 	}
 	s.accessCache[userID] = cachedConnectorAccess{
 		expires: now.Add(s.authCacheTTL),
@@ -405,8 +446,8 @@ func (s *connectorService) invalidateAccountCache(accountID string) {
 	if s.authCacheTTL <= 0 || accountID == "" {
 		return
 	}
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
+	s.authCacheMu.Lock()
+	defer s.authCacheMu.Unlock()
 	for k, v := range s.accountCache {
 		if v.account.ID == accountID {
 			delete(s.accountCache, k)
@@ -550,31 +591,74 @@ func (s *connectorService) Heartbeat(
 	}
 
 	// Sinkronkan saldo & status koneksi ke BrokerAccount & BrokerAccountState
-	// agar tampilan Dashboard langsung menampilkan saldo terbaru konektor.
+	// agar tampilan Dashboard langsung menampilkan saldo terbaru konektor, namun
+	// hindari write DB berulang tiap 20 detik bila field akun & saldo tidak berubah.
 	prevClientType := account.ConnectorType
 	prevExternalID := account.ExternalAccountID
+	prevLastError := account.LastError
 	account.ConnectorType = clientType
 	if brokerLogin != "" && account.ExternalAccountID == "" {
 		account.ExternalAccountID = brokerLogin
 	}
 	account.LastVerifiedAt = &now
 	account.LastError = ""
-	_ = s.repo.UpdateAccountConnectorFields(ctx, account)
+	accountChanged := account.ConnectorType != prevClientType ||
+		account.ExternalAccountID != prevExternalID ||
+		prevLastError != ""
+	shouldWriteAccountFields := accountChanged
+	shouldWriteAccountState := false
+	s.streakMu.Lock()
+	if !shouldWriteAccountFields {
+		lastFieldAt, seen := s.lastAccountFieldAt[account.ID]
+		if !seen || now.Sub(lastFieldAt) >= heartbeatAccountVerifyStep {
+			shouldWriteAccountFields = true
+		}
+	}
+	prevState, hasPrevState := s.lastAccountState[account.ID]
+	if !hasPrevState ||
+		math.Abs(req.Balance-prevState.balance) >= 0.01 ||
+		math.Abs(req.Equity-prevState.equity) >= 0.01 ||
+		currency != prevState.currency ||
+		req.OpenPositionsCount != prevState.openCount ||
+		now.Sub(prevState.writtenAt) >= heartbeatStateWriteInterval {
+		shouldWriteAccountState = true
+	}
+	s.streakMu.Unlock()
+
+	if shouldWriteAccountFields {
+		if uErr := s.repo.UpdateAccountConnectorFields(ctx, account); uErr == nil {
+			s.streakMu.Lock()
+			s.lastAccountFieldAt[account.ID] = now
+			s.streakMu.Unlock()
+		}
+	}
 	if account.ConnectorType != prevClientType || account.ExternalAccountID != prevExternalID {
 		s.invalidateAccountCache(account.ID)
 	}
 
-	_ = s.repo.UpsertBrokerAccountState(ctx, &model.BrokerAccountState{
-		BrokerAccountID: account.ID,
-		UserID:          account.UserID,
-		Connected:       true,
-		Balance:         req.Balance,
-		Equity:          req.Equity,
-		FreeMargin:      req.Equity,
-		Currency:        currency,
-		LastSyncedAt:    &now,
-		UpdatedAt:       now,
-	})
+	if shouldWriteAccountState {
+		if sErr := s.repo.UpsertBrokerAccountState(ctx, &model.BrokerAccountState{
+			BrokerAccountID: account.ID,
+			UserID:          account.UserID,
+			Connected:       true,
+			Balance:         req.Balance,
+			Equity:          req.Equity,
+			FreeMargin:      req.Equity,
+			Currency:        currency,
+			LastSyncedAt:    &now,
+			UpdatedAt:       now,
+		}); sErr == nil {
+			s.streakMu.Lock()
+			s.lastAccountState[account.ID] = connectorStateSnapshot{
+				balance:   req.Balance,
+				equity:    req.Equity,
+				currency:  currency,
+				openCount: req.OpenPositionsCount,
+				writtenAt: now,
+			}
+			s.streakMu.Unlock()
+		}
+	}
 
 	var openTracked []dto.ConnectorTrackedPosition
 	if openRows, listErr := s.repo.ListOpenPositionsByAccount(ctx, account.ID); listErr == nil {
@@ -598,7 +682,7 @@ func (s *connectorService) Heartbeat(
 			}
 		}
 		brokerFlat := req.Balance > 0 && req.Equity > 0 && math.Abs(req.Equity-req.Balance) < 0.01
-		s.cacheMu.Lock()
+		s.streakMu.Lock()
 		if len(openRows) > 0 && req.OpenPositionsCount == 0 && hasStaleOpen && brokerFlat {
 			obs := s.zeroOpenStreak[account.ID]
 			if obs.count == 0 {
@@ -614,7 +698,7 @@ func (s *connectorService) Heartbeat(
 		} else {
 			delete(s.zeroOpenStreak, account.ID)
 		}
-		s.cacheMu.Unlock()
+		s.streakMu.Unlock()
 
 		if len(openRows) > 0 {
 			openTracked = make([]dto.ConnectorTrackedPosition, 0, len(openRows))
@@ -1643,13 +1727,13 @@ func (s *connectorService) latestConnectorManifestEntry(clientType string) (conn
 		return connectorManifestEntry{}, false
 	}
 	now := s.clock()
-	s.cacheMu.Lock()
+	s.manifestMu.RLock()
 	if s.manifestCache != nil && now.Before(s.manifestCacheUntil) {
 		entry, ok := s.manifestCache[key]
-		s.cacheMu.Unlock()
+		s.manifestMu.RUnlock()
 		return entry, ok
 	}
-	s.cacheMu.Unlock()
+	s.manifestMu.RUnlock()
 
 	raw, err := os.ReadFile(filepath.Join(s.updateDownloadsDir, "manifest.json"))
 	if err != nil {
@@ -1660,11 +1744,11 @@ func (s *connectorService) latestConnectorManifestEntry(clientType string) (conn
 		return connectorManifestEntry{}, false
 	}
 
-	s.cacheMu.Lock()
+	s.manifestMu.Lock()
 	s.manifestCache = parsed
 	s.manifestCacheUntil = now.Add(60 * time.Second)
 	entry, ok := parsed[key]
-	s.cacheMu.Unlock()
+	s.manifestMu.Unlock()
 	return entry, ok
 }
 
@@ -1678,13 +1762,13 @@ func (s *connectorService) checkConnectorUpdateNotification(account *model.Broke
 	}
 
 	dedupKey := fmt.Sprintf("connector-update:%s:%s:%s", account.UserID, clientType, entry.Version)
-	s.cacheMu.Lock()
+	s.manifestMu.Lock()
 	if s.updateAlerted[dedupKey] {
-		s.cacheMu.Unlock()
+		s.manifestMu.Unlock()
 		return
 	}
 	s.updateAlerted[dedupKey] = true
-	s.cacheMu.Unlock()
+	s.manifestMu.Unlock()
 
 	userID := account.UserID
 	label := strings.TrimSpace(account.Label)

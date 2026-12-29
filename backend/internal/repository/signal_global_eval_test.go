@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -200,5 +201,87 @@ func TestGlobalSignalContinuesEvaluatingCancelledSignalAlreadyRunning(t *testing
 	}
 	if got.SetupEvalStatus != model.EvalSL {
 		t.Fatalf("sinyal CANCELLED+RUNNING harus tersimpan SL, dapat %q", got.SetupEvalStatus)
+	}
+}
+
+func TestClaimSignalsByStrategyIsolatesBatchQuotaBetweenILA2AndILA3(t *testing.T) {
+	db, _ := evalTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+
+	// Masukkan 120 sinyal ILA 3.0 (melebihi SignalEvalBatchLimit=100) dengan published_at
+	// lebih lama daripada sinyal ILA 2.0. Tanpa isolasi, 100 jatah klaim akan habis
+	// dimakan ILA 3.0 dan sinyal ILA 2.0 tidak kebagian.
+	for i := 0; i < 120; i++ {
+		pub := now.Add(-time.Duration(200-i) * time.Minute)
+		s := model.Signal{
+			Base:            model.Base{ID: fmt.Sprintf("ila3-%03d", i)},
+			SignalID:        fmt.Sprintf("sig-ila3-%03d", i),
+			Symbol:          "XAUUSD",
+			FeedSource:      "FOREXCOM",
+			StrategyVersion: "ila-3.0",
+			Htf:             "H1",
+			Ltf:             "M5",
+			Direction:       "BUY",
+			EntryPrice:      3500 + float64(i),
+			StopLoss:        3490 + float64(i),
+			TakeProfit:      3520 + float64(i),
+			Status:          "READY_TO_ENTRY",
+			PublishedAt:     pub,
+			ExpiresAt:       pub.Add(time.Hour),
+		}
+		if err := db.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		pub := now.Add(-time.Duration(10-i) * time.Minute)
+		s := model.Signal{
+			Base:            model.Base{ID: fmt.Sprintf("ila2-%03d", i)},
+			SignalID:        fmt.Sprintf("sig-ila2-%03d", i),
+			Symbol:          "EURUSD",
+			FeedSource:      "FOREXCOM",
+			StrategyVersion: "ila-2.0",
+			Htf:             "M15",
+			Ltf:             "M1",
+			Direction:       "SELL",
+			EntryPrice:      1.1000 + float64(i)*0.001,
+			StopLoss:        1.1050 + float64(i)*0.001,
+			TakeProfit:      1.0900 + float64(i)*0.001,
+			Status:          "READY_TO_ENTRY",
+			PublishedAt:     pub,
+			ExpiresAt:       pub.Add(time.Hour),
+		}
+		if err := db.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	repo := NewSignalEvalRepository(db)
+
+	ila2Jobs, err := repo.ClaimSignalsByStrategy(ctx, now, SignalEvalBatchLimit, "ila-2.0")
+	if err != nil {
+		t.Fatalf("ClaimSignalsByStrategy(ila-2.0): %v", err)
+	}
+	if len(ila2Jobs) != 3 {
+		t.Fatalf("klaim ILA 2.0 = %d, ingin 3 (tidak boleh termakan backlog 120 sinyal ILA 3.0)", len(ila2Jobs))
+	}
+	for _, j := range ila2Jobs {
+		if j.Signal.StrategyVersion != "ila-2.0" {
+			t.Fatalf("klaim ILA 2.0 bocor strategi lain: %+v", j.Signal)
+		}
+	}
+
+	ila3Jobs, err := repo.ClaimSignalsByStrategy(ctx, now, SignalEvalBatchLimit, "ila-3.0")
+	if err != nil {
+		t.Fatalf("ClaimSignalsByStrategy(ila-3.0): %v", err)
+	}
+	if len(ila3Jobs) != SignalEvalBatchLimit {
+		t.Fatalf("klaim ILA 3.0 = %d, ingin %d", len(ila3Jobs), SignalEvalBatchLimit)
+	}
+	for _, j := range ila3Jobs {
+		if j.Signal.StrategyVersion != "ila-3.0" {
+			t.Fatalf("klaim ILA 3.0 bocor strategi lain: %+v", j.Signal)
+		}
 	}
 }

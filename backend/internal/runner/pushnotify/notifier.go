@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ila/backend/internal/model"
@@ -43,6 +44,9 @@ type VAPIDProvider interface {
 	EnsureVAPID(ctx context.Context) (service.VAPIDKeyPair, error)
 }
 
+// defaultQueueCapacity menampung burst 300+ user saat satu sinyal populer rilis.
+const defaultQueueCapacity = 2048
+
 // Notifier menjalankan antrean worker terbatas untuk Web Push & penerusan alert native.
 type Notifier struct {
 	pushRepo      repository.WebPushRepository
@@ -53,9 +57,10 @@ type Notifier struct {
 	skipHostCheck bool
 	onNativeAlert func(ctx context.Context, userID string, payload service.WebPushPayload)
 
-	queue chan Job
-	wg    sync.WaitGroup
-	once  sync.Once
+	queue   chan Job
+	dropped atomic.Uint64
+	wg      sync.WaitGroup
+	once    sync.Once
 }
 
 // SetNativeAlertSink memasang callback opsional untuk meneruskan setiap notifikasi
@@ -93,7 +98,7 @@ func New(
 		vapid:     vapid,
 		client:    client,
 		logger:    logger,
-		queue:     make(chan Job, 256),
+		queue:     make(chan Job, defaultQueueCapacity),
 	}
 
 	for i := 0; i < workers; i++ {
@@ -111,9 +116,19 @@ func (n *Notifier) Enqueue(job Job) {
 	select {
 	case n.queue <- job:
 	default:
+		dropped := n.dropped.Add(1)
 		n.logger.Warn("antrean Web Push penuh; notifikasi dilewati",
-			"user_id", job.UserID, "kind", string(job.Kind))
+			"user_id", job.UserID, "kind", string(job.Kind),
+			"queue_len", len(n.queue), "queue_cap", cap(n.queue), "dropped_total", dropped)
 	}
+}
+
+// DroppedCount melaporkan total notifikasi Web Push yang terbuang karena antrean penuh.
+func (n *Notifier) DroppedCount() uint64 {
+	if n == nil {
+		return 0
+	}
+	return n.dropped.Load()
 }
 
 // WithSkipHostAllowlist menonaktifkan pemeriksaan domain gateway HANYA pada pengujian httptest.

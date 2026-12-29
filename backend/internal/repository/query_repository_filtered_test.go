@@ -230,3 +230,105 @@ func TestSignalRadarMicroCacheSharesGlobalRowsWithoutCrossUserLeak(t *testing.T)
 		t.Fatalf("query tabel signal setelah TTL = %d, ingin 2", signalQueries)
 	}
 }
+
+func TestListForUserFilteredMicroCacheSharesAcrossUsersAndRespectsSince(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "list_cache.db")), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.Signal{}, &model.Subscription{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+	})
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	for _, sub := range []model.Subscription{
+		{Base: model.Base{ID: uuid.NewString()}, UserID: "user-a", Symbol: "XAUUSD", FeedSource: "FOREXCOM", IsActive: true},
+		{Base: model.Base{ID: uuid.NewString()}, UserID: "user-b", Symbol: "XAUUSD", FeedSource: "FOREXCOM", IsActive: true},
+		{Base: model.Base{ID: uuid.NewString()}, UserID: "user-c", Symbol: "BTCUSD", FeedSource: "BINANCE", IsActive: true},
+	} {
+		if err := db.Create(&sub).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, s := range []model.Signal{
+		{
+			Base: model.Base{ID: uuid.NewString()}, SignalID: "sig-xau-new", Symbol: "XAUUSD", FeedSource: "FOREXCOM",
+			StrategyVersion: "ila-2.0", Htf: "15M", Ltf: "1M", Status: "READY_TO_ENTRY",
+			PublishedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(time.Hour),
+		},
+		{
+			Base: model.Base{ID: uuid.NewString()}, SignalID: "sig-xau-old", Symbol: "XAUUSD", FeedSource: "FOREXCOM",
+			StrategyVersion: "ila-2.0", Htf: "15M", Ltf: "1M", Status: "READY_TO_ENTRY",
+			PublishedAt: now.Add(-48 * time.Hour), ExpiresAt: now.Add(-47 * time.Hour),
+		},
+	} {
+		if err := db.Create(&s).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	signalQueries := 0
+	if err := db.Callback().Query().After("gorm:query").Register("test:count_signal_list_sql", func(d *gorm.DB) {
+		if d.Statement.Table == "signal" {
+			signalQueries++
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := WithSignalRadarCache(NewSignalRepository(db), 3*time.Second)
+	rawRepo := repo.(*signalRepository)
+	curNow := now
+	rawRepo.radarClock = func() time.Time { return curNow }
+
+	filter := SignalListFilter{Symbol: "XAUUSD", Strategy: "ila-2.0", Htf: "M15", Ltf: "M1"}
+	gotA, err := repo.ListForUserFiltered(ctx, "user-a", now.Add(-72*time.Hour), 20, filter)
+	if err != nil {
+		t.Fatalf("user-a: %v", err)
+	}
+	gotB, err := repo.ListForUserFiltered(ctx, "user-b", now.Add(-24*time.Hour), 20, filter)
+	if err != nil {
+		t.Fatalf("user-b: %v", err)
+	}
+	gotC, err := repo.ListForUserFiltered(ctx, "user-c", now.Add(-72*time.Hour), 20, filter)
+	if err != nil {
+		t.Fatalf("user-c: %v", err)
+	}
+
+	if signalQueries != 1 {
+		t.Fatalf("query tabel signal = %d, ingin 1 (dibagi lewat micro-cache 3s)", signalQueries)
+	}
+	if len(gotA) != 2 {
+		t.Fatalf("user-a (72h) dapat %d sinyal, ingin 2", len(gotA))
+	}
+	if len(gotB) != 1 || gotB[0].SignalID != "sig-xau-new" {
+		t.Fatalf("user-b (24h) dapat %+v, ingin hanya sig-xau-new", gotB)
+	}
+	if len(gotC) != 0 {
+		t.Fatalf("user-c tidak berlangganan XAUUSD, tapi dapat %d sinyal", len(gotC))
+	}
+
+	// Upsert sinyal baru harus segera menginvalidasi cache.
+	if err := repo.Upsert(ctx, &model.Signal{
+		Base: model.Base{ID: uuid.NewString()}, SignalID: "sig-xau-fresh", Symbol: "XAUUSD", FeedSource: "FOREXCOM",
+		StrategyVersion: "ila-2.0", Htf: "15M", Ltf: "1M", Status: "READY_TO_ENTRY",
+		PublishedAt: now.Add(-1 * time.Minute), ExpiresAt: now.Add(time.Hour),
+	}); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	gotA2, err := repo.ListForUserFiltered(ctx, "user-a", now.Add(-72*time.Hour), 20, filter)
+	if err != nil {
+		t.Fatalf("user-a after upsert: %v", err)
+	}
+	if len(gotA2) != 3 || signalQueries != 2 {
+		t.Fatalf("setelah Upsert dapat %d sinyal (queries=%d), ingin 3 sinyal & 2 query", len(gotA2), signalQueries)
+	}
+}
