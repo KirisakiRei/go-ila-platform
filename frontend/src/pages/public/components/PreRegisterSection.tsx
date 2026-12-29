@@ -95,10 +95,10 @@ export function PreRegisterSection({
   const allowedCount = promo?.allowed_plans?.length ?? 1
   const singlePlusLabel =
     allowedCount === 1 && promo?.allowed_plans?.[0] === 'plus'
-      ? pickLang(lang, 'Pro (2 trading accounts)', 'Pro (2 Akun Trading)')
+      ? pickLang(lang, 'Plus (2 trading accounts)', 'Plus (2 Akun Trading)')
       : allowedCount === 1 && promo?.allowed_plans?.[0] === 'basic'
         ? pickLang(lang, 'Plus (1 trading account)', 'Plus (1 Akun Trading)')
-        : pickLang(lang, 'Pro plan', 'paket Pro')
+        : pickLang(lang, 'Plus plan', 'paket Plus')
 
   const steps =
     lang === 'en'

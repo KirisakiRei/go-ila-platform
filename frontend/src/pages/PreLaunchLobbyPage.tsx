@@ -187,8 +187,8 @@ export default function PreLaunchLobbyPage() {
 
   const singlePlanTitle =
     plans.length === 1 && plans[0]
-      ? `Pre-Register · ${tierLabel(plans[0].code)} (${plans[0].max_accounts} Akun) Gratis 1 Bulan`
-      : 'Pre-Register · Gratis 1 Bulan Paket Pro'
+      ? `Pre-Register · Plus (${plans[0].max_accounts} Akun) Gratis 1 Bulan`
+      : 'Pre-Register · Gratis 1 Bulan Paket Plus'
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -323,8 +323,12 @@ export default function PreLaunchLobbyPage() {
                     </span>
                     <div className="space-y-1">
                       <h2 className="text-base font-semibold tracking-tight text-foreground">
-                        {data?.claimed_plan_name ||
-                          (data?.claimed_plan_code ? `Paket ${tierLabel(data.claimed_plan_code)}` : 'Paket Pro')}{' '}
+                        {data?.claimed_plan_code === 'plus'
+                          ? 'Paket Plus (2 Akun)'
+                          : data?.claimed_plan_name ||
+                            (data?.claimed_plan_code
+                              ? `Paket ${tierLabel(data.claimed_plan_code)}`
+                              : 'Paket Plus')}{' '}
                         · Gratis 1 Bulan
                       </h2>
                       <p className="text-xs leading-relaxed text-muted-foreground">
@@ -465,7 +469,7 @@ export default function PreLaunchLobbyPage() {
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <h2 className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
-                              Paket {tierLabel(activePlan.code)} · {activePlan.max_accounts} Akun Trading
+                              Paket Plus · {activePlan.max_accounts} Akun Trading
                             </h2>
                             <Badge
                               variant="outline"

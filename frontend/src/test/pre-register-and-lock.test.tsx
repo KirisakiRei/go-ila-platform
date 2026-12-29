@@ -285,7 +285,7 @@ describe('resolveAccessMode & Track A/B UI', () => {
     })
 
     // Setelah status masuk sebagai pre_register, langsung mendarat di Lobby tanpa flash dashboard.
-    expect(await screen.findByText(/Pre-Register · Gratis 1 Bulan Paket Pro/i)).toBeTruthy()
+    expect(await screen.findByText(/Pre-Register · Gratis 1 Bulan Paket Plus/i)).toBeTruthy()
     expect(screen.queryByRole('navigation')).toBeNull()
 
     publicStatusSpy.mockRestore()
