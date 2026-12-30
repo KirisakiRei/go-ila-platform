@@ -438,8 +438,8 @@ export default function SignalsPage() {
           initialCycle={drawerInitialCycle}
         />
       )}
-      <WatchlistManagerModal open={watchlistOpen} onClose={closeWatchlist} />
-      <MethodGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+      {watchlistOpen && <WatchlistManagerModal open={watchlistOpen} onClose={closeWatchlist} />}
+      {guideOpen && <MethodGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />}
     </>
   )
 
@@ -450,7 +450,10 @@ export default function SignalsPage() {
           signals={cleanSignals}
           allPairs={allPairs}
           activePair={activePair}
-          onSelectPair={handleSelectPair}
+          onSelectPair={(symbol, slotKey) => {
+            handleSelectPair(symbol)
+            if (slotKey) setSelectedSlotKey(slotKey)
+          }}
           onBackToPairs={handleBackToPairs}
           isLoading={isLoading}
           isFetching={isFetching || fetchingCycleHistory}
@@ -480,6 +483,8 @@ export default function SignalsPage() {
           snapshotSignal={snapshotSignal}
           onSelectSnapshot={setSnapshotSignal}
           activeFeed={activeFeed}
+          activePairFeeds={activePairFeeds}
+          onSelectFeed={handleSelectFeed}
           onOpenSettings={handleOpenSettings}
           onOpenCycleSettings={handleOpenCycleSettings}
           onOpenWatchlist={() => {

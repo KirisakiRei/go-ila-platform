@@ -1,3 +1,5 @@
+import { useMemo } from 'react'
+import { Dropdown, type DropdownOption } from '@/components/ui'
 import { ApiError } from '@/lib/api-error'
 import { cn } from '@/lib/utils'
 import type { ApprovalIssue, ApprovalResult, BrokerAccount } from '@/types/api'
@@ -158,6 +160,29 @@ export function ExecutionAccountPicker({
   disabled?: boolean
   compact?: boolean
 }) {
+  const options = useMemo<DropdownOption<string>[]>(
+    () => [
+      ...accounts.map((acc) => {
+        const broker = BROKER_SHORT[acc.broker_type] ?? acc.broker_type.toUpperCase()
+        const mode = acc.mode === 'auto' ? 'Auto' : 'Manual'
+        const online = isAccountOnline(acc)
+        return {
+          value: acc.id,
+          label: acc.label,
+          description: `${broker} · ${online ? 'Online' : 'Offline'}`,
+          badge: mode,
+          statusDot: online ? ('online' as const) : ('offline' as const),
+        }
+      }),
+      {
+        value: ALL_REMAINING_ACCOUNTS,
+        label: `Semua akun tersisa (${accounts.length} akun)`,
+        description: 'Kirim order ke seluruh akun aktif sekaligus',
+      },
+    ],
+    [accounts],
+  )
+
   if (accounts.length === 0) return null
 
   if (accounts.length === 1) {
@@ -178,26 +203,18 @@ export function ExecutionAccountPicker({
   }
 
   return (
-    <select
-      aria-label="Pilih akun eksekusi"
+    <Dropdown
+      ariaLabel="Pilih akun eksekusi"
       value={value}
       disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={onChange}
+      options={options}
+      size={compact ? 'sm' : 'md'}
       className={cn(
-        'rounded-md border border-border bg-background px-2.5 font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50',
         compact
           ? 'h-8 max-w-[230px] text-[11px]'
-          : 'h-10 w-full text-xs sm:h-8 sm:w-auto sm:max-w-[300px]',
+          : 'h-10 w-full text-xs sm:h-8 sm:w-auto sm:min-w-[220px] sm:max-w-[300px]',
       )}
-    >
-      {accounts.map((acc) => (
-        <option key={acc.id} value={acc.id}>
-          {formatAccountOptionLabel(acc)}
-        </option>
-      ))}
-      <option value={ALL_REMAINING_ACCOUNTS}>
-        Semua akun tersisa ({accounts.length} akun)
-      </option>
-    </select>
+    />
   )
 }

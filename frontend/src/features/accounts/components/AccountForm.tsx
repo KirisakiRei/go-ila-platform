@@ -783,7 +783,17 @@ export function AccountForm({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="mode">Mode Eksekusi</Label>
-              <Select id="mode" {...mtForm.register('mode')} disabled={!autoAllowed}>
+              <Select
+                id="mode"
+                value={autoAllowed ? mtForm.watch('mode') : 'manual'}
+                onChange={(e) =>
+                  mtForm.setValue('mode', e.target.value as 'manual' | 'auto', {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  })
+                }
+                disabled={!autoAllowed}
+              >
                 <option value="manual">Manual, perlu konfirmasi</option>
                 <option value="auto">Otomatis, langsung eksekusi</option>
               </Select>
@@ -973,7 +983,17 @@ export function AccountForm({
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="crypto-mode">Mode Eksekusi</Label>
-                  <Select id="crypto-mode" {...cryptoForm.register('mode')} disabled={!autoAllowed}>
+                  <Select
+                    id="crypto-mode"
+                    value={autoAllowed ? cryptoForm.watch('mode') : 'manual'}
+                    onChange={(e) =>
+                      cryptoForm.setValue('mode', e.target.value as 'manual' | 'auto', {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      })
+                    }
+                    disabled={!autoAllowed}
+                  >
                     <option value="manual">Manual, perlu konfirmasi</option>
                     <option value="auto">Otomatis, langsung eksekusi</option>
                   </Select>

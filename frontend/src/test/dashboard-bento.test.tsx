@@ -6,6 +6,8 @@ import {
   buildRadarHighlights,
   buildSmoothCurvePath,
   findActionableSignals,
+  formatCompactAxisValue,
+  labelTahapAwam,
   labelTahapDashboard,
 } from '@/features/dashboard/lib/dashboard-metrics'
 import { PerformanceCurveCard } from '@/features/dashboard/components/PerformanceCurveCard'
@@ -167,5 +169,46 @@ describe('Komponen Dashboard Bento', () => {
     expect(screen.getByText('LTF CISD (C3)')).toBeInTheDocument()
     expect(screen.getByText(/Daily Cycle/i)).toBeInTheDocument()
     expect(screen.getByText('-CISD')).toBeInTheDocument()
+  })
+
+  it('formatCompactAxisValue meringkas nilai besar IDR/USD dan labelTahapAwam ramah pemula', () => {
+    expect(formatCompactAxisValue(-15_000_000, 'IDR')).toBe('-15jt')
+    expect(formatCompactAxisValue(500_000, 'IDR')).toBe('500rb')
+    expect(formatCompactAxisValue(1_250, 'USD')).toBe('1.3k')
+    expect(formatCompactAxisValue(420, 'USD')).toBe('420')
+
+    expect(labelTahapAwam(true, 3)).toBe('Siap Entry')
+    expect(labelTahapAwam(false, 2)).toBe('Hampir Siap')
+    expect(labelTahapAwam(false, 1)).toBe('Menunggu Konfirmasi')
+    expect(labelTahapAwam(false, 0)).toBe('Memantau')
+  })
+
+  it('RadarPriorityCard mode mobileCompact memakai label awam & maks 3 item', () => {
+    vi.spyOn(queries, 'useSubscriptions').mockReturnValue({
+      data: [
+        { id: 's1', symbol: 'XAUUSD', is_active: true },
+        { id: 's2', symbol: 'BTCUSD', is_active: true },
+        { id: 's3', symbol: 'EURUSD', is_active: true },
+        { id: 's4', symbol: 'GBPUSD', is_active: true },
+      ] as Subscription[],
+      isLoading: false,
+    } as unknown as ReturnType<typeof queries.useSubscriptions>)
+
+    vi.spyOn(queries, 'useSignals').mockReturnValue({
+      data: [makeSignal({ symbol: 'XAUUSD', status: 'WAIT_LTF_CISD', htf: 'H4', ltf: 'M15', direction: 'SELL' })],
+      isLoading: false,
+    } as unknown as ReturnType<typeof queries.useSignals>)
+
+    render(
+      <MemoryRouter>
+        <RadarPriorityCard mobileCompact />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Radar Terdekat')).toBeInTheDocument()
+    expect(screen.getByText('Hampir Siap')).toBeInTheDocument()
+    expect(screen.getByText('SELL')).toBeInTheDocument()
+    expect(screen.queryByText('-CISD')).not.toBeInTheDocument()
+    expect(screen.queryByText('GBPUSD')).not.toBeInTheDocument()
   })
 })

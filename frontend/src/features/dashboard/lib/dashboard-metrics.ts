@@ -330,6 +330,35 @@ export function buildRadarHighlights(
     .slice(0, limit)
 }
 
+/** Format angka sumbu Y kurva P/L agar ringkas (mis. 15 jt, 500 rb, 1.2k) dan tidak keluar batas SVG. */
+export function formatCompactAxisValue(value: number, currency?: string): string {
+  const abs = Math.abs(value)
+  const sign = value < 0 ? '-' : ''
+  const isIdr = (currency || '').toUpperCase() === 'IDR'
+
+  if (abs >= 1_000_000_000) {
+    const n = abs / 1_000_000_000
+    return `${sign}${n >= 10 ? Math.round(n) : n.toFixed(1).replace(/\.0$/, '')}${isIdr ? 'M' : 'B'}`
+  }
+  if (abs >= 1_000_000) {
+    const n = abs / 1_000_000
+    return `${sign}${n >= 10 ? Math.round(n) : n.toFixed(1).replace(/\.0$/, '')}${isIdr ? 'jt' : 'M'}`
+  }
+  if (abs >= 1_000) {
+    const n = abs / 1_000
+    return `${sign}${n >= 10 ? Math.round(n) : n.toFixed(1).replace(/\.0$/, '')}${isIdr ? 'rb' : 'k'}`
+  }
+  return String(Math.round(value))
+}
+
+/** Terjemahkan tahap radar teknis menjadi bahasa singkat yang mudah dipahami pemula di mobile. */
+export function labelTahapAwam(ready: boolean, stepCount: number): string {
+  if (ready) return 'Siap Entry'
+  if (stepCount >= 2) return 'Hampir Siap'
+  if (stepCount === 1) return 'Menunggu Konfirmasi'
+  return 'Memantau'
+}
+
 /** Sinyal aktif yang sudah siap entry / butuh tindakan pengguna. */
 export function findActionableSignals(signals: Signal[] | undefined): Signal[] {
   return (signals ?? [])

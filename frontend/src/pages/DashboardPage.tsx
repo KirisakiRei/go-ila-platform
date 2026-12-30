@@ -1,23 +1,27 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
-import { AlertTriangle, ArrowRight, BellRing, ChevronDown, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowRight, BellRing, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import {
   Button,
   Card,
   CardContent,
+  Dropdown,
   EmptyState,
   Skeleton,
-  StatusDot,
   TradeStatusGroup,
+  type DropdownOption,
+  type StatusState,
 } from '@/components/ui'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { useAccounts, usePositions, useSignals, useSystemStatus } from '@/lib/queries'
 import { formatDateTime, formatMoney, formatR } from '@/lib/format'
 import { tierDailyTradeWarnAt } from '@/lib/tier'
 import { cn } from '@/lib/utils'
+import { useIsTabletOrMobile } from '@/lib/use-mobile-viewport'
 import type { BrokerAccount } from '@/types/api'
 import { OnboardingCard, OnboardingModal } from '@/features/onboarding'
+import { DashboardMobileView } from './components/DashboardMobileView'
 import { DashboardOnboardingWidget } from './components/DashboardOnboardingWidget'
 import { POSISI_LIMIT_DASHBOARD } from '@/features/signals/lib/kondisi-pasar'
 import { DashboardKpiStrip } from '@/features/dashboard/components/DashboardKpiStrip'
@@ -227,15 +231,32 @@ function DashboardAccountSelector({
   const daily = status?.daily_by_account?.[selectedAccount.id]
   const usedTrades = daily?.total_trades ?? 0
   const maxTrades = daily?.max_trades ?? selectedAccount.max_daily_trades ?? 2
-  const healthy =
-    selectedAccount.is_active && !selectedAccount.is_frozen && !selectedAccount.last_error
-  const dotState = !selectedAccount.is_active
-    ? 'idle'
-    : healthy
-      ? 'online'
-      : selectedAccount.is_frozen
-        ? 'pending'
-        : 'offline'
+
+  const accountOptions = useMemo<DropdownOption<string>[]>(
+    () =>
+      accounts.map((acc) => {
+        const accHealthy = acc.is_active && !acc.is_frozen && !acc.last_error
+        const accDot: StatusState = !acc.is_active
+          ? 'idle'
+          : accHealthy
+            ? 'online'
+            : acc.is_frozen
+              ? 'pending'
+              : 'offline'
+        const bal = acc.equity > 0 ? acc.equity : acc.balance
+        return {
+          value: acc.id,
+          label: acc.label || acc.external_account_id || acc.broker_type,
+          description:
+            bal > 0
+              ? `${acc.broker_type.toUpperCase()} · ${formatMoney(bal, acc.currency)}`
+              : acc.broker_type.toUpperCase(),
+          badge: acc.mode === 'auto' ? 'Auto' : 'Manual',
+          statusDot: accDot,
+        }
+      }),
+    [accounts],
+  )
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-card/95 px-3 py-2 sm:px-3.5">
@@ -245,28 +266,14 @@ function DashboardAccountSelector({
           Akun Broker
         </span>
 
-        <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-initial">
-          <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center">
-            <StatusDot state={dotState} label={selectedAccount.label || selectedAccount.broker_type} />
-          </span>
-          <select
-            aria-label="Pilih akun broker dashboard"
+        <div className="min-w-0 flex-1 sm:w-64 sm:flex-initial">
+          <Dropdown
+            ariaLabel="Pilih akun broker dashboard"
             value={selectedAccount.id}
-            onChange={(e) => onSelect(e.target.value)}
-            className="h-9 w-full appearance-none rounded-lg border border-border bg-background pl-7 pr-8 text-xs font-semibold text-foreground transition-colors hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {accounts.map((acc) => {
-              const name = acc.label || acc.external_account_id || acc.broker_type
-              return (
-                <option key={acc.id} value={acc.id}>
-                  {name}
-                </option>
-              )
-            })}
-          </select>
-          <ChevronDown
-            className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
+            onChange={onSelect}
+            options={accountOptions}
+            size="sm"
+            className="h-9"
           />
         </div>
       </div>
@@ -312,6 +319,7 @@ function DashboardAccountSelector({
 export default function DashboardPage() {
   const { user } = useAuthContext()
   const reduceMotion = useReducedMotion()
+  const isTabletOrMobile = useIsTabletOrMobile()
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [welcomeSubtitle] = useState(
     () => WELCOME_SUBTITLES[Math.floor(Math.random() * WELCOME_SUBTITLES.length)] ?? WELCOME_SUBTITLES[0],
@@ -353,6 +361,27 @@ export default function DashboardPage() {
   const showUltimateRiskWarning = warnAt > 0 && selectedUsedTrades >= warnAt
   const welcomeName =
     user?.name?.trim() || (user?.username ? `@${user.username}` : user?.email || 'Trader')
+
+  if (isTabletOrMobile) {
+    return (
+      <>
+        <DashboardMobileView
+          welcomeName={welcomeName}
+          accounts={accountList}
+          selectedAccount={selectedAccount}
+          onSelectAccount={setStoredAccountId}
+          onOpenOnboarding={() => setOnboardingOpen(true)}
+          showUltimateRiskWarning={showUltimateRiskWarning}
+          selectedUsedTrades={selectedUsedTrades}
+          selectedMaxTrades={selectedMaxTrades}
+        />
+        <OnboardingModal
+          forceOpen={onboardingOpen}
+          onCloseForce={() => setOnboardingOpen(false)}
+        />
+      </>
+    )
+  }
 
   return (
     <>

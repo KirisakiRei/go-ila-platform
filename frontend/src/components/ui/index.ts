@@ -29,6 +29,7 @@ export {
 } from './table'
 export { StatusDot, type StatusState } from './status-dot'
 export { Drawer } from './drawer'
+export { Dropdown, type DropdownOption, type DropdownProps } from './dropdown'
 export { Modal } from './modal'
 export { Pagination, halamanSekitar } from './pagination'
 export {

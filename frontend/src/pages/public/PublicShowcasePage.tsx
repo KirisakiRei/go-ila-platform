@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Terminal,
 } from 'lucide-react'
+import { Select } from '@/components/ui/select'
 import { publicShowcaseApi } from '@/lib/showcase-api'
 import { SmoothEquityCurve } from '@/features/charts/SmoothEquityCurve'
 import { ShowcaseHeroStats } from '@/features/showcase/ShowcaseHeroStats'
@@ -379,14 +380,14 @@ export default function PublicShowcasePage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <Select
                 aria-label="Filter pair"
                 value={symbolFilter}
                 onChange={(e) => {
                   setSymbolFilter(e.target.value)
                   setPage(1)
                 }}
-                className="min-h-10 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
+                className="min-h-10 w-auto min-w-[140px] rounded-lg px-3 py-1.5 text-xs font-medium"
               >
                 <option value="">Semua Pair</option>
                 {overview.symbols.map((sym) => (
@@ -394,22 +395,22 @@ export default function PublicShowcasePage() {
                     {sym}
                   </option>
                 ))}
-              </select>
+              </Select>
 
-              <select
+              <Select
                 aria-label="Filter status penutupan"
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value)
                   setPage(1)
                 }}
-                className="min-h-10 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
+                className="min-h-10 w-auto min-w-[160px] rounded-lg px-3 py-1.5 text-xs font-medium"
               >
                 <option value="">Semua Status</option>
                 <option value="CLOSED_TP">Take Profit (TP)</option>
                 <option value="CLOSED_SL">Stop Loss / BE</option>
                 <option value="CLOSED_MANUAL">Tutup Manual</option>
-              </select>
+              </Select>
 
               {(symbolFilter || statusFilter) && (
                 <button

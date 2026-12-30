@@ -236,7 +236,8 @@ describe('AdminUserDetailPage — workspace 6 tab & modal konfigurasi', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ubah paket/i }))
 
     const select = await screen.findByLabelText('Paket baru')
-    fireEvent.change(select, { target: { value: 'plus_10' } })
+    fireEvent.click(select)
+    fireEvent.click(screen.getByRole('option', { name: /Plus.*10 Akun/i }))
     fireEvent.click(screen.getByRole('button', { name: '90 hari' }))
     fireEvent.change(screen.getByLabelText('Alasan perubahan'), {
       target: { value: 'Upgrade tahunan promo 90 hari' },

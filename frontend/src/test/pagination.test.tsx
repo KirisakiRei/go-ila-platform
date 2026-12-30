@@ -96,12 +96,15 @@ describe('Pagination', () => {
     )
 
     const pemilih = screen.getByLabelText('Jumlah baris per halaman')
-    expect(pemilih).toHaveValue('20')
+    expect(pemilih).toHaveAttribute('data-value', '20')
+    expect(pemilih).toHaveTextContent('20')
+
+    await pengguna.click(pemilih)
     // Pilihan yang lazim tersedia tanpa perlu mengetik.
     expect(screen.getByRole('option', { name: '10' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: '50' })).toBeInTheDocument()
 
-    await pengguna.selectOptions(pemilih, '50')
+    await pengguna.click(screen.getByRole('option', { name: '50' }))
     expect(ubah).toHaveBeenCalledWith(50)
   })
 

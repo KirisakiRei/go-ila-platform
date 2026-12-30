@@ -163,15 +163,19 @@ describe('Filter jurnal eksekusi', () => {
       },
     }))
     const pengguna = userEvent.setup()
+    const pilihOpsi = async (el: HTMLElement, namaOpsi: string | RegExp) => {
+      await pengguna.click(el)
+      await pengguna.click(screen.getByRole('option', { name: namaOpsi }))
+    }
     bungkus()
     await pengguna.click(screen.getByRole('button', { name: /^Filter/i }))
-    await pengguna.selectOptions(screen.getByLabelText('Metode'), 'ila-3.0')
+    await pilihOpsi(screen.getByLabelText('Metode'), 'ILA 3.0')
     await pengguna.type(screen.getByLabelText('Dari tanggal'), '2026-11-01')
     await pengguna.click(screen.getByRole('tab', { name: /Tidak Tereksekusi/i }))
-    await pengguna.selectOptions(screen.getByLabelText(/per halaman/i), '50')
+    await pilihOpsi(screen.getByLabelText(/per halaman/i), '50')
     await pengguna.click(await screen.findByRole('button', { name: 'Halaman berikutnya' }))
     await waitFor(() => expect(journal.mock.lastCall?.[0].skippedPage).toBe(2))
-    await pengguna.selectOptions(screen.getByLabelText('Status'), 'RUNNING')
+    await pilihOpsi(screen.getByLabelText('Status'), 'Sedang berjalan')
     await waitFor(() =>
       expect(journal.mock.lastCall?.[0]).toMatchObject({
         evalStatus: 'RUNNING',
@@ -187,14 +191,19 @@ describe('Filter jurnal eksekusi', () => {
     ).toBeInTheDocument()
     await pengguna.click(screen.getByRole('tab', { name: /Posisi Aktif/i }))
     await pengguna.click(screen.getByRole('tab', { name: /Tidak Tereksekusi/i }))
-    expect(screen.getByLabelText('Status')).toHaveValue('RUNNING')
-    for (const status of ['TP', 'SL', 'RUNNING', '']) {
-      await pengguna.selectOptions(screen.getByLabelText('Status'), status)
+    expect(screen.getByLabelText('Status')).toHaveAttribute('data-value', 'RUNNING')
+    for (const [status, label] of [
+      ['TP', 'Take Profit'],
+      ['SL', 'Stop Loss'],
+      ['RUNNING', 'Sedang berjalan'],
+      ['', 'Semua status'],
+    ] as const) {
+      await pilihOpsi(screen.getByLabelText('Status'), label)
       await waitFor(() => expect(journal.mock.lastCall?.[0].evalStatus).toBe(status))
     }
-    await pengguna.selectOptions(screen.getByLabelText('Status'), 'TP')
+    await pilihOpsi(screen.getByLabelText('Status'), 'Take Profit')
     await pengguna.click(screen.getByRole('button', { name: /Reset filter/i }))
-    expect(screen.getByLabelText('Status')).toHaveValue('')
+    expect(screen.getByLabelText('Status')).toHaveAttribute('data-value', '')
   })
 
   it('query key membedakan status dan API mengirim eval_status, blank tanpa filter', async () => {
@@ -236,7 +245,8 @@ describe('Filter jurnal eksekusi', () => {
 
     // Mengganti metode harus mengembalikan ke halaman 1.
     await pengguna.click(screen.getByRole('button', { name: /^Filter/i }))
-    await pengguna.selectOptions(screen.getByLabelText('Metode'), 'ila-3.0')
+    await pengguna.click(screen.getByLabelText('Metode'))
+    await pengguna.click(screen.getByRole('option', { name: 'ILA 3.0' }))
     await waitFor(() => {
       const terakhir = journal.mock.calls[journal.mock.calls.length - 1]?.[0]
       expect(terakhir?.skippedPage).toBe(1)
@@ -302,9 +312,14 @@ describe('Filter jurnal eksekusi', () => {
       </QueryClientProvider>,
     )
 
-    await waitFor(() => expect(screen.getAllByRole('option', { name: /Akun A/ }).length).toBeGreaterThan(0))
     const select = screen.getAllByLabelText('Akun Broker')[0]!
-    await pengguna.selectOptions(select, 'acc-a')
+    await waitFor(async () => {
+      if (select.getAttribute('aria-expanded') !== 'true') {
+        await pengguna.click(select)
+      }
+      expect(screen.getByRole('option', { name: /Akun A/ })).toBeInTheDocument()
+    })
+    await pengguna.click(screen.getByRole('option', { name: /Akun A/ }))
 
     await waitFor(() => {
       const terakhir = journal.mock.calls[journal.mock.calls.length - 1]?.[0]

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Clock } from 'lucide-react'
+import { ArrowLeftRight, Clock } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const SWITCH_INTERVAL_MS = 75_000
@@ -8,31 +8,51 @@ const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1]
 
 type ClockZone = 'WIB' | 'NY'
 
-const TIMEZONE_IANA: Record<ClockZone, string> = {
-  WIB: 'Asia/Jakarta',
-  NY: 'America/New_York',
-}
-
-function formatClockParts(date: Date, zone: ClockZone): { time: string; dateText: string } {
-  const tz = TIMEZONE_IANA[zone]
-  const timeParts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: tz,
+const TIME_FORMATTERS: Record<ClockZone, Intl.DateTimeFormat> = {
+  WIB: new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
     hour12: false,
-  }).formatToParts(date)
+  }),
+  NY: new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/New_York',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }),
+}
 
-  const get = (t: string) => timeParts.find((p) => p.type === t)?.value ?? '00'
-  const time = `${get('hour')}:${get('minute')}:${get('second')}`
-
-  const dateText = new Intl.DateTimeFormat('id-ID', {
-    timeZone: tz,
+const DATE_FORMATTERS: Record<ClockZone, Intl.DateTimeFormat> = {
+  WIB: new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
     day: 'numeric',
     month: 'short',
-  }).format(date)
+  }),
+  NY: new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'America/New_York',
+    day: 'numeric',
+    month: 'short',
+  }),
+}
 
-  return { time, dateText }
+function formatClockParts(
+  date: Date,
+  zone: ClockZone,
+): { time: string; shortTime: string; dateText: string } {
+  const timeParts = TIME_FORMATTERS[zone].formatToParts(date)
+
+  const get = (t: string) => timeParts.find((p) => p.type === t)?.value ?? '00'
+  const hour = get('hour')
+  const minute = get('minute')
+  const time = `${hour}:${minute}:${get('second')}`
+  const shortTime = `${hour}:${minute}`
+
+  const dateText = DATE_FORMATTERS[zone].format(date)
+
+  return { time, shortTime, dateText }
 }
 
 function AnimatedChar({
@@ -53,22 +73,10 @@ function AnimatedChar({
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.span
           key={charKey}
-          initial={
-            reduceMotion
-              ? { opacity: 0 }
-              : { opacity: 0, y: 7, filter: 'blur(1.5px)' }
-          }
-          animate={
-            reduceMotion
-              ? { opacity: 1 }
-              : { opacity: 1, y: 0, filter: 'blur(0px)' }
-          }
-          exit={
-            reduceMotion
-              ? { opacity: 0 }
-              : { opacity: 0, y: -7, filter: 'blur(1.5px)' }
-          }
-          transition={{ duration: 0.2, delay: reduceMotion ? 0 : delay, ease: EASE_OUT }}
+          initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+          animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+          exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+          transition={{ duration: 0.18, delay: reduceMotion ? 0 : delay, ease: EASE_OUT }}
           className="inline-block"
         >
           {char}
@@ -80,10 +88,16 @@ function AnimatedChar({
 
 /**
  * LiveSessionClock menampilkan jam realtime WIB dan New York secara bergantian
- * setiap 75 detik dengan animasi transisi per karakter, serta dapat diklik
- * kapan saja untuk berpindah zona secara manual.
+ * setiap 75 detik, serta dapat diklik kapan saja untuk berpindah zona.
+ * Mode `compact` di mobile menampilkan `HH:mm` tanpa animasi per-detik agar hemat baterai.
  */
-export function LiveSessionClock({ className }: { className?: string }) {
+export function LiveSessionClock({
+  className,
+  compact = false,
+}: {
+  className?: string
+  compact?: boolean
+}) {
   const reduceMotion = useReducedMotion() ?? false
   const [now, setNow] = useState(() => new Date())
   const [zone, setZone] = useState<ClockZone>('WIB')
@@ -99,9 +113,10 @@ export function LiveSessionClock({ className }: { className?: string }) {
   }
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000)
+    const intervalMs = compact ? 15_000 : 1000
+    const id = window.setInterval(() => setNow(new Date()), intervalMs)
     return () => window.clearInterval(id)
-  }, [])
+  }, [compact])
 
   // Reset siklus 75 detik setiap kali zona berpindah (baik otomatis maupun manual).
   useEffect(() => {
@@ -115,11 +130,33 @@ export function LiveSessionClock({ className }: { className?: string }) {
     return () => window.clearTimeout(timer)
   }, [zoneFlipping, flipSeq])
 
-  const { time, dateText } = useMemo(() => formatClockParts(now, zone), [now, zone])
+  const { time, shortTime, dateText } = useMemo(() => formatClockParts(now, zone), [now, zone])
   const zoneChars = zone.split('')
   const timeChars = time.split('')
   // Hanya beri stagger per karakter saat transisi WIB <-> NY; tick 1 detik tetap instan (0ms).
   const isZoneFlip = zoneFlipping
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={flipZone}
+        aria-label={`Jam ${zone} saat ini ${shortTime}. Ketuk untuk ganti ke ${zone === 'WIB' ? 'NY' : 'WIB'}`}
+        className={cn(
+          'inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-border/80 bg-card px-2.5 py-1.5 text-left transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-out)] hover:border-foreground/30 hover:bg-secondary/40 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          className,
+        )}
+      >
+        <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-bold text-foreground">
+          {zone}
+        </span>
+        <span className="font-mono text-xs font-semibold text-foreground tabular-nums">
+          {shortTime}
+        </span>
+        <ArrowLeftRight className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </button>
+    )
+  }
 
   return (
     <button
@@ -128,7 +165,7 @@ export function LiveSessionClock({ className }: { className?: string }) {
       title="Klik untuk ganti tampilan jam WIB / NY"
       aria-label={`Jam ${zone} saat ini ${time}. Klik untuk ganti ke ${zone === 'WIB' ? 'NY' : 'WIB'}`}
       className={cn(
-        'group inline-flex shrink-0 items-center gap-2 rounded-xl border border-border/80 bg-card/90 px-3 py-1.5 text-left shadow-xs transition-[transform,border-color,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:border-foreground/30 hover:bg-secondary/40 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'group inline-flex shrink-0 items-center gap-2 rounded-xl border border-border/80 bg-card/90 px-3 py-1.5 text-left shadow-sm transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-out)] hover:border-foreground/30 hover:bg-secondary/40 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         className,
       )}
     >

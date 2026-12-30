@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { Select } from '@/components/ui/select'
 import { adminShowcaseApi } from '@/lib/showcase-api'
 import { useDialogAccessibility } from '@/features/showcase/useDialogAccessibility'
 import type { AdminShowcaseItem, AdminShowcaseUpsertPayload } from '@/types/showcase'
@@ -384,6 +385,10 @@ export function AdminShowcasePanel() {
             <form
               onSubmit={(e) => {
                 e.preventDefault()
+                if (!form.broker_account_id) {
+                  setFeedback({ tone: 'err', text: 'Pilih akun broker tertaut terlebih dahulu.' })
+                  return
+                }
                 saveMutation.mutate(form)
               }}
               className="space-y-5 px-6 py-5 text-xs"
@@ -402,11 +407,11 @@ export function AdminShowcasePanel() {
 
                 <label className="block space-y-1.5">
                   <span className="font-medium text-foreground">Akun Broker Tertaut</span>
-                  <select
+                  <Select
                     required
                     value={form.broker_account_id}
                     onChange={(e) => setForm({ ...form, broker_account_id: e.target.value })}
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs"
+                    className="h-9 w-full rounded-lg px-3 py-2 text-xs"
                   >
                     <option value="">Pilih akun broker…</option>
                     {accounts.map((acc) => (
@@ -415,7 +420,7 @@ export function AdminShowcasePanel() {
                         {acc.balance.toFixed(0)})
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
               </div>
 

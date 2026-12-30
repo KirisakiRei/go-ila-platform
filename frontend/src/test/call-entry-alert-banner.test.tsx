@@ -110,8 +110,9 @@ describe('CallEntryAlertBanner multi-account execution', () => {
     // Pastikan BTCUSDT ditampilkan dalam USD, bukan jutaan pips
     expect(screen.getByText(/-\$328[,.]70 .*batas risiko/)).toBeInTheDocument()
 
-    const select = screen.getByLabelText('Pilih akun eksekusi')
-    await user.selectOptions(select, 'acc-2')
+    const trigger = screen.getByRole('combobox', { name: 'Pilih akun eksekusi' })
+    await user.click(trigger)
+    await user.click(screen.getByRole('option', { name: /Binance Live/i }))
     await user.click(screen.getByRole('button', { name: /Eksekusi di Binance Live/i }))
 
     expect(issueMutateAsync).toHaveBeenCalledWith({
@@ -162,8 +163,9 @@ describe('CallEntryAlertBanner multi-account execution', () => {
     const user = userEvent.setup()
     render(<CallEntryAlertBanner signals={[sig]} />)
 
-    const select = screen.getByLabelText('Pilih akun eksekusi')
-    await user.selectOptions(select, '__ALL__')
+    const trigger = screen.getByRole('combobox', { name: 'Pilih akun eksekusi' })
+    await user.click(trigger)
+    await user.click(screen.getByRole('option', { name: /Semua akun tersisa/i }))
     await user.click(screen.getByRole('button', { name: /Eksekusi di 2 Akun/i }))
 
     expect(issueMutateAsync).toHaveBeenCalledTimes(2)

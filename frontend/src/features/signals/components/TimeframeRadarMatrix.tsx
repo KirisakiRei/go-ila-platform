@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Clock, Radio, Settings, SlidersHorizontal, TrendingDown, TrendingUp } from 'lucide-react'
 import { Button, Card, CardContent } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -28,6 +28,7 @@ export function TimeframeRadarMatrix({
   onSelectSlot,
   onOpenCycleSettings,
   hideSlotTabs = false,
+  mobileClean = false,
 }: {
   signals: Signal[]
   strategy: 'ila-2.0' | 'ila-3.0'
@@ -46,11 +47,15 @@ export function TimeframeRadarMatrix({
   onOpenCycleSettings?: (slot: { htf: string; ltf: string }) => void
   /** Sembunyikan deretan pil slot internal bila pemilih sudah ditampilkan di luar. */
   hideSlotTabs?: boolean
+  /** Mode ringkas ramah pemula untuk mobile (tanpa nested card, teknis dilipat default). */
+  mobileClean?: boolean
 }) {
   // Matriks dikunci ke satu metode. Penyaringan ini pengaman tambahan supaya
   // sinyal dari metode lain tidak pernah ikut membentuk slot di matriks ini.
-  const signalMetode = signals.filter((s) => s.strategy_version === strategy)
-  const slots = mapSignalsToSlots(signalMetode, strategy)
+  const slots = useMemo(() => {
+    const signalMetode = signals.filter((s) => s.strategy_version === strategy)
+    return mapSignalsToSlots(signalMetode, strategy)
+  }, [signals, strategy])
   const aktif = timeframeAktif ?? null
   const matiSemua = semuaTimeframeMati(aktif)
 
@@ -98,9 +103,9 @@ export function TimeframeRadarMatrix({
                 type="button"
                 onClick={() => pickSlot(slot.key)}
                 className={cn(
-                  'group flex items-center gap-2 rounded-lg px-2.5 py-1 text-xs font-medium transition-all border',
+                  'group flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97]',
                   isActive
-                    ? 'border-foreground bg-foreground text-background shadow-xs'
+                    ? 'border-foreground bg-foreground text-background shadow-sm'
                     : 'border-border bg-card text-foreground hover:bg-secondary/60',
                 )}
               >
@@ -177,7 +182,7 @@ export function TimeframeRadarMatrix({
       )}
 
       {matiSemua ? (
-        <SemuaTimeframeMatiState symbol={symbol} strategy={strategy} />
+        <SemuaTimeframeMatiState symbol={symbol} strategy={strategy} compact={mobileClean} />
       ) : /*
        * Urutan pemeriksaan disengaja: "tidak dipantau" didahulukan atas sinyal
        * terakhir. Slot yang dimatikan masih menyimpan sinyal lama di database,
@@ -185,15 +190,16 @@ export function TimeframeRadarMatrix({
        * padahal engine sudah berhenti mengevaluasinya.
        */
       currentSlot && !currentDipantau ? (
-        <SlotMatiState slot={currentSlot} symbol={symbol} />
+        <SlotMatiState slot={currentSlot} symbol={symbol} compact={mobileClean} />
       ) : currentSlot?.latestSignal ? (
-        <SignalDetail signal={currentSlot.latestSignal} />
+        <SignalDetail signal={currentSlot.latestSignal} mobileClean={mobileClean} />
       ) : (
         <SlotEmptyState
           slot={currentSlot}
           symbol={symbol}
           activeFilter={currentFilter}
           onOpenSettings={openCurrentSettings}
+          compact={mobileClean}
         />
       )}
     </div>
@@ -203,13 +209,20 @@ export function TimeframeRadarMatrix({
 function SemuaTimeframeMatiState({
   symbol,
   strategy,
+  compact = false,
 }: {
   symbol: string
   strategy: 'ila-2.0' | 'ila-3.0'
+  compact?: boolean
 }) {
   return (
     <Card className="border-dashed border-border bg-card/60">
-      <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+      <CardContent
+        className={cn(
+          'flex flex-col items-center justify-center gap-2 text-center',
+          compact ? 'px-4 py-8' : 'py-12',
+        )}
+      >
         <Radio className="h-8 w-8 text-muted-foreground/60" />
         <h4 className="text-sm font-semibold text-foreground">
           Timeframe {strategy === 'ila-3.0' ? 'ILA 3.0' : 'ILA 2.0'} belum dipantau untuk {symbol}
@@ -219,7 +232,7 @@ function SemuaTimeframeMatiState({
           yang dievaluasi. Aktifkan minimal satu pasangan timeframe agar pemantauan
           dimulai kembali.
         </p>
-        <Button size="sm" variant="outline" className="mt-1" onClick={gulirKePengaturan}>
+        <Button size="sm" variant="outline" className="mt-1 min-h-[40px]" onClick={gulirKePengaturan}>
           Aktifkan pemantauan
         </Button>
       </CardContent>
@@ -236,14 +249,27 @@ function gulirKePengaturan() {
   window.requestAnimationFrame(() => {
     const semua = document.querySelectorAll<HTMLElement>('#pengaturan-timeframe')
     const terlihat = Array.from(semua).find((el) => el.offsetParent !== null) ?? semua[0]
-    terlihat?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    terlihat?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' })
   })
 }
 
-function SlotMatiState({ slot }: { slot?: TimeframeSlot; symbol: string }) {
+function SlotMatiState({
+  slot,
+  compact = false,
+}: {
+  slot?: TimeframeSlot
+  symbol: string
+  compact?: boolean
+}) {
   return (
     <Card className="border-dashed border-border bg-card/60">
-      <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+      <CardContent
+        className={cn(
+          'flex flex-col items-center justify-center gap-2 text-center',
+          compact ? 'px-4 py-8' : 'py-12',
+        )}
+      >
         <Radio className="h-8 w-8 text-muted-foreground/60" />
         <h4 className="text-sm font-semibold text-foreground">
           {slot?.cycle ? `${slot.cycle} (${slot.label})` : slot?.label || 'Timeframe'} tidak dipantau
@@ -253,7 +279,7 @@ function SlotMatiState({ slot }: { slot?: TimeframeSlot; symbol: string }) {
           tidak mengevaluasinya. Data terakhir yang tampil bisa berasal dari sebelum
           pemantauan dimatikan.
         </p>
-        <Button size="sm" variant="outline" className="mt-1" onClick={gulirKePengaturan}>
+        <Button size="sm" variant="outline" className="mt-1 min-h-[40px]" onClick={gulirKePengaturan}>
           Aktifkan pemantauan
         </Button>
       </CardContent>
@@ -319,7 +345,7 @@ function ActiveCycleFilterBar({
         type="button"
         onClick={onOpenSettings}
         aria-label="Atur filter cycle ini"
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors hover:border-foreground/40 hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+        className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition-[background-color,border-color,transform] duration-150 hover:border-foreground/40 hover:bg-secondary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
       >
         <Settings className="h-3.5 w-3.5" aria-hidden="true" />
         <span>Atur</span>
@@ -333,16 +359,23 @@ function SlotEmptyState({
   symbol,
   activeFilter,
   onOpenSettings,
+  compact = false,
 }: {
   slot?: TimeframeSlot
   symbol: string
   activeFilter?: ActiveCycleFilterBadge
   onOpenSettings?: () => void
+  compact?: boolean
 }) {
   return (
     <Card className="border-dashed border-border bg-card/60">
-      <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-        <Clock className="h-8 w-8 animate-pulse text-muted-foreground/60" />
+      <CardContent
+        className={cn(
+          'flex flex-col items-center justify-center gap-2 text-center',
+          compact ? 'px-4 py-8' : 'py-12',
+        )}
+      >
+        <Clock className="h-7 w-7 text-muted-foreground/60" />
         <h4 className="text-sm font-semibold text-foreground">
           Radar Memantau {symbol} ·{' '}
           {slot?.cycle ? `${slot.cycle} (${slot.label})` : slot?.label || 'Timeframe'}
@@ -350,13 +383,15 @@ function SlotEmptyState({
         <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
           {activeFilter
             ? `Belum ada setup yang cocok dengan filter aktif (${activeFilter.summaryText}). Setup di luar filter disembunyikan otomatis.`
-            : 'Belum ada setup struktur yang terbentuk pada cycle ini. Engine terus memindai C2 closure pada key level HTF & konfirmasi CISD secara otomatis.'}
+            : compact
+              ? 'Belum ada peluang baru pada cycle ini. Sistem terus memantau pergerakan harga secara otomatis.'
+              : 'Belum ada setup struktur yang terbentuk pada cycle ini. Engine terus memindai C2 closure pada key level HTF & konfirmasi CISD secara otomatis.'}
         </p>
         {activeFilter && onOpenSettings && (
           <Button
             size="sm"
             variant="outline"
-            className="mt-1 gap-1.5 text-xs"
+            className="mt-1 min-h-[40px] gap-1.5 text-xs"
             onClick={onOpenSettings}
           >
             <Settings className="h-3.5 w-3.5" aria-hidden="true" />

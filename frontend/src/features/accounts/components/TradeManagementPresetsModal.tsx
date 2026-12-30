@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Check, ChevronDown, ChevronUp, RefreshCw, Sparkles, Trophy } from 'lucide-react'
-import { Button, Drawer, Pagination, Skeleton } from '@/components/ui'
+import { Button, Drawer, Pagination, Select, Skeleton } from '@/components/ui'
 import { TradeManagementTimeline } from '@/features/accounts/components/TradeManagementTimeline'
 import {
   buildPresetChips,
@@ -180,14 +180,14 @@ function TradeManagementPresetsModalInner({
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <label className="space-y-1">
             <span className="block text-[10.5px] font-medium text-muted-foreground">Pair</span>
-            <select
+            <Select
               aria-label="Filter Pair"
               value={symbol}
               onChange={(e) => {
                 setSymbol(e.target.value)
                 setPage(1)
               }}
-              className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-9 w-full rounded-lg px-2.5 text-xs"
             >
               <option value="">Semua Pair</option>
               {filterSymbols.map((s) => (
@@ -195,21 +195,21 @@ function TradeManagementPresetsModalInner({
                   {s}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
 
           <label className="space-y-1">
             <span className="block text-[10.5px] font-medium text-muted-foreground">
               Time Cycle
             </span>
-            <select
+            <Select
               aria-label="Filter Time Cycle"
               value={cycleKey}
               onChange={(e) => {
                 setCycleKey(e.target.value)
                 setPage(1)
               }}
-              className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-9 w-full rounded-lg px-2.5 text-xs"
             >
               <option value="">Semua Time Cycle</option>
               {filterCycles.map((c) => (
@@ -217,7 +217,7 @@ function TradeManagementPresetsModalInner({
                   {c.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         </div>
 

@@ -25,6 +25,11 @@ function sisaWaktu(expiresAt: string, sekarang: number) {
 }
 
 function formatSisa(detik: number) {
+  if (detik >= 3600) {
+    const jam = Math.floor(detik / 3600)
+    const menit = Math.floor((detik % 3600) / 60)
+    return `${jam}j ${menit}m`
+  }
   const menit = Math.floor(detik / 60)
   const sisaDetik = detik % 60
   return `${menit}m ${String(sisaDetik).padStart(2, '0')}s`

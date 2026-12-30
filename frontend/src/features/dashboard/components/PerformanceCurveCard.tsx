@@ -11,6 +11,7 @@ import {
   type CurveMetric,
   type CurvePeriod,
   buildEquityCurve,
+  formatCompactAxisValue,
 } from '../lib/dashboard-metrics'
 
 const PERIODS: Array<{ id: CurvePeriod; label: string }> = [
@@ -27,12 +28,14 @@ const METRICS: Array<{ id: CurveMetric; label: string }> = [
 export function PerformanceCurveCard({
   accountId,
   accountCurrency,
+  mobileCompact = false,
 }: {
   accountId?: string
   accountCurrency?: string
+  mobileCompact?: boolean
 } = {}) {
   const [period, setPeriod] = useState<CurvePeriod>('30d')
-  const [metric, setMetric] = useState<CurveMetric>('r')
+  const [metric, setMetric] = useState<CurveMetric>(mobileCompact ? 'pnl' : 'r')
   const [fullscreen, setFullscreen] = useState(false)
 
   const { data: allPositions, isLoading } = usePositions(POSISI_LIMIT_DASHBOARD)
@@ -67,7 +70,7 @@ export function PerformanceCurveCard({
   const isNegative = headlineVal < 0
 
   const controls = (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5">
       {/* Metric Toggle */}
       <div className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5">
         {METRICS.map((m) => {
@@ -80,11 +83,12 @@ export function PerformanceCurveCard({
               title={disabled ? 'Pilih 1 akun agar nominal P/L tidak bercampur antar mata uang' : undefined}
               onClick={() => setMetric(m.id)}
               className={cn(
-                'press rounded-md px-2 py-1 text-[11px] font-semibold',
+                'press rounded-md font-semibold',
+                mobileCompact ? 'min-h-[32px] px-2.5 py-1 text-xs' : 'px-2 py-1 text-[11px]',
                 activeMetric === m.id
-                  ? 'bg-card text-foreground shadow-xs'
+                  ? 'bg-card text-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground',
-                disabled && 'cursor-not-allowed opacity-45 hover:text-muted-foreground',
+                disabled && 'cursor-not-allowed opacity-50 hover:text-muted-foreground',
               )}
             >
               {m.label}
@@ -101,9 +105,10 @@ export function PerformanceCurveCard({
             type="button"
             onClick={() => setPeriod(p.id)}
             className={cn(
-              'press rounded-md px-2.5 py-1 text-[11px] font-semibold',
+              'press rounded-md font-semibold',
+              mobileCompact ? 'min-h-[32px] px-2.5 py-1 text-xs' : 'px-2.5 py-1 text-[11px]',
               period === p.id
-                ? 'bg-foreground text-background shadow-xs'
+                ? 'bg-foreground text-background shadow-sm'
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >
@@ -114,17 +119,27 @@ export function PerformanceCurveCard({
     </div>
   )
 
+  const periodHeading =
+    period === '7d' ? 'Performa 7 Hari' : period === '30d' ? 'Performa 30 Hari' : 'Semua Performa'
+
   return (
     <Card className="flex h-full flex-col border-border/80 bg-card/95">
       <CardContent className="flex flex-1 flex-col gap-3 p-3.5 sm:gap-4 sm:p-5">
         {/* Header & Controls */}
         <div className="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold tracking-tight text-foreground">Kurva Performa</h2>
-              <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold tracking-tight text-foreground">
+                {mobileCompact ? periodHeading : 'Kurva Performa'}
+              </h2>
+              <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
                 {summary.count} trade
               </span>
+              {mobileCompact && summary.winRate !== null && (
+                <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground tabular-nums">
+                  Win Rate {summary.winRate}%
+                </span>
+              )}
             </div>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span
@@ -154,7 +169,11 @@ export function PerformanceCurveCard({
                       ? 'Multi mata uang'
                       : formatMoney(summary.totalPnL, curveCurrency)
                     : formatR(summary.totalR)}
-                  {summary.maxDrawdownR > 0 ? ` · Max DD -${summary.maxDrawdownR.toFixed(2)}R` : ''}
+                  {summary.maxDrawdownR > 0
+                    ? mobileCompact
+                      ? ` · Turun maks -${summary.maxDrawdownR.toFixed(1)}R`
+                      : ` · Max DD -${summary.maxDrawdownR.toFixed(2)}R`
+                    : ''}
                 </span>
               )}
             </div>
@@ -168,7 +187,10 @@ export function PerformanceCurveCard({
                 onClick={() => setFullscreen(true)}
                 aria-label="Perbesar kurva performa ke layar penuh"
                 title="Layar penuh"
-                className="press inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                className={cn(
+                  'press inline-flex items-center justify-center rounded-lg border border-border bg-secondary/40 text-muted-foreground hover:border-foreground/30 hover:text-foreground',
+                  mobileCompact ? 'h-9 w-9' : 'h-7 w-7',
+                )}
               >
                 <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -206,7 +228,11 @@ export function PerformanceCurveCard({
             skipFirstDot
             animationKey={`${period}-${activeMetric}-${summary.count}`}
             ariaLabel={`Kurva performa kumulatif ${summary.count} trade`}
-            formatAxis={(v) => (activeMetric === 'r' ? `${v.toFixed(1)}R` : String(Math.round(v)))}
+            formatAxis={(v) =>
+              activeMetric === 'r'
+                ? `${v.toFixed(1)}R`
+                : formatCompactAxisValue(v, curveCurrency)
+            }
             baselineLabel="0"
             fullscreenOpen={fullscreen}
             onFullscreenChange={setFullscreen}

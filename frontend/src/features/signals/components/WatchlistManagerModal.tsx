@@ -105,7 +105,7 @@ const METODE_INFO: Record<
     tagline: 'Multi-konsep lanjutan',
     poin: [
       'Menggabungkan multi-frame confluence dalam satu penilaian.',
-      'Mengintegrasikan kerangka Quotational Thinking (QT) untuk validasi setup.',
+      'Mengintegrasikan kerangka Quarterly Theory (QT) dan SSMT untuk validasi setup.',
       'Filter ketat dengan akurasi terarah untuk setup berkualitas tinggi.',
     ],
     cocok: 'Trader berpengalaman · Timeframe H1–H4 · Tersedia untuk tier Plus',
@@ -458,17 +458,17 @@ export function WatchlistManagerModal({
               <Input
                 value={cari}
                 onChange={(e) => setCari(e.target.value)}
-                placeholder="Cari simbol, alias, atau server (mis. NZDUSD, NASDAQ, OANDA, BTCUSDT)..."
-                className="h-9 pl-9 pr-9 text-xs"
+                placeholder="Cari simbol, alias, atau server (mis. XAUUSD, NASDAQ, OANDA, BTC)..."
+                className="h-10 pl-9 pr-10 text-base sm:h-9 sm:text-xs"
               />
               {cari && (
                 <button
                   type="button"
                   onClick={() => setCari('')}
                   aria-label="Hapus pencarian"
-                  className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-7 sm:w-7"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 </button>
               )}
             </div>
@@ -489,7 +489,12 @@ export function WatchlistManagerModal({
             )}
 
             {daftarKategori.length > 1 && (
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5 lg:flex-wrap lg:overflow-visible">
+              <div
+                className={cn(
+                  'gap-1.5 overflow-x-auto pb-0.5 lg:flex lg:flex-wrap lg:overflow-visible',
+                  cari.trim().length > 0 ? 'hidden' : 'flex',
+                )}
+              >
                 <Button
                   type="button"
                   size="sm"
@@ -521,7 +526,12 @@ export function WatchlistManagerModal({
             )}
 
             {kategori !== 'all' && daftarGrup.length > 1 && (
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5 lg:flex-wrap lg:overflow-visible">
+              <div
+                className={cn(
+                  'gap-1.5 overflow-x-auto pb-0.5 lg:flex lg:flex-wrap lg:overflow-visible',
+                  cari.trim().length > 0 ? 'hidden' : 'flex',
+                )}
+              >
                 <Button
                   type="button"
                   size="sm"
@@ -667,7 +677,7 @@ export function WatchlistManagerModal({
                               onClick={() => void tambahPair(primary.symbol, primary.feedSource)}
                               aria-label={`Tambah ${primary.symbol} ${formatFeedLabel(primary.feedSource)}`}
                               title={`Tambah ${primary.symbol} ${formatFeedLabel(primary.feedSource)}`}
-                              className="h-8 w-8 shrink-0 sm:h-7 sm:w-7"
+                              className="h-9 w-9 shrink-0 sm:h-7 sm:w-7"
                             >
                               {primaryBusy ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -713,7 +723,7 @@ export function WatchlistManagerModal({
                                     }
                                     aria-label={`Tambah ${variant.symbol} ${formatFeedLabel(variant.feedSource)}`}
                                     title={`Tambah ${variant.symbol} ${formatFeedLabel(variant.feedSource)}`}
-                                    className="h-8 w-8 shrink-0 sm:h-7 sm:w-7"
+                                    className="h-9 w-9 shrink-0 sm:h-7 sm:w-7"
                                   >
                                     {vBusy ? (
                                       <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

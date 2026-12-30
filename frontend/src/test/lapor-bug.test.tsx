@@ -79,8 +79,13 @@ describe('Lapor bug', () => {
 
     // Tunggu kategorinya benar-benar ter-render sebelum memilih.
     const pilih = await screen.findByLabelText(/Kategori/i)
-    await waitFor(() => expect(pilih.querySelector('option[value="tampilan"]')).not.toBeNull())
-    fireEvent.change(pilih, { target: { value: 'tampilan' } })
+    await waitFor(() => {
+      if (pilih.getAttribute('aria-expanded') !== 'true') {
+        fireEvent.click(pilih)
+      }
+      expect(screen.getByRole('option', { name: /Tampilan/i })).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByRole('option', { name: /Tampilan/i }))
     fireEvent.change(screen.getByLabelText(/Judul/i), { target: { value: 'Tombol hilang' } })
     fireEvent.change(screen.getByLabelText(/Apa yang terjadi/i), {
       target: { value: 'Tombol simpan tidak muncul sama sekali di halaman ini.' },

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label, PageHeader, Skeleton } from '@/components/ui'
+import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label, PageHeader, Select, Skeleton } from '@/components/ui'
 import { adminSystemApi } from '@/lib/system-api'
 import { adminUserApi } from '@/lib/admin-api'
 import { useDebouncedValue } from '@/features/admin/hooks/use-debounce'
@@ -138,17 +138,17 @@ function SupportThread({ userID, label }: { userID: string; label: string }) {
           <div className="flex flex-wrap items-end gap-3">
             <div>
               <Label htmlFor="note-channel">Saluran</Label>
-              <select
+              <Select
                 id="note-channel"
                 value={channel}
                 onChange={(event) => setChannel(event.target.value as typeof channel)}
-                className="mt-1 rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="mt-1 w-36"
               >
                 <option value="telegram">Telegram</option>
                 <option value="email">Email</option>
                 <option value="phone">Telepon</option>
                 <option value="internal">Internal</option>
-              </select>
+              </Select>
             </div>
             <label className="flex items-center gap-2 text-[13px]">
               <input type="checkbox" checked={pinned} onChange={(event) => setPinned(event.target.checked)} />

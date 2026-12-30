@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LiveSessionClock } from '@/features/dashboard/components/LiveSessionClock'
 import { NotificationBell } from '@/components/layout/NotificationBell'
+import { Dropdown } from '@/components/ui'
 import type { Position } from '@/types/api'
 
 const mockPositions = vi.hoisted(() => vi.fn())
@@ -160,5 +161,52 @@ describe('NotificationBell', () => {
       expect(screen.queryByRole('dialog', { name: /Daftar notifikasi posisi/i })).not.toBeInTheDocument()
       expect(document.body.style.overflow).toBe('')
     })
+  })
+
+  it('navigates directly to /notifikasi when presentation="page"', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: 0 } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/dashboard']}>
+          <Routes>
+            <Route path="/dashboard" element={<NotificationBell presentation="page" />} />
+            <Route path="/notifikasi" element={<div data-testid="notifikasi-page">Halaman Notifikasi</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const trigger = await screen.findByRole('button', { name: /Notifikasi \(1 belum dibaca\)/ })
+    fireEvent.click(trigger)
+
+    await waitFor(() => {
+      expect(screen.getByTestId('notifikasi-page')).toBeInTheDocument()
+    })
+  })
+})
+
+describe('Dropdown', () => {
+  it('opens listbox in portal, supports keyboard navigation, and emits selected value', async () => {
+    const onChange = vi.fn()
+    render(
+      <Dropdown
+        ariaLabel="Pilih akun"
+        value="a"
+        onChange={onChange}
+        options={[
+          { value: 'a', label: 'Exness MT5 Pro', badge: 'Auto', statusDot: 'online' },
+          { value: 'b', label: 'Binance Futures', badge: 'Manual', statusDot: 'offline' },
+        ]}
+      />,
+    )
+
+    const trigger = screen.getByRole('combobox', { name: 'Pilih akun' })
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+    expect(await screen.findByRole('listbox', { name: 'Pilih akun' })).toBeInTheDocument()
+
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' })
+    fireEvent.keyDown(trigger, { key: 'Enter' })
+
+    expect(onChange).toHaveBeenCalledWith('b')
   })
 })

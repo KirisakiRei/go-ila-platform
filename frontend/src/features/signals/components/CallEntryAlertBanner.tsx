@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
   Clock,
   Loader2,
@@ -14,6 +15,8 @@ import { useAccounts, useConfirmApproval, useDeclineApproval, useIssueApproval }
 import { cn } from '@/lib/utils'
 import type { Signal } from '@/types/api'
 import { getCycleBadge } from '../lib/status'
+import { isRadarProgressSignal } from '../lib/outcome'
+import { resolveCycleShortName } from '../lib/signal-slots'
 import {
   ALL_REMAINING_ACCOUNTS,
   ExecutionAccountPicker,
@@ -83,6 +86,11 @@ function sisaWaktu(expiresAt: string, sekarang: number) {
 }
 
 function formatSisa(detik: number) {
+  if (detik >= 3600) {
+    const jam = Math.floor(detik / 3600)
+    const menit = Math.floor((detik % 3600) / 60)
+    return `${jam}j ${menit}m`
+  }
   const menit = Math.floor(detik / 60)
   const sisaDetik = detik % 60
   return `${menit}m ${String(sisaDetik).padStart(2, '0')}s`
@@ -91,29 +99,72 @@ function formatSisa(detik: number) {
 export function CallEntryAlertBanner({
   signals,
   onSelesai,
+  mobileCompact = false,
+  onViewDetail,
 }: {
   signals: Signal[]
   onSelesai?: () => void
+  /** Mode ringkas carousel untuk home Radar mobile (swipe/next + tombol Lihat Detail). */
+  mobileCompact?: boolean
+  /** Handler opsional untuk melompat ke halaman detail pair + cycle sinyal aktif. */
+  onViewDetail?: (signal: Signal) => void
 }) {
+  const readyCandidates = useMemo(
+    () =>
+      signals.filter(
+        (s) => s.status === 'READY_TO_ENTRY' || s.status === 'OPPORTUNITY',
+      ),
+    [signals],
+  )
   const [sekarang, setSekarang] = useState(() => Date.now())
 
+  // Hanya jalankan timer 1 detik bila ada sinyal siap entry yang masih memiliki batas waktu.
+  const hasLiveCandidate = useMemo(
+    () =>
+      readyCandidates.some((s) => {
+        const exp = new Date(s.expires_at).getTime()
+        return Number.isFinite(exp) && exp > sekarang
+      }),
+    [readyCandidates, sekarang],
+  )
+
   useEffect(() => {
+    if (!hasLiveCandidate) return
     const timer = window.setInterval(() => setSekarang(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [hasLiveCandidate])
 
-  // Hanya tampilkan sinyal yang READY_TO_ENTRY atau OPPORTUNITY dan BELUM expired
-  const activeEntries = signals
-    .filter((s) => {
-      if (s.status !== 'READY_TO_ENTRY' && s.status !== 'OPPORTUNITY') {
-        return false
+  // Hanya tampilkan sinyal yang READY_TO_ENTRY atau OPPORTUNITY dan BELUM expired.
+  // Deduplikasi per (symbol, strategy, htf, ltf) agar baris radar status-* dan
+  // baris sinyal entry untuk setup yang sama tidak muncul ganda di carousel.
+  const activeEntries = useMemo(() => {
+    const live = readyCandidates
+      .filter((s) => {
+        const expiredTime = new Date(s.expires_at).getTime()
+        return Number.isFinite(expiredTime) && expiredTime > sekarang
+      })
+      .sort((a, b) => {
+        const aRadar = isRadarProgressSignal(a) ? 1 : 0
+        const bRadar = isRadarProgressSignal(b) ? 1 : 0
+        if (aRadar !== bRadar) return aRadar - bRadar
+        if (a.can_confirm !== b.can_confirm) return a.can_confirm ? -1 : 1
+        return new Date(b.published_at).getTime() - new Date(a.published_at).getTime()
+      })
+
+    const byKey = new Map<string, Signal>()
+    for (const sig of live) {
+      const key = `${sig.symbol.toUpperCase()}|${sig.strategy_version}|${sig.htf.toUpperCase()}|${sig.ltf.toUpperCase()}`
+      if (!byKey.has(key)) {
+        byKey.set(key, sig)
       }
-      const expiredTime = new Date(s.expires_at).getTime()
-      return Number.isFinite(expiredTime) && expiredTime > sekarang
-    })
-    .sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime())
+    }
+    return Array.from(byKey.values()).sort(
+      (a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime(),
+    )
+  }, [readyCandidates, sekarang])
 
   const [selectedIndex, setSelectedIndex] = useState(0)
+  const trackRef = useRef<HTMLDivElement | null>(null)
 
   // Jika tidak ada sinyal aktif yang belum expired, card alert TIDAK ditampilkan
   if (activeEntries.length === 0) {
@@ -122,6 +173,90 @@ export function CallEntryAlertBanner({
 
   // Pastikan index aman bila jumlah sinyal berubah
   const safeIndex = selectedIndex < activeEntries.length ? selectedIndex : 0
+
+  if (mobileCompact) {
+    const handleTrackScroll = () => {
+      const track = trackRef.current
+      if (!track || activeEntries.length <= 1) return
+      const step = track.clientWidth + 12 // w-full + gap-3 (12px)
+      if (step <= 0) return
+      const next = Math.max(0, Math.min(activeEntries.length - 1, Math.round(track.scrollLeft / step)))
+      if (next !== safeIndex) setSelectedIndex(next)
+    }
+
+    const scrollToCard = (idx: number) => {
+      setSelectedIndex(idx)
+      const track = trackRef.current
+      if (!track) return
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      const step = track.clientWidth + 12
+      track.scrollTo({
+        left: idx * step,
+        behavior: reduced ? 'auto' : 'smooth',
+      })
+    }
+
+    return (
+      <div className="space-y-1.5">
+        <div
+          ref={trackRef}
+          onScroll={handleTrackScroll}
+          role="region"
+          aria-roledescription="carousel"
+          aria-label="Sinyal siap entry"
+          className="flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth scrollbar-none"
+        >
+          {activeEntries.map((entry, idx) => (
+            <div key={entry.signal_id} className="w-full shrink-0 snap-center">
+              <SingleCallEntryCard
+                signal={entry}
+                totalEntries={activeEntries.length}
+                currentIndex={idx}
+                onSelectIndex={scrollToCard}
+                onSelesai={onSelesai}
+                mobileCompact
+                onViewDetail={onViewDetail}
+              />
+            </div>
+          ))}
+        </div>
+
+        {/* Pagination dots di luar card (model home screen HP) */}
+        {activeEntries.length > 1 && (
+          <div
+            className="flex items-center justify-center"
+            role="tablist"
+            aria-label="Pilih kartu sinyal siap entry"
+          >
+            {activeEntries.map((entry, idx) => {
+              const active = idx === safeIndex
+              return (
+                <button
+                  key={entry.signal_id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={`Sinyal siap entry ${idx + 1} dari ${activeEntries.length}: ${entry.symbol}`}
+                  onClick={() => scrollToCard(idx)}
+                  className="flex h-7 items-center justify-center rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span
+                    className={cn(
+                      'block h-1.5 rounded-full transition-[width,background-color] duration-200 ease-out',
+                      active ? 'w-4 bg-foreground' : 'w-1.5 bg-muted-foreground/35',
+                    )}
+                  />
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   const activeSignal = activeEntries[safeIndex]
 
   if (!activeSignal) {
@@ -136,6 +271,8 @@ export function CallEntryAlertBanner({
       currentIndex={safeIndex}
       onSelectIndex={setSelectedIndex}
       onSelesai={onSelesai}
+      mobileCompact={false}
+      onViewDetail={onViewDetail}
     />
   )
 }
@@ -146,12 +283,16 @@ function SingleCallEntryCard({
   currentIndex,
   onSelectIndex,
   onSelesai,
+  mobileCompact = false,
+  onViewDetail,
 }: {
   signal: Signal
   totalEntries: number
   currentIndex: number
   onSelectIndex: (idx: number) => void
   onSelesai?: () => void
+  mobileCompact?: boolean
+  onViewDetail?: (signal: Signal) => void
 }) {
   const issue = useIssueApproval()
   const konfirmasi = useConfirmApproval()
@@ -309,6 +450,188 @@ function SingleCallEntryCard({
   const pesanError =
     feedback?.hasError ?? (konfirmasi.isError || tolak.isError || konfirmasi.data?.status === 'REJECTED')
 
+  if (mobileCompact) {
+    const cycleShort = resolveCycleShortName(signal.strategy_version, signal.htf, signal.ltf)
+    const isBuy = signal.direction === 'BUY'
+    const isSell = signal.direction === 'SELL'
+
+    return (
+      <Card className="relative overflow-hidden border border-emerald-500/40 bg-card shadow-sm">
+        {/* Header Ringkas: Arah + Pair + Cycle | Sisa Waktu */}
+        <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-emerald-500/[0.06] px-3.5 py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[11px] font-bold',
+                isBuy
+                  ? 'bg-emerald-700 text-white'
+                  : isSell
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-foreground text-background',
+              )}
+            >
+              <Zap className="h-3 w-3 fill-current" aria-hidden="true" />
+              {signal.direction || 'ENTRY'}
+            </span>
+            <span className="truncate font-mono text-sm font-bold tracking-tight text-foreground">
+              {signal.symbol}
+            </span>
+            {cycleShort && (
+              <span className="truncate text-[11px] font-medium text-muted-foreground">
+                · {cycleShort} ({signal.htf}/{signal.ltf})
+              </span>
+            )}
+          </div>
+
+          <span
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-foreground',
+              sisa.detik <= 180 && 'border-rose-500/60 text-rose-600 dark:text-rose-400',
+            )}
+          >
+            <Clock className="h-3 w-3" aria-hidden="true" />
+            {formatSisa(sisa.detik)}
+          </span>
+        </div>
+
+        <CardContent className="space-y-3 p-3.5">
+          {/* Grid 2x2 Angka Inti (To The Point) */}
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-xl border border-border/70 bg-secondary/20 p-3">
+            <div className="min-w-0">
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Entry
+              </dt>
+              <dd className="mt-0.5 truncate font-mono text-base font-bold tabular-nums text-foreground">
+                {formatNumber(signal.entry_price, digits)}
+              </dd>
+            </div>
+
+            <div className="min-w-0 text-right">
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                R:R
+              </dt>
+              <dd className="mt-0.5 truncate font-mono text-base font-bold tabular-nums text-foreground">
+                1 : {formatNumber(signal.risk_reward, 1)}
+              </dd>
+            </div>
+
+            <div className="min-w-0 border-t border-border/50 pt-2">
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Stop Loss
+              </dt>
+              <dd className="mt-0.5 truncate font-mono text-sm font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                {formatNumber(signal.stop_loss, digits)}
+              </dd>
+              <p className="truncate text-[10.5px] text-muted-foreground">{slDistLabel}</p>
+            </div>
+
+            <div className="min-w-0 border-t border-border/50 pt-2 text-right">
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Take Profit
+              </dt>
+              <dd className="mt-0.5 truncate font-mono text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                {formatNumber(signal.take_profit, digits)}
+              </dd>
+              <p className="truncate text-[10.5px] text-muted-foreground">{tpDistLabel}</p>
+            </div>
+          </dl>
+
+          {signal.reject_reason && (
+            <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-2 text-[11.5px] text-muted-foreground">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground" aria-hidden="true" />
+              <span>
+                <strong className="font-semibold text-foreground">Ditahan:</strong>{' '}
+                {signal.reject_reason}
+              </span>
+            </div>
+          )}
+
+          {/* Pemilih Akun + Aksi Cepat Eksekusi / Lewati */}
+          <div className="space-y-2">
+            <ExecutionAccountPicker
+              accounts={eligibleAccounts}
+              executedCount={executedSet.size}
+              value={effectiveSelection}
+              onChange={setSelectedAccountId}
+              disabled={sibuk}
+            />
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="default"
+                disabled={!bisaDieksekusi || sibuk}
+                onClick={() => void eksekusi()}
+                className="h-11 min-w-0 flex-1 gap-1.5 px-3 text-xs font-semibold shadow-sm"
+              >
+                {executingProgress !== null || konfirmasi.isPending || issue.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate">{actionLabel}</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={sisa.habis || sibuk}
+                onClick={() => void lewati()}
+                className="h-11 shrink-0 gap-1 px-3.5 text-xs font-medium"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                Lewati
+              </Button>
+            </div>
+          </div>
+
+          {blokir && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2 rounded-md border border-border bg-muted px-3 py-2 text-xs text-foreground"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{blokir}</span>
+            </div>
+          )}
+
+          {pesan && (
+            <div
+              role={pesanError ? 'alert' : 'status'}
+              aria-live="polite"
+              className={cn(
+                'rounded-md border px-3 py-2 text-xs',
+                pesanError
+                  ? 'border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-300'
+                  : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300',
+              )}
+            >
+              {pesan}
+            </div>
+          )}
+
+          {/* Footer Ringkas: Lihat Detail (dots pindah ke luar card) */}
+          {onViewDetail && (
+            <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
+              <span className="text-[11px] text-muted-foreground">
+                {executedSet.size > 0
+                  ? `Terkirim ke ${executedSet.size} akun`
+                  : 'Cek progres & chart setup ini'}
+              </span>
+              <button
+                type="button"
+                onClick={() => onViewDetail(signal)}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-foreground transition-[background-color,transform] duration-150 hover:bg-secondary/60 active:scale-[0.97]"
+              >
+                <span>Lihat Detail</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    )
+  }
+
   return (
     <Card className="relative overflow-hidden border border-border bg-card shadow-sm">
       {/* Top Banner Alert Bar */}
@@ -343,14 +666,16 @@ function SingleCallEntryCard({
           {/* Multi-signal selector if more than 1 setup is active */}
           {totalEntries > 1 && (
             <div className="flex items-center gap-1.5 border-r border-border/60 pr-3">
-              <span className="text-[11px] font-medium text-muted-foreground">Setup:</span>
+              <span className="text-xs font-medium text-muted-foreground">Setup:</span>
               {Array.from({ length: totalEntries }).map((_, i) => (
                 <button
                   key={i}
                   type="button"
+                  aria-label={`Pilih setup siap entry ${i + 1}`}
+                  aria-pressed={i === currentIndex}
                   onClick={() => onSelectIndex(i)}
                   className={cn(
-                    'flex h-5 w-5 items-center justify-center rounded text-[11px] font-mono font-semibold transition-colors',
+                    'flex h-8 w-8 items-center justify-center rounded-lg text-xs font-mono font-semibold transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97]',
                     i === currentIndex
                       ? 'bg-foreground text-background'
                       : 'bg-secondary text-muted-foreground hover:bg-secondary/80',
@@ -390,25 +715,25 @@ function SingleCallEntryCard({
           </div>
 
           <div className="min-w-0 rounded-lg border border-border bg-muted/20 p-2.5 sm:p-3">
-            <span className="block truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-[10.5px]">
+            <span className="block truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               Stop Loss
             </span>
-            <p className="mt-1 truncate font-mono text-base font-bold tabular-nums text-foreground sm:text-lg">
+            <p className="mt-1 truncate font-mono text-base font-bold tabular-nums text-rose-600 dark:text-rose-400 sm:text-lg">
               {formatNumber(signal.stop_loss, digits)}
             </p>
-            <p className="truncate text-[10.5px] text-muted-foreground sm:text-[11px]">
+            <p className="truncate text-[11px] text-muted-foreground">
               {slDistLabel} batas risiko
             </p>
           </div>
 
           <div className="min-w-0 rounded-lg border border-border bg-muted/20 p-2.5 sm:p-3">
-            <span className="block truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-[10.5px]">
+            <span className="block truncate text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               Take Profit
             </span>
-            <p className="mt-1 truncate font-mono text-base font-bold tabular-nums text-foreground sm:text-lg">
+            <p className="mt-1 truncate font-mono text-base font-bold tabular-nums text-emerald-600 dark:text-emerald-400 sm:text-lg">
               {formatNumber(signal.take_profit, digits)}
             </p>
-            <p className="truncate text-[10.5px] text-muted-foreground sm:text-[11px]">
+            <p className="truncate text-[11px] text-muted-foreground">
               {tpDistLabel} target RR
             </p>
           </div>
@@ -441,7 +766,11 @@ function SingleCallEntryCard({
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground sm:text-[11.5px]">
             <span>Terbit: {formatDualDateTime(signal.published_at)}</span>
             <span>·</span>
-            <span>Konfirmasi: LTF CISD Valid</span>
+            <span>
+              {signal.strategy_version === 'ila-3.0'
+                ? 'Konfirmasi: Quarterly SSMT + LTF CISD'
+                : 'Konfirmasi: LTF CISD Valid'}
+            </span>
             {executedSet.size > 0 && (
               <>
                 <span>·</span>
@@ -466,9 +795,9 @@ function SingleCallEntryCard({
               variant="outline"
               disabled={sisa.habis || sibuk}
               onClick={() => void lewati()}
-              className="h-10 w-full gap-1.5 text-xs font-medium sm:h-8 sm:w-auto"
+              className="h-11 w-full gap-1.5 text-xs font-medium sm:h-8 sm:w-auto"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
               Lewati
             </Button>
 
@@ -477,12 +806,12 @@ function SingleCallEntryCard({
               variant="default"
               disabled={!bisaDieksekusi || sibuk}
               onClick={() => void eksekusi()}
-              className="h-10 w-full gap-1.5 px-4 text-xs font-semibold shadow-sm sm:h-8 sm:w-auto"
+              className="h-11 w-full gap-1.5 px-4 text-xs font-semibold shadow-sm sm:h-8 sm:w-auto"
             >
               {executingProgress !== null || konfirmasi.isPending || issue.isPending ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               ) : (
-                <Check className="h-3.5 w-3.5" />
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
               )}
               {actionLabel}
             </Button>
@@ -491,16 +820,22 @@ function SingleCallEntryCard({
 
         {/* Warning / Error Notifications */}
         {blokir && (
-          <div className="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-xs text-foreground border border-border">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-2 rounded-md border border-border bg-muted px-3 py-2 text-xs text-foreground"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{blokir}</span>
           </div>
         )}
 
         {pesan && (
           <div
+            role={pesanError ? 'alert' : 'status'}
+            aria-live="polite"
             className={cn(
-              'rounded-md px-3 py-2 text-xs border',
+              'rounded-md border px-3 py-2 text-xs',
               pesanError
                 ? 'border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-300'
                 : 'border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300',

@@ -1,159 +1,36 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'framer-motion'
-import { Bell, CheckCheck, TrendingDown, TrendingUp, X } from 'lucide-react'
-import { notificationApi } from '@/lib/auth-api'
-import { usePositions } from '@/lib/queries'
-import { formatMoney, formatNumber, formatPrice, formatR } from '@/lib/format'
-import { priceDigits } from '@/lib/pricePrecision'
-import { resolveCycleShortName } from '@/features/signals/lib/signal-slots'
+import { Bell, CheckCheck, Settings, TrendingDown, TrendingUp, X } from 'lucide-react'
+import {
+  formatRelativeTime,
+  useTradeNotifications,
+  type TradeNotifItem,
+} from '@/features/notifications/useTradeNotifications'
 import { cn } from '@/lib/utils'
-import type { Position } from '@/types/api'
 
-const NOTIF_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
-const MAX_NOTIF_ITEMS = 15
 const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1]
-const DISMISSED_QUERY_KEY = ['me', 'notifications', 'dismissed'] as const
-
-type TradeNotifItem = {
-  eventKey: string
-  positionId: string
-  symbol: string
-  cycle: string | null
-  direction: Position['direction']
-  kind: 'OPEN' | 'CLOSED_TP' | 'CLOSED_SL'
-  title: string
-  detail: string
-  occurredAt: string
-  occurredMs: number
-}
-
-function formatRelativeTime(iso: string): string {
-  const ms = new Date(iso).getTime()
-  if (!Number.isFinite(ms)) return ''
-  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000))
-  if (diffSec < 60) return 'Baru saja'
-  const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) return `${diffMin} mnt lalu`
-  const diffHr = Math.floor(diffMin / 60)
-  if (diffHr < 24) return `${diffHr} jam lalu`
-  const diffDay = Math.floor(diffHr / 24)
-  return `${diffDay} hari lalu`
-}
-
-function buildTradeNotifications(positions: Position[] | undefined, dismissed: Set<string>): TradeNotifItem[] {
-  if (!positions || positions.length === 0) return []
-  const cutoffMs = Date.now() - NOTIF_WINDOW_MS
-  const items: TradeNotifItem[] = []
-
-  for (const pos of positions) {
-    if (pos.status !== 'OPEN' && pos.status !== 'CLOSED_TP' && pos.status !== 'CLOSED_SL') {
-      continue
-    }
-    const occurredAt =
-      pos.status === 'OPEN' ? pos.opened_at : (pos.closed_at ?? pos.opened_at)
-    const occurredMs = new Date(occurredAt).getTime()
-    if (!Number.isFinite(occurredMs) || occurredMs < cutoffMs) continue
-
-    const eventKey = `${pos.id}:${pos.status}`
-    if (dismissed.has(eventKey)) continue
-
-    const digits = priceDigits(pos.symbol, pos.open_price)
-    const cycle = resolveCycleShortName(pos.strategy_version, pos.htf, pos.ltf)
-
-    let title = 'Posisi tereksekusi'
-    let detail = `${pos.direction} ${formatNumber(pos.lot_size, 2)} lot @ ${formatPrice(pos.open_price, digits)}`
-    if (pos.status === 'CLOSED_TP') {
-      title = 'Take Profit tercapai'
-      detail = pos.pnl_known
-        ? `${pos.direction} · ${formatMoney(pos.profit_loss, pos.currency)} (${formatR(pos.outcome_r)})`
-        : `${pos.direction} · Target tercapai`
-    } else if (pos.status === 'CLOSED_SL') {
-      title = 'Stop Loss tersentuh'
-      detail = pos.pnl_known
-        ? `${pos.direction} · ${formatMoney(pos.profit_loss, pos.currency)} (${formatR(pos.outcome_r)})`
-        : `${pos.direction} · Ditutup di Stop Loss`
-    }
-
-    items.push({
-      eventKey,
-      positionId: pos.id,
-      symbol: pos.symbol,
-      cycle,
-      direction: pos.direction,
-      kind: pos.status,
-      title,
-      detail,
-      occurredAt,
-      occurredMs,
-    })
-  }
-
-  items.sort((a, b) => b.occurredMs - a.occurredMs)
-  return items.slice(0, MAX_NOTIF_ITEMS)
-}
 
 export function NotificationBell({
   className,
   presentation = 'popover',
 }: {
   className?: string
-  presentation?: 'popover' | 'sheet'
+  presentation?: 'popover' | 'sheet' | 'page'
 }) {
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const reduceMotion = useReducedMotion()
   const dragControls = useDragControls()
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const isSheet = presentation === 'sheet'
+  const isPage = presentation === 'page'
 
-  const { data: positions } = usePositions(30)
-  const { data: dismissedData, isError: dismissedError } = useQuery({
-    queryKey: DISMISSED_QUERY_KEY,
-    queryFn: notificationApi.listDismissed,
-    staleTime: 30_000,
-  })
-
-  const dismissMutation = useMutation({
-    mutationFn: (keys: string[]) => notificationApi.dismiss(keys),
-    onMutate: async (keys) => {
-      await queryClient.cancelQueries({ queryKey: DISMISSED_QUERY_KEY })
-      const prev = queryClient.getQueryData<{ dismissed_keys: string[] }>(DISMISSED_QUERY_KEY)
-      const merged = Array.from(new Set([...(prev?.dismissed_keys ?? []), ...keys]))
-      queryClient.setQueryData(DISMISSED_QUERY_KEY, { dismissed_keys: merged })
-      return { prev }
-    },
-    onError: (_err, _keys, ctx) => {
-      if (ctx?.prev) {
-        queryClient.setQueryData(DISMISSED_QUERY_KEY, ctx.prev)
-      }
-    },
-    onSuccess: (res) => {
-      queryClient.setQueryData<{ dismissed_keys: string[] }>(DISMISSED_QUERY_KEY, (curr) => ({
-        dismissed_keys: Array.from(
-          new Set([...(curr?.dismissed_keys ?? []), ...(res?.dismissed_keys ?? [])]),
-        ),
-      }))
-    },
-  })
-
-  const dismissedSet = useMemo(
-    () => new Set(dismissedData?.dismissed_keys ?? []),
-    [dismissedData?.dismissed_keys],
-  )
-
-  // Tunggu daftar dismissal selesai dimuat agar dot hijau tidak berkedip muncul lalu hilang saat reload.
-  const dismissedReady = dismissedData !== undefined || dismissedError
-  const items = useMemo(
-    () => (dismissedReady ? buildTradeNotifications(positions, dismissedSet) : []),
-    [dismissedReady, positions, dismissedSet],
-  )
+  const { items, hasUnread, dismissKeys, clearAll } = useTradeNotifications()
 
   useEffect(() => {
-    if (!open) return
+    if (!open || isPage) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false)
     }
@@ -180,25 +57,22 @@ export function NotificationBell({
       document.removeEventListener('touchstart', onPointerDown)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [open, isSheet])
+  }, [open, isSheet, isPage])
 
   const handleOpenItem = (item: TradeNotifItem) => {
-    dismissMutation.mutate([item.eventKey])
+    dismissKeys([item.eventKey])
     setOpen(false)
     navigate(`/posisi?position=${encodeURIComponent(item.positionId)}`)
   }
 
   const handleDismissOne = (event: React.MouseEvent, eventKey: string) => {
     event.stopPropagation()
-    dismissMutation.mutate([eventKey])
+    dismissKeys([eventKey])
   }
 
   const handleClearAll = () => {
-    if (items.length === 0) return
-    dismissMutation.mutate(items.map((item) => item.eventKey))
+    clearAll()
   }
-
-  const hasUnread = items.length > 0
 
   const renderListBody = (sheetMode: boolean) =>
     items.length === 0 ? (
@@ -420,14 +294,20 @@ export function NotificationBell({
     <div ref={containerRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          if (isPage) {
+            navigate('/notifikasi')
+            return
+          }
+          setOpen((prev) => !prev)
+        }}
         aria-label={hasUnread ? `Notifikasi (${items.length} belum dibaca)` : 'Notifikasi'}
-        aria-expanded={open}
-        aria-haspopup="dialog"
+        aria-expanded={isPage ? undefined : open}
+        aria-haspopup={isPage ? undefined : 'dialog'}
         title="Notifikasi eksekusi"
         className={cn(
           'relative flex h-8 w-8 items-center justify-center rounded-md border border-border/80 bg-card/60 text-muted-foreground transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-secondary hover:text-foreground active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          open && 'bg-secondary text-foreground',
+          !isPage && open && 'bg-secondary text-foreground',
           className,
         )}
       >
@@ -440,7 +320,7 @@ export function NotificationBell({
         )}
       </button>
 
-      {!isSheet && (
+      {!isSheet && !isPage && (
         <AnimatePresence>
           {open && (
             <motion.div
@@ -462,16 +342,30 @@ export function NotificationBell({
                     </span>
                   )}
                 </div>
-                {hasUnread && (
+                <div className="flex items-center gap-1">
+                  {hasUnread && (
+                    <button
+                      type="button"
+                      onClick={handleClearAll}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-[0.97]"
+                    >
+                      <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      Bersihkan
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={handleClearAll}
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-[0.97]"
+                    aria-label="Pengaturan notifikasi"
+                    title="Pengaturan notifikasi"
+                    onClick={() => {
+                      setOpen(false)
+                      navigate('/pengaturan/notifikasi')
+                    }}
+                    className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-[0.97]"
                   >
-                    <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    Bersihkan
+                    <Settings className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
-                )}
+                </div>
               </div>
 
               {renderListBody(false)}

@@ -13,6 +13,7 @@ import {
   Mail,
   Sparkles,
 } from 'lucide-react'
+import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BrokerLogoTile } from '@/features/accounts/components/BrokerLogo'
 import { useDebouncedValue } from '@/features/admin/hooks/use-debounce'
@@ -737,18 +738,18 @@ function HelpTopicView({
             <label htmlFor="pilih-topik-mobile" className="sr-only">
               {isEN ? 'Switch guide topic' : 'Pindah ke topik panduan lain'}
             </label>
-            <select
+            <Select
               id="pilih-topik-mobile"
               value={topic.slug}
               onChange={(event) => navigate(`${basePath}/${event.target.value}`)}
-              className="min-h-[42px] w-full rounded-xl border border-input bg-card px-3.5 py-2 text-[13.5px] font-medium text-foreground sm:w-auto"
+              className="min-h-[42px] w-full rounded-xl bg-card px-3.5 py-2 text-[13.5px] font-medium sm:w-auto sm:min-w-[200px]"
             >
               {topics.map((item) => (
                 <option key={item.slug} value={item.slug}>
                   {item.title}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 
@@ -1142,7 +1143,7 @@ function BrokerSubGuideView({
             <label htmlFor="pilih-broker-mobile" className="sr-only">
               {isEN ? 'Switch broker guide' : 'Pilih panduan broker lain'}
             </label>
-            <select
+            <Select
               id="pilih-broker-mobile"
               value={guide.slug}
               onChange={(event) => {
@@ -1150,7 +1151,7 @@ function BrokerSubGuideView({
                 if (value === '__overview__') navigate(`${basePath}/akun-broker`)
                 else navigate(`${basePath}/akun-broker/${value}`)
               }}
-              className="min-h-[42px] w-full rounded-xl border border-input bg-card px-3.5 py-2 text-[13.5px] font-medium text-foreground sm:w-auto"
+              className="min-h-[42px] w-full rounded-xl bg-card px-3.5 py-2 text-[13.5px] font-medium sm:w-auto sm:min-w-[200px]"
             >
               <option value="__overview__">
                 {isEN ? '← All Broker Guides' : '← Ringkasan Akun Broker'}
@@ -1160,7 +1161,7 @@ function BrokerSubGuideView({
                   {item.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 

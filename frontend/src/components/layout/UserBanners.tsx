@@ -1,9 +1,22 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, X } from 'lucide-react'
 import { accountFlowApi } from '@/lib/auth-api'
 import { publicContentApi } from '@/lib/system-api'
 import { Alert } from '@/components/ui'
+
+const DISMISSED_ANNOUNCEMENTS_KEY = 'ila_dismissed_announcements'
+
+function readDismissedIds(): string[] {
+  try {
+    const raw = sessionStorage.getItem(DISMISSED_ANNOUNCEMENTS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed.map(String) : []
+  } catch {
+    return []
+  }
+}
 
 /**
  * UserBanners menampilkan pemberitahuan di atas konten dashboard.
@@ -14,9 +27,24 @@ import { Alert } from '@/components/ui'
 export function UserBanners() {
   const banner = useQuery({ queryKey: ['me', 'banner'], queryFn: accountFlowApi.banner })
   const announcements = useQuery({ queryKey: ['public', 'announcements'], queryFn: publicContentApi.announcements })
+  const [dismissedIds, setDismissedIds] = useState<string[]>(readDismissedIds)
+
+  const dismissAnnouncement = (id: string) => {
+    setDismissedIds((prev) => {
+      const next = prev.includes(id) ? prev : [...prev, id]
+      try {
+        sessionStorage.setItem(DISMISSED_ANNOUNCEMENTS_KEY, JSON.stringify(next))
+      } catch {
+        // Abaikan jika sessionStorage tidak tersedia.
+      }
+      return next
+    })
+  }
 
   const showSubscriptionBanner = Boolean(banner.data && banner.data.state !== 'normal')
-  const announcementItems = announcements.data ?? []
+  const announcementItems = (announcements.data ?? []).filter(
+    (item) => !dismissedIds.includes(String(item.id)),
+  )
 
   if (!showSubscriptionBanner && announcementItems.length === 0) return null
 
@@ -44,7 +72,7 @@ export function UserBanners() {
             </span>
             <Link
               to={renewPath}
-              className="inline-flex shrink-0 items-center gap-1 self-start rounded-md border border-current/25 bg-background/70 px-2.5 py-1 text-xs font-semibold text-foreground transition-colors hover:bg-background active:scale-[0.97] sm:self-auto"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 self-start rounded-md border border-current/25 bg-background/85 px-3 py-1.5 text-xs font-semibold text-foreground transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-background active:scale-[0.97] sm:self-auto"
             >
               Perpanjang
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -58,7 +86,19 @@ export function UserBanners() {
           key={`announcement-${announcement.id}`}
           variant={announcement.level === 'critical' ? 'destructive' : 'info'}
         >
-          {announcement.title} — {announcement.body}
+          <div className="flex items-start justify-between gap-2">
+            <span className="leading-relaxed">
+              <strong className="font-semibold">{announcement.title}</strong> — {announcement.body}
+            </span>
+            <button
+              type="button"
+              onClick={() => dismissAnnouncement(String(announcement.id))}
+              aria-label={`Tutup pengumuman ${announcement.title}`}
+              className="-mr-1.5 -mt-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-current/75 transition-[transform,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-current/10 hover:text-current active:scale-[0.97]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
         </Alert>
       ))}
     </div>

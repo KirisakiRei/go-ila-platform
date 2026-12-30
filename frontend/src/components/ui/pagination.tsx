@@ -1,4 +1,5 @@
 import { Button } from './button'
+import { Dropdown } from './dropdown'
 import { cn } from '@/lib/utils'
 import { useIsMobile } from '@/lib/use-mobile-viewport'
 import { PILIHAN_UKURAN } from './use-paginasi-lokal'
@@ -228,19 +229,19 @@ function PemilihUkuran({
   return (
     <label className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
       <span>Tampilkan</span>
-      <select
-        value={value}
+      <Dropdown
+        size="sm"
+        value={String(value)}
         disabled={disabled}
-        onChange={(event) => onChange(Number(event.target.value))}
-        aria-label="Jumlah baris per halaman"
-        className="h-7 rounded-md border border-input bg-background px-1.5 text-[12px] text-foreground tabular focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-      >
-        {options.map((ukuran) => (
-          <option key={ukuran} value={ukuran}>
-            {ukuran}
-          </option>
-        ))}
-      </select>
+        onChange={(next) => onChange(Number(next))}
+        options={options.map((ukuran) => ({
+          value: String(ukuran),
+          label: String(ukuran),
+        }))}
+        ariaLabel="Jumlah baris per halaman"
+        minMenuWidth={80}
+        className="h-7 w-auto min-w-[60px] rounded-md px-2 text-[12px] font-medium tabular"
+      />
       <span>baris</span>
     </label>
   )

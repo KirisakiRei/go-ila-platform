@@ -139,9 +139,8 @@ describe('AdminDiscordPage — 3 Zona & Paginasi Riwayat', () => {
       status: '',
     })
 
-    fireEvent.change(screen.getByLabelText('Filter pair riwayat siaran'), {
-      target: { value: 'XAUUSD' },
-    })
+    fireEvent.click(screen.getByLabelText('Filter pair riwayat siaran'))
+    fireEvent.click(screen.getByRole('option', { name: 'XAUUSD' }))
     await waitFor(() => {
       expect(broadcastsSpy).toHaveBeenCalledWith({
         page: 1,

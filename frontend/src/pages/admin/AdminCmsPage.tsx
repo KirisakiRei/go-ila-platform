@@ -13,6 +13,7 @@ import {
   Input,
   Label,
   PageHeader,
+  Select,
   Skeleton,
 } from '@/components/ui'
 import { Can } from '@/features/admin/components/Can'
@@ -393,7 +394,7 @@ function AnnouncementSection() {
             </div>
             <div>
               <Label htmlFor="ann-level">Tingkat</Label>
-              <select
+              <Select
                 id="ann-level"
                 value={draft.level}
                 onChange={(event) =>
@@ -402,12 +403,12 @@ function AnnouncementSection() {
                     level: event.target.value as 'info' | 'warning' | 'critical',
                   })
                 }
-                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="mt-1"
               >
                 <option value="info">Info</option>
                 <option value="warning">Perhatian</option>
                 <option value="critical">Penting</option>
-              </select>
+              </Select>
             </div>
           </div>
           <div>

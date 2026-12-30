@@ -18,17 +18,19 @@ import { adminAuthApi, adminRoleApi, adminUserApi } from '@/lib/admin-api'
 const ROLE_ID = '11111111-1111-1111-1111-111111111111'
 
 
-/** tungguOpsiRole memastikan daftar role sudah termuat sebelum dipilih. */
-async function tungguOpsiRole() {
+/** tungguOpsiRole membuka dropdown Role dan memastikan opsi sudah termuat. */
+async function pilihRole(user: ReturnType<typeof userEvent.setup>, nama: string) {
+  const trigger = screen.getByLabelText('Role')
   await waitFor(
-    () => {
-      const opsi = Array.from(screen.getByLabelText('Role').querySelectorAll('option')).map(
-        (o) => o.textContent,
-      )
-      expect(opsi.join('|')).toContain('Gudang')
+    async () => {
+      if (trigger.getAttribute('aria-expanded') !== 'true') {
+        await user.click(trigger)
+      }
+      expect(screen.getByRole('option', { name: nama })).toBeInTheDocument()
     },
     { timeout: 5000 },
   )
+  await user.click(screen.getByRole('option', { name: nama }))
 }
 
 function renderTabUser() {
@@ -95,8 +97,7 @@ describe('Buat akun admin dari tab User', () => {
     await user.type(screen.getByLabelText('Kata sandi'), 'RahasiaPanjang1')
     await user.type(screen.getByLabelText('Ulangi kata sandi'), 'RahasiaPanjang1')
 
-    await tungguOpsiRole()
-    await user.selectOptions(screen.getByLabelText('Role'), ROLE_ID)
+    await pilihRole(user, 'Gudang')
 
     await user.click(screen.getByRole('button', { name: 'Buat akun' }))
 
@@ -123,8 +124,7 @@ describe('Buat akun admin dari tab User', () => {
     await user.type(screen.getByLabelText('Username'), 'budi.admin')
     await user.type(screen.getByLabelText('Kata sandi'), 'pendek')
     await user.type(screen.getByLabelText('Ulangi kata sandi'), 'pendek')
-    await tungguOpsiRole()
-    await user.selectOptions(screen.getByLabelText('Role'), ROLE_ID)
+    await pilihRole(user, 'Gudang')
 
     const tombol = screen.getByRole('button', { name: 'Buat akun' })
     expect(tombol).toBeDisabled()
@@ -141,8 +141,7 @@ describe('Buat akun admin dari tab User', () => {
     await user.type(screen.getByLabelText('Username'), 'budi.admin')
     await user.type(screen.getByLabelText('Kata sandi'), 'RahasiaPanjang1')
     await user.type(screen.getByLabelText('Ulangi kata sandi'), 'RahasiaPanjang2')
-    await tungguOpsiRole()
-    await user.selectOptions(screen.getByLabelText('Role'), ROLE_ID)
+    await pilihRole(user, 'Gudang')
 
     expect(screen.getByRole('button', { name: 'Buat akun' })).toBeDisabled()
   })

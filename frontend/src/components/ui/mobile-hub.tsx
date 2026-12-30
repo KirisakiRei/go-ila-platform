@@ -207,9 +207,9 @@ export function MobileSegmentedTabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(opt.id)}
             className={cn(
-              'flex min-w-0 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11.5px] font-medium transition-all',
+              'flex min-h-[38px] min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-medium transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97]',
               active
-                ? 'bg-card font-semibold text-foreground shadow-xs'
+                ? 'bg-card font-semibold text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >
@@ -217,7 +217,7 @@ export function MobileSegmentedTabs<T extends string>({
             {opt.count !== undefined && (
               <span
                 className={cn(
-                  'shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-mono tabular',
+                  'shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-mono tabular',
                   active
                     ? 'bg-foreground text-background'
                     : 'bg-background/80 text-muted-foreground',

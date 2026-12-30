@@ -319,7 +319,8 @@ describe('standalone journal UI', () => {
     expect(await screen.findByRole('button', { name: /^Filter/ })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^Filter/ }))
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'closed' } })
+    fireEvent.click(screen.getByLabelText('Status'))
+    fireEvent.click(screen.getByRole('option', { name: 'Closed' }))
     await waitFor(() =>
       expect(journalApi.stats).toHaveBeenLastCalledWith(
         expect.objectContaining({ account_id: 'a1', status: 'closed' }),

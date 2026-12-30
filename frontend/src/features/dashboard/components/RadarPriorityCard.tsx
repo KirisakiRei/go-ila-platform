@@ -5,9 +5,9 @@ import { ArrowRight, Radar, TrendingDown, TrendingUp } from 'lucide-react'
 import { Card, CardContent, Skeleton } from '@/components/ui'
 import { useSignals, useSubscriptions } from '@/lib/queries'
 import { cn } from '@/lib/utils'
-import { EASE_OUT, buildRadarHighlights } from '../lib/dashboard-metrics'
+import { EASE_OUT, buildRadarHighlights, labelTahapAwam } from '../lib/dashboard-metrics'
 
-export function RadarPriorityCard() {
+export function RadarPriorityCard({ mobileCompact = false }: { mobileCompact?: boolean } = {}) {
   const reduceMotion = useReducedMotion()
   const { data: subscriptions, isLoading: loadingSub } = useSubscriptions()
   const { data: signals, isLoading: loadingSig } = useSignals(50)
@@ -21,8 +21,8 @@ export function RadarPriorityCard() {
   }, [subscriptions])
 
   const highlights = useMemo(
-    () => buildRadarHighlights(signals, activeSymbols, 4),
-    [signals, activeSymbols],
+    () => buildRadarHighlights(signals, activeSymbols, mobileCompact ? 3 : 4),
+    [signals, activeSymbols, mobileCompact],
   )
 
   return (
@@ -30,10 +30,14 @@ export function RadarPriorityCard() {
       <CardContent className="flex flex-1 flex-col gap-3 p-3.5 sm:gap-3.5 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold tracking-tight text-foreground">Radar Aktif</h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-400">
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+            <h2 className="text-sm font-bold tracking-tight text-foreground">
+              {mobileCompact ? 'Radar Terdekat' : 'Radar Aktif'}
+            </h2>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+              <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
+                {!mobileCompact && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                )}
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
               </span>
               Live
@@ -41,10 +45,10 @@ export function RadarPriorityCard() {
           </div>
           <Link
             to="/sinyal"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-foreground transition-colors hover:text-muted-foreground"
+            className="-mr-1.5 inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-foreground transition-[transform,color,background-color] duration-150 ease-[var(--ease-out)] hover:bg-secondary/50 hover:text-foreground active:scale-[0.97]"
           >
-            Semua Radar
-            <ArrowRight className="h-3.5 w-3.5" />
+            {mobileCompact ? 'Semua' : 'Semua Radar'}
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         </div>
 
@@ -90,24 +94,26 @@ export function RadarPriorityCard() {
                   <Link
                     to={`/sinyal?pair=${encodeURIComponent(item.symbol)}`}
                     className={cn(
-                      'group flex items-center justify-between gap-2.5 rounded-xl border p-2.5 transition-colors duration-150 active:scale-[0.98] sm:gap-3 sm:p-3',
+                      'group flex items-center justify-between gap-2.5 rounded-xl border p-3 transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] sm:gap-3',
                       item.ready
                         ? 'border-emerald-500/40 bg-emerald-500/[0.06] hover:border-emerald-500/70'
                         : 'border-border/80 bg-secondary/20 hover:border-foreground/30 hover:bg-secondary/40',
                     )}
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-bold tracking-tight text-foreground">
                           {item.symbol}
                         </span>
-                        <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-                          {item.strategy === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
-                        </span>
+                        {!mobileCompact && (
+                          <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                            {item.strategy === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
+                          </span>
+                        )}
                         {item.direction && (
                           <span
                             className={cn(
-                              'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
+                              'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[11px] font-bold',
                               isBuy
                                 ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
                                 : isSell
@@ -116,19 +122,21 @@ export function RadarPriorityCard() {
                             )}
                           >
                             {isBuy ? (
-                              <TrendingUp className="h-2.5 w-2.5" />
+                              <TrendingUp className="h-2.5 w-2.5" aria-hidden="true" />
                             ) : (
-                              <TrendingDown className="h-2.5 w-2.5" />
+                              <TrendingDown className="h-2.5 w-2.5" aria-hidden="true" />
                             )}
-                            {item.strategy === 'ila-2.0'
-                              ? isBuy
-                                ? '+CISD'
-                                : '-CISD'
-                              : item.direction}
+                            {mobileCompact
+                              ? item.direction
+                              : item.strategy === 'ila-2.0'
+                                ? isBuy
+                                  ? '+CISD'
+                                  : '-CISD'
+                                : item.direction}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 truncate text-[11px] text-muted-foreground">
+                      <p className="mt-1 truncate text-xs text-muted-foreground">
                         {item.cycleName} · <span className="font-mono">{item.tfPair}</span>
                       </p>
                     </div>
@@ -136,15 +144,17 @@ export function RadarPriorityCard() {
                     <div className="flex shrink-0 flex-col items-end gap-1.5">
                       <span
                         className={cn(
-                          'rounded-md px-2 py-0.5 text-[10.5px] font-semibold',
+                          'rounded-md px-2 py-0.5 text-[11px] font-semibold',
                           item.ready
-                            ? 'bg-emerald-600 text-white'
+                            ? 'bg-emerald-700 text-white'
                             : item.stepCount >= 2
-                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                              ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
                               : 'bg-secondary text-muted-foreground',
                         )}
                       >
-                        {item.stageLabel}
+                        {mobileCompact
+                          ? labelTahapAwam(item.ready, item.stepCount)
+                          : item.stageLabel}
                       </span>
 
                       {/* 3-step progress mini (HTF C2 -> LTF CISD -> Entry) */}

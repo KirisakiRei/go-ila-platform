@@ -31,29 +31,36 @@ export function DashboardOnboardingWidget({ onOpenOnboarding }: DashboardOnboard
   if (completed >= total) return null
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5 shadow-xs">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+    <div className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           <span className="truncate text-xs font-semibold text-foreground">
-            Penyiapan Akun · {completed} dari {total} selesai ({percentage}%)
+            Penyiapan Akun · {completed}/{total} selesai
           </span>
         </div>
 
         <button
           type="button"
           onClick={onOpenOnboarding}
-          className="inline-flex items-center gap-0.5 text-xs font-bold text-foreground hover:underline shrink-0 ml-2"
+          className="-mr-1.5 inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-foreground transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-secondary/60 active:scale-[0.97]"
         >
           <span>Lanjutkan</span>
-          <ArrowRight className="h-3.5 w-3.5" />
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
 
-      <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
+      <div
+        role="progressbar"
+        aria-label="Progres penyiapan akun"
+        aria-valuenow={completed}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        className="h-1.5 w-full overflow-hidden rounded-full bg-secondary"
+      >
         <div
-          className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-          style={{ width: `${percentage}%` }}
+          className="h-full w-full origin-left rounded-full bg-emerald-500 transition-transform duration-200 ease-[var(--ease-out)]"
+          style={{ transform: `scaleX(${percentage / 100})` }}
         />
       </div>
     </div>

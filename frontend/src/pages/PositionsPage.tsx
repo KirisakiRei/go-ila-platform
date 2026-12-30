@@ -450,20 +450,20 @@ export default function PositionsPage() {
             <label htmlFor="journal-eval-status" className="text-xs font-medium">
               Status
             </label>
-            <select
+            <Select
               id="journal-eval-status"
               value={evalStatus}
               onChange={(event) => {
                 setEvalStatus(event.target.value as JournalEvalStatus | '')
                 setPeluang((current) => ({ ...current, page: 1 }))
               }}
-              className="h-9 rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-9 w-auto min-w-[160px] py-1.5 text-sm leading-normal"
             >
               <option value="">Semua status</option>
               <option value="RUNNING">Sedang berjalan</option>
               <option value="TP">Take Profit</option>
               <option value="SL">Stop Loss</option>
-            </select>
+            </Select>
             {isFetching && (
               <span role="status" className="text-xs text-muted-foreground">
                 Memuat hasil…

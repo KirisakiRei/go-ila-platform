@@ -23,6 +23,7 @@ import {
   CardTitle,
   Input,
   Label,
+  Select,
   PageHeader,
   Skeleton,
 } from '@/components/ui'
@@ -644,18 +645,18 @@ function SectionFocusedEditor({
         />
         <div>
           <Label htmlFor={`kind-${section.key}-${index}`}>Jenis tampilan bagian</Label>
-          <select
+          <Select
             id={`kind-${section.key}-${index}`}
             value={section.kind}
             onChange={(event) => onPatch({ kind: event.target.value as PageSectionKind })}
-            className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            className="mt-1"
           >
             {KINDS.map((kind) => (
               <option key={kind} value={kind}>
                 {KIND_LABEL[kind]}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <Field
           label="Judul bagian"

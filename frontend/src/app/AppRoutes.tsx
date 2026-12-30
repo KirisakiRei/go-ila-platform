@@ -31,6 +31,7 @@ import DetailLaporanBugPage from '@/pages/DetailLaporanBugPage'
 import ProfilPage from '@/pages/ProfilPage'
 import PerangkatPage from '@/pages/PerangkatPage'
 import NotifikasiPage from '@/pages/NotifikasiPage'
+import NotificationsInboxPage from '@/pages/NotificationsInboxPage'
 import { FullPageLoading } from './FullPageLoading'
 import { NotFoundPage } from './NotFoundPage'
 import { ScrollToTop } from './ScrollToTop'
@@ -429,6 +430,15 @@ export function AppRoutes() {
               <ShellPage>
                 <SettingsPage />
               </ShellPage>
+            </RequireAuth>
+          }
+        />
+
+        <Route
+          path="/notifikasi"
+          element={
+            <RequireAuth>
+              <NotificationsInboxPage />
             </RequireAuth>
           }
         />

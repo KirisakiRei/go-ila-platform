@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   ArrowLeft,
-  BarChart3,
+  ArrowRight,
+  ChevronDown,
   ChevronRight,
   Clock,
   Info,
-  Layers,
   Lock,
   Plus,
   Radio,
@@ -24,8 +25,11 @@ import {
   Skeleton,
   usePaginasiLokal,
 } from '@/components/ui'
+import { buildUpgradeHref, TierLockPanel } from '@/components/ui/tier-lock'
 import { formatDateTime, formatMoney, formatNumber } from '@/lib/format'
+import { isNativeConnectorApp } from '@/lib/platform'
 import { priceDigits } from '@/lib/pricePrecision'
+import { useTimeframeSwitchMatrix } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { isFinal } from '@/features/signals/lib/status'
 import {
@@ -34,9 +38,17 @@ import {
   describeSignalOutcome,
   isRadarProgressSignal,
 } from '@/features/signals/lib/outcome'
-import { mapSignalsToSlots, signalMatchesSlot } from '@/features/signals/lib/signal-slots'
+import {
+  mapSignalsToSlots,
+  resolveCycleShortName,
+  setTimeframeDipantau,
+  signalMatchesSlot,
+  timeframeSlotDipantau,
+  type TimeframeSlot,
+} from '@/features/signals/lib/signal-slots'
+import { stageOf } from '@/features/signals/lib/slot-stage'
+import { formatFeedLabel, getFeedLogo } from '@/features/signals/lib/feed-label'
 import type { ActiveCycleFilterBadge } from '@/features/signals/lib/cycle-filter'
-import { TierLockPanel } from '@/components/ui/tier-lock'
 import { CallEntryAlertBanner } from '@/features/signals/components/CallEntryAlertBanner'
 import { CycleSelectorStrip } from '@/features/signals/components/CycleSelectorStrip'
 import { Ila3UnderDevState } from '@/features/signals/components/Ila3UnderDevState'
@@ -45,14 +57,15 @@ import { TimeframeBadge } from '@/features/signals/components/TimeframeBadge'
 import { TradingRadarChart } from '@/features/charts/TradingRadarChart'
 import type { Position, Signal } from '@/types/api'
 
-type TabFilter = 'all' | 'ready' | 'monitoring' | 'history'
-type PairSection = 'radar' | 'sinyal'
+type OverviewTab = 'pairs' | 'history'
+type HistoryFilter = 'all' | 'ready' | 'done'
+type PairSection = 'status' | 'chart' | 'riwayat'
 
 type SignalsMobileViewProps = {
   signals?: Signal[]
   allPairs: string[]
   activePair: string | null
-  onSelectPair: (symbol: string) => void
+  onSelectPair: (symbol: string, slotKey?: string) => void
   onBackToPairs: () => void
   isLoading: boolean
   isFetching: boolean
@@ -75,6 +88,8 @@ type SignalsMobileViewProps = {
   snapshotSignal?: Signal | null
   onSelectSnapshot?: (signal: Signal | null) => void
   activeFeed?: string | null
+  activePairFeeds?: string[]
+  onSelectFeed?: (feed: string) => void
   onOpenSettings?: () => void
   onOpenCycleSettings?: (slot: { htf: string; ltf: string }) => void
   onOpenWatchlist?: () => void
@@ -82,6 +97,351 @@ type SignalsMobileViewProps = {
   watchlistLockedTooltip?: string
   onOpenGuide?: () => void
 }
+
+function describeSlotForMobile(slot: TimeframeSlot): {
+  label: string
+  dotClass: string
+  badgeClass: string
+  rank: number
+} {
+  if (slot.status === 'READY') {
+    return {
+      label: 'Siap Entry',
+      dotClass: 'bg-emerald-500',
+      badgeClass: 'bg-emerald-700 text-white dark:bg-emerald-600 dark:text-white',
+      rank: 0,
+    }
+  }
+  if (slot.status === 'WAIT_CISD') {
+    return {
+      label: 'Hampir Siap',
+      dotClass: 'bg-amber-500',
+      badgeClass:
+        'border border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300',
+      rank: 1,
+    }
+  }
+  if (slot.status === 'WAIT_SWEEP') {
+    return {
+      label: 'Konfirmasi',
+      dotClass: 'bg-foreground/65',
+      badgeClass: 'border border-border bg-secondary text-foreground',
+      rank: 2,
+    }
+  }
+  if (slot.status === 'INVALIDATED') {
+    return {
+      label: 'Batal',
+      dotClass: 'bg-rose-500/70',
+      badgeClass: 'border border-border/70 bg-secondary/40 text-muted-foreground',
+      rank: 4,
+    }
+  }
+  return {
+    label: 'Memantau',
+    dotClass: 'bg-muted-foreground/35',
+    badgeClass: 'border border-border/70 bg-secondary/40 text-muted-foreground',
+    rank: 3,
+  }
+}
+
+function MobilePairAccordionCard({
+  symbol,
+  signals,
+  strategy,
+  onSelectPair,
+}: {
+  symbol: string
+  signals: Signal[]
+  strategy: 'ila-2.0' | 'ila-3.0'
+  onSelectPair: (symbol: string, slotKey?: string) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const { data: tfMatrix } = useTimeframeSwitchMatrix(symbol)
+
+  const pairSignals = useMemo(
+    () =>
+      signals.filter(
+        (s) => s.symbol.toUpperCase() === symbol.toUpperCase() && s.strategy_version === strategy,
+      ),
+    [signals, symbol, strategy],
+  )
+
+  const allSlots = useMemo(
+    () => mapSignalsToSlots(pairSignals, strategy),
+    [pairSignals, strategy],
+  )
+
+  const aktifSet = useMemo(
+    () => setTimeframeDipantau(tfMatrix, strategy),
+    [tfMatrix, strategy],
+  )
+
+  const monitoredSlots = useMemo(() => {
+    if (!aktifSet) return allSlots
+    return allSlots.filter((slot) => timeframeSlotDipantau(aktifSet, slot))
+  }, [allSlots, aktifSet])
+
+  const { readyCount, waitCisdCount, closestSlot, summaryBadge, summaryBadgeClass } = useMemo(() => {
+    let ready = 0
+    let near = 0
+    let best: TimeframeSlot | null = null
+    let bestRank = Number.POSITIVE_INFINITY
+
+    for (const slot of monitoredSlots) {
+      const info = describeSlotForMobile(slot)
+      if (slot.status === 'READY') ready += 1
+      if (slot.status === 'WAIT_CISD') near += 1
+      if (info.rank < bestRank) {
+        bestRank = info.rank
+        best = slot
+      }
+    }
+
+    if (monitoredSlots.length === 0) {
+      return {
+        readyCount: 0,
+        waitCisdCount: 0,
+        closestSlot: null,
+        summaryBadge: 'Belum Dipantau',
+        summaryBadgeClass: 'border border-border/80 bg-secondary/40 text-muted-foreground',
+      }
+    }
+    if (ready > 0) {
+      return {
+        readyCount: ready,
+        waitCisdCount: near,
+        closestSlot: best,
+        summaryBadge: ready > 1 ? `${ready} Siap Entry` : 'Siap Entry',
+        summaryBadgeClass: 'bg-emerald-700 text-white dark:bg-emerald-600 dark:text-white',
+      }
+    }
+    if (near > 0) {
+      return {
+        readyCount: 0,
+        waitCisdCount: near,
+        closestSlot: best,
+        summaryBadge: near > 1 ? `${near} Hampir Siap` : 'Hampir Siap',
+        summaryBadgeClass:
+          'border border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300',
+      }
+    }
+    if (best && best.status === 'WAIT_SWEEP') {
+      return {
+        readyCount: 0,
+        waitCisdCount: 0,
+        closestSlot: best,
+        summaryBadge: 'Konfirmasi',
+        summaryBadgeClass: 'border border-border bg-secondary text-foreground',
+      }
+    }
+    return {
+      readyCount: 0,
+      waitCisdCount: 0,
+      closestSlot: best,
+      summaryBadge: 'Memantau',
+      summaryBadgeClass: 'border border-border/80 bg-secondary/40 text-muted-foreground',
+    }
+  }, [monitoredSlots])
+
+  const closestCycleName = closestSlot
+    ? closestSlot.cycle?.replace(/\s+Cycle$/i, '') ?? closestSlot.label
+    : null
+  const closestDir =
+    closestSlot?.latestSignal?.direction === 'BUY' ||
+    closestSlot?.latestSignal?.direction === 'SELL'
+      ? closestSlot.latestSignal.direction
+      : null
+
+  const subline =
+    monitoredSlots.length === 0
+      ? 'Semua cycle dimatikan di pengaturan'
+      : readyCount > 0 && closestCycleName
+        ? `${monitoredSlots.length} cycle aktif · Terdekat: ${closestCycleName}${closestDir ? ` ${closestDir}` : ''}`
+        : waitCisdCount > 0 && closestCycleName
+          ? `${monitoredSlots.length} cycle aktif · Hampir siap di ${closestCycleName}`
+          : `${monitoredSlots.length} cycle aktif memantau struktur`
+
+  return (
+    <div
+      className={cn(
+        'overflow-hidden rounded-xl border bg-card transition-colors duration-150',
+        readyCount > 0 ? 'border-emerald-500/40' : 'border-border',
+      )}
+    >
+      {/* Header Pair (tap untuk buka/tutup accordion semua cycle) */}
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full flex-col gap-2.5 p-3.5 text-left transition-colors duration-150 hover:bg-secondary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="truncate text-sm font-bold tracking-tight text-foreground">
+                {symbol}
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">{subline}</p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span
+              className={cn(
+                'inline-flex items-center rounded-md px-2 py-0.5 text-[10.5px] font-semibold',
+                summaryBadgeClass,
+              )}
+            >
+              {summaryBadge}
+            </span>
+            <ChevronDown
+              className={cn(
+                'h-4 w-4 text-muted-foreground transition-transform duration-150',
+                expanded && 'rotate-180',
+              )}
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+
+        {/* Saat tertutup: mini status chip semua cycle aktif agar jelas ini kartu PAIR */}
+        {!expanded && monitoredSlots.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {monitoredSlots.map((slot) => {
+              const info = describeSlotForMobile(slot)
+              const shortName = slot.cycle?.replace(/\s+Cycle$/i, '') ?? slot.label
+              return (
+                <span
+                  key={slot.key}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10.5px] font-medium',
+                    slot.status === 'READY'
+                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                      : slot.status === 'WAIT_CISD'
+                        ? 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                        : 'border-border/70 bg-secondary/35 text-muted-foreground',
+                  )}
+                >
+                  <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', info.dotClass)} />
+                  <span>{shortName}</span>
+                </span>
+              )
+            })}
+          </div>
+        )}
+      </button>
+
+      {/* Isi Accordion: daftar lengkap cycle aktif -> tap langsung loncat ke Detail Pair + Cycle */}
+      {expanded && (
+        <div className="border-t border-border/70 bg-secondary/15">
+          {monitoredSlots.length === 0 ? (
+            <p className="px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
+              Belum ada cycle yang aktif dipantau. Aktifkan minimal satu cycle pada halaman detail
+              pair untuk mulai menerima radar dan sinyal.
+            </p>
+          ) : (
+            <ul className="divide-y divide-border/60">
+              {monitoredSlots.map((slot) => {
+                const info = describeSlotForMobile(slot)
+                const shortName = slot.cycle?.replace(/\s+Cycle$/i, '') ?? slot.label
+                const dir = slot.latestSignal?.direction
+                const isBuy = dir === 'BUY'
+                const isSell = dir === 'SELL'
+
+                return (
+                  <li key={slot.key}>
+                    <button
+                      type="button"
+                      onClick={() => onSelectPair(symbol, slot.key)}
+                      className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors duration-150 hover:bg-secondary/40 active:bg-secondary/60"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className={cn('h-2 w-2 shrink-0 rounded-full', info.dotClass)} />
+                        <span className="text-xs font-semibold text-foreground">{shortName}</span>
+                        <span className="font-mono text-[10.5px] text-muted-foreground">
+                          {slot.label}
+                        </span>
+                        {(isBuy || isSell) && (
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-0.5 font-mono text-[10.5px] font-bold',
+                              isBuy
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400',
+                            )}
+                          >
+                            {isBuy ? (
+                              <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                            ) : (
+                              <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            {dir}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span
+                          className={cn(
+                            'inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-semibold',
+                            info.badgeClass,
+                          )}
+                        >
+                          {info.label}
+                        </span>
+                        <ChevronRight
+                          className="h-3.5 w-3.5 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+          <div className="flex items-center justify-end border-t border-border/60 px-3 py-1.5">
+            <button
+              type="button"
+              onClick={() => onSelectPair(symbol, closestSlot?.key)}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2 text-[11.5px] font-semibold text-foreground transition-colors hover:bg-secondary/60"
+            >
+              <span>Buka detail & chart {symbol}</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function rankPairForOverview(
+  symbol: string,
+  allSignals: Signal[],
+  strategy: 'ila-2.0' | 'ila-3.0',
+): { symbol: string; bestRank: number; readyCount: number; activeCount: number } {
+  const pairSignals = allSignals.filter(
+    (s) => s.symbol.toUpperCase() === symbol.toUpperCase() && s.strategy_version === strategy,
+  )
+  const slots = mapSignalsToSlots(pairSignals, strategy)
+  let bestRank = Number.POSITIVE_INFINITY
+  let readyCount = 0
+  let activeCount = 0
+
+  for (const slot of slots) {
+    if (!slot.latestSignal) continue
+    const stage = stageOf(strategy, slot.latestSignal.status)
+    if (stage.ready) readyCount += 1
+    if (stage.rank < 90) activeCount += 1
+    if (stage.rank < bestRank) bestRank = stage.rank
+  }
+
+  return { symbol, bestRank, readyCount, activeCount }
+}
+
 export function SignalsMobileView({
   signals = [],
   allPairs,
@@ -106,6 +466,8 @@ export function SignalsMobileView({
   snapshotSignal = null,
   onSelectSnapshot,
   activeFeed = null,
+  activePairFeeds = [],
+  onSelectFeed,
   onOpenSettings,
   onOpenCycleSettings,
   onOpenWatchlist,
@@ -113,44 +475,26 @@ export function SignalsMobileView({
   watchlistLockedTooltip,
   onOpenGuide,
 }: SignalsMobileViewProps) {
-  const [activeTab, setActiveTab] = useState<TabFilter>('all')
-  const [pairSection, setPairSection] = useState<PairSection>('radar')
-  // Chart dilipat secara bawaan agar daftar sinyal tetap jadi fokus utama di
-  // layar kecil; trader membukanya saat butuh melihat struktur.
-  const [chartOpen, setChartOpen] = useState(false)
-  const [chartPulse, setChartPulse] = useState(false)
-  const mobileChartRef = useRef<HTMLDivElement | null>(null)
-  const pulseTimerRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current)
-    }
-  }, [])
-
-  const scrollToMobileChart = () => {
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        mobileChartRef.current?.scrollIntoView({
-          behavior: reduced ? 'auto' : 'smooth',
-          block: 'start',
-        })
-      })
-    })
-    setChartPulse(true)
-    if (pulseTimerRef.current) window.clearTimeout(pulseTimerRef.current)
-    pulseTimerRef.current = window.setTimeout(() => setChartPulse(false), 1200)
-  }
+  const [overviewTab, setOverviewTab] = useState<OverviewTab>('pairs')
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all')
+  const [pairSection, setPairSection] = useState<PairSection>('status')
+  const [lockNoticeOpen, setLockNoticeOpen] = useState(false)
   const [posisiHalaman, setPosisiHalaman] = useState(1)
+
   const POSISI_PER_HALAMAN = 4
   const totalHalamanPosisi = Math.ceil(filteredPositions.length / POSISI_PER_HALAMAN) || 1
   const posisiTampil = filteredPositions.slice(
     (posisiHalaman - 1) * POSISI_PER_HALAMAN,
     posisiHalaman * POSISI_PER_HALAMAN,
   )
+
+  useEffect(() => {
+    setPosisiHalaman(1)
+    setHistoryFilter('all')
+    setPairSection('status')
+  }, [activePair, activeStrategyFilter])
+
+  const showMethodTabs = adaIla3 || ila3UnderDev || ila3TierLocked
 
   const activeSlot = useMemo(() => {
     if (!activePair || !selectedSlotKey) return null
@@ -183,170 +527,200 @@ export function SignalsMobileView({
       )
     }
     return dedupeSetupSignals(source)
-  }, [activePair, activeSlot, filteredSignals, cycleHistorySignals, signals, allPairs, activeStrategyFilter])
+  }, [
+    activePair,
+    activeSlot,
+    filteredSignals,
+    cycleHistorySignals,
+    signals,
+    allPairs,
+    activeStrategyFilter,
+  ])
 
-  const tabFilteredSignals = useMemo(() => {
-    const filtered = baseSignals.filter((s) => {
-      const isRadarRow = isRadarProgressSignal(s)
-      const isReady =
-        !isRadarRow &&
-        (s.status === 'READY_TO_ENTRY' ||
-          s.status === 'OPPORTUNITY' ||
-          s.status.toUpperCase().includes('READY')) &&
-        !isFinal(s.status)
-
-      if (activeTab === 'ready') return isReady
-      if (activeTab === 'monitoring') return isRadarRow || s.eval_status === 'RUNNING'
-      if (activeTab === 'history') return !isRadarRow && !isReady
-      // Tab "Semua" fokus pada setup nyata (memiliki harga Entry/SL/TP) agar
-      // tidak tercampur baris radar mentah berharga 0.
-      return !isRadarRow
-    })
-
-    return [...filtered].sort(
-      (a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime(),
-    )
-  }, [baseSignals, activeTab])
-
-  const signalPaginasi = usePaginasiLokal(tabFilteredSignals, 8)
-
-  const tabCounts = useMemo(() => {
-    let allSetups = 0
-    let readyCount = 0
-    let monitoringCount = 0
-    let historyCount = 0
-
-    for (const s of baseSignals) {
-      const isRadarRow = isRadarProgressSignal(s)
-      const isReady =
-        !isRadarRow &&
-        (s.status === 'READY_TO_ENTRY' ||
-          s.status === 'OPPORTUNITY' ||
-          s.status.toUpperCase().includes('READY')) &&
-        !isFinal(s.status)
-
-      if (!isRadarRow) {
-        allSetups++
-      }
-      if (isReady) {
-        readyCount++
-      }
-      if (isRadarRow || s.eval_status === 'RUNNING') {
-        monitoringCount++
-      }
-      if (!isRadarRow && !isReady) {
-        historyCount++
-      }
-    }
-
-    return {
-      all: allSetups,
-      ready: readyCount,
-      monitoring: monitoringCount,
-      history: historyCount,
-    }
+  const liveReadyCount = useMemo(() => {
+    return baseSignals.filter(
+      (s) =>
+        !isRadarProgressSignal(s) &&
+        !isFinal(s.status) &&
+        (s.status === 'READY_TO_ENTRY' || s.status === 'OPPORTUNITY'),
+    ).length
   }, [baseSignals])
 
-  const signalListBlock = (
-    <>
-      {/* 4-Tab Filter: Semua | Siap Entry | Pantau HTF | Riwayat */}
-      <div className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-secondary/50 p-1">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('all')
-            signalPaginasi.setPage(1)
-          }}
-          className={cn(
-            'flex min-w-0 flex-col items-center justify-center rounded-lg px-1 py-1.5 text-[10.5px] font-semibold transition-colors duration-150 active:scale-[0.97]',
-            activeTab === 'all'
-              ? 'bg-card text-foreground shadow-xs'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <span className="truncate">Semua</span>
-          <span className="text-[9.5px] font-normal opacity-70">({tabCounts.all})</span>
-        </button>
+  const rankedPairs = useMemo(() => {
+    return allPairs
+      .map((symbol) => rankPairForOverview(symbol, signals, activeStrategyFilter))
+      .sort((a, b) => {
+        if (a.bestRank !== b.bestRank) return a.bestRank - b.bestRank
+        if (a.readyCount !== b.readyCount) return b.readyCount - a.readyCount
+        if (a.activeCount !== b.activeCount) return b.activeCount - a.activeCount
+        return a.symbol.localeCompare(b.symbol)
+      })
+      .map((item) => item.symbol)
+  }, [allPairs, signals, activeStrategyFilter])
 
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('ready')
-            signalPaginasi.setPage(1)
-          }}
-          className={cn(
-            'flex min-w-0 flex-col items-center justify-center rounded-lg px-1 py-1.5 text-[10.5px] font-semibold transition-colors duration-150 active:scale-[0.97]',
-            activeTab === 'ready'
-              ? 'bg-card text-emerald-700 shadow-xs dark:text-emerald-400'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <span className="inline-flex max-w-full items-center gap-0.5">
-            <Zap className="h-3 w-3 shrink-0" />
-            <span className="truncate">Siap</span>
-          </span>
-          <span className="text-[9.5px] font-normal opacity-70">({tabCounts.ready})</span>
-        </button>
+  const setupSignals = useMemo(() => {
+    return baseSignals
+      .filter((s) => !isRadarProgressSignal(s))
+      .sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime())
+  }, [baseSignals])
 
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('monitoring')
-            signalPaginasi.setPage(1)
-          }}
-          className={cn(
-            'flex min-w-0 flex-col items-center justify-center rounded-lg px-1 py-1.5 text-[10.5px] font-semibold transition-colors duration-150 active:scale-[0.97]',
-            activeTab === 'monitoring'
-              ? 'bg-card text-foreground shadow-xs'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <span className="truncate">Pantau</span>
-          <span className="text-[9.5px] font-normal opacity-70">({tabCounts.monitoring})</span>
-        </button>
+  const filteredSetupSignals = useMemo(() => {
+    if (historyFilter === 'all') return setupSignals
+    return setupSignals.filter((s) => {
+      const isReady =
+        !isFinal(s.status) &&
+        (s.status === 'READY_TO_ENTRY' ||
+          s.status === 'OPPORTUNITY' ||
+          s.status.toUpperCase().includes('READY'))
+      return historyFilter === 'ready' ? isReady : !isReady
+    })
+  }, [setupSignals, historyFilter])
 
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('history')
-            signalPaginasi.setPage(1)
-          }}
-          className={cn(
-            'flex min-w-0 flex-col items-center justify-center rounded-lg px-1 py-1.5 text-[10.5px] font-semibold transition-colors duration-150 active:scale-[0.97]',
-            activeTab === 'history'
-              ? 'bg-card text-foreground shadow-xs'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <span className="truncate">Riwayat</span>
-          <span className="text-[9.5px] font-normal opacity-70">({tabCounts.history})</span>
-        </button>
+  const historyCounts = useMemo(() => {
+    let ready = 0
+    for (const s of setupSignals) {
+      if (
+        !isFinal(s.status) &&
+        (s.status === 'READY_TO_ENTRY' ||
+          s.status === 'OPPORTUNITY' ||
+          s.status.toUpperCase().includes('READY'))
+      ) {
+        ready += 1
+      }
+    }
+    return {
+      all: setupSignals.length,
+      ready,
+      done: setupSignals.length - ready,
+    }
+  }, [setupSignals])
+
+  const signalPaginasi = usePaginasiLokal(filteredSetupSignals, 8)
+  const nativeApp = isNativeConnectorApp()
+
+  const activeCycleLabel = activeSlot
+    ? `${activeSlot.cycle ?? activeSlot.label} · ${activeSlot.label}`
+    : 'Pilih cycle untuk melihat status'
+
+  const renderSetupHistoryList = () => (
+    <div className="space-y-3">
+      {/* Filter ringkas 3 pilihan: Semua | Siap | Selesai */}
+      <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-secondary/50 p-1">
+        {(
+          [
+            { id: 'all', label: 'Semua', count: historyCounts.all },
+            { id: 'ready', label: 'Siap Entry', count: historyCounts.ready },
+            { id: 'done', label: 'Selesai', count: historyCounts.done },
+          ] as const
+        ).map((tab) => {
+          const active = historyFilter === tab.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setHistoryFilter(tab.id)
+                signalPaginasi.setPage(1)
+              }}
+              className={cn(
+                'flex min-h-[36px] min-w-0 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-[background-color,color,transform] duration-150 active:scale-[0.97]',
+                active
+                  ? tab.id === 'ready'
+                    ? 'bg-card text-emerald-700 shadow-sm dark:text-emerald-400'
+                    : 'bg-card text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <span className="truncate">{tab.label}</span>
+              <span className="font-mono text-[10px] opacity-70">{tab.count}</span>
+            </button>
+          )
+        })}
       </div>
 
       {isLoading ? (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-44 w-full rounded-2xl" />
+            <Skeleton key={i} className="h-36 w-full rounded-xl" />
           ))}
         </div>
-      ) : tabFilteredSignals.length === 0 ? (
+      ) : filteredSetupSignals.length === 0 ? (
         <EmptyState
           title={
-            activeTab === 'ready'
-              ? 'Tidak ada sinyal siap entry'
-              : activeTab === 'monitoring'
-                ? 'Tidak ada setup yang dipantau'
-                : 'Belum ada sinyal terdeteksi'
+            historyFilter === 'ready'
+              ? 'Belum ada sinyal siap entry'
+              : activePair
+                ? `Belum ada riwayat setup ${activePair}`
+                : 'Belum ada riwayat sinyal'
           }
           description={
             allPairs.length === 0
-              ? 'Watchlist pair Anda masih kosong. Tambahkan instrumen di menu Watchlist agar sinyal otomatis terpantau.'
-              : 'Radar sedang memindai struktur pasar. Sinyal valid akan segera muncul otomatis di sini.'
+              ? 'Tambahkan pair di Watchlist agar radar mulai memantau peluang entry otomatis.'
+              : 'Setiap peluang entry yang terdeteksi dan hasilnya akan tercatat rapi di sini.'
           }
         />
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {signalPaginasi.baris.map((signal) => {
+            if (signal.locked) {
+              return (
+                <div
+                  key={signal.signal_id}
+                  className="rounded-xl border border-border bg-card p-3.5 text-left"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-foreground">
+                        <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                        <span>{signal.symbol} · Setup terkunci</span>
+                      </span>
+                      <TimeframeBadge htf={signal.htf} ltf={signal.ltf} />
+                    </div>
+                    <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+                      {formatDateTime(signal.published_at)}
+                    </span>
+                  </div>
+
+                  <div
+                    aria-hidden="true"
+                    className="mt-2.5 grid select-none grid-cols-3 gap-2 border-t border-border/60 pt-2 text-[11px] opacity-55 blur-[3px]"
+                  >
+                    <div>
+                      <p className="text-[10px] uppercase text-muted-foreground">Entry</p>
+                      <p className="font-mono font-semibold text-foreground">•••••</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase text-muted-foreground">SL</p>
+                      <p className="font-mono font-semibold text-foreground">•••••</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] uppercase text-muted-foreground">TP</p>
+                      <p className="font-mono font-semibold text-foreground">•••••</p>
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 flex flex-col items-start justify-between gap-2 rounded-lg border border-border/80 bg-secondary/40 px-3 py-2">
+                    <p className="text-[11px] leading-snug text-muted-foreground">
+                      {signal.lock_reason ||
+                        'Kuota sinyal Free di cycle ini hari ini sudah terpakai (reset 00:00 WIB).'}
+                    </p>
+                    {!nativeApp && (
+                      <Button
+                        asChild
+                        size="sm"
+                        className="h-9 gap-1 px-3 text-xs font-semibold"
+                      >
+                        <Link to={buildUpgradeHref('basic', 'sinyal')}>
+                          Upgrade ke Basic
+                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Link>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )
+            }
+
             const isBuy = signal.direction === 'BUY'
             const isSell = signal.direction === 'SELL'
             const isReady =
@@ -354,68 +728,64 @@ export function SignalsMobileView({
               (signal.status === 'READY_TO_ENTRY' || signal.status === 'OPPORTUNITY')
             const decimals = priceDigits(signal.symbol, signal.entry_price)
             const outcome = describeSignalOutcome(signal)
-            const isRadarRow = isRadarProgressSignal(signal)
+            const cycleShort = resolveCycleShortName(signal.strategy_version, signal.htf, signal.ltf)
 
             return (
               <div
                 key={signal.signal_id}
-                className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 transition-colors duration-150 hover:border-foreground/30"
+                className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3"
               >
                 {/* Header Kartu */}
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-foreground text-[11px] font-bold text-background">
-                      {signal.symbol.slice(0, 3)}
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[13px] font-bold tracking-tight text-foreground">
-                          {signal.symbol}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-bold tracking-tight text-foreground">
+                        {signal.symbol}
+                      </span>
+                      {cycleShort && (
+                        <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                          {cycleShort}
                         </span>
-                        <TimeframeBadge htf={signal.htf} ltf={signal.ltf} />
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                      )}
+                      <TimeframeBadge htf={signal.htf} ltf={signal.ltf} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                      {outcome.executedBadge && (
                         <Badge variant="outline" className="px-1.5 py-0 text-[9.5px]">
-                          {signal.strategy_version === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
+                          Dieksekusi
                         </Badge>
-                        {outcome.executedBadge && (
-                          <Badge variant="outline" className="px-1.5 py-0 text-[9.5px]">
-                            Dieksekusi
-                          </Badge>
-                        )}
-                        {isReady && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-                            <Zap className="h-3 w-3" />
-                            Prioritas
-                          </span>
-                        )}
-                      </div>
+                      )}
+                      {isReady && (
+                        <span className="inline-flex items-center gap-0.5 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-400">
+                          <Zap className="h-3 w-3" aria-hidden="true" />
+                          Siap Entry
+                        </span>
+                      )}
                     </div>
                   </div>
 
                   <div className="flex shrink-0 flex-col items-end gap-1">
-                    <div
+                    <span
                       className={cn(
-                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold',
+                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] font-bold',
                         isBuy
-                          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                          ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
                           : isSell
-                            ? 'bg-rose-500/10 text-rose-700 dark:text-rose-400'
+                            ? 'bg-rose-500/12 text-rose-700 dark:text-rose-400'
                             : 'bg-secondary text-muted-foreground',
                       )}
                     >
                       {isBuy ? (
-                        <TrendingUp className="h-3 w-3" />
+                        <TrendingUp className="h-3 w-3" aria-hidden="true" />
                       ) : isSell ? (
-                        <TrendingDown className="h-3 w-3" />
+                        <TrendingDown className="h-3 w-3" aria-hidden="true" />
                       ) : null}
-                      <span>{signal.direction}</span>
-                    </div>
+                      {signal.direction}
+                    </span>
 
                     <span
                       className={cn(
-                        'inline-flex items-center rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold',
+                        'inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold',
                         OUTCOME_BADGE_CLASS[outcome.tone],
                       )}
                     >
@@ -424,56 +794,48 @@ export function SignalsMobileView({
                   </div>
                 </div>
 
-                {/* Metrik harga kompak tanpa nested card */}
-                {!isRadarRow && (
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border/60 pt-2 sm:grid-cols-4">
-                    <div className="min-w-0">
-                      <span className="block text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        Entry
-                      </span>
-                      <span className="block truncate font-mono text-xs font-bold tabular-nums text-foreground">
-                        {signal.entry_price > 0
-                          ? formatNumber(signal.entry_price, decimals)
-                          : '—'}
-                      </span>
-                    </div>
-
-                    <div className="min-w-0 text-right sm:text-left">
-                      <span className="block text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        R:R
-                      </span>
-                      <span className="block truncate font-mono text-xs font-bold tabular-nums text-foreground">
-                        {signal.risk_reward > 0
-                          ? `1:${formatNumber(signal.risk_reward, 2)}`
-                          : '—'}
-                      </span>
-                    </div>
-
-                    <div className="min-w-0">
-                      <span className="block text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        Stop Loss
-                      </span>
-                      <span className="block truncate font-mono text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                        {signal.stop_loss > 0 ? formatNumber(signal.stop_loss, decimals) : '—'}
-                      </span>
-                    </div>
-
-                    <div className="min-w-0 text-right">
-                      <span className="block text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        Take Profit
-                      </span>
-                      <span className="block truncate font-mono text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                        {signal.take_profit > 0
-                          ? formatNumber(signal.take_profit, decimals)
-                          : '—'}
-                      </span>
-                    </div>
+                {/* Metrik harga 2x2 */}
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border/60 pt-2">
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Entry
+                    </span>
+                    <span className="block truncate font-mono text-xs font-bold tabular-nums text-foreground">
+                      {signal.entry_price > 0 ? formatNumber(signal.entry_price, decimals) : '—'}
+                    </span>
                   </div>
-                )}
+
+                  <div className="min-w-0 text-right">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      R:R
+                    </span>
+                    <span className="block truncate font-mono text-xs font-bold tabular-nums text-foreground">
+                      {signal.risk_reward > 0 ? `1:${formatNumber(signal.risk_reward, 2)}` : '—'}
+                    </span>
+                  </div>
+
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Stop Loss
+                    </span>
+                    <span className="block truncate font-mono text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                      {signal.stop_loss > 0 ? formatNumber(signal.stop_loss, decimals) : '—'}
+                    </span>
+                  </div>
+
+                  <div className="min-w-0 text-right">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Take Profit
+                    </span>
+                    <span className="block truncate font-mono text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                      {signal.take_profit > 0 ? formatNumber(signal.take_profit, decimals) : '—'}
+                    </span>
+                  </div>
+                </div>
 
                 {outcome.executedBadge && outcome.subtext && (
                   <div className="flex items-center justify-between border-t border-border/60 pt-1.5 text-xs">
-                    <span className="text-[11px] text-muted-foreground">PnL Eksekusi</span>
+                    <span className="text-[11px] text-muted-foreground">Hasil Eksekusi</span>
                     <span
                       className={cn(
                         'font-mono text-xs font-bold tabular-nums',
@@ -489,48 +851,35 @@ export function SignalsMobileView({
                   </div>
                 )}
 
-                {signal.summary && (
-                  <p className="line-clamp-2 text-[11.5px] leading-relaxed text-muted-foreground">
-                    {signal.summary}
-                  </p>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-muted-foreground">
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <Clock className="h-3 w-3 shrink-0" />
-                    <span>{formatDateTime(signal.published_at)}</span>
-                    {signal.delayed && (
-                      <span className="rounded bg-amber-500/10 px-1.5 py-[1px] text-[9.5px] font-bold text-amber-700 dark:text-amber-400">
-                        Delayed
-                      </span>
-                    )}
-                  </div>
+                <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+                  <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                    <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{formatDateTime(signal.published_at)}</span>
+                  </span>
 
                   {!activePair ? (
                     <button
                       type="button"
                       onClick={() => {
-                        setPairSection('radar')
+                        setPairSection('status')
                         onSelectPair(signal.symbol)
                       }}
-                      className="inline-flex items-center gap-1 font-semibold text-foreground hover:underline"
+                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary/60 active:scale-[0.97]"
                     >
-                      <span>Buka Pair</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <span>Detail Pair</span>
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
-                  ) : !isRadarRow && onSelectSnapshot ? (
+                  ) : onSelectSnapshot ? (
                     <button
                       type="button"
                       onClick={() => {
                         onSelectSnapshot(signal)
-                        setPairSection('radar')
-                        setChartOpen(true)
-                        scrollToMobileChart()
+                        setPairSection('chart')
                       }}
-                      className="inline-flex items-center gap-1 font-semibold text-foreground hover:underline"
+                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary/60 active:scale-[0.97]"
                     >
                       <span>Lihat Chart</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   ) : null}
                 </div>
@@ -550,169 +899,178 @@ export function SignalsMobileView({
           )}
         </div>
       )}
-    </>
+    </div>
   )
 
   return (
     <div className="flex flex-col gap-3.5 lg:hidden">
-      {/* 1. Header: Live Radar Status + Watchlist + Refetch Button */}
-      <div
-        data-tour="signals-watchlist"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card p-3.5 shadow-xs"
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-background">
-            <Radio className="h-[1.125rem] w-[1.125rem] animate-pulse" />
-          </div>
+      {/* 1. Header Adaptif: Overview vs Focused Pair Detail */}
+      {!activePair ? (
+        <div
+          data-tour="signals-watchlist"
+          className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 py-3 shadow-sm"
+        >
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <h2 className="truncate text-sm font-bold tracking-tight text-foreground">
-                {activePair ? `Radar · ${activePair}` : 'Radar & Sinyal'}
-              </h2>
-              <span className="flex h-2 w-2 shrink-0 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20" />
-            </div>
+            <h1 className="truncate text-base font-bold tracking-tight text-foreground">
+              Radar Sinyal
+            </h1>
             <p className="truncate text-[11px] text-muted-foreground">
-              {activePair ? 'Radar timeframe, sinyal, & setelan akun' : 'Pemantauan multi-tier live'}
+              {allPairs.length > 0
+                ? `Memantau ${allPairs.length} pair di watchlist`
+                : 'Pilih pair untuk mulai memantau'}
             </p>
           </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {!activePair && onOpenGuide && (
+          <div className="flex shrink-0 items-center gap-1">
+            {onOpenGuide && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onOpenGuide}
+                className="h-10 w-10 p-0 text-muted-foreground hover:text-foreground"
+                aria-label="Panduan Metode Analisis"
+              >
+                <Info className="h-4 w-4" />
+              </Button>
+            )}
+            {onOpenWatchlist && (
+              <Button
+                size="sm"
+                variant={watchlistLocked ? 'outline' : 'default'}
+                onClick={() => {
+                  if (watchlistLocked) {
+                    setLockNoticeOpen((v) => !v)
+                    return
+                  }
+                  onOpenWatchlist()
+                }}
+                aria-label={watchlistLocked ? 'Watchlist terkunci' : 'Kelola Watchlist'}
+                className="h-10 gap-1.5 px-3 text-xs font-semibold"
+              >
+                {watchlistLocked ? (
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Pair</span>
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
-              onClick={onOpenGuide}
-              className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
-              aria-label="Alur Metode Analisis"
+              onClick={() => void refetch()}
+              disabled={isFetching}
+              className="h-10 w-10 p-0 text-muted-foreground hover:text-foreground"
+              aria-label="Muat ulang sinyal"
             >
-              <Info className="h-4 w-4" />
+              <RotateCw className={cn('h-4 w-4', isFetching && 'animate-spin text-foreground')} />
             </Button>
-          )}
-          {!activePair && onOpenWatchlist && (
-            <Button
-              size="sm"
-              disabled={watchlistLocked}
-              title={watchlistLockedTooltip}
-              onClick={onOpenWatchlist}
-              className="h-8 gap-1 px-2.5 text-xs font-semibold"
-            >
-              {watchlistLocked ? (
-                <Lock className="h-3.5 w-3.5" />
-              ) : (
-                <Plus className="h-3.5 w-3.5" />
-              )}
-              <span>Watchlist</span>
-            </Button>
-          )}
-          {activePair && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onBackToPairs}
-              className="h-8 gap-1 px-2.5 text-xs font-medium"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Semua</span>
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void refetch()}
-            disabled={isFetching}
-            className="h-11 w-11 p-0 text-muted-foreground hover:text-foreground"
-            aria-label="Muat Ulang Sinyal"
-          >
-            <RotateCw className={cn('h-4 w-4', isFetching && 'animate-spin text-foreground')} />
-          </Button>
-          {activePair && onOpenSettings && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onOpenSettings}
-              className="h-11 w-11 p-0"
-              aria-label={`Pengaturan ${activePair}`}
-            >
-              <Settings className="h-4 w-4" />
-            </Button>
-          )}
+          </div>
         </div>
-      </div>
-
-      {/* 2. Chip Filter Pair (Wrap Rapi — Bebas Horizontal Scroll) */}
-      {allPairs.length > 0 && (
-        <div data-tour="signals-grid" className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onBackToPairs}
-            className={cn(
-              'flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors duration-150 active:scale-[0.97]',
-              !activePair
-                ? 'bg-foreground text-background shadow-xs'
-                : 'border border-border bg-card text-muted-foreground hover:text-foreground',
-            )}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>Semua</span>
-            <span
-              className={cn(
-                'ml-0.5 rounded-full px-1.5 py-[1px] text-[9px]',
-                !activePair
-                  ? 'bg-background/20 text-background'
-                  : 'bg-secondary text-muted-foreground',
-              )}
-            >
-              {allPairs.length}
-            </span>
-          </button>
-
-          {allPairs.map((pair) => {
-            const isPairActive = activePair === pair
-            const pairSignalCount = signals.filter(
-              (s) =>
-                s.symbol.toUpperCase() === pair &&
-                s.strategy_version === activeStrategyFilter &&
-                !isFinal(s.status),
-            ).length
-
-            return (
-              <button
-                key={pair}
-                type="button"
-                onClick={() => {
-                  onSelectPair(pair)
-                }}
-                className={cn(
-                  'flex min-h-9 items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold transition-colors duration-150 active:scale-[0.97]',
-                  isPairActive
-                    ? 'bg-foreground text-background shadow-xs'
-                    : 'border border-border bg-card text-muted-foreground hover:text-foreground',
-                )}
+      ) : (
+        <div className="space-y-2 rounded-2xl border border-border bg-card px-3 py-2.5 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onBackToPairs}
+                className="h-10 w-10 shrink-0 p-0 text-foreground"
+                aria-label="Kembali ke daftar pair"
               >
-                {pairSignalCount > 0 && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
-                )}
-                <span>{pair}</span>
-                {pairSignalCount > 0 && (
-                  <span
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+              <div className="min-w-0 flex-1">
+                <h1 className="truncate text-base font-bold tracking-tight text-foreground">
+                  {activePair}
+                </h1>
+                <p className="truncate text-[11px] text-muted-foreground">{activeCycleLabel}</p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void refetch()}
+                disabled={isFetching}
+                className="h-10 w-10 p-0 text-muted-foreground hover:text-foreground"
+                aria-label="Muat ulang sinyal"
+              >
+                <RotateCw className={cn('h-4 w-4', isFetching && 'animate-spin text-foreground')} />
+              </Button>
+              {onOpenSettings && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onOpenSettings}
+                  className="h-10 gap-1.5 px-3 text-xs font-semibold"
+                  aria-label={`Atur ${activePair}`}
+                >
+                  <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Atur</span>
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Pemilih server feed inline (hanya jika pair punya > 1 feed) */}
+          {activePairFeeds.length > 1 && onSelectFeed && (
+            <div className="flex items-center gap-1.5 overflow-x-auto border-t border-border/60 pt-2">
+              <span className="shrink-0 text-[10.5px] font-semibold text-muted-foreground">
+                Server:
+              </span>
+              {activePairFeeds.map((feed) => {
+                const isSelected = feed === activeFeed
+                const logo = getFeedLogo(feed)
+                return (
+                  <button
+                    key={feed}
+                    type="button"
+                    onClick={() => onSelectFeed(feed)}
                     className={cn(
-                      'ml-0.5 rounded-full px-1.5 py-[1px] text-[9px]',
-                      isPairActive
-                        ? 'bg-background/20 text-background'
-                        : 'bg-secondary text-muted-foreground',
+                      'inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold uppercase transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97]',
+                      isSelected
+                        ? 'border-foreground bg-foreground text-background'
+                        : 'border-border bg-secondary/40 text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    {pairSignalCount}
-                  </span>
-                )}
-              </button>
-            )
-          })}
+                    {logo && (
+                      <img
+                        src={logo}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        className="h-3.5 w-3.5 shrink-0 rounded-full object-contain"
+                      />
+                    )}
+                    <span>{formatFeedLabel(feed)}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {/* 3. Tab Utama Pemisah Metode: ILA 2.0 vs ILA 3.0 */}
-      {(adaIla3 || ila3UnderDev || ila3TierLocked) && (
+      {/* Pesan tap-visible saat Watchlist sedang terkunci */}
+      {!activePair && watchlistLocked && lockNoticeOpen && watchlistLockedTooltip && (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <span>{watchlistLockedTooltip}</span>
+          <button
+            type="button"
+            onClick={() => setLockNoticeOpen(false)}
+            className="shrink-0 font-semibold underline underline-offset-2"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {/* 2. Tab Pemisah Metode: ILA 2.0 vs ILA 3.0 */}
+      {showMethodTabs && (
         <div
           role="tablist"
           aria-label="Metode analisis"
@@ -743,7 +1101,7 @@ export function SignalsMobileView({
                   }
                 }}
                 className={cn(
-                  'relative min-h-11 border-b-2 py-2.5 text-center text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'relative min-h-[44px] border-b-2 py-2.5 text-center text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   isSelected
                     ? 'border-foreground text-foreground'
                     : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -755,7 +1113,7 @@ export function SignalsMobileView({
                   )}
                   <span>{strat === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}</span>
                   {strat === 'ila-3.0' && ila3UnderDev && (
-                    <Badge variant="outline" className="px-1.5 py-0 text-[11px] font-medium">
+                    <Badge variant="outline" className="px-1.5 py-0 text-[10.5px] font-medium">
                       Dev
                     </Badge>
                   )}
@@ -792,94 +1150,121 @@ export function SignalsMobileView({
           />
         </div>
       ) : (
-      <div
-        id={`mobile-strategy-panel-${activeStrategyFilter}`}
-        role="tabpanel"
-        aria-labelledby={`mobile-strategy-tab-${activeStrategyFilter}`}
-        className="space-y-3.5"
-      >
-      {/* 4. Call Entry Alert Banner (Pinned jika ada sinyal siap eksekusi) */}
-      <CallEntryAlertBanner signals={baseSignals} />
+        <div
+          id={`mobile-strategy-panel-${activeStrategyFilter}`}
+          role={showMethodTabs ? 'tabpanel' : undefined}
+          aria-labelledby={
+            showMethodTabs ? `mobile-strategy-tab-${activeStrategyFilter}` : undefined
+          }
+          className="space-y-3.5"
+        >
+          {/* 3. Call Entry Carousel (hanya di Home Radar — tidak diulang di Detail Pair) */}
+          {!activePair && (
+            <CallEntryAlertBanner
+              signals={baseSignals}
+              mobileCompact
+              onViewDetail={(sig) => {
+                const matchedSlot = mapSignalsToSlots([], activeStrategyFilter).find((slot) =>
+                  signalMatchesSlot(sig, slot),
+                )
+                setPairSection('status')
+                onSelectPair(sig.symbol, matchedSlot?.key)
+              }}
+            />
+          )}
 
-      {/* 5. Jika Pair Terpilih: Kartu Pemilih Cycle + Segmented Control 3 Bagian */}
-      {activePair ? (
-        <div className="space-y-3.5">
-          <CycleSelectorStrip
-            signals={filteredSignals}
-            strategy={activeStrategyFilter}
-            timeframeAktif={timeframeAktif}
-            cycleFilters={cycleFilters}
-            activeSlotKey={selectedSlotKey ?? ''}
-            onSelectSlot={(key) => {
-              onSelectSlot?.(key)
-              onSelectSnapshot?.(null)
-              setPairSection('radar')
-            }}
-          />
-          <MobileSegmentedTabs<PairSection>
-            ariaLabel={`Bagian detail pair ${activePair}`}
-            value={pairSection}
-            onChange={setPairSection}
-            options={[
-              { id: 'radar', label: 'Radar' },
-              { id: 'sinyal', label: 'Sinyal & Order', count: tabCounts.all },
-            ]}
-          />
+          {/* Status tenang 1 baris saat tidak ada call entry aktif di layar overview */}
+          {!activePair && !isLoading && allPairs.length > 0 && liveReadyCount === 0 && (
+            <div className="flex items-center gap-2 rounded-xl border border-border/80 bg-secondary/30 px-3 py-2.5 text-xs text-muted-foreground">
+              <Radio className="h-3.5 w-3.5 shrink-0 text-foreground/70" aria-hidden="true" />
+              <span>
+                Radar aktif memantau {allPairs.length} pair — belum ada peluang siap entry saat ini.
+              </span>
+            </div>
+          )}
 
-          {pairSection === 'radar' && (
-            <div className="space-y-3.5">
-              {/* Collapsible Chart Setup */}
-              <div
-                ref={mobileChartRef}
-                className={cn(
-                  'scroll-mt-16 overflow-hidden rounded-2xl border border-border bg-card shadow-xs transition-shadow duration-300',
-                  chartPulse && 'ring-2 ring-foreground/40',
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => setChartOpen((open) => !open)}
-                  aria-expanded={chartOpen}
-                  className="flex w-full items-center justify-between gap-2 px-3.5 py-3 text-left"
-                >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-secondary">
-                      <BarChart3 className="h-4 w-4 text-foreground" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-xs font-bold text-foreground">
-                        Chart Setup ({activePair})
-                      </span>
-                      <span className="block truncate text-[10.5px] text-muted-foreground">
-                        Lilin, struktur, dan level order live
-                      </span>
-                    </span>
-                  </span>
-                  <ChevronRight
-                    className={cn(
-                      'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
-                      chartOpen && 'rotate-90',
-                    )}
-                  />
-                </button>
+          {/* 4. Screen 1 (Overview) vs Screen 2 (Pair Detail) */}
+          {!activePair ? (
+            <div data-tour="signals-grid" className="space-y-3.5">
+              <MobileSegmentedTabs<OverviewTab>
+                ariaLabel="Tampilan daftar radar sinyal"
+                value={overviewTab}
+                onChange={setOverviewTab}
+                options={[
+                  { id: 'pairs', label: 'Pantau Pair', count: allPairs.length },
+                  { id: 'history', label: 'Riwayat Sinyal', count: setupSignals.length },
+                ]}
+              />
 
-                {chartOpen && (
-                  <div className="border-t border-border p-3">
-                    <TradingRadarChart
-                      symbol={activePair}
-                      feedSource={activeFeed ?? undefined}
-                      signals={filteredSignals}
-                      strategy={activeStrategyFilter}
-                      selectedSlotKey={selectedSlotKey}
-                      snapshotSignal={snapshotSignal}
-                      onClearSnapshot={onSelectSnapshot ? () => onSelectSnapshot(null) : undefined}
-                      enabled={chartOpen}
-                    />
+              {overviewTab === 'pairs' ? (
+                isLoading ? (
+                  <div className="space-y-2.5">
+                    {[1, 2, 3].map((i) => (
+                      <Skeleton key={i} className="h-24 w-full rounded-xl" />
+                    ))}
                   </div>
-                )}
-              </div>
+                ) : rankedPairs.length === 0 ? (
+                  <EmptyState
+                    title="Watchlist pair masih kosong"
+                    description="Tambahkan minimal satu pair (mis. XAUUSD atau EURUSD) agar radar mulai memantau peluang entry."
+                    action={
+                      onOpenWatchlist && !watchlistLocked ? (
+                        <Button size="sm" onClick={onOpenWatchlist} className="h-10 gap-1.5">
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                          Tambah Pair
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ) : (
+                  <div className="space-y-2.5">
+                    {rankedPairs.map((symbol) => (
+                      <MobilePairAccordionCard
+                        key={symbol}
+                        symbol={symbol}
+                        signals={signals}
+                        strategy={activeStrategyFilter}
+                        onSelectPair={(sym, slotKey) => {
+                          setPairSection('status')
+                          onSelectPair(sym, slotKey)
+                        }}
+                      />
+                    ))}
+                  </div>
+                )
+              ) : (
+                renderSetupHistoryList()
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {/* Pemilih Cycle Horizontal (Swipeable, Bahasa Awam) */}
+              <CycleSelectorStrip
+                signals={filteredSignals}
+                strategy={activeStrategyFilter}
+                timeframeAktif={timeframeAktif}
+                cycleFilters={cycleFilters}
+                activeSlotKey={selectedSlotKey ?? ''}
+                mobileCompact
+                onSelectSlot={(key) => {
+                  onSelectSlot?.(key)
+                  onSelectSnapshot?.(null)
+                }}
+              />
 
-              <div className="rounded-2xl border border-border bg-card p-3.5 shadow-xs">
+              {/* 3 Flat Tabs: Status | Chart | Riwayat */}
+              <MobileSegmentedTabs<PairSection>
+                ariaLabel={`Bagian detail pair ${activePair}`}
+                value={pairSection}
+                onChange={setPairSection}
+                options={[
+                  { id: 'status', label: 'Status' },
+                  { id: 'chart', label: 'Chart' },
+                  { id: 'riwayat', label: 'Riwayat', count: setupSignals.length },
+                ]}
+              />
+
+              {pairSection === 'status' && (
                 <TimeframeRadarMatrix
                   signals={filteredSignals}
                   strategy={activeStrategyFilter}
@@ -888,132 +1273,142 @@ export function SignalsMobileView({
                   cycleFilters={cycleFilters}
                   activeSlotKey={selectedSlotKey}
                   hideSlotTabs
+                  mobileClean
                   onOpenCycleSettings={onOpenCycleSettings}
                   onSelectSlot={(key) => {
                     onSelectSlot?.(key)
                     onSelectSnapshot?.(null)
                   }}
                 />
-              </div>
-            </div>
-          )}
+              )}
 
-          {pairSection === 'sinyal' && (
-            <div className="space-y-4">
-              {signalListBlock}
-
-              <div className="space-y-2.5 rounded-2xl border border-border bg-card p-3.5 shadow-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Eksekusi Order Terakhir
-                  </h4>
-                  <Badge variant="outline" className="text-[10px]">
-                    {filteredPositions.length} Order
-                  </Badge>
+              {pairSection === 'chart' && (
+                <div className="overflow-hidden rounded-2xl border border-border bg-card p-3 shadow-sm">
+                  <TradingRadarChart
+                    symbol={activePair}
+                    feedSource={activeFeed ?? undefined}
+                    signals={filteredSignals}
+                    strategy={activeStrategyFilter}
+                    selectedSlotKey={selectedSlotKey}
+                    snapshotSignal={snapshotSignal}
+                    onClearSnapshot={onSelectSnapshot ? () => onSelectSnapshot(null) : undefined}
+                    enabled={pairSection === 'chart'}
+                  />
                 </div>
+              )}
 
-                {filteredPositions.length === 0 ? (
-                  <p className="py-2 text-xs text-muted-foreground">
-                    Belum ada eksekusi order pada pair {activePair}.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {posisiTampil.map((pos) => (
-                      <div
-                        key={pos.id}
-                        className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border/80 bg-secondary/30 p-2.5 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="truncate font-semibold text-foreground">
-                              #{pos.ticket_number || pos.id.slice(0, 8)}
-                            </span>
-                            <span
-                              className={cn(
-                                'text-[10px] font-bold',
-                                pos.direction === 'BUY'
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-rose-600 dark:text-rose-400',
-                              )}
-                            >
-                              {pos.direction}
-                            </span>
-                            <Badge variant="outline" className="px-1 text-[9px]">
-                              {pos.lot_size} Lot
-                            </Badge>
-                          </div>
-                          <p className="text-[10.5px] text-muted-foreground">
-                            {formatDateTime(pos.opened_at)}
-                          </p>
-                        </div>
+              {pairSection === 'riwayat' && (
+                <div className="space-y-4">
+                  {renderSetupHistoryList()}
 
-                        <div className="shrink-0 text-right">
-                          <Badge
-                            variant={pos.status === 'CLOSED_TP' ? 'solid' : 'outline'}
-                            className="text-[9.5px]"
+                  <div className="space-y-2.5 rounded-2xl border border-border bg-card p-3.5 shadow-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Eksekusi Order Terakhir
+                      </h2>
+                      <Badge variant="outline" className="text-[10.5px]">
+                        {filteredPositions.length} Order
+                      </Badge>
+                    </div>
+
+                    {filteredPositions.length === 0 ? (
+                      <p className="py-2 text-xs text-muted-foreground">
+                        Belum ada eksekusi order pada pair {activePair}.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {posisiTampil.map((pos) => (
+                          <div
+                            key={pos.id}
+                            className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border/80 bg-secondary/30 p-2.5 text-xs"
                           >
-                            {pos.status === 'CLOSED_TP'
-                              ? 'TP'
-                              : pos.status === 'CLOSED_SL'
-                                ? 'SL'
-                                : pos.status === 'CLOSED_MANUAL'
-                                  ? 'MANUAL'
-                                  : pos.status}
-                          </Badge>
-                          {pos.pnl_known && (
-                            <p
-                              className={cn(
-                                'mt-0.5 font-mono text-[11px] font-bold tabular-nums',
-                                pos.profit_loss > 0
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : pos.profit_loss < 0
-                                    ? 'text-rose-600 dark:text-rose-400'
-                                    : 'text-foreground',
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate font-semibold text-foreground">
+                                  #{pos.ticket_number || pos.id.slice(0, 8)}
+                                </span>
+                                <span
+                                  className={cn(
+                                    'text-[10.5px] font-bold',
+                                    pos.direction === 'BUY'
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-rose-600 dark:text-rose-400',
+                                  )}
+                                >
+                                  {pos.direction}
+                                </span>
+                                <Badge variant="outline" className="px-1.5 text-[10px]">
+                                  {pos.lot_size} Lot
+                                </Badge>
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                {formatDateTime(pos.opened_at)}
+                              </p>
+                            </div>
+
+                            <div className="shrink-0 text-right">
+                              <Badge
+                                variant={pos.status === 'CLOSED_TP' ? 'solid' : 'outline'}
+                                className="text-[10px]"
+                              >
+                                {pos.status === 'CLOSED_TP'
+                                  ? 'TP'
+                                  : pos.status === 'CLOSED_SL'
+                                    ? 'SL'
+                                    : pos.status === 'CLOSED_MANUAL'
+                                      ? 'MANUAL'
+                                      : pos.status}
+                              </Badge>
+                              {pos.pnl_known && (
+                                <p
+                                  className={cn(
+                                    'mt-0.5 font-mono text-xs font-bold tabular-nums',
+                                    pos.profit_loss > 0
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : pos.profit_loss < 0
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-foreground',
+                                  )}
+                                >
+                                  {formatMoney(pos.profit_loss, pos.currency)}
+                                </p>
                               )}
+                            </div>
+                          </div>
+                        ))}
+                        {totalHalamanPosisi > 1 && (
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setPosisiHalaman((p) => Math.max(1, p - 1))}
+                              disabled={posisiHalaman <= 1}
+                              className="min-h-[36px] rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground transition-colors duration-150 disabled:opacity-40"
                             >
-                              {formatMoney(pos.profit_loss, pos.currency)}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                    {totalHalamanPosisi > 1 && (
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setPosisiHalaman((p) => Math.max(1, p - 1))}
-                          disabled={posisiHalaman <= 1}
-                          className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors duration-150 disabled:opacity-40"
-                        >
-                          Sebelumnya
-                        </button>
-                        <span className="text-[11px] text-muted-foreground">
-                          {posisiHalaman} / {totalHalamanPosisi}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPosisiHalaman((p) => Math.min(totalHalamanPosisi, p + 1))
-                          }
-                          disabled={posisiHalaman >= totalHalamanPosisi}
-                          className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground transition-colors duration-150 disabled:opacity-40"
-                        >
-                          Berikutnya
-                        </button>
+                              Sebelumnya
+                            </button>
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {posisiHalaman} / {totalHalamanPosisi}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPosisiHalaman((p) => Math.min(totalHalamanPosisi, p + 1))
+                              }
+                              disabled={posisiHalaman >= totalHalamanPosisi}
+                              className="min-h-[36px] rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground transition-colors duration-150 disabled:opacity-40"
+                            >
+                              Berikutnya
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>
-      ) : (
-        <div data-tour={allPairs.length === 0 ? 'signals-grid' : undefined} className="space-y-3">
-          {signalListBlock}
-        </div>
-      )}
-      </div>
       )}
     </div>
   )

@@ -406,9 +406,9 @@ describe('AdminPairsPage TreeView', () => {
     await waitFor(() => {
       expect(screen.getByText('Tambah Pair Baru')).toBeTruthy()
     })
-    const catSelect = screen.getByLabelText(/^Kategori$/i) as HTMLSelectElement
-    const grpSelect = screen.getByLabelText(/^Sub-kategori$/i) as HTMLSelectElement
-    expect(catSelect.value).toBe('cat-fx')
-    expect(grpSelect.value).toBe('grp-major')
+    const catSelect = screen.getByLabelText(/^Kategori$/i)
+    const grpSelect = screen.getByLabelText(/^Sub-kategori$/i)
+    expect(catSelect).toHaveAttribute('data-value', 'cat-fx')
+    expect(grpSelect).toHaveAttribute('data-value', 'grp-major')
   })
 })
