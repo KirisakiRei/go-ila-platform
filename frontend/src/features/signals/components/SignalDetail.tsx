@@ -491,7 +491,6 @@ export function SignalDetail({
   if (mobileClean) {
     const verdict = getMobileVerdict(signal)
     const entryInfo = isILA3 ? ila3?.entry : ila2?.entry
-    const nextSummary = ila3?.nextStepSummary ?? ila2?.nextStepSummary ?? null
     const simpleSteps: Array<{ id: string; title: string; state: Ila2StepState }> = isILA3 && ila3
       ? [
           { id: 'htf', title: '1. Area Pantau HTF', state: ila3.steps[0].state },
@@ -514,47 +513,42 @@ export function SignalDetail({
     return (
       <div className="space-y-3.5 rounded-2xl border border-border bg-card p-3.5 shadow-sm">
         {/* Verdict & Arah Utama */}
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={cn(
+                'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold',
+                verdict.badgeClass,
+              )}
+            >
+              {verdict.label}
+            </span>
+            {!isLiveReady && (signal.direction === 'BUY' || signal.direction === 'SELL') && (
               <span
                 className={cn(
-                  'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold',
-                  verdict.badgeClass,
+                  'inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-0.5 font-mono text-[11px] font-bold',
+                  signal.direction === 'BUY'
+                    ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                    : 'bg-rose-500/12 text-rose-700 dark:text-rose-400',
                 )}
               >
-                {verdict.label}
+                {signal.direction === 'BUY' ? (
+                  <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                )}
+                {signal.direction}
               </span>
-              {!isLiveReady && (signal.direction === 'BUY' || signal.direction === 'SELL') && (
-                <span
-                  className={cn(
-                    'inline-flex shrink-0 items-center gap-0.5 rounded-full px-2 py-0.5 font-mono text-[11px] font-bold',
-                    signal.direction === 'BUY'
-                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
-                      : 'bg-rose-500/12 text-rose-700 dark:text-rose-400',
-                  )}
-                >
-                  {signal.direction === 'BUY' ? (
-                    <TrendingUp className="h-3 w-3" aria-hidden="true" />
-                  ) : (
-                    <TrendingDown className="h-3 w-3" aria-hidden="true" />
-                  )}
-                  {signal.direction}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5">
-              {cycleName && (
-                <span className="text-[11px] font-medium text-muted-foreground">
-                  {cycleName}
-                </span>
-              )}
-              <TimeframeBadge htf={signal.htf} ltf={signal.ltf} />
-            </div>
+            )}
           </div>
-          <p className="text-xs leading-relaxed text-foreground">
-            {nextSummary ?? signal.next_action ?? verdict.summary}
-          </p>
+          <div className="flex items-center gap-1.5">
+            {cycleName && (
+              <span className="text-[11px] font-medium text-muted-foreground">
+                {cycleName}
+              </span>
+            )}
+            <TimeframeBadge htf={signal.htf} ltf={signal.ltf} />
+          </div>
         </div>
 
         {/* Parameter Harga + Aksi Eksekusi Langsung (jika sudah siap entry) */}
