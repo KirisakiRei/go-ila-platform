@@ -3,7 +3,9 @@ package runner_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -389,5 +391,90 @@ func TestSignalEvalRefreshesEarlierPositionArchive(t *testing.T) {
 	}
 	if gotSnap.ClosedAt == nil || !gotSnap.ClosedAt.Equal(actualTPAt) {
 		t.Fatalf("ClosedAt snapshot harus diperpanjang ke %v, dapat %v", actualTPAt, gotSnap.ClosedAt)
+	}
+}
+
+func TestForwardMonitorSharesM1AcrossTimeframesAndAvoidsBatchStarvation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "batch-share.db")
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.Signal{}, &model.UserSignal{}, &model.Position{}, &model.ExecutionRecord{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Buat 25 sinyal aktif (> batas lama 20) dengan timeframe berbeda di XAUUSD
+	// agar teruji: (1) seluruh >20 sinyal langsung dievaluasi dalam 1 tick, dan
+	// (2) M1 untuk XAUUSD|FOREXCOM hanya di-fetch 1 kali meski ada M5 & M15.
+	pub := time.Date(2026, 12, 29, 2, 0, 0, 0, time.UTC)
+	now := pub.Add(4 * time.Minute)
+	for i := 0; i < 25; i++ {
+		ltf := "M5"
+		if i%2 == 1 {
+			ltf = "M15"
+		}
+		sig := model.Signal{
+			SignalID:    fmt.Sprintf("sig-batch-%02d", i),
+			Symbol:      "XAUUSD",
+			FeedSource:  "FOREXCOM",
+			Htf:         "H1",
+			Ltf:         ltf,
+			Direction:   "BUY",
+			EntryPrice:  3590.0 + float64(i)*0.01,
+			StopLoss:    3585.0,
+			TakeProfit:  3597.0,
+			RiskReward:  2.0,
+			PublishedAt: pub,
+			ExpiresAt:   pub.Add(5 * time.Minute),
+		}
+		if err := db.Create(&sig).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var mu sync.Mutex
+	m1Calls := 0
+	ltfCalls := 0
+	fetch := func(_ context.Context, _, _, tf string, _ int) ([]market.Candle, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if tf == "M1" {
+			m1Calls++
+			return []market.Candle{
+				{Time: pub.Unix(), Open: 3590.5, High: 3594.0, Low: 3589.5, Close: 3593.0},
+				{Time: pub.Add(time.Minute).Unix(), Open: 3593.0, High: 3599.0, Low: 3592.5, Close: 3598.5},
+			}, nil
+		}
+		ltfCalls++
+		return []market.Candle{
+			{Time: pub.Add(-15 * time.Minute).Unix(), Open: 3588, High: 3591, Low: 3587, Close: 3590},
+		}, nil
+	}
+
+	svc := runner.NewService(newFakeStore(), nil, &fakePublisher{}, discardLogger(), runner.Options{
+		Clock:         func() time.Time { return now },
+		CandleFetcher: fetch,
+		Evaluations:   repository.NewSignalEvalRepository(db),
+	})
+	svc.MonitorSignalEvaluations(context.Background())
+
+	var tpCount int64
+	if err := db.Model(&model.Signal{}).Where("setup_eval_status = ?", model.EvalTP).Count(&tpCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if tpCount != 25 {
+		t.Fatalf("semua 25 sinyal seharusnya langsung resolved TP dalam 1 tick, dapat %d", tpCount)
+	}
+	if m1Calls != 1 {
+		t.Fatalf("fetch M1 untuk XAUUSD|FOREXCOM seharusnya dibagi pakai (1 kali), dapat %d kali", m1Calls)
+	}
+	if ltfCalls != 0 {
+		t.Fatalf("LTF tidak perlu di-fetch saat M1 sudah menuntaskan evaluasi, dapat %d kali", ltfCalls)
 	}
 }

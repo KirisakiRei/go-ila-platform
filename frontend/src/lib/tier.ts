@@ -12,44 +12,44 @@ export const ALL_TIERS: readonly Tier[] = [
   'pioneer',
 ]
 
-/** Varian paket Plus berdasarkan slot akun broker (2, 3, 5, 10). */
+/** Varian paket Pro berdasarkan slot Akun Trading (2, 3, 5, 10). Kode DB tetap `plus*`. */
 export const PLUS_TIERS: readonly Tier[] = ['plus', 'plus_3', 'plus_5', 'plus_10']
 
 /** Paket berbayar yang tampil di etalase publik (Pioneer undangan privat, Ultimate legacy). */
 export const PUBLIC_PAID_TIERS: readonly Tier[] = ['basic', 'plus', 'plus_3', 'plus_5', 'plus_10']
 
-/** Label tampilan bersih untuk antarmuka pengguna (semua varian Plus tampil sebagai "Plus"). */
+/** Label tampilan bersih untuk antarmuka pengguna (`basic` = Plus, `plus*` = Pro). */
 export const TIER_LABEL: Record<Tier, string> = {
   free: 'Free',
-  basic: 'Basic',
-  plus: 'Plus',
-  plus_3: 'Plus',
-  plus_5: 'Plus',
-  plus_10: 'Plus',
-  ultimate: 'Ultimate',
+  basic: 'Plus',
+  plus: 'Pro',
+  plus_3: 'Pro',
+  plus_5: 'Pro',
+  plus_10: 'Pro',
+  ultimate: 'Pro',
   pioneer: 'Pioneer',
 }
 
-/** Label rinci untuk panel admin agar varian kapasitas akun Plus tetap dapat dibedakan. */
+/** Label rinci untuk panel admin agar varian kapasitas akun Pro tetap dapat dibedakan. */
 export const TIER_LABEL_ADMIN: Record<Tier, string> = {
   free: 'Free',
-  basic: 'Basic',
-  plus: 'Plus · 2 akun',
-  plus_3: 'Plus · 3 akun',
-  plus_5: 'Plus · 5 akun',
-  plus_10: 'Plus · 10 akun',
-  ultimate: 'Ultimate · Legacy',
+  basic: 'Plus · 1 akun',
+  plus: 'Pro · 2 akun',
+  plus_3: 'Pro · 3 akun',
+  plus_5: 'Pro · 5 akun',
+  plus_10: 'Pro · 10 akun',
+  ultimate: 'Pro · Legacy',
   pioneer: 'Pioneer',
 }
 
 export const TIER_LABEL_UPPER: Record<Tier, string> = {
   free: 'FREE',
-  basic: 'BASIC',
-  plus: 'PLUS',
-  plus_3: 'PLUS',
-  plus_5: 'PLUS',
-  plus_10: 'PLUS',
-  ultimate: 'ULTIMATE',
+  basic: 'PLUS',
+  plus: 'PRO',
+  plus_3: 'PRO',
+  plus_5: 'PRO',
+  plus_10: 'PRO',
+  ultimate: 'PRO',
   pioneer: 'PIONEER',
 }
 
@@ -163,8 +163,6 @@ export function tierMaxSymbols(tier?: string | null): number {
   switch (normalizeTier(tier)) {
     case 'free':
       return 1
-    case 'basic':
-      return 5
     default:
       return 30
   }
@@ -190,23 +188,24 @@ export function tierAIDailyQuota(tier?: string | null): number {
     case 'plus_5':
     case 'plus_10':
     case 'ultimate':
-      return 80
+      return 35
     case 'basic':
-      return 25
+      return 15
     default:
       return 0
   }
 }
 
-const PLUS_SUMMARY = (accounts: number) => ({
-  label: 'Plus',
+const PRO_SUMMARY = (accounts: number) => ({
+  label: 'Pro',
   badgeVariant: 'solid' as const,
-  description: 'Semua pair terbuka, multi-akun, dan kuota AI lebih lega.',
+  description: '30 pair ILA 2.0 & 3.0, multi Akun Trading, dan kuota Private ILA AI lebih besar.',
   benefits: [
-    `${accounts} akun broker aktif`,
-    'Semua pair di strategi ILA 2.0',
-    'Strategi ILA 3.0 di semua pair',
-    'Asisten ILA AI (50 pertanyaan/hari)',
+    `${accounts} Akun Trading aktif`,
+    '30 pair di strategi ILA 2.0 & 3.0',
+    'Strategi ILA 3.0',
+    'Private ILA AI (35 pertanyaan/hari)',
+    ...(accounts >= 10 ? ['Bonus 2 Slot VPS (sesuai ketersediaan)'] : []),
   ],
 })
 
@@ -222,42 +221,42 @@ export const TIER_SUMMARY: Record<
   free: {
     label: 'Free',
     badgeVariant: 'muted',
-    description: 'Lihat cara radar ILA membaca peluang pasar.',
+    description: 'Pantau sinyal ILA & akses komunitas sebelum menghubungkan Akun Trading.',
     benefits: [
       'Pantau 1 pair pilihan secara real-time',
-      'Radar setup aktif di semua time cycle',
-      '2 sinyal entry per cycle setiap hari',
-      'Tanpa perlu menghubungkan akun broker',
+      '2 sinyal entry per sesi setiap hari',
+      'Discord ILA AI & Live Education',
+      'Tanpa perlu menghubungkan Akun Trading',
     ],
   },
   basic: {
-    label: 'Basic',
+    label: 'Plus',
     badgeVariant: 'outline',
-    description: 'Eksekusi sinyal langsung di akun broker Anda.',
+    description: '30 pair ILA 2.0, 1 Akun Trading aktif, dan Private ILA AI.',
     benefits: [
-      '1 akun broker aktif',
-      '5 pair di strategi ILA 2.0',
+      '1 Akun Trading aktif',
+      '30 pair di strategi ILA 2.0',
       'Tanpa batas sinyal harian',
-      'Eksekusi otomatis & manual',
+      'Auto Position Management & eksekusi otomatis',
       'Konektor MT5 EA, Desktop & Android',
-      'Asisten ILA AI (15 pertanyaan/hari)',
+      'Private ILA AI (15 pertanyaan/hari)',
     ],
   },
-  plus: PLUS_SUMMARY(2),
-  plus_3: PLUS_SUMMARY(3),
-  plus_5: PLUS_SUMMARY(5),
-  plus_10: PLUS_SUMMARY(10),
-  ultimate: PLUS_SUMMARY(5),
+  plus: PRO_SUMMARY(2),
+  plus_3: PRO_SUMMARY(3),
+  plus_5: PRO_SUMMARY(5),
+  plus_10: PRO_SUMMARY(10),
+  ultimate: PRO_SUMMARY(5),
   pioneer: {
     label: 'Pioneer',
     badgeVariant: 'solid',
     description: 'Akses khusus undangan dengan seluruh kapasitas penuh dan kuota AI tertinggi.',
     benefits: [
-      '10 akun broker aktif sekaligus',
-      'Semua pair ILA 2.0 dan ILA 3.0',
-      'Eksekusi otomatis & manual',
+      '10 Akun Trading aktif sekaligus',
+      '30 pair di strategi ILA 2.0 & 3.0',
+      'Auto Position Management & eksekusi otomatis',
       'Koneksi lokal MT5 EA, Desktop Windows, dan Android',
-      'Asisten ILA AI hingga 100 pertanyaan per hari',
+      'Private ILA AI hingga 100 pertanyaan per hari',
     ],
   },
 }

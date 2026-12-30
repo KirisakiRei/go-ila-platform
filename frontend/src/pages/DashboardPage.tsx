@@ -30,6 +30,7 @@ import { PerformanceCurveCard } from '@/features/dashboard/components/Performanc
 import { RadarPriorityCard } from '@/features/dashboard/components/RadarPriorityCard'
 import { BrokerStatusCard } from '@/features/dashboard/components/BrokerStatusCard'
 import { brokerDisplayName } from '@/features/accounts/components/ConnectorHealthBadge'
+import { LaunchPromoClaimCard } from '@/features/dashboard/components/LaunchPromoClaimCard'
 import {
   EASE_OUT,
   findActionableSignals,
@@ -289,12 +290,12 @@ function DashboardAccountSelector({
       <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:flex-initial">
         <span className="hidden items-center gap-1.5 text-[11px] font-medium text-muted-foreground sm:inline-flex">
           <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-          Akun Broker
+          Akun Trading
         </span>
 
         <div className="min-w-0 flex-1 sm:w-64 sm:flex-initial">
           <Dropdown
-            ariaLabel="Pilih akun broker dashboard"
+            ariaLabel="Pilih Akun Trading dashboard"
             value={selectedAccount.id}
             onChange={onSelect}
             options={accountOptions}
@@ -391,16 +392,19 @@ export default function DashboardPage() {
   if (isTabletOrMobile) {
     return (
       <>
-        <DashboardMobileView
-          welcomeName={welcomeName}
-          accounts={accountList}
-          selectedAccount={selectedAccount}
-          onSelectAccount={setStoredAccountId}
-          onOpenOnboarding={() => setOnboardingOpen(true)}
-          showUltimateRiskWarning={showUltimateRiskWarning}
-          selectedUsedTrades={selectedUsedTrades}
-          selectedMaxTrades={selectedMaxTrades}
-        />
+        <div className="space-y-3.5">
+          <LaunchPromoClaimCard />
+          <DashboardMobileView
+            welcomeName={welcomeName}
+            accounts={accountList}
+            selectedAccount={selectedAccount}
+            onSelectAccount={setStoredAccountId}
+            onOpenOnboarding={() => setOnboardingOpen(true)}
+            showUltimateRiskWarning={showUltimateRiskWarning}
+            selectedUsedTrades={selectedUsedTrades}
+            selectedMaxTrades={selectedMaxTrades}
+          />
+        </div>
         <OnboardingModal
           forceOpen={onboardingOpen}
           onCloseForce={() => setOnboardingOpen(false)}
@@ -435,7 +439,10 @@ export default function DashboardPage() {
           <LiveSessionClock />
         </header>
 
-        {/* Dropdown Pemilih Akun Broker (Kiri Atas) */}
+        {/* Kartu Klaim Promo Peluncuran Januari (Wajib Discord) untuk user Free di fase Open */}
+        <LaunchPromoClaimCard />
+
+        {/* Dropdown Pemilih Akun Trading (Kiri Atas) */}
         {selectedAccount && (
           <DashboardAccountSelector
             accounts={accountList}

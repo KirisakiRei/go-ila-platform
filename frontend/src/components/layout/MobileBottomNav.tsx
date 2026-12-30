@@ -18,7 +18,7 @@ const BOTTOM_NAV_ITEMS = [
 ]
 
 type MobileBottomNavProps = {
-  /** Saat invite only, tab Billing diganti Broker agar akun broker mudah dijangkau. */
+  /** Saat billing disembunyikan (invite/promo/pioneer/native), tab Billing diganti Akun Trading. */
   inviteOnly?: boolean
 }
 
@@ -26,7 +26,7 @@ export function MobileBottomNav({ inviteOnly = false }: MobileBottomNavProps) {
   const items = inviteOnly
     ? BOTTOM_NAV_ITEMS.map((item) =>
         item.to === '/langganan'
-          ? { to: '/akun', label: 'Broker', icon: Wallet }
+          ? { to: '/akun', label: 'Akun', icon: Wallet }
           : item,
       )
     : BOTTOM_NAV_ITEMS

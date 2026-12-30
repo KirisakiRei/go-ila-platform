@@ -246,9 +246,10 @@ type Service struct {
 	// accounts menyimpan snapshot akun sebentar agar satu eksekusi tidak
 	// membaca equity dua kali ke broker.
 	accounts *accountSnapshotCache
-	// antrean memisahkan pembacaan stream engine dari pemrosesan sinyal,
-	// sehingga sinyal siap entry tidak menunggu status WAIT_* di depannya.
-	antrean *signalQueue
+	// antreanILA2 dan antreanILA3 memisahkan pembacaan stream engine dari pemrosesan
+	// sinyal sekaligus mengisolasi runtime ILA 2.0 dan ILA 3.0 sepenuhnya.
+	antreanILA2 *signalQueue
+	antreanILA3 *signalQueue
 
 	// signalLockMu menyerikan PUBLISH dan CANCEL/EXPIRE/SUPERSEDE untuk signal_id
 	// yang sama, serta mengingat pembatalan dini agar tidak pernah dibalik urutan.
@@ -317,7 +318,8 @@ func NewService(store Store, brokers *broker.Registry, pub Publisher, logger *sl
 		clients:            make(map[string]broker.Client),
 		schedule:           NewScheduleWatch(10*time.Minute, 10*time.Minute),
 		accounts:           newAccountSnapshotCache(opts.Clock),
-		antrean:            newSignalQueue(0),
+		antreanILA2:        newSignalQueue(0),
+		antreanILA3:        newSignalQueue(0),
 		signalLocks:        make(map[string]*sync.Mutex),
 		recentCancels:      make(map[string]earlySignalCancel),
 		protectionCooldown: make(map[string]time.Time),
@@ -596,7 +598,7 @@ func (s *Service) HandleSignal(ctx context.Context, in *enginev1.Signal) {
 func (s *Service) HandleSignalAsync(ctx context.Context, in *enginev1.Signal) {
 	if action := in.GetAction(); action != enginev1.SignalAction_SIGNAL_ACTION_PUBLISH &&
 		action != enginev1.SignalAction_SIGNAL_ACTION_UNSPECIFIED {
-		s.HandleUpdateAsync(ctx, &enginev1.SignalUpdate{
+		s.HandleUpdateAsyncForStrategy(ctx, in.GetStrategyVersion(), &enginev1.SignalUpdate{
 			SignalId:  in.GetSignalId(),
 			Action:    action,
 			Reason:    alasanPenarikan(action),
@@ -618,19 +620,26 @@ func (s *Service) HandleSignalAsync(ctx context.Context, in *enginev1.Signal) {
 	// Salinan dipakai pekerja antrean: payload gRPC tidak boleh dirujuk lagi
 	// setelah callback kembali.
 	salinan := *signal
-	if !s.antrean.push(prioritas, func() { s.prosesSinyalMasuk(ctx, &salinan) }) {
-		siap, tunggu, dibuang := s.antrean.stats()
+	q, lane := s.antreanUntuk(salinan.StrategyVersion)
+	if !q.push(prioritas, func() { s.prosesSinyalMasuk(ctx, &salinan) }) {
+		siap, tunggu, dibuang := q.stats()
 		s.logger.Warn("antrean sinyal penuh, sinyal dilepas",
-			"evt", "signal.antrean.penuh",
+			"evt", "signal.antrean.penuh", "strategy", lane,
 			"signal_id", signal.SignalID, "status", signal.Status,
 			"siap", siap, "tunggu", tunggu, "dibuang", dibuang)
 	}
 }
 
 // HandleUpdateAsync mengantrekan penarikan sinyal (CANCEL / EXPIRE / SUPERSEDE)
-// lewat antrean prioritas yang sama dengan PUBLISH agar pembaruan tidak pernah
-// melompati sinyal yang masih mengantre untuk ditulis ke database.
+// pada jalur default (ILA 2.0) untuk kompatibilitas pemanggil lama.
 func (s *Service) HandleUpdateAsync(ctx context.Context, in *enginev1.SignalUpdate) {
+	s.HandleUpdateAsyncForStrategy(ctx, strategyLaneILA2, in)
+}
+
+// HandleUpdateAsyncForStrategy mengantrekan penarikan sinyal (CANCEL / EXPIRE / SUPERSEDE)
+// tepat pada lane strategi asal stream engine agar pembaruan ILA 3.0 tidak pernah
+// mengganggu antrean ILA 2.0 (dan sebaliknya).
+func (s *Service) HandleUpdateAsyncForStrategy(ctx context.Context, strategy string, in *enginev1.SignalUpdate) {
 	if in == nil || in.GetSignalId() == "" {
 		return
 	}
@@ -649,7 +658,8 @@ func (s *Service) HandleUpdateAsync(ctx context.Context, in *enginev1.SignalUpda
 		SupersededBy: in.GetSupersededBy(),
 		UpdatedAt:    in.GetUpdatedAt(),
 	}
-	if !s.antrean.push(PrioritasSiap, func() { s.HandleUpdate(ctx, salinan) }) {
+	q, _ := s.antreanUntuk(strategy)
+	if !q.push(PrioritasSiap, func() { s.HandleUpdate(ctx, salinan) }) {
 		// Bila antrean penuh, jalankan langsung agar penarikan tidak pernah hilang.
 		s.HandleUpdate(ctx, salinan)
 	}

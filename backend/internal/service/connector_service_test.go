@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1016,4 +1019,353 @@ func TestConnectorPollCommands_SinglePendingQueryBeforeWait(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("PollCommands tidak bangun setelah Hub.Notify")
 	}
+}
+
+func TestConnectorService_SyncPositionsPicksLatestDealAndAggregatesPartial(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 29, 0, 30, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label: "MT5-MultiSlice",
+		Mode:  "auto",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	// Kasus 1: partial close sudah tercatat lewat event sebelumnya -> SyncPositions
+	// menerima urutan terbaru-dulu (TP dulu, lalu partial lama) tidak boleh menimpa TP
+	// maupun menggandakan profit partial.
+	partialProfit := 40.0
+	partialAt := cur.Add(-15 * time.Minute)
+	posWithEvent := &model.Position{
+		Base:                model.Base{ID: "pos-ms-1"},
+		UserID:              user.ID,
+		BrokerAccountID:     acc.ID,
+		TicketNumber:        "T-MS-1",
+		Symbol:              "XAUUSD",
+		Direction:           "BUY",
+		LotSize:             0.10,
+		InitialLotSize:      0.20,
+		PartialClosedLot:    0.10,
+		PartialClosePrice:   3594.00,
+		PartialClosedAt:     &partialAt,
+		PartialClosedProfit: &partialProfit,
+		OpenPrice:           3590.00,
+		StopLoss:            3587.00,
+		InitialStopLoss:     3587.00,
+		TakeProfit:          3597.00,
+		Status:              model.PositionStatusOpen,
+		OpenedAt:            cur.Add(-30 * time.Minute),
+	}
+
+	// Kasus 2: konektor sempat offline saat partial close, jadi kedua slice datang
+	// sekaligus lewat SyncPositions -> status ambil slice terbaru (CLOSED_TP) dan PnL dijumlahkan.
+	posOfflinePartial := &model.Position{
+		Base:            model.Base{ID: "pos-ms-2"},
+		UserID:          user.ID,
+		BrokerAccountID: acc.ID,
+		TicketNumber:    "T-MS-2",
+		Symbol:          "XAUUSD",
+		Direction:       "BUY",
+		LotSize:         0.20,
+		InitialLotSize:  0.20,
+		OpenPrice:       3590.00,
+		StopLoss:        3587.00,
+		InitialStopLoss: 3587.00,
+		TakeProfit:      3597.00,
+		Status:          model.PositionStatusOpen,
+		OpenedAt:        cur.Add(-30 * time.Minute),
+	}
+
+	if err := repo.CreatePosition(ctx, posWithEvent); err != nil {
+		t.Fatalf("create posWithEvent: %v", err)
+	}
+	if err := repo.CreatePosition(ctx, posOfflinePartial); err != nil {
+		t.Fatalf("create posOfflinePartial: %v", err)
+	}
+
+	synced, err := svc.SyncPositions(ctx, acc, dto.ConnectorPositionsSyncRequest{
+		OpenTickets: []string{},
+		Closed: []dto.ConnectorClosedPositionItem{
+			// Urutan terbaru-dulu seperti ILAConnector.mq5
+			{Ticket: "T-MS-1", Reason: model.PositionStatusClosedTP, ExitPrice: 3597.00, ProfitLoss: 70.0, ClosedAt: cur.Add(-5 * time.Minute).Unix()},
+			{Ticket: "T-MS-1", Reason: model.PositionStatusClosedManual, ExitPrice: 3594.00, ProfitLoss: 40.0, ClosedAt: cur.Add(-15 * time.Minute).Unix()},
+			{Ticket: "T-MS-2", Reason: "", ExitPrice: 3597.00, ProfitLoss: 70.0, ClosedAt: cur.Add(-5 * time.Minute).Unix()},
+			{Ticket: "T-MS-2", Reason: model.PositionStatusClosedManual, ExitPrice: 3594.00, ProfitLoss: 40.0, ClosedAt: cur.Add(-15 * time.Minute).Unix()},
+		},
+	})
+	if err != nil || synced != 2 {
+		t.Fatalf("SyncPositions: synced=%d err=%v, ingin 2", synced, err)
+	}
+
+	var got1, got2 model.Position
+	_ = db.Where("id = ?", posWithEvent.ID).First(&got1).Error
+	_ = db.Where("id = ?", posOfflinePartial.ID).First(&got2).Error
+
+	if got1.Status != model.PositionStatusClosedTP || got1.ExitPrice != 3597.00 || got1.ProfitLoss != 110.0 {
+		t.Fatalf("posWithEvent salah: status=%s exit=%.2f pnl=%.2f (ingin CLOSED_TP, 3597.00, 110.00)",
+			got1.Status, got1.ExitPrice, got1.ProfitLoss)
+	}
+	if got2.Status != model.PositionStatusClosedTP || got2.ExitPrice != 3597.00 || got2.ProfitLoss != 110.0 {
+		t.Fatalf("posOfflinePartial salah: status=%s exit=%.2f pnl=%.2f (ingin CLOSED_TP, 3597.00, 110.00)",
+			got2.Status, got2.ExitPrice, got2.ProfitLoss)
+	}
+}
+
+func TestConnectorService_HeartbeatZeroOpenSafetyNetAndAntiFalsePositive(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label: "MT5-SafetyNet",
+		Mode:  "auto",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	stalePos := &model.Position{
+		Base:            model.Base{ID: "pos-stale-hb"},
+		UserID:          user.ID,
+		BrokerAccountID: acc.ID,
+		TicketNumber:    "W-STALE-1",
+		Symbol:          "XAUUSD",
+		Direction:       "SELL",
+		LotSize:         0.10,
+		OpenPrice:       3604.44,
+		StopLoss:        3615.08,
+		TakeProfit:      3576.93,
+		Status:          model.PositionStatusOpen,
+		OpenedAt:        cur.Add(-20 * time.Minute),
+	}
+	if err := repo.CreatePosition(ctx, stalePos); err != nil {
+		t.Fatalf("create stalePos: %v", err)
+	}
+
+	// 1. Bila masih ada floating P/L (equity != balance), TIDAK boleh menutup walau open_positions_count=0.
+	for i := 0; i < 6; i++ {
+		cur = cur.Add(1 * time.Minute)
+		if _, err := svc.Heartbeat(ctx, acc, "dev-hb", "desktop", "1.0.0", "PC", dto.ConnectorHeartbeatRequest{
+			BrokerLogin:        "111",
+			Balance:            10000.00,
+			Equity:             9995.50,
+			OpenPositionsCount: 0,
+		}); err != nil {
+			t.Fatalf("heartbeat floating #%d: %v", i, err)
+		}
+	}
+	var stillOpen model.Position
+	_ = db.Where("id = ?", stalePos.ID).First(&stillOpen).Error
+	if stillOpen.Status != model.PositionStatusOpen {
+		t.Fatalf("posisi dengan floating P/L tidak boleh ditutup paksa, dapat status=%s", stillOpen.Status)
+	}
+
+	// 2. Heartbeat flat (balance==equity, open=0) 3 kali dalam 2 menit -> belum cukup (< 4 hb / < 3 menit).
+	for i := 0; i < 3; i++ {
+		cur = cur.Add(40 * time.Second)
+		if _, err := svc.Heartbeat(ctx, acc, "dev-hb", "desktop", "1.0.0", "PC", dto.ConnectorHeartbeatRequest{
+			BrokerLogin:        "111",
+			Balance:            9986.80,
+			Equity:             9986.80,
+			OpenPositionsCount: 0,
+		}); err != nil {
+			t.Fatalf("heartbeat flat #%d: %v", i, err)
+		}
+	}
+	_ = db.Where("id = ?", stalePos.ID).First(&stillOpen).Error
+	if stillOpen.Status != model.PositionStatusOpen {
+		t.Fatalf("posisi belum melewati window 3 menit seharusnya masih OPEN, dapat %s", stillOpen.Status)
+	}
+
+	// 3. Heartbeat ke-4 setelah >= 3 menit -> jaring pengaman menutup sebagai CLOSED_MANUAL tanpa PnL.
+	cur = cur.Add(2 * time.Minute)
+	hbResp, err := svc.Heartbeat(ctx, acc, "dev-hb", "desktop", "1.0.0", "PC", dto.ConnectorHeartbeatRequest{
+		BrokerLogin:        "111",
+		Balance:            9986.80,
+		Equity:             9986.80,
+		OpenPositionsCount: 0,
+	})
+	if err != nil {
+		t.Fatalf("heartbeat flat #4: %v", err)
+	}
+	if len(hbResp.OpenPositions) != 0 {
+		t.Fatalf("open_positions pada balasan heartbeat seharusnya kosong, dapat %d", len(hbResp.OpenPositions))
+	}
+	var closed model.Position
+	_ = db.Where("id = ?", stalePos.ID).First(&closed).Error
+	if closed.Status != model.PositionStatusClosedManual || closed.ProfitLoss != 0 {
+		t.Fatalf("posisi stale seharusnya ditutup CLOSED_MANUAL tanpa PnL, dapat status=%s pnl=%.2f", closed.Status, closed.ProfitLoss)
+	}
+}
+
+func TestConnectorService_OutdatedConnectorTriggersSingleUpdateNotification(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 29, 9, 30, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	dir := t.TempDir()
+	manifest := `{"desktop_win":{"version":"1.4.17","notes":"Fix close sync"},"mt5_ea":{"version":"1.30","notes":"Immediate sync"}}`
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	SetConnectorUpdateNotifier(svc, ConnectorUpdateNotifierDeps{
+		DownloadsDir: dir,
+		AppURL:       "https://app.ilatrading.com",
+	})
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label: "Tumbal Testing",
+		Mode:  "auto",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	alerts, unsub := svc.SubscribeAlerts(user.ID)
+	defer unsub()
+
+	// Heartbeat versi lama ("1.0.0") -> wajib memicu tepat 1 notifikasi update.
+	for i := 0; i < 3; i++ {
+		if _, err := svc.Heartbeat(ctx, acc, "dev-upd", "desktop", "1.0.0", "PC", dto.ConnectorHeartbeatRequest{
+			BrokerLogin: "222",
+			Balance:     1000,
+			Equity:      1000,
+		}); err != nil {
+			t.Fatalf("heartbeat #%d: %v", i, err)
+		}
+	}
+
+	select {
+	case ev := <-alerts:
+		if !strings.Contains(ev.Title, "1.4.17") || ev.URL != "/app/akun" {
+			t.Fatalf("alert update tidak sesuai: %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("alert update tidak terkirim untuk konektor usang")
+	}
+
+	// Tidak boleh kirim duplikat pada heartbeat berikutnya.
+	select {
+	case dup := <-alerts:
+		t.Fatalf("notifikasi update tidak boleh duplikat, dapat: %+v", dup)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// GetHealth wajib menandai update_available=true dan latest_version="1.4.17".
+	health, err := svc.GetHealth(ctx, user.ID, acc.ID)
+	if err != nil {
+		t.Fatalf("GetHealth: %v", err)
+	}
+	if !health.UpdateAvailable || health.LatestVersion != "1.4.17" {
+		t.Fatalf("health update info salah: %+v", health)
+	}
+
+	// Versi -vps tidak boleh dianggap perlu update manual.
+	if isConnectorVersionOutdated("1.28-vps", "1.30") {
+		t.Fatal("versi -vps tidak boleh memicu pengingat update manual")
+	}
+	if isConnectorVersionOutdated("1.4.17", "1.4.17") {
+		t.Fatal("versi terbaru tidak boleh dianggap usang")
+	}
+}
+
+func TestConnectorService_HeartbeatThrottlesUnchangedDBWrites(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return now })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label: "MT5-Throttle",
+		Mode:  "auto",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	var stateWrites, accountWrites int
+	countWrite := func(d *gorm.DB) {
+		switch d.Statement.Table {
+		case "broker_account_state":
+			stateWrites++
+		case "broker_account":
+			accountWrites++
+		}
+	}
+	if err := db.Callback().Create().After("gorm:create").Register("test:hb_create_count", countWrite); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Callback().Update().After("gorm:update").Register("test:hb_update_count", countWrite); err != nil {
+		t.Fatal(err)
+	}
+
+	req := dto.ConnectorHeartbeatRequest{
+		BrokerLogin:        "551100",
+		BrokerServer:       "Exness-MT5Real",
+		Balance:            1000,
+		Equity:             1000,
+		Currency:           "USD",
+		OpenPositionsCount: 0,
+	}
+
+	// Heartbeat 1 menulis state & field akun.
+	if _, err := svc.Heartbeat(ctx, acc, "dev-throttle", "desktop", "1.4.17", "PC", req); err != nil {
+		t.Fatalf("Heartbeat 1: %v", err)
+	}
+	if stateWrites != 1 || accountWrites != 1 {
+		t.Fatalf("Heartbeat 1 writes = (state:%d, account:%d), ingin (1, 1)", stateWrites, accountWrites)
+	}
+
+	// Heartbeat 2 & 3 dalam 40 detik dengan saldo identik -> tidak boleh tulis ulang.
+	for i := 0; i < 2; i++ {
+		now = now.Add(20 * time.Second)
+		if _, err := svc.Heartbeat(ctx, acc, "dev-throttle", "desktop", "1.4.17", "PC", req); err != nil {
+			t.Fatalf("Heartbeat %d: %v", i+2, err)
+		}
+	}
+	if stateWrites != 1 || accountWrites != 1 {
+		t.Fatalf("Heartbeat identik dalam <60s writes = (state:%d, account:%d), ingin tetap (1, 1)", stateWrites, accountWrites)
+	}
+
+	// Equity berubah -> state wajib langsung ditulis ke DB.
+	now = now.Add(10 * time.Second)
+	req.Equity = 1012.50
+	if _, err := svc.Heartbeat(ctx, acc, "dev-throttle", "desktop", "1.4.17", "PC", req); err != nil {
+		t.Fatalf("Heartbeat equity changed: %v", err)
+	}
+	if stateWrites != 2 {
+		t.Fatalf("stateWrites setelah perubahan equity = %d, ingin 2", stateWrites)
+	}
+
+	// Lewati 65 detik tanpa perubahan -> state tetap di-refresh periodik.
+	now = now.Add(65 * time.Second)
+	if _, err := svc.Heartbeat(ctx, acc, "dev-throttle", "desktop", "1.4.17", "PC", req); err != nil {
+		t.Fatalf("Heartbeat periodic refresh: %v", err)
+	}
+	if stateWrites != 3 {
+		t.Fatalf("stateWrites setelah >=60s = %d, ingin 3", stateWrites)
+	}
+	_ = user
 }

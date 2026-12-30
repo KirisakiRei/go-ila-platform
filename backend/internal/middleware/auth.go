@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -83,6 +84,11 @@ func validateSession(c *gin.Context, reader authstate.Reader, claims utils.Token
 				return false
 			}
 		}
+		if updater, ok := reader.(authstate.SessionAppVersionUpdater); ok {
+			if appClient, appVersion := parseAppClientHeaders(c); appClient != "" && appVersion != "" {
+				updater.TouchSessionAppVersion(context.WithoutCancel(c.Request.Context()), claims.SessionID, claims.UserID, appClient, appVersion)
+			}
+		}
 	}
 
 	if !authstate.CanUsePlatform(account.Status) {
@@ -93,6 +99,25 @@ func validateSession(c *gin.Context, reader authstate.Reader, claims utils.Token
 
 	c.Set(ctxKeySessionUser, account)
 	return true
+}
+
+func parseAppClientHeaders(c *gin.Context) (string, string) {
+	client := strings.ToLower(strings.TrimSpace(c.GetHeader("X-App-Client")))
+	switch client {
+	case "android", "desktop":
+	default:
+		return "", ""
+	}
+	rawVer := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(c.GetHeader("X-App-Version"), "v"), "V"))
+	if rawVer == "" || len(rawVer) > 24 {
+		return "", ""
+	}
+	for _, r := range rawVer {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '.' || r == '-' || r == '_') {
+			return "", ""
+		}
+	}
+	return client, rawVer
 }
 
 // RequireCSRF menolak permintaan pengubah keadaan yang tidak membawa header

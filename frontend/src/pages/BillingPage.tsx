@@ -22,12 +22,13 @@ import {
 } from '@/components/ui'
 import { BillingMobileView } from '@/pages/components/BillingMobileView'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
+import { useAccessMode } from '@/lib/use-invite-only'
 import type { BillingSubscription, PublicPlan } from '@/types/admin'
 import type { Tier } from '@/types/api'
 
 const UPGRADE_REASON_COPY: Record<string, string> = {
-  akun: 'Pilih paket untuk mulai menghubungkan atau menambah slot akun broker Anda.',
-  sinyal: 'Pilih paket Basic atau Plus untuk membuka sinyal entry penuh tanpa batas 2 sinyal/cycle/hari.',
+  akun: 'Pilih paket untuk mulai menghubungkan atau menambah slot akun trading Anda.',
+  sinyal: 'Pilih paket Plus atau Pro untuk membuka sinyal entry penuh tanpa batas 2 sinyal/cycle/hari.',
   ai: 'Pilih paket untuk membuka akses atau menambah kuota chat harian ILA AI.',
 }
 
@@ -35,6 +36,8 @@ export default function BillingPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { user } = useAuthContext()
+  const { status: publicStatus } = useAccessMode()
+  const discordUrl = publicStatus?.social_links?.discord
   const queryClient = useQueryClient()
 
   const requestedPlanParam = (searchParams.get('paket') ?? '').toLowerCase()
@@ -177,6 +180,7 @@ export default function BillingPage() {
         selectedPlusCode={selectedPlusCode}
         onPlusVariantChange={setSelectedPlusCode}
         featuredPromo={featuredPromo}
+        discordUrl={discordUrl}
         onOpenRedeem={() => setModalRedeem(true)}
         onSelectPlan={handleSelectPlan}
         onCancelScheduledDowngrade={() => cancelDowngrade.mutate()}
@@ -398,6 +402,7 @@ export default function BillingPage() {
               initialPlusCode={initialPlusCode}
               selectedPlusCode={selectedPlusCode}
               onPlusVariantChange={setSelectedPlusCode}
+              discordUrl={discordUrl}
               onSelectPlan={handleSelectPlan}
             />
           )}
@@ -414,6 +419,7 @@ export default function BillingPage() {
             hasActivePaidSub={hasActivePaidSub}
             canRenewCurrent={canRenewCurrent}
             scheduledPlanCode={subscription.data?.scheduled_plan_code}
+            discordUrl={discordUrl}
             onSelectPlan={handleSelectPlan}
           />
         )}
@@ -453,7 +459,7 @@ export default function BillingPage() {
               {formatUSD(downgradeTarget.price_usd_cents)}/bulan).
             </p>
             <p>
-              Sesuaikan jumlah akun broker aktif jika melebihi batas paket baru. Perubahan ini bisa dibatalkan sebelum
+              Sesuaikan jumlah akun trading aktif jika melebihi batas paket baru. Perubahan ini bisa dibatalkan sebelum
               tanggal tersebut.
             </p>
           </div>

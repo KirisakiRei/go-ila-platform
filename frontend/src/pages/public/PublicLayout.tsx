@@ -31,8 +31,8 @@ const NAV = [
   { to: '/', labelEn: 'Home', labelId: 'Beranda' },
   { to: '/harga', labelEn: 'Pricing', labelId: 'Harga' },
   { to: '/fitur', labelEn: 'Features', labelId: 'Fitur' },
-  { to: '/bantuan', labelEn: 'Help', labelId: 'Bantuan' },
   { to: '/tentang', labelEn: 'About', labelId: 'Tentang' },
+  { to: '/bantuan', labelEn: 'Help', labelId: 'Bantuan' },
 ]
 
 type HeaderTheme = 'top' | 'hero-scrolled' | 'light'

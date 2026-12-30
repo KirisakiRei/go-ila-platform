@@ -13,9 +13,10 @@ const (
 	UserStatusDeleted   = "deleted"
 )
 
-// Tier langganan: Free bawaan, Basic dan varian Plus (2/3/5/10 akun) paket
-// publik, Ultimate dipertahankan sebagai legacy non-publik, dan Pioneer paket
-// privat khusus undangan (inner circle).
+// Kode DB historis dipertahankan agar tabel transaksi & role Discord tetap utuh:
+// "basic" = Plus ($5, 1 Akun Trading, 30 pair ILA 2.0, AI 15/hari),
+// "plus*" = Pro (2/3/5/10 Akun Trading, 30 pair ILA 2.0 & 3.0, AI 35/hari),
+// "ultimate" = Pro (Legacy), dan "pioneer" = inner circle (invite-only).
 const (
 	TierFree     = "free"
 	TierBasic    = "basic"
@@ -87,17 +88,17 @@ func TierDisplayName(tier string) string {
 	case TierFree:
 		return "Free"
 	case TierBasic:
-		return "Basic"
+		return "Plus"
 	case TierPlus:
-		return "Plus (2 Akun)"
+		return "Pro (2 Akun)"
 	case TierPlus3:
-		return "Plus (3 Akun)"
+		return "Pro (3 Akun)"
 	case TierPlus5:
-		return "Plus (5 Akun)"
+		return "Pro (5 Akun)"
 	case TierPlus10:
-		return "Plus (10 Akun)"
+		return "Pro (10 Akun)"
 	case TierUltimate:
-		return "Ultimate (Legacy)"
+		return "Pro (Legacy)"
 	case TierPioneer:
 		return "Pioneer"
 	default:
@@ -148,10 +149,8 @@ func DefaultTierAccountLimit(tier string) int {
 // Nilai -1 berarti semua pair katalog terbuka tanpa batas.
 func DefaultTierMaxSymbols(tier string) int {
 	switch {
-	case tier == TierPioneer || IsPlusTier(tier) || tier == TierUltimate:
+	case tier == TierPioneer || IsPlusTier(tier) || tier == TierUltimate || tier == TierBasic:
 		return 30
-	case tier == TierBasic:
-		return 5
 	default:
 		return 1
 	}
@@ -211,7 +210,7 @@ func DefaultTierAIDailyQuota(tier string) int {
 	case tier == TierPioneer:
 		return 100
 	case IsPlusTier(tier) || tier == TierUltimate:
-		return 50
+		return 35
 	case tier == TierBasic:
 		return 15
 	default:

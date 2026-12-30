@@ -188,20 +188,20 @@ func pricingEN() Seed {
 		Slug:            "harga",
 		Eyebrow:         "Plans & Pricing",
 		Title:           "Start free. Scale when ready",
-		Lead:            "Monitor the signal radar at no cost on Free, then unlock automated execution and multi-account scaling whenever you are ready.",
+		Lead:            "Monitor the signal radar for free, then unlock automated execution and multi-account scaling whenever you are ready.",
 		MetaTitle:       "Pricing | Imaginary Liquidity",
-		MetaDescription: "Compare Free, Basic, and Plus plans on Imaginary Liquidity for signal radar monitoring, automated multi-account execution, and ILA AI Assistant.",
+		MetaDescription: "Compare Free, Plus, and Pro plans on Imaginary Liquidity for ILA Signal, multi-account ILA Auto Trade, and ILA AI.",
 		Sections: []Section{
 			{
 				Key:   "perbandingan",
 				Kind:  KindTable,
-				Title: "Compare plan limits",
-				Lead:  "Choose the broker account capacity, pair coverage, and automation tier that fits your trading desk.",
+				Title: "Compare plans",
+				Lead:  "Choose the trading account capacity, pair coverage, and automation tier that fits how you trade.",
 			},
 			{
 				Key:   "faq",
 				Kind:  KindFaq,
-				Title: "Billing questions",
+				Title: "Frequently asked questions",
 				Lead:  "Details on monthly billing cycles, upgrades, and our refund policy.",
 				Items: []Item{
 					{
@@ -210,7 +210,7 @@ func pricingEN() Seed {
 					},
 					{
 						Label: "Can I upgrade, downgrade, or cancel anytime?",
-						Value: "Yes. Upgrade whenever you need more broker accounts, or turn off renewal so your current plan stays active until the end of your paid billing cycle.",
+						Value: "Yes. Upgrade whenever you need more trading accounts, or turn off renewal so your current plan stays active until the end of your paid billing cycle.",
 					},
 					{
 						Label: "Is there a free plan before subscribing?",
@@ -225,8 +225,8 @@ func pricingEN() Seed {
 			{
 				Key:   "catatan",
 				Kind:  KindCallout,
-				Title: "Risk note",
-				Body:  `A subscription grants access to analysis tools, execution connectors, and trading journals. Trading outcomes depend entirely on market conditions and the risk management you apply.`,
+				Title: "Risk Disclaimer",
+				Body:  `Imaginary Liquidity is trading analysis and execution software, not a fund manager or financial advisor. Leveraged trading in Forex, commodities, indices, and crypto carries a high risk of loss that may exceed your initial deposit.`,
 			},
 		},
 	}
@@ -321,8 +321,8 @@ func helpEN() Seed {
 						Href:  "/bantuan/strategi",
 					},
 					{
-						Label: "Broker Accounts & Connectors",
-						Value: "Connecting MT5 via EA, Windows Desktop, Android, or supported broker APIs.",
+						Label: "Trading Accounts & Connectors",
+						Value: "Connecting MT5 via EA, Windows Desktop, and Android.",
 						Icon:  "plug",
 						Href:  "/bantuan/akun-broker",
 					},

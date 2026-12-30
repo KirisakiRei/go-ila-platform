@@ -5,7 +5,7 @@ import AboutPage from '@/views/public/AboutPage'
 export const metadata: Metadata = {
   title: 'Tentang Kami — Imaginary Liquidity',
   description:
-    'Mengenal pendekatan disiplin, arsitektur keamanan konektor, dan filosofi riset pasar di balik platform Imaginary Liquidity (ILA).',
+    'Kenali Imaginary Liquidity (ILA): platform perangkat lunak trading dari Indonesia yang menyatukan ILA Signal, ILA Auto Trade, dan ILA AI dengan kendali dana 100% di brokermu.',
   alternates: { canonical: `${SITE_URL}/tentang` },
 }
 

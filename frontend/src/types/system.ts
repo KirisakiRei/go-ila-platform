@@ -118,6 +118,51 @@ export type SystemOverview = {
   server_time_pair: { wib: string; ny: string }
 }
 
+export type ClientVersionType = 'desktop' | 'mt5_ea' | 'android'
+
+export type ClientVersionLatest = {
+  desktop_win: string
+  mt5_ea: string
+  android_apk: string
+}
+
+export type ClientVersionTypeSummary = {
+  client_type: ClientVersionType
+  latest_version: string
+  total: number
+  up_to_date: number
+  outdated: number
+  online: number
+}
+
+export type AdminClientVersionItem = {
+  source: 'connector' | 'mobile_session'
+  client_type: ClientVersionType
+  user_id: string
+  user_email: string
+  user_name: string
+  account_id?: string
+  account_label?: string
+  broker_server?: string
+  device_name?: string
+  current_version: string
+  latest_version?: string
+  outdated: boolean
+  managed_vps?: boolean
+  online: boolean
+  last_seen_at?: string
+}
+
+export type AdminClientVersionsResponse = {
+  latest: ClientVersionLatest
+  summary: ClientVersionTypeSummary[]
+  total_clients: number
+  total_outdated: number
+  total_up_to_date: number
+  total_online: number
+  items: AdminClientVersionItem[]
+}
+
 export type SupportNoteItem = {
   id: string
   user_id: string
@@ -247,6 +292,10 @@ export type PublicStatus = {
   launch_at?: { wib: string; ny: string; utc: string }
   /** Ringkasan kuota promo pra-peluncuran bila kupon aktif. */
   pre_register_promo?: PreRegisterPromoSummary | null
+  /** Ambang hari penyembunyian sementara menu & checkout billing (0 = tampil penuh). */
+  billing_hide_until_days_left?: number
+  /** Ringkasan promo kupon fase Open wajib Discord bila aktif. */
+  launch_promo?: PreRegisterPromoSummary | null
   /** Site key Cloudflare Turnstile bila aktif di server. */
   turnstile_site_key?: string
   /** Tautan komunitas publik yang dikelola dari dashboard admin. */

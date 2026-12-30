@@ -3,9 +3,9 @@ import { SITE_URL } from '@/lib/app-links'
 import FeaturesPage from '@/views/public/FeaturesPage'
 
 export const metadata: Metadata = {
-  title: 'Fitur Platform — Radar Sinyal, Manajemen Risiko & Konektor Broker',
+  title: 'Fitur ILA — ILA Signal, ILA Auto Trade & ILA AI',
   description:
-    'Pelajari cara kerja radar ILA 2.0 & ILA 3.0, kalkulasi lot dinamis, proteksi Auto BE & Trailing SL, serta konektor MT5, cTrader Open API, Match-Trader, dan Crypto Futures.',
+    'Pelajari cara kerja ILA Signal (ILA 2.0 & ILA 3.0), eksekusi MT5 lewat ILA Auto Trade dengan Break Even dan Partial Close, serta asisten trading ILA AI.',
   alternates: { canonical: `${SITE_URL}/fitur` },
 }
 

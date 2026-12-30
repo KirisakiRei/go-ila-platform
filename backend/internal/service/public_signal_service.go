@@ -32,9 +32,9 @@ var SimbolBawaan = []string{"XAUUSD", "EURUSD", "NAS100"}
 const BatasSimbol = 5
 
 // UsiaSinyalTerbaru membatasi seberapa lama sebuah arah masih dianggap relevan
-// untuk halaman depan. Lewat dari ini, kartu kembali ke keadaan "sedang
-// dipantau" daripada menampilkan arah yang sudah basi.
-const UsiaSinyalTerbaru = 7 * 24 * time.Hour
+// untuk halaman depan (1 siklus Daily Cycle / 24 jam). Lewat dari ini, kartu
+// kembali ke keadaan "menunggu konfirmasi" daripada menampilkan arah yang basi.
+const UsiaSinyalTerbaru = 24 * time.Hour
 
 type publicSignalService struct {
 	store  repository.PublicSignalStore
@@ -115,6 +115,8 @@ func (s *publicSignalService) Preview(ctx context.Context, symbols []string) (*d
 			item.HasSignal = true
 			item.Signal = &dto.PublicSignalSnapshot{
 				Direction:   strings.ToUpper(signal.Direction),
+				Strategy:    "ILA 2.0",
+				Cycle:       "Daily Cycle",
 				Htf:         signal.Htf,
 				Ltf:         signal.Ltf,
 				Status:      publicSignalStatus(signal.Status),

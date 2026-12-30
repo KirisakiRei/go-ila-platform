@@ -25,6 +25,7 @@ type BillingMobileViewProps = {
   selectedPlusCode: Tier
   onPlusVariantChange: (code: Tier) => void
   featuredPromo?: PublicPlanPromo | null
+  discordUrl?: string
   onOpenRedeem: () => void
   onSelectPlan?: (plan: PublicPlan, action: 'checkout' | 'renew' | 'upgrade' | 'downgrade') => void
   onCancelScheduledDowngrade?: () => void
@@ -47,6 +48,7 @@ export function BillingMobileView({
   selectedPlusCode,
   onPlusVariantChange,
   featuredPromo = null,
+  discordUrl,
   onOpenRedeem,
   onSelectPlan,
   onCancelScheduledDowngrade,
@@ -228,6 +230,7 @@ export function BillingMobileView({
             initialPlusCode={initialPlusCode}
             selectedPlusCode={selectedPlusCode}
             onPlusVariantChange={onPlusVariantChange}
+            discordUrl={discordUrl}
             onSelectPlan={onSelectPlan}
           />
         )}
@@ -244,6 +247,7 @@ export function BillingMobileView({
           hasActivePaidSub={hasActivePaidSub}
           canRenewCurrent={canRenewCurrent}
           scheduledPlanCode={subscription?.scheduled_plan_code}
+          discordUrl={discordUrl}
           onSelectPlan={onSelectPlan}
         />
       )}

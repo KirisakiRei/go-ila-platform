@@ -3,8 +3,13 @@ package market
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 // TestMapSymbolMemakaiFeedAdmin memastikan prefiks feed pilihan admin dipakai,
@@ -240,4 +245,64 @@ func (p *hitungProvider) FetchCandles(_ context.Context, _, _, _ string, _ int) 
 		return nil, p.err
 	}
 	return p.candles, nil
+}
+
+// TestFetchCandlesIgnoresPartialLiveDUBeforeTimescaleUpdate memastikan paket
+// tick "du" 1 bar yang datang lebih dulu tidak memotong pengambilan seri historis.
+func TestFetchCandlesIgnoresPartialLiveDUBeforeTimescaleUpdate(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		// Baca 4 pesan inisialisasi TradingView.
+		for i := 0; i < 4; i++ {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+		// Kirim paket "du" 1 bar (forming bar) terlebih dahulu, lalu timescale_update lengkap.
+		partialDU := formatMsg("du", []any{
+			"cs_1",
+			map[string]any{
+				"sds_1": map[string]any{
+					"s": []any{
+						map[string]any{"v": []any{float64(300), 3602.0, 3603.0, 3601.0, 3602.5, 1.0}},
+					},
+				},
+			},
+		})
+		fullSeries := formatMsg("timescale_update", []any{
+			"cs_1",
+			map[string]any{
+				"sds_1": map[string]any{
+					"s": []any{
+						map[string]any{"v": []any{float64(180), 3590.0, 3592.0, 3589.0, 3591.0, 10.0}},
+						map[string]any{"v": []any{float64(240), 3591.0, 3598.0, 3590.5, 3597.5, 12.0}},
+						map[string]any{"v": []any{float64(300), 3597.5, 3603.0, 3597.0, 3602.5, 15.0}},
+					},
+				},
+			},
+		})
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(partialDU))
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(fullSeries))
+	}))
+	defer srv.Close()
+
+	provider := &TradingViewProvider{
+		wsURL:   "ws" + strings.TrimPrefix(srv.URL, "http"),
+		headers: http.Header{},
+	}
+	candles, err := provider.FetchCandles(t.Context(), "XAUUSD", "FOREXCOM", "M1", 50)
+	if err != nil {
+		t.Fatalf("FetchCandles gagal: %v", err)
+	}
+	if len(candles) != 3 {
+		t.Fatalf("jumlah candle = %d, ingin 3 (harus menunggu timescale_update, bukan du 1-bar)", len(candles))
+	}
+	if candles[0].Time != 180 || candles[2].Time != 300 {
+		t.Fatalf("rentang candle salah: %+v", candles)
+	}
 }

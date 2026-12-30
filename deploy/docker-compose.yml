@@ -69,6 +69,10 @@ services:
       LOG_BATAS_MB: "1024"
       CONNECTOR_DOWNLOADS_DIR: /var/lib/ila/connectors
       RUNNER_EGRESS_IP: ${RUNNER_EGRESS_IP:-}
+      STREAM_MAX_STREAMS: ${STREAM_MAX_STREAMS:-32}
+      STREAM_MAX_SUBSCRIBERS: ${STREAM_MAX_SUBSCRIBERS:-384}
+      MARKET_BINANCE_DIRECT: ${MARKET_BINANCE_DIRECT:-true}
+      TV_WS_MULTIPLEX_ENABLED: ${TV_WS_MULTIPLEX_ENABLED:-true}
       # Batas lunak GC Go di bawah mem_limit (224m) agar lonjakan heap memicu GC
       # lebih agresif sebelum kernel Linux menjatuhkan SIGKILL (OOM).
       GOMEMLIMIT: "190MiB"
@@ -143,6 +147,8 @@ services:
       ENGINE3_MTLS_KEY: /certs/engine-client.key
       ENGINE3_MTLS_CA: /certs/ca.crt
       ENGINE3_SERVER_NAME: ""
+      MARKET_BINANCE_DIRECT: ${MARKET_BINANCE_DIRECT:-true}
+      TV_WS_MULTIPLEX_ENABLED: ${TV_WS_MULTIPLEX_ENABLED:-true}
       GOMEMLIMIT: "135MiB"
     mem_limit: 160m
     cpus: "0.8"

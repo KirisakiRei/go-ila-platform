@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -125,6 +126,9 @@ func (r *signalRepository) ListForUser(ctx context.Context, userID string, since
 // ListForUserFiltered membaca riwayat sinyal user dengan penyaringan opsional
 // langsung pada query SQL (symbol, feed_source, strategy_version, htf, ltf).
 func (r *signalRepository) ListForUserFiltered(ctx context.Context, userID string, since time.Time, limit int, filter SignalListFilter) ([]model.Signal, error) {
+	if r.radarTTL > 0 && limit > 0 && limit <= signalListCacheFetchLimit {
+		return r.listForUserFilteredCached(ctx, userID, since, limit, filter)
+	}
 	var signals []model.Signal
 
 	q := r.db.WithContext(ctx).
@@ -195,49 +199,272 @@ func (r *signalRepository) ListRadarForUser(ctx context.Context, userID string, 
 	return signals, nil
 }
 
+func (r *signalRepository) loadUserSubsCached(ctx context.Context, userID string) ([]userSubFilter, string, error) {
+	nowFn := r.radarClock
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	now := nowFn()
+
+	r.subMu.RLock()
+	if entry, ok := r.subCache[userID]; ok && now.Sub(entry.cachedAt) < r.radarTTL {
+		r.subMu.RUnlock()
+		return entry.subs, entry.key, nil
+	}
+	r.subMu.RUnlock()
+
+	var subs []userSubFilter
+	if err := r.db.WithContext(ctx).
+		Model(&model.Subscription{}).
+		Select("symbol, feed_source").
+		Where("user_id = ? AND is_active = ? AND deleted_at IS NULL", userID, true).
+		Find(&subs).Error; err != nil {
+		return nil, "", fmt.Errorf("membaca langganan sinyal user: %w", err)
+	}
+
+	parts := make([]string, len(subs))
+	for i, s := range subs {
+		parts[i] = strings.ToUpper(strings.TrimSpace(s.Symbol)) + "|" + strings.ToUpper(strings.TrimSpace(s.FeedSource))
+	}
+	sort.Strings(parts)
+	dedup := parts[:0]
+	for _, p := range parts {
+		if len(dedup) == 0 || dedup[len(dedup)-1] != p {
+			dedup = append(dedup, p)
+		}
+	}
+	key := strings.Join(dedup, ",")
+
+	r.subMu.Lock()
+	if r.subCache == nil {
+		r.subCache = make(map[string]cachedUserSubsEntry)
+	}
+	if len(r.subCache) >= userSubsCacheMaxEntries {
+		for k, v := range r.subCache {
+			if now.Sub(v.cachedAt) >= r.radarTTL {
+				delete(r.subCache, k)
+			}
+		}
+		if len(r.subCache) >= userSubsCacheMaxEntries {
+			clear(r.subCache)
+		}
+	}
+	r.subCache[userID] = cachedUserSubsEntry{subs: subs, key: key, cachedAt: now}
+	r.subMu.Unlock()
+	return subs, key, nil
+}
+
+func (r *signalRepository) listForUserFilteredCached(ctx context.Context, userID string, since time.Time, limit int, filter SignalListFilter) ([]model.Signal, error) {
+	subs, subsKey, err := r.loadUserSubsCached(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if len(subs) == 0 {
+		return []model.Signal{}, nil
+	}
+
+	sym := strings.ToUpper(strings.TrimSpace(filter.Symbol))
+	feed := strings.ToUpper(strings.TrimSpace(filter.FeedSource))
+	strat := strings.TrimSpace(filter.Strategy)
+	htf := CanonTimeframe(filter.Htf)
+	ltf := CanonTimeframe(filter.Ltf)
+
+	// Jika pemanggil menyaring 1 simbol spesifik, pastikan user memang berlangganan
+	// simbol (dan feed yang cocok) sebelum menyentuh cache bersama.
+	cacheScope := subsKey
+	if sym != "" {
+		matchedFeed := false
+		allFeeds := false
+		var allowedFeeds []string
+		for _, s := range subs {
+			if strings.ToUpper(strings.TrimSpace(s.Symbol)) != sym {
+				continue
+			}
+			sf := strings.ToUpper(strings.TrimSpace(s.FeedSource))
+			if sf == "" {
+				allFeeds = true
+				matchedFeed = true
+				break
+			}
+			if feed == "" || feed == sf {
+				matchedFeed = true
+				allowedFeeds = append(allowedFeeds, sf)
+			}
+		}
+		if !matchedFeed {
+			return []model.Signal{}, nil
+		}
+		if allFeeds || feed != "" {
+			// Semua user yang menonton simbol+feed yang sama berbagi 1 kunci cache global.
+			cacheScope = "SYM:" + sym
+		} else {
+			sort.Strings(allowedFeeds)
+			cacheScope = "SYM:" + sym + ":" + strings.Join(allowedFeeds, "+")
+		}
+	}
+
+	cacheKey := cacheScope + "\x00" + sym + "|" + feed + "|" + strat + "|" + htf + "|" + ltf
+	nowFn := r.radarClock
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+
+	now := nowFn()
+	r.listMu.RLock()
+	entry, hit := r.listCache[cacheKey]
+	r.listMu.RUnlock()
+
+	var rows []model.Signal
+	if hit && now.Sub(entry.cachedAt) < r.radarTTL {
+		rows = entry.rows
+	} else {
+		v, sfErr, _ := r.listGroup.Do(cacheKey, func() (any, error) {
+			nowInner := nowFn()
+			r.listMu.RLock()
+			if cur, ok := r.listCache[cacheKey]; ok && nowInner.Sub(cur.cachedAt) < r.radarTTL {
+				r.listMu.RUnlock()
+				return cur.rows, nil
+			}
+			r.listMu.RUnlock()
+
+			// Lepaskan pembatalan konteks pemanggil pertama agar 1 tab browser yang
+			// ditutup tidak menggagalkan kueri bersama untuk puluhan user lain.
+			qCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+
+			var loaded []model.Signal
+			q := r.db.WithContext(qCtx).
+				Model(&model.Signal{}).
+				Where("EXISTS (SELECT 1 FROM subscription s WHERE s.symbol = signal.symbol AND s.user_id = ? AND s.is_active = ? AND s.deleted_at IS NULL AND (s.feed_source = '' OR signal.feed_source = '' OR UPPER(s.feed_source) = UPPER(signal.feed_source)))", userID, true).
+				Where("signal.signal_id NOT LIKE 'status-%'")
+
+			if sym != "" {
+				q = q.Where("signal.symbol = ?", sym)
+			}
+			if strat != "" {
+				q = q.Where("signal.strategy_version = ?", strat)
+			}
+			if htfAliases := TimeframeAliases(filter.Htf); len(htfAliases) > 0 {
+				q = q.Where("signal.htf IN ?", htfAliases)
+			}
+			if ltfAliases := TimeframeAliases(filter.Ltf); len(ltfAliases) > 0 {
+				q = q.Where("signal.ltf IN ?", ltfAliases)
+			}
+			if feed != "" {
+				q = q.Where("(signal.feed_source = '' OR UPPER(signal.feed_source) = ?)", feed)
+			}
+			if qErr := q.Order("signal.published_at DESC").Limit(signalListCacheFetchLimit).Find(&loaded).Error; qErr != nil {
+				return nil, fmt.Errorf("membaca sinyal user: %w", qErr)
+			}
+
+			r.listMu.Lock()
+			if r.listCache == nil {
+				r.listCache = make(map[string]cachedSignalListEntry)
+			}
+			for k, v := range r.listCache {
+				if nowInner.Sub(v.cachedAt) >= r.radarTTL {
+					delete(r.listCache, k)
+				}
+			}
+			for len(r.listCache) >= signalListCacheMaxEntries {
+				var oldestKey string
+				var oldestTime time.Time
+				for k, v := range r.listCache {
+					if oldestKey == "" || v.lastUsed.Before(oldestTime) {
+						oldestKey = k
+						oldestTime = v.lastUsed
+					}
+				}
+				if oldestKey == "" {
+					break
+				}
+				delete(r.listCache, oldestKey)
+			}
+			r.listCache[cacheKey] = cachedSignalListEntry{
+				rows:     loaded,
+				cachedAt: nowInner,
+				lastUsed: nowInner,
+			}
+			r.listMu.Unlock()
+			return loaded, nil
+		})
+		if sfErr != nil {
+			return nil, sfErr
+		}
+		rows = v.([]model.Signal)
+	}
+
+	out := make([]model.Signal, 0, min(limit, len(rows)))
+	for i := range rows {
+		if !since.IsZero() && rows[i].PublishedAt.Before(since) {
+			// Terurut DESC berdasarkan published_at: seluruh baris berikutnya pasti lebih lama.
+			break
+		}
+		out = append(out, rows[i])
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
 func (r *signalRepository) loadGlobalRadarCached(ctx context.Context) ([]model.Signal, error) {
 	nowFn := r.radarClock
 	if nowFn == nil {
 		nowFn = time.Now
 	}
 
-	r.radarMu.Lock()
-	defer r.radarMu.Unlock()
-
 	now := nowFn()
+	r.radarMu.RLock()
 	if !r.radarCachedAt.IsZero() && now.Sub(r.radarCachedAt) < r.radarTTL {
-		return r.radarCached, nil
+		cached := r.radarCached
+		r.radarMu.RUnlock()
+		return cached, nil
 	}
+	r.radarMu.RUnlock()
 
-	// Batas 2000 slot radar global cukup untuk ratusan pair x strategi x cycle
-	// sambil menjaga konsumsi RAM micro-cache tetap kecil (<2 MB).
-	var global []model.Signal
-	err := r.db.WithContext(ctx).
-		Model(&model.Signal{}).
-		Where("signal.signal_id LIKE ?", "status-%").
-		Order("COALESCE(signal.updated_at, signal.published_at) DESC").
-		Limit(2000).
-		Find(&global).Error
+	v, err, _ := r.radarGroup.Do("global-radar", func() (any, error) {
+		nowInner := nowFn()
+		r.radarMu.RLock()
+		if !r.radarCachedAt.IsZero() && nowInner.Sub(r.radarCachedAt) < r.radarTTL {
+			cached := r.radarCached
+			r.radarMu.RUnlock()
+			return cached, nil
+		}
+		r.radarMu.RUnlock()
+
+		qCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+
+		// Batas 2000 slot radar global cukup untuk ratusan pair x strategi x cycle
+		// sambil menjaga konsumsi RAM micro-cache tetap kecil (<2 MB).
+		var global []model.Signal
+		qErr := r.db.WithContext(qCtx).
+			Model(&model.Signal{}).
+			Where("signal.signal_id LIKE ?", "status-%").
+			Order("COALESCE(signal.updated_at, signal.published_at) DESC").
+			Limit(2000).
+			Find(&global).Error
+		if qErr != nil {
+			return nil, fmt.Errorf("membaca radar global: %w", qErr)
+		}
+
+		r.radarMu.Lock()
+		r.radarCached = global
+		r.radarCachedAt = nowInner
+		r.radarMu.Unlock()
+		return global, nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("membaca radar global: %w", err)
+		return nil, err
 	}
-	r.radarCached = global
-	r.radarCachedAt = now
-	return global, nil
+	return v.([]model.Signal), nil
 }
 
 func (r *signalRepository) listRadarForUserCached(ctx context.Context, userID string, batas int) ([]model.Signal, error) {
-	type subFilter struct {
-		Symbol     string
-		FeedSource string
-	}
-	var subs []subFilter
-	if err := r.db.WithContext(ctx).
-		Model(&model.Subscription{}).
-		Select("symbol, feed_source").
-		Where("user_id = ? AND is_active = ? AND deleted_at IS NULL", userID, true).
-		Find(&subs).Error; err != nil {
-		return nil, fmt.Errorf("membaca langganan radar user: %w", err)
+	subs, _, err := r.loadUserSubsCached(ctx, userID)
+	if err != nil {
+		return nil, err
 	}
 	if len(subs) == 0 {
 		return []model.Signal{}, nil

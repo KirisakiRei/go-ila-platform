@@ -1,5 +1,6 @@
-import { request, requestList } from './http'
+import { request, requestList, requestWithMeta } from './http'
 import type {
+  AdminClientVersionsResponse,
   AnnouncementItem,
   BrokerHealth,
   DiscordBroadcastItem,
@@ -35,6 +36,26 @@ export const adminSystemApi = {
   brokers: () => request<BrokerHealth>(`${ADMIN}/system/brokers`),
   servers: (range: ServerMetricRange = '1d') =>
     request<ServerMetricsResponse>(`${ADMIN}/system/servers?range=${range}`),
+  clientVersions: (
+    params: {
+      page?: number
+      per_page?: number
+      client_type?: string
+      status?: string
+      online_only?: boolean
+      q?: string
+    } = {},
+  ) =>
+    requestWithMeta<AdminClientVersionsResponse>(`${ADMIN}/system/client-versions`, {
+      query: {
+        page: params.page,
+        per_page: params.per_page,
+        client_type: params.client_type || undefined,
+        status: params.status || undefined,
+        online_only: params.online_only ? 'true' : undefined,
+        q: params.q?.trim() || undefined,
+      },
+    }),
   settings: () => request<SettingRow[]>(`${ADMIN}/system/settings`),
   updateSetting: (key: string, payload: { value: string; reason: string; confirm: string }) =>
     request<SettingRow>(`${ADMIN}/system/settings/${key}`, { method: 'PUT', body: payload }),

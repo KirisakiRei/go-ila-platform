@@ -188,45 +188,45 @@ func pricing() Seed {
 		Slug:            "harga",
 		Eyebrow:         "Paket & Harga",
 		Title:           "Mulai gratis. Upgrade kapan siap",
-		Lead:            "Pantau radar sinyal tanpa biaya di paket Free, lalu aktifkan eksekusi otomatis hingga multi-akun kapan pun Anda butuh.",
+		Lead:            "Pantau radar sinyal gratis di paket Free, lalu aktifkan eksekusi otomatis hingga multi-akun kapan pun kamu siap.",
 		MetaTitle:       "Paket & Harga | Imaginary Liquidity",
-		MetaDescription: "Bandingkan paket Free, Basic, dan Plus Imaginary Liquidity untuk pantauan sinyal gratis, eksekusi otomatis multi-akun, dan Asisten ILA AI.",
+		MetaDescription: "Bandingkan paket Free, Plus, dan Pro Imaginary Liquidity untuk ILA Signal, ILA Auto Trade multi-akun, dan ILA AI.",
 		Sections: []Section{
 			{
 				Key:   "perbandingan",
 				Kind:  KindTable,
-				Title: "Bandingkan isi tiap paket",
-				Lead:  "Pilih kapasitas akun broker, jumlah pair, dan kuota fitur yang paling cocok dengan gaya trading Anda.",
+				Title: "Bandingkan paket",
+				Lead:  "Pilih jumlah Akun Trading, cakupan pair, dan fitur yang paling cocok dengan gaya tradingmu.",
 			},
 			{
 				Key:   "faq",
 				Kind:  KindFaq,
 				Title: "Pertanyaan seputar langganan",
-				Lead:  "Informasi mengenai siklus tagihan, perpindahan paket, dan ketentuan pengembalian dana.",
+				Lead:  "Jawaban singkat soal siklus tagihan, perpindahan paket, dan ketentuan pengembalian dana.",
 				Items: []Item{
 					{
 						Label: "Bagaimana siklus penagihan langganan bekerja?",
-						Value: "Langganan ditagihkan per bulan sesuai paket yang Anda pilih. Anda dapat memantau tanggal jatuh tempo dan riwayat invoice langsung dari halaman Langganan di dashboard.",
+						Value: "Langganan ditagihkan per bulan sesuai paket yang kamu pilih. Tanggal jatuh tempo dan riwayat invoice bisa kamu pantau langsung dari halaman Langganan di dashboard.",
 					},
 					{
-						Label: "Bisakah saya upgrade, downgrade, atau berhenti kapan saja?",
-						Value: "Bisa. Anda dapat menaikkan paket kapan saja sesuai kebutuhan akun broker, atau menghentikan perpanjangan agar paket aktif tetap berjalan sampai akhir periode yang sudah dibayar.",
+						Label: "Bisakah aku upgrade, downgrade, atau berhenti kapan saja?",
+						Value: "Bisa. Kamu bisa naik paket kapan saja kalau butuh lebih banyak Akun Trading, atau matikan perpanjangan supaya paket aktif tetap berjalan sampai akhir periode yang sudah dibayar.",
 					},
 					{
 						Label: "Apakah tersedia paket gratis sebelum berlangganan?",
-						Value: "Ya. Paket Free dapat digunakan tanpa batas waktu untuk memantau radar setup dan menerima sinyal entry harian sebelum Anda memutuskan beralih ke paket berbayar.",
+						Value: "Ya. Paket Free bisa dipakai tanpa batas waktu untuk memantau radar setup dan menerima sinyal harian sebelum kamu memutuskan beralih ke paket berbayar.",
 					},
 					{
 						Label: "Apakah biaya komisi atau spread broker sudah termasuk?",
-						Value: "Belum. Spread, komisi, dan swap ditetapkan langsung oleh broker Anda dan terpisah dari biaya langganan platform.",
+						Value: "Belum. Spread, komisi, dan swap ditetapkan langsung oleh brokermu dan terpisah dari biaya langganan platform.",
 					},
 				},
 			},
 			{
 				Key:   "catatan",
 				Kind:  KindCallout,
-				Title: "Catatan risiko",
-				Body:  `Langganan memberikan akses ke perangkat analisis, konektor eksekusi, dan jurnal trading. Hasil trading sepenuhnya bergantung pada kondisi pasar serta manajemen risiko yang Anda terapkan.`,
+				Title: "Disclaimer Risiko",
+				Body:  `Imaginary Liquidity adalah perangkat lunak analisis dan otomasi eksekusi trading, bukan pengelola dana maupun penasihat keuangan. Perdagangan Forex, komoditas, indeks, dan kripto dengan leverage memiliki risiko kerugian tinggi yang dapat melebihi modal awal.`,
 			},
 		},
 	}
@@ -321,8 +321,8 @@ func help() Seed {
 						Href:  "/bantuan/strategi",
 					},
 					{
-						Label: "Akun Broker & Konektor",
-						Value: "Menghubungkan akun MT5 lewat EA, Desktop Windows, Android, maupun API broker.",
+						Label: "Akun Trading & Konektor",
+						Value: "Menghubungkan akun MT5 lewat EA, Desktop Windows, dan Android.",
 						Icon:  "plug",
 						Href:  "/bantuan/akun-broker",
 					},

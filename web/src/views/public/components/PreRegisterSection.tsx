@@ -98,8 +98,10 @@ export function PreRegisterSection({
   const allowedCount = promo?.allowed_plans?.length ?? 1
   const singlePlusLabel =
     allowedCount === 1 && promo?.allowed_plans?.[0] === 'plus'
-      ? pickLang(lang, 'Plus (2 broker accounts)', 'Plus (2 akun broker)')
-      : pickLang(lang, 'Plus plan', 'paket Plus')
+      ? pickLang(lang, 'Plus (2 trading accounts)', 'Plus (2 Akun Trading)')
+      : allowedCount === 1 && promo?.allowed_plans?.[0] === 'basic'
+        ? pickLang(lang, 'Plus (1 trading account)', 'Plus (1 Akun Trading)')
+        : pickLang(lang, 'Plus plan', 'paket Plus')
 
   const steps =
     lang === 'en'
@@ -141,6 +143,9 @@ export function PreRegisterSection({
         <div className="grid gap-12 lg:grid-cols-12 lg:items-start lg:gap-10">
           {/* Kolom kiri: heading, countdown, CTA utama */}
           <div className="space-y-6 lg:col-span-7">
+            <span className="inline-flex items-center rounded-full border border-emerald-400/35 bg-emerald-500/12 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-300">
+              {pickLang(lang, 'Pre-Register Exclusive', 'Khusus Pre-Register')}
+            </span>
             <h2 className="text-balance text-3xl font-semibold leading-[1.08] tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">
               {pickLang(
                 lang,
@@ -259,7 +264,7 @@ export function PreRegisterSection({
                 to="/legal/risk"
                 className="text-zinc-200 underline underline-offset-4 hover:text-white"
               >
-                {pickLang(lang, 'Read risk disclosure', 'Baca pengungkapan risiko')}
+                {pickLang(lang, 'Read Risk Disclaimer', 'Baca Disclaimer Risiko')}
               </Link>
               .
             </p>

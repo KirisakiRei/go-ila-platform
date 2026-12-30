@@ -5,6 +5,7 @@ import {
   ConnectorGuideModal,
   type ConnectorGuideKind,
 } from '@/features/accounts/components/ConnectorGuideModal'
+import { useSafeBillingHidden } from '@/lib/billing-visibility'
 import { getDesktopBridge } from '@/lib/desktop-bridge'
 import { useConnectorDownloads } from '@/lib/queries'
 import { canUseLocalConnector } from '@/lib/tier'
@@ -41,6 +42,7 @@ const META: Record<
  */
 export function ConnectorDownloadsCard({ tier }: { tier: Tier }) {
   const allowed = canUseLocalConnector(tier)
+  const hideBilling = useSafeBillingHidden()
   const { data: downloads } = useConnectorDownloads(allowed)
   const isInsideDesktop = Boolean(getDesktopBridge())
   const isInsideAndroid =
@@ -60,19 +62,21 @@ export function ConnectorDownloadsCard({ tier }: { tier: Tier }) {
             <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-foreground">Aplikasi Local Connector</h2>
             <span className="rounded-md border border-border bg-secondary/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-              Mulai paket Basic
+              Mulai paket Plus
             </span>
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
             Unduh Windows Desktop, Android APK, dan MT5 Expert Advisor untuk eksekusi langsung dari IP perangkat Anda.
           </p>
         </div>
-        <Link
-          to="/langganan"
-          className="inline-flex h-8 shrink-0 items-center justify-center rounded-md bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90"
-        >
-          Upgrade ke Basic
-        </Link>
+        {!hideBilling && (
+          <Link
+            to="/langganan"
+            className="inline-flex h-8 shrink-0 items-center justify-center rounded-md bg-foreground px-3 text-xs font-semibold text-background transition-opacity hover:opacity-90"
+          >
+            Upgrade ke Plus
+          </Link>
+        )}
       </div>
     )
   }

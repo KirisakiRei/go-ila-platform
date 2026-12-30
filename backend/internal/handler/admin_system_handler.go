@@ -15,11 +15,12 @@ import (
 
 // AdminSystemHandler adalah pintu HTTP pengaturan sistem dan operasional.
 type AdminSystemHandler struct {
-	flags   service.AdminSystemService
-	ops     service.AdminSystemOps
-	public  service.PublicStatusService
-	discord service.AdminDiscordService
-	servers service.ServerMetricService
+	flags          service.AdminSystemService
+	ops            service.AdminSystemOps
+	public         service.PublicStatusService
+	discord        service.AdminDiscordService
+	servers        service.ServerMetricService
+	clientVersions service.AdminClientVersionService
 }
 
 // NewAdminSystemHandler merangkai handler sistem.
@@ -39,6 +40,12 @@ func (h *AdminSystemHandler) WithServerMetrics(serverSvc service.ServerMetricSer
 	return h
 }
 
+// WithClientVersions memasang layanan rekap versi klien (Desktop, MT5 EA, Android).
+func (h *AdminSystemHandler) WithClientVersions(svc service.AdminClientVersionService) *AdminSystemHandler {
+	h.clientVersions = svc
+	return h
+}
+
 // Register memasang route pengaturan dan operasional.
 // Ubah flag dan ubah mode dijaga superadmin lewat authz.SuperadminOnly.
 func (h *AdminSystemHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
@@ -48,6 +55,9 @@ func (h *AdminSystemHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 	g.GET("/system/brokers", guard(http.MethodGet, "/system/brokers", authz.SystemView), h.Brokers)
 	if h.servers != nil {
 		g.GET("/system/servers", guard(http.MethodGet, "/system/servers", authz.SystemView), h.Servers)
+	}
+	if h.clientVersions != nil {
+		g.GET("/system/client-versions", guard(http.MethodGet, "/system/client-versions", authz.SystemView), h.ClientVersions)
 	}
 	g.GET("/system/settings", guard(http.MethodGet, "/system/settings", authz.SystemSettings), h.Settings)
 	g.PUT("/system/settings/:key", guard(http.MethodPut, "/system/settings/:key", authz.SystemSettings), h.UpdateSetting)
@@ -118,6 +128,23 @@ func (h *AdminSystemHandler) Servers(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Monitoring server VPS", result)
+}
+
+// ClientVersions menangani GET /api/v1/admin/system/client-versions.
+func (h *AdminSystemHandler) ClientVersions(c *gin.Context) {
+	q := dto.AdminClientVersionQuery{
+		Pagination: parseAdminPagination(c),
+		ClientType: c.Query("client_type"),
+		Status:     c.Query("status"),
+		OnlineOnly: c.Query("online_only") == "true" || c.Query("online_only") == "1",
+		Search:     c.Query("q"),
+	}
+	result, meta, err := h.clientVersions.Report(c.Request.Context(), q)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OKWithMeta(c, "Ringkasan versi klien", result, meta)
 }
 
 // Settings menangani GET /api/v1/admin/system/settings.

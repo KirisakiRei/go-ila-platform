@@ -137,9 +137,10 @@ func TestPreviewForSymbolsMengabaikanStatusBatal(t *testing.T) {
 
 	sekarang := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 	signals := []model.Signal{
-		{SignalID: "s-batal", Symbol: "XAUUSD", Direction: "BULLISH", Status: model.SignalStatusCancelled, PublishedAt: sekarang.Add(-time.Hour)},
-		{SignalID: "s-tolak", Symbol: "EURUSD", Direction: "BEARISH", Status: model.SignalStatusRejected, PublishedAt: sekarang.Add(-time.Hour)},
-		{SignalID: "s-lewat", Symbol: "USTEC", Direction: "BULLISH", Status: model.SignalStatusSkipped, PublishedAt: sekarang.Add(-time.Hour)},
+		{SignalID: "s-batal", Symbol: "XAUUSD", StrategyVersion: "ila-2.0", Direction: "BULLISH", Status: model.SignalStatusCancelled, PublishedAt: sekarang.Add(-time.Hour)},
+		{SignalID: "s-tolak", Symbol: "EURUSD", StrategyVersion: "ila-2.0", Direction: "BEARISH", Status: model.SignalStatusRejected, PublishedAt: sekarang.Add(-time.Hour)},
+		{SignalID: "s-lewat", Symbol: "USTEC", StrategyVersion: "ila-2.0", Direction: "BULLISH", Status: model.SignalStatusSkipped, PublishedAt: sekarang.Add(-time.Hour)},
+		{SignalID: "s-exp", Symbol: "XAUUSD", StrategyVersion: "ila-2.0", Direction: "BULLISH", Status: model.SignalStatusExpired, PublishedAt: sekarang.Add(-30 * time.Minute)},
 	}
 	for i := range signals {
 		signals[i].Htf, signals[i].Ltf = "H4", "M15"
@@ -148,7 +149,7 @@ func TestPreviewForSymbolsMengabaikanStatusBatal(t *testing.T) {
 		}
 	}
 
-	rows, err := store.PreviewForSymbols(context.Background(), []string{"XAUUSD", "EURUSD", "USTEC"}, sekarang.Add(-7*24*time.Hour))
+	rows, err := store.PreviewForSymbols(context.Background(), []string{"XAUUSD", "EURUSD", "USTEC"}, sekarang.Add(-24*time.Hour))
 	if err != nil {
 		t.Fatalf("PreviewForSymbols error: %v", err)
 	}
@@ -166,20 +167,22 @@ func TestPreviewForSymbolsMengambilTerbaruPerSimbol(t *testing.T) {
 
 	sekarang := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 	signals := []model.Signal{
-		{SignalID: "x-lama", Symbol: "XAUUSD", Direction: "BEARISH", Status: model.SignalStatusExpired, PublishedAt: sekarang.Add(-3 * time.Hour)},
-		{SignalID: "x-baru", Symbol: "XAUUSD", Direction: "BULLISH", Status: model.SignalStatusOpportunity, PublishedAt: sekarang.Add(-30 * time.Minute)},
-		{SignalID: "e-baru", Symbol: "EURUSD", Direction: "BEARISH", Status: model.SignalStatusReadyToEntry, PublishedAt: sekarang.Add(-10 * time.Minute)},
-		// Terlalu tua untuk ringkasan halaman depan.
-		{SignalID: "tua", Symbol: "USTEC", Direction: "BULLISH", Status: model.SignalStatusExpired, PublishedAt: sekarang.Add(-30 * 24 * time.Hour)},
+		{SignalID: "x-lama", Symbol: "XAUUSD", StrategyVersion: "ila-2.0", Htf: "H4", Ltf: "M15", Direction: "BEARISH", Status: model.SignalStatusReadyToEntry, PublishedAt: sekarang.Add(-3 * time.Hour)},
+		{SignalID: "x-baru", Symbol: "XAUUSD", StrategyVersion: "ila-2.0", Htf: "H4", Ltf: "M15", Direction: "BULLISH", Status: model.SignalStatusOpportunity, PublishedAt: sekarang.Add(-30 * time.Minute)},
+		// Sinyal ILA 3.0 & non-Daily Cycle tidak boleh masuk preview publik.
+		{SignalID: "x-ila3", Symbol: "XAUUSD", StrategyVersion: "ila-3.0", Htf: "H4", Ltf: "M15", Direction: "BEARISH", Status: model.SignalStatusReadyToEntry, PublishedAt: sekarang.Add(-5 * time.Minute)},
+		{SignalID: "e-micro", Symbol: "EURUSD", StrategyVersion: "ila-2.0", Htf: "M15", Ltf: "M1", Direction: "BULLISH", Status: model.SignalStatusReadyToEntry, PublishedAt: sekarang.Add(-5 * time.Minute)},
+		{SignalID: "e-baru", Symbol: "EURUSD", StrategyVersion: "ila-2.0", Htf: "H4", Ltf: "M15", Direction: "BEARISH", Status: model.SignalStatusReadyToEntry, PublishedAt: sekarang.Add(-10 * time.Minute)},
+		// Terlalu tua (> 24 jam) untuk ringkasan halaman depan.
+		{SignalID: "tua", Symbol: "USTEC", StrategyVersion: "ila-2.0", Htf: "H4", Ltf: "M15", Direction: "BULLISH", Status: model.SignalStatusReadyToEntry, PublishedAt: sekarang.Add(-48 * time.Hour)},
 	}
 	for i := range signals {
-		signals[i].Htf, signals[i].Ltf = "H4", "M15"
 		if err := db.Create(&signals[i]).Error; err != nil {
 			t.Fatalf("membuat sinyal: %v", err)
 		}
 	}
 
-	rows, err := store.PreviewForSymbols(context.Background(), []string{"XAUUSD", "EURUSD", "USTEC"}, sekarang.Add(-7*24*time.Hour))
+	rows, err := store.PreviewForSymbols(context.Background(), []string{"XAUUSD", "EURUSD", "USTEC"}, sekarang.Add(-24*time.Hour))
 	if err != nil {
 		t.Fatalf("PreviewForSymbols error: %v", err)
 	}

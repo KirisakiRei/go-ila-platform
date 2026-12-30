@@ -106,7 +106,7 @@ describe('Filter jurnal eksekusi', () => {
 
     bungkus()
 
-    expect(await screen.findByLabelText('Akun Broker')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Akun Trading')).toBeInTheDocument()
     expect(screen.queryByLabelText('Rentang tanggal')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Export CSV/i })).not.toBeInTheDocument()
 
@@ -364,7 +364,7 @@ describe('Filter jurnal eksekusi', () => {
       </QueryClientProvider>,
     )
 
-    const select = screen.getAllByLabelText('Akun Broker')[0]!
+    const select = screen.getAllByLabelText('Akun Trading')[0]!
     await waitFor(async () => {
       if (select.getAttribute('aria-expanded') !== 'true') {
         await pengguna.click(select)

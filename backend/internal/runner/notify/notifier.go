@@ -8,6 +8,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ila/backend/internal/model"
@@ -35,6 +36,10 @@ type MessageRecorder interface {
 	Simpan(ctx context.Context, pesan *model.TelegramMessage) error
 }
 
+// defaultQueueCapacity memberi ruang burst >= 300 user serentak lintas beberapa sinyal
+// tanpa membuang notifikasi namun tetap ringan di memori (~256 KB).
+const defaultQueueCapacity = 2048
+
 // Notifier mengirim notifikasi lewat antrean.
 type Notifier struct {
 	users    UserLookup
@@ -43,6 +48,7 @@ type Notifier struct {
 	logger   *slog.Logger
 	queue    chan job
 	recorder MessageRecorder
+	dropped  atomic.Uint64
 	wg       sync.WaitGroup
 }
 
@@ -68,7 +74,7 @@ func New(users UserLookup, claims ClaimCheck, tg *telegram.Client, recorder Mess
 		claims:   claims,
 		tg:       tg,
 		logger:   logger,
-		queue:    make(chan job, 256),
+		queue:    make(chan job, defaultQueueCapacity),
 		recorder: recorder,
 	}
 
@@ -100,9 +106,19 @@ func (n *Notifier) EnqueueSignal(userID, messageKey, signalID string, build func
 	select {
 	case n.queue <- job{userID: userID, messageKey: messageKey, signalID: signalID, build: build}:
 	default:
+		dropped := n.dropped.Add(1)
 		n.logger.Warn("antrean notifikasi penuh, pesan dilewati",
-			"user_id", userID, "message_key", messageKey)
+			"user_id", userID, "message_key", messageKey,
+			"queue_len", len(n.queue), "queue_cap", cap(n.queue), "dropped_total", dropped)
 	}
+}
+
+// DroppedCount melaporkan total pesan yang pernah terbuang karena antrean penuh.
+func (n *Notifier) DroppedCount() uint64 {
+	if n == nil {
+		return 0
+	}
+	return n.dropped.Load()
 }
 
 func (n *Notifier) worker() {

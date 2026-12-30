@@ -18,4 +18,4 @@ Fakta tetap berikut selalu berlaku untuk seluruh diskusi di Discord komunitas:
    - Setiap pair terikat pada feed resmi (`FOREXCOM`, `OANDA`, `BINANCE`, `BINANCE_FUTURES`, dll.) agar analisa candle identik dengan engine.
    - Jika ada call di `#ila-signals` dari strategi lain (`ila-3.0`), data faktualnya (entry/SL/TP/status) tetap boleh dibacakan dari tool, namun bedah teori mendalam di asisten ini fokus pada aturan **New ILA 2.0**.
 4. **Target Standar New ILA 2.0**:
-   - Entry di close candle konfirmasi CISD, SL di puncak/dasar rangkaian CISD, target standar **RR 1:2**.
+   - Entry di close candle konfirmasi CISD, SL di puncak (short) atau dasar (long) sapuan ERL yang hanya pindah jika terlewati sebelum konfirmasi, level CISD di open candle pertama rangkaian pembentuk acuan SL, dan target standar **RR 1:2**.

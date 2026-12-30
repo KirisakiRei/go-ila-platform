@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { ScrollToTop } from '@/app/ScrollToTop'
+import AboutPage from '@/pages/public/AboutPage'
 import { PublicContentPage } from '@/pages/public/ContentPage'
 import FeaturesPage from '@/pages/public/FeaturesPage'
 import LegalCenterPage from '@/pages/public/legal/LegalCenterPage'
@@ -131,7 +132,7 @@ describe('Halaman publik berbasis konten server', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('merender FeaturesPage langsung dari kode dengan komponen interaktif, link disclaimer risiko, dan tanpa jaminan hasil', async () => {
+  it('merender FeaturesPage langsung dari kode dengan 3 pilar utama, preview ILA AI interaktif, FAQ standby 24 jam, dan link disclaimer risiko', async () => {
     const pageSpy = vi.spyOn(publicContentApi, 'page')
     vi.spyOn(publicContentApi, 'status').mockResolvedValue({
       mode: 'normal',
@@ -146,16 +147,26 @@ describe('Halaman publik berbasis konten server', () => {
         next_change_pair: { wib: '05:00 WIB', ny: '17:00 NY', utc: '22:00 UTC' },
       },
       invite_only: true,
+      social_links: {
+        discord: 'https://discord.gg/imaginary-liquidity',
+        x: '',
+        telegram: '',
+      },
     })
 
     renderWithProviders(<FeaturesPage />, '/fitur')
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'From radar to protected order.',
+      'Signals, Auto Trade, and AI.',
     )
     expect(pageSpy).not.toHaveBeenCalled()
 
-    // Interaksi tab Radar Cycle (Scalping -> Micro M15/M1).
+    // Tiga pilar utama hadir sebagai heading section yang jelas.
+    expect(screen.getByRole('heading', { level: 2, name: 'ILA Signal' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'ILA Auto Trade' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'ILA AI' })).toBeInTheDocument()
+
+    // Interaksi tab ILA Signal (Scalping -> Micro M15/M1).
     fireEvent.click(screen.getByRole('tab', { name: 'Scalping' }))
     expect(screen.getByText('Micro')).toBeInTheDocument()
 
@@ -163,9 +174,26 @@ describe('Halaman publik berbasis konten server', () => {
     fireEvent.click(screen.getByRole('button', { name: /Execute 0\.25 lot/i }))
     expect(screen.getByText(/Order sent to MT5/i)).toBeInTheDocument()
 
-    // Interaksi tab Jurnal -> Unexecuted.
-    fireEvent.click(screen.getByRole('tab', { name: 'Unexecuted' }))
+    // Interaksi ILA AI: ganti pertanyaan + pindah tab ke Discord ILA AI.
+    fireEvent.click(screen.getByRole('button', { name: /Lot size for \$2,000/i }))
+    expect(screen.getByText('0.02 lot')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Discord ILA AI' }))
+    expect(await screen.findByRole('link', { name: /Join Discord/i })).toHaveAttribute(
+      'href',
+      'https://discord.gg/imaginary-liquidity',
+    )
+
+    // Interaksi tab Jurnal -> When offline.
+    fireEvent.click(screen.getByRole('tab', { name: 'When offline' }))
     expect(screen.getByText(/Connector offline/i)).toBeInTheDocument()
+
+    // FAQ accordion editorial: item pertama MT5 EA 24 jam default terbuka & bisa di-toggle.
+    const faqTrigger = screen.getByRole('button', {
+      name: /Does the MT5 EA need my PC or laptop to stay on 24 hours\?/i,
+    })
+    expect(faqTrigger).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(faqTrigger)
+    expect(faqTrigger).toHaveAttribute('aria-expanded', 'false')
 
     // Link ke halaman Disclaimer Risiko dan Pusat Bantuan dapat diklik.
     const riskLink = screen.getByRole('link', { name: /Trading Risk Disclaimer/i })
@@ -175,19 +203,78 @@ describe('Halaman publik berbasis konten server', () => {
       '/bantuan/risiko-proteksi',
     )
 
-    // Beralih ke Bahasa Indonesia tanpa fetch CMS dan tanpa jaminan hasil.
+    // Beralih ke Bahasa Indonesia tanpa fetch CMS, pakai gaya "kamu", dan tanpa jaminan hasil.
     act(() => {
       setPublicLang('id')
     })
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Dari radar sampai order terproteksi.',
+      'Sinyal, Auto Trade, dan AI.',
     )
+    expect(
+      screen.getByText(/Apakah MT5 EA harus standby 24 jam di PC atau laptop\?/i),
+    ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Disclaimer Risiko Trading/i })).toHaveAttribute(
       'href',
       '/legal/risk',
     )
     expect(screen.queryByText(/profit pasti/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/dijamin untung/i)).not.toBeInTheDocument()
+  })
+
+  it('merender AboutPage editorial langsung dari kode dengan prinsip batas tegas, kontak resmi, dan shared Risk Disclaimer', async () => {
+    const pageSpy = vi.spyOn(publicContentApi, 'page')
+    vi.spyOn(publicContentApi, 'status').mockResolvedValue({
+      mode: 'normal',
+      message: '',
+      server_time: '2026-11-08T12:00:00Z',
+      time_pair: { wib: '19:00 WIB', ny: '07:00 NY', utc: '12:00 UTC' },
+      market: {
+        open: true,
+        label: 'Buka',
+        next_change: '2026-11-08T22:00:00Z',
+        next_label: 'Tutup',
+        next_change_pair: { wib: '05:00 WIB', ny: '17:00 NY', utc: '22:00 UTC' },
+      },
+      invite_only: false,
+      social_links: {
+        discord: 'https://discord.gg/imaginary-liquidity',
+        x: '',
+        telegram: '',
+      },
+    })
+
+    renderWithProviders(<AboutPage />, '/tentang')
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'What is Imaginary Liquidity?',
+    )
+    expect(pageSpy).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { level: 2, name: /Why we built ILA/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: /What we stand for, and what we never do\./i,
+      }),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('link', { name: /Official Imaginary Liquidity Discord/i }),
+    ).toHaveAttribute('href', 'https://discord.gg/imaginary-liquidity')
+    expect(screen.getByRole('link', { name: 'support@ilatrading.com' })).toHaveAttribute(
+      'href',
+      'mailto:support@ilatrading.com',
+    )
+    expect(screen.getAllByRole('link', { name: /Trading Risk Disclaimer/i })[0]).toHaveAttribute(
+      'href',
+      '/legal/risk',
+    )
+
+    act(() => {
+      setPublicLang('id')
+    })
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Apa itu Imaginary Liquidity?',
+    )
+    expect(screen.getByRole('heading', { level: 2, name: 'Kenapa kami membangun ILA' })).toBeInTheDocument()
   })
 })
 

@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -42,9 +43,17 @@ type Provider interface {
 var tvMsgRegex = regexp.MustCompile(`~m~\d+~m~`)
 
 // TradingViewProvider membaca candle dari websocket TradingView.
+// Secara bawaan memakai pool koneksi persisten bermultipleks agar puluhan
+// simbol/timeframe hanya membuka 2-4 koneksi WS alih-alih 1 WS per permintaan.
 type TradingViewProvider struct {
-	wsURL   string
-	headers http.Header
+	wsURL            string
+	headers          http.Header
+	multiplexEnabled bool
+	poolMaxConns     int
+	poolMaxSessions  int
+
+	poolMu sync.Mutex
+	pool   *tvConnPool
 }
 
 // NewTradingViewProvider menyiapkan klien feed TradingView.
@@ -54,8 +63,9 @@ func NewTradingViewProvider() *TradingViewProvider {
 	headers.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 
 	return &TradingViewProvider{
-		wsURL:   "wss://data.tradingview.com/socket.io/websocket?from=chart%2F",
-		headers: headers,
+		wsURL:            "wss://data.tradingview.com/socket.io/websocket?from=chart%2F",
+		headers:          headers,
+		multiplexEnabled: envBoolDefault("TV_WS_MULTIPLEX_ENABLED", true),
 	}
 }
 
@@ -220,7 +230,25 @@ func (p *TradingViewProvider) FetchCandles(ctx context.Context, symbol, feed, ti
 	}
 
 	tvSymbol := MapSymbol(symbol, feed)
+	if p.multiplexEnabled {
+		candles, err := p.fetchPooled(ctx, tvSymbol, resolution, limit)
+		if err == nil {
+			return candles, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		// Bila koneksi pool putus atau 1 sesi timeout di tengah pembacaan, coba ulang 1x
+		// dengan koneksi baru agar permintaan tidak gagal sesaat.
+		if errors.Is(err, errTVConnClosed) || errors.Is(err, errTVReadTimeout) {
+			return p.fetchEphemeral(ctx, tvSymbol, resolution, limit)
+		}
+		return nil, err
+	}
+	return p.fetchEphemeral(ctx, tvSymbol, resolution, limit)
+}
 
+func (p *TradingViewProvider) fetchEphemeral(ctx context.Context, tvSymbol, resolution string, limit int) ([]Candle, error) {
 	dialer := websocket.DefaultDialer
 	conn, _, err := dialer.DialContext(ctx, p.wsURL, p.headers)
 	if err != nil {
@@ -240,6 +268,8 @@ func (p *TradingViewProvider) FetchCandles(ctx context.Context, symbol, feed, ti
 	// Batas waktu per baca, bukan batas total: selama feed masih mengirim
 	// pesan, koneksi tidak diputus.
 	const batasBaca = 12 * time.Second
+
+	var fallbackDU []Candle
 
 	for {
 		select {
@@ -279,6 +309,14 @@ func (p *TradingViewProvider) FetchCandles(ctx context.Context, symbol, feed, ti
 				return nil, fmt.Errorf("simbol %s tidak tersedia pada feed (%s)", tvSymbol, tvErrorText(raw))
 			case "series_error", "critical_error", "protocol_error":
 				return nil, fmt.Errorf("feed menolak permintaan %s (%s)", tvSymbol, tvErrorText(raw))
+			case "series_completed":
+				if len(fallbackDU) > 0 {
+					if len(fallbackDU) > limit {
+						fallbackDU = fallbackDU[len(fallbackDU)-limit:]
+					}
+					return fallbackDU, nil
+				}
+				continue
 			}
 
 			if method != "timescale_update" && method != "du" {
@@ -287,6 +325,13 @@ func (p *TradingViewProvider) FetchCandles(ctx context.Context, symbol, feed, ti
 
 			candles, ok := parseBars(raw)
 			if !ok || len(candles) == 0 {
+				continue
+			}
+			// Paket "du" dapat berisi 1 bar live yang sedang terbentuk sebelum
+			// "timescale_update" memuat seluruh seri historis. Jangan kembalikan
+			// secara prematur ketika caller meminta banyak bar.
+			if method == "du" && limit > 1 && len(candles) < limit {
+				fallbackDU = candles
 				continue
 			}
 			if len(candles) > limit {

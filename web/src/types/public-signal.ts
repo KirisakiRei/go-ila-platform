@@ -20,6 +20,10 @@ export type PublicMarketState = {
 export type PublicSignalSnapshot = {
   /** BULLISH atau BEARISH. */
   direction: string
+  /** Label strategi sumber sinyal, mis. "ILA 2.0". */
+  strategy?: string
+  /** Label siklus timeframe, mis. "Daily Cycle". */
+  cycle?: string
   /** Rentang waktu sumber sinyal, mis. H4 dan M15. Kosong berarti belum diketahui. */
   htf: string
   ltf: string

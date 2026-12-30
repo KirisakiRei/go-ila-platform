@@ -19,6 +19,8 @@ export function PublicHero({
   actions,
   aside,
   tone = 'light',
+  align = 'left',
+  maxWidthClass = 'max-w-6xl',
 }: {
   eyebrow: string
   title: ReactNode
@@ -26,8 +28,11 @@ export function PublicHero({
   actions?: ReactNode
   aside?: ReactNode
   tone?: 'light' | 'dark'
+  align?: 'left' | 'center'
+  maxWidthClass?: string
 }) {
   const isDark = tone === 'dark'
+  const isCentered = align === 'center' && !aside
 
   return (
     <header
@@ -42,13 +47,20 @@ export function PublicHero({
         style={{
           background: isDark
             ? 'radial-gradient(60% 50% at 18% 0%, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0) 100%)'
-            : 'radial-gradient(70% 60% at 85% 0%, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 100%)',
+            : isCentered
+              ? 'radial-gradient(60% 55% at 50% 0%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0) 100%)'
+              : 'radial-gradient(70% 60% at 85% 0%, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 100%)',
         }}
       />
 
-      <div className="relative mx-auto w-full max-w-6xl px-4 pt-10 pb-16 sm:px-6 sm:pt-14 sm:pb-20">
-        <div className="grid gap-10 lg:grid-cols-12 lg:items-end">
-          <div className="lg:col-span-7">
+      <div
+        className={cn(
+          'relative mx-auto w-full px-4 pt-10 pb-14 sm:px-6 sm:pt-14 sm:pb-16 lg:px-10',
+          maxWidthClass,
+        )}
+      >
+        {isCentered ? (
+          <div className="mx-auto max-w-2xl text-center">
             <p
               className={cn(
                 'text-[11px] font-semibold uppercase tracking-[0.18em]',
@@ -57,22 +69,49 @@ export function PublicHero({
             >
               {eyebrow}
             </p>
-            <h1 className="mt-4 text-balance text-[2rem] font-semibold leading-[1.08] tracking-tight sm:text-[2.5rem] lg:text-[2.75rem]">
+            <h1 className="mt-4 text-balance text-[2rem] font-semibold leading-[1.08] tracking-tight sm:text-[2.5rem] lg:text-[2.85rem]">
               {title}
             </h1>
             <p
               className={cn(
-                'mt-5 max-w-xl text-[15px] leading-relaxed',
+                'mx-auto mt-4 max-w-xl text-[15px] leading-relaxed sm:text-[16px]',
                 isDark ? 'text-zinc-300' : 'text-[#52525b]',
               )}
             >
               {description}
             </p>
-            {actions && <div className="mt-8 flex flex-wrap items-center gap-3">{actions}</div>}
+            {actions && (
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-3">{actions}</div>
+            )}
           </div>
+        ) : (
+          <div className="grid gap-10 lg:grid-cols-12 lg:items-end">
+            <div className="lg:col-span-7">
+              <p
+                className={cn(
+                  'text-[11px] font-semibold uppercase tracking-[0.18em]',
+                  isDark ? 'text-zinc-400' : 'text-[#71717a]',
+                )}
+              >
+                {eyebrow}
+              </p>
+              <h1 className="mt-4 text-balance text-[2rem] font-semibold leading-[1.08] tracking-tight sm:text-[2.5rem] lg:text-[2.75rem]">
+                {title}
+              </h1>
+              <p
+                className={cn(
+                  'mt-5 max-w-xl text-[15px] leading-relaxed',
+                  isDark ? 'text-zinc-300' : 'text-[#52525b]',
+                )}
+              >
+                {description}
+              </p>
+              {actions && <div className="mt-8 flex flex-wrap items-center gap-3">{actions}</div>}
+            </div>
 
-          {aside && <div className="lg:col-span-5">{aside}</div>}
-        </div>
+            {aside && <div className="lg:col-span-5">{aside}</div>}
+          </div>
+        )}
       </div>
     </header>
   )

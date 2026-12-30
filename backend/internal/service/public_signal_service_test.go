@@ -142,6 +142,9 @@ func TestPreviewTidakMemuatParameterHarga(t *testing.T) {
 	if xau == nil || xau.Signal == nil {
 		t.Fatal("sinyal XAUUSD tidak ikut pada ringkasan")
 	}
+	if xau.Signal.Strategy != "ILA 2.0" || xau.Signal.Cycle != "Daily Cycle" {
+		t.Errorf("strategy/cycle = %q / %q; ingin ILA 2.0 / Daily Cycle", xau.Signal.Strategy, xau.Signal.Cycle)
+	}
 
 	// Diperiksa dari JSON yang benar-benar dikirim server: nama medan apa pun
 	// yang mengandung harga, kerugian, target, atau rasio langsung menggagalkan

@@ -68,8 +68,24 @@ type emailAccountService struct {
 	audit interface {
 		Record(ctx context.Context, entry *model.AuditLog) error
 	}
-	baseURL string
-	now     func() time.Time
+	baseURL         string
+	billingHideDays func(context.Context) int
+	now             func() time.Time
+}
+
+// SetBillingHideDaysReader menyelaraskan ambang banner pengingat perpanjangan
+// dengan flag BILLING_HIDE_UNTIL_DAYS_LEFT (mis. H-3 selama masa promo awal).
+func (s *emailAccountService) SetBillingHideDaysReader(fn func(context.Context) int) {
+	s.billingHideDays = fn
+}
+
+// SetEmailAccountBillingHideDaysReader memasang pembaca ambang hari billing pada EmailAccountService.
+func SetEmailAccountBillingHideDaysReader(svc EmailAccountService, fn func(context.Context) int) {
+	if setter, ok := svc.(interface {
+		SetBillingHideDaysReader(func(context.Context) int)
+	}); ok {
+		setter.SetBillingHideDaysReader(fn)
+	}
 }
 
 // NewEmailAccountService merangkai layanan alur akun.

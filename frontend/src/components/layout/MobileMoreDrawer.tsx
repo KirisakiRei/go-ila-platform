@@ -115,8 +115,8 @@ export function MobileMoreDrawer({
             />
             <MobileMenuRow
               icon={Wallet}
-              label="Akun Broker"
-              description="Koneksi broker, risiko, & pengaturan pair per akun"
+              label="Akun Trading"
+              description="Koneksi MT5/broker, risiko, & pengaturan pair per akun"
               onClick={() => go('/akun')}
             />
           </MobileMenuGroup>

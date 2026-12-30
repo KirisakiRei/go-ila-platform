@@ -109,3 +109,66 @@ func TestSignalQueueBerhentiBersih(t *testing.T) {
 		t.Fatal("pop tidak terbangun saat antrean dihentikan")
 	}
 }
+
+// TestSignalWorkersIsolateILA2FromILA3Flood membuktikan bahwa seluruh pekerja
+// ILA 3.0 yang macet tidak pernah menahan eksekusi antrean ILA 2.0.
+func TestSignalWorkersIsolateILA2FromILA3Flood(t *testing.T) {
+	svc := &Service{
+		antreanILA2: newSignalQueue(16),
+		antreanILA3: newSignalQueue(16),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	workersDone := make(chan struct{})
+	go func() {
+		defer close(workersDone)
+		svc.RunSignalWorkers(ctx)
+	}()
+
+	// Penuhi seluruh worker ILA 3.0 dengan pekerjaan yang menahan worker.
+	releaseILA3 := make(chan struct{})
+	ila3Started := make(chan struct{}, SignalWorkers)
+	q3, lane3 := svc.antreanUntuk("ila-3.0")
+	if lane3 != strategyLaneILA3 {
+		t.Fatalf("lane = %q, ingin %q", lane3, strategyLaneILA3)
+	}
+	for i := 0; i < SignalWorkers+4; i++ {
+		idx := i
+		q3.push(PrioritasSiap, func() {
+			if idx < SignalWorkers {
+				ila3Started <- struct{}{}
+			}
+			<-releaseILA3
+		})
+	}
+	for i := 0; i < SignalWorkers; i++ {
+		select {
+		case <-ila3Started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("worker ILA 3.0 tidak mulai")
+		}
+	}
+
+	// Dorong sinyal ke lane ILA 2.0: wajib langsung selesai meski ILA 3.0 macet total.
+	ila2Done := make(chan struct{})
+	q2, lane2 := svc.antreanUntuk("ila-2.0")
+	if lane2 != strategyLaneILA2 {
+		t.Fatalf("lane = %q, ingin %q", lane2, strategyLaneILA2)
+	}
+	q2.push(PrioritasSiap, func() { close(ila2Done) })
+
+	select {
+	case <-ila2Done:
+	case <-time.After(300 * time.Millisecond):
+		close(releaseILA3)
+		cancel()
+		t.Fatal("sinyal ILA 2.0 ikut tertahan oleh banjir/macet di lane ILA 3.0")
+	}
+
+	close(releaseILA3)
+	cancel()
+	select {
+	case <-workersDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RunSignalWorkers tidak berhenti bersih")
+	}
+}

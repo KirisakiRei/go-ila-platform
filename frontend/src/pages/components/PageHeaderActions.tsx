@@ -8,7 +8,7 @@ import { Button } from '@/components/ui'
 export function PageHeaderActions() {
   return (
     <Button asChild variant="outline" size="sm">
-      <Link to="/akun">Kelola akun broker</Link>
+      <Link to="/akun">Kelola akun trading</Link>
     </Button>
   )
 }

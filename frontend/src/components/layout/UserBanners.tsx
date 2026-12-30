@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ArrowRight, X } from 'lucide-react'
 import { accountFlowApi } from '@/lib/auth-api'
+import { useSafeBillingHidden } from '@/lib/billing-visibility'
 import { publicContentApi } from '@/lib/system-api'
 import { Alert } from '@/components/ui'
 
@@ -21,12 +22,13 @@ function readDismissedIds(): string[] {
 /**
  * UserBanners menampilkan pemberitahuan di atas konten dashboard.
  *
- * Menampilkan pengingat perpanjangan langganan (H-7 / masa tenggang / berakhir)
+ * Menampilkan pengingat perpanjangan langganan (H-7 atau H-N sesuai flag / masa tenggang / berakhir)
  * dengan tautan langsung ke checkout, serta pengumuman aktif dari platform.
  */
 export function UserBanners() {
   const banner = useQuery({ queryKey: ['me', 'banner'], queryFn: accountFlowApi.banner })
   const announcements = useQuery({ queryKey: ['public', 'announcements'], queryFn: publicContentApi.announcements })
+  const hideBilling = useSafeBillingHidden()
   const [dismissedIds, setDismissedIds] = useState<string[]>(readDismissedIds)
 
   const dismissAnnouncement = (id: string) => {
@@ -41,7 +43,7 @@ export function UserBanners() {
     })
   }
 
-  const showSubscriptionBanner = Boolean(banner.data && banner.data.state !== 'normal')
+  const showSubscriptionBanner = Boolean(!hideBilling && banner.data && banner.data.state !== 'normal')
   const announcementItems = (announcements.data ?? []).filter(
     (item) => !dismissedIds.includes(String(item.id)),
   )

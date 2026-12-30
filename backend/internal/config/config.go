@@ -118,6 +118,11 @@ type Config struct {
 	LaunchAt string
 	// PreRegisterCouponCode adalah kode kupon gratis 1 bulan untuk pendaftar pra-peluncuran.
 	PreRegisterCouponCode string
+	// BillingHideUntilDaysLeft menyembunyikan menu Langganan & checkout berbayar sementara
+	// hingga sisa masa aktif <= N hari (0 = nonaktif / tampil penuh).
+	BillingHideUntilDaysLeft int
+	// LaunchPromoCouponCode adalah kode kupon gratis fase Open wajib Discord (kosong/OFF = nonaktif).
+	LaunchPromoCouponCode string
 
 	// MasterKey membungkus kunci per user; wajib untuk kredensial broker.
 	MasterKey        string
@@ -258,8 +263,8 @@ func Load(service string) (*Config, error) {
 		DBMaxOpenConns:       envInt("DB_MAX_OPEN_CONNS", 20),
 		DBConnMaxLife:        envDuration("DB_CONN_MAX_LIFETIME", time.Hour),
 		DBAutoMigrate:        envBool("DB_AUTO_MIGRATE", false),
-		StreamMaxStreams:     envInt("STREAM_MAX_STREAMS", 16),
-		StreamMaxSubscribers: envInt("STREAM_MAX_SUBSCRIBERS", 128),
+		StreamMaxStreams:     envInt("STREAM_MAX_STREAMS", 32),
+		StreamMaxSubscribers: envInt("STREAM_MAX_SUBSCRIBERS", 384),
 		JWTSecret:            env("JWT_SECRET", ""),
 		JWTExpiry:            envDuration("JWT_EXPIRY", 12*time.Hour),
 		AllowedOrigins:       envList("ALLOWED_ORIGINS", []string{"http://localhost:3000"}),
@@ -300,6 +305,8 @@ func Load(service string) (*Config, error) {
 		AccessMode:                   env("ACCESS_MODE", ""),
 		LaunchAt:                     env("LAUNCH_AT", "2027-01-01T00:00:00+07:00"),
 		PreRegisterCouponCode:        env("PRE_REGISTER_COUPON_CODE", "LAUNCH2027"),
+		BillingHideUntilDaysLeft:     clampInt(envInt("BILLING_HIDE_UNTIL_DAYS_LEFT", 0), 0, 31),
+		LaunchPromoCouponCode:        env("LAUNCH_PROMO_COUPON_CODE", ""),
 		AutoExecute:                  envBool("AUTO_EXECUTE", false),
 		MasterKey:                    env("MASTER_KEY", ""),
 		MasterKeyVersion:             envInt("MASTER_KEY_VERSION", 1),

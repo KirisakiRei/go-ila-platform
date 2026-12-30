@@ -27,12 +27,13 @@ type retryJob struct {
 
 // apiClient adalah 1 singleton HTTP client ber-keep-alive ke server Rekavia.
 type apiClient struct {
-	baseURL    string
-	token      string
-	deviceID   string
-	devName    string
-	clientType string
-	http       *http.Client
+	baseURL       string
+	token         string
+	deviceID      string
+	devName       string
+	clientType    string
+	clientVersion string
+	http          *http.Client
 
 	retryMu sync.Mutex
 	retries []retryJob
@@ -49,11 +50,12 @@ func newAPIClient(baseURL, token, deviceID, devName, clientType string) *apiClie
 		TLSHandshakeTimeout: 5 * time.Second,
 	}
 	return &apiClient{
-		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		token:      strings.TrimSpace(token),
-		deviceID:   strings.TrimSpace(deviceID),
-		devName:    strings.TrimSpace(devName),
-		clientType: strings.TrimSpace(clientType),
+		baseURL:       strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		token:         strings.TrimSpace(token),
+		deviceID:      strings.TrimSpace(deviceID),
+		devName:       strings.TrimSpace(devName),
+		clientType:    strings.TrimSpace(clientType),
+		clientVersion: desktopClientVersion,
 		http: &http.Client{
 			Timeout:   10 * time.Second,
 			Transport: transport,
@@ -85,7 +87,11 @@ func (c *apiClient) headers() http.Header {
 	h.Set("Accept", "application/json")
 	h.Set("X-Device-Id", c.deviceID)
 	h.Set("X-Client-Type", c.clientType)
-	h.Set("X-Client-Version", desktopClientVersion)
+	ver := c.clientVersion
+	if ver == "" {
+		ver = desktopClientVersion
+	}
+	h.Set("X-Client-Version", ver)
 	if c.devName != "" {
 		h.Set("X-Device-Name", c.devName)
 	}

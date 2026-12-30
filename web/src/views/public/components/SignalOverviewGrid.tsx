@@ -2,7 +2,6 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { publicContentApi } from '@/lib/system-api'
-import { formatRelativeTime } from '@/lib/format'
 import { pickLang, usePublicLang } from '@/lib/public-lang'
 import { SignalOverviewCard, SignalOverviewCardSkeleton } from './SignalOverviewCards'
 import { useInView } from './use-in-view'
@@ -10,16 +9,13 @@ import { useInView } from './use-in-view'
 /**
  * Ringkasan pantauan pasar untuk halaman publik.
  *
- * Menampilkan tiga instrumen utama. Bila belum ada sinyal, kartu tetap tampil
- * dengan keterangan "sedang dipantau" — bukan pesan galat dan bukan ruang
- * kosong, karena keadaan itu normal dan tidak boleh terlihat seperti halaman
- * yang rusak.
+ * Menampilkan tiga instrumen utama dari strategi ILA 2.0 Daily Cycle. Bila belum
+ * ada sinyal aktif, kartu tetap tampil dalam status dipantau agar grid tidak
+ * terlihat rusak atau kosong.
  */
 
-/** Simbol yang dipantau, sekaligus urutan tampilannya. */
 const SYMBOL_DIPANTAU = ['XAUUSD', 'EURUSD', 'NAS100'] as const
 
-/** Grid tiga kolom di layar lebar, dua di tablet, satu di ponsel. */
 const GRID = 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3'
 
 export function SignalOverviewGrid() {
@@ -28,9 +24,8 @@ export function SignalOverviewGrid() {
   const preview = useQuery({
     queryKey: ['public', 'signal-preview'],
     queryFn: () => publicContentApi.signalPreview([...SYMBOL_DIPANTAU]),
-    // Ringkasan boleh sedikit tertinggal; menahan permintaan ulang menahan
-    // beban pada API publik yang dibatasi per alamat IP.
     staleTime: 60_000,
+    refetchInterval: 60_000,
     refetchOnWindowFocus: false,
   })
 
@@ -48,8 +43,6 @@ export function SignalOverviewGrid() {
     )
   }
 
-  // Galat tidak ditampilkan sebagai pesan teknis. Pengunjung tetap melihat
-  // tiga instrumen yang dipantau, hanya tanpa keterangan waktu.
   const data = preview.data
   const marketOpen = data?.market.open ?? false
   const rawMarketLabel = data?.market.label
@@ -72,7 +65,7 @@ export function SignalOverviewGrid() {
         }))
 
   return (
-    <div ref={gridRef} className="space-y-3">
+    <div ref={gridRef} className="space-y-3.5">
       <div className={GRID}>
         {items.map((item, i) => (
           <div
@@ -92,18 +85,12 @@ export function SignalOverviewGrid() {
         ))}
       </div>
 
-      <p className="text-[11px] text-[#71717a]">
-        {data
-          ? pickLang(
-              lang,
-              `Updated ${formatRelativeTime(data.generated_at, undefined, 'en')} · Showing live market bias. Full execution details are available in the dashboard.`,
-              `Diperbarui ${formatRelativeTime(data.generated_at, undefined, 'id')} · Menampilkan arah pasar terkini. Parameter eksekusi lengkap tersedia di dashboard.`,
-            )
-          : pickLang(
-              lang,
-              'Showing live market bias. Full execution details are available in the dashboard.',
-              'Menampilkan arah pasar terkini. Parameter eksekusi lengkap tersedia di dashboard.',
-            )}
+      <p className="text-[12px] text-[#71717a]">
+        {pickLang(
+          lang,
+          'Filtered to ILA 2.0 Daily Cycle and refreshed every 60 seconds. Full trade parameters are available in the dashboard.',
+          'Menampilkan arah ILA 2.0 Daily Cycle, diperbarui otomatis tiap 60 detik. Parameter eksekusi lengkap tersedia di dashboard.',
+        )}
       </p>
     </div>
   )

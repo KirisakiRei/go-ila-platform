@@ -9,7 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +26,7 @@ import (
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 	"ila/backend/internal/snapshot"
+	"ila/backend/internal/telegram"
 	"ila/backend/internal/timezone"
 	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/cryptox"
@@ -107,6 +113,40 @@ type cachedConnectorAccess struct {
 	expires time.Time
 }
 
+type zeroOpenObservation struct {
+	firstSeen time.Time
+	count     int
+}
+
+type connectorStateSnapshot struct {
+	balance   float64
+	equity    float64
+	currency  string
+	openCount int
+	writtenAt time.Time
+}
+
+const (
+	authCacheSweepInterval      = 2 * time.Minute
+	authCacheSweepThreshold     = 512
+	heartbeatStateWriteInterval = 60 * time.Second
+	heartbeatAccountVerifyStep  = 5 * time.Minute
+)
+
+type connectorManifestEntry struct {
+	Version string `json:"version"`
+	Notes   string `json:"notes"`
+}
+
+// ConnectorUpdateNotifierDeps menyediakan dependensi opsional untuk memberi tahu
+// user (via Desktop Toast & Telegram) ketika EA MT5 atau Desktop App mereka usang.
+type ConnectorUpdateNotifierDeps struct {
+	DownloadsDir string
+	NotifRepo    repository.NotificationRepository
+	Telegram     *telegram.Client
+	AppURL       string
+}
+
 type connectorService struct {
 	repo                repository.ConnectorRepository
 	users               UserRepository
@@ -126,11 +166,25 @@ type connectorService struct {
 	vpsHealth           VPSSlotHealthReader
 	signalLookup        func(ctx context.Context, signalID string) (*model.Signal, error)
 	candleFetcher       snapshot.CandleFetcher
+	updateDownloadsDir  string
+	updateNotifRepo     repository.NotificationRepository
+	updateTelegram      *telegram.Client
+	updateAppURL        string
 	clock               func() time.Time
 	authCacheTTL        time.Duration
-	cacheMu             sync.Mutex
+	authCacheMu         sync.RWMutex
 	accountCache        map[string]cachedConnectorAccount
 	accessCache         map[string]cachedConnectorAccess
+	lastAccountSweep    time.Time
+	lastAccessSweep     time.Time
+	streakMu            sync.Mutex
+	zeroOpenStreak      map[string]zeroOpenObservation
+	lastAccountState    map[string]connectorStateSnapshot
+	lastAccountFieldAt  map[string]time.Time
+	manifestMu          sync.RWMutex
+	manifestCache       map[string]connectorManifestEntry
+	manifestCacheUntil  time.Time
+	updateAlerted       map[string]bool
 }
 
 func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
@@ -159,6 +213,10 @@ func NewConnectorService(deps ConnectorServiceDeps) ConnectorService {
 		authCacheTTL:        deps.AuthCacheTTL,
 		accountCache:        make(map[string]cachedConnectorAccount),
 		accessCache:         make(map[string]cachedConnectorAccess),
+		zeroOpenStreak:      make(map[string]zeroOpenObservation),
+		lastAccountState:    make(map[string]connectorStateSnapshot),
+		lastAccountFieldAt:  make(map[string]time.Time),
+		updateAlerted:       make(map[string]bool),
 	}
 }
 
@@ -190,6 +248,17 @@ func SetConnectorSnapshotter(
 func SetConnectorShowcaseObserver(target ConnectorService, observer ShowcasePositionObserver) {
 	if svc, ok := target.(*connectorService); ok {
 		svc.showcase = observer
+	}
+}
+
+// SetConnectorUpdateNotifier mengaktifkan deteksi versi konektor usang (EA MT5 & Desktop App)
+// berdasarkan manifest.json dan mengirim pengingat update (1× per versi terbaru per user).
+func SetConnectorUpdateNotifier(target ConnectorService, deps ConnectorUpdateNotifierDeps) {
+	if svc, ok := target.(*connectorService); ok {
+		svc.updateDownloadsDir = strings.TrimSpace(deps.DownloadsDir)
+		svc.updateNotifRepo = deps.NotifRepo
+		svc.updateTelegram = deps.Telegram
+		svc.updateAppURL = strings.TrimRight(strings.TrimSpace(deps.AppURL), "/")
 	}
 }
 
@@ -288,14 +357,18 @@ func (s *connectorService) cachedAccount(tokenHash string) (*model.BrokerAccount
 		return nil, false
 	}
 	now := s.clock()
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
+	s.authCacheMu.RLock()
 	entry, ok := s.accountCache[tokenHash]
+	s.authCacheMu.RUnlock()
 	if !ok {
 		return nil, false
 	}
 	if !now.Before(entry.expires) {
-		delete(s.accountCache, tokenHash)
+		s.authCacheMu.Lock()
+		if cur, exists := s.accountCache[tokenHash]; exists && !now.Before(cur.expires) {
+			delete(s.accountCache, tokenHash)
+		}
+		s.authCacheMu.Unlock()
 		return nil, false
 	}
 	copied := entry.account
@@ -307,12 +380,17 @@ func (s *connectorService) storeCachedAccount(tokenHash string, account *model.B
 		return
 	}
 	now := s.clock()
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
-	for k, v := range s.accountCache {
-		if !now.Before(v.expires) {
-			delete(s.accountCache, k)
+	s.authCacheMu.Lock()
+	defer s.authCacheMu.Unlock()
+	if len(s.accountCache) >= authCacheSweepThreshold || (!s.lastAccountSweep.IsZero() && now.Sub(s.lastAccountSweep) >= authCacheSweepInterval) {
+		for k, v := range s.accountCache {
+			if !now.Before(v.expires) {
+				delete(s.accountCache, k)
+			}
 		}
+		s.lastAccountSweep = now
+	} else if s.lastAccountSweep.IsZero() {
+		s.lastAccountSweep = now
 	}
 	s.accountCache[tokenHash] = cachedConnectorAccount{
 		account: *account,
@@ -325,14 +403,18 @@ func (s *connectorService) hasCachedAccess(userID string) bool {
 		return false
 	}
 	now := s.clock()
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
+	s.authCacheMu.RLock()
 	entry, ok := s.accessCache[userID]
+	s.authCacheMu.RUnlock()
 	if !ok {
 		return false
 	}
 	if !now.Before(entry.expires) {
-		delete(s.accessCache, userID)
+		s.authCacheMu.Lock()
+		if cur, exists := s.accessCache[userID]; exists && !now.Before(cur.expires) {
+			delete(s.accessCache, userID)
+		}
+		s.authCacheMu.Unlock()
 		return false
 	}
 	return true
@@ -343,12 +425,17 @@ func (s *connectorService) storeCachedAccess(userID string) {
 		return
 	}
 	now := s.clock()
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
-	for k, v := range s.accessCache {
-		if !now.Before(v.expires) {
-			delete(s.accessCache, k)
+	s.authCacheMu.Lock()
+	defer s.authCacheMu.Unlock()
+	if len(s.accessCache) >= authCacheSweepThreshold || (!s.lastAccessSweep.IsZero() && now.Sub(s.lastAccessSweep) >= authCacheSweepInterval) {
+		for k, v := range s.accessCache {
+			if !now.Before(v.expires) {
+				delete(s.accessCache, k)
+			}
 		}
+		s.lastAccessSweep = now
+	} else if s.lastAccessSweep.IsZero() {
+		s.lastAccessSweep = now
 	}
 	s.accessCache[userID] = cachedConnectorAccess{
 		expires: now.Add(s.authCacheTTL),
@@ -359,8 +446,8 @@ func (s *connectorService) invalidateAccountCache(accountID string) {
 	if s.authCacheTTL <= 0 || accountID == "" {
 		return
 	}
-	s.cacheMu.Lock()
-	defer s.cacheMu.Unlock()
+	s.authCacheMu.Lock()
+	defer s.authCacheMu.Unlock()
 	for k, v := range s.accountCache {
 		if v.account.ID == accountID {
 			delete(s.accountCache, k)
@@ -476,6 +563,11 @@ func (s *connectorService) Heartbeat(
 		}
 	}
 
+	effectiveVersion := strings.TrimSpace(req.ClientVersion)
+	if effectiveVersion == "" {
+		effectiveVersion = strings.TrimSpace(clientVersion)
+	}
+
 	currency := symmatch.NormalizeCurrency(req.Currency)
 	session := &model.ConnectorSession{
 		BrokerAccountID:    account.ID,
@@ -483,7 +575,7 @@ func (s *connectorService) Heartbeat(
 		DeviceID:           deviceID,
 		DeviceName:         deviceName,
 		ClientType:         clientType,
-		ClientVersion:      strings.TrimSpace(clientVersion),
+		ClientVersion:      effectiveVersion,
 		BrokerLoginBound:   brokerLogin,
 		BrokerServer:       strings.TrimSpace(req.BrokerServer),
 		LastHeartbeatAt:    now,
@@ -499,78 +591,168 @@ func (s *connectorService) Heartbeat(
 	}
 
 	// Sinkronkan saldo & status koneksi ke BrokerAccount & BrokerAccountState
-	// agar tampilan Dashboard langsung menampilkan saldo terbaru konektor.
+	// agar tampilan Dashboard langsung menampilkan saldo terbaru konektor, namun
+	// hindari write DB berulang tiap 20 detik bila field akun & saldo tidak berubah.
 	prevClientType := account.ConnectorType
 	prevExternalID := account.ExternalAccountID
+	prevLastError := account.LastError
 	account.ConnectorType = clientType
 	if brokerLogin != "" && account.ExternalAccountID == "" {
 		account.ExternalAccountID = brokerLogin
 	}
 	account.LastVerifiedAt = &now
 	account.LastError = ""
-	_ = s.repo.UpdateAccountConnectorFields(ctx, account)
+	accountChanged := account.ConnectorType != prevClientType ||
+		account.ExternalAccountID != prevExternalID ||
+		prevLastError != ""
+	shouldWriteAccountFields := accountChanged
+	shouldWriteAccountState := false
+	s.streakMu.Lock()
+	if !shouldWriteAccountFields {
+		lastFieldAt, seen := s.lastAccountFieldAt[account.ID]
+		if !seen || now.Sub(lastFieldAt) >= heartbeatAccountVerifyStep {
+			shouldWriteAccountFields = true
+		}
+	}
+	prevState, hasPrevState := s.lastAccountState[account.ID]
+	if !hasPrevState ||
+		math.Abs(req.Balance-prevState.balance) >= 0.01 ||
+		math.Abs(req.Equity-prevState.equity) >= 0.01 ||
+		currency != prevState.currency ||
+		req.OpenPositionsCount != prevState.openCount ||
+		now.Sub(prevState.writtenAt) >= heartbeatStateWriteInterval {
+		shouldWriteAccountState = true
+	}
+	s.streakMu.Unlock()
+
+	if shouldWriteAccountFields {
+		if uErr := s.repo.UpdateAccountConnectorFields(ctx, account); uErr == nil {
+			s.streakMu.Lock()
+			s.lastAccountFieldAt[account.ID] = now
+			s.streakMu.Unlock()
+		}
+	}
 	if account.ConnectorType != prevClientType || account.ExternalAccountID != prevExternalID {
 		s.invalidateAccountCache(account.ID)
 	}
 
-	_ = s.repo.UpsertBrokerAccountState(ctx, &model.BrokerAccountState{
-		BrokerAccountID: account.ID,
-		UserID:          account.UserID,
-		Connected:       true,
-		Balance:         req.Balance,
-		Equity:          req.Equity,
-		FreeMargin:      req.Equity,
-		Currency:        currency,
-		LastSyncedAt:    &now,
-		UpdatedAt:       now,
-	})
-
-	var openTracked []dto.ConnectorTrackedPosition
-	if openRows, listErr := s.repo.ListOpenPositionsByAccount(ctx, account.ID); listErr == nil && len(openRows) > 0 {
-		openTracked = make([]dto.ConnectorTrackedPosition, 0, len(openRows))
-		for i := range openRows {
-			pos := &openRows[i]
-			if strings.TrimSpace(pos.TicketNumber) == "" {
-				continue
+	if shouldWriteAccountState {
+		if sErr := s.repo.UpsertBrokerAccountState(ctx, &model.BrokerAccountState{
+			BrokerAccountID: account.ID,
+			UserID:          account.UserID,
+			Connected:       true,
+			Balance:         req.Balance,
+			Equity:          req.Equity,
+			FreeMargin:      req.Equity,
+			Currency:        currency,
+			LastSyncedAt:    &now,
+			UpdatedAt:       now,
+		}); sErr == nil {
+			s.streakMu.Lock()
+			s.lastAccountState[account.ID] = connectorStateSnapshot{
+				balance:   req.Balance,
+				equity:    req.Equity,
+				currency:  currency,
+				openCount: req.OpenPositionsCount,
+				writtenAt: now,
 			}
-			slRules := account.EffectiveSLRules()
-			partialRules := account.EffectivePartialRules()
-			if snap, ok := model.ParseTradeManagementSnapshot(pos.TradeMgmtSnapshotJSON); ok {
-				slRules = snap.SLRules
-				partialRules = snap.PartialRules
-			}
-			initialSL := pos.InitialStopLoss
-			if initialSL <= 0 {
-				initialSL = pos.StopLoss
-			}
-			initialLots := pos.InitialLotSize
-			if initialLots <= 0 {
-				initialLots = pos.LotSize
-			}
-			slDone := pos.SLRuleStepDone
-			if slDone == 0 && pos.BreakevenMovedAt != nil {
-				slDone = 1
-			}
-			partialDone := pos.PartialRuleStepDone
-			if partialDone == 0 && pos.PartialClosedAt != nil {
-				partialDone = 1
-			}
-			openTracked = append(openTracked, dto.ConnectorTrackedPosition{
-				Ticket:           pos.TicketNumber,
-				Symbol:           pos.Symbol,
-				Side:             strings.ToUpper(strings.TrimSpace(pos.Direction)),
-				OpenPrice:        pos.OpenPrice,
-				SignalEntryPrice: pos.SignalEntryPrice,
-				InitialSL:        initialSL,
-				InitialLots:      initialLots,
-				CurrentLots:      pos.LotSize,
-				SLStepDone:       slDone,
-				PartialStepDone:  partialDone,
-				SLRules:          slRules,
-				PartialRules:     partialRules,
-			})
+			s.streakMu.Unlock()
 		}
 	}
+
+	var openTracked []dto.ConnectorTrackedPosition
+	if openRows, listErr := s.repo.ListOpenPositionsByAccount(ctx, account.ID); listErr == nil {
+		// Jaring pengaman anti-false-positive (5 lapis guard):
+		// 1) open_positions_count == 0
+		// 2) saldo & ekuitas terbaca valid (> 0) DAN tanpa floating P/L (|equity - balance| < 0.01)
+		//    sehingga error/timeout ListPositions saat masih ada posisi floating tidak pernah memicu close palsu
+		// 3) konsisten >= 4 heartbeat berturut-turut DAN >= 3 menit (memberi ruang lega 3x siklus SyncPositions 60s)
+		// 4) posisi OPEN sudah berumur >= 10 menit (tidak menyentuh posisi yang baru saja dibuka)
+		const (
+			minZeroOpenHeartbeats = 4
+			minZeroOpenWindow     = 3 * time.Minute
+			minStalePositionAge   = 10 * time.Minute
+		)
+		shouldReconcileZero := false
+		hasStaleOpen := false
+		for i := range openRows {
+			if !openRows[i].OpenedAt.IsZero() && now.Sub(openRows[i].OpenedAt) >= minStalePositionAge {
+				hasStaleOpen = true
+				break
+			}
+		}
+		brokerFlat := req.Balance > 0 && req.Equity > 0 && math.Abs(req.Equity-req.Balance) < 0.01
+		s.streakMu.Lock()
+		if len(openRows) > 0 && req.OpenPositionsCount == 0 && hasStaleOpen && brokerFlat {
+			obs := s.zeroOpenStreak[account.ID]
+			if obs.count == 0 {
+				obs.firstSeen = now
+			}
+			obs.count++
+			if obs.count >= minZeroOpenHeartbeats && now.Sub(obs.firstSeen) >= minZeroOpenWindow {
+				shouldReconcileZero = true
+				delete(s.zeroOpenStreak, account.ID)
+			} else {
+				s.zeroOpenStreak[account.ID] = obs
+			}
+		} else {
+			delete(s.zeroOpenStreak, account.ID)
+		}
+		s.streakMu.Unlock()
+
+		if len(openRows) > 0 {
+			openTracked = make([]dto.ConnectorTrackedPosition, 0, len(openRows))
+			for i := range openRows {
+				pos := &openRows[i]
+				if shouldReconcileZero && !pos.OpenedAt.IsZero() && now.Sub(pos.OpenedAt) >= minStalePositionAge {
+					if closedNow, cErr := s.finalizeConnectorClose(ctx, account, pos, model.PositionStatusClosedManual, 0, 0, now); cErr == nil && closedNow {
+						continue
+					}
+				}
+				if strings.TrimSpace(pos.TicketNumber) == "" {
+					continue
+				}
+				slRules := account.EffectiveSLRules()
+				partialRules := account.EffectivePartialRules()
+				if snap, ok := model.ParseTradeManagementSnapshot(pos.TradeMgmtSnapshotJSON); ok {
+					slRules = snap.SLRules
+					partialRules = snap.PartialRules
+				}
+				initialSL := pos.InitialStopLoss
+				if initialSL <= 0 {
+					initialSL = pos.StopLoss
+				}
+				initialLots := pos.InitialLotSize
+				if initialLots <= 0 {
+					initialLots = pos.LotSize
+				}
+				slDone := pos.SLRuleStepDone
+				if slDone == 0 && pos.BreakevenMovedAt != nil {
+					slDone = 1
+				}
+				partialDone := pos.PartialRuleStepDone
+				if partialDone == 0 && pos.PartialClosedAt != nil {
+					partialDone = 1
+				}
+				openTracked = append(openTracked, dto.ConnectorTrackedPosition{
+					Ticket:           pos.TicketNumber,
+					Symbol:           pos.Symbol,
+					Side:             strings.ToUpper(strings.TrimSpace(pos.Direction)),
+					OpenPrice:        pos.OpenPrice,
+					SignalEntryPrice: pos.SignalEntryPrice,
+					InitialSL:        initialSL,
+					InitialLots:      initialLots,
+					CurrentLots:      pos.LotSize,
+					SLStepDone:       slDone,
+					PartialStepDone:  partialDone,
+					SLRules:          slRules,
+					PartialRules:     partialRules,
+				})
+			}
+		}
+	}
+
+	s.checkConnectorUpdateNotification(account, clientType, effectiveVersion)
 
 	return &dto.ConnectorHeartbeatResponse{
 		ServerTime: now,
@@ -911,9 +1093,13 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 	for _, t := range req.OpenTickets {
 		stillOpen[strings.TrimSpace(t)] = true
 	}
-	closedByTicket := make(map[string]dto.ConnectorClosedPositionItem, len(req.Closed))
+	closedSlicesByTicket := make(map[string][]dto.ConnectorClosedPositionItem, len(req.Closed))
 	for _, item := range req.Closed {
-		closedByTicket[strings.TrimSpace(item.Ticket)] = item
+		ticket := strings.TrimSpace(item.Ticket)
+		if ticket == "" {
+			continue
+		}
+		closedSlicesByTicket[ticket] = append(closedSlicesByTicket[ticket], item)
 	}
 
 	synced := 0
@@ -923,8 +1109,8 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 		if stillOpen[pos.TicketNumber] {
 			continue
 		}
-		item, found := closedByTicket[pos.TicketNumber]
-		if !found {
+		slices := closedSlicesByTicket[pos.TicketNumber]
+		if len(slices) == 0 {
 			// Jika posisi sudah tidak ada di daftar live broker dan berumur >= 5 menit
 			// namun juga tidak muncul di jendela riwayat closed terbaru, tutup rekonsiliasi
 			// sebagai CLOSED_MANUAL tanpa PnL agar tidak nyangkut OPEN selamanya maupun
@@ -936,6 +1122,27 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 			}
 			continue
 		}
+		// Urutkan slice berdasarkan waktu tutup agar deal penutup terakhir (bukan
+		// partial close lebih awal) yang menentukan status akhir & exit_price.
+		if len(slices) >= 2 {
+			sort.SliceStable(slices, func(a, b int) bool {
+				if slices[a].ClosedAt != slices[b].ClosedAt {
+					return slices[a].ClosedAt < slices[b].ClosedAt
+				}
+				return syncCloseReasonPriority(slices[a].Reason) < syncCloseReasonPriority(slices[b].Reason)
+			})
+		}
+		item := slices[len(slices)-1]
+		profitLoss := item.ProfitLoss
+		// Bila konektor sebelumnya offline sehingga event PARTIAL_CLOSE belum tercatat,
+		// jumlahkan profit seluruh slice agar total PnL tidak kehilangan bagian partial.
+		if len(slices) >= 2 && pos.PartialClosedProfit == nil {
+			var total float64
+			for _, sl := range slices {
+				total += sl.ProfitLoss
+			}
+			profitLoss = math.Round(total*100) / 100
+		}
 		reason := item.Reason
 		if reason == "" {
 			reason = inferCloseStatus(pos, item.ExitPrice)
@@ -944,7 +1151,7 @@ func (s *connectorService) SyncPositions(ctx context.Context, account *model.Bro
 		if item.ClosedAt > 0 {
 			closedAt = time.Unix(item.ClosedAt, 0).UTC()
 		}
-		if closedNow, err := s.finalizeConnectorClose(ctx, account, pos, reason, item.ExitPrice, item.ProfitLoss, closedAt); err == nil && closedNow {
+		if closedNow, err := s.finalizeConnectorClose(ctx, account, pos, reason, item.ExitPrice, profitLoss, closedAt); err == nil && closedNow {
 			synced++
 		}
 	}
@@ -1454,7 +1661,193 @@ func (s *connectorService) GetHealth(ctx context.Context, userID, accountID stri
 			health.ManagedVPS = slotHealth
 		}
 	}
+	if entry, ok := s.latestConnectorManifestEntry(health.ClientType); ok && entry.Version != "" {
+		health.LatestVersion = entry.Version
+		if health.ManagedVPS == nil && isConnectorVersionOutdated(health.ClientVersion, entry.Version) {
+			health.UpdateAvailable = true
+		}
+	}
 	return &health, nil
+}
+
+func manifestKeyForClientType(clientType string) string {
+	switch strings.ToLower(strings.TrimSpace(clientType)) {
+	case "desktop":
+		return "desktop_win"
+	case "mt5_ea":
+		return "mt5_ea"
+	case "android":
+		return "android_apk"
+	default:
+		return ""
+	}
+}
+
+func parseConnectorSemver(raw string) [3]int {
+	s := strings.TrimSpace(strings.TrimPrefix(strings.ToLower(raw), "v"))
+	if idx := strings.IndexAny(s, "-+"); idx >= 0 {
+		s = s[:idx]
+	}
+	parts := strings.Split(s, ".")
+	var out [3]int
+	for i := 0; i < len(parts) && i < 3; i++ {
+		if n, err := strconv.Atoi(strings.TrimSpace(parts[i])); err == nil && n > 0 {
+			out[i] = n
+		}
+	}
+	return out
+}
+
+func isConnectorVersionOutdated(current, latest string) bool {
+	latest = strings.TrimSpace(latest)
+	if latest == "" {
+		return false
+	}
+	curLower := strings.ToLower(strings.TrimSpace(current))
+	// Terminal Managed VPS diperbarui otomatis oleh server, bukan oleh user.
+	if strings.Contains(curLower, "-vps") {
+		return false
+	}
+	if curLower == "" {
+		return true
+	}
+	pc := parseConnectorSemver(curLower)
+	pl := parseConnectorSemver(latest)
+	for i := 0; i < 3; i++ {
+		if pc[i] != pl[i] {
+			return pc[i] < pl[i]
+		}
+	}
+	return false
+}
+
+func (s *connectorService) latestConnectorManifestEntry(clientType string) (connectorManifestEntry, bool) {
+	key := manifestKeyForClientType(clientType)
+	if key == "" || s.updateDownloadsDir == "" {
+		return connectorManifestEntry{}, false
+	}
+	now := s.clock()
+	s.manifestMu.RLock()
+	if s.manifestCache != nil && now.Before(s.manifestCacheUntil) {
+		entry, ok := s.manifestCache[key]
+		s.manifestMu.RUnlock()
+		return entry, ok
+	}
+	s.manifestMu.RUnlock()
+
+	raw, err := os.ReadFile(filepath.Join(s.updateDownloadsDir, "manifest.json"))
+	if err != nil {
+		return connectorManifestEntry{}, false
+	}
+	var parsed map[string]connectorManifestEntry
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return connectorManifestEntry{}, false
+	}
+
+	s.manifestMu.Lock()
+	s.manifestCache = parsed
+	s.manifestCacheUntil = now.Add(60 * time.Second)
+	entry, ok := parsed[key]
+	s.manifestMu.Unlock()
+	return entry, ok
+}
+
+func (s *connectorService) checkConnectorUpdateNotification(account *model.BrokerAccount, clientType, currentVersion string) {
+	if account == nil || s.updateDownloadsDir == "" {
+		return
+	}
+	entry, ok := s.latestConnectorManifestEntry(clientType)
+	if !ok || !isConnectorVersionOutdated(currentVersion, entry.Version) {
+		return
+	}
+
+	dedupKey := fmt.Sprintf("connector-update:%s:%s:%s", account.UserID, clientType, entry.Version)
+	s.manifestMu.Lock()
+	if s.updateAlerted[dedupKey] {
+		s.manifestMu.Unlock()
+		return
+	}
+	s.updateAlerted[dedupKey] = true
+	s.manifestMu.Unlock()
+
+	userID := account.UserID
+	label := strings.TrimSpace(account.Label)
+	latestVer := strings.TrimSpace(entry.Version)
+	notes := strings.TrimSpace(entry.Notes)
+
+	go s.deliverConnectorUpdateNotification(userID, label, clientType, currentVersion, latestVer, notes, dedupKey)
+}
+
+func (s *connectorService) deliverConnectorUpdateNotification(userID, accountLabel, clientType, currentVer, latestVer, notes, dedupKey string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	if s.updateNotifRepo != nil {
+		claimed, err := s.updateNotifRepo.ClaimMessage(ctx, userID, "connector_update", dedupKey)
+		if err != nil || !claimed {
+			return
+		}
+	}
+
+	productName := "ILA Platform Desktop"
+	actionHint := "Buka aplikasi Desktop lalu klik Pasang Update (atau unduh versi terbaru di halaman Akun) agar sinkronisasi posisi tutup tetap akurat."
+	if clientType == "mt5_ea" {
+		productName = "EA MT5 (ILAConnector.ex5)"
+		actionHint = "Buka ILA Desktop untuk auto-update EA MT5, atau unduh ulang ILAConnector.ex5 di halaman Akun lalu pasang ulang di MetaTrader 5."
+	}
+
+	title := fmt.Sprintf("Update %s v%s Tersedia", productName, latestVer)
+	body := fmt.Sprintf("Akun %s masih memakai versi lama (v%s). %s", accountLabel, currentVer, actionHint)
+	if accountLabel == "" {
+		body = fmt.Sprintf("Konektor Anda masih memakai versi lama (v%s). %s", currentVer, actionHint)
+	}
+
+	// 1. Kirim notifikasi langsung ke aplikasi Desktop / Android via WebSocket konektor.
+	s.BroadcastAlert(userID, connector.AlertEvent{
+		Title: title,
+		Body:  body,
+		Level: "info",
+		URL:   "/app/akun",
+		Tag:   "update:" + clientType + ":" + latestVer,
+	})
+
+	// 2. Kirim pengingat ke Telegram user bila sudah terhubung.
+	var tgErr error
+	if s.updateTelegram != nil && s.users != nil {
+		if user, uErr := s.users.FindByID(ctx, userID); uErr == nil && user != nil && user.TelegramChatID != nil && strings.TrimSpace(*user.TelegramChatID) != "" {
+			chatID := strings.TrimSpace(*user.TelegramChatID)
+			var lines []string
+			lines = append(lines, fmt.Sprintf("🔄 <b>%s</b>", html.EscapeString(title)))
+			if accountLabel != "" {
+				lines = append(lines, fmt.Sprintf("Akun: <b>%s</b> (versi saat ini: v%s)", html.EscapeString(accountLabel), html.EscapeString(currentVer)))
+			} else {
+				lines = append(lines, fmt.Sprintf("Versi saat ini: v%s", html.EscapeString(currentVer)))
+			}
+			if notes != "" {
+				lines = append(lines, fmt.Sprintf("Perubahan: %s", html.EscapeString(notes)))
+			}
+			lines = append(lines, html.EscapeString(actionHint))
+
+			msg := telegram.Message{
+				Text: strings.Join(lines, "\n"),
+				Key:  dedupKey,
+			}
+			if s.updateAppURL != "" {
+				msg.Buttons = [][]telegram.InlineButton{{
+					{Text: "Buka Halaman Akun", URL: s.updateAppURL + "/app/akun"},
+				}}
+			}
+			tgErr = s.updateTelegram.SendMessage(ctx, chatID, msg)
+		}
+	}
+
+	if s.updateNotifRepo != nil {
+		if tgErr != nil {
+			_ = s.updateNotifRepo.MarkMessageFailed(ctx, dedupKey, tgErr.Error())
+		} else {
+			_ = s.updateNotifRepo.MarkMessageSent(ctx, dedupKey)
+		}
+	}
 }
 
 // SetConnectorVPSHealthReader memasang pembaca status Managed VPS pada ConnectorService.
@@ -1583,6 +1976,17 @@ func applyConnectorClose(pos *model.Position, status string, exitPrice, profitLo
 		} else {
 			pos.OutcomeR = math.Round(((pos.ExitPrice-pos.OpenPrice)*dir/riskDist)*100) / 100
 		}
+	}
+}
+
+func syncCloseReasonPriority(reason string) int {
+	switch reason {
+	case model.PositionStatusClosedTP, model.PositionStatusClosedSL:
+		return 2
+	case model.PositionStatusClosedManual:
+		return 1
+	default:
+		return 0
 	}
 }
 

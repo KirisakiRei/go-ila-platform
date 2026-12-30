@@ -99,6 +99,8 @@ type trackedPosition struct {
 	slStepDone      int
 	partialRules    []model.PartialCloseRule
 	partialStepDone int
+	missingSince    time.Time
+	lastSyncRetry   time.Time
 }
 
 func resolveConnectorProtection(p dto.ConnectorProtectionPayload) ([]model.SLMoveRule, []model.PartialCloseRule) {
@@ -136,6 +138,11 @@ var (
 	// brokerHeartbeatTimeout: batas waktu query saldo/posisi ke broker saat heartbeat
 	// agar API broker yang lambat tidak pernah menunda pengiriman heartbeat ke server.
 	brokerHeartbeatTimeout = 5 * time.Second
+	// periodicSyncInterval: jaring pengaman rekonsiliasi posisi tutup berkala (serupa EA MT5).
+	periodicSyncInterval = 60 * time.Second
+	// missingSyncRetryInterval: jeda retry saat posisi hilang dari live broker tetapi
+	// riwayat closed broker belum sempat mengindeks deal penutupannya.
+	missingSyncRetryInterval = 12 * time.Second
 )
 
 type accountWorker struct {
@@ -155,6 +162,7 @@ type accountWorker struct {
 	wsConn          *websocket.Conn
 	status          WorkerStatus
 	tracked         map[string]*trackedPosition
+	hasServerOpen   bool
 	lastClosedChk   int64
 	connNotif       int // 0=initial, 1=online, 2=offline
 	disconnectTimer *time.Timer
@@ -383,8 +391,10 @@ func (w *accountWorker) run(ctx context.Context) {
 func (w *accountWorker) heartbeatAndMonitorLoop(ctx context.Context) {
 	hbTicker := time.NewTicker(20 * time.Second)
 	monTicker := time.NewTicker(4 * time.Second)
+	syncTicker := time.NewTicker(periodicSyncInterval)
 	defer hbTicker.Stop()
 	defer monTicker.Stop()
+	defer syncTicker.Stop()
 
 	for {
 		select {
@@ -396,6 +406,13 @@ func (w *accountWorker) heartbeatAndMonitorLoop(ctx context.Context) {
 		case <-monTicker.C:
 			w.api.flushRetries(ctx)
 			w.monitorOpenPositions(ctx)
+		case <-syncTicker.C:
+			w.mu.Lock()
+			shouldSync := len(w.tracked) > 0 || w.hasServerOpen
+			w.mu.Unlock()
+			if shouldSync {
+				w.syncClosedPositions(ctx)
+			}
 		}
 	}
 }
@@ -441,6 +458,7 @@ func (w *accountWorker) sendHeartbeat(ctx context.Context) {
 
 	hbResp, _, err := w.api.Heartbeat(ctx, dto.ConnectorHeartbeatRequest{
 		DeviceName:         w.api.devName,
+		ClientVersion:      w.api.clientVersion,
 		BrokerLogin:        w.acc.CTraderAccountID,
 		BrokerServer:       w.acc.BrokerType,
 		LatencyMS:          brokerPingMS,
@@ -459,7 +477,8 @@ func (w *accountWorker) sendHeartbeat(ctx context.Context) {
 		w.status.OpenCount = openCount
 		w.status.LastHeartbeat = time.Now().UTC()
 		w.status.LastError = ""
-		if hbResp != nil && len(hbResp.OpenPositions) > 0 {
+		if hbResp != nil {
+			w.hasServerOpen = len(hbResp.OpenPositions) > 0
 			w.rehydrateTrackedLocked(hbResp.OpenPositions)
 		}
 		if w.status.ServerConnected && w.status.BrokerConnected {
@@ -469,14 +488,16 @@ func (w *accountWorker) sendHeartbeat(ctx context.Context) {
 	w.mu.Unlock()
 }
 
-// rehydrateTrackedLocked memulihkan pemantauan Auto Move SL & Partial Close untuk
-// posisi OPEN yang masih hidup setelah aplikasi konektor restart.
+// rehydrateTrackedLocked memulihkan pemantauan penutupan posisi serta proteksi
+// Auto Move SL & Partial Close untuk seluruh posisi OPEN yang masih hidup di server.
 func (w *accountWorker) rehydrateTrackedLocked(items []dto.ConnectorTrackedPosition) {
+	serverTickets := make(map[string]bool, len(items))
 	for _, item := range items {
 		ticket := strings.TrimSpace(item.Ticket)
 		if ticket == "" {
 			continue
 		}
+		serverTickets[ticket] = true
 		if existing, ok := w.tracked[ticket]; ok {
 			if existing.entryRef <= 0 && item.SignalEntryPrice > 0 {
 				existing.entryRef = item.SignalEntryPrice
@@ -487,9 +508,6 @@ func (w *accountWorker) rehydrateTrackedLocked(items []dto.ConnectorTrackedPosit
 			if item.PartialStepDone > existing.partialStepDone {
 				existing.partialStepDone = item.PartialStepDone
 			}
-			continue
-		}
-		if len(item.SLRules) == 0 && len(item.PartialRules) == 0 {
 			continue
 		}
 		curLots := item.CurrentLots
@@ -509,6 +527,12 @@ func (w *accountWorker) rehydrateTrackedLocked(items []dto.ConnectorTrackedPosit
 			slStepDone:      item.SLStepDone,
 			partialRules:    append([]model.PartialCloseRule(nil), item.PartialRules...),
 			partialStepDone: item.PartialStepDone,
+		}
+	}
+	// Bersihkan tiket yang sudah hilang dari broker dan juga sudah ditutup di server.
+	for ticket, tp := range w.tracked {
+		if !tp.missingSince.IsZero() && !serverTickets[ticket] {
+			delete(w.tracked, ticket)
 		}
 	}
 }
@@ -796,12 +820,28 @@ func (w *accountWorker) monitorOpenPositions(ctx context.Context) {
 	w.mu.Unlock()
 
 	closedFound := false
+	now := time.Now()
 	for _, tp := range snapshot {
 		live, stillOpen := liveByTicket[tp.ticket]
 		if !stillOpen {
-			closedFound = true
+			w.mu.Lock()
+			if tp.missingSince.IsZero() {
+				tp.missingSince = now
+				tp.lastSyncRetry = now
+				closedFound = true
+			} else if now.Sub(tp.lastSyncRetry) >= missingSyncRetryInterval {
+				tp.lastSyncRetry = now
+				closedFound = true
+			}
+			w.mu.Unlock()
 			continue
 		}
+		w.mu.Lock()
+		if !tp.missingSince.IsZero() {
+			tp.missingSince = time.Time{}
+			tp.lastSyncRetry = time.Time{}
+		}
+		w.mu.Unlock()
 		refEntry := tp.entryRef
 		if refEntry <= 0 {
 			refEntry = tp.openPrice
@@ -949,22 +989,34 @@ func (w *accountWorker) syncClosedPositions(ctx context.Context) {
 	w.mu.Lock()
 	since := w.lastClosedChk
 	w.mu.Unlock()
+	// Batasi jendela maksimal 6 hari agar API broker berbatas 7 hari (mis. cTrader
+	// ProtoOADealListReq) tidak menolak query setelah konektor lama idle.
+	if minSince := time.Now().Add(-6 * 24 * time.Hour).Unix(); since < minSince {
+		since = minSince
+	}
 
 	closedList, err := client.ClosedSince(ctx, since)
 	if err != nil {
 		return
 	}
 	items := make([]dto.ConnectorClosedPositionItem, 0, len(closedList))
+	closedTicketSet := make(map[string]bool, len(closedList))
 	for _, cl := range closedList {
-		reason := model.PositionStatusClosedManual
+		// Biarkan kosong untuk CloseReasonOther (mis. cTrader) agar backend dapat
+		// menginfer TP/SL dari exit_price melalui inferCloseStatus.
+		reason := ""
 		switch cl.Reason {
 		case broker.CloseReasonTP:
 			reason = model.PositionStatusClosedTP
 		case broker.CloseReasonSL:
 			reason = model.PositionStatusClosedSL
+		case broker.CloseReasonManual:
+			reason = model.PositionStatusClosedManual
 		}
+		ticket := strings.TrimSpace(cl.Ticket)
+		closedTicketSet[ticket] = true
 		items = append(items, dto.ConnectorClosedPositionItem{
-			Ticket:     cl.Ticket,
+			Ticket:     ticket,
 			Reason:     reason,
 			ExitPrice:  cl.ExitPrice,
 			ProfitLoss: cl.Profit,
@@ -976,12 +1028,28 @@ func (w *accountWorker) syncClosedPositions(ctx context.Context) {
 		OpenTickets: openTickets,
 		Closed:      items,
 	}); err == nil {
+		now := time.Now()
 		w.mu.Lock()
-		w.lastClosedChk = time.Now().Add(-2 * time.Minute).Unix()
-		for ticket := range w.tracked {
-			if !openSet[ticket] {
-				delete(w.tracked, ticket)
+		unresolvedMissing := false
+		for ticket, tp := range w.tracked {
+			if openSet[ticket] {
+				tp.missingSince = time.Time{}
+				tp.lastSyncRetry = time.Time{}
+				continue
 			}
+			if closedTicketSet[ticket] {
+				delete(w.tracked, ticket)
+				continue
+			}
+			// Riwayat broker belum mengindeks deal tutup tiket ini: pertahankan di w.tracked
+			// dan tahan pergeseran lastClosedChk agar percobaan berikutnya tetap menangkapnya.
+			if tp.missingSince.IsZero() {
+				tp.missingSince = now
+			}
+			unresolvedMissing = true
+		}
+		if !unresolvedMissing {
+			w.lastClosedChk = now.Add(-10 * time.Minute).Unix()
 		}
 		w.mu.Unlock()
 	}

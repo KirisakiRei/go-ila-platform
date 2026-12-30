@@ -1,6 +1,7 @@
 import { ArrowRight, Lock } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
+import { useSafeBillingHidden } from '@/lib/billing-visibility'
 import { isNativeConnectorApp } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
@@ -14,7 +15,7 @@ export function buildUpgradeHref(target: UpgradeTargetPlan, from?: string): stri
 
 /**
  * TierLockPanel dipakai di badan halaman ketika suatu kemampuan utama
- * (mis. Akun Broker atau ILA AI) terkunci pada tier pengguna saat ini.
+ * (mis. Akun Trading atau ILA AI) terkunci pada tier pengguna saat ini.
  */
 export function TierLockPanel({
   title,
@@ -22,6 +23,7 @@ export function TierLockPanel({
   ctaLabel,
   targetPlan,
   from,
+  hideBilling: hideBillingOverride,
   className,
 }: {
   title: string
@@ -29,9 +31,12 @@ export function TierLockPanel({
   ctaLabel: string
   targetPlan: UpgradeTargetPlan
   from?: string
+  hideBilling?: boolean
   className?: string
 }) {
   const nativeApp = isNativeConnectorApp()
+  const hiddenByPolicy = useSafeBillingHidden()
+  const hideCta = hideBillingOverride ?? hiddenByPolicy
 
   return (
     <div
@@ -54,7 +59,7 @@ export function TierLockPanel({
         <span className="shrink-0 rounded-lg border border-border bg-secondary/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
           Kelola paket di ilatrading.com
         </span>
-      ) : (
+      ) : hideCta ? null : (
         <Button asChild size="sm" className="press shrink-0 gap-1.5 text-xs font-semibold">
           <Link to={buildUpgradeHref(targetPlan, from)}>
             <Lock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -68,7 +73,7 @@ export function TierLockPanel({
 }
 
 /**
- * TierLockSlotCard tampil di bawah daftar item (mis. slot akun broker penuh)
+ * TierLockSlotCard tampil di bawah daftar item (mis. slot Akun Trading penuh)
  * untuk menunjukkan batas paket aktif dan jalur tambah kapasitas tanpa spam header.
  */
 export function TierLockSlotCard({
@@ -77,6 +82,7 @@ export function TierLockSlotCard({
   ctaLabel,
   targetPlan,
   from,
+  hideBilling: hideBillingOverride,
   className,
 }: {
   title: string
@@ -84,9 +90,12 @@ export function TierLockSlotCard({
   ctaLabel: string
   targetPlan: UpgradeTargetPlan
   from?: string
+  hideBilling?: boolean
   className?: string
 }) {
   const nativeApp = isNativeConnectorApp()
+  const hiddenByPolicy = useSafeBillingHidden()
+  const hideCta = hideBillingOverride ?? hiddenByPolicy
 
   return (
     <div
@@ -109,7 +118,7 @@ export function TierLockSlotCard({
         <span className="shrink-0 text-[11.5px] font-medium text-muted-foreground">
           Kelola paket di ilatrading.com
         </span>
-      ) : (
+      ) : hideCta ? null : (
         <Button
           asChild
           variant="outline"
@@ -135,15 +144,18 @@ export function TierLockInlineBar({
   ctaLabel,
   targetPlan,
   from,
+  hideBilling: hideBillingOverride,
   className,
 }: {
   message: string
   ctaLabel?: string
   targetPlan?: UpgradeTargetPlan
   from?: string
+  hideBilling?: boolean
   className?: string
 }) {
-  const nativeApp = isNativeConnectorApp()
+  const hiddenByPolicy = useSafeBillingHidden()
+  const hideCta = hideBillingOverride ?? hiddenByPolicy
 
   return (
     <div
@@ -157,7 +169,7 @@ export function TierLockInlineBar({
         <span>{message}</span>
       </div>
 
-      {ctaLabel && targetPlan && !nativeApp && (
+      {ctaLabel && targetPlan && !hideCta && (
         <Button asChild size="sm" className="press h-8 shrink-0 gap-1.5 text-xs font-semibold">
           <Link to={buildUpgradeHref(targetPlan, from)}>
             <span>{ctaLabel}</span>

@@ -2,14 +2,14 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, Bot, ShieldCheck, Zap } from 'lucide-react'
 import { Badge, Button, Card, CardContent } from '@/components/ui'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
+import { useIsBillingHidden } from '@/lib/billing-visibility'
 import { useSystemStatus } from '@/lib/queries'
-import { isNativeConnectorApp } from '@/lib/platform'
 import { canAutoExecute, normalizeTier, TIER_SUMMARY } from '@/lib/tier'
 
 export function AccountStatusCard() {
   const { user } = useAuthContext()
   const { data: status } = useSystemStatus()
-  const nativeApp = isNativeConnectorApp()
+  const hideBilling = useIsBillingHidden(user)
 
   if (!user) return null
 
@@ -55,7 +55,7 @@ export function AccountStatusCard() {
           </div>
         </div>
 
-        {!nativeApp && tier !== 'pioneer' && (
+        {!hideBilling && (
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
             {tier === 'free' ? (
               <Button size="sm" variant="default" asChild className="gap-1.5 text-xs font-semibold">

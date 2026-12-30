@@ -112,8 +112,8 @@ describe('Plan 37 Frontend Flows', () => {
     await user.click(screen.getByRole('button', { name: 'Selesai' }))
 
     await user.click(screen.getByRole('checkbox', { name: /Izinkan checkout gratis/i }))
-    await user.click(screen.getByRole('checkbox', { name: 'Plus 2 Akun' }))
-    await user.click(screen.getByRole('checkbox', { name: 'Plus 3 Akun' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Pro 2 Akun' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Pro 3 Akun' }))
     await user.click(screen.getByRole('checkbox', { name: /Hanya untuk pembelian pertama/i }))
     await user.click(screen.getByRole('checkbox', { name: /Wajib tautkan akun Discord/i }))
     await user.click(screen.getByRole('checkbox', { name: /Wajib anggota server Discord/i }))
@@ -365,7 +365,7 @@ describe('Plan 37 Frontend Flows', () => {
     )
 
     expect((await screen.findAllByText('ILA-2026-0888')).length).toBeGreaterThan(0)
-    expect(screen.getAllByText(/Paket Plus/i).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Paket Pro/i).length).toBeGreaterThan(0)
     expect(screen.queryByText(/Plus \(3 Akun\)/i)).not.toBeInTheDocument()
     unmount()
 
@@ -378,7 +378,7 @@ describe('Plan 37 Frontend Flows', () => {
 
     expect(await screen.findByText('#ILA-2026-0888')).toBeInTheDocument()
     expect(screen.getByText('ILA PLATFORM')).toBeInTheDocument()
-    expect(screen.getByText('Paket ILA Plus')).toBeInTheDocument()
+    expect(screen.getByText('Paket ILA Pro')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Unduh Invoice PDF/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Unduh Receipt PDF/i })).toBeInTheDocument()
   })

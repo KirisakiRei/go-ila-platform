@@ -23,7 +23,7 @@ Gunakan dokumen ini sebagai aturan baku saat mengevaluasi chart candlestick. Jan
 | **2. C3** | Candle HTF tepat setelah C2 aktif, dan C3 juga harus **di dalam cycle**. Entry di LTF hanya dicari **selama C3 berjalan** (open sampai close). Jika tidak ada setup, invalid. **High C2 (bearish) atau low C2 (bullish) tidak boleh tersentuh**, jika tersentuh setup batal. |
 | **3. LTF, CISD** | Cari **CISD** dengan key level **wajib ERL**. |
 | **4. Entry** | Di **close candle** yang menembus level CISD. |
-| **5. Stop loss** | Di swing high/low yang terbentuk saat harga menyapu ERL. |
+| **5. Stop loss** | Di puncak (short) atau dasar (long) sapuan ERL. Hanya pindah jika level itu terlewati. |
 | **6. Target** | **RR 1:2**. |
 
 ---
@@ -91,8 +91,11 @@ HTF dan LTF yang dipakai ditentukan oleh **time cycle** yang dipilih (lihat `tim
 
 | Arah | Letak stop loss |
 |---|---|
-| **Short (-CISD)** | Di **swing high yang terbentuk saat harga menyapu ERL**, yaitu **puncak rangkaian candle bullish**. |
-| **Long (+CISD)** | Di **swing low yang terbentuk saat harga menyapu ERL**, yaitu **dasar rangkaian candle bearish**. |
+| **Short (-CISD)** | Di **puncak sapuan ERL**, yaitu puncak rangkaian candle bullish yang menjadi acuan level CISD. |
+| **Long (+CISD)** | Di **dasar sapuan ERL**, yaitu dasar rangkaian candle bearish yang menjadi acuan level CISD. |
+
+- Swing sesudahnya yang tidak melewati titik ini **tidak memindahkan** stop loss.
+- Jika titik ini terlewati sebelum setup terkonfirmasi, stop loss dan level CISD **pindah** ke rangkaian yang baru (lihat `cisd.md`).
 
 ## Target
 - Target = **RR 1:2** (reward dua kali risiko).

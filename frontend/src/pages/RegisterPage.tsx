@@ -2,6 +2,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { AuthLayout } from '@/features/auth/components/AuthLayout'
 import { RegisterForm } from '@/features/auth/components/RegisterForm'
 import { useAccessMode } from '@/lib/use-invite-only'
+import { hasActiveLaunchPromo } from '@/lib/billing-visibility'
 import { useInviteCheck } from '@/lib/invite-api'
 import { usePublicLang } from '@/lib/public-lang'
 
@@ -46,19 +47,22 @@ export default function RegisterPage() {
   const inviteCode = params.get('invite')?.trim() ?? ''
   const paket = params.get('paket')?.trim() ?? ''
   const voucher = params.get('voucher')?.trim() ?? ''
-  const { accessMode } = useAccessMode()
+  const { accessMode, status } = useAccessMode()
   const inviteOnly = accessMode === 'invite_only'
   const isPreRegister = accessMode === 'pre_register'
-  const nextPath = paket
-    ? `/langganan/bayar?${new URLSearchParams({
-        paket,
-        ...(voucher ? { voucher } : {}),
-      }).toString()}`
-    : inviteCode
-      ? '/dashboard'
-      : isPreRegister
-        ? '/lobby'
-        : undefined
+  const billingHiddenForNewUser =
+    (status?.billing_hide_until_days_left ?? 0) > 0 && hasActiveLaunchPromo(status)
+  const nextPath =
+    isPreRegister && !inviteCode
+      ? '/lobby'
+      : paket && !billingHiddenForNewUser
+        ? `/langganan/bayar?${new URLSearchParams({
+            paket,
+            ...(voucher ? { voucher } : {}),
+          }).toString()}`
+        : inviteCode || paket
+          ? '/dashboard'
+          : undefined
   const cek = useInviteCheck(inviteCode || null)
 
   // Tanpa kode undangan dan platform tertutup: tidak ada jalan mendaftar.

@@ -14,13 +14,17 @@ import type { PublicPlan } from '@/types/admin'
 import type { Tier } from '@/types/api'
 
 export type PlanComparisonTableProps = {
-  /** Seluruh daftar paket publik agar selector Plus (2/3/5/10) bisa dipakai langsung di header. */
+  /** Seluruh daftar paket publik agar selector Pro (2/3/5/10) bisa dipakai langsung di header. */
   allPlans: PublicPlan[]
-  /** Varian Plus yang sedang aktif (sinkron dua arah dengan PricingCardGrid). */
+  /** Varian Pro yang sedang aktif (sinkron dua arah dengan PricingCardGrid). */
   selectedPlusCode: Tier
   onPlusVariantChange: (code: Tier) => void
   /** Mode undangan aktif: CTA diarahkan ke formulir pengajuan akses. */
   inviteOnly?: boolean
+  /** Sembunyikan kolom Pro sementara (saat BILLING_HIDE_UNTIL_DAYS_LEFT > 0). */
+  hideProTier?: boolean
+  /** Tautan invite server Discord untuk popover Discord ILA AI. */
+  discordUrl?: string
   lang?: PublicLang
   title?: string
   lead?: string
@@ -46,7 +50,7 @@ function renderCell(cell: ComparisonCell, lang: PublicLang) {
   return (
     <span
       className={cn(
-        'tabular-nums text-[13px]',
+        'inline-block max-w-[92px] break-words leading-snug tabular-nums text-[12px] md:max-w-none md:text-[13px]',
         cell.emphasize ? 'font-semibold text-[#09090b]' : 'font-medium text-[#52525b]',
       )}
     >
@@ -65,6 +69,8 @@ export function PlanComparisonTable({
   selectedPlusCode,
   onPlusVariantChange,
   inviteOnly = false,
+  hideProTier = false,
+  discordUrl,
   lang = 'id',
   title,
   lead,
@@ -78,11 +84,14 @@ export function PlanComparisonTable({
   const columns: { key: 'free' | 'basic' | 'plus'; plan: PublicPlan }[] = []
   if (freePlan) columns.push({ key: 'free', plan: freePlan })
   if (basicPlan) columns.push({ key: 'basic', plan: basicPlan })
-  if (plusPlan) columns.push({ key: 'plus', plan: plusPlan })
+  if (!hideProTier && plusPlan) columns.push({ key: 'plus', plan: plusPlan })
 
   if (columns.length === 0) return null
 
-  const groups = getComparisonGroups(lang)
+  const groups = getComparisonGroups(lang, {
+    includeProOnlyRows: !hideProTier,
+    discordUrl,
+  })
 
   const handlePlusTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
@@ -111,20 +120,20 @@ export function PlanComparisonTable({
         href: appUrl(
           `/register?paket=${encodeURIComponent(plan.code)}&voucher=${encodeURIComponent(plan.active_promo.code)}`,
         ),
-        label: pickLang(lang, 'Claim Free Month', 'Klaim Bulan Gratis'),
+        label: pickLang(lang, 'Claim 1st Month Free', 'Coba Gratis 1 Bulan'),
       }
     }
     return {
       href: appUrl(`/register?paket=${encodeURIComponent(plan.code)}`),
       label: isPlusTier(plan.code)
-        ? pickLang(lang, 'Choose Plus', 'Pilih Plus')
-        : pickLang(lang, 'Choose Basic', 'Pilih Basic'),
+        ? pickLang(lang, 'Choose Pro', 'Pilih Pro')
+        : pickLang(lang, 'Choose Plus', 'Pilih Plus'),
     }
   }
 
   return (
     <section className="border-t border-zinc-200/80 bg-white">
-      <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+      <div className="mx-auto w-full max-w-[1360px] px-4 py-14 sm:px-6 sm:py-20 lg:px-10">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 className="text-[24px] font-semibold leading-tight tracking-[-0.02em] text-[#09090b] sm:text-[30px]">
@@ -140,14 +149,14 @@ export function PlanComparisonTable({
             </p>
           </div>
 
-          {availablePlusOptions.length > 1 ? (
+          {!hideProTier && availablePlusOptions.length > 1 ? (
             <div className="flex items-center gap-2 self-start sm:self-end">
               <span className="text-[12px] font-medium text-[#52525b]">
-                {pickLang(lang, 'Plus accounts:', 'Akun Plus:')}
+                {pickLang(lang, 'Pro accounts:', 'Akun Pro:')}
               </span>
               <div
                 role="tablist"
-                aria-label={pickLang(lang, 'Select Plus account tier in comparison', 'Pilih jumlah akun Plus di tabel perbandingan')}
+                aria-label={pickLang(lang, 'Select Pro account tier in comparison', 'Pilih jumlah Akun Trading Pro di tabel perbandingan')}
                 className="inline-flex items-center rounded-lg border border-zinc-200 bg-zinc-100/80 p-0.5"
               >
                 {availablePlusOptions.map((opt, idx) => {
@@ -159,7 +168,7 @@ export function PlanComparisonTable({
                       role="tab"
                       aria-selected={active}
                       aria-label={
-                        lang === 'en' ? `Plus ${opt.accounts} accounts` : `Plus ${opt.accounts} akun`
+                        lang === 'en' ? `Pro ${opt.accounts} accounts` : `Pro ${opt.accounts} akun`
                       }
                       onClick={() => onPlusVariantChange(opt.code)}
                       onKeyDown={(e) => handlePlusTabKeyDown(e, idx)}
@@ -179,14 +188,14 @@ export function PlanComparisonTable({
           ) : null}
         </div>
 
-        {/* Pada desktop >= lg, container overflow-visible agar header sticky & popover tidak terpotong. */}
-        <div className="mt-8 overflow-x-auto lg:overflow-visible">
-          <table className="w-full min-w-[640px] border-separate border-spacing-0 text-left">
+        {/* Di mobile, kolom fitur pinned (134px) dan tiap tier 104px agar 2 tier langsung terlihat berdampingan dan bisa digeser ke tier berikutnya. */}
+        <div className="mt-6 overflow-x-auto pb-2 md:mt-8 lg:overflow-visible lg:pb-0">
+          <table className="w-full min-w-[446px] table-fixed border-separate border-spacing-0 text-left md:min-w-[640px] md:table-auto">
             <thead className="lg:sticky lg:top-16 lg:z-20">
               <tr className="bg-white/95 backdrop-blur-sm">
                 <th
                   scope="col"
-                  className="sticky left-0 z-10 w-[40%] border-b border-zinc-200 bg-white/95 py-4 pr-4 pl-2 text-[12px] font-semibold tracking-[0.04em] text-[#52525b] uppercase lg:static lg:pl-4"
+                  className="sticky left-0 z-10 w-[134px] border-b border-zinc-200 bg-white/95 py-3.5 pr-2.5 pl-1 text-[11.5px] font-semibold tracking-[0.04em] text-[#52525b] uppercase shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] md:static md:w-[40%] md:py-4 md:pr-4 md:pl-2 md:text-[12px] md:shadow-none lg:pl-4"
                 >
                   {pickLang(lang, 'Features', 'Fitur')}
                 </th>
@@ -197,24 +206,26 @@ export function PlanComparisonTable({
                     <th
                       key={key}
                       scope="col"
-                      className="w-[20%] border-b border-zinc-200 px-4 py-4 text-center align-bottom"
+                      className="w-[104px] border-b border-zinc-200 px-1.5 py-3.5 text-center align-bottom md:w-[20%] md:px-4 md:py-4"
                     >
                       <div className="flex flex-col items-center">
-                        <span className="text-[15px] font-semibold text-[#09090b]">
-                          {key === 'plus' ? 'Plus' : plan.name}
+                        <span className="text-[14px] font-semibold text-[#09090b] md:text-[15px]">
+                          {key === 'plus' ? 'Pro' : key === 'basic' ? 'Plus' : plan.name}
                         </span>
-                        <span className="mt-0.5 text-[12px] font-normal tabular-nums text-[#71717a]">
+                        <span className="mt-0.5 text-[11px] font-normal tabular-nums text-[#71717a] md:text-[12px]">
                           {plan.price_usd_cents === 0
                             ? pickLang(lang, 'Free', 'Gratis')
-                            : `${formatUSD(plan.price_usd_cents)}${pickLang(lang, '/mo', '/bln')}`}
+                            : plan.active_promo && plan.active_promo.promo_price_usd_cents === 0
+                              ? pickLang(lang, '$0 (1st mo)', '$0 (bln 1)')
+                              : `${formatUSD(plan.price_usd_cents)}${pickLang(lang, '/mo', '/bln')}`}
                         </span>
                         <a
                           href={cta.href}
                           className={cn(
-                            'mt-2 inline-flex items-center text-[12.5px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:rounded-sm',
+                            'mt-2 inline-flex w-full max-w-[94px] items-center justify-center rounded-lg px-2 py-1.5 text-center text-[11px] leading-tight font-semibold press transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090b] focus-visible:ring-offset-2 md:mt-2.5 md:w-auto md:max-w-none md:whitespace-nowrap md:px-3.5 md:text-[12px]',
                             isHighlight
-                              ? 'text-emerald-700 hover:text-emerald-800'
-                              : 'text-[#09090b] hover:text-zinc-600',
+                              ? 'border border-[#09090b] bg-[#09090b] text-white hover:bg-zinc-800'
+                              : 'border border-zinc-300 bg-white text-[#09090b] hover:bg-zinc-100',
                           )}
                         >
                           {cta.label}
@@ -235,11 +246,11 @@ export function PlanComparisonTable({
                       scope="colgroup"
                       className={cn(
                         'px-0 text-left',
-                        groupIdx === 0 ? 'pt-5 pb-2' : 'pt-8 pb-2',
+                        groupIdx === 0 ? 'pt-4 pb-2 md:pt-5' : 'pt-7 pb-2 md:pt-8',
                       )}
                     >
-                      <div className="rounded-xl bg-zinc-100/90 px-4 py-2.5 text-[13px] font-semibold text-[#09090b]">
-                        {group.title}
+                      <div className="rounded-xl bg-zinc-100/90 px-3 py-2 text-[12.5px] font-semibold text-[#09090b] md:px-4 md:py-2.5 md:text-[13px]">
+                        <span className="sticky left-3 inline-block md:static">{group.title}</span>
                       </div>
                     </th>
                   </tr>
@@ -257,7 +268,7 @@ export function PlanComparisonTable({
                       >
                         <th
                           scope="row"
-                          className="sticky left-0 z-10 border-b border-zinc-100 bg-white py-3.5 pr-4 pl-2 text-[13.5px] font-normal text-[#18181b] group-hover:bg-zinc-50/90 lg:static lg:pl-4"
+                          className="sticky left-0 z-10 w-[134px] border-b border-zinc-100 bg-white py-3 pr-2.5 pl-1 text-[12.5px] font-normal text-[#18181b] shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)] group-hover:bg-zinc-50/90 md:static md:w-[40%] md:py-3.5 md:pr-4 md:pl-2 md:text-[13.5px] md:shadow-none lg:pl-4"
                         >
                           <FeatureInfoPopover
                             label={row.label}
@@ -267,13 +278,13 @@ export function PlanComparisonTable({
                             learnMoreLabel={pickLang(lang, 'Learn more', 'Pelajari lebih lanjut')}
                             included
                             isDark={false}
-                            triggerClassName="text-[13.5px] font-medium"
+                            triggerClassName="whitespace-normal break-words text-left text-[12.5px] font-medium leading-snug md:text-[13.5px]"
                           />
                         </th>
                         {columns.map(({ key, plan }) => (
                           <td
                             key={key}
-                            className="border-b border-zinc-100 px-4 py-3.5 text-center align-middle"
+                            className="w-[104px] border-b border-zinc-100 px-1.5 py-3 text-center align-middle md:w-[20%] md:px-4 md:py-3.5"
                           >
                             {renderCell(row.value(plan), lang)}
                           </td>
@@ -290,8 +301,8 @@ export function PlanComparisonTable({
         <p className="mt-5 text-[12px] text-[#71717a]">
           {pickLang(
             lang,
-            'Start on Free to monitor signals without connecting a broker account, or upgrade anytime when you are ready.',
-            'Mulai dari paket Gratis untuk memantau sinyal tanpa menghubungkan akun broker, lalu upgrade kapan pun Anda siap.',
+            'Start on Free to monitor signals without connecting a trading account, or upgrade anytime when you are ready.',
+            'Mulai dari paket Free untuk memantau sinyal tanpa menghubungkan Akun Trading, lalu upgrade kapan pun kamu siap.',
           )}
         </p>
       </div>

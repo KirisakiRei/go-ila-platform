@@ -7,17 +7,23 @@ export type FeatureTooltipCopy = {
   description: string
   /** Subpath relatif di bawah /bantuan atau /panduan (mis. '' atau '/zona-waktu'). */
   helpSubpath?: string
+  /** Tautan eksternal opsional di dalam popover (mis. invite Discord). */
+  externalUrl?: string
+  /** Label tombol tautan eksternal opsional. */
+  externalLabel?: string
 }
 
 export type PlanBenefit = {
   id: string
   label: string
   included: boolean
+  /** Badge ringkas opsional di sebelah label (mis. "Khusus 10 Akun"). */
+  badge?: string
   tooltip: FeatureTooltipCopy
 }
 
 export type PlanBenefitGroup = {
-  id: 'signals' | 'execution' | 'ai'
+  id: 'signals' | 'execution' | 'ai' | 'mentorship'
   title: string
   items: PlanBenefit[]
 }
@@ -30,6 +36,11 @@ export type PlanCardCopy = {
   groups: PlanBenefitGroup[]
   /** Daftar datar seluruh item kartu (mempertahankan kompatibilitas utilitas & tes). */
   benefits: PlanBenefit[]
+}
+
+export type PlanCardCopyOptions = {
+  /** Tautan komunitas Discord untuk tombol CTA di popover Discord ILA AI. */
+  discordUrl?: string
 }
 
 export type ComparisonCell =
@@ -45,7 +56,7 @@ export type ComparisonRow = {
 }
 
 export type ComparisonGroup = {
-  id: 'signals' | 'execution' | 'alerts_ai'
+  id: 'signals' | 'execution' | 'ai' | 'mentorship'
   title: string
   rows: ComparisonRow[]
 }
@@ -55,26 +66,30 @@ type FeatureTooltips = Record<
   | 'daily_signals'
   | 'market_sessions'
   | 'ila3_strategy'
-  | 'broker_accounts'
+  | 'trading_accounts'
   | 'execution_mode'
-  | 'position_protection'
+  | 'position_management'
   | 'local_connectors'
-  | 'alerts_telegram_web'
-  | 'ai_assistant',
+  | 'discord_ai'
+  | 'private_ai_plus'
+  | 'private_ai_pro'
+  | 'live_education'
+  | 'live_trade_plus'
+  | 'live_trade_pro'
+  | 'live_trade_free'
+  | 'bonus_vps',
   FeatureTooltipCopy
 >
 
-/**
- * Penjelasan cara kerja setiap fitur mengikuti disiplin ASD-STE100 (ID & EN):
- * kalimat aktif, syarat di depan, istilah konsisten, tanpa kalimat marketing.
- */
-function getFeatureTooltips(lang: PublicLang): FeatureTooltips {
+function getFeatureTooltips(lang: PublicLang, discordUrl?: string): FeatureTooltips {
+  const cleanDiscord = discordUrl?.trim() || undefined
+
   if (lang === 'en') {
     return {
       ila2_pairs: {
         title: 'Monitor your selected pairs',
         description:
-          'Select the Forex, gold, or crypto pairs that the ILA 2.0 engine monitors. If you reach your pair limit, remove one pair from your watchlist before you add a new pair.',
+          'Select Forex, gold, or crypto pairs monitored by the ILA engine. If you reach your pair limit, remove one pair from your watchlist before adding another.',
         helpSubpath: '',
       },
       daily_signals: {
@@ -90,25 +105,25 @@ function getFeatureTooltips(lang: PublicLang): FeatureTooltips {
         helpSubpath: '/zona-waktu',
       },
       ila3_strategy: {
-        title: 'Next-generation strategy model',
+        title: 'Next-generation ILA 3.0 strategy',
         description:
-          'The ILA 3.0 strategy reads liquidity structure and market confirmation with stricter filtering. Early access members receive the strategy as soon as it launches.',
+          'The ILA 3.0 strategy reads liquidity structure and market confirmation with stricter filtering across all supported pairs.',
       },
-      broker_accounts: {
+      trading_accounts: {
         title: 'Connect your trading accounts',
         description:
-          'Link one or more broker accounts to receive order execution from the dashboard. You can configure a separate risk profile for each broker account.',
+          'Link one or more trading accounts to receive order execution from the dashboard. You can configure a separate risk profile for each trading account.',
         helpSubpath: '',
       },
       execution_mode: {
         title: 'Automated or one-click execution',
         description:
-          'When a signal confirms, the system sends the order to your broker account or waits for your click. The system calculates lot size from your risk limit.',
+          'When a signal confirms, the system sends the order to your trading account or waits for your click. Lot size is calculated automatically from your risk limit.',
       },
-      position_protection: {
-        title: 'Automated position protection',
+      position_management: {
+        title: 'Automated position management',
         description:
-          'When price reaches your risk-to-reward target, the system moves Stop Loss to your actual broker entry price. Trailing Stop then adjusts Stop Loss in steps as price moves in profit.',
+          'Automatically manages open positions based on your Risk-to-Reward milestones: moves Stop Loss to breakeven, locks in gains with stepped SL rules, and takes partial profits automatically when price hits your configured targets.',
       },
       local_connectors: {
         title: 'Execute from your local device',
@@ -116,24 +131,56 @@ function getFeatureTooltips(lang: PublicLang): FeatureTooltips {
           'Connect MetaTrader 5 through the EA, the Windows Desktop app, or the Android app. If your device is offline when a signal arrives, the system skips the late order.',
         helpSubpath: '',
       },
-      alerts_telegram_web: {
-        title: 'Real-time signal alerts',
+      discord_ai: {
+        title: 'Discord ILA AI (Community Access)',
         description:
-          'Receive instant alerts in Telegram and your browser when a signal confirms or an order status changes. You can manage alert types in Settings.',
+          'Ask market and signal questions directly in the ILA Discord server. Usage is shared across community members in Discord channels.',
+        externalUrl: cleanDiscord,
+        externalLabel: 'Join Discord →',
       },
-      ai_assistant: {
-        title: 'Context-aware dashboard assistant',
+      private_ai_plus: {
+        title: 'Private ILA AI in Dashboard',
         description:
-          'Ask ILA AI Assistant about active signals, trade history, or broker account settings inside the dashboard. The daily prompt quota resets at 00:00 WIB.',
+          'Private chat with ILA AI right inside your dashboard without sharing quota with other members, up to 15 questions per day. Resets at 00:00 WIB.',
+      },
+      private_ai_pro: {
+        title: 'Higher Private ILA AI Quota',
+        description:
+          'Private chat with ILA AI directly inside your dashboard with a larger quota of up to 35 questions per day for deeper analysis. Resets at 00:00 WIB.',
+      },
+      live_education: {
+        title: 'Periodic Monthly Live Education',
+        description:
+          'Periodic monthly education and strategy walkthrough sessions with the ILA team. Schedules are announced on Discord.',
+      },
+      live_trade_free: {
+        title: 'Live Trade Sessions',
+        description:
+          'Interactive live trading sessions with the ILA team are available starting on Plus (ILA 2.0) and Pro (ILA 2.0 & ILA 3.0).',
+      },
+      live_trade_plus: {
+        title: 'Weekly Live Trade (ILA 2.0)',
+        description:
+          'Periodic weekly live trading sessions using ILA 2.0 following market momentum. Schedules are announced on Discord.',
+      },
+      live_trade_pro: {
+        title: 'Near-Daily Active Live Trade (ILA 2.0 & 3.0)',
+        description:
+          'Regular live trading sessions for ILA 2.0 & ILA 3.0 almost every active trading day following market conditions. Schedules are announced on Discord.',
+      },
+      bonus_vps: {
+        title: 'Bonus 2 Managed VPS Slots (Pro 10 Exclusive)',
+        description:
+          'Exclusive bonus for Pro 10 Accounts: up to 2 complimentary Managed VPS MT5 slots for 2 trading accounts, subject to slot availability.',
       },
     }
   }
 
   return {
     ila2_pairs: {
-      title: 'Pantau pair sesuai pilihan Anda',
+      title: 'Pantau pair sesuai pilihanmu',
       description:
-        'Pilih pair Forex, emas, atau kripto untuk dipantau mesin analisis ILA 2.0. Jika batas pair tercapai, nonaktifkan satu pair di Daftar Pantau sebelum menambah pair baru.',
+        'Pilih pair Forex, emas, atau kripto untuk dipantau mesin analisis ILA. Kalau batas pair sudah penuh, nonaktifkan satu pair di Daftar Pantau sebelum menambah pair baru.',
       helpSubpath: '',
     },
     daily_signals: {
@@ -151,39 +198,71 @@ function getFeatureTooltips(lang: PublicLang): FeatureTooltips {
     ila3_strategy: {
       title: 'Model strategi generasi lanjutan',
       description:
-        'Strategi ILA 3.0 membaca struktur likuiditas dan konfirmasi pasar dengan penyaringan lanjutan. Pemilik akses awal langsung menerima strategi ini saat rilis.',
+        'Strategi ILA 3.0 membaca struktur likuiditas dan konfirmasi pasar dengan penyaringan lanjutan di seluruh pair yang didukung.',
     },
-    broker_accounts: {
-      title: 'Hubungkan akun trading Anda',
+    trading_accounts: {
+      title: 'Hubungkan Akun Trading kamu',
       description:
-        'Tautkan satu atau beberapa Akun Broker untuk menerima eksekusi order dari dashboard. Anda dapat mengatur profil risiko terpisah untuk setiap Akun Broker.',
+        'Tautkan satu atau beberapa Akun Trading untuk menerima eksekusi order dari dashboard. Kamu bisa atur profil risiko terpisah untuk tiap Akun Trading.',
       helpSubpath: '',
     },
     execution_mode: {
       title: 'Kirim order otomatis atau satu klik',
       description:
-        'Saat sinyal terkonfirmasi, sistem dapat mengirim order langsung ke Akun Broker atau menunggu persetujuan Anda. Ukuran lot dihitung otomatis sesuai batas risiko Anda.',
+        'Saat sinyal terkonfirmasi, sistem bisa kirim order langsung ke Akun Trading atau tunggu persetujuanmu dulu. Ukuran lot dihitung otomatis sesuai batas risikomu.',
     },
-    position_protection: {
-      title: 'Proteksi posisi otomatis',
+    position_management: {
+      title: 'Manajemen posisi otomatis',
       description:
-        'Saat harga mencapai target rasio risiko-imbalan, sistem menggeser Stop Loss ke harga entry aktual di broker Anda. Trailing Stop lalu mengawal profit bertahap mengikuti pergerakan harga.',
+        'Mengawal posisi berjalan otomatis sesuai target Risk-to-Reward kamu: geser Stop Loss ke titik impas (Break Even), kunci profit lewat penyesuaian SL bertahap, dan tutup sebagian lot (Partial Close) saat harga mencapai target.',
     },
     local_connectors: {
-      title: 'Eksekusi langsung dari perangkat Anda',
+      title: 'Eksekusi langsung dari perangkatmu',
       description:
-        'Hubungkan MetaTrader 5 lewat EA, aplikasi Desktop Windows, atau Android. Jika perangkat sedang offline saat sinyal muncul, sistem tidak memaksa order terlambat.',
+        'Hubungkan MetaTrader 5 lewat EA, aplikasi Desktop Windows, atau Android. Kalau perangkat sedang offline saat sinyal muncul, sistem tidak memaksa order terlambat.',
       helpSubpath: '',
     },
-    alerts_telegram_web: {
-      title: 'Peringatan sinyal real-time',
+    discord_ai: {
+      title: 'Discord ILA AI (Akses Komunitas)',
       description:
-        'Terima pemberitahuan langsung di Telegram dan browser saat sinyal baru terkonfirmasi atau status order berubah. Anda dapat mengatur jenis notifikasi di menu Pengaturan.',
+        'Tanya analisis pasar dan sinyal langsung di server Discord ILA. Kuota digunakan bersama seluruh member komunitas di dalam channel Discord.',
+      externalUrl: cleanDiscord,
+      externalLabel: 'Gabung Discord →',
     },
-    ai_assistant: {
-      title: 'Tanya jawab langsung di dashboard',
+    private_ai_plus: {
+      title: 'Private ILA AI di Dashboard',
       description:
-        'Tanyakan kondisi sinyal aktif, riwayat transaksi, atau pengaturan Akun Broker langsung kepada Asisten ILA AI. Kuota pertanyaan direset otomatis setiap pukul 00:00 WIB.',
+        'Akses chat ILA AI pribadi langsung di dashboard tanpa antre atau berbagi kuota dengan member lain, hingga 15 pertanyaan per hari. Direset otomatis pukul 00:00 WIB.',
+    },
+    private_ai_pro: {
+      title: 'Kuota Private ILA AI Lebih Besar',
+      description:
+        'Akses chat ILA AI pribadi langsung di dashboard dengan kuota lebih besar hingga 35 pertanyaan per hari untuk analisis mendalam. Direset otomatis pukul 00:00 WIB.',
+    },
+    live_education: {
+      title: 'Live Education Berkala Bulanan',
+      description:
+        'Sesi edukasi dan bedah strategi secara berkala setiap bulan bersama tim ILA. Jadwal diumumkan di Discord.',
+    },
+    live_trade_free: {
+      title: 'Sesi Live Trade',
+      description:
+        'Sesi live trading bersama tim ILA tersedia mulai paket Plus (ILA 2.0) dan Pro (ILA 2.0 & ILA 3.0).',
+    },
+    live_trade_plus: {
+      title: 'Live Trade ILA 2.0 Mingguan',
+      description:
+        'Sesi live trading ILA 2.0 secara berkala setiap minggu mengikuti momentum market. Jadwal diumumkan di Discord.',
+    },
+    live_trade_pro: {
+      title: 'Live Trade ILA 2.0 & ILA 3.0 Sesi Aktif',
+      description:
+        'Sesi live trading ILA 2.0 & ILA 3.0 rutin hampir setiap hari pada sesi aktif mengikuti kondisi market. Jadwal diumumkan di Discord.',
+    },
+    bonus_vps: {
+      title: 'Bonus 2 Slot VPS (Khusus Pro 10 Akun)',
+      description:
+        'Bonus eksklusif untuk paket Pro 10 Akun: gratis hingga 2 slot Managed VPS MT5 untuk 2 Akun Trading selama kuota slot tersedia (bersifat bonus tambahan).',
     },
   }
 }
@@ -197,11 +276,11 @@ function readNum(raw: string | undefined, fallback: number): number {
 function planLimits(plan: PublicPlan) {
   const f = plan.features ?? {}
   const isFree = plan.code === 'free'
-  const isPlus = isPlusTier(plan.code)
+  const isPro = isPlusTier(plan.code)
   const isPioneer = plan.code === 'pioneer'
 
-  const defaultSymbols = isFree ? 1 : isPlus || isPioneer ? -1 : 5
-  const defaultAI = isFree ? 0 : isPioneer ? 100 : isPlus ? 50 : 15
+  const defaultSymbols = isFree ? 1 : 30
+  const defaultAI = isFree ? 0 : isPioneer ? 100 : isPro ? 35 : 15
   const defaultDailySignals = isFree ? 2 : 0
   const defaultAccounts = isFree ? 0 : tierMaxAccounts(plan.code)
 
@@ -212,11 +291,11 @@ function planLimits(plan: PublicPlan) {
   const autoExecute = f.auto_execute !== undefined ? f.auto_execute === 'true' : !isFree
   const localConnector = f.local_connector !== undefined ? f.local_connector === 'true' : !isFree
   const hasILA3 =
-    f.max_symbols_ila3 !== undefined ? Number(f.max_symbols_ila3) !== 0 : isPlus || isPioneer
+    f.max_symbols_ila3 !== undefined ? Number(f.max_symbols_ila3) !== 0 : isPro || isPioneer
 
   return {
     isFree,
-    isPlus,
+    isPro,
     isPioneer,
     maxSymbols,
     aiQuota,
@@ -231,36 +310,39 @@ function planLimits(plan: PublicPlan) {
 /** Deskripsi ringkas satu kalimat untuk subjudul tiap kartu paket. */
 export function getPlanAudience(plan: PublicPlan, lang: PublicLang = 'id'): string {
   if (lang === 'en') {
-    if (plan.code === 'free') return 'Monitor signals before connecting a broker account'
-    if (plan.code === 'basic') return 'Automated signal execution on your broker account'
-    if (isPlusTier(plan.code)) return 'All pairs, multi-account execution, and higher AI quota'
+    if (plan.code === 'free') return 'Monitor signals & join Discord ILA AI before connecting a trading account'
+    if (plan.code === 'basic') return '30 pairs ILA 2.0, 1 trading account, and Private ILA AI'
+    if (isPlusTier(plan.code)) return '30 pairs ILA 2.0 & 3.0, multi-account execution, and higher AI quota'
     if (plan.code === 'pioneer') return 'Invite-only access with full capacity'
     return plan.description || 'Monthly subscription plan'
   }
-  if (plan.code === 'free') return 'Pantau sinyal ILA sebelum menghubungkan akun broker'
-  if (plan.code === 'basic') return 'Eksekusi otomatis sinyal langsung ke akun broker'
-  if (isPlusTier(plan.code)) return 'Semua pair, multi-akun broker, dan kuota AI lebih besar'
+  if (plan.code === 'free') return 'Pantau sinyal & akses Discord ILA AI sebelum menghubungkan Akun Trading'
+  if (plan.code === 'basic') return '30 pair ILA 2.0, 1 Akun Trading aktif, dan Private ILA AI'
+  if (isPlusTier(plan.code)) return '30 pair ILA 2.0 & 3.0, multi Akun Trading, dan kuota Private AI lebih besar'
   if (plan.code === 'pioneer') return 'Akses khusus undangan dengan kapasitas penuh'
   return plan.description || 'Paket langganan bulanan'
 }
 
 /**
- * Menyusun 8 baris fitur simetris dalam 3 grup agar seluruh kartu sejajar
- * dengan perbedaan jelas pada angka serta status centang/silang.
+ * Menyusun 4 grup fitur sejajar: ILA Signal, ILA Auto Trade, ILA AI, dan Mentorship & Perks.
  */
-function buildSymmetricGroups(plan: PublicPlan, lang: PublicLang): PlanBenefitGroup[] {
+function buildSymmetricGroups(
+  plan: PublicPlan,
+  lang: PublicLang,
+  options?: PlanCardCopyOptions,
+): PlanBenefitGroup[] {
   const en = lang === 'en'
-  const tips = getFeatureTooltips(lang)
+  const tips = getFeatureTooltips(lang, options?.discordUrl)
   const lim = planLimits(plan)
 
-  const pairsLabel =
-    lim.maxSymbols < 0
-      ? en
-        ? 'All pairs on ILA 2.0 strategy'
-        : 'Semua pair di strategi ILA 2.0'
-      : en
-        ? `${lim.maxSymbols} ${lim.maxSymbols === 1 ? 'pair' : 'pairs'} on ILA 2.0 strategy`
-        : `${lim.maxSymbols} pair di strategi ILA 2.0`
+  const pairCount = lim.maxSymbols < 0 ? 30 : lim.maxSymbols
+  const pairsLabel = lim.hasILA3
+    ? en
+      ? `${pairCount} pairs on ILA 2.0 & 3.0 strategies`
+      : `${pairCount} pair di strategi ILA 2.0 & 3.0`
+    : en
+      ? `${pairCount} ${pairCount === 1 ? 'pair' : 'pairs'} on ILA 2.0 strategy`
+      : `${pairCount} pair di strategi ILA 2.0`
 
   const signalsLabel =
     lim.dailySignals > 0
@@ -271,40 +353,85 @@ function buildSymmetricGroups(plan: PublicPlan, lang: PublicLang): PlanBenefitGr
         ? 'Unlimited daily signals'
         : 'Tanpa batas sinyal harian'
 
-  const ila3Label = lim.hasILA3
-    ? plan.ila3_coming_soon
-      ? en
-        ? 'ILA 3.0 strategy (early access)'
-        : 'Strategi ILA 3.0 (akses awal)'
-      : en
-        ? 'ILA 3.0 strategy (all pairs)'
-        : 'Strategi ILA 3.0 (semua pair)'
-    : en
-      ? 'ILA 3.0 strategy'
-      : 'Strategi ILA 3.0'
+  const ila3Label = en ? 'ILA 3.0 strategy' : 'Strategi ILA 3.0'
 
   const accountsLabel =
     lim.accountLimit <= 0
       ? en
-        ? 'Active broker account'
-        : 'Akun broker aktif'
+        ? 'Active trading account'
+        : 'Akun Trading aktif'
       : en
-        ? `${lim.accountLimit} active broker ${lim.accountLimit === 1 ? 'account' : 'accounts'}`
-        : `${lim.accountLimit} akun broker aktif`
+        ? `${lim.accountLimit} active trading ${lim.accountLimit === 1 ? 'account' : 'accounts'}`
+        : `${lim.accountLimit} Akun Trading aktif`
 
-  const aiLabel =
-    lim.aiQuota > 0
-      ? en
-        ? `ILA AI Assistant (${lim.aiQuota} prompts/day)`
-        : `Asisten ILA AI (${lim.aiQuota} pertanyaan/hari)`
-      : en
-        ? 'ILA AI Assistant'
-        : 'Asisten ILA AI'
+  const aiItem: PlanBenefit = lim.isFree
+    ? {
+        id: 'ai_assistant',
+        label: 'Discord ILA AI',
+        included: true,
+        tooltip: tips.discord_ai,
+      }
+    : {
+        id: 'ai_assistant',
+        label: en
+          ? `Private ILA AI (${lim.aiQuota} questions/day)`
+          : `Private ILA AI (${lim.aiQuota} pertanyaan/hari)`,
+        included: lim.aiQuota > 0,
+        tooltip: lim.isPro || lim.isPioneer ? tips.private_ai_pro : tips.private_ai_plus,
+      }
+
+  const liveTradeItem: PlanBenefit = lim.isFree
+    ? {
+        id: 'live_trade',
+        label: 'Live Trade',
+        included: false,
+        tooltip: tips.live_trade_free,
+      }
+    : lim.isPro || lim.isPioneer
+      ? {
+          id: 'live_trade',
+          label: 'Live Trade ILA 2.0 & ILA 3.0',
+          included: true,
+          tooltip: tips.live_trade_pro,
+        }
+      : {
+          id: 'live_trade',
+          label: 'Live Trade ILA 2.0',
+          included: true,
+          tooltip: tips.live_trade_plus,
+        }
+
+  const mentorshipItems: PlanBenefit[] = [
+    {
+      id: 'live_education',
+      label: 'Live Education',
+      included: true,
+      tooltip: tips.live_education,
+    },
+    liveTradeItem,
+  ]
+
+  if (lim.isPro) {
+    const isPro10 = plan.code === 'plus_10'
+    mentorshipItems.push({
+      id: 'bonus_vps',
+      label: isPro10
+        ? en
+          ? 'Bonus 2 VPS Slots (subject to availability)'
+          : 'Bonus 2 Slot VPS (sesuai ketersediaan)'
+        : en
+          ? 'Bonus 2 VPS Slots'
+          : 'Bonus 2 Slot VPS',
+      included: isPro10,
+      badge: isPro10 ? undefined : en ? 'Pro 10 Only' : 'Khusus 10 Akun',
+      tooltip: tips.bonus_vps,
+    })
+  }
 
   return [
     {
       id: 'signals',
-      title: en ? 'Signals & Strategy' : 'Sinyal & Strategi',
+      title: 'ILA Signal',
       items: [
         { id: 'ila2_pairs', label: pairsLabel, included: true, tooltip: tips.ila2_pairs },
         { id: 'daily_signals', label: signalsLabel, included: true, tooltip: tips.daily_signals },
@@ -318,13 +445,13 @@ function buildSymmetricGroups(plan: PublicPlan, lang: PublicLang): PlanBenefitGr
     },
     {
       id: 'execution',
-      title: en ? 'Execution & Broker Accounts' : 'Eksekusi & Akun Broker',
+      title: 'ILA Auto Trade',
       items: [
         {
-          id: 'broker_accounts',
+          id: 'trading_accounts',
           label: accountsLabel,
           included: lim.accountLimit > 0,
-          tooltip: tips.broker_accounts,
+          tooltip: tips.trading_accounts,
         },
         {
           id: 'execution_mode',
@@ -333,10 +460,10 @@ function buildSymmetricGroups(plan: PublicPlan, lang: PublicLang): PlanBenefitGr
           tooltip: tips.execution_mode,
         },
         {
-          id: 'position_protection',
-          label: 'Auto Break Even & Trailing Stop',
+          id: 'position_management',
+          label: 'Auto Position Management',
           included: lim.autoExecute,
-          tooltip: tips.position_protection,
+          tooltip: tips.position_management,
         },
         {
           id: 'local_connectors',
@@ -350,15 +477,13 @@ function buildSymmetricGroups(plan: PublicPlan, lang: PublicLang): PlanBenefitGr
     },
     {
       id: 'ai',
-      title: en ? 'AI Assistant' : 'Asisten AI',
-      items: [
-        {
-          id: 'ai_assistant',
-          label: aiLabel,
-          included: lim.aiQuota > 0,
-          tooltip: tips.ai_assistant,
-        },
-      ],
+      title: 'ILA AI',
+      items: [aiItem],
+    },
+    {
+      id: 'mentorship',
+      title: 'Mentorship & Perks',
+      items: mentorshipItems,
     },
   ]
 }
@@ -367,9 +492,13 @@ function buildSymmetricGroups(plan: PublicPlan, lang: PublicLang): PlanBenefitGr
  * Copywriting final per kartu paket agar tampilan Pricing publik, Billing,
  * dan Live Preview Admin 100% identik dan simetris.
  */
-export function getPlanCardCopy(plan: PublicPlan, lang: PublicLang = 'id'): PlanCardCopy {
+export function getPlanCardCopy(
+  plan: PublicPlan,
+  lang: PublicLang = 'id',
+  options?: PlanCardCopyOptions,
+): PlanCardCopy {
   const en = lang === 'en'
-  const groups = buildSymmetricGroups(plan, lang)
+  const groups = buildSymmetricGroups(plan, lang, options)
   const benefits = groups.flatMap((g) => g.items)
 
   if (plan.code === 'free') {
@@ -384,9 +513,9 @@ export function getPlanCardCopy(plan: PublicPlan, lang: PublicLang = 'id'): Plan
 
   if (plan.code === 'basic') {
     return {
-      headline: 'Basic',
+      headline: 'Plus',
       subtitle: getPlanAudience(plan, lang),
-      ctaDefault: en ? 'Upgrade to Basic' : 'Upgrade ke Basic',
+      ctaDefault: en ? 'Upgrade to Plus' : 'Upgrade ke Plus',
       microCopy: en ? 'Cancel anytime' : 'Berhenti kapan saja',
       groups,
       benefits,
@@ -395,9 +524,9 @@ export function getPlanCardCopy(plan: PublicPlan, lang: PublicLang = 'id'): Plan
 
   if (isPlusTier(plan.code)) {
     return {
-      headline: 'Plus',
+      headline: 'Pro',
       subtitle: getPlanAudience(plan, lang),
-      ctaDefault: en ? 'Upgrade to Plus' : 'Upgrade ke Plus',
+      ctaDefault: en ? 'Upgrade to Pro' : 'Upgrade ke Pro',
       microCopy: en ? 'Cancel anytime' : 'Berhenti kapan saja',
       groups,
       benefits,
@@ -413,37 +542,95 @@ export function getPlanCardCopy(plan: PublicPlan, lang: PublicLang = 'id'): Plan
   }
 }
 
-export function formatPlanBenefits(plan: PublicPlan, lang: PublicLang = 'id'): PlanBenefit[] {
-  return getPlanCardCopy(plan, lang).benefits
+export function formatPlanBenefits(
+  plan: PublicPlan,
+  lang: PublicLang = 'id',
+  options?: PlanCardCopyOptions,
+): PlanBenefit[] {
+  return getPlanCardCopy(plan, lang, options).benefits
 }
 
 /**
- * Definisi tabel Compare plans yang ramping (3 grup, 10 baris fitur inti)
- * dengan tooltip cara kerja fitur yang sama seperti kartu paket.
+ * Definisi tabel Compare plans dalam 4 grup yang sinkron dengan kartu paket.
  */
-export function getComparisonGroups(lang: PublicLang): ComparisonGroup[] {
+export function getComparisonGroups(
+  lang: PublicLang,
+  options?: { includeProOnlyRows?: boolean; discordUrl?: string },
+): ComparisonGroup[] {
   const en = lang === 'en'
-  const tips = getFeatureTooltips(lang)
+  const tips = getFeatureTooltips(lang, options?.discordUrl)
+  const includeProOnlyRows = options?.includeProOnlyRows ?? true
+
+  const mentorshipRows: ComparisonRow[] = [
+    {
+      id: 'live_education',
+      label: 'Live Education',
+      tooltip: tips.live_education,
+      value: () => ({ kind: 'check' }),
+    },
+    {
+      id: 'live_trade',
+      label: 'Live Trade',
+      tooltip: tips.live_trade_pro,
+      value: (plan) => {
+        const lim = planLimits(plan)
+        if (lim.isFree) return { kind: 'cross' }
+        if (lim.isPro || lim.isPioneer) {
+          return { kind: 'text', text: 'ILA 2.0 & 3.0', emphasize: true }
+        }
+        return { kind: 'text', text: 'ILA 2.0', emphasize: true }
+      },
+    },
+  ]
+
+  if (includeProOnlyRows) {
+    mentorshipRows.push({
+      id: 'bonus_vps',
+      label: en ? 'Bonus 2 VPS Slots' : 'Bonus 2 Slot VPS',
+      tooltip: tips.bonus_vps,
+      value: (plan) => {
+        if (plan.code === 'plus_10') {
+          return {
+            kind: 'text',
+            text: en ? '2 slots (bonus)' : '2 slot (bonus)',
+            emphasize: true,
+          }
+        }
+        if (isPlusTier(plan.code)) {
+          return {
+            kind: 'text',
+            text: en ? 'Pro 10 Only' : 'Khusus 10 Akun',
+          }
+        }
+        return { kind: 'cross' }
+      },
+    })
+  }
 
   return [
     {
       id: 'signals',
-      title: en ? 'Signals & Strategy' : 'Sinyal & Strategi',
+      title: 'ILA Signal',
       rows: [
         {
           id: 'ila2_pairs',
-          label: en ? 'ILA 2.0 pairs' : 'Jumlah pair ILA 2.0',
+          label: en ? 'Monitored pairs' : 'Jumlah pair dipantau',
           tooltip: tips.ila2_pairs,
           value: (plan) => {
-            const { maxSymbols } = planLimits(plan)
-            if (maxSymbols < 0) {
-              return { kind: 'text', text: en ? 'All pairs' : 'Semua pair', emphasize: true }
+            const { maxSymbols, hasILA3 } = planLimits(plan)
+            const count = maxSymbols < 0 ? 30 : maxSymbols
+            if (hasILA3) {
+              return {
+                kind: 'text',
+                text: en ? `${count} pairs (ILA 2.0 & 3.0)` : `${count} pair (ILA 2.0 & 3.0)`,
+                emphasize: true,
+              }
             }
             return {
               kind: 'text',
               text: en
-                ? `${maxSymbols} ${maxSymbols === 1 ? 'pair' : 'pairs'}`
-                : `${maxSymbols} pair`,
+                ? `${count} ${count === 1 ? 'pair' : 'pairs'} (ILA 2.0)`
+                : `${count} pair (ILA 2.0)`,
               emphasize: true,
             }
           },
@@ -473,32 +660,18 @@ export function getComparisonGroups(lang: PublicLang): ComparisonGroup[] {
           id: 'ila3_strategy',
           label: en ? 'ILA 3.0 strategy' : 'Strategi ILA 3.0',
           tooltip: tips.ila3_strategy,
-          value: (plan) => {
-            const { hasILA3 } = planLimits(plan)
-            if (!hasILA3) return { kind: 'cross' }
-            return {
-              kind: 'text',
-              text: plan.ila3_coming_soon
-                ? en
-                  ? 'Early access'
-                  : 'Akses awal'
-                : en
-                  ? 'All pairs'
-                  : 'Semua pair',
-              emphasize: true,
-            }
-          },
+          value: (plan) => (planLimits(plan).hasILA3 ? { kind: 'check' } : { kind: 'cross' }),
         },
       ],
     },
     {
       id: 'execution',
-      title: en ? 'Execution & Broker Accounts' : 'Eksekusi & Akun Broker',
+      title: 'ILA Auto Trade',
       rows: [
         {
-          id: 'broker_accounts',
-          label: en ? 'Active broker accounts' : 'Akun broker aktif',
-          tooltip: tips.broker_accounts,
+          id: 'trading_accounts',
+          label: en ? 'Active trading accounts' : 'Akun Trading aktif',
+          tooltip: tips.trading_accounts,
           value: (plan) => {
             const { accountLimit } = planLimits(plan)
             if (accountLimit <= 0) return { kind: 'cross' }
@@ -518,9 +691,9 @@ export function getComparisonGroups(lang: PublicLang): ComparisonGroup[] {
           value: (plan) => (planLimits(plan).autoExecute ? { kind: 'check' } : { kind: 'cross' }),
         },
         {
-          id: 'position_protection',
-          label: 'Auto Break Even & Trailing Stop',
-          tooltip: tips.position_protection,
+          id: 'position_management',
+          label: 'Auto Position Management',
+          tooltip: tips.position_management,
           value: (plan) => (planLimits(plan).autoExecute ? { kind: 'check' } : { kind: 'cross' }),
         },
         {
@@ -535,30 +708,31 @@ export function getComparisonGroups(lang: PublicLang): ComparisonGroup[] {
       ],
     },
     {
-      id: 'alerts_ai',
-      title: en ? 'Alerts & AI Assistant' : 'Notifikasi & Asisten AI',
+      id: 'ai',
+      title: 'ILA AI',
       rows: [
         {
-          id: 'alerts_telegram_web',
-          label: en ? 'Telegram & Web signal alerts' : 'Notifikasi sinyal Telegram & Web',
-          tooltip: tips.alerts_telegram_web,
-          value: () => ({ kind: 'check' }),
-        },
-        {
           id: 'ai_assistant',
-          label: en ? 'ILA AI Assistant quota' : 'Kuota Asisten ILA AI',
-          tooltip: tips.ai_assistant,
+          label: en ? 'ILA AI Access & Quota' : 'Akses & Kuota ILA AI',
+          tooltip: tips.private_ai_plus,
           value: (plan) => {
-            const { aiQuota } = planLimits(plan)
-            if (aiQuota <= 0) return { kind: 'cross' }
+            const { isFree, aiQuota } = planLimits(plan)
+            if (isFree) {
+              return { kind: 'text', text: 'Discord ILA AI', emphasize: false }
+            }
             return {
               kind: 'text',
-              text: en ? `${aiQuota} / day` : `${aiQuota} / hari`,
+              text: en ? `Private (${aiQuota}/day)` : `Private (${aiQuota}/hari)`,
               emphasize: true,
             }
           },
         },
       ],
+    },
+    {
+      id: 'mentorship',
+      title: 'Mentorship & Perks',
+      rows: mentorshipRows,
     },
   ]
 }

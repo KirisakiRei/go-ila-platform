@@ -93,6 +93,7 @@ func main() {
 
 	logs := engine.NewRingLog(filepath.Join(dataDir, "app.log"))
 	mgr := engine.NewManager(vault, engine.DefaultBrokerFactory, logs)
+	mgr.SetClientVersion(desktopAppVersion)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

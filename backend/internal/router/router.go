@@ -433,6 +433,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		subscriptionRepo: subscriptionRepo,
 	}
 	emailAccountService := service.NewEmailAccountService(emailAccountStore, auditRepo, cfg.EffectiveAppURL())
+	service.SetEmailAccountBillingHideDaysReader(emailAccountService, settingsService.BillingHideUntilDaysLeft)
 
 	adminAuthService := service.NewAdminAuthService(service.AdminAuthDeps{
 		Users:      userRepo,
@@ -504,9 +505,12 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Data candle untuk chart dashboard. Cache pendek disimpan di proses ini
 	// agar satu halaman yang terus diperbarui tidak menembak feed untuk setiap
 	// permintaan, ditambah hub SSE berbagi-pakai untuk pergerakan lilin live.
-	marketProvider := market.NewTradingViewProvider()
-	service.SetConnectorSnapshotter(connectorService, signalSnapshotRepo, runnerRepo.FindSignal, marketProvider.FetchCandles)
+	marketProvider := market.NewCompositeProvider()
 	marketService := market.NewService(marketProvider, 10*time.Second)
+	service.SetConnectorSnapshotter(connectorService, signalSnapshotRepo, runnerRepo.FindSignal, func(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, error) {
+		candles, _, err := marketService.Candles(ctx, symbol, feed, timeframe, limit)
+		return candles, err
+	})
 	marketStreamHub := market.NewStreamHub(marketProvider, market.StreamHubOptions{
 		MaxStreams:     cfg.StreamMaxStreams,
 		MaxSubscribers: cfg.StreamMaxSubscribers,
@@ -515,6 +519,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	backgroundWorkers = append(backgroundWorkers, func(ctx context.Context) {
 		<-ctx.Done()
 		marketStreamHub.Close()
+		marketProvider.Close()
 	})
 	marketHandler := handler.NewMarketHandler(marketService, pairRepo).WithStream(marketStreamHub)
 
@@ -582,6 +587,12 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 			Timeout:  cfg.TelegramTimeout,
 		}, logger)
 	}
+	service.SetConnectorUpdateNotifier(connectorService, service.ConnectorUpdateNotifierDeps{
+		DownloadsDir: cfg.ConnectorDownloadsDir,
+		NotifRepo:    repository.NewNotificationRepository(db),
+		Telegram:     tgClient,
+		AppURL:       cfg.EffectiveAppURL(),
+	})
 	telegramHandler := handler.NewTelegramHandler(telegramService, cfg.TelegramBotUsername, cfg.TelegramWebhookSecret, tgClient).
 		RequireSecret(cfg.IsProduction()).
 		WithMenu(service.NewTelegramMenuServiceWithRadar(journalRepo, runnerRepo, signalRepo, cfg.MaxDailyTrades), approveService, cfg.EffectiveAppURL(), logger)
@@ -618,9 +629,14 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		setter.SetRoleSyncer(discordRoleSyncSvc)
 	}
 	serverMetricSvc := service.NewServerMetricService(repository.NewServerMetricRepository(db))
+	adminClientVersionSvc := service.NewAdminClientVersionService(
+		repository.NewAdminClientVersionRepository(db),
+		cfg.ConnectorDownloadsDir,
+	)
 	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).
 		WithDiscord(adminDiscordService).
-		WithServerMetrics(serverMetricSvc)
+		WithServerMetrics(serverMetricSvc).
+		WithClientVersions(adminClientVersionSvc)
 	showcaseRepo := repository.NewShowcaseRepository(db)
 	showcaseService := service.NewShowcaseService(service.ShowcaseServiceDeps{
 		Store:         showcaseRepo,
@@ -681,6 +697,17 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Pembayaran ditutup selama mode undangan, memakai gerbang yang sama
 	// dengan pendaftaran dan uji coba.
 	service.SetBillingAccessGate(billingService, accessGate)
+	service.SetBillingVisibilityGate(
+		billingService,
+		settingsService.BillingHideUntilDaysLeft,
+		func(ctx context.Context) bool {
+			st, err := systemOpsService.Status(ctx)
+			if err != nil || st == nil || st.AccessMode != settings.AccessModeOpen || st.LaunchPromo == nil {
+				return false
+			}
+			return st.LaunchPromo.MaxRedemptions == 0 || st.LaunchPromo.RemainingQuota > 0
+		},
+	)
 	adminBillingService := service.NewAdminBillingService(billingRepo, adminAudit, billingService, registry.Fiat)
 	service.SetAdminBillingRegistry(adminBillingService, registry)
 	service.SetAdminBillingFX(adminBillingService, fxService)
@@ -803,9 +830,10 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// Manifest versi tetap publik agar auto-updater bisa mengecek versi terbaru,
 	// sedangkan unduhan binary (.ex5/.exe/.apk) wajib autentikasi (sesi user atau
 	// token konektor) serta lolos gate FeatureLocalConnector (Ultimate/Pioneer).
+	connManifestLimiter := middleware.NewRateLimiter(180, time.Minute)
 	connDownloadsLimiter := middleware.NewRateLimiter(30, time.Minute)
 	userSessionAuth := middleware.Auth(newTokenIssuer(cfg), cfg.SessionCookieName, userRepo)
-	r.GET("/api/v1/connectors/latest", middleware.RateLimitByIP(connDownloadsLimiter), connectorHandler.LatestManifest)
+	r.GET("/api/v1/connectors/latest", middleware.RateLimitByIP(connManifestLimiter), connectorHandler.LatestManifest)
 	r.GET("/api/v1/connectors/downloads/:artifact",
 		middleware.RateLimitByIP(connDownloadsLimiter),
 		connectorHandler.DownloadAuthMiddleware(userSessionAuth),

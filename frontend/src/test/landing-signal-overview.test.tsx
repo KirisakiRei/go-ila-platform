@@ -77,9 +77,11 @@ describe('Kartu ringkasan pantauan pasar', () => {
     expect(screen.getByText('EURUSD')).toBeInTheDocument()
     expect(screen.getByText('USTEC')).toBeInTheDocument()
 
-    // Arah ditulis dalam bahasa pembaca, bukan kode BULLISH.
+    // Arah ditulis dalam bahasa pembaca, lengkap dengan strategi dan cycle.
     expect(screen.getByText('Bullish bias')).toBeInTheDocument()
-    expect(screen.getByText('Timeframe H4 / M15')).toBeInTheDocument()
+    expect(screen.getByText('ILA 2.0')).toBeInTheDocument()
+    expect(screen.getByText('Daily Cycle')).toBeInTheDocument()
+    expect(screen.getByText('H4 / M15')).toBeInTheDocument()
     expect(screen.getByText('Active Signal')).toBeInTheDocument()
   })
 
@@ -181,6 +183,6 @@ describe('Kartu ringkasan pantauan pasar', () => {
     )
 
     expect(screen.getByText('Bearish bias')).toBeInTheDocument()
-    expect(screen.getByText('Updated')).toBeInTheDocument()
+    expect(screen.getByText(/Updated/i)).toBeInTheDocument()
   })
 })

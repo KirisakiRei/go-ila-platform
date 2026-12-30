@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -81,6 +83,8 @@ type billingService struct {
 	audit    AdminAudit
 	// gate nil berarti pintar terbuka (perilaku lama).
 	gate                 AccessGate
+	billingHideDays      func(context.Context) int
+	hasActiveLaunchPromo func(context.Context) bool
 	discordRoles         DiscordRoleSyncer
 	blockSandboxCheckout bool
 	now                  func() time.Time
@@ -111,6 +115,23 @@ func NewBillingService(users BillingUserReader, store BillingStore, pricing Pric
 // agar pemanggil lama tetap sah tanpa gerbang.
 func (s *billingService) SetAccessGate(gate AccessGate) {
 	s.gate = gate
+}
+
+// SetVisibilityGate memasang penjaga sementara untuk checkout berbayar selama
+// BILLING_HIDE_UNTIL_DAYS_LEFT aktif (> 0). Kupon gratis ($0) & ActivatePlan admin
+// tidak pernah diblokir oleh gerbang ini.
+func (s *billingService) SetVisibilityGate(hideDaysFn func(context.Context) int, hasActiveLaunchPromoFn func(context.Context) bool) {
+	s.billingHideDays = hideDaysFn
+	s.hasActiveLaunchPromo = hasActiveLaunchPromoFn
+}
+
+// SetBillingVisibilityGate memasang gerbang visibilitas billing pada BillingService.
+func SetBillingVisibilityGate(b BillingService, hideDaysFn func(context.Context) int, hasActiveLaunchPromoFn func(context.Context) bool) {
+	if setter, ok := b.(interface {
+		SetVisibilityGate(func(context.Context) int, func(context.Context) bool)
+	}); ok {
+		setter.SetVisibilityGate(hideDaysFn, hasActiveLaunchPromoFn)
+	}
 }
 
 // SetPaymentRegistry memasang registry hybrid rail (fiat + crypto).
@@ -227,6 +248,7 @@ type pendingInvoiceLister interface {
 func (s *billingService) Checkout(ctx context.Context, userID string, req dto.CheckoutRequest) (*dto.CheckoutResult, error) {
 	// Pembayaran dikunci sampai email terbukti: tanpa itu, akun hasil salah
 	// ketik akan menerima invoice yang tidak bisa dipulihkan (plans/17 §2.5).
+	var checkoutUser *model.User
 	var customerEmail, customerName, customerDiscordID string
 	if s.users != nil {
 		user, err := s.users.FindByID(ctx, userID)
@@ -236,6 +258,7 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 		if user.EmailVerifiedAt == nil {
 			return nil, ErrEmailNotVerified
 		}
+		checkoutUser = user
 		customerEmail = user.Email
 		customerName = user.Name
 		if user.DiscordUserID != nil {
@@ -245,6 +268,22 @@ func (s *billingService) Checkout(ctx context.Context, userID string, req dto.Ch
 	quote, err := s.pricing.Quote(ctx, userID, req.PlanCode, req.CouponCode, req.UseCredit)
 	if err != nil {
 		return nil, err
+	}
+	if quote.TotalUSDCents > 0 && s.billingHideDays != nil && checkoutUser != nil {
+		if hideDays := s.billingHideDays(ctx); hideDays > 0 {
+			now := s.now()
+			if checkoutUser.Tier != "" && checkoutUser.Tier != model.TierFree && checkoutUser.Tier != model.TierPioneer {
+				if checkoutUser.TierExpiresAt == nil {
+					return nil, errors.Join(apperror.ErrForbidden, fmt.Errorf("perpanjangan & perubahan paket dibuka kembali %d hari sebelum masa aktif berakhir", hideDays))
+				}
+				daysLeft := int(math.Ceil(checkoutUser.TierExpiresAt.Sub(now).Hours() / 24))
+				if daysLeft > hideDays {
+					return nil, errors.Join(apperror.ErrForbidden, fmt.Errorf("perpanjangan & perubahan paket dibuka kembali %d hari sebelum masa aktif berakhir", hideDays))
+				}
+			} else if (checkoutUser.Tier == "" || checkoutUser.Tier == model.TierFree) && s.hasActiveLaunchPromo != nil && s.hasActiveLaunchPromo(ctx) {
+				return nil, errors.Join(apperror.ErrForbidden, errors.New("gunakan klaim promo gratis bulan pertama di dashboard setelah bergabung ke Discord"))
+			}
+		}
 	}
 	if quote.CouponEligibility != nil && !quote.CouponEligibility.Eligible {
 		msg := quote.CouponEligibility.BlockingReason

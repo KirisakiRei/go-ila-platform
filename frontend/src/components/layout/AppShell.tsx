@@ -33,7 +33,9 @@ import { MobileMoreDrawer } from '@/components/layout/MobileMoreDrawer'
 import { ThemeIconButton } from '@/components/layout/ThemeToggle'
 import { NotificationBell } from '@/components/layout/NotificationBell'
 import { UserProfileMenu } from '@/components/layout/UserProfileMenu'
+import { isBillingHiddenForUser } from '@/lib/billing-visibility'
 import { useApplyUserDashboardTheme } from '@/lib/theme'
+import { useAccessMode } from '@/lib/use-invite-only'
 import type { User } from '@/types/api'
 
 /** Nama halaman untuk ditampilkan di bilah atas. */
@@ -43,7 +45,7 @@ const TITLES: Record<string, string> = {
   '/sinyal': 'Radar & Sinyal',
   '/posisi': 'Posisi & Eksekusi',
   '/jurnal': 'Jurnal',
-  '/akun': 'Akun Broker',
+  '/akun': 'Akun Trading',
   '/asisten': 'ILA AI',
   '/langganan': 'Langganan',
   '/langganan/bayar': 'Checkout Langganan',
@@ -86,7 +88,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/sinyal', label: 'Radar & Sinyal', short: 'Radar', icon: Radio },
       { to: '/posisi', label: 'Posisi & Eksekusi', short: 'Posisi', icon: BarChart3 },
-      { to: '/akun', label: 'Akun Broker', short: 'Akun', icon: Wallet },
+      { to: '/akun', label: 'Akun Trading', short: 'Akun', icon: Wallet },
     ],
   },
   {
@@ -136,6 +138,7 @@ function AppShellInner({ user, children }: AppShellProps) {
   const { pathname } = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const nativeApp = isNativeConnectorApp()
+  const { status: publicStatus } = useAccessMode()
   const { data: onboarding } = useQuery({
     queryKey: ['me', 'onboarding'],
     queryFn: accountFlowApi.onboarding,
@@ -146,7 +149,7 @@ function AppShellInner({ user, children }: AppShellProps) {
   const title =
     TITLES[pathname] ??
     (pathname.startsWith('/akun/')
-      ? 'Detail Akun Broker'
+      ? 'Detail Akun Trading'
       : pathname.startsWith('/posisi/')
         ? 'Detail Posisi & Setup'
         : pathname.startsWith('/jurnal/')
@@ -224,9 +227,10 @@ function AppShellInner({ user, children }: AppShellProps) {
     }
   }, [queryClient])
 
-  // Sembunyikan menu Langganan pada aplikasi native dan bagi pengguna Pioneer.
+  // Sembunyikan menu Langganan pada aplikasi native, pengguna Pioneer, atau saat flag
+  // BILLING_HIDE_UNTIL_DAYS_LEFT aktif dan user masih di luar jendela perpanjangan.
   // Menu Link Undangan hanya muncul di web untuk akun yang diberi izin khusus oleh admin.
-  const hideBilling = nativeApp || user.tier === 'pioneer'
+  const hideBilling = isBillingHiddenForUser(user, publicStatus, { nativeApp })
   const showWebInvites = !nativeApp && Boolean(user.can_generate_invites)
   const navGroups = NAV_GROUPS.map((group) => ({
     ...group,

@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.29"
+#property version   "1.30"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -56,8 +56,10 @@ bool       g_initialSynced        = false;
 datetime   g_lastSync             = 0;
 datetime   g_lastSyncAttempt      = 0;
 datetime   g_pollBackoffUntil     = 0;
-int        g_lastLatencyMS = 0;
-bool       g_inTimer       = false;
+int        g_lastLatencyMS        = 0;
+bool       g_inTimer              = false;
+int        g_lastOpenCount        = -1;
+bool       g_needImmediateSync    = false;
 
 //+------------------------------------------------------------------+
 //| Device ID persisten di MQL5\Files\rekavia_device.dat             |
@@ -227,9 +229,6 @@ void RehydrateTrackedFromHeartbeat(const string resp)
             partialCount++;
          }
       }
-      if(slCount == 0 && partialCount == 0)
-         continue;
-
       string brokerSym = PositionGetString(POSITION_SYMBOL);
       string side = JsonGetString(posItems[idx], "side");
       StringToUpper(side);
@@ -327,8 +326,8 @@ void SendHeartbeat(const bool includeSymbols)
    g_lastLatencyMS = brokerPingMS;
 
    string body = StringFormat(
-      "{\"device_name\":\"MT5-%I64d\",\"broker_login\":\"%I64d\",\"broker_server\":\"%s\",\"currency\":\"%s\",\"latency_ms\":%d,\"balance\":%.2f,\"equity\":%.2f,\"open_positions_count\":%d",
-      login, login, JsonEscape(server), JsonEscape(currency), g_lastLatencyMS, balance, equity, openCount
+      "{\"device_name\":\"MT5-%I64d\",\"client_version\":\"%s\",\"broker_login\":\"%I64d\",\"broker_server\":\"%s\",\"currency\":\"%s\",\"latency_ms\":%d,\"balance\":%.2f,\"equity\":%.2f,\"open_positions_count\":%d",
+      login, REKAVIA_CLIENT_VERSION, login, JsonEscape(server), JsonEscape(currency), g_lastLatencyMS, balance, equity, openCount
    );
    if(includeSymbols)
       body += ",\"symbols\":" + BuildMarketWatchSymbolsJSON();
@@ -379,7 +378,7 @@ long BrokerTimeToUTC(const long brokerTime)
 }
 
 //+------------------------------------------------------------------+
-//| Rekonsiliasi posisi terbuka & riwayat tutup 24 jam terakhir      |
+//| Rekonsiliasi posisi terbuka & riwayat tutup 7 hari terakhir      |
 //+------------------------------------------------------------------+
 void SendPositionsSync()
 {
@@ -397,22 +396,28 @@ void SendPositionsSync()
    openArr += "]";
 
    string closedArr = "[";
-   datetime now = TimeCurrent();
-   if(HistorySelect(now - 86400, now + 60))
+   datetime nowCur = TimeCurrent();
+   datetime nowSrv = TimeTradeServer();
+   datetime hi = (nowSrv > nowCur ? nowSrv : nowCur);
+   if(hi <= 0)
+      hi = TimeGMT();
+   // Jendela 7 hari + margin +1 jam mencegah deal TP/SL terlewat saat simbol
+   // chart sedang sepi (TimeCurrent tertinggal) atau posisi dibuka beberapa hari lalu.
+   if(HistorySelect(hi - 7 * 86400, hi + 3600))
    {
       int deals = HistoryDealsTotal();
       int added = 0;
-      for(int i = deals - 1; i >= 0 && added < 50; i--)
+      for(int i = deals - 1; i >= 0 && added < 100; i--)
       {
          ulong dealTicket = HistoryDealGetTicket(i);
          if(dealTicket == 0)
             continue;
          long entry = HistoryDealGetInteger(dealTicket, DEAL_ENTRY);
-         if(entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT)
+         if(entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT && entry != DEAL_ENTRY_OUT_BY)
             continue;
          long posID = HistoryDealGetInteger(dealTicket, DEAL_POSITION_ID);
          long reason = HistoryDealGetInteger(dealTicket, DEAL_REASON);
-         string status = "CLOSED_MANUAL";
+         string status = "";
          if(reason == DEAL_REASON_TP) status = "CLOSED_TP";
          else if(reason == DEAL_REASON_SL) status = "CLOSED_SL";
 
@@ -439,7 +444,10 @@ void SendPositionsSync()
    int lat = 0;
    int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "POST", "/api/v1/connector/positions/sync", body, 5000, resp, lat);
    if(code >= 200 && code < 300)
+   {
       g_lastSync = TimeGMT();
+      g_needImmediateSync = false;
+   }
    else if(code == 401 || code == 403 || code == 409)
       ApplyAuthBackoff(code);
 }
@@ -671,6 +679,16 @@ void HandleOpenCommand(const string cmdJSON)
    if(fillPrice <= 0.0)
       fillPrice = execPrice;
 
+   // Prioritaskan DEAL_POSITION_ID dari deal eksekusi agar selalu cocok dengan
+   // riwayat penutupan broker meski order ticket berbeda dengan position ID.
+   ulong execDeal = g_trade.ResultDeal();
+   if(execDeal > 0 && HistoryDealSelect(execDeal))
+   {
+      ulong dealPosID = (ulong)HistoryDealGetInteger(execDeal, DEAL_POSITION_ID);
+      if(dealPosID > 0)
+         posTicket = dealPosID;
+   }
+
    // Cari position ticket aktual bila broker membedakan order ticket & position ID.
    if(PositionSelectByTicket(posTicket))
       fillPrice = PositionGetDouble(POSITION_PRICE_OPEN);
@@ -705,10 +723,9 @@ void PollServerCommands()
 {
    string resp = "";
    int lat = 0;
-   // Long-poll 20 detik (timeout HTTP 23 detik) agar aman di bawah batas
-   // Desktop Bridge eksisting (25 detik) dan Cloudflare (100 detik) sambil
-   // memangkas frekuensi reconnect idle hingga ~40%.
-   int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "GET", "/api/v1/connector/poll?wait=20", "", 23000, resp, lat);
+   // Long-poll 15 detik (timeout HTTP 18 detik) agar tetap hemat koneksi idle
+   // namun cepat membebaskan thread EA untuk mengirim sync penutupan TP/SL.
+   int code = ConnectorHTTP(g_baseURL, InpConnectorToken, g_deviceID, "GET", "/api/v1/connector/poll?wait=15", "", 18000, resp, lat);
    if(code == 200 && StringLen(resp) > 2)
    {
       g_pollBackoffUntil = 0;
@@ -737,6 +754,11 @@ void PollServerCommands()
 //+------------------------------------------------------------------+
 void EvaluateLocalProtection()
 {
+   int curOpen = PositionsTotal();
+   if(g_lastOpenCount >= 0 && curOpen < g_lastOpenCount)
+      g_needImmediateSync = true;
+   g_lastOpenCount = curOpen;
+
    for(int i = 0; i < MAX_TRACKED_POSITIONS; i++)
    {
       if(!g_tracked[i].active)
@@ -744,6 +766,7 @@ void EvaluateLocalProtection()
       if(!PositionSelectByTicket(g_tracked[i].ticket))
       {
          g_tracked[i].active = false;
+         g_needImmediateSync = true;
          continue;
       }
 
@@ -928,10 +951,14 @@ void OnTimer()
    if(g_initialSynced && TimeGMT() >= g_authBackoffUntil)
    {
       datetime nowAfterHB = TimeGMT();
-      if(nowAfterHB - g_lastSync >= 60 && nowAfterHB - g_lastSyncAttempt >= 15)
+      bool periodicDue = (nowAfterHB - g_lastSync >= 60 && nowAfterHB - g_lastSyncAttempt >= 15);
+      bool immediateDue = (g_needImmediateSync && nowAfterHB - g_lastSyncAttempt >= 2);
+      if(periodicDue || immediateDue)
          SendPositionsSync();
       if(TimeGMT() >= g_authBackoffUntil && TimeGMT() >= g_pollBackoffUntil)
          PollServerCommands();
+      if(g_needImmediateSync && TimeGMT() >= g_authBackoffUntil && TimeGMT() - g_lastSyncAttempt >= 2)
+         SendPositionsSync();
    }
    g_inTimer = false;
 }
@@ -948,10 +975,15 @@ void OnTradeTransaction(
    if(trans.type != TRADE_TRANSACTION_DEAL_ADD || trans.deal == 0)
       return;
    if(!HistoryDealSelect(trans.deal))
+   {
+      // Riwayat deal broker bisa terlambat beberapa milidetik setelah event;
+      // jadwalkan sync segera agar penutupan TP/SL tidak pernah hilang.
+      g_needImmediateSync = true;
       return;
+   }
 
    long entry = HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
-   if(entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT)
+   if(entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT && entry != DEAL_ENTRY_OUT_BY)
       return;
 
    ulong posID = (ulong)HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID);

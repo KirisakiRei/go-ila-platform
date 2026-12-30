@@ -79,7 +79,7 @@ describe('LandingPage & PublicLayout', () => {
 
     const h1List = container.querySelectorAll('h1')
     expect(h1List).toHaveLength(1)
-    expect(h1List[0]).toHaveTextContent(/Imaginary Liquidity Algorithm/i)
+    expect(h1List[0]).toHaveTextContent(/Signals, auto trade, and AI for trading\./i)
 
     // Storyline ILA 1.0 -> 3.0 tampil di beranda.
     expect(screen.getAllByText('ILA 1.0').length).toBeGreaterThan(0)
@@ -93,6 +93,9 @@ describe('LandingPage & PublicLayout', () => {
     expect(screen.queryByText(/Pilih paket sesuai/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/Cakupan pantauan dan/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/Mulai Trial 7 Hari/i)).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/ILA reads price direction and timing through ICT, MMXM, and Quarterly Theory\./i),
+    ).not.toBeInTheDocument()
 
     // Disclaimer risiko tetap hadir (default EN) dan tidak ada janji keuntungan.
     expect(
@@ -123,20 +126,30 @@ describe('LandingPage & PublicLayout', () => {
     expect(hrefs).toContain('/legal/fair_use')
     expect(hrefs).toContain('/app/login')
 
-    // Urutan section utama: Storyline -> Market Watch -> Core Methodology -> Request Access.
+    // Urutan section utama: Hero -> 3 Layanan -> Storyline -> Core -> Request Access -> Market Direction.
     const html = container.innerHTML
+    const posServices = html.indexOf('id="cara-kerja"')
     const posStoryline = html.indexOf('id="evolusi-ila"')
-    const posPantauan = html.indexOf('Market Watch')
     const posCore = html.indexOf('The core behind ILA.')
     const posAjukan = html.indexOf('id="ajukan-akses"')
-    expect(posStoryline).toBeGreaterThan(-1)
-    expect(posPantauan).toBeGreaterThan(posStoryline)
-    expect(posCore).toBeGreaterThan(posPantauan)
+    const posPantauan = html.indexOf('id="arah-pasar"')
+    expect(posServices).toBeGreaterThan(-1)
+    expect(posStoryline).toBeGreaterThan(posServices)
+    expect(posCore).toBeGreaterThan(posStoryline)
     expect(posAjukan).toBeGreaterThan(posCore)
+    expect(posPantauan).toBeGreaterThan(posAjukan)
 
-    // Kurva 4 tahap & Core ILA (ICT, MMXM, Quarterly Theory) tampil tanpa "2 Zones".
-    expect(screen.queryByText(/2 Zones/i)).not.toBeInTheDocument()
-    expect(screen.getAllByText('Risk Filter').length).toBeGreaterThan(0)
+    // Urutan navbar menempatkan Help paling kanan setelah About.
+    const desktopNavLinks = Array.from(container.querySelectorAll('header nav a')).map((a) =>
+      a.textContent?.trim(),
+    )
+    expect(desktopNavLinks[desktopNavLinks.length - 2]).toBe('About')
+    expect(desktopNavLinks[desktopNavLinks.length - 1]).toBe('Help')
+
+    // Overview 3 layanan & Core ILA (ICT, MMXM, Quarterly Theory) tampil rapi.
+    expect(screen.getAllByText('ILA Signal').length).toBeGreaterThan(0)
+    expect(screen.getByText('ILA Auto Trade')).toBeInTheDocument()
+    expect(screen.getAllByText('ILA AI').length).toBeGreaterThan(0)
     expect(screen.getByText('ICT')).toBeInTheDocument()
     expect(screen.getByText('MMXM')).toBeInTheDocument()
     expect(screen.getByText('Quarterly Theory')).toBeInTheDocument()
@@ -262,5 +275,29 @@ describe('LandingPage & PublicLayout', () => {
     expect(
       await screen.findByText(/Sedang pemeliharaan terjadwal; entry baru ditahan sementara\./i),
     ).toBeInTheDocument()
+  })
+
+  it('menempatkan section harga di posisi 3 sebelum storyline saat mode akses open', async () => {
+    vi.spyOn(publicContentApi, 'status').mockResolvedValue(
+      makePublicStatus('normal', '', { invite_only: false, access_mode: 'open' }),
+    )
+    vi.spyOn(publicContentApi, 'signalPreview').mockResolvedValue(EMPTY_SIGNAL_PREVIEW)
+
+    const { container } = renderPublicLanding()
+
+    await screen.findByText(/Start free\. Upgrade when you need auto trade\./i)
+
+    const html = container.innerHTML
+    const posServices = html.indexOf('id="cara-kerja"')
+    const posPricing = html.indexOf('id="paket-harga"')
+    const posStoryline = html.indexOf('id="evolusi-ila"')
+    const posCore = html.indexOf('The core behind ILA.')
+    const posMarket = html.indexOf('id="arah-pasar"')
+
+    expect(posServices).toBeGreaterThan(-1)
+    expect(posPricing).toBeGreaterThan(posServices)
+    expect(posStoryline).toBeGreaterThan(posPricing)
+    expect(posCore).toBeGreaterThan(posStoryline)
+    expect(posMarket).toBeGreaterThan(posCore)
   })
 })

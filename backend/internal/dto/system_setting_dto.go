@@ -140,6 +140,11 @@ type PublicStatus struct {
 	LaunchAt *TimePair `json:"launch_at,omitempty"`
 	// PreRegisterPromo adalah ringkasan promo kupon pra-peluncuran (slot tersisa & paket valid).
 	PreRegisterPromo *PreRegisterPromoSummary `json:"pre_register_promo,omitempty"`
+	// BillingHideUntilDaysLeft menandai ambang hari penyembunyian sementara UI & checkout berbayar
+	// selama masa promo awal (0 = tampil normal).
+	BillingHideUntilDaysLeft int `json:"billing_hide_until_days_left"`
+	// LaunchPromo adalah ringkasan promo kupon fase Open wajib Discord (aktif bila mode open & kupon valid).
+	LaunchPromo *PreRegisterPromoSummary `json:"launch_promo,omitempty"`
 	// SocialLinks berisi tautan komunitas publik (Discord, X, Telegram).
 	SocialLinks SocialLinks `json:"social_links"`
 	// TurnstileSiteKey dipakai frontend untuk merender widget Cloudflare Turnstile.

@@ -12,9 +12,9 @@ import type { PublicPlan } from '@/types/admin'
 import type { Tier } from '@/types/api'
 
 export type PlanComparisonTableProps = {
-  /** Seluruh daftar paket publik agar selector Plus (2/3/5/10) bisa dipakai langsung di header. */
+  /** Seluruh daftar paket publik agar selector Pro (2/3/5/10) bisa dipakai langsung di header. */
   allPlans: PublicPlan[]
-  /** Varian Plus yang sedang aktif (sinkron dua arah dengan PricingCardGrid). */
+  /** Varian Pro yang sedang aktif (sinkron dua arah dengan PricingCardGrid). */
   selectedPlusCode: Tier
   onPlusVariantChange: (code: Tier) => void
   /** Mode tampilan: `public` untuk halaman harga publik (terang), `billing` untuk dashboard (ikut tema). */
@@ -31,6 +31,10 @@ export type PlanComparisonTableProps = {
   onSelectPlan?: (plan: PublicPlan, action: 'checkout' | 'renew' | 'upgrade' | 'downgrade') => void
   /** Mode undangan aktif: CTA diarahkan ke formulir pengajuan akses. */
   inviteOnly?: boolean
+  /** Sembunyikan kolom Pro sementara (saat BILLING_HIDE_UNTIL_DAYS_LEFT > 0). */
+  hideProTier?: boolean
+  /** Tautan invite server Discord untuk popover Discord ILA AI. */
+  discordUrl?: string
   lang?: PublicLang
   title?: string
   lead?: string
@@ -99,6 +103,8 @@ export function PlanComparisonTable({
   scheduledPlanCode,
   onSelectPlan,
   inviteOnly = false,
+  hideProTier = false,
+  discordUrl,
   lang = 'id',
   title,
   lead,
@@ -115,11 +121,14 @@ export function PlanComparisonTable({
   const columns: { key: 'free' | 'basic' | 'plus'; plan: PublicPlan }[] = []
   if (freePlan) columns.push({ key: 'free', plan: freePlan })
   if (basicPlan) columns.push({ key: 'basic', plan: basicPlan })
-  if (plusPlan) columns.push({ key: 'plus', plan: plusPlan })
+  if (!hideProTier && plusPlan) columns.push({ key: 'plus', plan: plusPlan })
 
   if (columns.length === 0) return null
 
-  const groups = getComparisonGroups(lang)
+  const groups = getComparisonGroups(lang, {
+    includeProOnlyRows: !hideProTier,
+    discordUrl,
+  })
 
   const handlePlusTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
@@ -146,14 +155,14 @@ export function PlanComparisonTable({
     if (plan.active_promo && plan.active_promo.promo_price_usd_cents === 0) {
       return {
         to: `/app/register?paket=${encodeURIComponent(plan.code)}&voucher=${encodeURIComponent(plan.active_promo.code)}`,
-        label: pickLang(lang, 'Claim Free Month', 'Klaim Bulan Gratis'),
+        label: pickLang(lang, 'Claim 1st Month Free', 'Coba Gratis 1 Bulan'),
       }
     }
     return {
       to: `/app/register?paket=${encodeURIComponent(plan.code)}`,
       label: isPlusTier(plan.code)
-        ? pickLang(lang, 'Choose Plus', 'Pilih Plus')
-        : pickLang(lang, 'Choose Basic', 'Pilih Basic'),
+        ? pickLang(lang, 'Choose Pro', 'Pilih Pro')
+        : pickLang(lang, 'Choose Plus', 'Pilih Plus'),
     }
   }
 
@@ -185,7 +194,7 @@ export function PlanComparisonTable({
         return { label: 'Paket aktif', disabled: true, action: 'renew' }
       }
       return {
-        label: hasActivePaidSub ? 'Perpanjang' : `Aktifkan ${key === 'plus' ? 'Plus' : 'Basic'}`,
+        label: hasActivePaidSub ? 'Perpanjang' : `Aktifkan ${key === 'plus' ? 'Pro' : 'Plus'}`,
         disabled: false,
         action: hasActivePaidSub ? 'renew' : 'checkout',
       }
@@ -195,14 +204,14 @@ export function PlanComparisonTable({
     }
     if (hasActivePaidSub && targetRank < curRank) {
       return {
-        label: key === 'plus' ? 'Pindah ke Plus' : 'Pindah ke Basic',
+        label: key === 'plus' ? 'Pindah ke Pro' : 'Pindah ke Plus',
         disabled: false,
         action: 'downgrade',
       }
     }
     if (hasActivePaidSub && targetRank > curRank) {
       return {
-        label: key === 'plus' ? 'Upgrade ke Plus' : 'Upgrade ke Basic',
+        label: key === 'plus' ? 'Upgrade ke Pro' : 'Upgrade ke Plus',
         disabled: false,
         action: 'upgrade',
       }
@@ -217,8 +226,8 @@ export function PlanComparisonTable({
     return {
       label:
         key === 'plus'
-          ? pickLang(lang, 'Choose Plus', 'Pilih Plus')
-          : pickLang(lang, 'Choose Basic', 'Pilih Basic'),
+          ? pickLang(lang, 'Choose Pro', 'Pilih Pro')
+          : pickLang(lang, 'Choose Plus', 'Pilih Plus'),
       disabled: false,
       action: 'checkout',
     }
@@ -234,7 +243,9 @@ export function PlanComparisonTable({
     >
       <div
         className={cn(
-          isBilling ? 'p-4 sm:p-6' : 'mx-auto w-full max-w-6xl px-4 py-14 sm:px-6 sm:py-20',
+          isBilling
+            ? 'p-4 sm:p-6'
+            : 'mx-auto w-full max-w-[1360px] px-4 py-14 sm:px-6 sm:py-20 lg:px-10',
         )}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -264,7 +275,7 @@ export function PlanComparisonTable({
             </p>
           </div>
 
-          {availablePlusOptions.length > 1 ? (
+          {!hideProTier && availablePlusOptions.length > 1 ? (
             <div className="flex items-center gap-2 self-start sm:self-end">
               <span
                 className={cn(
@@ -272,11 +283,11 @@ export function PlanComparisonTable({
                   isBilling ? 'text-muted-foreground' : 'text-[#52525b]',
                 )}
               >
-                {pickLang(lang, 'Plus accounts:', 'Akun Plus:')}
+                {pickLang(lang, 'Pro accounts:', 'Akun Pro:')}
               </span>
               <div
                 role="tablist"
-                aria-label={pickLang(lang, 'Select Plus account tier in comparison', 'Pilih jumlah akun Plus di tabel perbandingan')}
+                aria-label={pickLang(lang, 'Select Pro account tier in comparison', 'Pilih jumlah Akun Trading Pro di tabel perbandingan')}
                 className={cn(
                   'inline-flex items-center rounded-lg border p-0.5',
                   isBilling
@@ -293,7 +304,7 @@ export function PlanComparisonTable({
                       role="tab"
                       aria-selected={active}
                       aria-label={
-                        lang === 'en' ? `Plus ${opt.accounts} accounts` : `Plus ${opt.accounts} akun`
+                        lang === 'en' ? `Pro ${opt.accounts} accounts` : `Pro ${opt.accounts} akun`
                       }
                       onClick={() => onPlusVariantChange(opt.code)}
                       onKeyDown={(e) => handlePlusTabKeyDown(e, idx)}
@@ -364,7 +375,7 @@ export function PlanComparisonTable({
                             isBilling ? 'text-foreground' : 'text-[#09090b]',
                           )}
                         >
-                          {key === 'plus' ? 'Plus' : plan.name}
+                          {key === 'plus' ? 'Pro' : key === 'basic' ? 'Plus' : plan.name}
                         </span>
                         <span
                           className={cn(
@@ -390,7 +401,7 @@ export function PlanComparisonTable({
                               }
                             }}
                             className={cn(
-                              'mt-2 inline-flex w-full max-w-[94px] items-center justify-center rounded-lg px-2 py-1.5 text-center text-[11px] leading-tight font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:mt-2.5 md:w-auto md:max-w-none md:whitespace-nowrap md:px-3.5 md:text-[12px]',
+                              'mt-2 inline-flex w-full max-w-[94px] items-center justify-center rounded-lg px-2 py-1.5 text-center text-[11px] leading-tight font-semibold press transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:mt-2.5 md:w-auto md:max-w-none md:whitespace-nowrap md:px-3.5 md:text-[12px]',
                               billingCta.disabled
                                 ? 'cursor-not-allowed border border-border/80 bg-secondary/50 text-muted-foreground'
                                 : isHighlight
@@ -404,7 +415,7 @@ export function PlanComparisonTable({
                           <Link
                             to={publicCta.to}
                             className={cn(
-                              'mt-2 inline-flex w-full max-w-[94px] items-center justify-center rounded-lg px-2 py-1.5 text-center text-[11px] leading-tight font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090b] focus-visible:ring-offset-2 md:mt-2.5 md:w-auto md:max-w-none md:whitespace-nowrap md:px-3.5 md:text-[12px]',
+                              'mt-2 inline-flex w-full max-w-[94px] items-center justify-center rounded-lg px-2 py-1.5 text-center text-[11px] leading-tight font-semibold press transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090b] focus-visible:ring-offset-2 md:mt-2.5 md:w-auto md:max-w-none md:whitespace-nowrap md:px-3.5 md:text-[12px]',
                               isHighlight
                                 ? 'border border-[#09090b] bg-[#09090b] text-white hover:bg-zinc-800'
                                 : 'border border-zinc-300 bg-white text-[#09090b] hover:bg-zinc-100',
@@ -503,8 +514,8 @@ export function PlanComparisonTable({
           <p className="mt-5 text-[12px] text-[#71717a]">
             {pickLang(
               lang,
-              'Start on Free to monitor signals without connecting a broker account, or upgrade anytime when you are ready.',
-              'Mulai dari paket Gratis untuk memantau sinyal tanpa menghubungkan akun broker, lalu upgrade kapan pun Anda siap.',
+              'Start on Free to monitor signals without connecting a trading account, or upgrade anytime when you are ready.',
+              'Mulai dari paket Free untuk memantau sinyal tanpa menghubungkan Akun Trading, lalu upgrade kapan pun kamu siap.',
             )}
           </p>
         )}

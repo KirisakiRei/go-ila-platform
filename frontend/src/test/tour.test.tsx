@@ -240,6 +240,6 @@ describe('PengaturanPairModal mode satu akun', () => {
     expect(await screen.findByText('Pantau Radar')).toBeInTheDocument()
     expect(screen.getByText('Mode Pantau')).toBeInTheDocument()
     expect(screen.queryByText('Eksekusi')).not.toBeInTheDocument()
-    expect(screen.getByText(/Mode pantau tanpa broker/i)).toBeInTheDocument()
+    expect(screen.getByText(/Mode pantau tanpa akun trading/i)).toBeInTheDocument()
   })
 })

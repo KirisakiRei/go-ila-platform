@@ -25,15 +25,22 @@ type StreamProvider interface {
 	StreamCandles(ctx context.Context, symbol, feed, timeframe string, onBars func([]Candle)) error
 }
 
-// StreamCandles membuka koneksi WebSocket ke TradingView dan meneruskan setiap
-// pembaruan bar ("timescale_update" maupun "du") hingga ctx dibatalkan.
+// StreamCandles membuka koneksi WebSocket ke TradingView (via pool bermultipleks
+// bila aktif) dan meneruskan setiap pembaruan bar ("timescale_update" maupun "du")
+// hingga ctx dibatalkan.
 func (p *TradingViewProvider) StreamCandles(ctx context.Context, symbol, feed, timeframe string, onBars func([]Candle)) error {
 	resolution := MapResolution(timeframe)
 	if resolution == "" {
 		return fmt.Errorf("timeframe tidak dikenal: %q", timeframe)
 	}
 	tvSymbol := MapSymbol(symbol, feed)
+	if p.multiplexEnabled {
+		return p.streamPooled(ctx, tvSymbol, resolution, onBars)
+	}
+	return p.streamEphemeral(ctx, tvSymbol, resolution, onBars)
+}
 
+func (p *TradingViewProvider) streamEphemeral(ctx context.Context, tvSymbol, resolution string, onBars func([]Candle)) error {
 	dialer := websocket.DefaultDialer
 	conn, _, err := dialer.DialContext(ctx, p.wsURL, p.headers)
 	if err != nil {
@@ -139,11 +146,11 @@ type StreamHub struct {
 	rootCtx    context.Context
 	rootCancel context.CancelFunc
 
-	mu         sync.Mutex
-	closed     bool
-	totalSubs  int
-	nextSubID  uint64
-	channels   map[string]*streamChannel
+	mu        sync.Mutex
+	closed    bool
+	totalSubs int
+	nextSubID uint64
+	channels  map[string]*streamChannel
 }
 
 type streamChannel struct {

@@ -20,56 +20,189 @@ type globalSignalEvaluator interface {
 	SaveSignal(context.Context, repository.GlobalSignalEvalCandidate, *model.UserSignalEval) error
 }
 
+type strategySignalEvaluator interface {
+	ClaimByStrategy(context.Context, time.Time, int, string) ([]repository.SignalEvalCandidate, error)
+}
+
+type strategyGlobalSignalEvaluator interface {
+	ClaimSignalsByStrategy(context.Context, time.Time, int, string) ([]repository.GlobalSignalEvalCandidate, error)
+}
+
+type evalFeedKey struct{ symbol, feed, timeframe string }
+
+type evalCachedFetch struct {
+	once    sync.Once
+	candles []market.Candle
+	ok      bool
+}
+
+type evalTickCandleCache struct {
+	mu      sync.Mutex
+	entries map[evalFeedKey]*evalCachedFetch
+}
+
+func newEvalTickCandleCache() *evalTickCandleCache {
+	return &evalTickCandleCache{entries: make(map[evalFeedKey]*evalCachedFetch)}
+}
+
+func (c *evalTickCandleCache) fetchClosed(
+	ctx context.Context,
+	now time.Time,
+	fetcher func(context.Context, string, string, string, int) ([]market.Candle, error),
+	logger interface{ Warn(string, ...any) },
+	symbol, feed, tf string,
+) ([]market.Candle, bool) {
+	sec := evalCandleSeconds(tf)
+	if sec == 0 {
+		return nil, false
+	}
+	ck := evalFeedKey{
+		symbol:    strings.ToUpper(strings.TrimSpace(symbol)),
+		feed:      strings.ToUpper(strings.TrimSpace(feed)),
+		timeframe: strings.ToUpper(strings.TrimSpace(tf)),
+	}
+	c.mu.Lock()
+	entry, exists := c.entries[ck]
+	if !exists {
+		entry = &evalCachedFetch{}
+		c.entries[ck] = entry
+	}
+	c.mu.Unlock()
+
+	entry.once.Do(func() {
+		fCtx, fStop := context.WithTimeout(ctx, 10*time.Second)
+		raw, fErr := fetcher(fCtx, symbol, feed, tf, EvalCandleLimit)
+		fStop()
+		if fErr != nil || len(raw) == 0 {
+			logger.Warn("signal evaluation feed unavailable", "symbol", symbol, "tf", tf, "error", fErr)
+			return
+		}
+		raw = append([]market.Candle(nil), raw...)
+		sort.Slice(raw, func(i, j int) bool { return raw[i].Time < raw[j].Time })
+		// A forming candle cannot prove entry order or a terminal outcome.
+		closed := raw[:0]
+		for _, bar := range raw {
+			if bar.Time+sec <= now.Unix() {
+				closed = append(closed, bar)
+			}
+		}
+		if len(closed) == 0 {
+			return
+		}
+		entry.candles = closed
+		entry.ok = true
+	})
+	return entry.candles, entry.ok
+}
+
 // MonitorSignalEvaluations runs on the existing monitor cadence, independently
 // of signal expiry and journal reads. Failed fetches leave checkpoints intact.
+// Ketika repository mendukung isolasi per strategi, ILA 2.0 dan ILA 3.0 berjalan
+// di dua lane terpisah (kuota batch & timeout sendiri) sambil berbagi cache candle
+// dalam satu tick agar tidak menggandakan permintaan ke upstream.
 func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 	if s.opts.Evaluations == nil || s.opts.CandleFetcher == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	now := s.opts.Clock().UTC().Truncate(time.Microsecond)
+	sharedCache := newEvalTickCandleCache()
+
+	_, hasStratEval := s.opts.Evaluations.(strategySignalEvaluator)
+	_, hasStratGlobal := s.opts.Evaluations.(strategyGlobalSignalEvaluator)
+	if hasStratEval || hasStratGlobal {
+		var wg sync.WaitGroup
+		for _, strategy := range []string{strategyLaneILA2, strategyLaneILA3} {
+			strat := strategy
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				defer func() {
+					if r := recover(); r != nil {
+						s.logger.Error("panic pada evaluasi sinyal strategi", "strategy", strat, "recover", r)
+					}
+				}()
+				s.monitorSignalEvaluationsLane(ctx, now, strat, sharedCache)
+			}()
+		}
+		wg.Wait()
+		return
+	}
+	s.monitorSignalEvaluationsLane(ctx, now, "", sharedCache)
+}
+
+func (s *Service) monitorSignalEvaluationsLane(ctx context.Context, now time.Time, strategy string, sharedCache *evalTickCandleCache) {
+	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
 	defer cancel()
-	now := s.opts.Clock().UTC()
-	jobs, err := s.opts.Evaluations.Claim(ctx, now, 20)
+
+	var (
+		jobs []repository.SignalEvalCandidate
+		err  error
+	)
+	if strategy != "" {
+		if stratEval, ok := s.opts.Evaluations.(strategySignalEvaluator); ok {
+			jobs, err = stratEval.ClaimByStrategy(ctx, now, repository.SignalEvalBatchLimit, strategy)
+		} else {
+			jobs, err = s.opts.Evaluations.Claim(ctx, now, repository.SignalEvalBatchLimit)
+		}
+	} else {
+		jobs, err = s.opts.Evaluations.Claim(ctx, now, repository.SignalEvalBatchLimit)
+	}
 	if err != nil {
-		s.logger.Warn("claim signal evaluations", "error", err)
+		s.logger.Warn("claim signal evaluations", "strategy", strategy, "error", err)
 		return
 	}
 
 	var globalJobs []repository.GlobalSignalEvalCandidate
 	globalEval, hasGlobalEval := s.opts.Evaluations.(globalSignalEvaluator)
 	if hasGlobalEval {
-		claimedGlobal, gErr := globalEval.ClaimSignals(ctx, now, 20)
+		var (
+			claimedGlobal []repository.GlobalSignalEvalCandidate
+			gErr          error
+		)
+		if strategy != "" {
+			if stratGlobal, ok := s.opts.Evaluations.(strategyGlobalSignalEvaluator); ok {
+				claimedGlobal, gErr = stratGlobal.ClaimSignalsByStrategy(ctx, now, repository.SignalEvalBatchLimit, strategy)
+			} else {
+				claimedGlobal, gErr = globalEval.ClaimSignals(ctx, now, repository.SignalEvalBatchLimit)
+			}
+		} else {
+			claimedGlobal, gErr = globalEval.ClaimSignals(ctx, now, repository.SignalEvalBatchLimit)
+		}
 		if gErr != nil {
-			s.logger.Warn("claim global signal evaluations", "error", gErr)
+			s.logger.Warn("claim global signal evaluations", "strategy", strategy, "error", gErr)
 		} else {
 			globalJobs = claimedGlobal
 		}
 	}
 
-	type feedKey struct{ symbol, feed, timeframe string }
-	groups := make(map[feedKey][]repository.SignalEvalCandidate)
-	globalGroups := make(map[feedKey][]repository.GlobalSignalEvalCandidate)
-	seenKeys := make(map[feedKey]struct{})
-	var keys []feedKey
-	addKey := func(k feedKey) {
+	groups := make(map[evalFeedKey][]repository.SignalEvalCandidate)
+	globalGroups := make(map[evalFeedKey][]repository.GlobalSignalEvalCandidate)
+	seenKeys := make(map[evalFeedKey]struct{})
+	var keys []evalFeedKey
+	addKey := func(k evalFeedKey) {
 		if _, ok := seenKeys[k]; !ok {
 			seenKeys[k] = struct{}{}
 			keys = append(keys, k)
 		}
 	}
 	for _, job := range jobs {
-		key := feedKey{job.Signal.Symbol, job.Signal.FeedSource, job.Signal.Ltf}
+		key := evalFeedKey{job.Signal.Symbol, job.Signal.FeedSource, job.Signal.Ltf}
 		addKey(key)
 		groups[key] = append(groups[key], job)
 	}
 	for _, gjob := range globalJobs {
-		key := feedKey{gjob.Signal.Symbol, gjob.Signal.FeedSource, gjob.Signal.Ltf}
+		key := evalFeedKey{gjob.Signal.Symbol, gjob.Signal.FeedSource, gjob.Signal.Ltf}
 		addKey(key)
 		globalGroups[key] = append(globalGroups[key], gjob)
 	}
 	if len(keys) == 0 {
 		return
 	}
+
+	fetchClosed := func(symbol, feed, tf string) ([]market.Candle, bool) {
+		return sharedCache.fetchClosed(ctx, now, s.opts.CandleFetcher, s.logger, symbol, feed, tf)
+	}
+
 	// Shared feed fetches cover both per-user journal evaluations and global signal
 	// setup outcomes without doubling upstream candle requests.
 	var wg sync.WaitGroup
@@ -85,62 +218,11 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 			if seconds == 0 {
 				return
 			}
-			fetchCtx, stop := context.WithTimeout(ctx, 10*time.Second)
-			candles, err := s.opts.CandleFetcher(fetchCtx, key.symbol, key.feed, key.timeframe, EvalCandleLimit)
-			stop()
-			if err != nil || len(candles) == 0 {
-				s.logger.Warn("signal evaluation feed unavailable", "symbol", key.symbol, "error", err)
-				return
+			fetchLTF := func() ([]market.Candle, bool) {
+				return fetchClosed(key.symbol, key.feed, key.timeframe)
 			}
-			candles = append([]market.Candle(nil), candles...)
-			sort.Slice(candles, func(i, j int) bool { return candles[i].Time < candles[j].Time })
-			// A forming candle cannot prove entry order or a terminal outcome.
-			closed := candles[:0]
-			for _, candle := range candles {
-				if candle.Time+seconds <= now.Unix() {
-					closed = append(closed, candle)
-				}
-			}
-			if len(closed) == 0 {
-				return
-			}
-			finerCache := make(map[string][]market.Candle)
-			finerFailed := make(map[string]bool)
 			fetchFiner := func(tf string) ([]market.Candle, bool) {
-				if finerFailed[tf] {
-					return nil, false
-				}
-				if cached, ok := finerCache[tf]; ok {
-					return cached, true
-				}
-				sec := evalCandleSeconds(tf)
-				if sec == 0 {
-					finerFailed[tf] = true
-					return nil, false
-				}
-				fCtx, fStop := context.WithTimeout(ctx, 10*time.Second)
-				raw, fErr := s.opts.CandleFetcher(fCtx, key.symbol, key.feed, tf, EvalCandleLimit)
-				fStop()
-				if fErr != nil || len(raw) == 0 {
-					s.logger.Warn("signal evaluation drill-down feed unavailable",
-						"symbol", key.symbol, "tf", tf, "error", fErr)
-					finerFailed[tf] = true
-					return nil, false
-				}
-				raw = append([]market.Candle(nil), raw...)
-				sort.Slice(raw, func(i, j int) bool { return raw[i].Time < raw[j].Time })
-				fClosed := raw[:0]
-				for _, c := range raw {
-					if c.Time+sec <= now.Unix() {
-						fClosed = append(fClosed, c)
-					}
-				}
-				if len(fClosed) == 0 {
-					finerFailed[tf] = true
-					return nil, false
-				}
-				finerCache[tf] = fClosed
-				return fClosed, true
+				return fetchClosed(key.symbol, key.feed, tf)
 			}
 
 			htfCache := make(map[string][]market.Candle)
@@ -151,7 +233,7 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 				in.ResumeAfter = job.UserSignal.EvalCheckedAt
 				in.CandleSeconds = seconds
 				in.AllowFeedGaps = true
-				out, ok := evalRealtime(in, key.timeframe, seconds, closed, fetchFiner)
+				out, ok := evalRealtime(in, key.timeframe, seconds, now.Unix(), fetchLTF, fetchFiner)
 				if !ok {
 					continue
 				}
@@ -160,8 +242,9 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 					s.logger.Warn("save signal evaluation", "signal_id", job.Signal.SignalID, "error", err)
 					continue
 				}
-				if isTerminalSnapshotStatus(ev.Status) {
-					s.recordSignalCandleSnapshot(ctx, &job.Signal, ev, closed, htfCache, htfFailed)
+				if s.opts.Snapshots != nil && isTerminalSnapshotStatus(ev.Status) {
+					ltfClosed, _ := fetchLTF()
+					s.recordSignalCandleSnapshot(ctx, &job.Signal, ev, ltfClosed, htfCache, htfFailed)
 				}
 			}
 			if hasGlobalEval {
@@ -171,7 +254,7 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 					in.ResumeAfter = gjob.Signal.SetupCheckedAt
 					in.CandleSeconds = seconds
 					in.AllowFeedGaps = true
-					out, ok := evalRealtime(in, key.timeframe, seconds, closed, fetchFiner)
+					out, ok := evalRealtime(in, key.timeframe, seconds, now.Unix(), fetchLTF, fetchFiner)
 					if !ok {
 						continue
 					}
@@ -180,8 +263,9 @@ func (s *Service) MonitorSignalEvaluations(ctx context.Context) {
 						s.logger.Warn("save global signal evaluation", "signal_id", gjob.Signal.SignalID, "error", err)
 						continue
 					}
-					if isTerminalSnapshotStatus(ev.Status) {
-						s.recordSignalCandleSnapshot(ctx, &gjob.Signal, ev, closed, htfCache, htfFailed)
+					if s.opts.Snapshots != nil && isTerminalSnapshotStatus(ev.Status) {
+						ltfClosed, _ := fetchLTF()
+						s.recordSignalCandleSnapshot(ctx, &gjob.Signal, ev, ltfClosed, htfCache, htfFailed)
 					}
 				}
 			}
@@ -197,7 +281,8 @@ func evalRealtime(
 	in evalprice.Input,
 	timeframe string,
 	seconds int64,
-	closed []market.Candle,
+	nowUnix int64,
+	fetchLTF func() ([]market.Candle, bool),
 	fetchFiner func(tf string) ([]market.Candle, bool),
 ) (evalprice.Outcome, bool) {
 	if seconds > 60 {
@@ -205,16 +290,24 @@ func evalRealtime(
 		if in.ResumeAfter != nil {
 			cursor = in.ResumeAfter.Unix()
 		}
-		m1Closed, fetched := fetchFiner("M1")
-		if fetched && len(m1Closed) > 0 && m1Closed[0].Time <= cursor {
-			m1In := in
-			m1In.CandleSeconds = 60
-			return evalprice.FromCandles(m1In, m1Closed)
+		// Skip M1 fetch when cursor is already beyond the ~8h M1 bar window.
+		const maxM1SpanSec = int64(EvalCandleLimit-5) * 60
+		if nowUnix-cursor <= maxM1SpanSec {
+			m1Closed, fetched := fetchFiner("M1")
+			if fetched && len(m1Closed) > 0 && m1Closed[0].Time <= cursor {
+				m1In := in
+				m1In.CandleSeconds = 60
+				return evalprice.FromCandles(m1In, m1Closed)
+			}
+			if !fetched && in.ResumeAfter != nil && in.ResumeAfter.Unix()%seconds != 0 {
+				// Jangan timpa checkpoint M1 dengan bar LTF yang tidak sejajar.
+				return evalprice.Outcome{}, false
+			}
 		}
-		if !fetched && in.ResumeAfter != nil && in.ResumeAfter.Unix()%seconds != 0 {
-			// Jangan timpa checkpoint M1 dengan bar LTF yang tidak sejajar.
-			return evalprice.Outcome{}, false
-		}
+	}
+	closed, ok := fetchLTF()
+	if !ok || len(closed) == 0 {
+		return evalprice.Outcome{}, false
 	}
 	return evalWithDrillDown(in, timeframe, closed, fetchFiner)
 }

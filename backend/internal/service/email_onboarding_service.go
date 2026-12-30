@@ -150,9 +150,13 @@ func (s *emailAccountService) Banner(ctx context.Context, userID string) (*dto.S
 	now := s.now()
 	expiry := user.TierExpiresAt
 	if expiry == nil {
+		label := "Free"
+		if user.Tier != "" {
+			label = model.TierDisplayName(user.Tier)
+		}
 		return &dto.SubscriptionBanner{
 			State:   "normal",
-			Title:   "Paket " + tierLabel(user.Tier),
+			Title:   "Paket " + label,
 			Message: "Tidak ada batas waktu pada paket ini.",
 			Level:   "tier",
 		}, nil
@@ -167,6 +171,13 @@ func (s *emailAccountService) Banner(ctx context.Context, userID string) (*dto.S
 	daysLeft := int(math.Ceil(remainingHours / 24))
 	if daysLeft < 0 {
 		daysLeft = 0
+	}
+
+	bannerThreshold := graceBannerDays
+	if s.billingHideDays != nil {
+		if hideDays := s.billingHideDays(ctx); hideDays > 0 && hideDays < bannerThreshold {
+			bannerThreshold = hideDays
+		}
 	}
 
 	switch {
@@ -191,7 +202,7 @@ func (s *emailAccountService) Banner(ctx context.Context, userID string) (*dto.S
 			ExpiresAt: expiry,
 			Level:     "critical",
 		}, nil
-	case daysLeft <= graceBannerDays:
+	case daysLeft <= bannerThreshold:
 		dayText := "hari ini"
 		if daysLeft >= 1 {
 			dayText = strconv.Itoa(daysLeft) + " hari lagi"
