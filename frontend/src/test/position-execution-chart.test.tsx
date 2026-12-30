@@ -94,13 +94,19 @@ beforeEach(() => {
 })
 
 describe('Position execution HTF/LTF', () => {
-  it('renders two desktop panels with actual broker levels and static closed requests', () => {
+  it('renders single chart with HTF/LTF toggle on desktop (default LTF, no split screen) and static closed requests', () => {
     render(<PositionExecutionChart position={position} />)
-    expect(screen.getAllByTestId('chart')).toHaveLength(2)
-    expect(screen.getAllByText('4001|3991|4031')).toHaveLength(2)
-    expect(screen.getAllByText(/4001→4030:/)).toHaveLength(2)
-    expect(marketCandles).toHaveBeenCalledWith('XAUUSD', 'H4', 500, true, { staticSnapshot: true })
+    expect(screen.getAllByTestId('chart')).toHaveLength(1)
+    expect(screen.getByText('4001|3991|4031')).toBeInTheDocument()
+    expect(screen.getByText(/4001→4030:/)).toBeInTheDocument()
     expect(marketCandles).toHaveBeenCalledWith('XAUUSD', 'M5', 500, true, { staticSnapshot: true })
+
+    const htf = screen.getByRole('tab', { name: /HTF H4/ })
+    fireEvent.click(htf)
+    expect(htf).toHaveAttribute('aria-selected', 'true')
+    expect(marketCandles).toHaveBeenLastCalledWith('XAUUSD', 'H4', 500, true, {
+      staticSnapshot: true,
+    })
   })
 
   it('loads one mobile panel and supports keyboard tab switching', () => {
@@ -108,16 +114,17 @@ describe('Position execution HTF/LTF', () => {
     expect(screen.getAllByTestId('chart')).toHaveLength(1)
     const htf = screen.getByRole('tab', { name: /HTF/ })
     const ltf = screen.getByRole('tab', { name: /LTF/ })
-    fireEvent.keyDown(htf, { key: 'ArrowRight' })
     expect(ltf).toHaveAttribute('aria-selected', 'true')
-    expect(ltf).toHaveFocus()
-    expect(marketCandles).toHaveBeenLastCalledWith('XAUUSD', 'M5', 500, false, {
+    fireEvent.keyDown(ltf, { key: 'ArrowLeft' })
+    expect(htf).toHaveAttribute('aria-selected', 'true')
+    expect(htf).toHaveFocus()
+    expect(marketCandles).toHaveBeenLastCalledWith('XAUUSD', 'H4', 500, false, {
       staticSnapshot: true,
     })
-    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', ltf.id)
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', htf.id)
   })
 
-  it('falls back to the existing auto timeframe when source metadata is absent', () => {
+  it('falls back to the existing auto timeframe when source metadata is absent without technical notice', () => {
     render(
       <PositionExecutionChart
         position={{
@@ -129,7 +136,7 @@ describe('Position execution HTF/LTF', () => {
       />,
     )
     expect(screen.getAllByTestId('chart')).toHaveLength(1)
-    expect(screen.getByText(/memakai timeframe otomatis/)).toBeInTheDocument()
+    expect(screen.queryByText(/memakai timeframe otomatis/)).not.toBeInTheDocument()
     expect(marketCandles).toHaveBeenLastCalledWith('XAUUSD', 'M15', 500, true, {
       staticSnapshot: true,
     })
@@ -198,10 +205,10 @@ describe('Position execution HTF/LTF', () => {
         }}
       />,
     )
-    expect(screen.getAllByText('4001|4001|4011|4031')).toHaveLength(2)
-    expect(screen.getAllByText(/Partial 4011[,.]00:dashed:#f59e0b/)).toHaveLength(2)
-    expect(screen.getAllByText(/circle:#f59e0b:aboveBar:Partial 0[,.]05 @ 4\.?011[,.]00/)).toHaveLength(2)
-    expect(screen.getAllByText(/4001→4011:#f59e0b\|4011→4030:(?!#f59e0b)/)).toHaveLength(2)
+    expect(screen.getByText('4001|4001|4011|4031')).toBeInTheDocument()
+    expect(screen.getByText(/Partial 4011[,.]00:dashed:#f59e0b/)).toBeInTheDocument()
+    expect(screen.getByText(/circle:#f59e0b:aboveBar:Partial 0[,.]05 @ 4\.?011[,.]00/)).toBeInTheDocument()
+    expect(screen.getByText(/4001→4011:#f59e0b\|4011→4030:(?!#f59e0b)/)).toBeInTheDocument()
   })
 
   it('draws entry-to-partial yellow segment and marker for an open position with partial close', () => {
@@ -221,8 +228,8 @@ describe('Position execution HTF/LTF', () => {
         }}
       />,
     )
-    expect(screen.getAllByText(/circle:#f59e0b:aboveBar:Partial 0[,.]05 @ 4\.?011[,.]00/)).toHaveLength(2)
-    expect(screen.getAllByText('4001→4011:#f59e0b')).toHaveLength(2)
+    expect(screen.getByText(/circle:#f59e0b:aboveBar:Partial 0[,.]05 @ 4\.?011[,.]00/)).toBeInTheDocument()
+    expect(screen.getByText('4001→4011:#f59e0b')).toBeInTheDocument()
   })
 
   it('splits partial and exit marker profits while keeping total profit in footer', () => {
@@ -241,9 +248,9 @@ describe('Position execution HTF/LTF', () => {
         }}
       />,
     )
-    expect(screen.getAllByText(/circle:#f59e0b:aboveBar:US\$33[,.]40 \(\+0\.22R\)/)).toHaveLength(2)
-    expect(screen.getAllByText(/circle:[^:]+:aboveBar:US\$116[,.]66 \(\+0\.76R\)/)).toHaveLength(2)
-    expect(screen.getAllByText(/US\$150[,.]06 \(\+0\.98R\)/)).toHaveLength(2)
+    expect(screen.getByText(/circle:#f59e0b:aboveBar:US\$33[,.]40 \(\+0\.22R\)/)).toBeInTheDocument()
+    expect(screen.getByText(/circle:[^:]+:aboveBar:US\$116[,.]66 \(\+0\.76R\)/)).toBeInTheDocument()
+    expect(screen.getByText(/US\$150[,.]06 \(\+0\.98R\)/)).toBeInTheDocument()
   })
 
   it('draws Long/Short position boxes only on LTF, labels moved SL in profit, and falls back to market when archive ends before exit', () => {
@@ -291,14 +298,16 @@ describe('Position execution HTF/LTF', () => {
       />,
     )
 
-    const zoneNodes = screen.getAllByTestId('zones')
-    expect(zoneNodes[0]).toHaveTextContent('') // HTF tidak menampilkan kotak posisi
-    expect(zoneNodes[1]).toHaveTextContent('3679.12..3657.88|3679.12..3686.32') // LTF menampilkan TP & SL Awal box
-    expect(screen.getAllByText(/SL Geser 3\.?671[,.]92:dashed:#0ea5e9/)).toHaveLength(2)
-    expect(screen.getAllByText(/SL Awal 3\.?686[,.]32:dotted:/)).toHaveLength(2)
-    expect(screen.getAllByText(/Feed FOREXCOM/)).toHaveLength(2)
-    // Karena LTF arsip berhenti sebelum closeSec, useMarketCandles wajib dipanggil aktif untuk M5
+    // LTF aktif lebih dulu: kotak posisi TP & SL Awal tampil + fallback market candles aktif
+    expect(screen.getByTestId('zones')).toHaveTextContent('3679.12..3657.88|3679.12..3686.32')
+    expect(screen.getByText(/SL Geser 3\.?671[,.]92:dashed:#0ea5e9/)).toBeInTheDocument()
+    expect(screen.getByText(/SL Awal 3\.?686[,.]32:dotted:/)).toBeInTheDocument()
+    expect(screen.getByText(/Feed FOREXCOM/)).toBeInTheDocument()
     expect(marketCandles).toHaveBeenCalledWith('XAUUSD', 'M5', 500, true, { staticSnapshot: true })
+
+    // Pindah ke HTF: kotak posisi tidak ditampilkan
+    fireEvent.click(screen.getByRole('tab', { name: /HTF H4/ }))
+    expect(screen.getByTestId('zones')).toHaveTextContent('')
   })
 
   it('renders headerLeft inline with a single NY/WIB switcher in dual and fallback modes', () => {
@@ -332,8 +341,8 @@ describe('Position execution HTF/LTF', () => {
       />,
     )
 
-    expect(screen.getAllByText(/Sinyal 3\.?682[,.]45:dotted:#94a3b8/)).toHaveLength(2)
-    expect(screen.getAllByText(/Fill:dashed:/)).toHaveLength(2)
-    expect(screen.getAllByText(/Sinyal 3\.?682[,.]45 · Fill 3\.?679[,.]12/)).toHaveLength(2)
+    expect(screen.getByText(/Sinyal 3\.?682[,.]45:dotted:#94a3b8/)).toBeInTheDocument()
+    expect(screen.getByText(/Fill:dashed:/)).toBeInTheDocument()
+    expect(screen.getByText(/Sinyal 3\.?682[,.]45 · Fill 3\.?679[,.]12/)).toBeInTheDocument()
   })
 })

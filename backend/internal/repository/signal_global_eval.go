@@ -297,8 +297,11 @@ func (r *SignalEvalRepository) SaveSignal(ctx context.Context, job GlobalSignalE
 			return nil
 		}
 
-		return tx.Model(&model.Signal{}).
+		if err := tx.Model(&model.Signal{}).
 			Where("setup_canonical_id = ? AND signal_id <> ?", job.Signal.SignalID, job.Signal.SignalID).
-			Updates(sharedCols).Error
+			Updates(sharedCols).Error; err != nil {
+			return err
+		}
+		return syncSignalSetupOutcome(ctx, tx, job.Signal.StrategyVersion, job.Signal.SignalID, out)
 	})
 }

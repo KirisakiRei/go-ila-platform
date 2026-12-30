@@ -6,6 +6,7 @@ import {
   createSeriesMarkers,
   LineSeries,
   LineStyle,
+  type AutoscaleInfo,
   type CandlestickData,
   type IChartApi,
   type ISeriesApi,
@@ -137,6 +138,40 @@ const STYLE_MAP = {
 } as const
 
 /**
+ * expandAutoscaleWithOverlays memperluas rentang sumbu Y agar garis harga
+ * (Entry/SL/TP/Sweep/CISD) dan kotak zona tetap masuk layar utuh, sambil
+ * mengabaikan angka outlier ekstrem agar candle tidak tergencet datar.
+ */
+export function expandAutoscaleWithOverlays(
+  base: AutoscaleInfo | null,
+  overlayPrices: readonly number[],
+): AutoscaleInfo | null {
+  if (!base?.priceRange) return base
+  let { minValue, maxValue } = base.priceRange
+  if (!Number.isFinite(minValue) || !Number.isFinite(maxValue) || maxValue <= 0) {
+    return base
+  }
+  const mid = (minValue + maxValue) / 2
+  const span = Math.max(maxValue - minValue, mid * 0.001)
+  const maxDelta = Math.max(span * 4, mid * 0.15)
+  let changed = false
+  for (const price of overlayPrices) {
+    if (!Number.isFinite(price) || price <= 0) continue
+    if (Math.abs(price - mid) > maxDelta) continue
+    if (price < minValue) {
+      minValue = price
+      changed = true
+    }
+    if (price > maxValue) {
+      maxValue = price
+      changed = true
+    }
+  }
+  if (!changed) return base
+  return { ...base, priceRange: { minValue, maxValue } }
+}
+
+/**
  * sortedBarTimes mengumpulkan waktu lilin unik yang benar-benar dikirim ke
  * chart. Dipakai untuk menyelaraskan marker dan garis penghubung.
  */
@@ -182,6 +217,7 @@ function PriceChartCanvas({
   const priceLinesRef = useRef<IPriceLine[]>([])
   const markerApiRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null)
   const zonePrimitiveRef = useRef<ZonePrimitive | null>(null)
+  const overlayPricesRef = useRef<number[]>([])
   const segmentSeriesRef = useRef<ISeriesApi<'Line'>[]>([])
   const prevDataRef = useRef<CandlestickData<UTCTimestamp>[]>([])
   const prevSeriesKeyRef = useRef<string | undefined>(seriesKey)
@@ -308,6 +344,8 @@ function PriceChartCanvas({
       lastValueVisible: true,
       // Format harga awal; diperbarui effect terpisah saat pair berganti.
       priceFormat: { type: 'price', precision: digits, minMove: priceStep(digits) },
+      autoscaleInfoProvider: (original: () => AutoscaleInfo | null) =>
+        expandAutoscaleWithOverlays(original(), overlayPricesRef.current),
     })
 
     chartRef.current = chart
@@ -537,6 +575,25 @@ function PriceChartCanvas({
   useEffect(() => {
     zonePrimitiveRef.current?.updateZones(snappedZones)
   }, [snappedZones])
+
+  // Sinkronkan harga overlay ke autoscale sumbu Y agar SL/TP dan kotak posisi tidak terpotong di luar layar.
+  useEffect(() => {
+    const prices: number[] = []
+    for (const line of priceLines) {
+      if (Number.isFinite(line.price) && line.price > 0) prices.push(line.price)
+    }
+    for (const zone of snappedZones) {
+      if (Number.isFinite(zone.from) && zone.from > 0) prices.push(zone.from)
+      if (Number.isFinite(zone.to) && zone.to > 0) prices.push(zone.to)
+    }
+    overlayPricesRef.current = prices
+    const series = seriesRef.current
+    if (!series) return
+    series.applyOptions({
+      autoscaleInfoProvider: (original: () => AutoscaleInfo | null) =>
+        expandAutoscaleWithOverlays(original(), overlayPricesRef.current),
+    })
+  }, [priceLines, snappedZones])
 
   // Garis penghubung entry → exit.
   useEffect(() => {

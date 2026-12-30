@@ -38,22 +38,39 @@ class ZoneRenderer implements IPrimitivePaneRenderer {
     target.useMediaCoordinateSpace(({ context, mediaSize }) => {
       const timeScale = this.chart.timeScale()
 
+      const visibleRange = timeScale.getVisibleRange()
+      const visFrom = visibleRange ? Number(visibleRange.from) : null
+      const visTo = visibleRange ? Number(visibleRange.to) : null
+
       for (const zone of this.zones) {
         const high = this.series.priceToCoordinate(Math.max(zone.from, zone.to))
         const low = this.series.priceToCoordinate(Math.min(zone.from, zone.to))
         if (high === null || low === null) continue
 
-        const left = zone.timeFrom
-          ? timeScale.timeToCoordinate(zone.timeFrom as Time)
-          : 0
-        const right = zone.timeTo
-          ? timeScale.timeToCoordinate(zone.timeTo as Time)
-          : mediaSize.width
+        let x1 = 0
+        if (zone.timeFrom !== undefined) {
+          const left = timeScale.timeToCoordinate(zone.timeFrom as Time)
+          if (left === null) {
+            if (visTo !== null && zone.timeFrom > visTo) continue
+            x1 = 0
+          } else {
+            x1 = Math.max(0, left)
+          }
+        }
 
-        const x1 = Math.max(0, left ?? 0)
-        const x2 = Math.min(mediaSize.width, right ?? mediaSize.width)
-        const y1 = Math.min(high, low)
-        const y2 = Math.max(high, low)
+        let x2 = mediaSize.width
+        if (zone.timeTo !== undefined) {
+          const right = timeScale.timeToCoordinate(zone.timeTo as Time)
+          if (right === null) {
+            if (visFrom !== null && zone.timeTo < visFrom) continue
+            x2 = mediaSize.width
+          } else {
+            x2 = Math.min(mediaSize.width, right)
+          }
+        }
+
+        const y1 = Math.max(0, Math.min(high, low))
+        const y2 = Math.min(mediaSize.height, Math.max(high, low))
         if (x2 <= x1 || y2 - y1 < 0.5) continue
 
         context.fillStyle = zone.color

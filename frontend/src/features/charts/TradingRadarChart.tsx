@@ -12,7 +12,7 @@ import { mapSignalsToSlots } from '@/features/signals/lib/signal-slots'
 import { OUTCOME_BADGE_CLASS, describeSignalOutcome } from '@/features/signals/lib/outcome'
 import { ChartTimezoneSwitcher } from './ChartTimezoneSwitcher'
 import { PriceChart, type ChartMarkerSpec, type PriceLineSpec } from './PriceChart'
-import { arahBearish } from './lib/direction'
+import { buildSignalChartOverlays } from './lib/signalOverlays'
 import { useChartTheme } from './lib/theme'
 import type { ZoneSpec } from './lib/zonePrimitive'
 
@@ -273,92 +273,20 @@ export function TradingRadarChart({
 
     const isLast = tabIndex === tabs.length - 1
     const sweep = signal.htf_sweep
-    const cisd = signal.cisd
 
-    // --- Timeframe besar: level sweep dan kotak FVG -------------------------
+    // --- Timeframe besar: level sweep dan kotak FVG (terpisah ILA 2.0 vs 3.0) -
     if (tabIndex === 0) {
-      if (sweep && (sweep.detected || sweep.sweep_in_progress)) {
-        const level = sweepLevel(sweep)
-        if (level > 0) {
-          lines.push({
-            price: level,
-            color: theme.sweep,
-            title: 'Sweep Likuiditas',
-            style: 'dashed',
-            width: 2,
-          })
-        }
-
-        const waktuSweep = waktuSweepDetik(sweep)
-        if (waktuSweep > 0) {
-          marks.push({
-            time: waktuSweep,
-            position: arahBearish(sweep.direction) ? 'aboveBar' : 'belowBar',
-            color: theme.sweep,
-            shape: 'circle',
-            text: 'Sweep',
-          })
-        }
-
-        if (sweep.stop_loss > 0) {
-          lines.push({
-            price: sweep.stop_loss,
-            color: theme.stopLoss,
-            title: `SL Sweep ${formatPrice(sweep.stop_loss, digits)}`,
-            style: 'dotted',
-            width: 1,
-          })
-        }
-        if (sweep.target_dol > 0) {
-          lines.push({
-            price: sweep.target_dol,
-            color: theme.takeProfit,
-            title: `Target DOL ${formatPrice(sweep.target_dol, digits)}`,
-            style: 'dotted',
-            width: 1,
-          })
-        }
-      }
-
-      if (sweep?.fvg) {
-        const start = sweep.fvg.candle3_time
-          ? Math.floor(new Date(sweep.fvg.candle3_time).getTime() / 1000)
-          : undefined
-        areas.push({
-          from: sweep.fvg.top,
-          to: sweep.fvg.bottom,
-          color: theme.fvg,
-          borderColor: theme.fvgBorder,
-          label: `${sweep.fvg.type || 'FVG'} ${formatPrice(sweep.fvg.bottom, digits)} - ${formatPrice(sweep.fvg.top, digits)}`,
-          timeFrom: start,
-        })
-      }
+      const htfOv = buildSignalChartOverlays(signal, 'htf', theme, digits)
+      lines.push(...htfOv.priceLines)
+      marks.push(...htfOv.markers)
+      areas.push(...htfOv.zones)
     }
 
     // --- Timeframe trigger: CISD, entry, SL, TP, dan penanda histori --------
     if (isLast && tabs.length > 0) {
-      if (cisd?.detected && cisd.cisd_level > 0) {
-        lines.push({
-          price: cisd.cisd_level,
-          color: theme.cisd,
-          title: 'CISD Trigger',
-          style: 'dashed',
-          width: 2,
-        })
-
-        if (cisd.break_candle) {
-          const waktuBreak = Math.floor(new Date(cisd.break_candle.timestamp).getTime() / 1000)
-          if (Number.isFinite(waktuBreak)) {
-            marks.push({
-              time: waktuBreak,
-              position: arahBearish(cisd.direction) ? 'aboveBar' : 'belowBar',
-              color: theme.cisd,
-              shape: 'circle',
-              text: 'CISD',
-            })
-          }
-        }
-      }
+      const cisdOv = buildSignalChartOverlays(signal, 'ltf', theme, digits)
+      lines.push(...cisdOv.priceLines)
+      marks.push(...cisdOv.markers)
 
       if (signal.entry_price > 0) {
         lines.push({
@@ -636,22 +564,4 @@ function LegendItem({ color, label }: { color: string; label: string }) {
       {label}
     </span>
   )
-}
-
-function sweepLevel(sweep: NonNullable<Signal['htf_sweep']>): number {
-  const bearish = arahBearish(sweep.direction)
-  const swept = sweep.swept_candle
-
-  const level = bearish ? (swept?.high ?? 0) : (swept?.low ?? 0)
-  return Number.isFinite(level) && level > 0 ? level : 0
-}
-
-function waktuSweepDetik(sweep: NonNullable<Signal['htf_sweep']>): number {
-  const kandidat = [sweep.sweep_time, sweep.sweep_candle?.timestamp]
-  for (const nilai of kandidat) {
-    if (!nilai) continue
-    const ms = new Date(nilai).getTime()
-    if (Number.isFinite(ms)) return Math.floor(ms / 1000)
-  }
-  return 0
 }

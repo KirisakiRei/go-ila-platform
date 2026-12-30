@@ -47,7 +47,8 @@ type MenuCoords = {
   top?: number
   bottom?: number
   left: number
-  width: number
+  minWidth: number
+  maxWidth: number
   flipUp: boolean
   maxHeight: number
 }
@@ -108,20 +109,25 @@ export function Dropdown<T extends string = string>({
     const estimatedHeight = Math.min(options.length * 46 + 12, 280)
     const flipUp = spaceBelow < Math.min(estimatedHeight, 180) && spaceAbove > spaceBelow
     const maxHeight = Math.max(120, Math.min(288, (flipUp ? spaceAbove : spaceBelow) - gap))
-    const width = Math.min(Math.max(rect.width, minMenuWidth), viewportW - gutter * 2)
-    let left = align === 'right' ? rect.right - width : rect.left
-    left = Math.max(gutter, Math.min(left, viewportW - width - gutter))
+    const maxWidth = Math.max(160, viewportW - gutter * 2)
+    const minWidth = Math.min(Math.max(rect.width, minMenuWidth), maxWidth)
+    const measuredW = menuRef.current ? Math.min(menuRef.current.getBoundingClientRect().width, maxWidth) : 0
+    const effectiveW = Math.max(minWidth, measuredW)
+    let left = align === 'right' ? rect.right - effectiveW : rect.left
+    left = Math.max(gutter, Math.min(left, viewportW - effectiveW - gutter))
 
     setCoords(
       flipUp
-        ? { bottom: viewportH - rect.top + gap, left, width, flipUp, maxHeight }
-        : { top: rect.bottom + gap, left, width, flipUp, maxHeight },
+        ? { bottom: viewportH - rect.top + gap, left, minWidth, maxWidth, flipUp, maxHeight }
+        : { top: rect.bottom + gap, left, minWidth, maxWidth, flipUp, maxHeight },
     )
   }, [align, minMenuWidth, options.length])
 
   useLayoutEffect(() => {
     if (!open) return
     computeCoords()
+    const raf = window.requestAnimationFrame(() => computeCoords())
+    return () => window.cancelAnimationFrame(raf)
   }, [open, computeCoords])
 
   useEffect(() => {
@@ -250,7 +256,9 @@ export function Dropdown<T extends string = string>({
                   ...(coords.top !== undefined ? { top: coords.top } : {}),
                   ...(coords.bottom !== undefined ? { bottom: coords.bottom } : {}),
                   left: coords.left,
-                  width: coords.width,
+                  minWidth: coords.minWidth,
+                  maxWidth: coords.maxWidth,
+                  width: 'max-content',
                   maxHeight: coords.maxHeight,
                   transformOrigin: coords.flipUp ? 'bottom center' : 'top center',
                 }}
@@ -290,14 +298,14 @@ export function Dropdown<T extends string = string>({
                         <div className="min-w-0 flex-1">
                           <span
                             className={cn(
-                              'block truncate text-xs leading-snug',
+                              'block whitespace-nowrap text-xs leading-snug',
                               isSelected ? 'font-semibold text-foreground' : 'font-medium',
                             )}
                           >
                             {opt.label}
                           </span>
                           {opt.description && (
-                            <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                            <span className="mt-0.5 block text-[11px] text-muted-foreground">
                               {opt.description}
                             </span>
                           )}

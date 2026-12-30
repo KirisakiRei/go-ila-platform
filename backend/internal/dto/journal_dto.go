@@ -91,4 +91,102 @@ type JournalFiltersResponse struct {
 	StrategyVersion string `json:"strategy_version,omitempty"`
 	Symbol          string `json:"symbol,omitempty"`
 	EvalStatus      string `json:"eval_status,omitempty"`
+	Htf             string `json:"htf,omitempty"`
+	Ltf             string `json:"ltf,omitempty"`
+}
+
+// SignalSetupILA2Response menyajikan struktur alur entry terpisah khusus ILA 2.0.
+type SignalSetupILA2Response struct {
+	SignalID           string     `json:"signal_id"`
+	Symbol             string     `json:"symbol"`
+	FeedSource         string     `json:"feed_source,omitempty"`
+	EngineVersion      string     `json:"engine_version,omitempty"`
+	Htf                string     `json:"htf"`
+	Ltf                string     `json:"ltf"`
+	CycleName          string     `json:"cycle_name,omitempty"`
+	Direction          string     `json:"direction"`
+	HtfKeyLevelType    string     `json:"htf_key_level_type,omitempty"`
+	HtfKeyLevelSubtype string     `json:"htf_key_level_subtype,omitempty"`
+	HtfKeyLevelPrice   float64    `json:"htf_key_level_price,omitempty"`
+	HtfFvgTop          float64    `json:"htf_fvg_top,omitempty"`
+	HtfFvgBottom       float64    `json:"htf_fvg_bottom,omitempty"`
+	HtfC2Time          *time.Time `json:"htf_c2_time,omitempty"`
+	HtfSwitchedToERL   bool       `json:"htf_switched_to_erl,omitempty"`
+	HtfDetails         string     `json:"htf_details,omitempty"`
+	CisdModel          string     `json:"cisd_model,omitempty"`
+	CisdDirection      string     `json:"cisd_direction,omitempty"`
+	CisdLevel          float64    `json:"cisd_level,omitempty"`
+	CisdExtremeSL      float64    `json:"cisd_extreme_sl,omitempty"`
+	LtfErlType         string     `json:"ltf_erl_type,omitempty"`
+	LtfErlPrice        float64    `json:"ltf_erl_price,omitempty"`
+	LtfErlStatus       string     `json:"ltf_erl_status,omitempty"`
+	CisdBreakTime      *time.Time `json:"cisd_break_time,omitempty"`
+	CisdDetails        string     `json:"cisd_details,omitempty"`
+	EntryPrice         float64    `json:"entry_price"`
+	StopLoss           float64    `json:"stop_loss"`
+	TakeProfit         float64    `json:"take_profit"`
+	RiskReward         float64    `json:"risk_reward"`
+	EntryAt            time.Time  `json:"entry_at"`
+	OutcomeStatus      string     `json:"outcome_status,omitempty"`
+	OutcomeR           float64    `json:"outcome_r,omitempty"`
+	OutcomePrice       float64    `json:"outcome_price,omitempty"`
+	OutcomeAt          *time.Time `json:"outcome_at,omitempty"`
+}
+
+// SignalSetupILA3Response menyajikan struktur alur entry terpisah khusus ILA 3.0.
+type SignalSetupILA3Response struct {
+	SignalID           string     `json:"signal_id"`
+	Symbol             string     `json:"symbol"`
+	FeedSource         string     `json:"feed_source,omitempty"`
+	EngineVersion      string     `json:"engine_version,omitempty"`
+	Htf                string     `json:"htf"`
+	Ltf                string     `json:"ltf"`
+	CycleName          string     `json:"cycle_name,omitempty"`
+	Direction          string     `json:"direction"`
+	SetupType          string     `json:"setup_type,omitempty"`
+	SequenceState      string     `json:"sequence_state,omitempty"`
+	HtfKeyLevelType    string     `json:"htf_key_level_type,omitempty"`
+	HtfKeyLevelSubtype string     `json:"htf_key_level_subtype,omitempty"`
+	HtfKeyLevelPrice   float64    `json:"htf_key_level_price,omitempty"`
+	HtfFvgTop          float64    `json:"htf_fvg_top,omitempty"`
+	HtfFvgBottom       float64    `json:"htf_fvg_bottom,omitempty"`
+	QuarterInfo        string     `json:"quarter_info,omitempty"`
+	SSMTResult         string     `json:"ssmt_result,omitempty"`
+	SSMTConfirmed      bool       `json:"ssmt_confirmed,omitempty"`
+	HtfDetails         string     `json:"htf_details,omitempty"`
+	CisdModel          string     `json:"cisd_model,omitempty"`
+	CisdDirection      string     `json:"cisd_direction,omitempty"`
+	CisdLevel          float64    `json:"cisd_level,omitempty"`
+	CisdExtremeSL      float64    `json:"cisd_extreme_sl,omitempty"`
+	CisdBreakTime      *time.Time `json:"cisd_break_time,omitempty"`
+	CisdDetails        string     `json:"cisd_details,omitempty"`
+	EntryPrice         float64    `json:"entry_price"`
+	StopLoss           float64    `json:"stop_loss"`
+	TakeProfit         float64    `json:"take_profit"`
+	CriticalZoneTP     float64    `json:"critical_zone_tp,omitempty"`
+	FinalZoneTP        float64    `json:"final_zone_tp,omitempty"`
+	RiskReward         float64    `json:"risk_reward"`
+	EntryAt            time.Time  `json:"entry_at"`
+	OutcomeStatus      string     `json:"outcome_status,omitempty"`
+	OutcomeR           float64    `json:"outcome_r,omitempty"`
+	OutcomePrice       float64    `json:"outcome_price,omitempty"`
+	OutcomeAt          *time.Time `json:"outcome_at,omitempty"`
+}
+
+// JournalPositionDetailResponse adalah payload halaman detail satu posisi
+// (aktif maupun riwayat) beserta sinyal asal dan struktur setup sesuai strategi.
+type JournalPositionDetailResponse struct {
+	Position  PositionResponse         `json:"position"`
+	Signal    *SignalResponse          `json:"signal,omitempty"`
+	SetupILA2 *SignalSetupILA2Response `json:"setup_ila2,omitempty"`
+	SetupILA3 *SignalSetupILA3Response `json:"setup_ila3,omitempty"`
+}
+
+// JournalSkippedDetailResponse adalah payload halaman detail satu sinyal tidak
+// tereksekusi beserta sinyal lengkap (untuk chart HTF+LTF) dan struktur setup.
+type JournalSkippedDetailResponse struct {
+	Skipped   JournalSkippedResponse   `json:"skipped"`
+	Signal    *SignalResponse          `json:"signal,omitempty"`
+	SetupILA2 *SignalSetupILA2Response `json:"setup_ila2,omitempty"`
+	SetupILA3 *SignalSetupILA3Response `json:"setup_ila3,omitempty"`
 }

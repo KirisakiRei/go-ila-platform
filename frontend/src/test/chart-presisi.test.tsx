@@ -108,4 +108,17 @@ describe('PriceChart presisi harga', () => {
     })
     expect(document.body.style.overflow).toBe('')
   })
+
+  it('memperluas autoscale sumbu Y untuk SL/TP dekat candle dan mengabaikan outlier ekstrem', async () => {
+    const { expandAutoscaleWithOverlays } = await import('@/features/charts/PriceChart')
+    const base = { priceRange: { minValue: 48150, maxValue: 48750 } }
+
+    // SL 48820 dan TP 47920 (sedikit di luar rentang candle) harus ikut masuk rentang Y-axis.
+    const expanded = expandAutoscaleWithOverlays(base, [48520, 48820, 47920])
+    expect(expanded?.priceRange).toEqual({ minValue: 47920, maxValue: 48820 })
+
+    // Nilai outlier rusak yang terlalu jauh (mis. 10000 saat BTC 48500) tidak boleh menggepengkan candle.
+    const guarded = expandAutoscaleWithOverlays(base, [10000, 95000])
+    expect(guarded).toBe(base)
+  })
 })

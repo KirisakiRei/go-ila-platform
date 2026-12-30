@@ -340,6 +340,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	// peluang terlewat) tidak dimiliki daftar posisi biasa.
 	journalRepo := repository.NewJournalRepository(db)
 	signalSnapshotRepo := repository.NewSignalSnapshotRepository(db)
+	signalSetupRepo := repository.NewSignalSetupRepository(db)
 	notifDismissalRepo := repository.NewNotificationDismissalRepository(db)
 	notifDismissalService := service.NewNotificationDismissalService(notifDismissalRepo)
 	notifDismissalHandler := handler.NewNotificationDismissalHandler(notifDismissalService)
@@ -349,6 +350,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		WithTimeframeFilter(accountPairTimeframeRepo, accountRepo).
 		WithAccountStates(stateRepo).
 		WithSignalSnapshots(signalSnapshotRepo).
+		WithSignalSetups(signalSetupRepo).
 		WithILA3UnderDev(ila3UnderDevFn).
 		WithPromoPairRestriction(pricingRepo).
 		Build()
@@ -1001,6 +1003,8 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 			launched.GET("/positions", tradingHandler.Positions)
 			launched.GET("/positions/export", tradingHandler.ExportPositions)
 			launched.GET("/journal", tradingHandler.Journal)
+			launched.GET("/journal/positions/:id", tradingHandler.JournalPositionDetail)
+			launched.GET("/journal/skipped/:signalId", tradingHandler.JournalSkippedDetail)
 
 			// Candle untuk chart radar sinyal dan peninjau posisi. Feed mengikuti
 			// pair yang dipilih admin agar selaras dengan evaluasi engine.

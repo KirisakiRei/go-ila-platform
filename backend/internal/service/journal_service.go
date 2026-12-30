@@ -26,6 +26,8 @@ type JournalQuery struct {
 	Strategy        string
 	Symbol          string
 	EvalStatus      string
+	HTF             string
+	LTF             string
 	// LimitPositions dan LimitSkipped membatasi jumlah baris per bagian.
 	LimitPositions int
 	LimitSkipped   int
@@ -124,6 +126,8 @@ func (s *tradingService) Journal(ctx context.Context, userID string, query Journ
 			StrategyVersion: filter.StrategyVersion,
 			Symbol:          filter.Symbol,
 			EvalStatus:      filter.EvalStatus,
+			Htf:             filter.HTF,
+			Ltf:             filter.LTF,
 		},
 	}, nil
 }
@@ -140,6 +144,8 @@ func jurnalFilter(query JournalQuery) repository.JournalFilter {
 		StrategyVersion: query.Strategy,
 		Symbol:          query.Symbol,
 		EvalStatus:      query.EvalStatus,
+		HTF:             query.HTF,
+		LTF:             query.LTF,
 	}
 
 	if filter.From.IsZero() && filter.To.IsZero() {

@@ -155,7 +155,7 @@ function RecentPositionsCard({ accountId }: { accountId?: string }) {
               return (
                 <li key={position.id}>
                   <Link
-                    to={`/posisi?position=${encodeURIComponent(position.id)}`}
+                    to={`/posisi/order/${encodeURIComponent(position.id)}`}
                     className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs transition-colors duration-150 hover:bg-secondary/35 sm:gap-3 sm:px-3.5 sm:text-[12.5px]"
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">

@@ -147,11 +147,13 @@ function AppShellInner({ user, children }: AppShellProps) {
     TITLES[pathname] ??
     (pathname.startsWith('/akun/')
       ? 'Detail Akun Broker'
-      : pathname.startsWith('/jurnal/')
-        ? 'Detail Jurnal'
-        : pathname.startsWith('/panduan/')
-          ? 'Pusat Bantuan'
-          : 'ILA Platform')
+      : pathname.startsWith('/posisi/')
+        ? 'Detail Posisi & Setup'
+        : pathname.startsWith('/jurnal/')
+          ? 'Detail Jurnal'
+          : pathname.startsWith('/panduan/')
+            ? 'Pusat Bantuan'
+            : 'ILA Platform')
 
   // State sidebar collapse / expand (tersimpan di localStorage)
   const [isCollapsed, setIsCollapsed] = useState(() => {

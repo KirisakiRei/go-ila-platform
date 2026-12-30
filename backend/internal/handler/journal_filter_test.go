@@ -77,3 +77,30 @@ func TestJournalEvalStatusHTTPContract(t *testing.T) {
 		})
 	}
 }
+
+func TestJournalCycleFilterHTTPContract(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &journalFilterReader{}
+	svc := service.NewTradingService(nil, nil, nil, nil).WithJournal(repo, nil).Build()
+	router := gin.New()
+	router.Use(middleware.ErrorHandler(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	router.GET("/journal", NewTradingHandler(svc).Journal)
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest("GET", "/journal?strategy=ila-2.0&htf=H4&ltf=M15", nil))
+	if rec.Code != 200 {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(repo.filters) == 0 || repo.filters[0].HTF != "H4" || repo.filters[0].LTF != "M15" {
+		t.Fatalf("htf/ltf filter not propagated: %+v", repo.filters)
+	}
+	var body struct {
+		Data dto.JournalResponse `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Data.Filters.Htf != "H4" || body.Data.Filters.Ltf != "M15" {
+		t.Fatalf("htf/ltf echo missing: %+v", body.Data.Filters)
+	}
+}

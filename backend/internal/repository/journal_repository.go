@@ -2,12 +2,14 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"gorm.io/gorm"
 
 	"ila/backend/internal/model"
+	"ila/backend/pkg/apperror"
 )
 
 // JournalFilter membatasi baris jurnal yang dibaca.
@@ -34,6 +36,9 @@ type JournalFilter struct {
 	Status string
 	// EvalStatus filters skipped results only; PENDING also includes unevaluated rows.
 	EvalStatus string
+	// HTF dan LTF membatasi cycle pasangan timeframe sinyal sumber.
+	HTF string
+	LTF string
 }
 
 // JournalStats adalah ringkasan angka jurnal eksekusi.
@@ -117,6 +122,16 @@ func (r *journalRepository) applyFilter(query *gorm.DB, userID string, filter Jo
 	}
 	if filter.Status != "" {
 		query = query.Where("status = ?", filter.Status)
+	}
+	if filter.HTF != "" || filter.LTF != "" {
+		sub := r.db.Table("signal").Select("1").Where("signal.signal_id = position.source_signal_id")
+		if aliases := timeframeAliases(filter.HTF); len(aliases) > 0 {
+			sub = sub.Where("UPPER(signal.htf) IN ?", aliases)
+		}
+		if aliases := timeframeAliases(filter.LTF); len(aliases) > 0 {
+			sub = sub.Where("UPPER(signal.ltf) IN ?", aliases)
+		}
+		query = query.Where("EXISTS (?)", sub)
 	}
 	return query
 }
@@ -315,6 +330,12 @@ func (r *journalRepository) skippedQuery(ctx context.Context, userID string, fil
 	if filter.Symbol != "" {
 		query = query.Where("signal.symbol = ?", filter.Symbol)
 	}
+	if aliases := timeframeAliases(filter.HTF); len(aliases) > 0 {
+		query = query.Where("UPPER(signal.htf) IN ?", aliases)
+	}
+	if aliases := timeframeAliases(filter.LTF); len(aliases) > 0 {
+		query = query.Where("UPPER(signal.ltf) IN ?", aliases)
+	}
 	switch filter.EvalStatus {
 	case "":
 		query = query.Where("COALESCE(user_signal.eval_status, '') IN ?", []string{"", model.EvalPending, model.EvalRunning, model.EvalTP, model.EvalSL})
@@ -327,4 +348,37 @@ func (r *journalRepository) skippedQuery(ctx context.Context, userID string, fil
 	}
 	query = nonexecutedEval(query).Where("signal.deleted_at IS NULL OR COALESCE(user_signal.eval_snapshot, '') <> ''").Where(canonicalEvalSQL)
 	return query
+}
+
+// FindPositionByID membaca satu posisi milik user berdasarkan ID.
+func (r *journalRepository) FindPositionByID(ctx context.Context, userID, positionID string) (*model.Position, error) {
+	var pos model.Position
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND id = ?", userID, positionID).
+		First(&pos).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrNotFound
+		}
+		return nil, fmt.Errorf("membaca detail posisi: %w", err)
+	}
+	return &pos, nil
+}
+
+// FindSkippedBySignalID membaca satu baris sinyal tidak tereksekusi milik user.
+func (r *journalRepository) FindSkippedBySignalID(ctx context.Context, userID, signalID string) (*model.UserSignal, error) {
+	var row model.UserSignal
+	err := r.db.WithContext(ctx).
+		Where("user_id = ? AND signal_id = ?", userID, signalID).
+		Where("status IN ?", skipStatuses).
+		Where("position_id = ?", "").
+		Order("created_at DESC").
+		First(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apperror.ErrNotFound
+		}
+		return nil, fmt.Errorf("membaca detail sinyal tidak tereksekusi: %w", err)
+	}
+	return &row, nil
 }

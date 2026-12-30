@@ -1,4 +1,5 @@
 import { useId, useMemo, useState, type ReactNode } from 'react'
+import { Maximize2 } from 'lucide-react'
 import { Button, Skeleton } from '@/components/ui'
 import { useMarketCandles, useSignalCandleSnapshot } from '@/lib/queries'
 import { formatMoney, formatNumber, formatPrice, formatR } from '@/lib/format'
@@ -73,25 +74,44 @@ function pilihTimeframe(entryTime: number, now: number): string {
  * dihitung ulang di sini agar posisi visual selalu sama dengan yang dieksekusi.
  */
 export function PositionExecutionChart(props: PositionExecutionChartProps) {
-  const [active, setActive] = useState<'htf' | 'ltf'>('htf')
+  const { position, headerLeft } = props
+  const [tabState, setTabState] = useState<{ posId: string; tab: 'htf' | 'ltf' }>({
+    posId: position.id,
+    tab: 'ltf',
+  })
+  const active: 'htf' | 'ltf' = tabState.posId === position.id ? tabState.tab : 'ltf'
+  const setActive = (tab: 'htf' | 'ltf') => setTabState({ posId: position.id, tab })
   const [fullscreenPanel, setFullscreenPanel] = useState<'htf' | 'ltf' | null>(null)
+  const [singleFullscreen, setSingleFullscreen] = useState(false)
   const id = useId()
-  const { position, mobile = false, headerLeft } = props
   if (props.timeframe || !position.htf || !position.ltf) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {headerLeft && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             {headerLeft}
-            <ChartTimezoneSwitcher className="ml-auto shrink-0" />
+            <div className="ml-auto flex items-center gap-1.5">
+              <ChartTimezoneSwitcher className="shrink-0" />
+              <button
+                type="button"
+                onClick={() => setSingleFullscreen(true)}
+                aria-label="Perbesar chart ke layar penuh"
+                title="Layar penuh"
+                className="press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
-        {!props.timeframe && (
-          <p className="text-xs text-muted-foreground">
-            Timeframe source tidak tersedia; memakai timeframe otomatis.
-          </p>
-        )}
-        <PositionTimeframeChart {...props} isLtf hideTimezoneSwitcher={Boolean(headerLeft)} />
+        <PositionTimeframeChart
+          {...props}
+          isLtf
+          hideTimezoneSwitcher={Boolean(headerLeft)}
+          hideFullscreenButton={Boolean(headerLeft)}
+          fullscreen={headerLeft ? singleFullscreen : undefined}
+          onFullscreenChange={headerLeft ? setSingleFullscreen : undefined}
+        />
       </div>
     )
   }
@@ -99,6 +119,7 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
     { key: 'htf' as const, title: 'HTF · Konteks', shortLabel: `HTF ${position.htf}`, timeframe: position.htf },
     { key: 'ltf' as const, title: 'LTF · Eksekusi', shortLabel: `LTF ${position.ltf}`, timeframe: position.ltf },
   ]
+  const activePanel = panels.find((panel) => panel.key === active) ?? panels[0]!
   const switchFullscreenPanel = (next: 'htf' | 'ltf') => {
     setActive(next)
     setFullscreenPanel(next)
@@ -130,9 +151,14 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
   )
   return (
     <div className="space-y-3">
-      {mobile ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div role="tablist" aria-label="Timeframe chart posisi" className="flex gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {headerLeft}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="Timeframe chart posisi"
+            className="inline-flex items-center gap-1 rounded-xl border border-border bg-secondary/40 p-1"
+          >
             {panels.map((panel, index) => (
               <Button
                 key={panel.key}
@@ -142,6 +168,12 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
                 aria-controls={`${id}-${panel.key}-panel`}
                 tabIndex={active === panel.key ? 0 : -1}
                 variant={active === panel.key ? 'secondary' : 'ghost'}
+                className={cn(
+                  'h-8 px-2.5 text-xs font-semibold',
+                  active === panel.key
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
                 onClick={() => setActive(panel.key)}
                 onKeyDown={(event) => {
                   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
@@ -158,48 +190,42 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
                   }
                 }}
               >
-                {panel.title} · {panel.timeframe}
+                {panel.shortLabel}
               </Button>
             ))}
           </div>
-          <ChartTimezoneSwitcher />
+          <ChartTimezoneSwitcher className="shrink-0" />
+          <button
+            type="button"
+            onClick={() => setFullscreenPanel(activePanel.key)}
+            aria-label="Perbesar chart ke layar penuh"
+            title="Layar penuh"
+            className="press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
         </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {headerLeft}
-          <ChartTimezoneSwitcher className="ml-auto shrink-0" />
-        </div>
-      )}
-      <div className={mobile ? '' : 'grid min-w-0 grid-cols-2 gap-3'}>
-        {panels
-          .filter((panel) => !mobile || panel.key === active)
-          .map((panel) => (
-            <section
-              key={panel.key}
-              id={`${id}-${panel.key}-panel`}
-              role={mobile ? 'tabpanel' : undefined}
-              aria-labelledby={mobile ? `${id}-${panel.key}-tab` : undefined}
-              aria-label={mobile ? undefined : `${panel.title} · ${panel.timeframe}`}
-              tabIndex={mobile ? 0 : undefined}
-              className="min-w-0 space-y-2"
-            >
-              {!mobile && (
-                <h3 className="text-xs font-medium">
-                  {panel.title} · {panel.timeframe}
-                </h3>
-              )}
-              <PositionTimeframeChart
-                {...props}
-                timeframe={panel.timeframe}
-                isLtf={panel.key === 'ltf'}
-                hideTimezoneSwitcher
-                fullscreen={fullscreenPanel === panel.key}
-                onFullscreenChange={(open) => setFullscreenPanel(open ? panel.key : null)}
-                fullscreenToolbar={fullscreenToolbar}
-              />
-            </section>
-          ))}
       </div>
+
+      <section
+        key={activePanel.key}
+        id={`${id}-${activePanel.key}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${id}-${activePanel.key}-tab`}
+        tabIndex={0}
+        className="min-w-0"
+      >
+        <PositionTimeframeChart
+          {...props}
+          timeframe={activePanel.timeframe}
+          isLtf={activePanel.key === 'ltf'}
+          hideTimezoneSwitcher
+          hideFullscreenButton
+          fullscreen={fullscreenPanel === activePanel.key}
+          onFullscreenChange={(open) => setFullscreenPanel(open ? activePanel.key : null)}
+          fullscreenToolbar={fullscreenToolbar}
+        />
+      </section>
     </div>
   )
 }
@@ -207,6 +233,7 @@ export function PositionExecutionChart(props: PositionExecutionChartProps) {
 type PositionTimeframeChartProps = PositionExecutionChartProps & {
   isLtf?: boolean
   hideTimezoneSwitcher?: boolean
+  hideFullscreenButton?: boolean
   fullscreen?: boolean
   onFullscreenChange?: (open: boolean) => void
   fullscreenToolbar?: ReactNode
@@ -219,6 +246,7 @@ function PositionTimeframeChart({
   height = 320,
   isLtf = false,
   hideTimezoneSwitcher = false,
+  hideFullscreenButton = false,
   fullscreen,
   onFullscreenChange,
   fullscreenToolbar,
@@ -588,6 +616,7 @@ function PositionTimeframeChart({
         </div>
       )}
       <PriceChart
+        seriesKey={`${position.id}:${position.symbol}:${chartTimeframe}:${feedLabel || ''}:${usingArchive ? 'arc' : 'mkt'}`}
         candles={candles}
         timeframe={chartTimeframe}
         priceLines={priceLines}
@@ -596,10 +625,12 @@ function PositionTimeframeChart({
         segments={segments}
         height={height}
         digits={digits}
+        loading={needMarketFetch && query.isFetching && candles.length === 0}
         focusTime={entryTime || undefined}
         focusEndTime={hasExit ? exitTime : undefined}
         fullscreen={fullscreen}
         onFullscreenChange={onFullscreenChange}
+        hideFullscreenButton={hideFullscreenButton}
         fullscreenTitle={`${position.symbol} · ${position.direction} (${chartTimeframe})`}
         fullscreenToolbar={fullscreenToolbar ?? <ChartTimezoneSwitcher />}
         emptyMessage={

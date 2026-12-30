@@ -1027,6 +1027,8 @@ export type JournalResponse = {
     strategy_version?: string
     symbol?: string
     eval_status?: JournalEvalStatus | ''
+    htf?: string
+    ltf?: string
   }
 }
 
@@ -1037,6 +1039,98 @@ export type JournalMeta = {
   total: number
   total_pages: number
   has_more: boolean
+}
+
+/** Struktur alur entry terpisah khusus ILA 2.0 (tabel signal_setup_ila2). */
+export type SignalSetupILA2 = {
+  signal_id: string
+  symbol: string
+  feed_source?: string
+  engine_version?: string
+  htf: string
+  ltf: string
+  cycle_name?: string
+  direction: string
+  htf_key_level_type?: 'ERL' | 'IRL' | string
+  htf_key_level_subtype?: 'SWING_HIGH' | 'SWING_LOW' | 'SIBI' | 'BISI' | string
+  htf_key_level_price?: number
+  htf_fvg_top?: number
+  htf_fvg_bottom?: number
+  htf_c2_time?: string
+  htf_switched_to_erl?: boolean
+  htf_details?: string
+  cisd_model?: 'MODEL_1' | 'MODEL_2' | 'MODEL_3' | string
+  cisd_direction?: '+CISD' | '-CISD' | string
+  cisd_level?: number
+  cisd_extreme_sl?: number
+  ltf_erl_type?: 'SWING_HIGH' | 'SWING_LOW' | string
+  ltf_erl_price?: number
+  ltf_erl_status?: 'VALID_SWEPT' | 'FTM_IFVG' | 'FTM_SWING' | string
+  cisd_break_time?: string
+  cisd_details?: string
+  entry_price: number
+  stop_loss: number
+  take_profit: number
+  risk_reward: number
+  entry_at: string
+  outcome_status?: string
+  outcome_r?: number
+  outcome_price?: number
+  outcome_at?: string
+}
+
+/** Struktur alur entry terpisah khusus ILA 3.0 (tabel signal_setup_ila3). */
+export type SignalSetupILA3 = {
+  signal_id: string
+  symbol: string
+  feed_source?: string
+  engine_version?: string
+  htf: string
+  ltf: string
+  cycle_name?: string
+  direction: string
+  setup_type?: string
+  sequence_state?: string
+  htf_key_level_type?: 'ERL' | 'IRL' | string
+  htf_key_level_subtype?: string
+  htf_key_level_price?: number
+  htf_fvg_top?: number
+  htf_fvg_bottom?: number
+  quarter_info?: string
+  ssmt_result?: string
+  ssmt_confirmed?: boolean
+  htf_details?: string
+  cisd_model?: 'MODEL_1' | 'MODEL_2' | 'MODEL_3' | string
+  cisd_direction?: '+CISD' | '-CISD' | string
+  cisd_level?: number
+  cisd_extreme_sl?: number
+  cisd_break_time?: string
+  cisd_details?: string
+  entry_price: number
+  stop_loss: number
+  take_profit: number
+  critical_zone_tp?: number
+  final_zone_tp?: number
+  risk_reward: number
+  entry_at: string
+  outcome_status?: string
+  outcome_r?: number
+  outcome_price?: number
+  outcome_at?: string
+}
+
+export type JournalPositionDetailResponse = {
+  position: Position
+  signal?: Signal
+  setup_ila2?: SignalSetupILA2
+  setup_ila3?: SignalSetupILA3
+}
+
+export type JournalSkippedDetailResponse = {
+  skipped: JournalSkipped
+  signal?: Signal
+  setup_ila2?: SignalSetupILA2
+  setup_ila3?: SignalSetupILA3
 }
 
 /** Satu perangkat yang sedang masuk ke akun ini. */

@@ -16,7 +16,7 @@ import (
 func allModels() []any {
 	return []any{
 		&model.User{}, &model.BrokerAccount{}, &model.Credential{},
-		&model.Subscription{}, &model.Signal{}, &model.Position{},
+		&model.Subscription{}, &model.Signal{}, &model.SignalSetupILA2{}, &model.SignalSetupILA3{}, &model.Position{},
 		&model.AuditLog{}, &model.ApprovalToken{}, &model.OnboardingToken{},
 		&model.NotificationLog{}, &model.UserSignal{}, &model.SignalEvent{},
 		&model.ExecutionRecord{}, &model.BrokerAccountState{}, &model.DailySummary{},

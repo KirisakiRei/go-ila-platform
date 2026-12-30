@@ -62,7 +62,7 @@ export function NotificationBell({
   const handleOpenItem = (item: TradeNotifItem) => {
     dismissKeys([item.eventKey])
     setOpen(false)
-    navigate(`/posisi?position=${encodeURIComponent(item.positionId)}`)
+    navigate(`/posisi/order/${encodeURIComponent(item.positionId)}`)
   }
 
   const handleDismissOne = (event: React.MouseEvent, eventKey: string) => {

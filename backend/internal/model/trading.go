@@ -15,13 +15,13 @@ const (
 	SignalStatusWaitILA3SSMT        = "WAIT_ILA3_SSMT"
 	SignalStatusWaitILA3CISD        = "WAIT_ILA3_CISD"
 	SignalStatusReadyToEntry        = "READY_TO_ENTRY"
-	SignalStatusInvalidated        = "INVALIDATED"
-	SignalStatusAcked              = "ACKED"
-	SignalStatusConsumed           = "CONSUMED"
-	SignalStatusExpired            = "EXPIRED"
-	SignalStatusCancelled          = "CANCELLED"
-	SignalStatusSuperseded         = "SUPERSEDED"
-	SignalStatusRejected           = "REJECTED"
+	SignalStatusInvalidated         = "INVALIDATED"
+	SignalStatusAcked               = "ACKED"
+	SignalStatusConsumed            = "CONSUMED"
+	SignalStatusExpired             = "EXPIRED"
+	SignalStatusCancelled           = "CANCELLED"
+	SignalStatusSuperseded          = "SUPERSEDED"
+	SignalStatusRejected            = "REJECTED"
 	// SignalStatusOpportunity menandai sinyal yang TIDAK dieksekusi otomatis
 	// tetapi tetap ditampilkan sebagai peluang: user memilih untuk mengeksekusi
 	// manual atau melewatinya.
@@ -73,24 +73,28 @@ type Signal struct {
 	// H4/M15. Kosong berarti engine belum mengirimkannya (kontrak menyusul),
 	// sehingga konsumen wajib memperlakukannya sebagai tidak diketahui —
 	// bukan menebak.
-	Htf          string    `gorm:"type:varchar(10);not null;default:''" json:"htf"`
-	Ltf          string    `gorm:"type:varchar(10);not null;default:''" json:"ltf"`
-	Direction    string    `gorm:"type:varchar(10);not null" json:"direction"`
-	EntryPrice   float64   `json:"entry_price"`
-	StopLoss     float64   `json:"stop_loss"`
-	TakeProfit   float64   `json:"take_profit"`
-	RiskReward   float64   `json:"risk_reward"`
-	Status       string    `gorm:"type:varchar(24);index;not null" json:"status"`
-	Summary      string    `gorm:"type:text" json:"summary"`
-	NextAction   string    `gorm:"type:text" json:"next_action"`
-	HtfSweepJSON string    `gorm:"type:text" json:"htf_sweep_json,omitempty"`
-	CisdJSON     string    `gorm:"type:text" json:"cisd_json,omitempty"`
-	QuarterInfo  string    `gorm:"type:varchar(255);not null;default:''" json:"quarter_info,omitempty"`
-	SSMTResult   string    `gorm:"type:varchar(255);not null;default:''" json:"ssmt_result,omitempty"`
-	PublishedAt  time.Time `json:"published_at"`
-	ExpiresAt    time.Time `gorm:"index" json:"expires_at"`
-	SupersededBy string    `gorm:"type:varchar(64)" json:"superseded_by"`
-	CancelReason string    `gorm:"type:varchar(255)" json:"cancel_reason"`
+	Htf            string    `gorm:"type:varchar(10);not null;default:''" json:"htf"`
+	Ltf            string    `gorm:"type:varchar(10);not null;default:''" json:"ltf"`
+	Direction      string    `gorm:"type:varchar(10);not null" json:"direction"`
+	EntryPrice     float64   `json:"entry_price"`
+	StopLoss       float64   `json:"stop_loss"`
+	TakeProfit     float64   `json:"take_profit"`
+	RiskReward     float64   `json:"risk_reward"`
+	Status         string    `gorm:"type:varchar(24);index;not null" json:"status"`
+	Summary        string    `gorm:"type:text" json:"summary"`
+	NextAction     string    `gorm:"type:text" json:"next_action"`
+	HtfSweepJSON   string    `gorm:"type:text" json:"htf_sweep_json,omitempty"`
+	CisdJSON       string    `gorm:"type:text" json:"cisd_json,omitempty"`
+	QuarterInfo    string    `gorm:"type:varchar(255);not null;default:''" json:"quarter_info,omitempty"`
+	SSMTResult     string    `gorm:"type:varchar(255);not null;default:''" json:"ssmt_result,omitempty"`
+	SetupType      string    `gorm:"type:varchar(32);not null;default:''" json:"setup_type,omitempty"`
+	SequenceState  string    `gorm:"type:varchar(48);not null;default:''" json:"sequence_state,omitempty"`
+	CriticalZoneTP float64   `gorm:"not null;default:0" json:"critical_zone_tp,omitempty"`
+	FinalZoneTP    float64   `gorm:"not null;default:0" json:"final_zone_tp,omitempty"`
+	PublishedAt    time.Time `json:"published_at"`
+	ExpiresAt      time.Time `gorm:"index" json:"expires_at"`
+	SupersededBy   string    `gorm:"type:varchar(64)" json:"superseded_by"`
+	CancelReason   string    `gorm:"type:varchar(255)" json:"cancel_reason"`
 
 	// Hasil evaluasi harga setup terhadap candle pasar (forward test).
 	// Memakai prefiks setup_* agar tidak pernah bertabrakan nama kolom dengan

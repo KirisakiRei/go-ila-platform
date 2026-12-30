@@ -29,6 +29,7 @@ export {
 } from './table'
 export { StatusDot, type StatusState } from './status-dot'
 export { Drawer } from './drawer'
+export { DateRangePicker, type DateRangePickerProps } from './date-range-picker'
 export { Dropdown, type DropdownOption, type DropdownProps } from './dropdown'
 export { Modal } from './modal'
 export { Pagination, halamanSekitar } from './pagination'

@@ -50,6 +50,8 @@ func main() {
 		&model.Credential{},
 		&model.Subscription{},
 		&model.Signal{},
+		&model.SignalSetupILA2{},
+		&model.SignalSetupILA3{},
 		&model.SignalCandleSnapshot{},
 		&model.Position{},
 		&model.AuditLog{},
@@ -209,6 +211,15 @@ func main() {
 	}
 	if subsBackfilled > 0 {
 		logger.Info("backfill feed_source langganan selesai", "jumlah", subsBackfilled)
+	}
+
+	setupILA2Count, setupILA3Count, err := repository.BackfillSignalSetups(ctx, db)
+	if err != nil {
+		logger.Error("backfill data setup sinyal gagal", "error", err.Error())
+		os.Exit(1)
+	}
+	if setupILA2Count > 0 || setupILA3Count > 0 {
+		logger.Info("backfill data setup sinyal selesai", "ila2", setupILA2Count, "ila3", setupILA3Count)
 	}
 
 	// Tahap 1 penggantian subscription.strategy: salin pilihan metode lama ke

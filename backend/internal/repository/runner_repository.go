@@ -180,7 +180,8 @@ func (r *runnerRepository) UpsertSignal(ctx context.Context, signal *model.Signa
 	// konteks struktur (HTF sweep, CISD, versi engine) wajib ikut diperbarui
 	// agar tidak macet di arah setup lama.
 	cols := []string{
-		"summary", "next_action", "expires_at", "feed_source", "quarter_info", "ssmt_result", "updated_at",
+		"summary", "next_action", "expires_at", "feed_source", "quarter_info", "ssmt_result",
+		"setup_type", "sequence_state", "critical_zone_tp", "final_zone_tp", "updated_at",
 	}
 	if model.IsWaitingSignalStatus(signal.Status) {
 		cols = append(cols,
@@ -196,6 +197,11 @@ func (r *runnerRepository) UpsertSignal(ctx context.Context, signal *model.Signa
 		Create(signal).Error
 	if err != nil {
 		return fmt.Errorf("menyimpan sinyal: %w", err)
+	}
+	if !model.IsWaitingSignalStatus(signal.Status) && signal.EntryPrice > 0 {
+		// Sinkronisasi terpisah ke tabel data mining ILA 2.0 / ILA 3.0; kegagalan
+		// parsing/penyimpanan metadata tidak boleh menghalangi alur eksekusi sinyal.
+		_ = upsertSignalSetup(ctx, r.db, signal)
 	}
 	return nil
 }

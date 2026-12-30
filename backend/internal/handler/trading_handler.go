@@ -90,6 +90,8 @@ func (h *TradingHandler) Journal(c *gin.Context) {
 		Strategy:        c.Query("strategy"),
 		Symbol:          c.Query("symbol"),
 		EvalStatus:      c.Query("eval_status"),
+		HTF:             c.Query("htf"),
+		LTF:             c.Query("ltf"),
 		LimitPositions:  limitPositions,
 		LimitSkipped:    limitSkipped,
 		HalamanSkipped:  skippedPage,
@@ -107,6 +109,26 @@ func (h *TradingHandler) Journal(c *gin.Context) {
 		return
 	}
 	httpx.OK(c, "Jurnal eksekusi", result)
+}
+
+// JournalPositionDetail menangani GET /api/v1/journal/positions/:id.
+func (h *TradingHandler) JournalPositionDetail(c *gin.Context) {
+	result, err := h.trading.JournalPositionDetail(c.Request.Context(), middleware.CurrentUserID(c), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Detail posisi", result)
+}
+
+// JournalSkippedDetail menangani GET /api/v1/journal/skipped/:signalId.
+func (h *TradingHandler) JournalSkippedDetail(c *gin.Context) {
+	result, err := h.trading.JournalSkippedDetail(c.Request.Context(), middleware.CurrentUserID(c), c.Param("signalId"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Detail sinyal tidak tereksekusi", result)
 }
 
 // ExportPositions menangani GET /api/v1/positions/export.

@@ -13,6 +13,7 @@ import DashboardPage from '@/pages/DashboardPage'
 import ForgotPasswordPage from '@/pages/ForgotPasswordPage'
 import LoginPage from '@/pages/LoginPage'
 import PositionsPage from '@/pages/PositionsPage'
+import PositionDetailPage from '@/pages/PositionDetailPage'
 import RegisterPage from '@/pages/RegisterPage'
 import ResetPasswordPage from '@/pages/ResetPasswordPage'
 import SettingsPage from '@/pages/SettingsPage'
@@ -368,6 +369,28 @@ export function AppRoutes() {
             <RequireAuth>
               <ShellPage>
                 <PositionsPage />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
+
+        <Route
+          path="/posisi/order/:id"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <PositionDetailPage mode="position" />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
+
+        <Route
+          path="/posisi/terlewat/:signalId"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <PositionDetailPage mode="skipped" />
               </ShellPage>
             </RequireAuth>
           }

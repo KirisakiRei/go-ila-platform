@@ -361,7 +361,7 @@ function MobileRecentPositionsCard({ accountId }: { accountId?: string }) {
               return (
                 <li key={position.id}>
                   <Link
-                    to={`/posisi?position=${encodeURIComponent(position.id)}`}
+                    to={`/posisi/order/${encodeURIComponent(position.id)}`}
                     className="flex flex-col gap-1.5 px-3 py-3 transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-secondary/35 active:scale-[0.99]"
                   >
                     <div className="flex items-center justify-between gap-2">

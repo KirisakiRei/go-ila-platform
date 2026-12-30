@@ -85,6 +85,12 @@ type SignalSnapshotReader interface {
 	FindBySignalOrCanonical(ctx context.Context, signalID, canonicalID string) (*model.SignalCandleSnapshot, error)
 }
 
+// SignalSetupReader membaca data setup terstruktur terpisah untuk ILA 2.0 & ILA 3.0.
+type SignalSetupReader interface {
+	FindILA2BySignalID(ctx context.Context, signalID string) (*model.SignalSetupILA2, error)
+	FindILA3BySignalID(ctx context.Context, signalID string) (*model.SignalSetupILA3, error)
+}
+
 // TradingService menyajikan sinyal dan posisi untuk dashboard.
 type TradingService interface {
 	Signals(ctx context.Context, userID string, limit int) ([]dto.SignalResponse, error)
@@ -94,6 +100,10 @@ type TradingService interface {
 	ExportPositions(ctx context.Context, userID string, from, to time.Time) (*PositionExport, error)
 	// Journal menyusun jurnal eksekusi: posisi, ringkasan, dan peluang terlewat.
 	Journal(ctx context.Context, userID string, query JournalQuery) (*dto.JournalResponse, error)
+	// JournalPositionDetail menyajikan detail 1 posisi + sinyal + setup terstruktur.
+	JournalPositionDetail(ctx context.Context, userID, positionID string) (*dto.JournalPositionDetailResponse, error)
+	// JournalSkippedDetail menyajikan detail 1 sinyal tidak tereksekusi + sinyal + setup terstruktur.
+	JournalSkippedDetail(ctx context.Context, userID, signalID string) (*dto.JournalSkippedDetailResponse, error)
 	// SignalCandleSnapshot membaca arsip candle HTF+LTF terkompresi untuk 1 setup sinyal.
 	SignalCandleSnapshot(ctx context.Context, userID, signalID string) (*dto.SignalCandleSnapshotResponse, error)
 }
@@ -114,6 +124,7 @@ type tradingService struct {
 	accounts      switchAccountReader
 	accountStates repository.BrokerAccountStateRepository
 	snapshots     SignalSnapshotReader
+	signalSetups  SignalSetupReader
 	ila3UnderDev  func(ctx context.Context) bool
 	promoPairs    PromoPairRestrictionReader
 }
@@ -172,6 +183,12 @@ func (b *TradingServiceBuilder) WithAccountStates(states repository.BrokerAccoun
 // WithSignalSnapshots memasang pembaca arsip potongan candle historis per setup sinyal.
 func (b *TradingServiceBuilder) WithSignalSnapshots(snapshots SignalSnapshotReader) *TradingServiceBuilder {
 	b.snapshots = snapshots
+	return b
+}
+
+// WithSignalSetups memasang pembaca tabel setup terpisah ILA 2.0 & ILA 3.0.
+func (b *TradingServiceBuilder) WithSignalSetups(setups SignalSetupReader) *TradingServiceBuilder {
+	b.signalSetups = setups
 	return b
 }
 

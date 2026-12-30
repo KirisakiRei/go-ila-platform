@@ -187,30 +187,15 @@ function getMobileVerdict(signal: Signal): {
 }
 
 /**
- * SignalDetail menampilkan satu sinyal radar dan parameter entry secara lengkap.
+ * SignalTechnicalTimeline merender vertical stepper alur analisis (HTF -> LTF -> Entry)
+ * secara terpisah untuk ILA 2.0 dan ILA 3.0. Dipakai ulang oleh SignalDetail dan
+ * halaman detail posisi/riwayat agar tampilannya konsisten 100%.
  */
-export function SignalDetail({
-  signal,
-  mobileClean = false,
-}: {
-  signal: Signal
-  /** Mode ringkas ramah pemula untuk layar mobile (tanpa nested card, teknis dilipat default). */
-  mobileClean?: boolean
-}) {
-  const [techOpen, setTechOpen] = useState(false)
-  useEffect(() => {
-    setTechOpen(false)
-  }, [signal.signal_id])
-
+export function SignalTechnicalTimeline({ signal }: { signal: Signal }) {
   const isILA3 = signal.strategy_version === 'ila-3.0'
-  const cycleName = getCycleBadge(signal.strategy_version, signal.htf, signal.ltf)
   const ila3 = isILA3 ? buildIla3Timeline(signal) : null
   const ila2 = isILA3 ? null : buildIla2Timeline(signal)
   const digits = priceDigits(signal.symbol, signal.entry_price || signal.cisd?.cisd_level)
-  const isLiveReady =
-    !isFinal(signal.status) &&
-    (signal.status === 'READY_TO_ENTRY' || signal.status === 'OPPORTUNITY')
-
   const dirColor =
     signal.direction === 'BUY'
       ? 'text-emerald-600 dark:text-emerald-400'
@@ -218,111 +203,117 @@ export function SignalDetail({
         ? 'text-rose-600 dark:text-rose-400'
         : 'text-muted-foreground'
 
-  const technicalStepper = isILA3 && ila3 ? (
-    /* Layout Vertical Stepper (Left Alignment) untuk New ILA 3.0 — seragam dengan ILA 2.0 */
-    <ol className="relative text-left rounded-xl border border-border/80 bg-secondary/10 p-3.5 sm:p-4">
-      {ila3.steps.map((step) => (
-        <li key={step.id} className="relative pl-7 pb-5">
-          <span
-            aria-hidden="true"
-            className={cn(
-              'absolute left-[8.5px] top-5 bottom-0 w-px',
-              step.state === 'done' ? 'bg-emerald-500/60' : 'bg-border',
-            )}
-          />
+  if (isILA3 && ila3) {
+    return (
+      /* Layout Vertical Stepper (Left Alignment) untuk New ILA 3.0 — seragam dengan ILA 2.0 */
+      <ol className="relative text-left rounded-xl border border-border/80 bg-secondary/10 p-3.5 sm:p-4">
+        {ila3.steps.map((step) => (
+          <li key={step.id} className="relative pl-7 pb-5">
+            <span
+              aria-hidden="true"
+              className={cn(
+                'absolute left-[8.5px] top-5 bottom-0 w-px',
+                step.state === 'done' ? 'bg-emerald-500/60' : 'bg-border',
+              )}
+            />
+            <span className="absolute left-0 top-0.5">
+              <StepMarker state={step.state} />
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wide text-foreground">
+                {step.title}
+              </span>
+              <Badge
+                variant={step.state === 'done' ? 'default' : 'outline'}
+                className="text-[10px] font-mono"
+              >
+                {step.badge}
+              </Badge>
+              {step.id === 'cisd' && ila3.cisdLevel !== undefined && (
+                <span className="ml-auto rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                  CISD{' '}
+                  <strong className="font-semibold text-foreground">
+                    {formatPrice(ila3.cisdLevel, digits)}
+                  </strong>
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-[13px] font-medium text-foreground">
+              {step.headline}
+            </p>
+            <SubstepList items={step.substeps} />
+          </li>
+        ))}
+
+        {/* Step 4: Entry */}
+        <li className="relative pl-7">
           <span className="absolute left-0 top-0.5">
-            <StepMarker state={step.state} />
+            <StepMarker state={ila3.entry.state} />
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wide text-foreground">
-              {step.title}
+              Entry
             </span>
             <Badge
-              variant={step.state === 'done' ? 'default' : 'outline'}
+              variant={ila3.entry.confirmed ? 'default' : 'outline'}
               className="text-[10px] font-mono"
             >
-              {step.badge}
+              {ila3.entry.confirmed
+                ? 'Terkonfirmasi'
+                : ila3.entry.state === 'invalid'
+                  ? 'Invalid'
+                  : 'Belum ada'}
             </Badge>
-            {step.id === 'cisd' && ila3.cisdLevel !== undefined && (
-              <span className="ml-auto rounded-md border border-border bg-card px-2 py-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
-                CISD{' '}
-                <strong className="font-semibold text-foreground">
-                  {formatPrice(ila3.cisdLevel, digits)}
-                </strong>
-              </span>
-            )}
           </div>
           <p className="mt-1 text-[13px] font-medium text-foreground">
-            {step.headline}
+            {ila3.entry.headline}
           </p>
-          <SubstepList items={step.substeps} />
+          {ila3.entry.confirmed && ila3.entry.entryPrice !== undefined ? (
+            <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-lg border border-border/70 bg-card p-3 sm:grid-cols-4">
+              <div>
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Posisi
+                </dt>
+                <dd className={cn('mt-0.5 font-mono text-sm font-bold', dirColor)}>
+                  {ila3.entry.direction}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Entry
+                </dt>
+                <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-foreground">
+                  {formatPrice(ila3.entry.entryPrice, digits)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  SL
+                </dt>
+                <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                  {ila3.entry.stopLoss !== undefined ? formatPrice(ila3.entry.stopLoss, digits) : '—'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  TP{ila3.entry.riskReward ? ` (1:${formatNumber(ila3.entry.riskReward, 0)})` : ''}
+                </dt>
+                <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                  {ila3.entry.takeProfit !== undefined ? formatPrice(ila3.entry.takeProfit, digits) : '—'}
+                </dd>
+              </div>
+            </dl>
+          ) : ila3.entry.note ? (
+            <p className="mt-1 text-xs text-muted-foreground">{ila3.entry.note}</p>
+          ) : null}
         </li>
-      ))}
+      </ol>
+    )
+  }
 
-      {/* Step 4: Entry */}
-      <li className="relative pl-7">
-        <span className="absolute left-0 top-0.5">
-          <StepMarker state={ila3.entry.state} />
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wide text-foreground">
-            Entry
-          </span>
-          <Badge
-            variant={ila3.entry.confirmed ? 'default' : 'outline'}
-            className="text-[10px] font-mono"
-          >
-            {ila3.entry.confirmed
-              ? 'Terkonfirmasi'
-              : ila3.entry.state === 'invalid'
-                ? 'Invalid'
-                : 'Belum ada'}
-          </Badge>
-        </div>
-        <p className="mt-1 text-[13px] font-medium text-foreground">
-          {ila3.entry.headline}
-        </p>
-        {ila3.entry.confirmed && ila3.entry.entryPrice !== undefined ? (
-          <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-lg border border-border/70 bg-card p-3 sm:grid-cols-4">
-            <div>
-              <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Posisi
-              </dt>
-              <dd className={cn('mt-0.5 font-mono text-sm font-bold', dirColor)}>
-                {ila3.entry.direction}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Entry
-              </dt>
-              <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-foreground">
-                {formatPrice(ila3.entry.entryPrice, digits)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                SL
-              </dt>
-              <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                {ila3.entry.stopLoss !== undefined ? formatPrice(ila3.entry.stopLoss, digits) : '—'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                TP{ila3.entry.riskReward ? ` (1:${formatNumber(ila3.entry.riskReward, 0)})` : ''}
-              </dt>
-              <dd className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                {ila3.entry.takeProfit !== undefined ? formatPrice(ila3.entry.takeProfit, digits) : '—'}
-              </dd>
-            </div>
-          </dl>
-        ) : ila3.entry.note ? (
-          <p className="mt-1 text-xs text-muted-foreground">{ila3.entry.note}</p>
-        ) : null}
-      </li>
-    </ol>
-  ) : ila2 ? (
+  if (!ila2) return null
+
+  return (
     /* Layout Vertical Stepper (Left Alignment) untuk New ILA 2.0 */
     <ol className="relative text-left rounded-xl border border-border/80 bg-secondary/10 p-3.5 sm:p-4">
       {/* Step 1: HTF */}
@@ -460,7 +451,42 @@ export function SignalDetail({
         ) : null}
       </li>
     </ol>
-  ) : null
+  )
+}
+
+/**
+ * SignalDetail menampilkan satu sinyal radar dan parameter entry secara lengkap.
+ */
+export function SignalDetail({
+  signal,
+  mobileClean = false,
+}: {
+  signal: Signal
+  /** Mode ringkas ramah pemula untuk layar mobile (tanpa nested card, teknis dilipat default). */
+  mobileClean?: boolean
+}) {
+  const [techOpen, setTechOpen] = useState(false)
+  useEffect(() => {
+    setTechOpen(false)
+  }, [signal.signal_id])
+
+  const isILA3 = signal.strategy_version === 'ila-3.0'
+  const cycleName = getCycleBadge(signal.strategy_version, signal.htf, signal.ltf)
+  const ila3 = isILA3 ? buildIla3Timeline(signal) : null
+  const ila2 = isILA3 ? null : buildIla2Timeline(signal)
+  const digits = priceDigits(signal.symbol, signal.entry_price || signal.cisd?.cisd_level)
+  const isLiveReady =
+    !isFinal(signal.status) &&
+    (signal.status === 'READY_TO_ENTRY' || signal.status === 'OPPORTUNITY')
+
+  const dirColor =
+    signal.direction === 'BUY'
+      ? 'text-emerald-600 dark:text-emerald-400'
+      : signal.direction === 'SELL'
+        ? 'text-rose-600 dark:text-rose-400'
+        : 'text-muted-foreground'
+
+  const technicalStepper = (isILA3 && ila3) || ila2 ? <SignalTechnicalTimeline signal={signal} /> : null
 
   if (mobileClean) {
     const verdict = getMobileVerdict(signal)

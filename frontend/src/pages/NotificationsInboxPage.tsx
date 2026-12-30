@@ -49,7 +49,7 @@ export default function NotificationsInboxPage() {
 
   const handleOpenItem = (item: TradeNotifItem) => {
     dismissKeys([item.eventKey])
-    navigate(`/posisi?position=${encodeURIComponent(item.positionId)}`)
+    navigate(`/posisi/order/${encodeURIComponent(item.positionId)}`)
   }
 
   return (

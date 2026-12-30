@@ -15,7 +15,9 @@ import type {
   CryptoConfig,
   ExecutionVia,
   CreateSubscriptionPayload,
+  JournalPositionDetailResponse,
   JournalResponse,
+  JournalSkippedDetailResponse,
   JournalEvalStatus,
   MarketCandlesResponse,
   SignalCandleSnapshotResponse,
@@ -267,6 +269,8 @@ export const tradingApi = {
     accountId?: string
     strategy?: string
     symbol?: string
+    htf?: string
+    ltf?: string
     limit?: number
     skippedLimit?: number
     skippedPage?: number
@@ -280,12 +284,20 @@ export const tradingApi = {
         account_id: params.accountId || undefined,
         strategy: params.strategy || undefined,
         symbol: params.symbol || undefined,
+        htf: params.htf || undefined,
+        ltf: params.ltf || undefined,
         limit: params.limit,
         skipped_limit: params.skippedLimit,
         skipped_page: params.skippedPage,
         eval_status: params.evalStatus || undefined,
       },
     }),
+
+  journalPositionDetail: (id: string) =>
+    request<JournalPositionDetailResponse>(`/journal/positions/${encodeURIComponent(id)}`),
+
+  journalSkippedDetail: (signalId: string) =>
+    request<JournalSkippedDetailResponse>(`/journal/skipped/${encodeURIComponent(signalId)}`),
 }
 
 /**

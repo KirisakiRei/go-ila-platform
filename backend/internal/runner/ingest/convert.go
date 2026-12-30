@@ -75,6 +75,10 @@ func ConvertSignal(in *enginev1.Signal) (*model.Signal, bool) {
 		CisdJSON:        cisdJSON,
 		QuarterInfo:     in.GetQuarterInfo(),
 		SSMTResult:      in.GetSsmtResult(),
+		SetupType:       in.GetSetupType(),
+		SequenceState:   in.GetSequenceState(),
+		CriticalZoneTP:  in.GetCriticalZoneTp(),
+		FinalZoneTP:     in.GetFinalZoneTp(),
 		PublishedAt:     publishedAt,
 		ExpiresAt:       expiresAt,
 	}, true

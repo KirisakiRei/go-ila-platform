@@ -74,6 +74,8 @@ export const queryKeys = {
     ['market', 'candles', symbol, timeframe, limit, feed ?? ''] as const,
   positions: (limit: number) => ['positions', limit] as const,
   journal: (params: JournalParams) => ['journal', params] as const,
+  journalPositionDetail: (id: string) => ['journal', 'position-detail', id] as const,
+  journalSkippedDetail: (signalId: string) => ['journal', 'skipped-detail', signalId] as const,
   systemStatus: ['system', 'status'] as const,
   discordStatus: ['me', 'discord'] as const,
   sessions: ['me', 'sessions'] as const,
@@ -463,6 +465,8 @@ export type JournalParams = {
   accountId?: string
   strategy?: string
   symbol?: string
+  htf?: string
+  ltf?: string
   /** Halaman daftar peluang terlewat, dimulai dari 1. */
   skippedPage?: number
   /** Jumlah baris peluang per halaman. */
@@ -490,6 +494,24 @@ export function useJournal(params: JournalParams) {
     refetchInterval: 60_000,
     refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
+  })
+}
+
+export function useJournalPositionDetail(id: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.journalPositionDetail(id ?? ''),
+    queryFn: () => tradingApi.journalPositionDetail(id!),
+    enabled: Boolean(id),
+    staleTime: 30_000,
+  })
+}
+
+export function useJournalSkippedDetail(signalId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.journalSkippedDetail(signalId ?? ''),
+    queryFn: () => tradingApi.journalSkippedDetail(signalId!),
+    enabled: Boolean(signalId),
+    staleTime: 60_000,
   })
 }
 
