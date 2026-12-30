@@ -41,7 +41,7 @@ export function TradeManagementTimeline({
   const events = useMemo<TimelineEvent[]>(() => {
     const list: TimelineEvent[] = []
     slRules.forEach((rule, idx) => {
-      if (!Number.isFinite(rule.trigger_r) || rule.trigger_r <= 0) return
+      if (!Number.isFinite(rule.trigger_r) || rule.trigger_r <= 0 || !Number.isFinite(rule.move_sl_to_r)) return
       list.push({
         id: `sl-${idx}-${rule.trigger_r}-${rule.move_sl_to_r}`,
         triggerR: rule.trigger_r,
@@ -54,7 +54,7 @@ export function TradeManagementTimeline({
       })
     })
     partialRules.forEach((rule, idx) => {
-      if (!Number.isFinite(rule.trigger_r) || rule.trigger_r <= 0) return
+      if (!Number.isFinite(rule.trigger_r) || rule.trigger_r <= 0 || !Number.isFinite(rule.percent)) return
       list.push({
         id: `pc-${idx}-${rule.trigger_r}-${rule.percent}`,
         triggerR: rule.trigger_r,

@@ -28,10 +28,18 @@ describe('validateTradeManagement', () => {
     expect(validateTradeManagement(7, [], []).targetRRError).not.toBeNull()
   })
 
-  it('menolak trigger yang melewati Target TP (Ikuti Sinyal = 2R)', () => {
-    const v = validateTradeManagement(null, [{ trigger_r: 1.9, move_sl_to_r: 0 }], [])
-    expect(v.valid).toBe(false)
-    expect(v.slErrors[0]).toBeDefined()
+  it('menolak trigger yang melewati atau terlalu dekat dengan Target TP dengan pesan kontekstual', () => {
+    const nearSignal = validateTradeManagement(null, [{ trigger_r: 1.9, move_sl_to_r: 0 }], [])
+    expect(nearSignal.valid).toBe(false)
+    expect(nearSignal.slErrors[0]).toBe(
+      'Terlalu dekat dengan Target TP sinyal (~2R). Maksimal +1,75R (beri jarak 0,25R dari TP).',
+    )
+
+    const overCustom = validateTradeManagement(2, [{ trigger_r: 5, move_sl_to_r: 0.5 }], [])
+    expect(overCustom.valid).toBe(false)
+    expect(overCustom.slErrors[0]).toBe(
+      'Melebihi Target TP (+2R). Maksimal +1,75R, atau naikkan Target TP dulu.',
+    )
   })
 
   it('menolak total partial di atas 90%', () => {
@@ -48,7 +56,7 @@ describe('validateTradeManagement', () => {
   })
 })
 
-function Harness() {
+function Harness({ isLocalConnector = false }: { isLocalConnector?: boolean }) {
   const [targetRR, setTargetRR] = useState<number | null>(null)
   const [sl, setSL] = useState<SLMoveRule[]>([])
   const [partial, setPartial] = useState<PartialCloseRule[]>([])
@@ -62,7 +70,7 @@ function Harness() {
         partialRules={partial}
         onPartialRulesChange={setPartial}
         validation={validateTradeManagement(targetRR, sl, partial)}
-        isLocalConnector={false}
+        isLocalConnector={isLocalConnector}
       />
       <output data-testid="state">{JSON.stringify({ targetRR, sl, partial })}</output>
     </>
@@ -264,5 +272,60 @@ describe('TradeManagementSection', () => {
     expect(readState().targetRR).toBe(4)
     expect(screen.queryByText('Sedang Dipakai')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /sedang dipakai/i })).toBeDisabled()
+  })
+
+  it('input desimal bebas dikosongkan tanpa angka 0 menempel, mendukung .7 maupun 0,7, dan menampilkan ringkasan singkat tiap tahap', () => {
+    render(<Harness isLocalConnector />)
+
+    // Ringkasan default Target RR saat Ikuti Sinyal
+    expect(screen.getByText('TP otomatis mengikuti target bawaan sinyal (~2R).')).toBeInTheDocument()
+
+    // Aktifkan Auto Move SL -> ringkasan valid langsung tampil
+    fireEvent.click(screen.getByRole('switch', { name: 'Aktifkan Auto Move SL' }))
+    expect(
+      screen.getByText('Saat profit +1R, SL otomatis pindah ke harga entry (BE).'),
+    ).toBeInTheDocument()
+
+    const triggerInput = screen.getByLabelText('Trigger R Move SL tahap 1') as HTMLInputElement
+    const moveSLInput = screen.getByLabelText('Target SL tahap 1') as HTMLInputElement
+
+    // Kosongkan input -> tetap kosong (tidak memaksa angka 0 kembali) dan tampil pesan error jelas
+    fireEvent.change(triggerInput, { target: { value: '' } })
+    expect(triggerInput.value).toBe('')
+    expect(screen.getByText('Isi profit pemicu (minimal +0,25R).')).toBeInTheDocument()
+
+    // Ketik .7 langsung tanpa 0 di depan -> terbaca 0.7, saat blur dinormalisasi jadi 0.7
+    fireEvent.change(triggerInput, { target: { value: '.7' } })
+    expect(triggerInput.value).toBe('.7')
+    expect(readState().sl[0].trigger_r).toBe(0.7)
+    fireEvent.blur(triggerInput)
+    expect(triggerInput.value).toBe('0.7')
+
+    // Ketik 0,5 pakai koma -> validasi jarak minimal 0,25R tampil dengan format koma konsisten
+    fireEvent.change(moveSLInput, { target: { value: '0,5' } })
+    expect(readState().sl[0].move_sl_to_r).toBe(0.5)
+    expect(
+      screen.getByText('Posisi SL maksimal +0,45R (beri jarak minimal 0,25R dari profit pemicu).'),
+    ).toBeInTheDocument()
+
+    // Perbaiki ke 0,4 -> kembali menampilkan ringkasan singkat valid
+    fireEvent.change(moveSLInput, { target: { value: '0,4' } })
+    expect(
+      screen.getByText('Saat profit +0,7R, SL otomatis naik mengunci profit +0,4R.'),
+    ).toBeInTheDocument()
+
+    // Aktifkan Partial Close -> tampil ringkasan singkat valid
+    fireEvent.click(screen.getByRole('switch', { name: 'Aktifkan Auto Partial Close' }))
+    expect(
+      screen.getByText('Saat profit +1R, tutup 50% lot awal secara otomatis.'),
+    ).toBeInTheDocument()
+
+    // Tambah tahap kedua pada akun lokal -> catatan versi tampil dengan bahasa ramah user
+    fireEvent.click(screen.getAllByRole('button', { name: /Tambah Tahap/i })[0]!)
+    expect(
+      screen.getByText(
+        'Pastikan aplikasi MT5 EA / Desktop / Android sudah versi terbaru agar semua tahap berjalan penuh. Versi lama hanya menjalankan tahap 1.',
+      ),
+    ).toBeInTheDocument()
   })
 })

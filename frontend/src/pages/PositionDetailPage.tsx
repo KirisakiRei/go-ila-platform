@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { ArrowLeft, Clock, ShieldCheck, Wallet } from 'lucide-react'
 import { Alert, Badge, Button, Skeleton, TradeStatusGroup } from '@/components/ui'
 import { PositionExecutionChart } from '@/features/charts/PositionExecutionChart'
@@ -35,7 +35,14 @@ function pnlToneClass(value: number): string {
 
 export default function PositionDetailPage({ mode }: { mode: 'position' | 'skipped' }) {
   const { id, signalId } = useParams<{ id?: string; signalId?: string }>()
+  const location = useLocation()
   const isMobile = useIsMobile()
+  const rawFrom = (location.state as { from?: string } | null)?.from
+  const backTo =
+    rawFrom && rawFrom.startsWith('/') && !rawFrom.startsWith('//') ? rawFrom : '/posisi'
+  const backLabel = backTo.startsWith('/sinyal')
+    ? 'Kembali ke Sinyal'
+    : 'Kembali ke Jurnal Eksekusi'
   const { data: accounts } = useAccounts()
   const accountById = useMemo(
     () => new Map((accounts ?? []).map((acc) => [acc.id, acc])),
@@ -59,9 +66,9 @@ export default function PositionDetailPage({ mode }: { mode: 'position' | 'skipp
           size="sm"
           className="-ml-2 h-9 gap-1.5 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
         >
-          <Link to="/posisi">
+          <Link to={backTo}>
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Kembali ke Jurnal Eksekusi</span>
+            <span>{backLabel}</span>
           </Link>
         </Button>
         <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">

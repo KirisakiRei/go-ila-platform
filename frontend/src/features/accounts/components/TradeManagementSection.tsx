@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { ArrowRight, Plus, SlidersHorizontal, Trash2, Info } from 'lucide-react'
 import { Button, Input, Label, Switch } from '@/components/ui'
@@ -73,6 +74,103 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
+function formatR(n: number): string {
+  return String(round2(n)).replace('.', ',')
+}
+
+function formatNumericDraft(val: number | null): string {
+  if (val === null || !Number.isFinite(val)) return ''
+  return String(val)
+}
+
+function NumericInput({
+  id,
+  value,
+  onChange,
+  allowDecimal = true,
+  allowEmpty = false,
+  placeholder,
+  ariaLabel,
+  className,
+}: {
+  id?: string
+  value: number | null
+  onChange: (val: number | null) => void
+  allowDecimal?: boolean
+  allowEmpty?: boolean
+  placeholder?: string
+  ariaLabel: string
+  className?: string
+}) {
+  const [draft, setDraft] = useState<string>(() => formatNumericDraft(value))
+  const lastEmittedRef = useRef<number | null>(value)
+
+  // Sinkronkan draft hanya saat value berubah dari luar (mis. klik preset, tombol BE, atau hapus tahap).
+  useEffect(() => {
+    const sameValue =
+      Object.is(value, lastEmittedRef.current) ||
+      (value !== null &&
+        lastEmittedRef.current !== null &&
+        Number.isFinite(value) &&
+        Number.isFinite(lastEmittedRef.current) &&
+        value === lastEmittedRef.current)
+    if (!sameValue) {
+      lastEmittedRef.current = value
+      setDraft(formatNumericDraft(value))
+    }
+  }, [value])
+
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value
+    const pattern = allowDecimal ? /^\d*[.,]?\d*$/ : /^\d*$/
+    if (!pattern.test(raw)) return
+
+    setDraft(raw)
+
+    const normalized = raw.replace(',', '.')
+    if (normalized === '' || normalized === '.') {
+      const next = allowEmpty ? null : Number.NaN
+      lastEmittedRef.current = next
+      onChange(next)
+      return
+    }
+
+    const parsed = Number(normalized)
+    if (Number.isFinite(parsed)) {
+      const next = allowDecimal ? parsed : Math.round(parsed)
+      lastEmittedRef.current = next
+      onChange(next)
+    }
+  }
+
+  const handleBlur = () => {
+    if (draft === '' || draft === '.' || draft === ',') {
+      if (allowEmpty) setDraft('')
+      return
+    }
+    const parsed = Number(draft.replace(',', '.'))
+    if (Number.isFinite(parsed)) {
+      const next = allowDecimal ? parsed : Math.round(parsed)
+      setDraft(String(next))
+    }
+  }
+
+  return (
+    <Input
+      id={id}
+      type="text"
+      inputMode={allowDecimal ? 'decimal' : 'numeric'}
+      autoComplete="off"
+      placeholder={placeholder}
+      value={draft}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      aria-label={ariaLabel}
+      className={className}
+    />
+  )
+}
+
 export function normalizeAccountSLRules(account: BrokerAccount): SLMoveRule[] {
   if (Array.isArray(account.sl_rules)) {
     return account.sl_rules.map((r) => ({
@@ -123,6 +221,19 @@ export type TradeManagementValidation = {
   firstError: string | null
 }
 
+function formatTriggerOverTPError(
+  triggerR: number,
+  targetRR: number | null,
+  effectiveRR: number,
+  maxTrigger: number,
+): string {
+  const tpLabel = targetRR === null ? `Target TP sinyal (~${formatR(effectiveRR)}R)` : `Target TP (+${formatR(effectiveRR)}R)`
+  if (triggerR >= effectiveRR - 1e-6) {
+    return `Melebihi ${tpLabel}. Maksimal +${formatR(maxTrigger)}R, atau naikkan Target TP dulu.`
+  }
+  return `Terlalu dekat dengan ${tpLabel}. Maksimal +${formatR(maxTrigger)}R (beri jarak ${formatR(MIN_SL_MOVE_GAP_R)}R dari TP).`
+}
+
 export function validateTradeManagement(
   targetRR: number | null,
   slRules: SLMoveRule[],
@@ -133,7 +244,7 @@ export function validateTradeManagement(
 
   if (targetRR !== null) {
     if (!Number.isFinite(targetRR) || targetRR < MIN_TARGET_RR || targetRR > MAX_TARGET_RR) {
-      targetRRError = `Target RR harus antara ${MIN_TARGET_RR.toFixed(1)}R sampai ${MAX_TARGET_RR.toFixed(1)}R.`
+      targetRRError = `Target TP harus antara ${formatR(MIN_TARGET_RR)}R sampai ${formatR(MAX_TARGET_RR)}R.`
     }
   }
 
@@ -155,30 +266,38 @@ export function validateTradeManagement(
   for (const item of sortedSL) {
     const tr = round2(item.trigger_r)
     const mv = round2(item.move_sl_to_r)
-    if (!Number.isFinite(item.trigger_r) || tr < MIN_PROTECTION_TRIGGER_R) {
-      slErrors[item.idx] = `Trigger minimal +${MIN_PROTECTION_TRIGGER_R}R.`
+    if (!Number.isFinite(item.trigger_r)) {
+      slErrors[item.idx] = `Isi profit pemicu (minimal +${formatR(MIN_PROTECTION_TRIGGER_R)}R).`
+      continue
+    }
+    if (tr < MIN_PROTECTION_TRIGGER_R) {
+      slErrors[item.idx] = `Profit pemicu minimal +${formatR(MIN_PROTECTION_TRIGGER_R)}R.`
       continue
     }
     if (tr > maxTrigger + 1e-6) {
-      slErrors[item.idx] = `Trigger tidak boleh melebihi +${maxTrigger}R (0,25R di bawah Target TP).`
+      slErrors[item.idx] = formatTriggerOverTPError(tr, targetRR, effectiveRR, maxTrigger)
       continue
     }
     if (seenSLTriggers.has(tr)) {
-      slErrors[item.idx] = `Trigger +${tr}R duplikat dengan tahap lain.`
+      slErrors[item.idx] = `Profit pemicu +${formatR(tr)}R sudah dipakai tahap lain.`
       continue
     }
     seenSLTriggers.add(tr)
 
-    if (!Number.isFinite(item.move_sl_to_r) || mv < 0) {
-      slErrors[item.idx] = 'Target SL minimal 0R (Break Even).'
+    if (!Number.isFinite(item.move_sl_to_r)) {
+      slErrors[item.idx] = 'Isi posisi SL (minimal 0R untuk Break Even).'
+      continue
+    }
+    if (mv < 0) {
+      slErrors[item.idx] = 'Posisi SL minimal 0R (Break Even).'
       continue
     }
     if (mv > round2(tr - MIN_SL_MOVE_GAP_R) + 1e-6) {
-      slErrors[item.idx] = `Target SL maksimal +${Math.max(0, round2(tr - MIN_SL_MOVE_GAP_R))}R (minimal 0,25R di bawah trigger).`
+      slErrors[item.idx] = `Posisi SL maksimal +${formatR(Math.max(0, round2(tr - MIN_SL_MOVE_GAP_R)))}R (beri jarak minimal ${formatR(MIN_SL_MOVE_GAP_R)}R dari profit pemicu).`
       continue
     }
     if (mv <= prevMove) {
-      slErrors[item.idx] = 'Target SL harus lebih tinggi dari tahap sebelumnya.'
+      slErrors[item.idx] = 'Posisi SL harus lebih tinggi dari tahap sebelumnya.'
       continue
     }
     prevMove = mv
@@ -189,22 +308,30 @@ export function validateTradeManagement(
   partialRules.forEach((rule, idx) => {
     const tr = round2(rule.trigger_r)
     const pct = rule.percent
-    if (!Number.isFinite(rule.trigger_r) || tr < MIN_PROTECTION_TRIGGER_R) {
-      partialErrors[idx] = `Trigger minimal +${MIN_PROTECTION_TRIGGER_R}R.`
+    if (!Number.isFinite(rule.trigger_r)) {
+      partialErrors[idx] = `Isi profit pemicu (minimal +${formatR(MIN_PROTECTION_TRIGGER_R)}R).`
+      return
+    }
+    if (tr < MIN_PROTECTION_TRIGGER_R) {
+      partialErrors[idx] = `Profit pemicu minimal +${formatR(MIN_PROTECTION_TRIGGER_R)}R.`
       return
     }
     if (tr > maxTrigger + 1e-6) {
-      partialErrors[idx] = `Trigger tidak boleh melebihi +${maxTrigger}R (0,25R di bawah Target TP).`
+      partialErrors[idx] = formatTriggerOverTPError(tr, targetRR, effectiveRR, maxTrigger)
       return
     }
     if (seenPartialTriggers.has(tr)) {
-      partialErrors[idx] = `Trigger +${tr}R duplikat dengan tahap lain.`
+      partialErrors[idx] = `Profit pemicu +${formatR(tr)}R sudah dipakai tahap lain.`
       return
     }
     seenPartialTriggers.add(tr)
 
+    if (!Number.isFinite(pct)) {
+      partialErrors[idx] = `Isi persentase tutup (5%–${MAX_TOTAL_PARTIAL_PERCENT}%).`
+      return
+    }
     if (!Number.isInteger(pct) || pct < 5 || pct > MAX_TOTAL_PARTIAL_PERCENT) {
-      partialErrors[idx] = `Persentase harus bilangan bulat 5% – ${MAX_TOTAL_PARTIAL_PERCENT}%.`
+      partialErrors[idx] = `Persentase tutup harus antara 5%–${MAX_TOTAL_PARTIAL_PERCENT}%.`
       return
     }
     totalPct += pct
@@ -212,7 +339,7 @@ export function validateTradeManagement(
 
   const partialTotalError =
     totalPct > MAX_TOTAL_PARTIAL_PERCENT
-      ? `Total partial close ${totalPct}% melebihi batas maksimal ${MAX_TOTAL_PARTIAL_PERCENT}% (sisakan minimal 10% untuk runner ke TP).`
+      ? `Total partial close ${totalPct}% melebihi batas ${MAX_TOTAL_PARTIAL_PERCENT}% (sisakan minimal 10% untuk berjalan ke TP).`
       : null
 
   const firstSL = Object.values(slErrors)[0] ?? null
@@ -262,6 +389,8 @@ type TradeManagementSectionProps = {
   embedded?: boolean
   accountOverrides?: AccountCycleOverrideSummary[]
   onManageOverrides?: () => void
+  /** Override opsional tombol "Lihat Semua" pada rak setelan komunitas (navigasi halaman di mobile/tablet). */
+  onOpenAllPresets?: () => void
 }
 
 export function TradeManagementSection({
@@ -277,6 +406,7 @@ export function TradeManagementSection({
   embedded = false,
   accountOverrides,
   onManageOverrides,
+  onOpenAllPresets,
 }: TradeManagementSectionProps) {
   const reduceMotion = useReducedMotion()
   const effectiveRR = targetRR ?? 2.0
@@ -374,6 +504,7 @@ export function TradeManagementSection({
           onApply={applyPreset}
           contextScope={presetContext}
           compact={embedded}
+          onOpenAll={onOpenAllPresets}
         />
       </div>
 
@@ -435,24 +566,13 @@ export function TradeManagementSection({
           </div>
 
           <div className="relative w-28">
-            <Input
+            <NumericInput
               id="custom-target-rr"
-              type="number"
-              min={MIN_TARGET_RR}
-              max={MAX_TARGET_RR}
-              step={0.5}
+              allowEmpty
               placeholder="Custom"
-              value={targetRR === null ? '' : String(targetRR)}
-              onChange={(e) => {
-                const raw = e.target.value.trim()
-                if (raw === '') {
-                  onTargetRRChange(null)
-                  return
-                }
-                const parsed = Number(raw)
-                if (Number.isFinite(parsed)) onTargetRRChange(parsed)
-              }}
-              aria-label="Custom Target RR"
+              value={targetRR}
+              onChange={onTargetRRChange}
+              ariaLabel="Custom Target RR"
               className="h-9 pr-7 text-xs tabular-nums"
             />
             <span className="pointer-events-none absolute inset-y-0 right-2.5 flex items-center font-mono text-[11px] font-medium text-muted-foreground">
@@ -461,8 +581,14 @@ export function TradeManagementSection({
           </div>
         </div>
 
-        {validation.targetRRError && (
+        {validation.targetRRError ? (
           <p className="text-[11px] text-destructive">{validation.targetRRError}</p>
+        ) : (
+          <p className="text-[11px] text-muted-foreground">
+            {targetRR === null
+              ? 'TP otomatis mengikuti target bawaan sinyal (~2R).'
+              : `TP otomatis dipasang di +${formatR(targetRR)}R dari jarak SL awal.`}
+          </p>
         )}
       </div>
 
@@ -546,14 +672,11 @@ export function TradeManagementSection({
                                 Saat profit
                               </span>
                               <div className="relative sm:w-20">
-                                <Input
-                                  type="number"
-                                  step={0.25}
-                                  min={MIN_PROTECTION_TRIGGER_R}
-                                  max={maxTrigger}
-                                  value={Number.isFinite(rule.trigger_r) ? rule.trigger_r : ''}
-                                  onChange={(e) => updateSLStep(idx, { trigger_r: Number(e.target.value) })}
-                                  aria-label={`Trigger R Move SL tahap ${idx + 1}`}
+                                <NumericInput
+                                  value={rule.trigger_r}
+                                  onChange={(val) => updateSLStep(idx, { trigger_r: val ?? Number.NaN })}
+                                  placeholder="1"
+                                  ariaLabel={`Trigger R Move SL tahap ${idx + 1}`}
                                   className="h-8 pr-6 text-xs tabular-nums"
                                 />
                                 <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
@@ -580,14 +703,11 @@ export function TradeManagementSection({
                                   BE
                                 </button>
                                 <div className="relative min-w-0 flex-1 sm:w-20 sm:flex-none">
-                                  <Input
-                                    type="number"
-                                    step={0.25}
-                                    min={0}
-                                    max={Math.max(0, round2(rule.trigger_r - MIN_SL_MOVE_GAP_R))}
-                                    value={Number.isFinite(rule.move_sl_to_r) ? rule.move_sl_to_r : ''}
-                                    onChange={(e) => updateSLStep(idx, { move_sl_to_r: Number(e.target.value) })}
-                                    aria-label={`Target SL tahap ${idx + 1}`}
+                                  <NumericInput
+                                    value={rule.move_sl_to_r}
+                                    onChange={(val) => updateSLStep(idx, { move_sl_to_r: val ?? Number.NaN })}
+                                    placeholder="0"
+                                    ariaLabel={`Target SL tahap ${idx + 1}`}
                                     className="h-8 pr-6 text-xs tabular-nums"
                                   />
                                   <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
@@ -598,7 +718,15 @@ export function TradeManagementSection({
                             </div>
                           </div>
                         </div>
-                        {rowError && <p className="pl-1 text-[11px] text-destructive">{rowError}</p>}
+                        {rowError ? (
+                          <p className="pl-1 text-[11px] text-destructive">{rowError}</p>
+                        ) : (
+                          <p className="pl-1 text-[11px] text-muted-foreground">
+                            {round2(rule.move_sl_to_r) === 0
+                              ? `Saat profit +${formatR(rule.trigger_r)}R, SL otomatis pindah ke harga entry (BE).`
+                              : `Saat profit +${formatR(rule.trigger_r)}R, SL otomatis naik mengunci profit +${formatR(rule.move_sl_to_r)}R.`}
+                          </p>
+                        )}
                       </motion.div>
                     )
                   })}
@@ -718,14 +846,11 @@ export function TradeManagementSection({
                                 Saat profit
                               </span>
                               <div className="relative sm:w-20">
-                                <Input
-                                  type="number"
-                                  step={0.25}
-                                  min={MIN_PROTECTION_TRIGGER_R}
-                                  max={maxTrigger}
-                                  value={Number.isFinite(rule.trigger_r) ? rule.trigger_r : ''}
-                                  onChange={(e) => updatePartialStep(idx, { trigger_r: Number(e.target.value) })}
-                                  aria-label={`Trigger R Partial Close tahap ${idx + 1}`}
+                                <NumericInput
+                                  value={rule.trigger_r}
+                                  onChange={(val) => updatePartialStep(idx, { trigger_r: val ?? Number.NaN })}
+                                  placeholder="1"
+                                  ariaLabel={`Trigger R Partial Close tahap ${idx + 1}`}
                                   className="h-8 pr-6 text-xs tabular-nums"
                                 />
                                 <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
@@ -741,15 +866,12 @@ export function TradeManagementSection({
                               </span>
                               <div className="flex items-center gap-1.5">
                                 <div className="relative min-w-0 flex-1 sm:w-20 sm:flex-none">
-                                  <Input
-                                    type="number"
-                                    inputMode="numeric"
-                                    step={5}
-                                    min={5}
-                                    max={MAX_TOTAL_PARTIAL_PERCENT}
-                                    value={Number.isFinite(rule.percent) ? rule.percent : ''}
-                                    onChange={(e) => updatePartialStep(idx, { percent: Math.round(Number(e.target.value)) })}
-                                    aria-label={`Persentase Partial Close tahap ${idx + 1}`}
+                                  <NumericInput
+                                    allowDecimal={false}
+                                    value={rule.percent}
+                                    onChange={(val) => updatePartialStep(idx, { percent: val ?? Number.NaN })}
+                                    placeholder="50"
+                                    ariaLabel={`Persentase Partial Close tahap ${idx + 1}`}
                                     className="h-8 pr-6 text-xs tabular-nums"
                                   />
                                   <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center font-mono text-[10px] text-muted-foreground">
@@ -761,7 +883,13 @@ export function TradeManagementSection({
                             </div>
                           </div>
                         </div>
-                        {rowError && <p className="pl-1 text-[11px] text-destructive">{rowError}</p>}
+                        {rowError ? (
+                          <p className="pl-1 text-[11px] text-destructive">{rowError}</p>
+                        ) : (
+                          <p className="pl-1 text-[11px] text-muted-foreground">
+                            Saat profit +{formatR(rule.trigger_r)}R, tutup {rule.percent}% lot awal secara otomatis.
+                          </p>
+                        )}
                       </motion.div>
                     )
                   })}
@@ -801,7 +929,7 @@ export function TradeManagementSection({
         <div className="flex items-start gap-2 rounded-lg border border-border/70 bg-muted/35 px-3 py-2 text-[11px] text-muted-foreground">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground/70" aria-hidden="true" />
           <span>
-            Target RR langsung aktif di semua konektor. Multi-step SL/Partial di MT5 EA / Desktop / Android memerlukan pembaruan konektor versi terbaru; versi lama tetap menjalankan tahap 1.
+            Pastikan aplikasi MT5 EA / Desktop / Android sudah versi terbaru agar semua tahap berjalan penuh. Versi lama hanya menjalankan tahap 1.
           </span>
         </div>
       )}

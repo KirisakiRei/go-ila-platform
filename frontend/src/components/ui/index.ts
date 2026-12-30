@@ -29,6 +29,7 @@ export {
 } from './table'
 export { StatusDot, type StatusState } from './status-dot'
 export { Drawer } from './drawer'
+export { FloatingSaveBar, type FloatingSaveBarProps } from './floating-save-bar'
 export { DateRangePicker, type DateRangePickerProps } from './date-range-picker'
 export { Dropdown, type DropdownOption, type DropdownProps } from './dropdown'
 export { Modal } from './modal'

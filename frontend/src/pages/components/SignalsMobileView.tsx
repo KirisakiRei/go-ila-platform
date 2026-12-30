@@ -78,6 +78,8 @@ type SignalsMobileViewProps = {
   filteredSignals: Signal[]
   cycleHistorySignals?: Signal[]
   filteredPositions: Position[]
+  /** Peta `broker_account_id -> nama akun` untuk menampilkan nama akun pada eksekusi order. */
+  accountLabelById?: Map<string, string>
   /**
    * Pasangan timeframe yang sedang dipantau. `null` berarti belum diketahui.
    */
@@ -459,6 +461,7 @@ export function SignalsMobileView({
   filteredSignals,
   cycleHistorySignals,
   filteredPositions,
+  accountLabelById,
   timeframeAktif,
   cycleFilters,
   selectedSlotKey = null,
@@ -1295,65 +1298,101 @@ export function SignalsMobileView({
                       </p>
                     ) : (
                       <div className="space-y-2">
-                        {posisiTampil.map((pos) => (
-                          <div
-                            key={pos.id}
-                            className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border/80 bg-secondary/30 p-2.5 text-xs"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="truncate font-semibold text-foreground">
-                                  #{pos.ticket_number || pos.id.slice(0, 8)}
-                                </span>
-                                <span
-                                  className={cn(
-                                    'text-[10.5px] font-bold',
-                                    pos.direction === 'BUY'
-                                      ? 'text-emerald-600 dark:text-emerald-400'
-                                      : 'text-rose-600 dark:text-rose-400',
-                                  )}
-                                >
-                                  {pos.direction}
-                                </span>
-                                <Badge variant="outline" className="px-1.5 text-[10px]">
-                                  {pos.lot_size} Lot
-                                </Badge>
-                              </div>
-                              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                                {formatDateTime(pos.opened_at)}
-                              </p>
-                            </div>
+                        {posisiTampil.map((pos) => {
+                          const accountName =
+                            (pos.broker_account_id
+                              ? accountLabelById?.get(pos.broker_account_id)
+                              : undefined) || `#${pos.ticket_number || pos.id.slice(0, 8)}`
+                          const isRunning = pos.status === 'OPEN'
+                          const isTP = pos.status === 'CLOSED_TP'
+                          const isSL = pos.status === 'CLOSED_SL'
+                          const statusLabel = isRunning
+                            ? 'Running'
+                            : isTP
+                              ? 'TP'
+                              : isSL
+                                ? 'SL'
+                                : pos.status === 'CLOSED_MANUAL'
+                                  ? 'Manual'
+                                  : pos.status
+                          const statusBadgeClass = isRunning
+                            ? 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300'
+                            : isTP
+                              ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                              : isSL
+                                ? 'border-rose-500/35 bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                                : 'border-border bg-secondary/75 text-muted-foreground'
 
-                            <div className="shrink-0 text-right">
-                              <Badge
-                                variant={pos.status === 'CLOSED_TP' ? 'solid' : 'outline'}
-                                className="text-[10px]"
-                              >
-                                {pos.status === 'CLOSED_TP'
-                                  ? 'TP'
-                                  : pos.status === 'CLOSED_SL'
-                                    ? 'SL'
-                                    : pos.status === 'CLOSED_MANUAL'
-                                      ? 'MANUAL'
-                                      : pos.status}
-                              </Badge>
-                              {pos.pnl_known && (
-                                <p
-                                  className={cn(
-                                    'mt-0.5 font-mono text-xs font-bold tabular-nums',
-                                    pos.profit_loss > 0
-                                      ? 'text-emerald-600 dark:text-emerald-400'
-                                      : pos.profit_loss < 0
-                                        ? 'text-rose-600 dark:text-rose-400'
-                                        : 'text-foreground',
-                                  )}
-                                >
-                                  {formatMoney(pos.profit_loss, pos.currency)}
+                          return (
+                            <Link
+                              key={pos.id}
+                              to={`/posisi/order/${encodeURIComponent(pos.id)}`}
+                              state={{ from: backUrl }}
+                              className="group flex min-w-0 items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-secondary/25 p-3 text-xs transition-[border-color,background-color,transform] duration-150 hover:border-foreground/30 hover:bg-secondary/45 active:scale-[0.99]"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate font-semibold text-foreground">
+                                    {accountName}
+                                  </span>
+                                  <span
+                                    className={cn(
+                                      'text-[10.5px] font-bold',
+                                      pos.direction === 'BUY'
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : 'text-rose-600 dark:text-rose-400',
+                                    )}
+                                  >
+                                    {pos.direction}
+                                  </span>
+                                  <span className="rounded-md border border-border/80 bg-background/60 px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground tabular-nums">
+                                    {pos.lot_size} Lot
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-[11px] text-muted-foreground">
+                                  {formatDateTime(pos.opened_at)}
                                 </p>
-                              )}
-                            </div>
-                          </div>
-                        ))}
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-2">
+                                <div className="flex flex-col items-end">
+                                  <span
+                                    className={cn(
+                                      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-[10.5px] font-semibold tracking-tight',
+                                      statusBadgeClass,
+                                    )}
+                                  >
+                                    {isRunning && (
+                                      <span
+                                        className="h-1.5 w-1.5 rounded-full bg-sky-500"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    {statusLabel}
+                                  </span>
+                                  {pos.pnl_known && (
+                                    <p
+                                      className={cn(
+                                        'mt-1 font-mono text-xs font-bold tabular-nums',
+                                        pos.profit_loss > 0
+                                          ? 'text-emerald-600 dark:text-emerald-400'
+                                          : pos.profit_loss < 0
+                                            ? 'text-rose-600 dark:text-rose-400'
+                                            : 'text-foreground',
+                                      )}
+                                    >
+                                      {formatMoney(pos.profit_loss, pos.currency)}
+                                    </p>
+                                  )}
+                                </div>
+                                <ChevronRight
+                                  className="h-4 w-4 shrink-0 text-muted-foreground/70 transition-transform duration-150 group-hover:translate-x-0.5"
+                                  aria-hidden="true"
+                                />
+                              </div>
+                            </Link>
+                          )
+                        })}
                         {totalHalamanPosisi > 1 && (
                           <div className="flex items-center justify-between gap-2 pt-1">
                             <button

@@ -21,8 +21,8 @@ export function RadarPriorityCard({ mobileCompact = false }: { mobileCompact?: b
   }, [subscriptions])
 
   const highlights = useMemo(
-    () => buildRadarHighlights(signals, activeSymbols, mobileCompact ? 3 : 4),
-    [signals, activeSymbols, mobileCompact],
+    () => buildRadarHighlights(signals, activeSymbols, 3),
+    [signals, activeSymbols],
   )
 
   return (
@@ -30,9 +30,7 @@ export function RadarPriorityCard({ mobileCompact = false }: { mobileCompact?: b
       <CardContent className="flex flex-1 flex-col gap-3 p-3.5 sm:gap-3.5 sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold tracking-tight text-foreground">
-              {mobileCompact ? 'Radar Terdekat' : 'Radar Aktif'}
-            </h2>
+            <h2 className="text-sm font-bold tracking-tight text-foreground">Radar Terkini</h2>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
               <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
                 {!mobileCompact && (
@@ -105,11 +103,9 @@ export function RadarPriorityCard({ mobileCompact = false }: { mobileCompact?: b
                         <span className="text-xs font-bold tracking-tight text-foreground">
                           {item.symbol}
                         </span>
-                        {!mobileCompact && (
-                          <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-                            {item.strategy === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
-                          </span>
-                        )}
+                        <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                          {item.strategy === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
+                        </span>
                         {item.direction && (
                           <span
                             className={cn(

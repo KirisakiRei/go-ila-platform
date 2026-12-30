@@ -28,6 +28,7 @@ import { DashboardOnboardingWidget } from './DashboardOnboardingWidget'
 import { LiveSessionClock } from '@/features/dashboard/components/LiveSessionClock'
 import { PerformanceCurveCard } from '@/features/dashboard/components/PerformanceCurveCard'
 import { RadarPriorityCard } from '@/features/dashboard/components/RadarPriorityCard'
+import { brokerDisplayName } from '@/features/accounts/components/ConnectorHealthBadge'
 import { POSISI_LIMIT_DASHBOARD } from '@/features/signals/lib/kondisi-pasar'
 import {
   findActionableSignals,
@@ -294,9 +295,20 @@ function MobileSignalStatusCard() {
   )
 }
 
-function MobileRecentPositionsCard({ accountId }: { accountId?: string }) {
+function MobileRecentPositionsCard({
+  accountId,
+  accounts,
+}: {
+  accountId?: string
+  accounts: BrokerAccount[]
+}) {
   const { data, isLoading } = usePositions(POSISI_LIMIT_DASHBOARD)
   const { data: status } = useSystemStatus()
+
+  const accountById = useMemo(
+    () => new Map(accounts.map((acc) => [acc.id, acc])),
+    [accounts],
+  )
 
   const { recent, openCount } = useMemo(() => {
     const filtered = accountId
@@ -358,6 +370,13 @@ function MobileRecentPositionsCard({ accountId }: { accountId?: string }) {
                   ? 'text-rose-600 dark:text-rose-400'
                   : 'text-foreground'
 
+              const account = position.broker_account_id
+                ? accountById.get(position.broker_account_id)
+                : undefined
+              const brokerName = account
+                ? account.label?.trim() || brokerDisplayName(account.broker_type)
+                : null
+
               return (
                 <li key={position.id}>
                   <Link
@@ -390,6 +409,10 @@ function MobileRecentPositionsCard({ accountId }: { accountId?: string }) {
                         compact
                       />
                     </div>
+
+                    {brokerName && (
+                      <p className="truncate text-[11px] text-muted-foreground">{brokerName}</p>
+                    )}
 
                     <div className="flex items-center justify-between gap-2 font-mono text-xs tabular-nums">
                       {position.pnl_known ? (
@@ -465,13 +488,13 @@ export function DashboardMobileView({
         />
       </div>
 
-      {/* 6. Radar Terdekat (maks 3 pair, bahasa awam) */}
+      {/* 6. Radar Terkini (maks 3 terbaru, bahasa awam) */}
       <div data-tour="dashboard-radar">
         <RadarPriorityCard mobileCompact />
       </div>
 
-      {/* 7. Posisi Terkini (maks 3 item, nominal & R terpisah rapi) */}
-      <MobileRecentPositionsCard accountId={selectedAccount?.id} />
+      {/* 7. Posisi Terkini (maks 3 item, nama broker, nominal & R terpisah rapi) */}
+      <MobileRecentPositionsCard accountId={selectedAccount?.id} accounts={accounts} />
     </div>
   )
 }

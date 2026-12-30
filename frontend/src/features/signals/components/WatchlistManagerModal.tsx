@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Info, Loader2, Plus, Search, Trash2, X } from 'lucide-react'
-import { Alert, Badge, Button, Input, Modal, Skeleton } from '@/components/ui'
+import { Alert, Badge, Button, Input, MobileSubpageHeader, Modal, Skeleton } from '@/components/ui'
 import { Ila2FlowGuide } from '@/features/strategies/components/Ila2FlowGuide'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
 import { ApiError } from '@/lib/api-error'
@@ -119,9 +119,15 @@ const METODE_INFO: Record<
 export function WatchlistManagerModal({
   open,
   onClose,
+  asPage = false,
+  onBack,
+  backLabel = 'Kembali ke Sinyal',
 }: {
   open: boolean
   onClose: () => void
+  asPage?: boolean
+  onBack?: () => void
+  backLabel?: string
 }) {
   const { user } = useAuthContext()
   const { data: catalog, isLoading: loadingCatalog } = usePairCatalog()
@@ -262,16 +268,8 @@ export function WatchlistManagerModal({
     ? 'Pilih instrumen & server data untuk dipantau radar tanpa batas slot. Eksekusi & time cycle diatur per akun broker.'
     : `Pilih hingga ${maxSymbols} instrumen & server data sesuai paket Anda untuk dipantau radar. Eksekusi & time cycle diatur per akun broker.`
 
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      size="4xl"
-      className="flex h-[88dvh] flex-col overflow-hidden p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:h-[620px] sm:max-h-[86vh] sm:p-6"
-      bodyClassName="flex min-h-0 flex-1 flex-col space-y-3"
-      title="Kelola Watchlist Pair"
-      description={modalDescription}
-    >
+  const body = (
+    <>
       {galat && (
         <Alert variant="destructive" className="shrink-0 text-xs">
           {galat}
@@ -328,7 +326,12 @@ export function WatchlistManagerModal({
       </div>
 
       {/* Desktop 2-Column Split (Watchlist Kiri, Selector Kanan) | Mobile 1-Pane per Tab */}
-      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[288px_minmax(0,1fr)] lg:gap-5">
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[288px_minmax(0,1fr)] lg:gap-5',
+          asPage && 'lg:items-start',
+        )}
+      >
         {/* Panel Kiri: Watchlist Aktif */}
         <section
           aria-label="Watchlist aktif"
@@ -353,7 +356,12 @@ export function WatchlistManagerModal({
             </span>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+          <div
+            className={cn(
+              'min-h-0 flex-1 pr-0.5',
+              !asPage && 'overflow-y-auto overscroll-contain',
+            )}
+          >
             {loadingSubs ? (
               <div className="space-y-2">
                 <Skeleton className="h-12 w-full rounded-xl" />
@@ -557,8 +565,13 @@ export function WatchlistManagerModal({
             )}
           </div>
 
-          {/* Daftar Pair Katalog (1 scroll container penuh di sisa tinggi modal) */}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-border">
+          {/* Daftar Pair Katalog */}
+          <div
+            className={cn(
+              'min-h-0 flex-1 rounded-xl border border-border',
+              !asPage && 'overflow-y-auto overscroll-contain',
+            )}
+          >
             {loadingCatalog ? (
               <div className="space-y-2 p-3">
                 <Skeleton className="h-10 w-full" />
@@ -745,6 +758,34 @@ export function WatchlistManagerModal({
           </div>
         </section>
       </div>
+    </>
+  )
+
+  if (asPage) {
+    return (
+      <div className="mx-auto w-full max-w-4xl space-y-4 pb-6">
+        <MobileSubpageHeader
+          backLabel={backLabel}
+          onBack={onBack ?? onClose}
+          title="Kelola Watchlist Pair"
+          description={modalDescription}
+        />
+        <div className="flex flex-col space-y-3">{body}</div>
+      </div>
+    )
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="4xl"
+      className="flex h-[88dvh] flex-col overflow-hidden p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:h-[620px] sm:max-h-[86vh] sm:p-6"
+      bodyClassName="flex min-h-0 flex-1 flex-col space-y-3"
+      title="Kelola Watchlist Pair"
+      description={modalDescription}
+    >
+      {body}
     </Modal>
   )
 }

@@ -13,7 +13,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react'
-import { Alert, Badge, Button, Drawer, Skeleton, Switch } from '@/components/ui'
+import { Alert, Badge, Button, Drawer, MobileSubpageHeader, Skeleton, Switch } from '@/components/ui'
 import {
   TradeManagementSection,
   normalizeAccountPartialRules,
@@ -112,6 +112,16 @@ function normTF(tf: string): string {
  *
  * Desktop: Slide-over dari kanan. Mobile: Bottom sheet dengan handle bar.
  */
+export type CycleAppliedPreset = {
+  accountId: string
+  strategy: Metode
+  htf: string
+  ltf: string
+  targetRR: number | null
+  slRules: SLMoveRule[]
+  partialRules: PartialCloseRule[]
+}
+
 export function PengaturanPairModal({
   open,
   onClose,
@@ -123,6 +133,12 @@ export function PengaturanPairModal({
   accountId,
   accountLabel,
   initialCycle,
+  asPage = false,
+  onBack,
+  backLabel = 'Kembali',
+  appliedCyclePreset = null,
+  onConsumeAppliedCyclePreset,
+  onOpenCommunityPresets,
 }: {
   open: boolean
   onClose: () => void
@@ -131,10 +147,30 @@ export function PengaturanPairModal({
   adaIla3: boolean
   ila3UnderDev?: boolean
   ila3TierLocked?: boolean
+  /** Jika diisi, drawer hanya menampilkan konfigurasi satu akun tersebut (mode tab Akun Broker). */
   accountId?: string
+  /** Nama akun (dipakai di judul drawer saat `accountId` diisi). */
   accountLabel?: string
-  /** Opsional: langsung buka sub-panel Advanced untuk cycle ini (mis. dari tombol gear di radar). */
+  /** Jika diisi, drawer langsung membuka sub-panel Advanced untuk cycle tersebut (mis. dari chip filter). */
   initialCycle?: { htf: string; ltf: string } | null
+  /** Render View 1 sebagai halaman penuh (khusus mobile/tablet); Advanced tetap dibuka sebagai Drawer tunggal. */
+  asPage?: boolean
+  onBack?: () => void
+  backLabel?: string
+  /** Draft preset yang baru dipilih dari halaman Setelan Populer Komunitas untuk cycle tertentu. */
+  appliedCyclePreset?: CycleAppliedPreset | null
+  onConsumeAppliedCyclePreset?: () => void
+  /** Handler opsional untuk membuka halaman Setelan Populer Komunitas (menghindari nested drawer). */
+  onOpenCommunityPresets?: (ctx: {
+    accountId: string
+    strategy: Metode
+    symbol: string
+    htf: string
+    ltf: string
+    targetRR: number | null
+    slRules: SLMoveRule[]
+    partialRules: PartialCloseRule[]
+  }) => void
 }) {
   const [selectedTab, setSelectedTab] = useState<Metode | null>(null)
   const [manualEditing, setManualEditing] = useState<EditingCycleTarget | null>(null)
@@ -260,7 +296,34 @@ export function PengaturanPairModal({
     }
   }, [open, initialCycle, initialCycleKey, dismissedCycleKey, accounts, tfGroup, tab, accountLabel])
 
-  const editingCycle = manualEditing ?? autoInitialTarget
+  // Bila datang kembali dari halaman Setelan Populer Komunitas dengan draft preset untuk cycle tertentu,
+  // otomatis buka sub-panel Advanced cycle tersebut dalam kondisi draft siap simpan.
+  const presetAutoTarget = useMemo<EditingCycleTarget | null>(() => {
+    if (!appliedCyclePreset || !tfMatrix) return null
+    const grp = tfMatrix.groups?.find((g) => g.strategy === appliedCyclePreset.strategy)
+    const acc = grp?.accounts.find((a) => a.account_id === appliedCyclePreset.accountId)
+    if (!acc) return null
+    const matched = acc.pairs.find(
+      (p) =>
+        normTF(p.htf) === normTF(appliedCyclePreset.htf) &&
+        normTF(p.ltf) === normTF(appliedCyclePreset.ltf),
+    )
+    if (!matched) return null
+    const stratAcc = accounts.find((a) => a.account_id === acc.account_id)
+    const cycle = getCycleBadge(appliedCyclePreset.strategy, matched.htf, matched.ltf)
+    const tfLabel = `${matched.htf} · ${matched.ltf}`
+    return {
+      accountId: acc.account_id,
+      accountLabel: acc.label || accountLabel || 'Akun Broker',
+      isVirtualWatch: stratAcc?.broker_type === 'watch',
+      strategy: appliedCyclePreset.strategy,
+      htf: matched.htf,
+      ltf: matched.ltf,
+      cycleLabel: cycle ? `${cycle} (${tfLabel})` : tfLabel,
+    }
+  }, [appliedCyclePreset, tfMatrix, accounts, accountLabel])
+
+  const editingCycle = manualEditing ?? presetAutoTarget ?? autoInitialTarget
 
   const activeEditAccount = useMemo<TimeframeSwitchAccount | undefined>(() => {
     if (!editingCycle || !tfMatrix) return undefined
@@ -289,99 +352,111 @@ export function PengaturanPairModal({
 
   const exitSubView = () => {
     setManualEditing(null)
+    if (appliedCyclePreset) {
+      onConsumeAppliedCyclePreset?.()
+    }
     if (initialCycleKey) {
       setDismissedCycleKey(initialCycleKey)
     }
   }
 
-  // View 2: Sub-panel Detail Cycle (Filter Bias, Tipe HTF, & Trade Management)
-  if (editingCycle && activeEditAccount && activeEditPair) {
-    return (
+  const matchedAppliedPreset =
+    appliedCyclePreset &&
+    editingCycle &&
+    appliedCyclePreset.accountId === editingCycle.accountId &&
+    appliedCyclePreset.strategy === editingCycle.strategy &&
+    normTF(appliedCyclePreset.htf) === normTF(editingCycle.htf) &&
+    normTF(appliedCyclePreset.ltf) === normTF(editingCycle.ltf)
+      ? appliedCyclePreset
+      : null
+
+  const advancedDrawer =
+    editingCycle && activeEditAccount && activeEditPair ? (
       <CycleAdvancedDrawerView
-        key={`${editingCycle.accountId}:${symbol}:${editingCycle.strategy}:${activeEditPair.htf}:${activeEditPair.ltf}:${activeEditPair.bias_filter ?? 'both'}:${activeEditPair.htf_type_filter ?? 'both'}:${activeEditPair.has_trade_management_override ? 'ov' : 'def'}`}
+        key={`${editingCycle.accountId}:${symbol}:${editingCycle.strategy}:${activeEditPair.htf}:${activeEditPair.ltf}:${activeEditPair.bias_filter ?? 'both'}:${activeEditPair.htf_type_filter ?? 'both'}:${activeEditPair.has_trade_management_override ? 'ov' : 'def'}:${matchedAppliedPreset ? 'preset' : 'base'}`}
         open={open}
-        onClose={handleClose}
+        onClose={asPage ? exitSubView : handleClose}
         onBack={exitSubView}
         symbol={symbol}
         target={editingCycle}
         tfAccount={activeEditAccount}
         pair={activeEditPair}
         ubahTf={ubahTf}
+        initialPreset={matchedAppliedPreset}
+        onOpenCommunityPresets={onOpenCommunityPresets}
       />
-    )
+    ) : null
+
+  // Mode Drawer Desktop: View 2 menggantikan View 1 di dalam drawer yang sama.
+  if (!asPage && advancedDrawer) {
+    return advancedDrawer
   }
 
+  const modalTitle = accountLabel ? `Konfigurasi ${symbol} — ${accountLabel}` : `Pengaturan ${symbol}`
+  const modalDescription = isSingleAccount
+    ? 'Atur metode, pantauan, filter arah/HTF, dan eksekusi otomatis per time cycle.'
+    : isWatchOnlyScope
+      ? 'Pilih time cycle dan filter arah/HTF yang ingin dipantau pada radar Anda.'
+      : 'Atur metode, pantauan, filter arah/HTF, serta eksekusi otomatis tiap time cycle.'
+
+  const methodTabs =
+    tabs.length > 1 ? (
+      <div
+        role="tablist"
+        aria-label={`Metode pengaturan ${symbol}`}
+        className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5"
+      >
+        {tabs.map((m) => {
+          const aktif = tab === m
+          const isLockedDev = m === 'ila-3.0' && ila3UnderDev
+          const isLockedTier = m === 'ila-3.0' && !ila3UnderDev && ila3TierLocked
+          const isLockedIla3 = isLockedDev || isLockedTier
+          return (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={aktif}
+              disabled={isLockedIla3}
+              title={
+                isLockedDev
+                  ? 'ILA 3.0 sedang dalam tahap pengembangan'
+                  : isLockedTier
+                    ? 'ILA 3.0 tersedia mulai paket Plus'
+                    : undefined
+              }
+              onClick={() => {
+                if (!isLockedIla3) setSelectedTab(m)
+              }}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                isLockedIla3
+                  ? 'cursor-not-allowed text-muted-foreground/60'
+                  : aktif
+                    ? 'bg-foreground text-background shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {isLockedTier && <Lock className="h-3 w-3" aria-hidden="true" />}
+              <span>{METODE_LABEL[m]}</span>
+              {isLockedDev && (
+                <Badge variant="outline" className="px-1 py-0 text-[10px] font-medium">
+                  Dev
+                </Badge>
+              )}
+              {isLockedTier && (
+                <Badge variant="outline" className="px-1 py-0 text-[10px] font-medium">
+                  Plus
+                </Badge>
+              )}
+            </button>
+          )
+        })}
+      </div>
+    ) : undefined
+
   // View 1: Daftar Metode & Time Cycle
-  return (
-    <Drawer
-      open={open}
-      onClose={handleClose}
-      size="lg"
-      title={accountLabel ? `Konfigurasi ${symbol} — ${accountLabel}` : `Pengaturan ${symbol}`}
-      description={
-        isSingleAccount
-          ? 'Atur metode, pantauan, filter arah/HTF, dan eksekusi otomatis per time cycle.'
-          : isWatchOnlyScope
-            ? 'Pilih time cycle dan filter arah/HTF yang ingin dipantau pada radar Anda.'
-            : 'Atur metode, pantauan, filter arah/HTF, serta eksekusi otomatis tiap time cycle.'
-      }
-      headerExtra={
-        tabs.length > 1 ? (
-          <div
-            role="tablist"
-            aria-label={`Metode pengaturan ${symbol}`}
-            className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5"
-          >
-            {tabs.map((m) => {
-              const aktif = tab === m
-              const isLockedDev = m === 'ila-3.0' && ila3UnderDev
-              const isLockedTier = m === 'ila-3.0' && !ila3UnderDev && ila3TierLocked
-              const isLockedIla3 = isLockedDev || isLockedTier
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  role="tab"
-                  aria-selected={aktif}
-                  disabled={isLockedIla3}
-                  title={
-                    isLockedDev
-                      ? 'ILA 3.0 sedang dalam tahap pengembangan'
-                      : isLockedTier
-                        ? 'ILA 3.0 tersedia mulai paket Plus'
-                        : undefined
-                  }
-                  onClick={() => {
-                    if (!isLockedIla3) setSelectedTab(m)
-                  }}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    isLockedIla3
-                      ? 'cursor-not-allowed text-muted-foreground/60'
-                      : aktif
-                        ? 'bg-foreground text-background shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {isLockedTier && <Lock className="h-3 w-3" aria-hidden="true" />}
-                  <span>{METODE_LABEL[m]}</span>
-                  {isLockedDev && (
-                    <Badge variant="outline" className="px-1 py-0 text-[10px] font-medium">
-                      Dev
-                    </Badge>
-                  )}
-                  {isLockedTier && (
-                    <Badge variant="outline" className="px-1 py-0 text-[10px] font-medium">
-                      Plus
-                    </Badge>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        ) : undefined
-      }
-    >
+  const mainBody = (
       <div className="space-y-4">
         {mutasiError && (
           <Alert variant="destructive" className="text-xs">
@@ -787,6 +862,36 @@ export function PengaturanPairModal({
           </div>
         )}
       </div>
+  )
+
+  if (asPage) {
+    return (
+      <>
+        <div className="mx-auto w-full max-w-3xl space-y-4 pb-6">
+          <MobileSubpageHeader
+            backLabel={backLabel}
+            onBack={onBack ?? handleClose}
+            title={modalTitle}
+            description={modalDescription}
+          />
+          {methodTabs && <div>{methodTabs}</div>}
+          {mainBody}
+        </div>
+        {advancedDrawer}
+      </>
+    )
+  }
+
+  return (
+    <Drawer
+      open={open}
+      onClose={handleClose}
+      size="lg"
+      title={modalTitle}
+      description={modalDescription}
+      headerExtra={methodTabs}
+    >
+      {mainBody}
     </Drawer>
   )
 }
@@ -800,6 +905,8 @@ function CycleAdvancedDrawerView({
   tfAccount,
   pair,
   ubahTf,
+  initialPreset = null,
+  onOpenCommunityPresets,
 }: {
   open: boolean
   onClose: () => void
@@ -809,6 +916,17 @@ function CycleAdvancedDrawerView({
   tfAccount: TimeframeSwitchAccount
   pair: TimeframeSwitchItem
   ubahTf: ReturnType<typeof useSetTimeframeSwitch>
+  initialPreset?: CycleAppliedPreset | null
+  onOpenCommunityPresets?: (ctx: {
+    accountId: string
+    strategy: Metode
+    symbol: string
+    htf: string
+    ltf: string
+    targetRR: number | null
+    slRules: SLMoveRule[]
+    partialRules: PartialCloseRule[]
+  }) => void
 }) {
   const { data: accounts = [] } = useAccounts()
   const account: BrokerAccount | undefined = useMemo(
@@ -837,15 +955,31 @@ function CycleAdvancedDrawerView({
 
   // State Override Trade Management (hanya akun broker)
   const hasInitialOverride = !target.isVirtualWatch && Boolean(pair.has_trade_management_override)
-  const [useAccountDefault, setUseAccountDefault] = useState(!hasInitialOverride)
+  const [useAccountDefault, setUseAccountDefault] = useState(
+    initialPreset ? false : !hasInitialOverride,
+  )
   const [targetRR, setTargetRR] = useState<number | null>(() =>
-    hasInitialOverride ? (pair.target_rr ?? null) : defaultTargetRR,
+    initialPreset
+      ? initialPreset.targetRR
+      : hasInitialOverride
+        ? (pair.target_rr ?? null)
+        : defaultTargetRR,
   )
   const [slRules, setSLRules] = useState<SLMoveRule[]>(() =>
-    (hasInitialOverride ? (pair.sl_rules ?? []) : defaultSLRules).map((r) => ({ ...r })),
+    (initialPreset
+      ? initialPreset.slRules
+      : hasInitialOverride
+        ? (pair.sl_rules ?? [])
+        : defaultSLRules
+    ).map((r) => ({ ...r })),
   )
   const [partialRules, setPartialRules] = useState<PartialCloseRule[]>(() =>
-    (hasInitialOverride ? (pair.partial_rules ?? []) : defaultPartialRules).map((r) => ({ ...r })),
+    (initialPreset
+      ? initialPreset.partialRules
+      : hasInitialOverride
+        ? (pair.partial_rules ?? [])
+        : defaultPartialRules
+    ).map((r) => ({ ...r })),
   )
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
@@ -978,7 +1112,7 @@ function CycleAdvancedDrawerView({
               className="gap-1.5"
             >
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              Simpan Pengaturan
+              Simpan
             </Button>
           </div>
         </div>
@@ -1244,6 +1378,21 @@ function CycleAdvancedDrawerView({
                 isLocalConnector={Boolean(account?.execution_via && account.execution_via !== 'cloud')}
                 presetContext={{ symbol, htf: pair.htf, ltf: pair.ltf }}
                 embedded
+                onOpenAllPresets={
+                  onOpenCommunityPresets
+                    ? () =>
+                        onOpenCommunityPresets({
+                          accountId: target.accountId,
+                          strategy: target.strategy,
+                          symbol,
+                          htf: pair.htf,
+                          ltf: pair.ltf,
+                          targetRR,
+                          slRules,
+                          partialRules,
+                        })
+                    : undefined
+                }
               />
             )}
           </section>

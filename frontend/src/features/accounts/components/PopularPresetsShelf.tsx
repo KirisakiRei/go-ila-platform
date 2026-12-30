@@ -37,6 +37,8 @@ type PopularPresetsShelfProps = {
   }) => void
   contextScope?: PresetContextScope
   compact?: boolean
+  /** Override opsional tombol "Lihat Semua" (mis. navigasi ke halaman khusus di mobile/tablet). */
+  onOpenAll?: () => void
 }
 
 function PopularPresetsShelfInner({
@@ -46,6 +48,7 @@ function PopularPresetsShelfInner({
   onApply,
   contextScope,
   compact,
+  onOpenAll,
   hasQueryClient,
 }: PopularPresetsShelfProps & { hasQueryClient: boolean }) {
   const [modalOpen, setModalOpen] = useState(false)
@@ -97,7 +100,13 @@ function PopularPresetsShelfInner({
       compact={compact}
       hasQueryClient={hasQueryClient}
       modalOpen={modalOpen}
-      onOpenModal={() => setModalOpen(true)}
+      onOpenModal={() => {
+        if (onOpenAll) {
+          onOpenAll()
+          return
+        }
+        setModalOpen(true)
+      }}
       onCloseModal={() => setModalOpen(false)}
     />
   )

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, CalendarClock, Crown, Receipt, Tag, X } from 'lucide-react'
+import { PlanComparisonTable } from '@/components/pricing/PlanComparisonTable'
 import { PricingCardGrid } from '@/components/pricing/PricingCardGrid'
 import { Alert, Badge, Button, Skeleton } from '@/components/ui'
 import { formatDateWIB } from '@/features/admin/lib/format'
@@ -21,6 +22,8 @@ type BillingMobileViewProps = {
   upgradeContextNote?: string | null
   highlightedPlan?: 'basic' | 'plus'
   initialPlusCode?: Tier
+  selectedPlusCode: Tier
+  onPlusVariantChange: (code: Tier) => void
   featuredPromo?: PublicPlanPromo | null
   onOpenRedeem: () => void
   onSelectPlan?: (plan: PublicPlan, action: 'checkout' | 'renew' | 'upgrade' | 'downgrade') => void
@@ -41,6 +44,8 @@ export function BillingMobileView({
   upgradeContextNote = null,
   highlightedPlan,
   initialPlusCode,
+  selectedPlusCode,
+  onPlusVariantChange,
   featuredPromo = null,
   onOpenRedeem,
   onSelectPlan,
@@ -221,10 +226,27 @@ export function BillingMobileView({
             scheduledPlanCode={subscription?.scheduled_plan_code}
             highlightedPlan={highlightedPlan}
             initialPlusCode={initialPlusCode}
+            selectedPlusCode={selectedPlusCode}
+            onPlusVariantChange={onPlusVariantChange}
             onSelectPlan={onSelectPlan}
           />
         )}
       </div>
+
+      {/* Tabel Perbandingan Paket */}
+      {!plansLoading && visiblePlans.length > 0 && (
+        <PlanComparisonTable
+          allPlans={visiblePlans}
+          selectedPlusCode={selectedPlusCode}
+          onPlusVariantChange={onPlusVariantChange}
+          mode="billing"
+          currentTier={currentTier}
+          hasActivePaidSub={hasActivePaidSub}
+          canRenewCurrent={canRenewCurrent}
+          scheduledPlanCode={subscription?.scheduled_plan_code}
+          onSelectPlan={onSelectPlan}
+        />
+      )}
     </div>
   )
 }

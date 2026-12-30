@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, CalendarClock, Crown, Receipt, Tag, X } from 'lucide-react'
+import { PlanComparisonTable } from '@/components/pricing/PlanComparisonTable'
 import { PricingCardGrid } from '@/components/pricing/PricingCardGrid'
 import { request } from '@/lib/http'
 import { publicPlanApi } from '@/lib/admin-api'
-import { tierLabel, tierMaxAccounts } from '@/lib/tier'
+import { isPlusTier, tierLabel, tierMaxAccounts } from '@/lib/tier'
 import { formatDateWIB, formatUSD } from '@/features/admin/lib/format'
 import {
   Alert,
@@ -58,6 +59,11 @@ export default function BillingPage() {
   const [redeemNotice, setRedeemNotice] = useState<string | null>(null)
   const [downgradeTarget, setDowngradeTarget] = useState<PublicPlan | null>(null)
   const [billingNotice, setBillingNotice] = useState<string | null>(null)
+  const [selectedPlusCode, setSelectedPlusCode] = useState<Tier>(() => {
+    if (initialPlusCode) return initialPlusCode
+    if (isPlusTier(user?.tier)) return user!.tier as Tier
+    return 'plus'
+  })
 
   const plans = useQuery({ queryKey: ['billing', 'my-plans'], queryFn: publicPlanApi.listMine })
   const subscription = useQuery({
@@ -168,6 +174,8 @@ export default function BillingPage() {
         upgradeContextNote={upgradeContextNote}
         highlightedPlan={highlightedPlan}
         initialPlusCode={initialPlusCode}
+        selectedPlusCode={selectedPlusCode}
+        onPlusVariantChange={setSelectedPlusCode}
         featuredPromo={featuredPromo}
         onOpenRedeem={() => setModalRedeem(true)}
         onSelectPlan={handleSelectPlan}
@@ -388,10 +396,27 @@ export default function BillingPage() {
               scheduledPlanCode={subscription.data?.scheduled_plan_code}
               highlightedPlan={highlightedPlan}
               initialPlusCode={initialPlusCode}
+              selectedPlusCode={selectedPlusCode}
+              onPlusVariantChange={setSelectedPlusCode}
               onSelectPlan={handleSelectPlan}
             />
           )}
         </div>
+
+        {/* Tabel Perbandingan Paket */}
+        {!plans.isLoading && visiblePlans.length > 0 && (
+          <PlanComparisonTable
+            allPlans={visiblePlans}
+            selectedPlusCode={selectedPlusCode}
+            onPlusVariantChange={setSelectedPlusCode}
+            mode="billing"
+            currentTier={currentTier}
+            hasActivePaidSub={hasActivePaidSub}
+            canRenewCurrent={canRenewCurrent}
+            scheduledPlanCode={subscription.data?.scheduled_plan_code}
+            onSelectPlan={handleSelectPlan}
+          />
+        )}
       </div>
 
       {/* Modal Konfirmasi Pindah Paket */}

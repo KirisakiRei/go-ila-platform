@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -12,8 +13,10 @@ import {
 } from '@/features/dashboard/lib/dashboard-metrics'
 import { PerformanceCurveCard } from '@/features/dashboard/components/PerformanceCurveCard'
 import { RadarPriorityCard } from '@/features/dashboard/components/RadarPriorityCard'
+import { DashboardMobileView } from '@/pages/components/DashboardMobileView'
 import * as queries from '@/lib/queries'
-import type { Position, Signal, Subscription } from '@/types/api'
+import { accountFlowApi } from '@/lib/auth-api'
+import type { BrokerAccount, Position, Signal, Subscription } from '@/types/api'
 
 function makePosition(over: Partial<Position> = {}): Position {
   return {
@@ -92,25 +95,61 @@ describe('dashboard-metrics', () => {
     expect(all.totalR).toBe(3)
   })
 
-  it('mengurutkan Radar Terpanas dari terdekat entry dengan istilah New ILA 2.0', () => {
+  it('mengurutkan Radar Terkini dari terbaru, maks 3 item, dan mengganti yang lama', () => {
     expect(labelTahapDashboard('ila-2.0', 'WAIT_HTF_CANDLE_CLOSE').label).toBe('HTF C2 Closure')
     expect(labelTahapDashboard('ila-2.0', 'WAIT_LTF_CISD').label).toBe('LTF CISD (C3)')
     expect(labelTahapDashboard('ila-2.0', 'READY_TO_ENTRY').label).toBe('Siap Entry')
 
     const signals = [
-      makeSignal({ signal_id: 's1', symbol: 'EURUSD', status: 'WAIT_HTF_SWEEP', htf: 'H4', ltf: 'M15' }),
-      makeSignal({ signal_id: 's2', symbol: 'XAUUSD', status: 'WAIT_LTF_CISD', htf: 'H4', ltf: 'M15' }),
-      makeSignal({ signal_id: 's3', symbol: 'USTEC', status: 'READY_TO_ENTRY', htf: 'H1', ltf: 'M5', direction: 'BUY' }),
+      makeSignal({
+        signal_id: 's-old',
+        symbol: 'XAUUSD',
+        strategy_version: 'ila-2.0',
+        status: 'WAIT_HTF_SWEEP',
+        htf: 'D1',
+        ltf: 'H1',
+        updated_at: '2026-11-21T08:00:00Z',
+      }),
+      makeSignal({
+        signal_id: 's-1',
+        symbol: 'XAUUSD',
+        strategy_version: 'ila-2.0',
+        status: 'WAIT_LTF_CISD',
+        htf: 'H4',
+        ltf: 'M15',
+        updated_at: '2026-11-21T10:00:00Z',
+      }),
+      makeSignal({
+        signal_id: 's-2',
+        symbol: 'XAUUSD',
+        strategy_version: 'ila-3.0',
+        status: 'WAIT_LTF_CISD',
+        htf: 'W',
+        ltf: 'H4',
+        updated_at: '2026-11-21T11:00:00Z',
+      }),
+      makeSignal({
+        signal_id: 's-3',
+        symbol: 'XAUUSD',
+        strategy_version: 'ila-2.0',
+        status: 'READY_TO_ENTRY',
+        htf: 'H1',
+        ltf: 'M5',
+        direction: 'BUY',
+        updated_at: '2026-11-21T12:00:00Z',
+      }),
     ]
 
-    const highlights = buildRadarHighlights(signals, ['EURUSD', 'USTEC', 'XAUUSD'])
-    expect(highlights.map((h) => h.symbol)).toEqual(['USTEC', 'XAUUSD', 'EURUSD'])
+    const highlights = buildRadarHighlights(signals, ['XAUUSD'])
+    expect(highlights).toHaveLength(3)
+    expect(highlights.map((h) => h.signal?.signal_id)).toEqual(['s-3', 's-2', 's-1'])
     expect(highlights[0]?.stageLabel).toBe('Siap Entry')
     expect(highlights[0]?.cycleName).toBe('90M Cycle')
-    expect(highlights[1]?.stageLabel).toBe('LTF CISD (C3)')
-    expect(highlights[1]?.cycleName).toBe('Daily Cycle')
+    expect(highlights[1]?.strategy).toBe('ila-3.0')
+    expect(highlights[2]?.stageLabel).toBe('LTF CISD (C3)')
+    expect(highlights[2]?.cycleName).toBe('Daily Cycle')
 
-    expect(findActionableSignals(signals).map((s) => s.symbol)).toEqual(['USTEC'])
+    expect(findActionableSignals(signals).map((s) => s.signal_id)).toEqual(['s-3'])
   })
 
   it('buildSmoothCurvePath menghasilkan kurva cubic Bezier halus untuk >= 3 titik', () => {
@@ -165,7 +204,9 @@ describe('Komponen Dashboard Bento', () => {
       </MemoryRouter>,
     )
 
+    expect(screen.getByText('Radar Terkini')).toBeInTheDocument()
     expect(screen.getByText('XAUUSD')).toBeInTheDocument()
+    expect(screen.getByText('ILA 2.0')).toBeInTheDocument()
     expect(screen.getByText('LTF CISD (C3)')).toBeInTheDocument()
     expect(screen.getByText(/Daily Cycle/i)).toBeInTheDocument()
     expect(screen.getByText('-CISD')).toBeInTheDocument()
@@ -205,10 +246,87 @@ describe('Komponen Dashboard Bento', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Radar Terdekat')).toBeInTheDocument()
+    expect(screen.getByText('Radar Terkini')).toBeInTheDocument()
     expect(screen.getByText('Hampir Siap')).toBeInTheDocument()
     expect(screen.getByText('SELL')).toBeInTheDocument()
+    expect(screen.getAllByText('ILA 2.0').length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText('-CISD')).not.toBeInTheDocument()
     expect(screen.queryByText('GBPUSD')).not.toBeInTheDocument()
+  })
+
+  it('DashboardMobileView menampilkan nama akun broker pada Posisi Terkini', () => {
+    const account = {
+      id: 'acc-1',
+      label: 'ILA SHOWCASE',
+      broker_type: 'mt5',
+      mode: 'auto',
+      is_active: true,
+      is_frozen: false,
+      balance: 1000,
+      equity: 1000,
+      currency: 'USD',
+      max_daily_trades: 3,
+    } as BrokerAccount
+
+    vi.spyOn(queries, 'usePositions').mockReturnValue({
+      data: [
+        makePosition({
+          id: 'pos-broker-1',
+          broker_account_id: 'acc-1',
+          symbol: 'XAUUSD',
+          direction: 'BUY',
+          status: 'CLOSED_SL',
+          profit_loss: -5.2,
+          outcome_r: -1,
+          currency: 'USD',
+        }),
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof queries.usePositions>)
+    vi.spyOn(queries, 'useSystemStatus').mockReturnValue({
+      data: undefined,
+      isLoading: false,
+    } as unknown as ReturnType<typeof queries.useSystemStatus>)
+    vi.spyOn(queries, 'useSubscriptions').mockReturnValue({
+      data: [],
+      isLoading: false,
+    } as unknown as ReturnType<typeof queries.useSubscriptions>)
+    vi.spyOn(queries, 'useSignals').mockReturnValue({
+      data: [],
+      isLoading: false,
+    } as unknown as ReturnType<typeof queries.useSignals>)
+    vi.spyOn(accountFlowApi, 'onboarding').mockResolvedValue({
+      done: true,
+      email_verified: true,
+      has_broker: true,
+      strategy_selected: true,
+      telegram_linked: true,
+      risk_configured: true,
+      total_steps: 5,
+    } as Awaited<ReturnType<typeof accountFlowApi.onboarding>>)
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <DashboardMobileView
+            welcomeName="Ryan"
+            accounts={[account]}
+            selectedAccount={account}
+            onSelectAccount={vi.fn()}
+            onOpenOnboarding={vi.fn()}
+            showUltimateRiskWarning={false}
+            selectedUsedTrades={0}
+            selectedMaxTrades={3}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    // Muncul di selector akun + di item Posisi Terkini
+    expect(screen.getAllByText('ILA SHOWCASE').length).toBeGreaterThanOrEqual(2)
   })
 })

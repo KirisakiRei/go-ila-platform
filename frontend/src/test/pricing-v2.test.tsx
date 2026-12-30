@@ -151,6 +151,39 @@ describe('PricingCardGrid (Plan 35)', () => {
     expect(onPlusChange).toHaveBeenCalledWith('plus_5')
   })
 
+  it('supports billing mode in PlanComparisonTable with logged-in plan actions instead of register links', () => {
+    const onSelect = vi.fn()
+    const onPlusChange = vi.fn()
+    render(
+      <MemoryRouter>
+        <PlanComparisonTable
+          allPlans={SAMPLE_PLANS}
+          selectedPlusCode="plus_5"
+          onPlusVariantChange={onPlusChange}
+          mode="billing"
+          currentTier="plus"
+          hasActivePaidSub
+          onSelectPlan={onSelect}
+        />
+      </MemoryRouter>,
+    )
+
+    // Tidak ada link ke /app/register pada mode billing
+    expect(screen.queryByRole('link', { name: /Mulai Gratis|Pilih Basic|Pilih Plus/i })).not.toBeInTheDocument()
+
+    // Basic < Plus -> tombol Pindah ke Basic memicu downgrade
+    fireEvent.click(screen.getByRole('button', { name: 'Pindah ke Basic' }))
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: 'basic' }), 'downgrade')
+
+    // Plus 5 > Plus -> tombol Upgrade ke Plus memicu upgrade
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade ke Plus' }))
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ code: 'plus_5' }), 'upgrade')
+
+    // Tab selector Plus tetap sinkron
+    fireEvent.click(screen.getByRole('tab', { name: 'Plus 10 akun' }))
+    expect(onPlusChange).toHaveBeenCalledWith('plus_10')
+  })
+
   it('emits upgrade for higher tier and downgrade schedule for lower tier in billing mode', () => {
     const onSelect = vi.fn()
     render(

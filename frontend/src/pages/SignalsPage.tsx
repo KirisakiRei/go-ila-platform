@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowRight,
@@ -32,6 +32,7 @@ import {
   TradeStatusGroup,
 } from '@/components/ui'
 import {
+  useAccounts,
   usePositions,
   useSignalHistory,
   useSignals,
@@ -40,6 +41,7 @@ import {
   useSubscriptions,
   useTimeframeSwitchMatrix,
 } from '@/lib/queries'
+import { brokerDisplayName } from '@/features/accounts/components/ConnectorHealthBadge'
 import { formatDateTime, formatMoney, formatNumber, formatPrice, formatR } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import { cn } from '@/lib/utils'
@@ -108,6 +110,7 @@ function useIsDesktopViewport(): boolean {
 
 export default function SignalsPage() {
   const { user } = useAuthContext()
+  const navigate = useNavigate()
   const isFreeTier = (user?.tier ?? 'free') === 'free'
   const isDesktop = useIsDesktopViewport()
   const [params, setParams] = useSearchParams()
@@ -117,7 +120,16 @@ export default function SignalsPage() {
   const slotParam = params.get('slot')
   const { data: signals, isLoading: loadingSignals, isFetching, refetch } = useSignals(100)
   const { data: positions, isLoading: loadingPositions } = usePositions(100)
+  const { data: accounts } = useAccounts()
   const { data: subscriptions, isLoading: loadingSubs } = useSubscriptions()
+
+  const accountLabelById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const acc of accounts ?? []) {
+      map.set(acc.id, acc.label?.trim() || brokerDisplayName(acc.broker_type))
+    }
+    return map
+  }, [accounts])
   const { data: strategies } = useStrategies()
   const ila3Strategy = useMemo(
     () => (strategies ?? []).find((s) => s.version === 'ila-3.0'),
@@ -155,7 +167,8 @@ export default function SignalsPage() {
   const watchlistLockedTooltip = promoPairRestriction
     ? `Promo ${promoPairRestriction.coupon_code}: watchlist dibatasi ke ${promoPairRestriction.allowed_pairs.join(', ')}${promoUnlockLabel ? ` hingga ${promoUnlockLabel}` : ''}.`
     : undefined
-  const watchlistOpen = !watchlistLocked && (watchlistOpenState || params.get('watchlist') === '1')
+  const watchlistParamActive = params.get('watchlist') === '1'
+  const watchlistOpen = isDesktop && !watchlistLocked && (watchlistOpenState || watchlistParamActive)
   const closeWatchlist = () => {
     setWatchlistOpenState(false)
     if (params.has('watchlist')) {
@@ -381,19 +394,59 @@ export default function SignalsPage() {
     }
   }
 
+  // Deep-link `/sinyal?watchlist=1` pada mobile/tablet langsung dialihkan ke halaman Kelola Watchlist.
+  useEffect(() => {
+    if (isDesktop || watchlistLocked || !watchlistParamActive) return
+    navigate(`/sinyal/watchlist?from=${encodeURIComponent(signalBackUrl)}`, {
+      replace: true,
+      state: { from: signalBackUrl },
+    })
+  }, [isDesktop, watchlistLocked, watchlistParamActive, navigate, signalBackUrl])
+
+  const handleOpenWatchlist = useCallback(() => {
+    if (watchlistLocked) return
+    if (!isDesktop) {
+      navigate(`/sinyal/watchlist?from=${encodeURIComponent(signalBackUrl)}`, {
+        state: { from: signalBackUrl },
+      })
+      return
+    }
+    setWatchlistOpenState(true)
+  }, [watchlistLocked, isDesktop, navigate, signalBackUrl])
+
   const handleOpenSettings = useCallback(() => {
     if (!activePair) return
+    if (!isDesktop) {
+      const qs = new URLSearchParams({ from: signalBackUrl })
+      if (activeStrategyFilter !== 'ila-2.0') qs.set('strategy', activeStrategyFilter)
+      navigate(`/sinyal/atur/${encodeURIComponent(activePair)}?${qs.toString()}`, {
+        state: { from: signalBackUrl },
+      })
+      return
+    }
     setDrawerInitialCycle(null)
     setSettingsDrawerOpen(true)
-  }, [activePair])
+  }, [activePair, isDesktop, activeStrategyFilter, signalBackUrl, navigate])
 
   const handleOpenCycleSettings = useCallback(
     (slot: { htf: string; ltf: string }) => {
       if (!activePair) return
+      if (!isDesktop) {
+        const qs = new URLSearchParams({
+          htf: slot.htf,
+          ltf: slot.ltf,
+          from: signalBackUrl,
+        })
+        if (activeStrategyFilter !== 'ila-2.0') qs.set('strategy', activeStrategyFilter)
+        navigate(`/sinyal/atur/${encodeURIComponent(activePair)}?${qs.toString()}`, {
+          state: { from: signalBackUrl },
+        })
+        return
+      }
       setDrawerInitialCycle(slot)
       setSettingsDrawerOpen(true)
     },
-    [activePair],
+    [activePair, isDesktop, activeStrategyFilter, signalBackUrl, navigate],
   )
 
   // Buka Drawer pengaturan saat tombol "Aktifkan pemantauan" / "Atur Filter" di radar diklik.
@@ -406,7 +459,7 @@ export default function SignalsPage() {
 
   const sharedModals = (
     <>
-      {activePair && (
+      {activePair && isDesktop && (
         <PengaturanPairModal
           open={settingsDrawerOpen}
           onClose={() => {
@@ -455,6 +508,7 @@ export default function SignalsPage() {
           filteredSignals={filteredSignals}
           cycleHistorySignals={cycleHistorySignals}
           filteredPositions={filteredPositions}
+          accountLabelById={accountLabelById}
           timeframeAktif={timeframeAktif}
           cycleFilters={cycleFilters}
           selectedSlotKey={effectiveSlotKey}
@@ -467,9 +521,7 @@ export default function SignalsPage() {
           onSelectFeed={handleSelectFeed}
           onOpenSettings={handleOpenSettings}
           onOpenCycleSettings={handleOpenCycleSettings}
-          onOpenWatchlist={() => {
-            if (!watchlistLocked) setWatchlistOpenState(true)
-          }}
+          onOpenWatchlist={handleOpenWatchlist}
           watchlistLocked={watchlistLocked}
           watchlistLockedTooltip={watchlistLockedTooltip}
           onOpenGuide={() => setGuideOpen(true)}
@@ -1101,7 +1153,7 @@ export default function SignalsPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-border bg-secondary/50 text-muted-foreground">
                     <tr>
-                      <th className="px-3.5 py-2.5 font-medium">Order / Waktu</th>
+                      <th className="px-3.5 py-2.5 font-medium">Akun / Waktu</th>
                       <th className="px-3.5 py-2.5 font-medium">Arah</th>
                       <th className="px-3.5 py-2.5 font-medium">Metode</th>
                       <th className="px-3.5 py-2.5 font-medium">Lot</th>
@@ -1110,66 +1162,85 @@ export default function SignalsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {filteredPositions.map((pos) => (
-                      <tr key={pos.id} className="hover:bg-secondary/30 transition-colors">
-                        <td className="px-3.5 py-2.5 font-mono">
-                          <p className="font-semibold text-foreground">
-                            #{pos.ticket_number || pos.id.slice(0, 8)}
-                          </p>
-                          <p className="text-[10.5px] text-muted-foreground">
-                            {formatDateTime(pos.opened_at)}
-                          </p>
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1 font-semibold',
-                              pos.direction === 'BUY'
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400',
-                            )}
-                          >
-                            {pos.direction === 'BUY' ? (
-                              <TrendingUp className="h-3 w-3" />
-                            ) : (
-                              <TrendingDown className="h-3 w-3" />
-                            )}
-                            {pos.direction}
-                          </span>
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          <Badge variant="outline" className="text-[10px]">
-                            {pos.strategy_version}
-                          </Badge>
-                        </td>
-                        <td className="px-3.5 py-2.5 tabular-nums font-medium">{pos.lot_size}</td>
-                        <td className="px-3.5 py-2.5 tabular-nums">
-                          {formatNumber(pos.open_price, 5)}
-                        </td>
-                        <td className="px-3.5 py-2.5">
-                          <div className="space-y-1">
-                            <TradeStatusGroup
-                              status={pos.status}
-                              breakeven={Boolean(pos.breakeven_moved_at)}
-                              partial={Boolean(pos.partial_closed_at)}
-                            />
-                            {pos.pnl_known && (
-                              <p
-                                className={cn(
-                                  'text-[11px] font-semibold tabular-nums',
-                                  pos.profit_loss >= 0
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-rose-600 dark:text-rose-400',
-                                )}
-                              >
-                                {formatMoney(pos.profit_loss, pos.currency)} (
-                                {formatR(pos.outcome_r)})
-                              </p>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                    {filteredPositions.map((pos) => {
+                      const accountName =
+                        (pos.broker_account_id
+                          ? accountLabelById.get(pos.broker_account_id)
+                          : undefined) || `#${pos.ticket_number || pos.id.slice(0, 8)}`
+                      return (
+                        <tr
+                          key={pos.id}
+                          onClick={() =>
+                            navigate(`/posisi/order/${encodeURIComponent(pos.id)}`, {
+                              state: { from: signalBackUrl },
+                            })
+                          }
+                          className="cursor-pointer transition-colors hover:bg-secondary/30"
+                        >
+                          <td className="px-3.5 py-2.5">
+                            <Link
+                              to={`/posisi/order/${encodeURIComponent(pos.id)}`}
+                              state={{ from: signalBackUrl }}
+                              onClick={(e) => e.stopPropagation()}
+                              className="block font-semibold text-foreground hover:underline"
+                            >
+                              {accountName}
+                            </Link>
+                            <p className="text-[10.5px] text-muted-foreground">
+                              {formatDateTime(pos.opened_at)}
+                            </p>
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 font-semibold',
+                                pos.direction === 'BUY'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-rose-600 dark:text-rose-400',
+                              )}
+                            >
+                              {pos.direction === 'BUY' ? (
+                                <TrendingUp className="h-3 w-3" />
+                              ) : (
+                                <TrendingDown className="h-3 w-3" />
+                              )}
+                              {pos.direction}
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <Badge variant="outline" className="text-[10px]">
+                              {pos.strategy_version === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
+                            </Badge>
+                          </td>
+                          <td className="px-3.5 py-2.5 tabular-nums font-medium">{pos.lot_size}</td>
+                          <td className="px-3.5 py-2.5 tabular-nums">
+                            {formatNumber(pos.open_price, 5)}
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <div className="space-y-1">
+                              <TradeStatusGroup
+                                status={pos.status}
+                                breakeven={Boolean(pos.breakeven_moved_at)}
+                                partial={Boolean(pos.partial_closed_at)}
+                              />
+                              {pos.pnl_known && (
+                                <p
+                                  className={cn(
+                                    'text-[11px] font-semibold tabular-nums',
+                                    pos.profit_loss >= 0
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-rose-600 dark:text-rose-400',
+                                  )}
+                                >
+                                  {formatMoney(pos.profit_loss, pos.currency)} (
+                                  {formatR(pos.outcome_r)})
+                                </p>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

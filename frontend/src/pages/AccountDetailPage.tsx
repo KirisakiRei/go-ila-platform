@@ -1,6 +1,5 @@
-import { useState, useMemo, type FormEvent } from 'react'
-import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useState, useMemo, type FormEvent } from 'react'
+import { useLocation, useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Calculator,
@@ -9,7 +8,6 @@ import {
   Lock,
   Plus,
   RotateCcw,
-  Save,
   Search,
   Settings,
   Shield,
@@ -27,6 +25,7 @@ import {
   CardTitle,
   Drawer,
   EmptyState,
+  FloatingSaveBar,
   Input,
   Label,
   MobileMenuGroup,
@@ -82,6 +81,11 @@ import {
 } from '@/features/accounts/components/TradeManagementSection'
 import { PengaturanPairModal } from '@/features/signals/components/PengaturanPairModal'
 import { WatchlistManagerModal } from '@/features/signals/components/WatchlistManagerModal'
+import { computeTradeManagementHash } from '@/features/accounts/lib/trade-management-hash'
+import type {
+  AppliedTradeManagementState,
+  CommunityPresetsLocationState,
+} from '@/pages/CommunityPresetsPage'
 import type {
   BrokerAccount,
   MarginMode,
@@ -798,7 +802,6 @@ function TabRiskSettings({
   const [maxWinStop, setMaxWinStop] = useState<number>(initialMaxWinStop)
   const [applyWinStopGlobal, setApplyWinStopGlobal] = useState(false)
   const [isActive, setIsActive] = useState(account.is_active)
-  const reduceMotion = useReducedMotion()
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [konfirmasiRisiko, setKonfirmasiRisiko] = useState(false)
   const [simulasiOpen, setSimulasiOpen] = useState(false)
@@ -1415,56 +1418,18 @@ function TabRiskSettings({
           )}
 
           {/* Sticky Save Bar: muncul saat ada perubahan, di atas bottom nav mobile */}
-          <AnimatePresence>
-            {isDirty && (
-              <motion.div
-                key="save-bar"
-                initial={reduceMotion ? false : { opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 16 }}
-                transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-                className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 mt-5 lg:bottom-4"
-              >
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur">
-                  <div
-                    className={
-                      notice?.kind === 'error'
-                        ? 'flex min-w-0 items-center gap-2 text-xs text-destructive'
-                        : 'flex min-w-0 items-center gap-2 text-xs text-muted-foreground'
-                    }
-                  >
-                    <span
-                      className={
-                        notice?.kind === 'error'
-                          ? 'h-2 w-2 shrink-0 rounded-full bg-destructive'
-                          : 'h-2 w-2 shrink-0 rounded-full bg-amber-500'
-                      }
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">
-                      {notice?.kind === 'error' ? notice.text : 'Perubahan belum disimpan'}
-                    </span>
-                  </div>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    isLoading={update.isPending}
-                    disabled={
-                      risikoTidakSah ||
-                      baseEquityTidakSah ||
-                      lotTidakSah ||
-                      dailyTradesTidakSah ||
-                      !leverageValid
-                    }
-                    className="shrink-0 gap-1.5"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    Simpan Pengaturan
-                  </Button>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <FloatingSaveBar
+            open={isDirty}
+            errorText={notice?.kind === 'error' ? notice.text : null}
+            isSaving={update.isPending}
+            saveDisabled={
+              risikoTidakSah ||
+              baseEquityTidakSah ||
+              lotTidakSah ||
+              dailyTradesTidakSah ||
+              !leverageValid
+            }
+          />
         </form>
       </CardContent>
 
@@ -1539,17 +1504,51 @@ function TabTradeManagement({
   onManageOverrides?: () => void
 }) {
   const update = useUpdateAccount()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const isMobileHub = useIsTabletOrMobile()
   const { data: cycleOverrides = [] } = useAccountCycleOverrides(account.id)
-  const reduceMotion = useReducedMotion()
 
   const initialTargetRR = normalizeAccountTargetRR(account)
   const initialSLRules = normalizeAccountSLRules(account)
   const initialPartialRules = normalizeAccountPartialRules(account)
 
-  const [targetRR, setTargetRR] = useState<number | null>(() => initialTargetRR)
-  const [slRules, setSLRules] = useState<SLMoveRule[]>(() => initialSLRules)
-  const [partialRules, setPartialRules] = useState<PartialCloseRule[]>(() => initialPartialRules)
+  const appliedFromPage =
+    (location.state as AppliedTradeManagementState | null)?.appliedTradeManagementPreset ?? null
+
+  const [targetRR, setTargetRR] = useState<number | null>(() =>
+    appliedFromPage ? appliedFromPage.targetRR : initialTargetRR,
+  )
+  const [slRules, setSLRules] = useState<SLMoveRule[]>(() =>
+    appliedFromPage ? appliedFromPage.slRules.map((r) => ({ ...r })) : initialSLRules,
+  )
+  const [partialRules, setPartialRules] = useState<PartialCloseRule[]>(() =>
+    appliedFromPage ? appliedFromPage.partialRules.map((r) => ({ ...r })) : initialPartialRules,
+  )
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+
+  // Terapkan preset yang dipilih dari halaman Setelan Populer Komunitas ke draft lalu bersihkan location.state.
+  useEffect(() => {
+    if (!appliedFromPage) return
+    setTargetRR(appliedFromPage.targetRR)
+    setSLRules(appliedFromPage.slRules.map((r) => ({ ...r })))
+    setPartialRules(appliedFromPage.partialRules.map((r) => ({ ...r })))
+    setNotice(null)
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+  }, [appliedFromPage, location.pathname, location.search, navigate])
+
+  const openCommunityPresetsPage = () => {
+    const returnTo = `${location.pathname}${location.search}`
+    const state: CommunityPresetsLocationState = {
+      currentHash: computeTradeManagementHash(targetRR, slRules, partialRules),
+      targetRR,
+      slRules,
+      partialRules,
+      returnTo,
+      backLabel: 'Kembali ke Manajemen Trade',
+    }
+    navigate(`/akun/${encodeURIComponent(account.id)}/setelan-komunitas`, { state })
+  }
 
   const tmValidation = validateTradeManagement(targetRR, slRules, partialRules)
 
@@ -1622,49 +1621,15 @@ function TabTradeManagement({
             isLocalConnector={Boolean(account.execution_via && account.execution_via !== 'cloud')}
             accountOverrides={cycleOverrides}
             onManageOverrides={onManageOverrides}
+            onOpenAllPresets={isMobileHub ? openCommunityPresetsPage : undefined}
           />
 
-          <AnimatePresence>
-            {isDirty && (
-              <motion.div
-                key="tm-save-bar"
-                initial={reduceMotion ? false : { opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 16 }}
-                transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-                className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-30 mt-5 lg:bottom-4"
-              >
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur">
-                  <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
-                    <span className="truncate">Perubahan belum disimpan</span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={update.isPending}
-                      onClick={resetForm}
-                      className="text-xs"
-                    >
-                      Batal
-                    </Button>
-                    <Button
-                      type="submit"
-                      size="sm"
-                      isLoading={update.isPending}
-                      disabled={!tmValidation.valid}
-                      className="gap-1.5"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      Simpan Manajemen Trade
-                    </Button>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <FloatingSaveBar
+            open={isDirty}
+            onCancel={resetForm}
+            isSaving={update.isPending}
+            saveDisabled={!tmValidation.valid}
+          />
         </form>
       </CardContent>
     </Card>
@@ -1692,6 +1657,9 @@ function TabPairFilter({
   onCloseDeepLinkPair?: () => void
 }) {
   const { user } = useAuthContext()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const isMobileHub = useIsTabletOrMobile()
   const promoPairRestriction = user?.promo_pair_restriction ?? null
   const watchlistLocked = Boolean(promoPairRestriction && promoPairRestriction.allowed_pairs.length > 0)
   const { data, isLoading, isError, error } = useAccountPairs(accountId)
@@ -1703,7 +1671,50 @@ function TabPairFilter({
   const [manualConfigPair, setManualConfigPair] = useState<string | null>(null)
   const [watchlistOpen, setWatchlistOpen] = useState(false)
 
-  const activeConfigPair = manualConfigPair ?? initialConfigPair ?? null
+  const pairReturnUrl = `${location.pathname}${location.search}`
+
+  const openPairConfig = (sym: string, strategy: 'ila-2.0' | 'ila-3.0' = initialConfigStrategy) => {
+    if (isMobileHub) {
+      const qs = new URLSearchParams({
+        accountId,
+        from: pairReturnUrl,
+      })
+      if (strategy !== 'ila-2.0') qs.set('strategy', strategy)
+      navigate(`/sinyal/atur/${encodeURIComponent(sym)}?${qs.toString()}`, {
+        state: { from: pairReturnUrl },
+      })
+      return
+    }
+    setManualConfigPair(sym)
+  }
+
+  const openWatchlistManager = () => {
+    if (watchlistLocked) return
+    if (isMobileHub) {
+      navigate(`/sinyal/watchlist?from=${encodeURIComponent(pairReturnUrl)}`, {
+        state: { from: pairReturnUrl },
+      })
+      return
+    }
+    setWatchlistOpen(true)
+  }
+
+  // Pada mobile/tablet, deep-link `?pair=...` di tab Pengaturan Pair dialihkan ke halaman Pengaturan Pair.
+  useEffect(() => {
+    if (!isMobileHub || !initialConfigPair) return
+    const qs = new URLSearchParams({
+      accountId,
+      from: `/akun/${encodeURIComponent(accountId)}?sub=pair`,
+    })
+    if (initialConfigStrategy !== 'ila-2.0') qs.set('strategy', initialConfigStrategy)
+    onCloseDeepLinkPair?.()
+    navigate(`/sinyal/atur/${encodeURIComponent(initialConfigPair)}?${qs.toString()}`, {
+      replace: true,
+      state: { from: `/akun/${encodeURIComponent(accountId)}?sub=pair` },
+    })
+  }, [isMobileHub, initialConfigPair, initialConfigStrategy, accountId, navigate, onCloseDeepLinkPair])
+
+  const activeConfigPair = !isMobileHub ? (manualConfigPair ?? initialConfigPair ?? null) : null
   const closeConfigPair = () => {
     setManualConfigPair(null)
     onCloseDeepLinkPair?.()
@@ -1804,7 +1815,7 @@ function TabPairFilter({
                     ? `Promo ${promoPairRestriction.coupon_code}: kelola watchlist penuh terbuka otomatis setelah masa promo berakhir.`
                     : undefined
                 }
-                onClick={() => setWatchlistOpen(true)}
+                onClick={openWatchlistManager}
                 className="gap-1.5 text-xs"
               >
                 {watchlistLocked ? (
@@ -1845,7 +1856,7 @@ function TabPairFilter({
                 ini.
               </p>
               <div className="mt-3">
-                <Button size="sm" variant="outline" onClick={() => setWatchlistOpen(true)}>
+                <Button size="sm" variant="outline" onClick={openWatchlistManager}>
                   <Plus className="mr-1.5 h-3.5 w-3.5" />
                   Tambah Watchlist Pair
                 </Button>
@@ -1907,7 +1918,7 @@ function TabPairFilter({
                       {isSelected && (
                         <button
                           type="button"
-                          onClick={() => setManualConfigPair(canonical)}
+                          onClick={() => openPairConfig(canonical)}
                           aria-label={`Konfigurasi pantau dan eksekusi ${pair.symbol}`}
                           title={`Atur metode, pantau, & eksekusi ${pair.symbol}`}
                           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-foreground shadow-xs transition-colors hover:bg-secondary active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1952,7 +1963,9 @@ function TabPairFilter({
         />
       )}
 
-      <WatchlistManagerModal open={watchlistOpen} onClose={() => setWatchlistOpen(false)} />
+      {!isMobileHub && (
+        <WatchlistManagerModal open={watchlistOpen} onClose={() => setWatchlistOpen(false)} />
+      )}
     </>
   )
 }

@@ -19,8 +19,11 @@ import ResetPasswordPage from '@/pages/ResetPasswordPage'
 import SettingsPage from '@/pages/SettingsPage'
 import SignalsPage from '@/pages/SignalsPage'
 import SignalDetailPage from '@/pages/SignalDetailPage'
+import PairSettingsPage from '@/pages/PairSettingsPage'
+import WatchlistManagerPage from '@/pages/WatchlistManagerPage'
 import AccountsPage from '@/pages/AccountsPage'
 import AccountDetailPage from '@/pages/AccountDetailPage'
+import CommunityPresetsPage from '@/pages/CommunityPresetsPage'
 import BillingPage from '@/pages/BillingPage'
 import BillingHistoryPage from '@/pages/BillingHistoryPage'
 import InvoiceDetailPage from '@/pages/InvoiceDetailPage'
@@ -345,6 +348,26 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="/sinyal/watchlist"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <WatchlistManagerPage />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/sinyal/atur/:symbol"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <PairSettingsPage />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
+        <Route
           path="/sinyal/:signalId"
           element={
             <RequireAuth>
@@ -422,6 +445,16 @@ export function AppRoutes() {
             <RequireAuth>
               <ShellPage>
                 <AccountDetailPage />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/akun/:id/setelan-komunitas"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <CommunityPresetsPage />
               </ShellPage>
             </RequireAuth>
           }

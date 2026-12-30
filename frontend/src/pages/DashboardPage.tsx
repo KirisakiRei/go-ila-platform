@@ -29,6 +29,7 @@ import { LiveSessionClock } from '@/features/dashboard/components/LiveSessionClo
 import { PerformanceCurveCard } from '@/features/dashboard/components/PerformanceCurveCard'
 import { RadarPriorityCard } from '@/features/dashboard/components/RadarPriorityCard'
 import { BrokerStatusCard } from '@/features/dashboard/components/BrokerStatusCard'
+import { brokerDisplayName } from '@/features/accounts/components/ConnectorHealthBadge'
 import {
   EASE_OUT,
   findActionableSignals,
@@ -93,9 +94,20 @@ function ActionableSignalBanner() {
   )
 }
 
-function RecentPositionsCard({ accountId }: { accountId?: string }) {
+function RecentPositionsCard({
+  accountId,
+  accounts,
+}: {
+  accountId?: string
+  accounts: BrokerAccount[]
+}) {
   const { data, isLoading } = usePositions(POSISI_LIMIT_DASHBOARD)
   const { data: status } = useSystemStatus()
+
+  const accountById = useMemo(
+    () => new Map(accounts.map((acc) => [acc.id, acc])),
+    [accounts],
+  )
 
   const recent = useMemo(() => {
     const filtered = accountId
@@ -152,38 +164,52 @@ function RecentPositionsCard({ accountId }: { accountId?: string }) {
                   ? 'text-rose-600 dark:text-rose-400'
                   : 'text-foreground'
 
+              const account = position.broker_account_id
+                ? accountById.get(position.broker_account_id)
+                : undefined
+              const brokerName = account
+                ? account.label?.trim() || brokerDisplayName(account.broker_type)
+                : null
+
               return (
                 <li key={position.id}>
                   <Link
                     to={`/posisi/order/${encodeURIComponent(position.id)}`}
                     className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs transition-colors duration-150 hover:bg-secondary/35 sm:gap-3 sm:px-3.5 sm:text-[12.5px]"
                   >
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
-                      <span className="font-semibold text-foreground">{position.symbol}</span>
-                      <span
-                        className={cn(
-                          'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold sm:text-[10px]',
-                          position.direction === 'BUY'
-                            ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
-                            : 'bg-rose-500/12 text-rose-700 dark:text-rose-400',
-                        )}
-                      >
-                        {position.direction === 'BUY' ? (
-                          <TrendingUp className="h-2.5 w-2.5" />
-                        ) : (
-                          <TrendingDown className="h-2.5 w-2.5" />
-                        )}
-                        {position.direction}
-                      </span>
-                      <span className="hidden rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block">
-                        {position.strategy_version === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
-                      </span>
-                      <TradeStatusGroup
-                        status={position.status}
-                        breakeven={Boolean(position.breakeven_moved_at)}
-                        partial={Boolean(position.partial_closed_at)}
-                        compact
-                      />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+                        <span className="font-semibold text-foreground">{position.symbol}</span>
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold sm:text-[10px]',
+                            position.direction === 'BUY'
+                              ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                              : 'bg-rose-500/12 text-rose-700 dark:text-rose-400',
+                          )}
+                        >
+                          {position.direction === 'BUY' ? (
+                            <TrendingUp className="h-2.5 w-2.5" />
+                          ) : (
+                            <TrendingDown className="h-2.5 w-2.5" />
+                          )}
+                          {position.direction}
+                        </span>
+                        <span className="hidden rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-block">
+                          {position.strategy_version === 'ila-2.0' ? 'ILA 2.0' : 'ILA 3.0'}
+                        </span>
+                        <TradeStatusGroup
+                          status={position.status}
+                          breakeven={Boolean(position.breakeven_moved_at)}
+                          partial={Boolean(position.partial_closed_at)}
+                          compact
+                        />
+                      </div>
+                      {brokerName && (
+                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                          {brokerName}
+                        </p>
+                      )}
                     </div>
 
                     <span className="shrink-0 text-right font-mono tabular-nums">
@@ -471,7 +497,7 @@ export default function DashboardPage() {
         {/* Baris 3: Posisi Terkini (7) + Akun Broker Aktif (5) */}
         <div className="grid gap-3.5 sm:gap-4 lg:grid-cols-12 lg:gap-5">
           <div className="min-w-0 lg:col-span-7">
-            <RecentPositionsCard accountId={selectedAccountId} />
+            <RecentPositionsCard accountId={selectedAccountId} accounts={accountList} />
           </div>
           <div className="min-w-0 lg:col-span-5">
             <BrokerStatusCard selectedAccountId={selectedAccountId} />

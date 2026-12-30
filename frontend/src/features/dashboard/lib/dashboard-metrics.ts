@@ -260,26 +260,73 @@ export function buildEquityCurve(
 }
 
 function signalUpdatedMs(s: Signal): number {
-  return new Date(s.updated_at || s.published_at).getTime()
+  const t = new Date(s.updated_at || s.published_at).getTime()
+  return Number.isFinite(t) ? t : 0
 }
 
 /**
- * buildRadarHighlights meranking pair watchlist berdasarkan setup terdekat ke entry
- * (Siap Entry -> LTF CISD -> HTF C2 Closure -> HTF Key Level -> Scan Cycle).
+ * buildRadarHighlights memilih maksimal `limit` radar terbaru dari watchlist aktif
+ * (diurutkan berdasarkan pembaruan terkini per slot pair/strategi/timeframe).
  */
 export function buildRadarHighlights(
   signals: Signal[] | undefined,
   activeSymbols: string[],
-  limit = 4,
+  limit = 3,
 ): RadarHighlight[] {
-  const symbols = activeSymbols.length > 0
-    ? activeSymbols
-    : Array.from(new Set((signals ?? []).map((s) => s.symbol.toUpperCase()))).sort()
+  const activeSet =
+    activeSymbols.length > 0
+      ? new Set(activeSymbols.map((s) => s.toUpperCase()))
+      : null
 
-  const list: RadarHighlight[] = symbols.map((sym) => {
-    const candidates = (signals ?? []).filter((s) => s.symbol.toUpperCase() === sym)
-    if (candidates.length === 0) {
-      return {
+  // Dedupe per slot (symbol + strategy + HTF + LTF) dengan menyimpan update terbaru.
+  const latestBySlot = new Map<string, Signal>()
+  for (const sig of signals ?? []) {
+    const sym = (sig.symbol || '').toUpperCase()
+    if (!sym) continue
+    if (activeSet && !activeSet.has(sym)) continue
+    const slotKey = `${sym}|${sig.strategy_version}|${normTF(sig.htf)}|${normTF(sig.ltf)}`
+    const prev = latestBySlot.get(slotKey)
+    if (!prev || signalUpdatedMs(sig) > signalUpdatedMs(prev)) {
+      latestBySlot.set(slotKey, sig)
+    }
+  }
+
+  const list: RadarHighlight[] = Array.from(latestBySlot.values()).map((sig) => {
+    const sym = sig.symbol.toUpperCase()
+    const stage = labelTahapDashboard(sig.strategy_version, sig.status)
+    const dir = sig.direction === 'BUY' || sig.direction === 'SELL' ? sig.direction : undefined
+
+    return {
+      symbol: sym,
+      strategy: sig.strategy_version,
+      cycleName: namaTimeCycle(sig.strategy_version, sig.htf, sig.ltf),
+      tfPair: sig.htf && sig.ltf ? `${sig.htf} → ${sig.ltf}` : 'Multi-TF',
+      stageLabel: stage.label,
+      stepCount: stage.step,
+      totalSteps: stage.total,
+      rank: stage.rank,
+      ready: stage.ready,
+      direction: dir,
+      signal: sig,
+    }
+  })
+
+  list.sort((a, b) => {
+    const ta = a.signal ? signalUpdatedMs(a.signal) : 0
+    const tb = b.signal ? signalUpdatedMs(b.signal) : 0
+    if (ta !== tb) return tb - ta
+    if (a.rank !== b.rank) return a.rank - b.rank
+    return a.symbol.localeCompare(b.symbol)
+  })
+
+  // Jika slot radar aktif lebih sedikit dari limit, lengkapi dengan pair watchlist yang masih Scan Cycle.
+  if (list.length < limit && activeSymbols.length > 0) {
+    const seenSymbols = new Set(list.map((item) => item.symbol))
+    for (const rawSym of [...activeSymbols].sort()) {
+      const sym = rawSym.toUpperCase()
+      if (seenSymbols.has(sym)) continue
+      seenSymbols.add(sym)
+      list.push({
         symbol: sym,
         strategy: 'ila-2.0',
         cycleName: 'Time Cycle',
@@ -289,45 +336,12 @@ export function buildRadarHighlights(
         totalSteps: 3,
         rank: 99,
         ready: false,
-      }
+      })
+      if (list.length >= limit) break
     }
+  }
 
-    // Ambil kandidat paling dekat entry; tie-break berdasarkan update terbaru.
-    const best = candidates.reduce((a, b) => {
-      const sa = labelTahapDashboard(a.strategy_version, a.status)
-      const sb = labelTahapDashboard(b.strategy_version, b.status)
-      if (sb.rank !== sa.rank) return sb.rank < sa.rank ? b : a
-      return signalUpdatedMs(b) > signalUpdatedMs(a) ? b : a
-    })
-
-    const stage = labelTahapDashboard(best.strategy_version, best.status)
-    const dir =
-      best.direction === 'BUY' || best.direction === 'SELL' ? best.direction : undefined
-
-    return {
-      symbol: sym,
-      strategy: best.strategy_version,
-      cycleName: namaTimeCycle(best.strategy_version, best.htf, best.ltf),
-      tfPair: best.htf && best.ltf ? `${best.htf} → ${best.ltf}` : 'Multi-TF',
-      stageLabel: stage.label,
-      stepCount: stage.step,
-      totalSteps: stage.total,
-      rank: stage.rank,
-      ready: stage.ready,
-      direction: dir,
-      signal: best,
-    }
-  })
-
-  return list
-    .sort((a, b) => {
-      if (a.rank !== b.rank) return a.rank - b.rank
-      const ta = a.signal ? signalUpdatedMs(a.signal) : 0
-      const tb = b.signal ? signalUpdatedMs(b.signal) : 0
-      if (ta !== tb) return tb - ta
-      return a.symbol.localeCompare(b.symbol)
-    })
-    .slice(0, limit)
+  return list.slice(0, limit)
 }
 
 /** Format angka sumbu Y kurva P/L agar ringkas (mis. 15 jt, 500 rb, 1.2k) dan tidak keluar batas SVG. */
