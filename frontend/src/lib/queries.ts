@@ -52,6 +52,7 @@ export const queryKeys = {
       query.current_hash ?? '',
     ] as const,
   signals: (limit: number) => ['signals', limit] as const,
+  signalDetail: (signalId: string) => ['signals', 'detail', signalId] as const,
   signalHistory: (params: {
     symbol: string
     feedSource?: string
@@ -537,6 +538,16 @@ export function usePositions(limit = 50) {
  * Segarkan berkala dipakai sebagai pengganti streaming: cache server sudah
  * menahan beban feed, sehingga interval pendek tetap ringan.
  */
+export function useSignalDetail(signalId: string | undefined) {
+  const id = (signalId ?? '').trim()
+  return useQuery({
+    queryKey: queryKeys.signalDetail(id),
+    queryFn: () => tradingApi.signalDetail(id),
+    enabled: Boolean(id),
+    staleTime: 60_000,
+  })
+}
+
 export function useSignalCandleSnapshot(signalId?: string | null, enabled = true) {
   const id = (signalId ?? '').trim()
   return useQuery({

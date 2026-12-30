@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo, useCallback } from 'react'
+import { useCallback, useEffect, useState, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -113,6 +113,8 @@ export default function SignalsPage() {
   const [params, setParams] = useSearchParams()
   const pairParam = params.get('pair')
   const feedParam = params.get('feed')?.trim().toUpperCase() || null
+  const strategyParam = params.get('strategy')
+  const slotParam = params.get('slot')
   const { data: signals, isLoading: loadingSignals, isFetching, refetch } = useSignals(100)
   const { data: positions, isLoading: loadingPositions } = usePositions(100)
   const { data: subscriptions, isLoading: loadingSubs } = useSubscriptions()
@@ -128,39 +130,10 @@ export default function SignalsPage() {
   )
   const ila3TierLocked = Boolean(ila3Strategy && !ila3UnderDev && !adaIla3)
   const showIla3Tab = Boolean(ila3UnderDev || adaIla3 || ila3TierLocked)
-  const [activeStrategyFilter, setActiveStrategyFilter] = useState<'ila-2.0' | 'ila-3.0'>('ila-2.0')
-  const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(null)
-  const [snapshotSignal, setSnapshotSignal] = useState<Signal | null>(null)
-  const [chartPulse, setChartPulse] = useState(false)
-  const chartSectionRef = useRef<HTMLDivElement | null>(null)
-  const chartPulseTimerRef = useRef<number | null>(null)
-
-  const handleToggleSnapshot = useCallback((sig: Signal) => {
-    setSnapshotSignal((prev) => {
-      const next = prev?.signal_id === sig.signal_id ? null : sig
-      if (next) {
-        const reduced =
-          typeof window !== 'undefined' &&
-          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-        window.requestAnimationFrame(() => {
-          chartSectionRef.current?.scrollIntoView({
-            behavior: reduced ? 'auto' : 'smooth',
-            block: 'start',
-          })
-        })
-        setChartPulse(true)
-        if (chartPulseTimerRef.current) window.clearTimeout(chartPulseTimerRef.current)
-        chartPulseTimerRef.current = window.setTimeout(() => setChartPulse(false), 1200)
-      }
-      return next
-    })
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      if (chartPulseTimerRef.current) window.clearTimeout(chartPulseTimerRef.current)
-    }
-  }, [])
+  const [activeStrategyFilter, setActiveStrategyFilter] = useState<'ila-2.0' | 'ila-3.0'>(() =>
+    strategyParam === 'ila-3.0' ? 'ila-3.0' : 'ila-2.0',
+  )
+  const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(() => slotParam || null)
   const [historyOpen, setHistoryOpen] = useState(true)
   const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false)
   const [drawerInitialCycle, setDrawerInitialCycle] = useState<{ htf: string; ltf: string } | null>(null)
@@ -356,7 +329,6 @@ export default function SignalsPage() {
   const handleSelectPair = (symbol: string, strategy?: 'ila-2.0' | 'ila-3.0', feed?: string) => {
     if (strategy) setActiveStrategyFilter(strategy)
     setSelectedSlotKey(null)
-    setSnapshotSignal(null)
     setHistoryPage(1)
     const next: Record<string, string> = { pair: symbol }
     if (feed) next.feed = feed
@@ -366,18 +338,29 @@ export default function SignalsPage() {
   const handleSelectFeed = (feed: string) => {
     if (!activePair) return
     setSelectedSlotKey(null)
-    setSnapshotSignal(null)
     setHistoryPage(1)
     setParams({ pair: activePair, feed })
   }
 
   const handleBackToPairs = () => {
     setSelectedSlotKey(null)
-    setSnapshotSignal(null)
     params.delete('pair')
     params.delete('feed')
+    params.delete('strategy')
+    params.delete('slot')
     setParams(params)
   }
+
+  // URL kembali dari halaman detail sinyal agar user mendarat tepat di pair & cycle sebelumnya.
+  const signalBackUrl = useMemo(() => {
+    const qs = new URLSearchParams()
+    if (activePair) qs.set('pair', activePair)
+    if (activeFeed) qs.set('feed', activeFeed)
+    if (activeStrategyFilter !== 'ila-2.0') qs.set('strategy', activeStrategyFilter)
+    if (effectiveSlotKey) qs.set('slot', effectiveSlotKey)
+    const q = qs.toString()
+    return q ? `/sinyal?${q}` : '/sinyal'
+  }, [activePair, activeFeed, activeStrategyFilter, effectiveSlotKey])
 
   const isLoading = loadingSignals || loadingSubs
 
@@ -467,7 +450,6 @@ export default function SignalsPage() {
           onSelectStrategy={(strat) => {
             setActiveStrategyFilter(strat)
             setSelectedSlotKey(null)
-            setSnapshotSignal(null)
             setHistoryPage(1)
           }}
           filteredSignals={filteredSignals}
@@ -478,10 +460,8 @@ export default function SignalsPage() {
           selectedSlotKey={effectiveSlotKey}
           onSelectSlot={(key) => {
             setSelectedSlotKey(key)
-            setSnapshotSignal(null)
           }}
-          snapshotSignal={snapshotSignal}
-          onSelectSnapshot={setSnapshotSignal}
+          backUrl={signalBackUrl}
           activeFeed={activeFeed}
           activePairFeeds={activePairFeeds}
           onSelectFeed={handleSelectFeed}
@@ -608,7 +588,6 @@ export default function SignalsPage() {
                 const selectStrategy = (nextStrat: 'ila-2.0' | 'ila-3.0') => {
                   setActiveStrategyFilter(nextStrat)
                   setSelectedSlotKey(null)
-                  setSnapshotSignal(null)
                   setHistoryPage(1)
                 }
                 return (
@@ -684,7 +663,6 @@ export default function SignalsPage() {
               onBackToIla2={() => {
                 setActiveStrategyFilter('ila-2.0')
                 setSelectedSlotKey(null)
-                setSnapshotSignal(null)
                 setHistoryPage(1)
               }}
             />
@@ -721,7 +699,6 @@ export default function SignalsPage() {
             activeSlotKey={effectiveSlotKey}
             onSelectSlot={(key) => {
               setSelectedSlotKey(key)
-              setSnapshotSignal(null)
               setHistoryPage(1)
             }}
           />
@@ -772,7 +749,6 @@ export default function SignalsPage() {
                   onOpenCycleSettings={handleOpenCycleSettings}
                   onSelectSlot={(key) => {
                     setSelectedSlotKey(key)
-                    setSnapshotSignal(null)
                     setHistoryPage(1)
                   }}
                 />
@@ -799,7 +775,7 @@ export default function SignalsPage() {
                 >
                   <Section
                   title="Histori Setup Sinyal"
-                  description={`${signalsRiwayat.length} setup ${activeSlotName ? `${activeSlotName} ` : ''}pada ${activePair} · klik untuk pratinjau chart`}
+                  description={`${signalsRiwayat.length} setup ${activeSlotName ? `${activeSlotName} ` : ''}pada ${activePair} · klik untuk lihat detail`}
                   actions={
                     <Button
                       variant="ghost"
@@ -892,20 +868,13 @@ export default function SignalsPage() {
 
                       const outcome = describeSignalOutcome(signal)
                       const decimals = priceDigits(signal.symbol, signal.entry_price)
-                      const isSelected = snapshotSignal?.signal_id === signal.signal_id
 
                       return (
-                        <button
+                        <Link
                           key={signal.signal_id}
-                          type="button"
-                          onClick={() => handleToggleSnapshot(signal)}
-                          aria-pressed={isSelected}
-                          className={cn(
-                            'w-full rounded-xl border bg-card p-3.5 text-left transition-[border-color,box-shadow,transform] duration-150 [transition-timing-function:var(--ease-out)] active:scale-[0.985]',
-                            isSelected
-                              ? 'border-foreground ring-1 ring-foreground/20'
-                              : 'border-border hover:border-foreground/30',
-                          )}
+                          to={`/sinyal/${encodeURIComponent(signal.signal_id)}`}
+                          state={{ from: signalBackUrl }}
+                          className="block w-full rounded-xl border border-border bg-card p-3.5 text-left transition-[border-color,box-shadow,transform] duration-150 [transition-timing-function:var(--ease-out)] hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.985]"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -1008,12 +977,13 @@ export default function SignalsPage() {
                             ) : signal.delayed ? (
                               <span className="font-semibold uppercase text-amber-600 dark:text-amber-400">Delayed 15m</span>
                             ) : (
-                              <span className="text-[10px] font-medium text-foreground/70">
-                                {isSelected ? 'Sedang tampil di chart' : 'Lihat chart'}
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-foreground/70">
+                                <span>Lihat detail</span>
+                                <ArrowRight className="h-2.5 w-2.5" aria-hidden="true" />
                               </span>
                             )}
                           </div>
-                        </button>
+                        </Link>
                       )
                     })}
 
@@ -1055,13 +1025,7 @@ export default function SignalsPage() {
 
           {/* Chart Setup Full-Width (sejajar penuh seperti tabel Riwayat Eksekusi Order) */}
           {isDesktop && (
-            <div
-              ref={chartSectionRef}
-              className={cn(
-                'scroll-mt-20 rounded-2xl transition-shadow duration-300',
-                chartPulse && 'ring-2 ring-foreground/40 ring-offset-2 ring-offset-background',
-              )}
-            >
+            <div className="scroll-mt-20 rounded-2xl">
             <Section
               title="Chart Setup"
               description={`Lilin ${activePair}${activeFeed ? ` (${formatFeedLabel(activeFeed)})` : ''} dari feed yang sama dengan evaluasi engine.`}
@@ -1115,8 +1079,6 @@ export default function SignalsPage() {
                 signals={filteredSignals}
                 strategy={activeStrategyFilter}
                 selectedSlotKey={effectiveSlotKey}
-                snapshotSignal={snapshotSignal}
-                onClearSnapshot={() => setSnapshotSignal(null)}
               />
             </Section>
             </div>

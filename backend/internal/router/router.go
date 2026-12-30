@@ -999,6 +999,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 
 			// Riwayat untuk dashboard.
 			launched.GET("/signals", tradingHandler.Signals)
+			launched.GET("/signals/:id", tradingHandler.SignalDetail)
 			launched.GET("/signals/:id/candle-snapshot", tradingHandler.SignalCandleSnapshot)
 			launched.GET("/positions", tradingHandler.Positions)
 			launched.GET("/positions/export", tradingHandler.ExportPositions)

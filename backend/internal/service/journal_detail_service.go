@@ -91,6 +91,121 @@ func (s *tradingService) JournalSkippedDetail(ctx context.Context, userID, signa
 	return out, nil
 }
 
+// SignalDetail menyajikan detail 1 riwayat sinyal untuk halaman /sinyal/:signalId
+// dengan pagar akses identik daftar sinyal (tier, ILA 3.0, promo pair, retensi,
+// dan kuota harian Free tier) serta metadata setup terpisah ILA 2.0 vs ILA 3.0.
+func (s *tradingService) SignalDetail(ctx context.Context, userID, signalID string) (*dto.SignalDetailResponse, error) {
+	sid := strings.TrimSpace(signalID)
+	if sid == "" {
+		return nil, apperror.ErrBadRequest
+	}
+	if s.signalDetail == nil || s.users == nil {
+		return nil, apperror.ErrNotFound
+	}
+	user, err := s.users.FindByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	sig, err := s.signalDetail.FindSignal(ctx, sid)
+	if err != nil || sig == nil || isRadarSignalRow(sig) {
+		return nil, apperror.ErrNotFound
+	}
+
+	var us *model.UserSignal
+	if s.userSignal != nil {
+		if found, usErr := s.userSignal.FindUserSignal(ctx, userID, sig.SignalID); usErr == nil {
+			us = found
+		}
+	}
+
+	var matchedPos *model.Position
+	if s.positions != nil {
+		if userPositions, posErr := s.positions.ListByUser(ctx, userID, DefaultPositionLimit*2); posErr == nil {
+			for i := range userPositions {
+				p := userPositions[i]
+				if p.SourceSignalID == sig.SignalID || (us != nil && us.PositionID != "" && p.ID == us.PositionID) {
+					matchedPos = &p
+					break
+				}
+			}
+		}
+	}
+
+	now := s.clock()
+	tier := effectiveTier(user, now)
+	if matchedPos == nil {
+		if sig.StrategyVersion == "ila-3.0" && !s.canAccessILA3(ctx, user, now) {
+			return nil, apperror.ErrForbidden
+		}
+		if s.promoPairs != nil && !promoPairBypassed(user.Role, tier) {
+			if res, pErr := s.promoPairs.ActivePromoPairRestriction(ctx, userID, now); pErr == nil && res != nil && len(res.Rules) > 0 {
+				if !res.Matches(sig.Symbol, sig.FeedSource) {
+					return nil, apperror.ErrForbidden
+				}
+			}
+		}
+		if waktuTerjadi(sig).Before(now.Add(-signalRetention(tier))) {
+			return nil, apperror.ErrNotFound
+		}
+	}
+
+	delayed := false
+	if FreeTierDelay > 0 && tier == "free" && matchedPos == nil && !model.IsWaitingSignalStatus(sig.Status) {
+		visibleAt := sig.PublishedAt.Add(FreeTierDelay)
+		if now.Before(visibleAt) || !now.Before(sig.ExpiresAt) {
+			return nil, apperror.ErrNotFound
+		}
+		delayed = true
+	}
+
+	// Untuk pengguna Free yang tidak mengeksekusi sinyal ini, hormati kuota harian
+	// per-cycle yang sama persis dengan daftar sinyal agar URL langsung tidak membocorkan angka.
+	if tier == "free" && matchedPos == nil && s.signals != nil {
+		includeRadar := false
+		if list, lErr := s.SignalsFiltered(ctx, userID, SignalsQuery{
+			Symbol:       sig.Symbol,
+			FeedSource:   sig.FeedSource,
+			Strategy:     sig.StrategyVersion,
+			Htf:          sig.Htf,
+			Ltf:          sig.Ltf,
+			IncludeRadar: &includeRadar,
+			Limit:        MaxSignalLimit,
+		}); lErr == nil {
+			for i := range list {
+				if list[i].SignalID == sig.SignalID {
+					if list[i].Locked {
+						return &dto.SignalDetailResponse{Signal: list[i]}, nil
+					}
+					break
+				}
+			}
+		}
+	}
+
+	resp := buildSignalDetailDTO(sig, matchedPos, us)
+	resp.PublishedAt = waktuTerjadi(sig)
+	resp.Delayed = delayed
+	applySignalEvaluation(resp, sig, us)
+	applySignalPosition(resp, matchedPos)
+	if matchedPos != nil && resp.PositionCurrency == "" {
+		if currencies := s.accountCurrencyMap(ctx, userID); currencies[matchedPos.BrokerAccountID] != "" {
+			resp.PositionCurrency = currencies[matchedPos.BrokerAccountID]
+		}
+	}
+
+	setup2, setup3 := s.resolveStructuredSetup(ctx, sig)
+	out := &dto.SignalDetailResponse{
+		Signal:    *resp,
+		SetupILA2: setup2,
+		SetupILA3: setup3,
+	}
+	if matchedPos != nil {
+		out.PositionID = matchedPos.ID
+	}
+	return out, nil
+}
+
 func buildSignalDetailDTO(sig *model.Signal, pos *model.Position, us *model.UserSignal) *dto.SignalResponse {
 	if sig == nil {
 		return nil

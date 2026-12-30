@@ -190,3 +190,13 @@ type JournalSkippedDetailResponse struct {
 	SetupILA2 *SignalSetupILA2Response `json:"setup_ila2,omitempty"`
 	SetupILA3 *SignalSetupILA3Response `json:"setup_ila3,omitempty"`
 }
+
+// SignalDetailResponse adalah payload halaman detail satu riwayat sinyal
+// beserta struktur setup terpisah (ILA 2.0 vs ILA 3.0) dan tautan posisi bila
+// pengguna ikut mengeksekusi sinyal tersebut.
+type SignalDetailResponse struct {
+	Signal     SignalResponse           `json:"signal"`
+	SetupILA2  *SignalSetupILA2Response `json:"setup_ila2,omitempty"`
+	SetupILA3  *SignalSetupILA3Response `json:"setup_ila3,omitempty"`
+	PositionID string                   `json:"position_id,omitempty"`
+}

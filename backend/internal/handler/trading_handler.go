@@ -47,6 +47,16 @@ func (h *TradingHandler) Signals(c *gin.Context) {
 	httpx.OK(c, "Daftar sinyal", result)
 }
 
+// SignalDetail menangani GET /api/v1/signals/:id.
+func (h *TradingHandler) SignalDetail(c *gin.Context) {
+	result, err := h.trading.SignalDetail(c.Request.Context(), middleware.CurrentUserID(c), c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	httpx.OK(c, "Detail sinyal", result)
+}
+
 // SignalCandleSnapshot menangani GET /api/v1/signals/:id/candle-snapshot.
 func (h *TradingHandler) SignalCandleSnapshot(c *gin.Context) {
 	res, err := h.trading.SignalCandleSnapshot(c.Request.Context(), middleware.CurrentUserID(c), c.Param("id"))

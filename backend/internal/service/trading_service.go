@@ -104,6 +104,8 @@ type TradingService interface {
 	JournalPositionDetail(ctx context.Context, userID, positionID string) (*dto.JournalPositionDetailResponse, error)
 	// JournalSkippedDetail menyajikan detail 1 sinyal tidak tereksekusi + sinyal + setup terstruktur.
 	JournalSkippedDetail(ctx context.Context, userID, signalID string) (*dto.JournalSkippedDetailResponse, error)
+	// SignalDetail menyajikan detail 1 riwayat sinyal beserta setup terstruktur.
+	SignalDetail(ctx context.Context, userID, signalID string) (*dto.SignalDetailResponse, error)
 	// SignalCandleSnapshot membaca arsip candle HTF+LTF terkompresi untuk 1 setup sinyal.
 	SignalCandleSnapshot(ctx context.Context, userID, signalID string) (*dto.SignalCandleSnapshotResponse, error)
 }

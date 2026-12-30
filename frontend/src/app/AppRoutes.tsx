@@ -18,6 +18,7 @@ import RegisterPage from '@/pages/RegisterPage'
 import ResetPasswordPage from '@/pages/ResetPasswordPage'
 import SettingsPage from '@/pages/SettingsPage'
 import SignalsPage from '@/pages/SignalsPage'
+import SignalDetailPage from '@/pages/SignalDetailPage'
 import AccountsPage from '@/pages/AccountsPage'
 import AccountDetailPage from '@/pages/AccountDetailPage'
 import BillingPage from '@/pages/BillingPage'
@@ -339,6 +340,16 @@ export function AppRoutes() {
             <RequireAuth>
               <ShellPage>
                 <SignalsPage />
+              </ShellPage>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/sinyal/:signalId"
+          element={
+            <RequireAuth>
+              <ShellPage>
+                <SignalDetailPage />
               </ShellPage>
             </RequireAuth>
           }

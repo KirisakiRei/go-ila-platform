@@ -85,8 +85,8 @@ type SignalsMobileViewProps = {
   cycleFilters?: Map<string, ActiveCycleFilterBadge> | null
   selectedSlotKey?: string | null
   onSelectSlot?: (key: string) => void
-  snapshotSignal?: Signal | null
-  onSelectSnapshot?: (signal: Signal | null) => void
+  /** URL asal untuk tombol kembali di halaman detail sinyal. */
+  backUrl?: string
   activeFeed?: string | null
   activePairFeeds?: string[]
   onSelectFeed?: (feed: string) => void
@@ -463,8 +463,7 @@ export function SignalsMobileView({
   cycleFilters,
   selectedSlotKey = null,
   onSelectSlot,
-  snapshotSignal = null,
-  onSelectSnapshot,
+  backUrl = '/sinyal',
   activeFeed = null,
   activePairFeeds = [],
   onSelectFeed,
@@ -857,31 +856,14 @@ export function SignalsMobileView({
                     <span className="truncate">{formatDateTime(signal.published_at)}</span>
                   </span>
 
-                  {!activePair ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPairSection('status')
-                        onSelectPair(signal.symbol)
-                      }}
-                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary/60 active:scale-[0.97]"
-                    >
-                      <span>Detail Pair</span>
-                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  ) : onSelectSnapshot ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectSnapshot(signal)
-                        setPairSection('chart')
-                      }}
-                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary/60 active:scale-[0.97]"
-                    >
-                      <span>Lihat Chart</span>
-                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  ) : null}
+                  <Link
+                    to={`/sinyal/${encodeURIComponent(signal.signal_id)}`}
+                    state={{ from: backUrl }}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary/60 active:scale-[0.97]"
+                  >
+                    <span>Lihat Detail</span>
+                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
                 </div>
               </div>
             )
@@ -1248,7 +1230,6 @@ export function SignalsMobileView({
                 mobileCompact
                 onSelectSlot={(key) => {
                   onSelectSlot?.(key)
-                  onSelectSnapshot?.(null)
                 }}
               />
 
@@ -1277,7 +1258,6 @@ export function SignalsMobileView({
                   onOpenCycleSettings={onOpenCycleSettings}
                   onSelectSlot={(key) => {
                     onSelectSlot?.(key)
-                    onSelectSnapshot?.(null)
                   }}
                 />
               )}
@@ -1290,8 +1270,6 @@ export function SignalsMobileView({
                     signals={filteredSignals}
                     strategy={activeStrategyFilter}
                     selectedSlotKey={selectedSlotKey}
-                    snapshotSignal={snapshotSignal}
-                    onClearSnapshot={onSelectSnapshot ? () => onSelectSnapshot(null) : undefined}
                     enabled={pairSection === 'chart'}
                   />
                 </div>

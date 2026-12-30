@@ -21,6 +21,7 @@ import type {
   JournalEvalStatus,
   MarketCandlesResponse,
   SignalCandleSnapshotResponse,
+  SignalDetailResponse,
   PairCatalogResponse,
   Position,
   RiskSimRequest,
@@ -253,6 +254,8 @@ export const tradingApi = {
         limit: params.limit ?? 24,
       },
     }),
+  signalDetail: (signalId: string) =>
+    request<SignalDetailResponse>(`/signals/${encodeURIComponent(signalId)}`),
   signalCandleSnapshot: (signalId: string) =>
     request<SignalCandleSnapshotResponse>(`/signals/${encodeURIComponent(signalId)}/candle-snapshot`),
   positions: (limit = 100) => request<Position[]>('/positions', { query: { limit } }),

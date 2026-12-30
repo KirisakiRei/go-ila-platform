@@ -1133,6 +1133,13 @@ export type JournalSkippedDetailResponse = {
   setup_ila3?: SignalSetupILA3
 }
 
+export type SignalDetailResponse = {
+  signal: Signal
+  setup_ila2?: SignalSetupILA2
+  setup_ila3?: SignalSetupILA3
+  position_id?: string
+}
+
 /** Satu perangkat yang sedang masuk ke akun ini. */
 export type Session = {
   id: string
