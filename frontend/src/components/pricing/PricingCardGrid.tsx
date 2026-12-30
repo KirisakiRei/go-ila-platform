@@ -189,7 +189,7 @@ export function PricingCardGrid({
             ctaLabel = 'Tercakup di Pioneer'
             ctaDisabled = true
           } else if (plan.code === 'free') {
-            ctaLabel = isCurrentExact ? 'Paket Anda saat ini' : 'Paket dasar'
+            ctaLabel = isCurrentExact ? 'Paket kamu saat ini' : 'Paket dasar'
             ctaDisabled = true
           } else if (isCurrentExact) {
             if (hasActivePaidSub && !canRenewCurrent) {
@@ -213,14 +213,14 @@ export function PricingCardGrid({
           } else {
             ctaLabel =
               hasPromoPrice && effectivePriceCents === 0
-                ? pickLang(lang, 'Claim 1st Month Free', 'Klaim Gratis Bulan Pertama')
+                ? pickLang(lang, 'Claim 1st Month Free', 'Coba Gratis 1 Bulan')
                 : key === 'plus'
                   ? pickLang(lang, 'Choose Pro', 'Pilih Pro')
                   : pickLang(lang, 'Choose Plus', 'Pilih Plus')
             ctaAction = 'checkout'
           }
         } else if (hasPromoPrice && effectivePriceCents === 0) {
-          ctaLabel = pickLang(lang, 'Claim 1st Month Free', 'Klaim Gratis Bulan Pertama')
+          ctaLabel = pickLang(lang, 'Claim 1st Month Free', 'Coba Gratis 1 Bulan')
         }
 
         const isDarkCard = isDarkSurface || (isPublicTone && highlight)

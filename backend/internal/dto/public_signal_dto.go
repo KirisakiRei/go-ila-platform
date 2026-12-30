@@ -34,6 +34,10 @@ type PublicSignalPreviewItem struct {
 type PublicSignalSnapshot struct {
 	// Direction bernilai BULLISH atau BEARISH.
 	Direction string `json:"direction"`
+	// Strategy adalah label strategi sumber sinyal, mis. "ILA 2.0".
+	Strategy string `json:"strategy,omitempty"`
+	// Cycle adalah label siklus timeframe, mis. "Daily Cycle".
+	Cycle string `json:"cycle,omitempty"`
 	// Htf dan Ltf adalah rentang waktu sumber sinyal. Kosong berarti engine
 	// belum mengirimkannya; tampilan wajib memperlakukannya sebagai belum
 	// diketahui, bukan menebak.

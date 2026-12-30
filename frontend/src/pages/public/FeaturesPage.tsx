@@ -1,80 +1,108 @@
-import { useEffect } from 'react'
+import { type CSSProperties, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useReducedMotion } from 'framer-motion'
-import { ArrowRight } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import {
+  ArrowDown,
+  ArrowRight,
+  Clock,
+  Layers,
+  MessageSquareText,
+  Radio,
+  SlidersHorizontal,
+  Target,
+  Terminal,
+  Users,
+} from 'lucide-react'
 import { pickLang, usePublicLang, type PublicLang } from '@/lib/public-lang'
 import { publicContentApi } from '@/lib/system-api'
 import { resolveAccessMode } from '@/lib/use-invite-only'
 import {
   ConnectorFlowPanel,
   HeroExecutionPipeline,
+  IlaAiAssistantShowcase,
   PositionProtectionDiagram,
   RadarMatrixShowcase,
   RiskAndJournalShowcase,
   TelegramExecutionCard,
 } from './components/FeaturesShowcaseArtwork'
+import { PublicFaqAccordion, type PublicFaqItem } from './components/PublicFaqAccordion'
+import { PublicRiskDisclaimer } from './components/PublicRiskDisclaimer'
 import { ActionLink } from './components/PublicSections'
 import { useInView } from './components/use-in-view'
 import { pageTitle } from './lib/page-title'
 
-type FaqItem = {
-  question: string
-  answer: string
-}
-
-function getFeatureFaq(lang: PublicLang): FaqItem[] {
+function getFeatureFaq(lang: PublicLang): PublicFaqItem[] {
   if (lang === 'en') {
     return [
       {
-        question: 'Does Imaginary Liquidity hold or manage my funds?',
+        question: 'Does the MT5 EA need my PC or laptop to stay on 24 hours?',
         answer:
-          'No. Your capital stays inside your own broker account under your name. ILA only delivers signal analysis and sends order instructions according to rules you enable.',
+          'Yes. For Auto Trade to place orders right when a signal confirms across Asia, London, or New York, MT5 and the EA need to stay running 24 hours. You can keep a PC or laptop on, or run it on a VPS so your personal device does not have to stay awake.',
       },
       {
-        question: 'Can I connect my existing MetaTrader 5 account?',
+        question: 'What happens if my PC or laptop is off when a signal appears?',
         answer:
-          'Yes. Link any compatible MT5 account through our Local Connector (MT5 EA, Windows Desktop app, or Android) without moving brokers.',
+          'That setup is logged as unexecuted. ILA will not force a late entry when your device reconnects, so you do not enter after price has already moved.',
       },
       {
-        question: 'Can each trading account use different risk limits?',
+        question: 'Does ILA hold my funds or broker login?',
         answer:
-          'Yes. You set risk per trade, daily trade caps, daily loss limits, pair selection, Manual or Auto mode, and Auto Position Management separately per account.',
+          'No. Your money stays at your broker under your own name. The Local Connector runs on your device and only passes order instructions that fit your risk rules.',
       },
       {
-        question: 'What happens if my device is offline when a setup confirms?',
+        question: 'Can I use ILA Signal without turning on Auto Trade?',
         answer:
-          'ILA never forces a late order or chases price. The setup stays recorded under the Unexecuted tab in your journal with full price history for review.',
+          'Yes. You can follow signals manually on your own chart, or use 1-tap Telegram confirmation if you want to approve each setup one by one.',
+      },
+      {
+        question: 'What is the difference between Discord ILA AI and Private ILA AI?',
+        answer:
+          'Discord ILA AI runs inside the ILA Discord server with a shared community quota. Private ILA AI lives directly in your dashboard with your own daily quota and no waiting line.',
+      },
+      {
+        question: 'How are ILA 2.0 and ILA 3.0 different?',
+        answer:
+          'ILA 2.0 tracks daily market structure across your chosen pairs. ILA 3.0 adds stricter liquidity filtering across all supported pairs.',
       },
     ]
   }
   return [
     {
-      question: 'Apakah Imaginary Liquidity memegang atau mengelola dana saya?',
+      question: 'Apakah MT5 EA harus standby 24 jam di PC atau laptop?',
       answer:
-        'Tidak. Dana tetap berada di akun broker atas nama Anda. ILA hanya mengirim analisis setup dan instruksi order sesuai aturan yang Anda aktifkan.',
+        'Ya. Supaya Auto Trade bisa langsung masuk saat sinyal muncul di sesi Asia, London, atau New York, MT5 beserta EA-nya perlu tetap menyala 24 jam. Kamu bisa jalankan di PC atau laptop yang standby, atau pasang di VPS kalau tidak mau perangkat pribadimu terus menyala.',
     },
     {
-      question: 'Apakah saya bisa memakai akun MetaTrader 5 yang sudah ada?',
+      question: 'Kalau PC atau laptop mati saat sinyal muncul, apa yang terjadi?',
       answer:
-        'Bisa. Hubungkan akun MT5 yang sudah Anda miliki lewat Konektor Lokal kami (MT5 EA, Desktop Windows, atau Android) tanpa perlu pindah broker.',
+        'Sinyal itu dicatat sebagai tidak tereksekusi. ILA tidak akan memaksa entry saat perangkatmu menyala lagi, supaya kamu tidak masuk di harga yang sudah telat.',
     },
     {
-      question: 'Apakah risiko dan mode tiap akun bisa diatur berbeda?',
+      question: 'Apakah ILA menyimpan dana atau akses login broker?',
       answer:
-        'Bisa. Risiko per transaksi, kuota harian, batas rugi harian, pilihan pair, mode Manual atau Auto, serta Auto Position Management diatur terpisah di setiap akun.',
+        'Tidak. Dana tetap berada di broker atas namamu sendiri. Konektor berjalan di perangkatmu dan hanya meneruskan order sesuai aturan risiko yang kamu pasang.',
     },
     {
-      question: 'Apa yang terjadi jika perangkat sedang offline saat setup muncul?',
+      question: 'Apakah ILA Signal bisa dipakai tanpa Auto Trade?',
       answer:
-        'Order tidak dibuka secara paksa dan harga tidak dikejar terlambat. Setup yang tidak tereksekusi tetap tercatat di tab Tidak Tereksekusi pada Jurnal lengkap dengan riwayat harganya.',
+        'Bisa. Kamu bisa pantau sinyal untuk eksekusi manual sendiri, atau pakai mode konfirmasi 1-tap di Telegram kalau tetap ingin memilih sinyal satu per satu.',
+    },
+    {
+      question: 'Apa bedanya Discord ILA AI dan Private ILA AI?',
+      answer:
+        'Discord ILA AI bisa dipakai di server Discord bareng komunitas dengan kuota bersama. Private ILA AI ada langsung di dashboard pribadimu tanpa antre, dengan kuota harian sendiri.',
+    },
+    {
+      question: 'Apa bedanya strategi ILA 2.0 dan ILA 3.0?',
+      answer:
+        'ILA 2.0 memantau struktur pasar harian di pair yang kamu pilih. ILA 3.0 menambahkan penyaringan likuiditas lanjutan di semua pair yang didukung.',
     },
   ]
 }
 
 /**
- * FeaturesPage menampilkan kapabilitas inti Imaginary Liquidity secara langsung
- * dari kode (tanpa CMS) dengan komponen visual interaktif dan animasi scroll halus.
+ * FeaturesPage menampilkan 3 pilar utama Imaginary Liquidity (ILA Signal,
+ * ILA Auto Trade, dan ILA AI) langsung dari kode dengan preview interaktif.
  */
 export default function FeaturesPage() {
   const [lang] = usePublicLang()
@@ -87,14 +115,17 @@ export default function FeaturesPage() {
   })
   const accessMode = resolveAccessMode(status)
   const inviteOnly = accessMode === 'invite_only'
+  const discordUrl = status?.social_links?.discord
 
-  const [radarRef, radarInView] = useInView<HTMLElement>({ margin: '0px 0px -80px 0px' })
-  const [execRef, execInView] = useInView<HTMLElement>({ margin: '0px 0px -80px 0px' })
+  const [signalRef, signalInView] = useInView<HTMLElement>({ margin: '0px 0px -80px 0px' })
+  const [autoRef, autoInView] = useInView<HTMLElement>({ margin: '0px 0px -80px 0px' })
+  const [aiRef, aiInView] = useInView<HTMLElement>({ margin: '0px 0px -80px 0px' })
   const [riskRef, riskInView] = useInView<HTMLElement>({ margin: '0px 0px -80px 0px' })
   const [faqRef, faqInView] = useInView<HTMLElement>({ margin: '0px 0px -80px 0px' })
 
-  const radarVisible = radarInView || prefersReducedMotion
-  const execVisible = execInView || prefersReducedMotion
+  const signalVisible = signalInView || prefersReducedMotion
+  const autoVisible = autoInView || prefersReducedMotion
+  const aiVisible = aiInView || prefersReducedMotion
   const riskVisible = riskInView || prefersReducedMotion
   const faqVisible = faqInView || prefersReducedMotion
 
@@ -104,13 +135,80 @@ export default function FeaturesPage() {
     document.title = `${pageTitle('fitur', lang)} | Imaginary Liquidity`
   }, [lang])
 
-  const revealStyle = (visible: boolean, delayMs = 0) => ({
-    opacity: visible ? 1 : 0,
-    transform: visible ? 'translateY(0)' : 'translateY(12px)',
-    transition: prefersReducedMotion
-      ? 'none'
-      : `opacity 320ms var(--ease-out) ${delayMs}ms, transform 320ms var(--ease-out) ${delayMs}ms`,
-  })
+  const revealStyle = (visible: boolean, delayMs = 0): CSSProperties => {
+    if (prefersReducedMotion) {
+      return {
+        opacity: visible ? 1 : 0,
+        transform: 'translateY(0)',
+        transition: 'opacity 180ms ease',
+      }
+    }
+    return {
+      opacity: visible ? 1 : 0,
+      transform: visible ? 'translateY(0)' : 'translateY(8px)',
+      transition: `opacity var(--motion-enter) var(--ease-out) ${delayMs}ms, transform var(--motion-enter) var(--ease-out) ${delayMs}ms`,
+    }
+  }
+
+  const quickPillars = [
+    {
+      href: '#ila-signal',
+      icon: Radio,
+      title: 'ILA Signal',
+      summary: pickLang(
+        lang,
+        'Ready-to-trade Entry, SL, and TP setups across 30 active pairs.',
+        'Setup entry, SL, dan TP siap pakai di 30 pair aktif.',
+      ),
+    },
+    {
+      href: '#ila-auto-trade',
+      icon: Terminal,
+      title: 'ILA Auto Trade',
+      summary: pickLang(
+        lang,
+        'Send orders to MT5 and protect profit with Break Even and Partial Close.',
+        'Kirim order ke MT5 dan jaga profit otomatis lewat Break Even serta Partial Close.',
+      ),
+    },
+    {
+      href: '#ila-ai',
+      icon: MessageSquareText,
+      title: 'ILA AI',
+      summary: pickLang(
+        lang,
+        'Ask about market direction, setup logic, and lot sizing before entering.',
+        'Tanya arah market, alasan di balik setup, dan hitung lot sebelum masuk posisi.',
+      ),
+    },
+  ]
+
+  const closingCopy = inviteOnly
+    ? {
+        title: pickLang(lang, 'Ready to trade with a clearer plan?', 'Siap coba trading lebih rapi?'),
+        subtitle: pickLang(
+          lang,
+          'Request invite access or read the MT5 setup guide first before getting started.',
+          'Ajukan akses undangan atau baca panduan koneksi MT5 lebih dulu sebelum mulai.',
+        ),
+      }
+    : accessMode === 'pre_register'
+      ? {
+          title: pickLang(lang, 'Ready to trade with a clearer plan?', 'Siap coba trading lebih rapi?'),
+          subtitle: pickLang(
+            lang,
+            'Reserve early access before launch and claim the pre-register offer.',
+            'Amankan akses awal sebelum peluncuran dan klaim penawaran khusus pre-register.',
+          ),
+        }
+      : {
+          title: pickLang(lang, 'Ready to trade with a clearer plan?', 'Siap coba trading lebih rapi?'),
+          subtitle: pickLang(
+            lang,
+            'Start on Free to monitor signals and try Discord ILA AI, or compare Plus and Pro plans.',
+            'Mulai dari paket Free untuk pantau sinyal dan coba Discord ILA AI, atau lihat perbandingan paket Plus dan Pro.',
+          ),
+        }
 
   const renderPrimaryActions = () =>
     inviteOnly ? (
@@ -140,11 +238,11 @@ export default function FeaturesPage() {
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </ActionLink>
         <ActionLink
-          href="/bantuan"
+          href="/harga"
           variant="secondary"
           className="press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090b] focus-visible:ring-offset-2"
         >
-          {pickLang(lang, 'Help Center', 'Pusat Bantuan')}
+          {pickLang(lang, 'View Pricing', 'Lihat Harga')}
         </ActionLink>
       </>
     ) : (
@@ -168,179 +266,294 @@ export default function FeaturesPage() {
 
   return (
     <div className="bg-[#f5f5f7] text-[#09090b]">
-      {/* 1. HERO SPLIT: judul ringkas di kiri + pipeline 1 siklus trade di kanan */}
+      {/* 1. HERO + QUICK MAP 3 PILAR */}
       <header className="relative overflow-hidden border-b border-zinc-200/80">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 opacity-60"
           style={{
             background:
-              'radial-gradient(65% 55% at 85% 0%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0) 100%)',
+              'radial-gradient(64% 48% at 75% 15%, rgba(255,255,255,0.95) 0%, rgba(245,245,247,0) 70%)',
           }}
         />
-        <div className="relative mx-auto w-full max-w-6xl px-4 pb-16 pt-12 sm:px-6 sm:pb-20 sm:pt-16">
-          <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
+        <div className="relative mx-auto w-full max-w-[1360px] px-4 pb-12 pt-14 sm:px-6 sm:pb-16 sm:pt-20 lg:px-10">
+          <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-16">
             <div className="lg:col-span-6">
-              <h1 className="text-balance text-[2.25rem] font-semibold leading-[1.08] tracking-tight text-[#09090b] sm:text-[2.85rem] lg:text-[3.1rem]">
-                {pickLang(
-                  lang,
-                  'From radar to protected order.',
-                  'Dari radar sampai order terproteksi.',
-                )}
+              <h1 className="max-w-lg text-[36px] font-semibold leading-[1.08] tracking-[-0.035em] text-[#09090b] sm:text-[46px] lg:text-[52px]">
+                {pickLang(lang, 'Signals, Auto Trade, and AI.', 'Sinyal, Auto Trade, dan AI.')}
               </h1>
-              <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-[#52525b]">
+              <p className="mt-4 max-w-lg text-[16px] leading-relaxed text-[#52525b] sm:text-[17px]">
                 {pickLang(
                   lang,
-                  'ILA monitors market structure, checks your account risk rules, executes straight to MT5, and protects open positions automatically.',
-                  'ILA memantau struktur pasar, memeriksa batas risiko tiap akun, mengeksekusi langsung ke MT5, lalu mengawal posisi otomatis.',
+                  'Spot confirmed setups faster, send orders to MT5 automatically, and ask about the market anytime.',
+                  'Bantu kamu baca peluang lebih cepat, pasang order ke MT5 otomatis, dan tanya soal market kapan saja.',
                 )}
               </p>
-              <div className="mt-8 flex flex-wrap items-center gap-3">{renderPrimaryActions()}</div>
+              <div className="mt-7 flex flex-wrap items-center gap-3">{renderPrimaryActions()}</div>
             </div>
 
             <div className="lg:col-span-6">
               <HeroExecutionPipeline lang={lang} reducedMotion={prefersReducedMotion} />
             </div>
           </div>
+
+          {/* Pillar Quick Map: murni sorotan fitur tanpa label paket */}
+          <nav
+            aria-label={pickLang(lang, 'Core product pillars', 'Tiga fitur utama')}
+            className="mt-10 grid gap-3 sm:mt-12 sm:grid-cols-3"
+          >
+            {quickPillars.map((pillar) => {
+              const Icon = pillar.icon
+              return (
+                <a
+                  key={pillar.href}
+                  href={pillar.href}
+                  className="group flex flex-col justify-between rounded-xl border border-zinc-200 bg-white px-4 py-4 hover-lift press hover:border-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090b] focus-visible:ring-offset-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#09090b]">
+                      <Icon className="h-4 w-4 text-[#09090b]" aria-hidden="true" />
+                      {pillar.title}
+                    </span>
+                    <ArrowDown
+                      className="h-3.5 w-3.5 text-[#52525b] transition-transform duration-150 group-hover:translate-y-0.5 group-hover:text-[#09090b]"
+                      aria-hidden="true"
+                    />
+                  </div>
+                  <p className="mt-2 text-[13px] leading-relaxed text-[#52525b]">
+                    {pillar.summary}
+                  </p>
+                </a>
+              )
+            })}
+          </nav>
         </div>
       </header>
 
-      {/* 2. MULTI-TIMEFRAME RADAR: split 50/50 + matriks cycle interaktif */}
-      <section ref={radarRef} id="radar" className="pb-4 pt-16 sm:pb-6 sm:pt-24">
-        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-          <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
-            <div className="lg:col-span-5" style={revealStyle(radarVisible)}>
-              <h2 className="text-balance text-3xl font-semibold leading-[1.12] tracking-tight text-[#09090b] sm:text-[2.15rem]">
-                {pickLang(lang, 'Multi-timeframe radar.', 'Radar lintas timeframe.')}
-              </h2>
-              <p className="mt-4 text-[14.5px] leading-relaxed text-[#52525b]">
-                {pickLang(
-                  lang,
-                  'Track opportunities across Forex, Gold, Indices, and Crypto without flipping through dozens of charts. Pick the cycle that fits your trading pace.',
-                  'Pantau peluang di Forex, Emas, Indeks, dan Kripto tanpa bolak-balik puluhan chart. Pilih cycle yang sesuai gaya trading Anda.',
-                )}
-              </p>
-              <dl className="mt-6 space-y-3 border-t border-zinc-200 pt-5 text-[13.5px]">
-                <div className="flex justify-between gap-4">
-                  <dt className="text-[#71717a]">
-                    {pickLang(lang, 'Confirmation rule', 'Aturan konfirmasi')}
-                  </dt>
-                  <dd className="font-medium text-[#09090b]">
-                    {pickLang(lang, 'After candle close', 'Setelah candle close')}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt className="text-[#71717a]">
-                    {pickLang(lang, 'Published levels', 'Parameter sinyal')}
-                  </dt>
-                  <dd className="font-medium text-[#09090b]">Entry, SL, TP &amp; RR</dd>
-                </div>
-              </dl>
-            </div>
+      {/* 2. PILAR 1: ILA SIGNAL (TERANG) */}
+      <section
+        id="ila-signal"
+        ref={signalRef}
+        className="mx-auto w-full max-w-[1360px] scroll-mt-20 px-4 py-16 sm:px-6 sm:py-24 lg:px-10"
+      >
+        <div className="grid items-start gap-12 lg:grid-cols-12 lg:gap-16">
+          <div className="max-w-lg lg:col-span-5" style={revealStyle(signalVisible, 0)}>
+            <h2 className="text-[32px] font-semibold leading-[1.1] tracking-[-0.03em] text-[#09090b] sm:text-[40px]">
+              ILA Signal
+            </h2>
+            <p className="mt-2.5 text-[18px] font-medium leading-snug tracking-[-0.015em] text-[#18181b]">
+              {pickLang(
+                lang,
+                'Ready-to-use setups without watching charts all day.',
+                'Setup matang, tanpa pantau chart seharian.',
+              )}
+            </p>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#52525b]">
+              {pickLang(
+                lang,
+                'Once a candle closes and structure matches, ILA sends a complete setup with Entry, Stop Loss, Take Profit, and Risk-to-Reward.',
+                'Begitu candle tutup dan struktur harga cocok, ILA kirim setup lengkap berisi harga entry, Stop Loss, Take Profit, dan rasio risikonya.',
+              )}
+            </p>
+            <ul className="mt-7 flex flex-wrap gap-2.5">
+              {[
+                {
+                  icon: Layers,
+                  label: pickLang(lang, '30 active pairs', '30 pair aktif'),
+                },
+                {
+                  icon: Clock,
+                  label: pickLang(lang, 'Asia, London & NY', 'Sesi Asia, London & NY'),
+                },
+                {
+                  icon: Target,
+                  label: pickLang(lang, 'Entry, SL, TP & RR', 'Entry, SL, TP & RR'),
+                },
+                {
+                  icon: SlidersHorizontal,
+                  label: 'ILA 2.0 & ILA 3.0',
+                },
+              ].map((badge) => {
+                const Icon = badge.icon
+                return (
+                  <li
+                    key={badge.label}
+                    className="inline-flex items-center gap-2 rounded-full border border-zinc-200/90 bg-white px-3.5 py-1.5 text-[13px] font-medium text-[#18181b]"
+                  >
+                    <Icon className="h-3.5 w-3.5 text-[#52525b]" aria-hidden="true" />
+                    <span>{badge.label}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
 
-            <div className="lg:col-span-7">
-              <RadarMatrixShowcase
-                lang={lang}
-                active={radarInView}
-                reducedMotion={prefersReducedMotion}
-              />
-            </div>
+          <div className="lg:col-span-7">
+            <RadarMatrixShowcase
+              lang={lang}
+              active={signalInView}
+              reducedMotion={prefersReducedMotion}
+            />
           </div>
         </div>
       </section>
 
-      {/* 3. DARK OBSIDIAN BAND: transisi gradasi lebar & halus putih -> abu -> obsidian -> abu -> putih */}
-      <div className="relative bg-[#050507] text-white">
-        {/* Transisi masuk: putih (#f5f5f7) -> abu -> obsidian (#050507) selebar sapuan Hero 1 -> 2 */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none h-44 w-full sm:h-56 lg:h-64"
-          style={{
-            background: [
-              'linear-gradient(to bottom, #f5f5f7 0%, rgba(245, 245, 247, 0.9) 10%, rgba(245, 245, 247, 0) 34%)',
-              'linear-gradient(to top, #050507 0%, rgba(5, 5, 7, 0.92) 10%, rgba(5, 5, 7, 0) 34%)',
-              'radial-gradient(62% 48% at 20% 24%, rgba(245, 245, 247, 0.88) 0%, rgba(245, 245, 247, 0) 100%)',
-              'radial-gradient(62% 48% at 80% 78%, rgba(5, 5, 7, 0.88) 0%, rgba(5, 5, 7, 0) 100%)',
-              'linear-gradient(166deg, #f5f5f7 0%, #f5f5f7 14%, #e4e4e7 24%, #d4d4d8 35%, #a1a1aa 46%, #71717a 56%, #3f3f46 68%, #18181b 80%, #050507 90%, #050507 100%)',
-            ].join(', '),
-          }}
-        />
+      {/* Transisi halus terang -> gelap */}
+      <div
+        aria-hidden="true"
+        className="h-20 sm:h-28 lg:h-36"
+        style={{
+          background:
+            'linear-gradient(180deg, #f5f5f7 0%, #e4e4e7 24%, #52525b 58%, #18181b 82%, #050507 100%)',
+        }}
+      />
 
-        <section ref={execRef} id="eksekusi" className="relative z-10 pb-6 pt-2 sm:pb-10 sm:pt-4">
-          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-            <div className="max-w-2xl" style={revealStyle(execVisible)}>
-              <h2 className="text-balance text-3xl font-semibold leading-[1.12] tracking-tight text-white sm:text-[2.25rem]">
-                {pickLang(lang, 'Execute at your pace.', 'Eksekusi sesuai ritme Anda.')}
-              </h2>
-              <p className="mt-3.5 text-[14.5px] leading-relaxed text-zinc-300">
-                {pickLang(
-                  lang,
-                  'Run manual 1-tap approval through Telegram on one account and full MT5 automation on another. Every open trade stays protected automatically.',
-                  'Jalankan persetujuan manual sekali ketuk di Telegram pada satu akun, dan otomasi penuh MT5 di akun lain. Setiap posisi yang terbuka langsung dikawal otomatis.',
-                )}
-              </p>
-            </div>
-
-            <div className="mt-10 grid gap-5 lg:grid-cols-2">
-              <TelegramExecutionCard
-                lang={lang}
-                active={execInView}
-                reducedMotion={prefersReducedMotion}
-              />
-              <ConnectorFlowPanel
-                lang={lang}
-                active={execInView}
-                reducedMotion={prefersReducedMotion}
-              />
-            </div>
-
-            <div className="mt-5">
-              <PositionProtectionDiagram
-                lang={lang}
-                active={execInView}
-                reducedMotion={prefersReducedMotion}
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* Transisi keluar: obsidian (#050507) -> abu -> putih (#f5f5f7) selebar sapuan Hero 1 -> 2 */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none h-44 w-full sm:h-56 lg:h-64"
-          style={{
-            background: [
-              'linear-gradient(to bottom, #050507 0%, rgba(5, 5, 7, 0.92) 10%, rgba(5, 5, 7, 0) 34%)',
-              'linear-gradient(to top, #f5f5f7 0%, rgba(245, 245, 247, 0.9) 10%, rgba(245, 245, 247, 0) 34%)',
-              'radial-gradient(62% 48% at 22% 76%, rgba(245, 245, 247, 0.88) 0%, rgba(245, 245, 247, 0) 100%)',
-              'radial-gradient(62% 48% at 78% 22%, rgba(5, 5, 7, 0.88) 0%, rgba(5, 5, 7, 0) 100%)',
-              'linear-gradient(166deg, #050507 0%, #050507 14%, #18181b 26%, #3f3f46 38%, #71717a 50%, #a1a1aa 60%, #d4d4d8 70%, #e4e4e7 80%, #f5f5f7 90%, #f5f5f7 100%)',
-            ].join(', '),
-          }}
-        />
-      </div>
-
-      {/* 4. RISK GUARDRAILS & JURNAL SIGNAL VS FILL */}
-      <section ref={riskRef} id="risiko-jurnal" className="pb-16 pt-4 sm:pb-24 sm:pt-6">
-        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-          <div className="max-w-2xl" style={revealStyle(riskVisible)}>
-            <h2 className="text-balance text-3xl font-semibold leading-[1.12] tracking-tight text-[#09090b] sm:text-[2.15rem]">
-              {pickLang(
-                lang,
-                'Strict risk bounds. Full trade proof.',
-                'Batas risiko terjaga. Semua tercatat.',
-              )}
+      {/* 3. PILAR 2: ILA AUTO TRADE (BAND GELAP OBSIDIAN) */}
+      <section
+        id="ila-auto-trade"
+        ref={autoRef}
+        data-dark-band="true"
+        className="scroll-mt-12 bg-[#050507] py-16 text-white sm:py-24"
+      >
+        <div className="mx-auto w-full max-w-[1360px] px-4 sm:px-6 lg:px-10">
+          <div className="max-w-2xl" style={revealStyle(autoVisible, 0)}>
+            <h2 className="text-[30px] font-semibold leading-[1.12] tracking-[-0.03em] text-white sm:text-[36px]">
+              ILA Auto Trade
             </h2>
-            <p className="mt-3.5 text-[14.5px] leading-relaxed text-[#52525b]">
+            <p className="mt-2 text-[18px] font-medium leading-snug tracking-[-0.015em] text-zinc-200">
+              {pickLang(lang, 'Execute to MT5 on your terms.', 'Eksekusi ke MT5 sesuai caramu.')}
+            </p>
+            <p className="mt-3 text-[15px] leading-relaxed text-zinc-400">
               {pickLang(
                 lang,
-                'Automation stays strictly inside the risk limits you set per account, and every executed or skipped setup is logged for transparent review.',
-                'Otomasi berjalan di dalam batas risiko yang Anda pasang di tiap akun, dan setiap setup—baik tereksekusi maupun terlewat—tercatat rapi untuk evaluasi.',
+                'Approve setups in one tap on Telegram or let orders run automatically on MT5. Your funds stay in your own trading account.',
+                'Mau konfirmasi dulu lewat Telegram atau biar jalan otomatis di akun MT5, kamu yang pilih. Dana tetap di akun trading atas namamu sendiri.',
               )}
             </p>
           </div>
 
-          <div className="mt-10">
+          <div className="mt-10 grid gap-6 lg:grid-cols-2">
+            <TelegramExecutionCard
+              lang={lang}
+              active={autoInView}
+              reducedMotion={prefersReducedMotion}
+            />
+            <ConnectorFlowPanel
+              lang={lang}
+              active={autoInView}
+              reducedMotion={prefersReducedMotion}
+            />
+          </div>
+
+          <div className="mt-6">
+            <PositionProtectionDiagram
+              lang={lang}
+              active={autoInView}
+              reducedMotion={prefersReducedMotion}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Transisi halus gelap -> terang */}
+      <div
+        aria-hidden="true"
+        className="h-20 sm:h-28 lg:h-36"
+        style={{
+          background:
+            'linear-gradient(180deg, #050507 0%, #18181b 18%, #52525b 42%, #e4e4e7 76%, #f5f5f7 100%)',
+        }}
+      />
+
+      {/* 4. PILAR 3: ILA AI (TERANG) */}
+      <section
+        id="ila-ai"
+        ref={aiRef}
+        className="mx-auto w-full max-w-[1360px] scroll-mt-20 px-4 py-16 sm:px-6 sm:py-24 lg:px-10"
+      >
+        <div className="grid items-start gap-12 lg:grid-cols-12 lg:gap-16">
+          <div className="max-w-lg lg:col-span-5" style={revealStyle(aiVisible, 0)}>
+            <h2 className="text-[32px] font-semibold leading-[1.1] tracking-[-0.03em] text-[#09090b] sm:text-[40px]">
+              ILA AI
+            </h2>
+            <p className="mt-2.5 text-[18px] font-medium leading-snug tracking-[-0.015em] text-[#18181b]">
+              {pickLang(lang, 'Ask about the market anytime.', 'Tanya soal market kapan saja.')}
+            </p>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#52525b]">
+              {pickLang(
+                lang,
+                'Unsure why a setup appeared or how much lot to use before placing an order? Ask ILA AI directly.',
+                'Bingung kenapa sebuah setup keluar atau ragu hitung lot sebelum masuk posisi? Tanyakan langsung ke ILA AI.',
+              )}
+            </p>
+            <ul className="mt-7 flex flex-wrap gap-2.5">
+              {[
+                {
+                  icon: Users,
+                  label: pickLang(lang, 'Discord ILA AI', 'Discord ILA AI'),
+                },
+                {
+                  icon: MessageSquareText,
+                  label: pickLang(lang, 'Private dashboard chat', 'Private di dashboard'),
+                },
+                {
+                  icon: Clock,
+                  label: pickLang(lang, 'Resets 00:00 WIB', 'Reset kuota 00:00 WIB'),
+                },
+              ].map((badge) => {
+                const Icon = badge.icon
+                return (
+                  <li
+                    key={badge.label}
+                    className="inline-flex items-center gap-2 rounded-full border border-zinc-200/90 bg-white px-3.5 py-1.5 text-[13px] font-medium text-[#18181b]"
+                  >
+                    <Icon className="h-3.5 w-3.5 text-[#52525b]" aria-hidden="true" />
+                    <span>{badge.label}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+
+          <div className="lg:col-span-7">
+            <IlaAiAssistantShowcase
+              lang={lang}
+              active={aiInView}
+              reducedMotion={prefersReducedMotion}
+              discordUrl={discordUrl}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 5. RISIKO & JURNAL (TERANG) */}
+      <section
+        id="risiko-jurnal"
+        ref={riskRef}
+        className="border-t border-zinc-200/80"
+      >
+        <div className="mx-auto w-full max-w-[1360px] px-4 py-16 sm:px-6 sm:py-24 lg:px-10">
+          <div className="max-w-2xl" style={revealStyle(riskVisible, 0)}>
+            <h2 className="text-[32px] font-semibold leading-[1.1] tracking-[-0.03em] text-[#09090b] sm:text-[40px]">
+              {pickLang(lang, 'Risk & Journal', 'Risiko & Jurnal')}
+            </h2>
+            <p className="mt-2.5 text-[18px] font-medium leading-snug tracking-[-0.015em] text-[#18181b]">
+              {pickLang(
+                lang,
+                'Daily limits stay locked, every order stays logged.',
+                'Batas rugi terjaga, setiap order tercatat rapi.',
+              )}
+            </p>
+            <p className="mt-3 text-[15px] leading-relaxed text-[#52525b]">
+              {pickLang(
+                lang,
+                'Every trading account holds its own daily loss and order caps, while your journal records both actual broker fills and setups skipped while offline.',
+                'Setiap akun trading punya batas rugi dan kuota order sendiri, sementara jurnal mencatat harga masuk aktual di broker maupun sinyal yang lewat saat kamu offline.',
+              )}
+            </p>
+          </div>
+
+          <div className="mt-12">
             <RiskAndJournalShowcase
               lang={lang}
               active={riskInView}
@@ -350,92 +563,33 @@ export default function FeaturesPage() {
         </div>
       </section>
 
-      {/* 5. FAQ + DISCLAIMER RISIKO TENANG + CLOSING CTA */}
-      <section ref={faqRef} id="faq" className="border-t border-zinc-200/80 py-16 sm:py-20">
-        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-          <div className="grid gap-10 lg:grid-cols-12" style={revealStyle(faqVisible)}>
-            <div className="lg:col-span-4">
-              <h2 className="text-[24px] font-semibold leading-tight tracking-tight text-[#09090b] sm:text-[28px]">
-                {pickLang(lang, 'Common questions', 'Pertanyaan umum')}
-              </h2>
-              <p className="mt-3 text-[13.5px] leading-relaxed text-[#52525b]">
-                {pickLang(
-                  lang,
-                  'Need setup guides for MT5 EA, Telegram alerts, or risk rules? Browse the full Help Center.',
-                  'Butuh panduan pasang MT5 EA, notifikasi Telegram, atau pengaturan risiko? Cek Pusat Bantuan lengkap.',
-                )}
-              </p>
-              <Link
-                to="/bantuan"
-                className="mt-5 inline-flex items-center justify-center rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-[13px] font-medium text-[#09090b] transition-colors press hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090b] focus-visible:ring-offset-2"
-              >
-                {pickLang(lang, 'Open Help Center', 'Buka Pusat Bantuan')}
-              </Link>
-            </div>
+      {/* 6. FAQ EDITORIAL (ACCORDION) */}
+      <PublicFaqAccordion
+        id="faq"
+        sectionRef={faqRef}
+        title={pickLang(lang, 'Frequently asked questions', 'Pertanyaan umum')}
+        description={pickLang(
+          lang,
+          'Straight answers about MT5 standby, custody, ILA Signal, and ILA AI before you connect an account.',
+          'Jawaban singkat seputar standby MT5 EA, keamanan dana, ILA Signal, dan ILA AI sebelum kamu mulai.',
+        )}
+        items={faqItems}
+        lang={lang}
+        leftStyle={revealStyle(faqVisible, 0)}
+        rightStyle={revealStyle(faqVisible, 60)}
+      />
 
-            <div className="lg:col-span-8">
-              <dl className="divide-y divide-zinc-200 border-t border-zinc-200">
-                {faqItems.map((item) => (
-                  <div key={item.question} className="py-5">
-                    <dt className="text-[14.5px] font-semibold text-[#09090b]">{item.question}</dt>
-                    <dd className="mt-1.5 text-[13.5px] leading-relaxed text-[#52525b]">
-                      {item.answer}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Disclaimer risiko tenang + link langsung ke halaman Disclaimer Risiko */}
-      <section className="border-t border-zinc-200/80 bg-white">
-        <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
-          <div className="rounded-2xl border border-zinc-200 bg-[#fafafa] p-6">
-            <p className="text-[13px] font-semibold text-[#09090b]">
-              {pickLang(lang, 'Risk Disclaimer', 'Disclaimer Risiko')}
-            </p>
-            <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-[#52525b]">
-              {pickLang(
-                lang,
-                'Imaginary Liquidity is trading analysis and execution software, not a fund manager or financial advisor. Leveraged trading in Forex, commodities, indices, and crypto carries a high risk of loss that may exceed your initial deposit. Review our ',
-                'Imaginary Liquidity adalah perangkat lunak analisis dan otomasi eksekusi trading, bukan pengelola dana maupun penasihat keuangan. Perdagangan Forex, komoditas, indeks, dan kripto dengan leverage memiliki risiko kerugian tinggi yang dapat melebihi modal awal. Baca rincian lengkapnya di halaman ',
-              )}
-              <Link
-                to="/legal/risk"
-                className="rounded-sm font-medium text-[#09090b] underline underline-offset-4 hover:text-[#3f3f46] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#09090b]"
-              >
-                {pickLang(lang, 'Trading Risk Disclaimer', 'Disclaimer Risiko Trading')}
-              </Link>
-              {pickLang(
-                lang,
-                ' before connecting a live broker account.',
-                ' sebelum menghubungkan akun broker live.',
-              )}
-            </p>
-          </div>
-        </div>
-      </section>
+      {/* Disclaimer Risiko */}
+      <PublicRiskDisclaimer lang={lang} />
 
       {/* Closing CTA */}
       <section className="border-t border-zinc-200/80 bg-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-12 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-4 py-12 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-10">
           <div>
             <h2 className="text-[20px] font-semibold tracking-tight text-[#09090b] sm:text-[22px]">
-              {pickLang(
-                lang,
-                'Ready to run your trading plan with discipline?',
-                'Siap menjalankan rencana trading dengan lebih rapi?',
-              )}
+              {closingCopy.title}
             </h2>
-            <p className="mt-1 text-[13.5px] text-[#52525b]">
-              {pickLang(
-                lang,
-                'Request access or review our setup guides before connecting MT5.',
-                'Ajukan akses undangan atau pelajari panduan koneksi MT5 terlebih dahulu.',
-              )}
-            </p>
+            <p className="mt-1 text-[13.5px] text-[#52525b]">{closingCopy.subtitle}</p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3">{renderPrimaryActions()}</div>
         </div>

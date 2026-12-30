@@ -178,9 +178,9 @@ function getFeatureTooltips(lang: PublicLang, discordUrl?: string): FeatureToolt
 
   return {
     ila2_pairs: {
-      title: 'Pantau pair sesuai pilihan Anda',
+      title: 'Pantau pair sesuai pilihanmu',
       description:
-        'Pilih pair Forex, emas, atau kripto untuk dipantau mesin analisis ILA. Jika batas pair tercapai, nonaktifkan satu pair di Daftar Pantau sebelum menambah pair baru.',
+        'Pilih pair Forex, emas, atau kripto untuk dipantau mesin analisis ILA. Kalau batas pair sudah penuh, nonaktifkan satu pair di Daftar Pantau sebelum menambah pair baru.',
       helpSubpath: '',
     },
     daily_signals: {
@@ -201,25 +201,25 @@ function getFeatureTooltips(lang: PublicLang, discordUrl?: string): FeatureToolt
         'Strategi ILA 3.0 membaca struktur likuiditas dan konfirmasi pasar dengan penyaringan lanjutan di seluruh pair yang didukung.',
     },
     trading_accounts: {
-      title: 'Hubungkan Akun Trading Anda',
+      title: 'Hubungkan Akun Trading kamu',
       description:
-        'Tautkan satu atau beberapa Akun Trading untuk menerima eksekusi order dari dashboard. Anda dapat mengatur profil risiko terpisah untuk setiap Akun Trading.',
+        'Tautkan satu atau beberapa Akun Trading untuk menerima eksekusi order dari dashboard. Kamu bisa atur profil risiko terpisah untuk tiap Akun Trading.',
       helpSubpath: '',
     },
     execution_mode: {
       title: 'Kirim order otomatis atau satu klik',
       description:
-        'Saat sinyal terkonfirmasi, sistem dapat mengirim order langsung ke Akun Trading atau menunggu persetujuan Anda. Ukuran lot dihitung otomatis sesuai batas risiko Anda.',
+        'Saat sinyal terkonfirmasi, sistem bisa kirim order langsung ke Akun Trading atau tunggu persetujuanmu dulu. Ukuran lot dihitung otomatis sesuai batas risikomu.',
     },
     position_management: {
       title: 'Manajemen posisi otomatis',
       description:
-        'Mengelola posisi berjalan secara otomatis sesuai target Risk-to-Reward Anda: memindahkan Stop Loss ke titik impas (Break Even), mengunci profit lewat penyesuaian SL bertahap, serta menutup sebagian lot (Partial Close) saat harga mencapai target yang ditentukan.',
+        'Mengawal posisi berjalan otomatis sesuai target Risk-to-Reward kamu: geser Stop Loss ke titik impas (Break Even), kunci profit lewat penyesuaian SL bertahap, dan tutup sebagian lot (Partial Close) saat harga mencapai target.',
     },
     local_connectors: {
-      title: 'Eksekusi langsung dari perangkat Anda',
+      title: 'Eksekusi langsung dari perangkatmu',
       description:
-        'Hubungkan MetaTrader 5 lewat EA, aplikasi Desktop Windows, atau Android. Jika perangkat sedang offline saat sinyal muncul, sistem tidak memaksa order terlambat.',
+        'Hubungkan MetaTrader 5 lewat EA, aplikasi Desktop Windows, atau Android. Kalau perangkat sedang offline saat sinyal muncul, sistem tidak memaksa order terlambat.',
       helpSubpath: '',
     },
     discord_ai: {

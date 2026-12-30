@@ -100,12 +100,10 @@ func (s *publicSignalStore) ResolveSymbols(ctx context.Context, names []string) 
 	return out, nil
 }
 
-// PreviewForSymbols mengambil sinyal terbaru per simbol.
+// PreviewForSymbols mengambil sinyal aktif terbaru ILA 2.0 Daily Cycle (H4/M15) per simbol.
 //
-// Sinyal yang DIBATALKAN, DITOLAK, atau DILEWATI tidak pernah diambil: di
-// halaman publik, sinyal seperti itu terbaca sebagai arah pasar yang sah
-// padahal sistem sudah menyatakannya tidak berlaku. Status yang boleh tampil
-// hanya yang memang diterbitkan ke pengguna.
+// Sinyal yang DIBATALKAN, DITOLAK, DILEWATI, KEDALUWARSA, atau TIDAK VALID tidak
+// pernah diambil agar halaman publik hanya menampilkan bias aktif yang relevan.
 func (s *publicSignalStore) PreviewForSymbols(ctx context.Context, symbols []string, since time.Time) ([]model.Signal, error) {
 	if len(symbols) == 0 {
 		return nil, nil
@@ -116,14 +114,14 @@ func (s *publicSignalStore) PreviewForSymbols(ctx context.Context, symbols []str
 		model.SignalStatusOpportunity,
 		model.SignalStatusAcked,
 		model.SignalStatusConsumed,
-		model.SignalStatusExpired,
-		model.SignalStatusInvalidated,
 	}
 
 	var rows []model.Signal
 	err := s.db.WithContext(ctx).
 		Model(&model.Signal{}).
 		Where("symbol IN ?", symbols).
+		Where("LOWER(strategy_version) = ?", "ila-2.0").
+		Where("UPPER(htf) IN ? AND UPPER(ltf) IN ?", []string{"H4", "4H"}, []string{"M15", "15M"}).
 		Where("status IN ?", statusTampil).
 		Where("published_at >= ?", since).
 		Order("published_at DESC").

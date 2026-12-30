@@ -73,3 +73,6 @@ deploy/docker-compose.override.yml
 # Skill Impeccable — dipasang lokal lewat `npx impeccable install`, bukan
 # bagian dari kode aplikasi. Isinya besar dan berbeda di tiap mesin.
 frontend/.claude/
+
+# Panduan copywriting & wording lokal (bukan bagian dari kode aplikasi)
+wording.md

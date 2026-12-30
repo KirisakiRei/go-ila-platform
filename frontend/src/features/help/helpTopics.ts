@@ -290,7 +290,7 @@ Kedua halaman ini saling melengkapi dengan fokus informasi yang berbeda:
   {
     slug: 'akun-broker',
     category: 'dashboard',
-    title: 'Akun Broker & Konektor',
+    title: 'Akun Trading & Konektor',
     icon: Wallet,
     readMinutes: 4,
     summary: 'Pilih panduan koneksi sesuai broker Anda, mulai dari MetaTrader 5, cTrader, dan Match-Trader hingga Binance, Bybit, dan OKX Futures.',
@@ -858,7 +858,7 @@ Both pages complement each other with distinct focus areas:
   {
     slug: 'akun-broker',
     category: 'dashboard',
-    title: 'Broker Accounts & Connectors',
+    title: 'Trading Accounts & Connectors',
     icon: Wallet,
     readMinutes: 4,
     summary: 'Choose a step-by-step connection guide for your broker: MetaTrader 5, cTrader, Match-Trader, Binance, Bybit, or OKX Futures.',

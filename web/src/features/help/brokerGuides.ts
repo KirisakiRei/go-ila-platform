@@ -111,7 +111,7 @@ Jika Anda membuat koneksi dari browser biasa atau terminal MT5 berada di VPS ter
 3. Tarik **ILAConnector** ke satu chart mana saja, buka tab **Inputs → Load**, pilih file \`.set\` tadi, lalu klik **OK**. Satu chart cukup untuk semua pair pada akun tersebut.
 
 > [!catatan] Pengguna akun Prop Firm
-> Sebelum menyalakan eksekusi otomatis di MT5 prop firm, pastikan prop firm mengizinkan penggunaan EA dan atur **Basis Risiko → Equity Awal**. Pelajari persiapan lengkapnya di [Akun Broker & Konektor](/bantuan/akun-broker).
+> Sebelum menyalakan eksekusi otomatis di MT5 prop firm, pastikan prop firm mengizinkan penggunaan EA dan atur **Basis Risiko → Equity Awal**. Pelajari persiapan lengkapnya di [Akun Trading & Konektor](/bantuan/akun-broker).
 
 ## 3. Jika MT5 belum langsung tersambung
 
@@ -366,7 +366,7 @@ If you create the connection from a regular browser or MT5 runs on a separate VP
 3. Drag **ILAConnector** onto any single chart, open **Inputs → Load**, select your \`.set\` file, and click **OK**. One chart covers every pair on the account.
 
 > [!catatan] Prop Firm accounts
-> Confirm your prop firm allows EAs and select **Risk Basis → Initial Equity** before enabling automated execution. See [Broker Accounts & Connectors](/bantuan/akun-broker).
+> Confirm your prop firm allows EAs and select **Risk Basis → Initial Equity** before enabling automated execution. See [Trading Accounts & Connectors](/bantuan/akun-broker).
 
 ## 3. If MT5 does not connect right away
 

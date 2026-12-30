@@ -1135,7 +1135,7 @@ function BrokerSubGuideView({
                   to={`${basePath}/akun-broker`}
                   className="inline-flex min-h-[36px] items-center rounded-md px-1.5 transition-colors hover:text-foreground"
                 >
-                  {isEN ? 'Broker Accounts & Connectors' : 'Akun Broker & Konektor'}
+                  {isEN ? 'Trading Accounts & Connectors' : 'Akun Trading & Konektor'}
                 </Link>
               </li>
               <li aria-hidden="true">/</li>
@@ -1352,7 +1352,7 @@ function BrokerSubGuideView({
                       {isEN ? 'Back to overview' : 'Kembali ke ringkasan'}
                     </span>
                     <span className="mt-1 text-[14.5px] font-semibold text-foreground">
-                      {isEN ? 'Broker Accounts & Connectors' : 'Akun Broker & Konektor'}
+                      {isEN ? 'Trading Accounts & Connectors' : 'Akun Trading & Konektor'}
                     </span>
                   </Link>
                 )}

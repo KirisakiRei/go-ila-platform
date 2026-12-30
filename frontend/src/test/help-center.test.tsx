@@ -70,7 +70,7 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
       '/panduan/memulai',
     )
     expect(
-      within(adjacentNav).getByRole('link', { name: /Akun Broker & Konektor/i }),
+      within(adjacentNav).getByRole('link', { name: /Akun Trading & Konektor/i }),
     ).toHaveAttribute('href', '/panduan/akun-broker')
   })
 
@@ -112,7 +112,7 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     expect(container.textContent).toContain('bahaya')
   })
 
-  it('menampilkan direktori 6 sub-tutorial broker di halaman Akun Broker & Konektor', () => {
+  it('menampilkan direktori 6 sub-tutorial broker di halaman Akun Trading & Konektor', () => {
     renderWithRouter(<HelpCenterView surface="app" />, '/panduan/akun-broker')
 
     expect(
@@ -154,7 +154,7 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
 
     const breadcrumb = screen.getByRole('navigation', { name: /Jejak navigasi/i })
     expect(
-      within(breadcrumb).getByRole('link', { name: /Akun Broker & Konektor/i }),
+      within(breadcrumb).getByRole('link', { name: /Akun Trading & Konektor/i }),
     ).toHaveAttribute('href', '/panduan/akun-broker')
 
     const adjacent = screen.getByRole('navigation', {

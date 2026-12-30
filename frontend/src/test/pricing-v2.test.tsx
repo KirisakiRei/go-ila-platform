@@ -119,9 +119,9 @@ describe('PricingCardGrid (Plan 35)', () => {
 
     // Klik fitur membuka popover penjelasan dan Escape menutupnya
     fireEvent.click(screen.getByRole('button', { name: '30 pair di strategi ILA 2.0' }))
-    expect(screen.getByText('Pantau pair sesuai pilihan Anda')).toBeInTheDocument()
+    expect(screen.getByText('Pantau pair sesuai pilihanmu')).toBeInTheDocument()
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(screen.queryByText('Pantau pair sesuai pilihan Anda')).not.toBeInTheDocument()
+    expect(screen.queryByText('Pantau pair sesuai pilihanmu')).not.toBeInTheDocument()
 
     // Pindah ke tab 10 akun ($42, coret $69, Hemat 39%, Bonus 2 Slot VPS aktif)
     fireEvent.click(screen.getByRole('tab', { name: 'Pro 10 akun' }))
