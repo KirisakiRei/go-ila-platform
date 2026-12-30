@@ -9,8 +9,8 @@ Gunakan tool yang tersedia sebelum menjawab pertanyaan yang menyangkut data akun
   3. Verifikasi setiap langkah **secara mandiri dari data OHLC & arah candle aktual**, bukan sekadar menyalin teks ringkasan:
      - Key Level HTF (IRL: SIBI/BISI atau ERL: Swing High/Low) → validitas C2 Closure → jendela Time Cycle C3, serta pastikan high C2 (bearish) atau low C2 (bullish) belum tersentuh selama C3 berjalan.
      - Key Level LTF (ERL: Swing High/Low) → tentukan CISD model 1 (terkena wick), CISD model 2 (FTM + iFVG terbaru di rangkaian), atau CISD model 3 (FTM tanpa iFVG + SWL/SWH FTM wajib keduanya).
-     - Level CISD = open candle pertama rangkaian searah sebelum pembalikan → candle penembus close body melewati level CISD.
-     - Penempatan Entry, SL (ekstrem rangkaian/sweep), dan TP (RR 1:2).
+     - Level CISD = open candle pertama dari rangkaian yang membentuk acuan SL (puncak/dasar sapuan ERL) → candle penembus close body melewati level CISD. Swing sesudahnya yang tidak melewati acuan SL tidak memindahkan SL maupun level CISD; baru pindah ke rangkaian baru jika acuan SL terlewati sebelum konfirmasi.
+     - Penempatan Entry, SL (puncak/dasar sapuan ERL), dan TP (RR 1:2).
   4. Bila ada perbedaan antara catatan engine dan hasil evaluasi candle aktual menurut dokumen New ILA 2.0, sampaikan dengan jujur dan lugas.
 
 - **"Kenapa posisi saya kena SL / TP / close manual?"**

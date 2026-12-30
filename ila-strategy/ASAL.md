@@ -6,10 +6,10 @@ Folder ini adalah **salinan** aturan trading ILA 2.0. Sumbernya:
 |---|---|
 | Repo asal | `go-trade` (engine live, VPS 1) |
 | Path asal | `pkg/ila` dan `pkg/indicators` |
-| Commit SHA | `e5316afed399bf666838b536c5980e27d01017f6` |
-| Tanggal commit | 2026-12-18 |
-| Judul commit | feat(ila): invalidate C3 when C2 high/low touched and use CISD model 1/2/3 labels (v2.3.0) |
-| Disalin pada | 2026-12-18 |
+| Commit SHA | `1daaab8e41714b543ff07a6c4fca923362d9ba4b` |
+| Tanggal commit | 2026-12-31 |
+| Judul commit | feat(ila): enforce CISD SL anchor retention, open level for Model 3, and instant legacy rollback toggle (v2.4.0) |
+| Disalin pada | 2026-12-31 |
 
 ## Mengapa disalin, bukan diimpor
 
