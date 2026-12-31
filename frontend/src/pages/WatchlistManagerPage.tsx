@@ -28,9 +28,11 @@ export default function WatchlistManagerPage() {
       {promoPairRestriction && promoPairRestriction.allowed_pairs.length > 0 && (
         <div className="mx-auto w-full max-w-4xl">
           <Alert className="text-xs">
-            Promo {promoPairRestriction.coupon_code}: watchlist aktif dibatasi pada{' '}
-            {promoPairRestriction.allowed_pairs.join(', ')}. Kelola penuh terbuka otomatis setelah
-            masa promo berakhir.
+            Promo {promoPairRestriction.coupon_code} aktif untuk{' '}
+            {new Intl.ListFormat('id-ID', { style: 'long', type: 'conjunction' }).format(
+              promoPairRestriction.allowed_pairs,
+            )}
+            . Semua pair terbuka setelah promo berakhir.
           </Alert>
         </div>
       )}

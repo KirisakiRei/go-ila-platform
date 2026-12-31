@@ -616,15 +616,15 @@ export default function SignalsPage() {
           <div className="flex items-center gap-2">
             <Lock className="h-3.5 w-3.5 shrink-0 text-foreground/70" />
             <span>
-              <strong className="font-semibold text-foreground">Akses Promo {promoPairRestriction.coupon_code}:</strong>{' '}
-              Watchlist aktif untuk{' '}
+              <strong className="font-semibold text-foreground">Promo {promoPairRestriction.coupon_code}</strong>{' '}
+              aktif untuk{' '}
               <span className="font-mono font-medium text-foreground">
-                {promoPairRestriction.allowed_pairs.join(', ')}
+                {new Intl.ListFormat('id-ID', { style: 'long', type: 'conjunction' }).format(
+                  promoPairRestriction.allowed_pairs,
+                )}
               </span>
-              . Anda tetap dapat mengatur centang pair per akun &amp; saklar time cycle seperti biasa.
-              {promoUnlockLabel
-                ? ` Kelola seluruh pair paket Plus terbuka otomatis mulai ${promoUnlockLabel}.`
-                : ' Kelola seluruh pair terbuka otomatis setelah masa promo berakhir.'}
+              . Akun dan time cycle tetap bisa kamu atur, lalu semua pair terbuka{' '}
+              {promoUnlockLabel ? `mulai ${promoUnlockLabel}.` : 'setelah promo berakhir.'}
             </span>
           </div>
         </div>
