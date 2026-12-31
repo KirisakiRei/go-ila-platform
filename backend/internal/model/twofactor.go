@@ -44,7 +44,8 @@ func (RecoveryCode) TableName() string {
 // TwoFactorChallenge adalah keadaan antara antara password benar dan 2FA
 // berhasil (plans/05 §4.1). Klien hanya memegang ID-nya, bukan sesi.
 type TwoFactorChallenge struct {
-	ID     string `gorm:"primaryKey;type:varchar(36)" json:"id"`
+	// ID memakai base64url acak 32 byte (43 karakter), sehingga harus >= 64 karakter.
+	ID     string `gorm:"primaryKey;type:varchar(64)" json:"id"`
 	UserID string `gorm:"type:varchar(36);index;not null" json:"user_id"`
 	// Purpose membedakan pintu user dan pintu admin.
 	Purpose string `gorm:"type:varchar(20);not null" json:"purpose"`

@@ -3,10 +3,13 @@ package service
 import (
 	"context"
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"ila/backend/internal/dto"
+	"ila/backend/internal/model"
 	"ila/backend/pkg/apperror"
 	"ila/backend/pkg/utils"
 )
@@ -105,6 +108,13 @@ func TestLoginAdminDengan2FAMenuntutKode(t *testing.T) {
 	}
 	if result.ChallengeID == "" {
 		t.Fatal("challenge id seharusnya ada")
+	}
+	if len(result.ChallengeID) > 64 {
+		t.Fatalf("panjang challenge id = %d; melebihi batas kolom varchar(64)", len(result.ChallengeID))
+	}
+	idField, ok := reflect.TypeOf(model.TwoFactorChallenge{}).FieldByName("ID")
+	if !ok || !strings.Contains(idField.Tag.Get("gorm"), "varchar(64)") {
+		t.Fatalf("tag gorm TwoFactorChallenge.ID = %q; harus memuat varchar(64)", idField.Tag.Get("gorm"))
 	}
 }
 
