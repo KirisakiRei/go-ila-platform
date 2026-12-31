@@ -390,13 +390,13 @@ function buildSymmetricGroups(
     : lim.isPro || lim.isPioneer
       ? {
           id: 'live_trade',
-          label: 'Live Trade ILA 2.0 & ILA 3.0',
+          label: 'Live Trade',
           included: true,
           tooltip: tips.live_trade_pro,
         }
       : {
           id: 'live_trade',
-          label: 'Live Trade ILA 2.0',
+          label: 'Live Trade',
           included: true,
           tooltip: tips.live_trade_plus,
         }
