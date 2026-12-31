@@ -10,6 +10,15 @@ type ErrorBoundaryState = {
   hasError: boolean
 }
 
+const CHUNK_RELOAD_KEY = 'ila_chunk_reload_at'
+
+function isStaleChunkError(error: Error): boolean {
+  const msg = `${error.name || ''} ${error.message || ''}`
+  return /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+    msg,
+  )
+}
+
 /**
  * ErrorBoundary menahan kesalahan render pada satu cabang komponen supaya
  * aplikasi tidak berubah menjadi layar putih kosong di hadapan pengguna.
@@ -23,6 +32,19 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('Kesalahan tampilan tertangkap ErrorBoundary:', error, info.componentStack)
+    // Setelah deploy baru, browser yang masih memegang indeks lama bisa gagal
+    // mengunduh chunk lazy-loaded (404). Muat ulang otomatis 1 kali dengan cooldown 30 detik.
+    if (isStaleChunkError(error)) {
+      try {
+        const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0')
+        if (!Number.isFinite(last) || Date.now() - last > 30_000) {
+          sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+          window.location.reload()
+        }
+      } catch {
+        // Abaikan bila sessionStorage diblokir.
+      }
+    }
   }
 
   render() {

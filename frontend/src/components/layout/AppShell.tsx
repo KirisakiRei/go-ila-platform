@@ -125,7 +125,7 @@ type AppShellProps = { user: User; children: ReactNode }
  */
 export function AppShell({ user, children }: AppShellProps) {
   return (
-    <TourProvider userId={user.id}>
+    <TourProvider userId={user.id} userTier={user.tier}>
       <AppShellInner user={user}>{children}</AppShellInner>
     </TourProvider>
   )

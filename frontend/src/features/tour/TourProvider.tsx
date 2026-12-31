@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { accountFlowApi } from '@/lib/auth-api'
 import { TourContext, getTourStorageKey, type TourContextValue } from './tourContext'
-import { TOUR_STEPS } from './tourSteps'
+import { buildTourSteps } from './tourSteps'
 import { TourOverlay } from './TourOverlay'
 
 function isTourCompletedLocally(userId: string): boolean {
@@ -24,15 +24,17 @@ function markTourCompletedLocally(userId: string): void {
 
 type TourProviderProps = {
   userId: string
+  userTier?: string
   children: ReactNode
 }
 
-export function TourProvider({ userId, children }: TourProviderProps) {
+export function TourProvider({ userId, userTier, children }: TourProviderProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const [isOpen, setIsOpen] = useState(false)
   const [stepIndex, setStepIndex] = useState(0)
   const autoTriggeredRef = useRef(false)
+  const steps = useMemo(() => buildTourSteps(userTier), [userTier])
 
   const { data: onboarding } = useQuery({
     queryKey: ['me', 'onboarding'],
@@ -42,14 +44,14 @@ export function TourProvider({ userId, children }: TourProviderProps) {
 
   const goToStep = useCallback(
     (index: number) => {
-      const clamped = Math.max(0, Math.min(TOUR_STEPS.length - 1, index))
-      const step = TOUR_STEPS[clamped]
+      const clamped = Math.max(0, Math.min(steps.length - 1, index))
+      const step = steps[clamped]
       setStepIndex(clamped)
       if (step && location.pathname !== step.route) {
         navigate(step.route)
       }
     },
-    [location.pathname, navigate],
+    [location.pathname, navigate, steps],
   )
 
   const startTour = useCallback(() => {
@@ -63,13 +65,13 @@ export function TourProvider({ userId, children }: TourProviderProps) {
   }, [userId])
 
   const nextStep = useCallback(() => {
-    if (stepIndex >= TOUR_STEPS.length - 1) {
+    if (stepIndex >= steps.length - 1) {
       markTourCompletedLocally(userId)
       setIsOpen(false)
       return
     }
     goToStep(stepIndex + 1)
-  }, [goToStep, stepIndex, userId])
+  }, [goToStep, stepIndex, steps.length, userId])
 
   const prevStep = useCallback(() => {
     if (stepIndex <= 0) return
@@ -93,29 +95,29 @@ export function TourProvider({ userId, children }: TourProviderProps) {
       autoTriggeredRef.current = true
       setIsOpen(true)
       setStepIndex(0)
-      const firstStep = TOUR_STEPS[0]
+      const firstStep = steps[0]
       if (firstStep && location.pathname !== firstStep.route) {
         navigate(firstStep.route)
       }
     }, 700)
 
     return () => window.clearTimeout(timer)
-  }, [location.pathname, navigate, onboarding, userId])
+  }, [location.pathname, navigate, onboarding, steps, userId])
 
-  const currentStep = TOUR_STEPS[stepIndex] ?? TOUR_STEPS[0]!
+  const currentStep = steps[stepIndex] ?? steps[0]!
 
   const value = useMemo<TourContextValue>(
     () => ({
       isOpen,
       stepIndex,
-      totalSteps: TOUR_STEPS.length,
+      totalSteps: steps.length,
       currentStep,
       startTour,
       nextStep,
       prevStep,
       skipTour,
     }),
-    [currentStep, isOpen, nextStep, prevStep, skipTour, startTour, stepIndex],
+    [currentStep, isOpen, nextStep, prevStep, skipTour, startTour, stepIndex, steps.length],
   )
 
   return (
@@ -125,7 +127,7 @@ export function TourProvider({ userId, children }: TourProviderProps) {
         open={isOpen}
         step={currentStep}
         stepIndex={stepIndex}
-        totalSteps={TOUR_STEPS.length}
+        totalSteps={steps.length}
         onNext={nextStep}
         onPrev={prevStep}
         onSkip={skipTour}
