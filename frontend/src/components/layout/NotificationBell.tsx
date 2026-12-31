@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'framer-motion'
-import { Bell, CheckCheck, Settings, TrendingDown, TrendingUp, X } from 'lucide-react'
+import { Bell, BellRing, CheckCheck, Settings, TrendingDown, TrendingUp, X } from 'lucide-react'
 import {
   formatRelativeTime,
   useTradeNotifications,
@@ -27,7 +27,7 @@ export function NotificationBell({
   const isSheet = presentation === 'sheet'
   const isPage = presentation === 'page'
 
-  const { items, hasUnread, dismissKeys, clearAll } = useTradeNotifications()
+  const { items, readySignalCount, hasUnread, dismissKeys, clearAll } = useTradeNotifications()
 
   useEffect(() => {
     if (!open || isPage) return
@@ -62,7 +62,7 @@ export function NotificationBell({
   const handleOpenItem = (item: TradeNotifItem) => {
     dismissKeys([item.eventKey])
     setOpen(false)
-    navigate(`/posisi/order/${encodeURIComponent(item.positionId)}`)
+    navigate(item.targetUrl)
   }
 
   const handleDismissOne = (event: React.MouseEvent, eventKey: string) => {
@@ -89,7 +89,7 @@ export function NotificationBell({
           Tidak ada notifikasi baru
         </p>
         <p className={cn('max-w-[26ch] text-muted-foreground', sheetMode ? 'text-xs' : 'text-[11px]')}>
-          Eksekusi order, TP, dan SL terbaru akan muncul di sini.
+          Sinyal siap entry, eksekusi order, TP, dan SL terbaru akan muncul di sini.
         </p>
       </div>
     ) : (
@@ -101,13 +101,21 @@ export function NotificationBell({
       >
         <AnimatePresence initial={false}>
           {items.map((item) => {
-            const tone =
-              item.kind === 'CLOSED_TP'
+            const isSignal = item.kind === 'SIGNAL_READY'
+            const tone = isSignal
+              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+              : item.kind === 'CLOSED_TP'
                 ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
                 : item.kind === 'CLOSED_SL'
                   ? 'bg-rose-500/12 text-rose-700 dark:text-rose-400'
                   : 'bg-sky-500/12 text-sky-700 dark:text-sky-400'
-            const Icon = item.direction === 'BUY' ? TrendingUp : TrendingDown
+            const Icon = isSignal ? BellRing : item.direction === 'BUY' ? TrendingUp : TrendingDown
+            const strategyLabel =
+              item.strategyVersion === 'ila-3.0'
+                ? 'ILA 3.0'
+                : item.strategyVersion === 'ila-2.0'
+                  ? 'ILA 2.0'
+                  : null
 
             return (
               <motion.li
@@ -119,6 +127,7 @@ export function NotificationBell({
                 transition={{ duration: 0.15, ease: EASE_OUT }}
                 className={cn(
                   'group relative flex items-start gap-2.5 transition-colors hover:bg-secondary/45 active:bg-secondary/60',
+                  isSignal && 'bg-amber-500/[0.04]',
                   sheetMode ? 'px-4 py-3.5' : 'px-3.5 py-2.5',
                 )}
               >
@@ -137,7 +146,7 @@ export function NotificationBell({
                     <Icon className={sheetMode ? 'h-4 w-4' : 'h-3.5 w-3.5'} aria-hidden="true" />
                   </span>
                   <div className={cn('min-w-0 flex-1', sheetMode ? 'pr-9' : 'pr-5')}>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         className={cn(
                           'truncate font-semibold text-foreground',
@@ -146,7 +155,12 @@ export function NotificationBell({
                       >
                         {item.symbol}
                       </span>
-                      {item.cycle && (
+                      {isSignal && strategyLabel && (
+                        <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                          {strategyLabel}
+                        </span>
+                      )}
+                      {!isSignal && item.cycle && (
                         <span
                           className={cn(
                             'shrink-0 text-muted-foreground',
@@ -167,7 +181,7 @@ export function NotificationBell({
                     </p>
                     <div
                       className={cn(
-                        'mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground',
+                        'mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-muted-foreground',
                         sheetMode ? 'text-[11px]' : 'text-[10.5px]',
                       )}
                     >
@@ -301,22 +315,42 @@ export function NotificationBell({
           }
           setOpen((prev) => !prev)
         }}
-        aria-label={hasUnread ? `Notifikasi (${items.length} belum dibaca)` : 'Notifikasi'}
+        aria-label={
+          readySignalCount > 0
+            ? `Notifikasi (${readySignalCount} sinyal siap entry, ${items.length} total)`
+            : hasUnread
+              ? `Notifikasi (${items.length} belum dibaca)`
+              : 'Notifikasi'
+        }
         aria-expanded={isPage ? undefined : open}
         aria-haspopup={isPage ? undefined : 'dialog'}
-        title="Notifikasi eksekusi"
+        title={readySignalCount > 0 ? `${readySignalCount} sinyal siap entry` : 'Notifikasi'}
         className={cn(
-          'relative flex h-8 w-8 items-center justify-center rounded-md border border-border/80 bg-card/60 text-muted-foreground transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-secondary hover:text-foreground active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'relative flex h-8 w-8 items-center justify-center rounded-md border border-border/80 bg-card/60 text-muted-foreground transition-[transform,background-color,color,border-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-secondary hover:text-foreground active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          readySignalCount > 0 && 'border-amber-500/50 text-amber-600 dark:text-amber-400',
           !isPage && open && 'bg-secondary text-foreground',
           className,
         )}
       >
-        <Bell className="h-4 w-4" aria-hidden="true" />
-        {hasUnread && (
+        {readySignalCount > 0 ? (
+          <BellRing className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <Bell className="h-4 w-4" aria-hidden="true" />
+        )}
+        {readySignalCount > 0 ? (
           <span
             aria-hidden="true"
-            className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-card"
-          />
+            className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[10px] font-bold leading-none text-white tabular-nums ring-2 ring-card"
+          >
+            {readySignalCount > 9 ? '9+' : readySignalCount}
+          </span>
+        ) : (
+          hasUnread && (
+            <span
+              aria-hidden="true"
+              className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-card"
+            />
+          )
         )}
       </button>
 

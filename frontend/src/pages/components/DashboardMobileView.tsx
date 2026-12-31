@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   ArrowRight,
-  BellRing,
-  Radio,
   TrendingDown,
   TrendingUp,
   Wallet,
@@ -20,21 +18,17 @@ import {
   type DropdownOption,
   type StatusState,
 } from '@/components/ui'
-import { usePositions, useSignals, useSubscriptions, useSystemStatus } from '@/lib/queries'
+import { usePositions, useSystemStatus } from '@/lib/queries'
 import { formatMoney, formatR } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { BrokerAccount } from '@/types/api'
 import { DashboardOnboardingWidget } from './DashboardOnboardingWidget'
+import { DashboardKpiStrip } from '@/features/dashboard/components/DashboardKpiStrip'
 import { LiveSessionClock } from '@/features/dashboard/components/LiveSessionClock'
 import { PerformanceCurveCard } from '@/features/dashboard/components/PerformanceCurveCard'
 import { RadarPriorityCard } from '@/features/dashboard/components/RadarPriorityCard'
 import { brokerDisplayName } from '@/features/accounts/components/ConnectorHealthBadge'
 import { POSISI_LIMIT_DASHBOARD } from '@/features/signals/lib/kondisi-pasar'
-import {
-  findActionableSignals,
-  namaTimeCycle,
-  nextActionableExpiryMs,
-} from '@/features/dashboard/lib/dashboard-metrics'
 
 export type DashboardMobileViewProps = {
   welcomeName: string
@@ -69,6 +63,33 @@ function MobileAccountSummaryCard({
   maxTrades: number
   showRiskWarning: boolean
 }) {
+  const accountOptions = useMemo<DropdownOption<string>[]>(
+    () =>
+      accounts.map((acc) => {
+        const accHealthy = acc.is_active && !acc.is_frozen && !acc.last_error
+        const accDot: StatusState = !acc.is_active
+          ? 'idle'
+          : accHealthy
+            ? 'online'
+            : acc.is_frozen
+              ? 'pending'
+              : 'offline'
+        const bal = acc.equity > 0 ? acc.equity : acc.balance
+        const modeText = acc.mode === 'auto' ? 'Auto' : 'Manual'
+        return {
+          value: acc.id,
+          label: acc.label || acc.external_account_id || acc.broker_type,
+          description:
+            bal > 0
+              ? `${acc.broker_type.toUpperCase()} · ${formatMoney(bal, acc.currency)}`
+              : acc.broker_type.toUpperCase(),
+          badge: modeText,
+          statusDot: accDot,
+        }
+      }),
+    [accounts],
+  )
+
   if (!selectedAccount) {
     return (
       <Card className="border-border/80 bg-card">
@@ -107,36 +128,9 @@ function MobileAccountSummaryCard({
   const balanceValue =
     selectedAccount.equity > 0 ? selectedAccount.equity : selectedAccount.balance
 
-  const accountOptions = useMemo<DropdownOption<string>[]>(
-    () =>
-      accounts.map((acc) => {
-        const accHealthy = acc.is_active && !acc.is_frozen && !acc.last_error
-        const accDot: StatusState = !acc.is_active
-          ? 'idle'
-          : accHealthy
-            ? 'online'
-            : acc.is_frozen
-              ? 'pending'
-              : 'offline'
-        const bal = acc.equity > 0 ? acc.equity : acc.balance
-        const modeText = acc.mode === 'auto' ? 'Auto' : 'Manual'
-        return {
-          value: acc.id,
-          label: acc.label || acc.external_account_id || acc.broker_type,
-          description:
-            bal > 0
-              ? `${acc.broker_type.toUpperCase()} · ${formatMoney(bal, acc.currency)}`
-              : acc.broker_type.toUpperCase(),
-          badge: modeText,
-          statusDot: accDot,
-        }
-      }),
-    [accounts],
-  )
-
   return (
     <Card className="border-border/80 bg-card">
-      <CardContent className="flex flex-col gap-3 p-3.5">
+      <CardContent className="flex flex-col gap-2.5 p-3.5">
         {/* Baris 1: Pemilih Akun pakai Dropdown global */}
         <Dropdown
           ariaLabel="Pilih akun broker dashboard"
@@ -146,9 +140,9 @@ function MobileAccountSummaryCard({
           size="lg"
         />
 
-        {/* Baris 2: Status, Saldo, Mode */}
+        {/* Baris 2: Status, Mode, Saldo, & Atur Akun (kuota harian ada di kartu KPI) */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span
               className={cn(
                 'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold',
@@ -166,28 +160,20 @@ function MobileAccountSummaryCard({
             </span>
           </div>
 
-          {balanceValue > 0 && (
-            <span className="font-mono text-sm font-bold text-foreground tabular-nums">
-              {formatMoney(balanceValue, selectedAccount.currency)}
-            </span>
-          )}
-        </div>
-
-        {/* Baris 3: Kuota Harian (1 tempat saja di seluruh Dashboard mobile) + Atur */}
-        <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs">
-          <span className="text-muted-foreground tabular-nums">
-            Kuota hari ini:{' '}
-            <strong className="font-semibold text-foreground">
-              {usedTrades}/{maxTrades} trade
-            </strong>
-          </span>
-          <Link
-            to={`/akun/${selectedAccount.id}`}
-            className="-mr-1.5 inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-foreground transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-secondary/60 active:scale-[0.97]"
-          >
-            Atur Akun
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </Link>
+          <div className="flex items-center gap-2">
+            {balanceValue > 0 && (
+              <span className="font-mono text-sm font-bold text-foreground tabular-nums">
+                {formatMoney(balanceValue, selectedAccount.currency)}
+              </span>
+            )}
+            <Link
+              to={`/akun/${selectedAccount.id}`}
+              className="-mr-1.5 inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-foreground transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-secondary/60 active:scale-[0.97]"
+            >
+              Atur
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
 
         {showRiskWarning && (
@@ -204,104 +190,6 @@ function MobileAccountSummaryCard({
             </span>
           </div>
         )}
-      </CardContent>
-    </Card>
-  )
-}
-
-function MobileSignalStatusCard() {
-  const { data: signals } = useSignals(50)
-  const { data: subscriptions } = useSubscriptions()
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  const actionable = useMemo(() => findActionableSignals(signals, nowMs), [signals, nowMs])
-  const top = actionable[0]
-
-  useEffect(() => {
-    const nextExp = nextActionableExpiryMs(actionable)
-    if (nextExp == null) return
-    const remaining = nextExp - Date.now()
-    const delay = remaining > 0 ? remaining + 1_000 : 0
-    if (delay > 2_147_483_647) return
-    const id = window.setTimeout(() => setNowMs(Date.now()), delay)
-    return () => window.clearTimeout(id)
-  }, [actionable])
-
-  const watchedCount = useMemo(() => {
-    const seen = new Set<string>()
-    for (const sub of subscriptions ?? []) {
-      if (sub.symbol && sub.is_active) seen.add(sub.symbol.toUpperCase())
-    }
-    return seen.size
-  }, [subscriptions])
-
-  if (!top) {
-    return (
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-card px-3.5 py-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground">
-            <Radio className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-foreground">Belum ada sinyal siap entry</p>
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">
-              {watchedCount > 0
-                ? `Sistem sedang memantau ${watchedCount} pair.`
-                : 'Tambahkan pair agar radar mulai memantau.'}
-            </p>
-          </div>
-        </div>
-        <Link
-          to={watchedCount > 0 ? '/sinyal' : '/sinyal?watchlist=1'}
-          className="-mr-1 inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-foreground transition-[transform,background-color] duration-150 ease-[var(--ease-out)] hover:bg-secondary/60 active:scale-[0.97]"
-        >
-          {watchedCount > 0 ? 'Radar' : 'Atur'}
-          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
-      </div>
-    )
-  }
-
-  const cycle = namaTimeCycle(top.strategy_version, top.htf, top.ltf)
-  const isBuy = top.direction === 'BUY'
-
-  return (
-    <Card className="border-emerald-500/45 bg-emerald-500/[0.06]">
-      <CardContent className="flex flex-col gap-3 p-3.5">
-        <div className="flex items-start gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
-            <BellRing className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[11px] font-semibold text-white">
-                Siap Entry
-              </span>
-              <span className="text-sm font-bold text-foreground">{top.symbol}</span>
-              <span
-                className={cn(
-                  'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[11px] font-bold',
-                  isBuy
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
-                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-400',
-                )}
-              >
-                {top.direction}
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {actionable.length > 1
-                ? `${actionable.length} sinyal siap entry sekarang (${cycle} dan lainnya).`
-                : `Konfirmasi terpenuhi pada ${cycle}.`}
-            </p>
-          </div>
-        </div>
-
-        <Button asChild className="h-11 w-full gap-1.5 text-sm font-semibold">
-          <Link to={`/sinyal?pair=${encodeURIComponent(top.symbol)}`}>
-            Lihat & Eksekusi
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
-        </Button>
       </CardContent>
     </Card>
   )
@@ -488,17 +376,21 @@ export function DashboardMobileView({
       {/* 3. Progres Penyiapan Akun (hanya tampil kalau belum selesai) */}
       <DashboardOnboardingWidget onOpenOnboarding={onOpenOnboarding} />
 
-      {/* 4. Status Sinyal Hari Ini (selalu ada jawaban di layar pertama) */}
-      <MobileSignalStatusCard />
-
-      {/* 5. Kartu Performa Gabungan (P/L + R + Win Rate + Kurva; tanpa duplikasi 4 kartu KPI) */}
+      {/* 4. 4 Kartu KPI 2x2 (P/L Hari Ini, Win Rate 30H, Posisi Aktif, Pasar & Limit) */}
       <div data-tour="dashboard-summary">
-        <PerformanceCurveCard
+        <DashboardKpiStrip
           accountId={selectedAccount?.id}
-          accountCurrency={selectedAccount?.currency}
+          account={selectedAccount}
           mobileCompact
         />
       </div>
+
+      {/* 5. Kartu Kurva Performa (7H / 30H / Semua) */}
+      <PerformanceCurveCard
+        accountId={selectedAccount?.id}
+        accountCurrency={selectedAccount?.currency}
+        mobileCompact
+      />
 
       {/* 6. Radar Terkini (maks 3 terbaru, bahasa awam) */}
       <div data-tour="dashboard-radar">

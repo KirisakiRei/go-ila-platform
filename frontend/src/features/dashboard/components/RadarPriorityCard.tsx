@@ -90,7 +90,7 @@ export function RadarPriorityCard({ mobileCompact = false }: { mobileCompact?: b
                   }}
                 >
                   <Link
-                    to={`/sinyal?pair=${encodeURIComponent(item.symbol)}`}
+                    to={`/sinyal?pair=${encodeURIComponent(item.symbol)}&strategy=${encodeURIComponent(item.strategy)}`}
                     className={cn(
                       'group flex items-center justify-between gap-2.5 rounded-xl border p-3 transition-[transform,border-color,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.98] sm:gap-3',
                       item.ready

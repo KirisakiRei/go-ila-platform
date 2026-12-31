@@ -281,6 +281,7 @@ export function buildRadarHighlights(
   // Dedupe per slot (symbol + strategy + HTF + LTF) dengan menyimpan update terbaru.
   const latestBySlot = new Map<string, Signal>()
   for (const sig of signals ?? []) {
+    if (sig.is_watched === false) continue
     const sym = (sig.symbol || '').toUpperCase()
     if (!sym) continue
     if (activeSet && !activeSet.has(sym)) continue
@@ -373,19 +374,34 @@ export function labelTahapAwam(ready: boolean, stepCount: number): string {
   return 'Memantau'
 }
 
-/** Sinyal aktif yang sudah siap entry / butuh tindakan pengguna dan belum melewati batas kedaluwarsa. */
+/** Sinyal aktif yang sedang dipantau user, siap entry, belum kedaluwarsa, dan terpisah per (pair, strategi, cycle). */
 export function findActionableSignals(
   signals: Signal[] | undefined,
   nowMs: number = Date.now(),
 ): Signal[] {
-  return (signals ?? [])
+  const candidates = (signals ?? [])
     .filter((s) => {
+      if (s.is_watched === false) return false
       const st = (s.status || '').toUpperCase()
       if (st !== 'READY_TO_ENTRY' && st !== 'OPPORTUNITY') return false
       const exp = Date.parse(s.expires_at)
       return Number.isFinite(exp) && exp > nowMs
     })
-    .sort((a, b) => signalUpdatedMs(b) - signalUpdatedMs(a))
+    .sort((a, b) => {
+      const aRadar = (a.signal_id || '').startsWith('status-') ? 1 : 0
+      const bRadar = (b.signal_id || '').startsWith('status-') ? 1 : 0
+      if (aRadar !== bRadar) return aRadar - bRadar
+      if (a.can_confirm !== b.can_confirm) return a.can_confirm ? -1 : 1
+      return signalUpdatedMs(b) - signalUpdatedMs(a)
+    })
+
+  const bySlot = new Map<string, Signal>()
+  for (const sig of candidates) {
+    const key = `${(sig.symbol || '').toUpperCase()}|${sig.strategy_version}|${normTF(sig.htf)}|${normTF(sig.ltf)}`
+    if (!bySlot.has(key)) bySlot.set(key, sig)
+  }
+
+  return Array.from(bySlot.values()).sort((a, b) => signalUpdatedMs(b) - signalUpdatedMs(a))
 }
 
 /** Timestamp kedaluwarsa paling awal di antara sinyal actionable aktif untuk penjadwalan timer tunggal. */

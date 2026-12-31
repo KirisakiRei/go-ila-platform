@@ -135,11 +135,6 @@ export function PerformanceCurveCard({
               <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
                 {summary.count} trade
               </span>
-              {mobileCompact && summary.winRate !== null && (
-                <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground tabular-nums">
-                  Win Rate {summary.winRate}%
-                </span>
-              )}
             </div>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span

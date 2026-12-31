@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, useReducedMotion } from 'framer-motion'
-import { AlertTriangle, ArrowRight, BellRing, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowRight, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
 import {
   Button,
   Card,
@@ -14,7 +14,7 @@ import {
   type StatusState,
 } from '@/components/ui'
 import { useAuthContext } from '@/features/auth/hooks/use-auth'
-import { useAccounts, usePositions, useSignals, useSystemStatus } from '@/lib/queries'
+import { useAccounts, usePositions, useSystemStatus } from '@/lib/queries'
 import { formatDateTime, formatMoney, formatR } from '@/lib/format'
 import { tierDailyTradeWarnAt } from '@/lib/tier'
 import { cn } from '@/lib/utils'
@@ -31,12 +31,7 @@ import { RadarPriorityCard } from '@/features/dashboard/components/RadarPriority
 import { BrokerStatusCard } from '@/features/dashboard/components/BrokerStatusCard'
 import { brokerDisplayName } from '@/features/accounts/components/ConnectorHealthBadge'
 import { LaunchPromoClaimCard } from '@/features/dashboard/components/LaunchPromoClaimCard'
-import {
-  EASE_OUT,
-  findActionableSignals,
-  namaTimeCycle,
-  nextActionableExpiryMs,
-} from '@/features/dashboard/lib/dashboard-metrics'
+import { EASE_OUT } from '@/features/dashboard/lib/dashboard-metrics'
 export { POSISI_LIMIT_DASHBOARD }
 
 const WELCOME_SUBTITLES = [
@@ -46,66 +41,6 @@ const WELCOME_SUBTITLES = [
   'Satu setup presisi lebih bernilai dari banyak entri terburu-buru.',
   'Fokus pada proses dan manajemen risiko hari ini.',
 ] as const
-
-function ActionableSignalBanner() {
-  const reduceMotion = useReducedMotion()
-  const { data: signals } = useSignals(50)
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  const actionable = useMemo(() => findActionableSignals(signals, nowMs), [signals, nowMs])
-  const top = actionable[0]
-
-  useEffect(() => {
-    const nextExp = nextActionableExpiryMs(actionable)
-    if (nextExp == null) return
-    const remaining = nextExp - Date.now()
-    const delay = remaining > 0 ? remaining + 1_000 : 0
-    if (delay > 2_147_483_647) return
-    const id = window.setTimeout(() => setNowMs(Date.now()), delay)
-    return () => window.clearTimeout(id)
-  }, [actionable])
-
-  if (!top) return null
-
-  const cycle = namaTimeCycle(top.strategy_version, top.htf, top.ltf)
-  const isSell = top.direction === 'SELL'
-
-  return (
-    <motion.div
-      initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.22, ease: EASE_OUT }}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/[0.08] px-3.5 py-2.5 sm:px-4 sm:py-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-400 sm:h-8 sm:w-8">
-            <BellRing className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-xs font-bold text-foreground">
-              Siap Entry: {top.symbol} {top.direction} ·{' '}
-              <span className="font-mono">
-                {top.strategy_version === 'ila-2.0'
-                  ? `${cycle} (${isSell ? '-CISD' : '+CISD'})`
-                  : `ILA 3.0 (${top.htf} → ${top.ltf})`}
-              </span>
-            </p>
-            <p className="truncate text-[11px] text-muted-foreground sm:text-[11.5px]">
-              {actionable.length > 1
-                ? `${actionable.length} sinyal siap entry aktif sekarang.`
-                : top.summary || 'Konfirmasi LTF CISD terpenuhi dalam Time Cycle aktif.'}
-            </p>
-          </div>
-        </div>
-        <Button asChild size="sm" className="h-7 shrink-0 gap-1 px-2.5 text-[11px] active:scale-[0.97] sm:h-8 sm:px-3 sm:text-xs">
-          <Link to={`/sinyal?pair=${encodeURIComponent(top.symbol)}`}>
-            Buka
-            <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-          </Link>
-        </Button>
-      </div>
-    </motion.div>
-  )
-}
 
 function RecentPositionsCard({
   accountId,
@@ -470,9 +405,6 @@ export default function DashboardPage() {
         <div className="hidden lg:block">
           <OnboardingCard />
         </div>
-
-        {/* Banner Aksi Cepat — hanya muncul bila ada sinyal READY_TO_ENTRY */}
-        <ActionableSignalBanner />
 
         {/* Peringatan risiko overtrading (khusus Ultimate saat masuk trade ke-3+) */}
         {showUltimateRiskWarning && (

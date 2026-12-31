@@ -112,7 +112,9 @@ export function CallEntryAlertBanner({
   const readyCandidates = useMemo(
     () =>
       signals.filter(
-        (s) => s.status === 'READY_TO_ENTRY' || s.status === 'OPPORTUNITY',
+        (s) =>
+          s.is_watched !== false &&
+          (s.status === 'READY_TO_ENTRY' || s.status === 'OPPORTUNITY'),
       ),
     [signals],
   )

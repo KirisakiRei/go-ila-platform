@@ -1,27 +1,38 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { notificationApi } from '@/lib/auth-api'
-import { usePositions } from '@/lib/queries'
+import { usePositions, useSignals } from '@/lib/queries'
 import { formatMoney, formatNumber, formatPrice, formatR } from '@/lib/format'
 import { priceDigits } from '@/lib/pricePrecision'
 import { resolveCycleShortName } from '@/features/signals/lib/signal-slots'
-import type { Position } from '@/types/api'
+import {
+  findActionableSignals,
+  namaTimeCycle,
+  nextActionableExpiryMs,
+} from '@/features/dashboard/lib/dashboard-metrics'
+import type { Position, Signal, StrategyVersion } from '@/types/api'
 
 const NOTIF_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 const MAX_NOTIF_ITEMS = 15
 export const DISMISSED_NOTIF_QUERY_KEY = ['me', 'notifications', 'dismissed'] as const
 
+export type TradeNotifKind = 'SIGNAL_READY' | 'OPEN' | 'CLOSED_TP' | 'CLOSED_SL'
+
 export type TradeNotifItem = {
   eventKey: string
-  positionId: string
+  positionId?: string
+  signalId?: string
   symbol: string
+  strategyVersion?: StrategyVersion
   cycle: string | null
   direction: Position['direction']
-  kind: 'OPEN' | 'CLOSED_TP' | 'CLOSED_SL'
+  kind: TradeNotifKind
   title: string
   detail: string
+  targetUrl: string
   occurredAt: string
   occurredMs: number
+  expiresAt?: string
 }
 
 export function formatRelativeTime(iso: string): string {
@@ -35,6 +46,55 @@ export function formatRelativeTime(iso: string): string {
   if (diffHr < 24) return `${diffHr} jam lalu`
   const diffDay = Math.floor(diffHr / 24)
   return `${diffDay} hari lalu`
+}
+
+function buildSignalTargetUrl(sig: Signal): string {
+  const qs = new URLSearchParams()
+  qs.set('pair', sig.symbol)
+  if (sig.strategy_version) qs.set('strategy', sig.strategy_version)
+  if (sig.htf && sig.ltf) qs.set('slot', `${sig.htf.toUpperCase()}-${sig.ltf.toUpperCase()}`)
+  return `/sinyal?${qs.toString()}`
+}
+
+export function buildSignalNotifications(
+  signals: Signal[] | undefined,
+  dismissed: Set<string>,
+  nowMs: number = Date.now(),
+): TradeNotifItem[] {
+  const active = findActionableSignals(signals, nowMs)
+  const items: TradeNotifItem[] = []
+
+  for (const sig of active) {
+    // Batasi ke 96 karakter mengikuti kolom user_notification_dismissal.event_key.
+    const eventKey = `signal:${sig.signal_id}`.slice(0, 96)
+    if (dismissed.has(eventKey)) continue
+
+    const occurredAt = sig.updated_at || sig.published_at
+    const parsedMs = new Date(occurredAt).getTime()
+    const occurredMs = Number.isFinite(parsedMs) ? parsedMs : nowMs
+    const isOpp = (sig.status || '').toUpperCase() === 'OPPORTUNITY'
+    const direction: Position['direction'] = sig.direction === 'SELL' ? 'SELL' : 'BUY'
+    const cycle = namaTimeCycle(sig.strategy_version, sig.htf, sig.ltf)
+    const tfPair = sig.htf && sig.ltf ? `${sig.htf} → ${sig.ltf}` : null
+
+    items.push({
+      eventKey,
+      signalId: sig.signal_id,
+      symbol: sig.symbol,
+      strategyVersion: sig.strategy_version,
+      cycle,
+      direction,
+      kind: 'SIGNAL_READY',
+      title: isOpp ? `Peluang Entry · ${direction}` : `Siap Entry · ${direction}`,
+      detail: tfPair ? `${cycle} (${tfPair})` : cycle,
+      targetUrl: buildSignalTargetUrl(sig),
+      occurredAt,
+      occurredMs,
+      expiresAt: sig.expires_at,
+    })
+  }
+
+  return items
 }
 
 export function buildTradeNotifications(
@@ -79,11 +139,13 @@ export function buildTradeNotifications(
       eventKey,
       positionId: pos.id,
       symbol: pos.symbol,
+      strategyVersion: pos.strategy_version,
       cycle,
       direction: pos.direction,
       kind: pos.status,
       title,
       detail,
+      targetUrl: `/posisi/order/${encodeURIComponent(pos.id)}`,
       occurredAt,
       occurredMs,
     })
@@ -96,6 +158,8 @@ export function buildTradeNotifications(
 export function useTradeNotifications(limit = MAX_NOTIF_ITEMS) {
   const queryClient = useQueryClient()
   const { data: positions, isLoading: loadingPositions } = usePositions(Math.max(30, limit))
+  const { data: signals } = useSignals(50)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const {
     data: dismissedData,
     isLoading: loadingDismissed,
@@ -135,9 +199,35 @@ export function useTradeNotifications(limit = MAX_NOTIF_ITEMS) {
   )
 
   const dismissedReady = dismissedData !== undefined || dismissedError
-  const items = useMemo(
+
+  const activeSignals = useMemo(
+    () => findActionableSignals(signals, nowMs),
+    [signals, nowMs],
+  )
+
+  useEffect(() => {
+    const nextExp = nextActionableExpiryMs(activeSignals)
+    if (nextExp == null) return
+    const remaining = nextExp - Date.now()
+    const delay = remaining > 0 ? remaining + 1_000 : 0
+    if (delay > 2_147_483_647) return
+    const id = window.setTimeout(() => setNowMs(Date.now()), delay)
+    return () => window.clearTimeout(id)
+  }, [activeSignals])
+
+  const signalItems = useMemo(
+    () => (dismissedReady ? buildSignalNotifications(activeSignals, dismissedSet, nowMs) : []),
+    [dismissedReady, activeSignals, dismissedSet, nowMs],
+  )
+
+  const tradeItems = useMemo(
     () => (dismissedReady ? buildTradeNotifications(positions, dismissedSet, limit) : []),
     [dismissedReady, positions, dismissedSet, limit],
+  )
+
+  const items = useMemo(
+    () => [...signalItems, ...tradeItems].slice(0, Math.max(limit, signalItems.length)),
+    [signalItems, tradeItems, limit],
   )
 
   const dismissKeys = (keys: string[]) => {
@@ -147,6 +237,7 @@ export function useTradeNotifications(limit = MAX_NOTIF_ITEMS) {
 
   return {
     items,
+    readySignalCount: signalItems.length,
     hasUnread: items.length > 0,
     isLoading: loadingPositions || loadingDismissed,
     dismissKeys,

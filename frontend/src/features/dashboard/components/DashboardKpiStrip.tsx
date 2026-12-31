@@ -21,9 +21,11 @@ import type { BrokerAccount } from '@/types/api'
 export function DashboardKpiStrip({
   accountId,
   account,
+  mobileCompact = false,
 }: {
   accountId?: string
   account?: BrokerAccount | null
+  mobileCompact?: boolean
 } = {}) {
   const { user } = useAuthContext()
   const reduceMotion = useReducedMotion()
@@ -73,22 +75,18 @@ export function DashboardKpiStrip({
     : null
 
   const cardMotion = (index: number) =>
-    reduceMotion
-      ? { initial: { opacity: 0 }, animate: { opacity: 1 }, transition: { duration: 0.16 } }
+    reduceMotion || mobileCompact
+      ? { initial: false, animate: { opacity: 1 }, transition: { duration: 0.14 } }
       : {
           initial: { opacity: 0, y: 8 },
           animate: { opacity: 1, y: 0 },
           transition: { duration: 0.24, delay: index * 0.045, ease: EASE_OUT },
         }
 
-  const primaryR = adaClosedHariIni ? rHariIni : curve30d.totalR
-  const primaryPnL = adaClosedHariIni ? plHariIni : curve30d.totalPnL
-  const hasPrimaryValue = adaClosedHariIni || curve30d.count > 0
-  const primaryDisplay = resolveDisplayCurrency(
-    adaClosedHariIni ? closedHariIni : curve30d.points,
-    account?.currency,
-  )
-  const primaryTone = !hasPrimaryValue
+  const primaryR = adaClosedHariIni ? rHariIni : 0
+  const primaryPnL = adaClosedHariIni ? plHariIni : 0
+  const primaryDisplay = resolveDisplayCurrency(closedHariIni, account?.currency)
+  const primaryTone = !adaClosedHariIni
     ? 'text-muted-foreground'
     : primaryR > 0 || (!primaryDisplay.mixed && primaryPnL > 0)
       ? 'text-emerald-600 dark:text-emerald-400'
@@ -96,34 +94,46 @@ export function DashboardKpiStrip({
         ? 'text-rose-600 dark:text-rose-400'
         : 'text-foreground'
 
+  const marketDotClass =
+    pasar.state === 'OPEN'
+      ? 'bg-emerald-500'
+      : pasar.state === 'ROLLOVER'
+        ? 'bg-amber-500'
+        : 'bg-muted-foreground/50'
+
   return (
     <div className="grid grid-cols-2 gap-2.5 sm:gap-4 xl:grid-cols-4">
-      {/* 1. P/L & R */}
+      {/* 1. P/L & R Hari Ini */}
       <motion.div {...cardMotion(0)}>
         <Card className="h-full border-border/80 bg-card/95 transition-colors duration-150 hover:border-foreground/25">
           <CardContent className="flex h-full min-w-0 flex-col justify-between p-3 sm:p-4">
             <div className="flex items-center justify-between gap-1.5">
               <span className="truncate text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-[11px]">
-                {adaClosedHariIni ? 'P/L Hari Ini' : 'Performa 30H'}
+                P/L Hari Ini
               </span>
-              {primaryR < 0 ? (
+              {adaClosedHariIni && primaryR < 0 ? (
                 <TrendingDown className="h-3.5 w-3.5 shrink-0 text-rose-500 sm:h-4 sm:w-4" />
               ) : (
-                <TrendingUp className="h-3.5 w-3.5 shrink-0 text-emerald-500 sm:h-4 sm:w-4" />
+                <TrendingUp
+                  className={cn(
+                    'h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4',
+                    adaClosedHariIni && primaryR > 0 ? 'text-emerald-500' : 'text-muted-foreground',
+                  )}
+                />
               )}
             </div>
             <div className="mt-1.5 sm:mt-2">
               <p className={cn('truncate font-mono text-lg font-bold tabular-nums tracking-tight sm:text-xl', primaryTone)}>
-                {hasPrimaryValue ? formatR(primaryR) : '0,00R'}
+                {adaClosedHariIni ? formatR(primaryR) : '0,00R'}
               </p>
               <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-muted-foreground sm:text-xs">
                 <span
                   className={cn(
                     'truncate font-mono font-semibold tabular-nums',
-                    primaryDisplay.mixed ? 'text-muted-foreground' : primaryTone,
+                    !adaClosedHariIni || primaryDisplay.mixed ? 'text-muted-foreground' : primaryTone,
                   )}
                 >
-                  {!hasPrimaryValue
+                  {!adaClosedHariIni
                     ? 'Belum ada tutup'
                     : primaryDisplay.mixed
                       ? 'Multi mata uang'
@@ -196,7 +206,7 @@ export function DashboardKpiStrip({
                         .slice(0, 2)
                         .map((p) => `${p.symbol} ${p.direction}`)
                         .join(' · ')
-                    : 'Pantau LTF CISD'}
+                    : 'Belum ada posisi'}
                 </p>
               </div>
             </CardContent>
@@ -210,16 +220,10 @@ export function DashboardKpiStrip({
           <CardContent className="flex h-full min-w-0 flex-col justify-between p-3 sm:p-4">
             <div className="flex items-center justify-between gap-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
-                <StatusDot
-                  state={
-                    pasar.state === 'OPEN'
-                      ? 'online'
-                      : pasar.state === 'ROLLOVER'
-                        ? 'pending'
-                        : 'offline'
-                  }
-                  label={pasar.label}
-                />
+                <span className="inline-flex shrink-0 items-center">
+                  <span className={cn('block h-2 w-2 rounded-full', marketDotClass)} aria-hidden="true" />
+                  <span className="sr-only">{pasar.label}</span>
+                </span>
                 <span className="truncate text-[10.5px] font-semibold uppercase tracking-wider text-foreground sm:text-[11px]">
                   {pasar.label}
                 </span>

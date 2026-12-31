@@ -146,6 +146,19 @@ export default function SignalsPage() {
     strategyParam === 'ila-3.0' ? 'ila-3.0' : 'ila-2.0',
   )
   const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(() => slotParam || null)
+
+  // Sinkronkan tab strategi & cycle saat user membuka tautan langsung dari notifikasi header.
+  const navQueryKey = `${pairParam ?? ''}|${strategyParam ?? ''}|${slotParam ?? ''}`
+  const [prevNavQueryKey, setPrevNavQueryKey] = useState(navQueryKey)
+  if (navQueryKey !== prevNavQueryKey) {
+    setPrevNavQueryKey(navQueryKey)
+    if (strategyParam === 'ila-3.0' || strategyParam === 'ila-2.0') {
+      setActiveStrategyFilter(strategyParam)
+    }
+    if (slotParam) {
+      setSelectedSlotKey(slotParam)
+    }
+  }
   const [historyOpen, setHistoryOpen] = useState(true)
   const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false)
   const [drawerInitialCycle, setDrawerInitialCycle] = useState<{ htf: string; ltf: string } | null>(null)

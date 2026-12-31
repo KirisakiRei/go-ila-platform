@@ -89,6 +89,7 @@ type SignalResponse struct {
 	// agar tidak tampak macet pada waktu terbit pertama.
 	UpdatedAt          time.Time `json:"updated_at"`
 	ExpiresAt          time.Time `json:"expires_at"`
+	IsWatched          bool      `json:"is_watched"`
 	CanConfirm         bool      `json:"can_confirm"`
 	EligibleAccountIDs []string  `json:"eligible_account_ids,omitempty"`
 	ExecutedAccountIDs []string  `json:"executed_account_ids,omitempty"`

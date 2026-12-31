@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Bell, CheckCheck, Settings, TrendingDown, TrendingUp, X } from 'lucide-react'
+import { Bell, BellRing, CheckCheck, Settings, TrendingDown, TrendingUp, X } from 'lucide-react'
 import { Button, Skeleton } from '@/components/ui'
 import {
   formatRelativeTime,
@@ -13,10 +13,11 @@ import { cn } from '@/lib/utils'
 
 const EASE_OUT: [number, number, number, number] = [0.23, 1, 0.32, 1]
 
-type NotifFilter = 'all' | 'OPEN' | 'CLOSED_TP' | 'CLOSED_SL'
+type NotifFilter = 'all' | 'SIGNAL_READY' | 'OPEN' | 'CLOSED_TP' | 'CLOSED_SL'
 
 const FILTER_OPTIONS: ReadonlyArray<{ id: NotifFilter; label: string }> = [
   { id: 'all', label: 'Semua' },
+  { id: 'SIGNAL_READY', label: 'Siap Entry' },
   { id: 'CLOSED_TP', label: 'Profit' },
   { id: 'CLOSED_SL', label: 'Stop Loss' },
   { id: 'OPEN', label: 'Eksekusi' },
@@ -49,7 +50,7 @@ export default function NotificationsInboxPage() {
 
   const handleOpenItem = (item: TradeNotifItem) => {
     dismissKeys([item.eventKey])
-    navigate(`/posisi/order/${encodeURIComponent(item.positionId)}`)
+    navigate(item.targetUrl)
   }
 
   return (
@@ -97,8 +98,8 @@ export default function NotificationsInboxPage() {
             </p>
             <p className="mt-0.5 text-sm text-muted-foreground">
               {hasUnread
-                ? `${items.length} pembaruan posisi menunggu dilihat.`
-                : 'Semua pembaruan posisi sudah terbaca.'}
+                ? `${items.length} pembaruan sinyal & posisi menunggu dilihat.`
+                : 'Semua pembaruan sinyal & posisi sudah terbaca.'}
             </p>
           </div>
 
@@ -166,7 +167,7 @@ export default function NotificationsInboxPage() {
             <p className="mt-1 max-w-[30ch] text-xs leading-relaxed text-muted-foreground">
               {hasUnread
                 ? 'Coba pilih kategori lain untuk melihat pembaruan aktivitas trading Anda.'
-                : 'Eksekusi order, pencapaian Take Profit, dan Stop Loss terbaru akan tampil di halaman ini.'}
+                : 'Sinyal siap entry, eksekusi order, pencapaian Take Profit, dan Stop Loss terbaru akan tampil di halaman ini.'}
             </p>
             {hasUnread ? (
               <Button
@@ -190,13 +191,21 @@ export default function NotificationsInboxPage() {
           <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border border-border bg-card">
             <AnimatePresence initial={false}>
               {filteredItems.map((item) => {
-                const tone =
-                  item.kind === 'CLOSED_TP'
+                const isSignal = item.kind === 'SIGNAL_READY'
+                const tone = isSignal
+                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+                  : item.kind === 'CLOSED_TP'
                     ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
                     : item.kind === 'CLOSED_SL'
                       ? 'bg-rose-500/12 text-rose-700 dark:text-rose-400'
                       : 'bg-sky-500/12 text-sky-700 dark:text-sky-400'
-                const Icon = item.direction === 'BUY' ? TrendingUp : TrendingDown
+                const Icon = isSignal ? BellRing : item.direction === 'BUY' ? TrendingUp : TrendingDown
+                const strategyLabel =
+                  item.strategyVersion === 'ila-3.0'
+                    ? 'ILA 3.0'
+                    : item.strategyVersion === 'ila-2.0'
+                      ? 'ILA 2.0'
+                      : null
 
                 return (
                   <motion.li
@@ -206,7 +215,10 @@ export default function NotificationsInboxPage() {
                     animate={{ opacity: 1, y: 0 }}
                     exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
                     transition={{ duration: 0.16, ease: EASE_OUT }}
-                    className="relative flex items-start gap-3 px-4 py-4 transition-colors hover:bg-secondary/35 active:bg-secondary/50"
+                    className={cn(
+                      'relative flex items-start gap-3 px-4 py-4 transition-colors hover:bg-secondary/35 active:bg-secondary/50',
+                      isSignal && 'bg-amber-500/[0.04]',
+                    )}
                   >
                     <button
                       type="button"
@@ -226,7 +238,12 @@ export default function NotificationsInboxPage() {
                           <span className="text-sm font-bold tracking-tight text-foreground">
                             {item.symbol}
                           </span>
-                          {item.cycle && (
+                          {isSignal && strategyLabel && (
+                            <span className="rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-muted-foreground">
+                              {strategyLabel}
+                            </span>
+                          )}
+                          {!isSignal && item.cycle && (
                             <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground">
                               {item.cycle}
                             </span>

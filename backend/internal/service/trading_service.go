@@ -500,6 +500,7 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 			PublishedAt:     waktuTerjadi(signal),
 			UpdatedAt:       signal.UpdatedAt,
 			ExpiresAt:       signal.ExpiresAt,
+			IsWatched:       isSignalWatched(cycleFilters, signal),
 			Delayed:         delayed,
 		}
 
@@ -674,6 +675,19 @@ func (s *tradingService) loadActiveCycleFilters(ctx context.Context, userID stri
 		})
 	}
 	return out
+}
+
+func isSignalWatched(filters map[string][]activeCycleFilter, signal *model.Signal) bool {
+	if len(filters) == 0 || signal == nil || signal.Htf == "" || signal.Ltf == "" {
+		return false
+	}
+	list := filters[cycleFilterKey(signal.Symbol, signal.StrategyVersion, signal.Htf, signal.Ltf)]
+	for _, f := range list {
+		if model.MatchesCycleFilter(f.biasFilter, f.htfTypeFilter, signal.Direction, signal.HtfSweepJSON) {
+			return true
+		}
+	}
+	return false
 }
 
 func eligibleAccountsForSignal(filters map[string][]activeCycleFilter, signal *model.Signal) []string {

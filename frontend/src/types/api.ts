@@ -841,6 +841,8 @@ export type Signal = {
    */
   updated_at?: string
   expires_at: string
+  /** True bila (symbol, strategy, htf, ltf) sinyal aktif dipantau user. */
+  is_watched?: boolean
   can_confirm: boolean
   delayed: boolean
   /** Sinyal berada di luar kuota harian tier Free (harga diredaksi di server). */

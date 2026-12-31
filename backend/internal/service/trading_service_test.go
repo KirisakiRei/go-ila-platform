@@ -791,3 +791,68 @@ func TestSignalsTidakMenimpaStatusExpiredDenganUserSignalReady(t *testing.T) {
 		t.Fatalf("sigActive harus tetap READY_TO_ENTRY & CanConfirm=true, dapat %+v", got)
 	}
 }
+
+func TestSignalsMemisahkanIsWatchedAntaraILA2DanILA3(t *testing.T) {
+	now := time.Date(2026, 12, 31, 14, 0, 0, 0, time.UTC)
+
+	sigILA2 := newSignal("sig-ustec-ila2", now.Add(-2*time.Minute), now.Add(15*time.Minute))
+	sigILA2.Symbol = "USTEC"
+	sigILA2.StrategyVersion = "ila-2.0"
+	sigILA2.Htf, sigILA2.Ltf = "H1", "M5"
+	sigILA2.Status = model.SignalStatusReadyToEntry
+
+	sigILA3 := newSignal("sig-ustec-ila3", now.Add(-2*time.Minute), now.Add(15*time.Minute))
+	sigILA3.Symbol = "USTEC"
+	sigILA3.StrategyVersion = "ila-3.0"
+	sigILA3.Htf, sigILA3.Ltf = "H4", "M15"
+	sigILA3.Status = model.SignalStatusReadyToEntry
+
+	radarILA3 := newSignal("status-USTEC-H4-M15-ila3", now.Add(-1*time.Minute), now.Add(time.Hour))
+	radarILA3.Symbol = "USTEC"
+	radarILA3.StrategyVersion = "ila-3.0"
+	radarILA3.Htf, radarILA3.Ltf = "H4", "M15"
+	radarILA3.Status = model.SignalStatusWaitILA3CISD
+
+	accounts := &fakeStrategyLister{
+		accounts: []model.BrokerAccount{
+			{Base: model.Base{ID: "acct-1"}, UserID: userIDTest, BrokerType: "mt5", Mode: "auto", IsActive: true},
+		},
+	}
+	// User hanya memantau USTEC pada ILA 2.0 (H1/M5); semua cycle ILA 3.0 OFF.
+	tfRepo := &fakeTimeframeRepo{
+		rows: []model.AccountPairTimeframe{
+			{BrokerAccountID: "acct-1", UserID: userIDTest, Symbol: "USTEC", Strategy: "ila-2.0", Htf: "H1", Ltf: "M5", IsWatch: true},
+			{BrokerAccountID: "acct-1", UserID: userIDTest, Symbol: "USTEC", Strategy: "ila-3.0", Htf: "H4", Ltf: "M15", IsWatch: false},
+		},
+	}
+
+	users := newFakeUserRepo()
+	users.users["u1@contoh.id"] = newTestUser("pioneer")
+	svc := NewTradingService(
+		users,
+		&fakeSignalLister{signals: []model.Signal{sigILA2, sigILA3}, radar: []model.Signal{radarILA3}},
+		&fakePositionLister{},
+		&fakeUserSignalReader{status: map[string]*model.UserSignal{}},
+	).WithTimeframeFilter(tfRepo, accounts)
+	svc.clock = func() time.Time { return now }
+
+	list, err := svc.Build().Signals(context.Background(), userIDTest, 20)
+	if err != nil {
+		t.Fatalf("Signals: %v", err)
+	}
+
+	byID := make(map[string]dto.SignalResponse, len(list))
+	for _, item := range list {
+		byID[item.SignalID] = item
+	}
+
+	if got := byID[sigILA2.SignalID]; !got.IsWatched || !got.CanConfirm {
+		t.Fatalf("sigILA2 yang dipantau harus IsWatched=true & CanConfirm=true, dapat %+v", got)
+	}
+	if got := byID[sigILA3.SignalID]; got.IsWatched || got.CanConfirm {
+		t.Fatalf("sigILA3 yang OFF harus IsWatched=false & CanConfirm=false, dapat %+v", got)
+	}
+	if got, ok := byID[radarILA3.SignalID]; ok && got.IsWatched {
+		t.Fatalf("radarILA3 yang OFF harus IsWatched=false, dapat %+v", got)
+	}
+}

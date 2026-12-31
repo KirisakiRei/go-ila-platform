@@ -16,7 +16,9 @@ import { RadarPriorityCard } from '@/features/dashboard/components/RadarPriority
 import { DashboardMobileView } from '@/pages/components/DashboardMobileView'
 import * as queries from '@/lib/queries'
 import { accountFlowApi } from '@/lib/auth-api'
-import type { BrokerAccount, Position, Signal, Subscription } from '@/types/api'
+import { publicContentApi } from '@/lib/system-api'
+import { AuthContext } from '@/features/auth/auth-context'
+import type { BrokerAccount, Position, Signal, Subscription, User } from '@/types/api'
 
 function makePosition(over: Partial<Position> = {}): Position {
   return {
@@ -175,13 +177,50 @@ describe('dashboard-metrics', () => {
         expires_at: '',
       }),
       makeSignal({
+        signal_id: 'unwatched-ready',
+        symbol: 'USTEC',
+        strategy_version: 'ila-3.0',
+        status: 'READY_TO_ENTRY',
+        is_watched: false,
+        expires_at: '2026-12-31T10:15:00Z',
+      }),
+      makeSignal({
         signal_id: 'valid-ready',
         status: 'READY_TO_ENTRY',
+        is_watched: true,
         expires_at: '2026-12-31T10:15:00Z',
       }),
     ]
 
     expect(findActionableSignals(signals, now).map((s) => s.signal_id)).toEqual(['valid-ready'])
+  })
+
+  it('buildRadarHighlights mengecualikan sinyal dari strategi/cycle yang tidak dipantau (is_watched=false)', () => {
+    const signals: Signal[] = [
+      makeSignal({
+        signal_id: 'ustec-ila3-off',
+        symbol: 'USTEC',
+        strategy_version: 'ila-3.0',
+        status: 'WAIT_ILA3_CISD',
+        htf: 'H4',
+        ltf: 'M15',
+        is_watched: false,
+        updated_at: '2026-12-31T12:00:00Z',
+      }),
+      makeSignal({
+        signal_id: 'ustec-ila2-on',
+        symbol: 'USTEC',
+        strategy_version: 'ila-2.0',
+        status: 'WAIT_LTF_CISD',
+        htf: 'H1',
+        ltf: 'M5',
+        is_watched: true,
+        updated_at: '2026-12-31T11:00:00Z',
+      }),
+    ]
+
+    const highlights = buildRadarHighlights(signals, ['USTEC'])
+    expect(highlights.map((h) => h.signal?.signal_id)).toEqual(['ustec-ila2-on'])
   })
 
   it('buildSmoothCurvePath menghasilkan kurva cubic Bezier halus untuk >= 3 titik', () => {
@@ -337,28 +376,47 @@ describe('Komponen Dashboard Bento', () => {
       total_steps: 5,
     } as Awaited<ReturnType<typeof accountFlowApi.onboarding>>)
 
+    vi.spyOn(publicContentApi, 'status').mockResolvedValue({
+      market: { state: 'OPEN', label: 'Pasar Buka' },
+    } as unknown as Awaited<ReturnType<typeof publicContentApi.status>>)
+
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
 
     render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <DashboardMobileView
-            welcomeName="Ryan"
-            accounts={[account]}
-            selectedAccount={account}
-            onSelectAccount={vi.fn()}
-            onOpenOnboarding={vi.fn()}
-            showUltimateRiskWarning={false}
-            selectedUsedTrades={0}
-            selectedMaxTrades={3}
-          />
-        </MemoryRouter>
-      </QueryClientProvider>,
+      <AuthContext.Provider
+        value={{
+          user: { id: 'u1', tier: 'plus', role: 'user' } as User,
+          isAuthenticated: true,
+          isLoading: false,
+          signIn: vi.fn(),
+          signOut: vi.fn(),
+          refreshUser: vi.fn().mockResolvedValue(null),
+        }}
+      >
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter>
+            <DashboardMobileView
+              welcomeName="Ryan"
+              accounts={[account]}
+              selectedAccount={account}
+              onSelectAccount={vi.fn()}
+              onOpenOnboarding={vi.fn()}
+              showUltimateRiskWarning={false}
+              selectedUsedTrades={0}
+              selectedMaxTrades={3}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </AuthContext.Provider>,
     )
 
     // Muncul di selector akun + di item Posisi Terkini
     expect(screen.getAllByText('ILA SHOWCASE').length).toBeGreaterThanOrEqual(2)
+    // 4 Kartu KPI kembali tampil di mobile view dan banner kosong sinyal sudah dihapus
+    expect(screen.getByText('P/L Hari Ini')).toBeInTheDocument()
+    expect(screen.getByText('0,00R')).toBeInTheDocument()
+    expect(screen.queryByText('Belum ada sinyal siap entry')).not.toBeInTheDocument()
   })
 })
