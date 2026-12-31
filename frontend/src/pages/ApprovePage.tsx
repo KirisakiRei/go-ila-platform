@@ -109,6 +109,29 @@ export default function ApprovePage() {
     onError: (err) => setGalat(err instanceof ApiError ? err.message : 'Penolakan gagal.'),
   })
 
+  const defaultBrokerAccountId = data?.broker_account_id
+  const eligibleAccountIds = data?.eligible_account_ids
+
+  const eligibleAccounts = useMemo(() => {
+    const all = accountsQuery.data ?? []
+    if (!eligibleAccountIds || eligibleAccountIds.length === 0) return []
+    const idSet = new Set(eligibleAccountIds)
+    return sortEligibleAccounts(all.filter((acc) => acc.is_active && idSet.has(acc.id)))
+  }, [accountsQuery.data, eligibleAccountIds])
+
+  const effectiveSelection = useMemo(() => {
+    if (eligibleAccounts.length === 0) return ''
+    if (selectedAccountId === ALL_REMAINING_ACCOUNTS && eligibleAccounts.length > 1) {
+      return ALL_REMAINING_ACCOUNTS
+    }
+    if (selectedAccountId && eligibleAccounts.some((a) => a.id === selectedAccountId)) {
+      return selectedAccountId
+    }
+    return defaultBrokerAccountId && eligibleAccounts.some((a) => a.id === defaultBrokerAccountId)
+      ? defaultBrokerAccountId
+      : (eligibleAccounts[0]?.id ?? '')
+  }, [eligibleAccounts, selectedAccountId, defaultBrokerAccountId])
+
   if (isLoading) return <Skeleton className="h-64 w-full" />
 
   if (hasil) {
@@ -156,27 +179,6 @@ export default function ApprovePage() {
       </>
     )
   }
-
-  const eligibleAccounts = useMemo(() => {
-    const all = accountsQuery.data ?? []
-    const ids = data?.eligible_account_ids
-    if (!ids || ids.length === 0) return []
-    const idSet = new Set(ids)
-    return sortEligibleAccounts(all.filter((acc) => acc.is_active && idSet.has(acc.id)))
-  }, [accountsQuery.data, data?.eligible_account_ids])
-
-  const effectiveSelection = useMemo(() => {
-    if (eligibleAccounts.length === 0) return ''
-    if (selectedAccountId === ALL_REMAINING_ACCOUNTS && eligibleAccounts.length > 1) {
-      return ALL_REMAINING_ACCOUNTS
-    }
-    if (selectedAccountId && eligibleAccounts.some((a) => a.id === selectedAccountId)) {
-      return selectedAccountId
-    }
-    return data?.broker_account_id && eligibleAccounts.some((a) => a.id === data.broker_account_id)
-      ? data.broker_account_id
-      : (eligibleAccounts[0]?.id ?? '')
-  }, [eligibleAccounts, selectedAccountId, data?.broker_account_id])
 
   const selectedAccount = eligibleAccounts.find((a) => a.id === effectiveSelection)
   const isAllSelected = effectiveSelection === ALL_REMAINING_ACCOUNTS && eligibleAccounts.length > 1

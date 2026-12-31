@@ -11,6 +11,19 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim())
 })
 
+function normalizeAppPath(rawUrl) {
+  const isAppSubdomain = self.location.hostname.toLowerCase().startsWith('app.')
+  const fallback = isAppSubdomain ? '/dashboard' : '/app/dashboard'
+  if (typeof rawUrl !== 'string' || !rawUrl.startsWith('/')) {
+    return fallback
+  }
+  if (isAppSubdomain) {
+    if (rawUrl === '/app' || rawUrl === '/app/') return '/dashboard'
+    if (rawUrl.startsWith('/app/')) return rawUrl.slice(4)
+  }
+  return rawUrl
+}
+
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'ILA Platform',
@@ -35,10 +48,7 @@ self.addEventListener('push', (event) => {
     }
   }
 
-  const targetUrl =
-    typeof payload.url === 'string' && payload.url.startsWith('/')
-      ? payload.url
-      : '/app/dashboard'
+  const targetUrl = normalizeAppPath(payload.url)
 
   const showTask = self.registration.showNotification(payload.title || 'ILA Platform', {
     body: payload.body || '',
@@ -71,17 +81,17 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
 
-  const rawUrl = event.notification?.data?.url
-  const targetPath =
-    typeof rawUrl === 'string' && rawUrl.startsWith('/') ? rawUrl : '/app/dashboard'
+  const isAppSubdomain = self.location.hostname.toLowerCase().startsWith('app.')
+  const targetPath = normalizeAppPath(event.notification?.data?.url)
   const absoluteTarget = new URL(targetPath, self.location.origin).href
+  const clientPrefix = isAppSubdomain ? self.location.origin + '/' : self.location.origin + '/app'
 
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .then((windowClients) => {
         for (const client of windowClients) {
-          if (client.url.startsWith(self.location.origin + '/app') && 'focus' in client) {
+          if (client.url.startsWith(clientPrefix) && 'focus' in client) {
             return client
               .navigate(absoluteTarget)
               .catch(() => client)
