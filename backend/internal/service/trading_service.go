@@ -129,6 +129,7 @@ type tradingService struct {
 	signalSetups  SignalSetupReader
 	ila3UnderDev  func(ctx context.Context) bool
 	promoPairs    PromoPairRestrictionReader
+	launchAt      func(ctx context.Context) (time.Time, bool)
 }
 
 // NewTradingService membuat service tampilan trading.
@@ -205,6 +206,33 @@ func (b *TradingServiceBuilder) WithILA3UnderDev(fn func(ctx context.Context) bo
 func (b *TradingServiceBuilder) WithPromoPairRestriction(reader PromoPairRestrictionReader) *TradingServiceBuilder {
 	b.promoPairs = reader
 	return b
+}
+
+// WithLaunchAt memasang pembaca jadwal peluncuran resmi agar pendaftar
+// pre_register hanya melihat riwayat sinyal sejak waktu peluncuran.
+func (b *TradingServiceBuilder) WithLaunchAt(fn func(ctx context.Context) (time.Time, bool)) *TradingServiceBuilder {
+	b.launchAt = fn
+	return b
+}
+
+// userSignalHistoryCutoff menentukan batas bawah riwayat sinyal non-radar untuk user.
+// Admin dikecualikan agar tetap melihat riwayat penuh sesuai retensi; user baru
+// mulai bersih dari waktu daftar, sedangkan pendaftar pre_register mulai bersih
+// dari jadwal peluncuran resmi (max(CreatedAt, LaunchAt)).
+func (s *tradingService) userSignalHistoryCutoff(ctx context.Context, user *model.User) time.Time {
+	if user == nil {
+		return time.Time{}
+	}
+	if user.Role == "admin" || user.Role == "superadmin" {
+		return time.Time{}
+	}
+	cutoff := user.CreatedAt
+	if strings.EqualFold(strings.TrimSpace(user.RegistrationSource), model.RegistrationSourcePreRegister) && s.launchAt != nil {
+		if launchAt, ok := s.launchAt(ctx); ok && launchAt.After(cutoff) {
+			cutoff = launchAt
+		}
+	}
+	return cutoff
 }
 
 func (s *tradingService) canAccessILA3(ctx context.Context, user *model.User, now time.Time) bool {
@@ -316,6 +344,10 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 	// pada retensi riwayat tier tersebut, dan duplikat penerbitan ulang tidak
 	// menghabiskan jatah limit setup unik.
 	since := now.Add(-signalRetention(tier))
+	cutoff := s.userSignalHistoryCutoff(ctx, user)
+	if !cutoff.IsZero() && cutoff.After(since) {
+		since = cutoff
+	}
 	fetchLimit := limit * 3
 	if fetchLimit > 300 {
 		fetchLimit = 300
@@ -425,6 +457,9 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 	out := make([]dto.SignalResponse, 0, len(rows))
 	for i := range rows {
 		signal := &rows[i]
+		if !cutoff.IsZero() && !isRadarSignalRow(signal) && signal.PublishedAt.Before(cutoff) {
+			continue
+		}
 		if promoRestriction != nil && !promoRestriction.Matches(signal.Symbol, signal.FeedSource) {
 			continue
 		}

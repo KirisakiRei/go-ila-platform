@@ -353,6 +353,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		WithSignalSetups(signalSetupRepo).
 		WithILA3UnderDev(ila3UnderDevFn).
 		WithPromoPairRestriction(pricingRepo).
+		WithLaunchAt(settingsService.LaunchAt).
 		Build()
 	systemService := service.NewSystemService(service.SystemServiceDeps{
 		Accounts:  accountRepo,

@@ -11,11 +11,13 @@ import (
 )
 
 type fakeSignalLister struct {
-	signals []model.Signal
-	radar   []model.Signal
+	signals   []model.Signal
+	radar     []model.Signal
+	lastSince time.Time
 }
 
-func (f *fakeSignalLister) ListForUser(_ context.Context, _ string, _ time.Time, _ int) ([]model.Signal, error) {
+func (f *fakeSignalLister) ListForUser(_ context.Context, _ string, since time.Time, _ int) ([]model.Signal, error) {
+	f.lastSince = since
 	return f.signals, nil
 }
 
@@ -855,4 +857,100 @@ func TestSignalsMemisahkanIsWatchedAntaraILA2DanILA3(t *testing.T) {
 	if got, ok := byID[radarILA3.SignalID]; ok && got.IsWatched {
 		t.Fatalf("radarILA3 yang OFF harus IsWatched=false, dapat %+v", got)
 	}
+}
+
+func TestSignalsPotongRiwayatSebelumUserBergabungAtauLaunch(t *testing.T) {
+	launchAt := time.Date(2026, 12, 31, 17, 0, 0, 0, time.UTC) // 00:00 WIB 01 Jan 2027
+	now := launchAt.Add(30 * time.Minute)
+
+	sigBeforePreReg := newSignal("sig-old-dec24", launchAt.Add(-7*24*time.Hour), launchAt.Add(-6*24*time.Hour))
+	sigDuringPreReg := newSignal("sig-prereg-dec30", launchAt.Add(-24*time.Hour), launchAt.Add(-23*time.Hour))
+	sigAfterLaunch := newSignal("sig-after-launch", launchAt.Add(5*time.Minute), launchAt.Add(45*time.Minute))
+
+	// Baris radar live punya PublishedAt lama tetapi harus tetap tampil agar layar Radar tidak kosong.
+	radarLive := newSignal("status-FOREXCOM:XAUUSD-H4-M15", launchAt.Add(-72*time.Hour), now.Add(time.Hour))
+	radarLive.Status = model.SignalStatusWaitHTFSweep
+	radarLive.UpdatedAt = now.Add(-1 * time.Minute)
+
+	allSignals := []model.Signal{sigBeforePreReg, sigDuringPreReg, sigAfterLaunch}
+	launchFn := func(context.Context) (time.Time, bool) { return launchAt, true }
+
+	t.Run("user pre_register mulai bersih sejak LAUNCH_AT dan tetap melihat radar live", func(t *testing.T) {
+		u := newTestUser("plus")
+		u.Base.CreatedAt = launchAt.Add(-5 * 24 * time.Hour)
+		u.RegistrationSource = model.RegistrationSourcePreRegister
+
+		users := newFakeUserRepo()
+		users.users[u.Email] = u
+		lister := &fakeSignalLister{signals: allSignals, radar: []model.Signal{radarLive}}
+
+		svc := NewTradingService(users, lister, &fakePositionLister{}, &fakeUserSignalReader{status: map[string]*model.UserSignal{}}).
+			WithLaunchAt(launchFn)
+		svc.clock = func() time.Time { return now }
+
+		list, err := svc.Build().Signals(context.Background(), userIDTest, 50)
+		if err != nil {
+			t.Fatalf("Signals: %v", err)
+		}
+		if !lister.lastSince.Equal(launchAt) {
+			t.Fatalf("since = %v, ingin %v", lister.lastSince, launchAt)
+		}
+		if len(list) != 2 {
+			t.Fatalf("ingin 2 item (radar live + sigAfterLaunch), dapat %d: %+v", len(list), list)
+		}
+		gotIDs := map[string]bool{list[0].SignalID: true, list[1].SignalID: true}
+		if !gotIDs[radarLive.SignalID] || !gotIDs[sigAfterLaunch.SignalID] {
+			t.Fatalf("item tidak sesuai: %+v", gotIDs)
+		}
+	})
+
+	t.Run("user public baru mulai bersih sejak CreatedAt", func(t *testing.T) {
+		signupAt := launchAt.Add(15 * time.Minute)
+		u := newTestUser("free")
+		u.Base.CreatedAt = signupAt
+		u.RegistrationSource = model.RegistrationSourcePublic
+
+		users := newFakeUserRepo()
+		users.users[u.Email] = u
+		lister := &fakeSignalLister{signals: allSignals, radar: []model.Signal{radarLive}}
+
+		svc := NewTradingService(users, lister, &fakePositionLister{}, &fakeUserSignalReader{status: map[string]*model.UserSignal{}}).
+			WithLaunchAt(launchFn)
+		svc.clock = func() time.Time { return now }
+
+		list, err := svc.Build().Signals(context.Background(), userIDTest, 50)
+		if err != nil {
+			t.Fatalf("Signals: %v", err)
+		}
+		if !lister.lastSince.Equal(signupAt) {
+			t.Fatalf("since = %v, ingin %v", lister.lastSince, signupAt)
+		}
+		// sigAfterLaunch terbit sebelum signupAt, jadi hanya radarLive yang tampil.
+		if len(list) != 1 || list[0].SignalID != radarLive.SignalID {
+			t.Fatalf("ingin hanya radarLive, dapat %+v", list)
+		}
+	})
+
+	t.Run("admin dikecualikan dan tetap melihat seluruh riwayat", func(t *testing.T) {
+		u := newTestUser("plus")
+		u.Role = "admin"
+		u.Base.CreatedAt = now
+		u.RegistrationSource = model.RegistrationSourcePreRegister
+
+		users := newFakeUserRepo()
+		users.users[u.Email] = u
+		lister := &fakeSignalLister{signals: allSignals, radar: []model.Signal{radarLive}}
+
+		svc := NewTradingService(users, lister, &fakePositionLister{}, &fakeUserSignalReader{status: map[string]*model.UserSignal{}}).
+			WithLaunchAt(launchFn)
+		svc.clock = func() time.Time { return now }
+
+		list, err := svc.Build().Signals(context.Background(), userIDTest, 50)
+		if err != nil {
+			t.Fatalf("Signals: %v", err)
+		}
+		if len(list) != 4 {
+			t.Fatalf("admin harus melihat semua 4 item, dapat %d", len(list))
+		}
+	})
 }
