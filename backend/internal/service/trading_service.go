@@ -538,16 +538,21 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 		if len(executedList) > 0 {
 			view.ExecutedAccountIDs = executedList
 		}
+		signalActive := (signal.Status == model.SignalStatusReadyToEntry ||
+			signal.Status == model.SignalStatusOpportunity) &&
+			now.Before(signal.ExpiresAt)
 		if us != nil {
 			view.RejectReason = us.RejectReason
-			// Konfirmasi hanya bermakna bila user belum memutuskan apa pun.
+			// Konfirmasi hanya bermakna bila user belum memutuskan apa pun dan sinyal induk masih aktif.
 			if us.Status == model.SignalStatusReadyToEntry {
-				view.Status = model.SignalStatusReadyToEntry
-				view.CanConfirm = signal.Status == model.SignalStatusReadyToEntry &&
-					now.Before(signal.ExpiresAt) &&
-					(len(allEligibleIDs) == 0 || len(eligibleIDs) > 0)
-			} else if us.Status == model.SignalStatusOpportunity && now.Before(signal.ExpiresAt) {
-				view.Status = model.SignalStatusOpportunity
+				if signal.Status == model.SignalStatusReadyToEntry && now.Before(signal.ExpiresAt) {
+					view.Status = model.SignalStatusReadyToEntry
+					view.CanConfirm = len(allEligibleIDs) == 0 || len(eligibleIDs) > 0
+				}
+			} else if us.Status == model.SignalStatusOpportunity {
+				if signalActive {
+					view.Status = model.SignalStatusOpportunity
+				}
 			} else if us.Status == model.SignalStatusRejected {
 				// Pagar otomatis (kuota harian / posisi terbuka) tetap membuka
 				// tombol eksekusi manual selama sinyal belum kedaluwarsa. Jika user
@@ -574,6 +579,16 @@ func (s *tradingService) SignalsFiltered(ctx context.Context, userID string, que
 			now.Before(signal.ExpiresAt) &&
 			len(eligibleIDs) > 0 {
 			view.CanConfirm = true
+		}
+
+		// Jika sinyal non-radar masih berstatus aktif di DB tetapi ExpiresAt sudah lewat
+		// (mis. sebelum sweep ExpireStaleSignals berjalan), paksa status EXPIRED agar
+		// klien tidak menampilkan banner "Siap Entry" yang sudah kedaluwarsa.
+		if !isRadarSignalRow(signal) &&
+			(view.Status == model.SignalStatusReadyToEntry || view.Status == model.SignalStatusOpportunity) &&
+			!now.Before(signal.ExpiresAt) {
+			view.Status = model.SignalStatusExpired
+			view.CanConfirm = false
 		}
 
 		if !isRadarSignalRow(signal) {

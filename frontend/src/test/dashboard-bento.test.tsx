@@ -149,7 +149,39 @@ describe('dashboard-metrics', () => {
     expect(highlights[2]?.stageLabel).toBe('LTF CISD (C3)')
     expect(highlights[2]?.cycleName).toBe('Daily Cycle')
 
-    expect(findActionableSignals(signals).map((s) => s.signal_id)).toEqual(['s-3'])
+    const nowBeforeExpiry = Date.parse('2026-11-21T13:00:00Z')
+    expect(findActionableSignals(signals, nowBeforeExpiry).map((s) => s.signal_id)).toEqual(['s-3'])
+
+    const nowAfterExpiry = Date.parse('2026-11-21T16:00:00Z')
+    expect(findActionableSignals(signals, nowAfterExpiry)).toEqual([])
+  })
+
+  it('findActionableSignals menyaring sinyal READY_TO_ENTRY dan OPPORTUNITY yang kedaluwarsa atau tanpa expires_at valid', () => {
+    const now = Date.parse('2026-12-31T10:00:00Z')
+    const signals: Signal[] = [
+      makeSignal({
+        signal_id: 'expired-ready',
+        status: 'READY_TO_ENTRY',
+        expires_at: '2026-12-30T15:59:04Z',
+      }),
+      makeSignal({
+        signal_id: 'expired-opp',
+        status: 'OPPORTUNITY',
+        expires_at: '2026-12-31T10:00:00Z',
+      }),
+      makeSignal({
+        signal_id: 'invalid-exp',
+        status: 'READY_TO_ENTRY',
+        expires_at: '',
+      }),
+      makeSignal({
+        signal_id: 'valid-ready',
+        status: 'READY_TO_ENTRY',
+        expires_at: '2026-12-31T10:15:00Z',
+      }),
+    ]
+
+    expect(findActionableSignals(signals, now).map((s) => s.signal_id)).toEqual(['valid-ready'])
   })
 
   it('buildSmoothCurvePath menghasilkan kurva cubic Bezier halus untuk >= 3 titik', () => {

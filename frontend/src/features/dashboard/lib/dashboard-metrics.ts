@@ -373,12 +373,27 @@ export function labelTahapAwam(ready: boolean, stepCount: number): string {
   return 'Memantau'
 }
 
-/** Sinyal aktif yang sudah siap entry / butuh tindakan pengguna. */
-export function findActionableSignals(signals: Signal[] | undefined): Signal[] {
+/** Sinyal aktif yang sudah siap entry / butuh tindakan pengguna dan belum melewati batas kedaluwarsa. */
+export function findActionableSignals(
+  signals: Signal[] | undefined,
+  nowMs: number = Date.now(),
+): Signal[] {
   return (signals ?? [])
     .filter((s) => {
       const st = (s.status || '').toUpperCase()
-      return st === 'READY_TO_ENTRY' || st === 'OPPORTUNITY'
+      if (st !== 'READY_TO_ENTRY' && st !== 'OPPORTUNITY') return false
+      const exp = Date.parse(s.expires_at)
+      return Number.isFinite(exp) && exp > nowMs
     })
     .sort((a, b) => signalUpdatedMs(b) - signalUpdatedMs(a))
+}
+
+/** Timestamp kedaluwarsa paling awal di antara sinyal actionable aktif untuk penjadwalan timer tunggal. */
+export function nextActionableExpiryMs(actionable: Signal[]): number | null {
+  let earliest = Infinity
+  for (const s of actionable) {
+    const exp = Date.parse(s.expires_at)
+    if (Number.isFinite(exp) && exp < earliest) earliest = exp
+  }
+  return Number.isFinite(earliest) ? earliest : null
 }

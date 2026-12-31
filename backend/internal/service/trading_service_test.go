@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"ila/backend/internal/dto"
 	"ila/backend/internal/model"
 	"ila/backend/pkg/apperror"
 )
@@ -722,5 +723,71 @@ func TestApproveService_MultiAccountSkipsRejectedAccountAndHonorsExplicit(t *tes
 	}
 	if len(list[0].EligibleAccountIDs) != 2 {
 		t.Fatalf("EligibleAccountIDs = %v, ingin 2 akun", list[0].EligibleAccountIDs)
+	}
+}
+
+func TestSignalsTidakMenimpaStatusExpiredDenganUserSignalReady(t *testing.T) {
+	now := time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC)
+
+	// Kasus 1: signal induk sudah EXPIRED oleh ExpireStaleSignals, tetapi user_signal masih READY_TO_ENTRY.
+	sigExpired := newSignal("sig-expired-db", now.Add(-12*time.Hour), now.Add(-10*time.Hour))
+	sigExpired.Symbol = "XAUUSD"
+	sigExpired.Status = model.SignalStatusExpired
+
+	// Kasus 2: signal induk masih READY_TO_ENTRY di DB, tetapi ExpiresAt sudah lewat (sebelum cron sweep jalan).
+	sigPastDue := newSignal("sig-past-due", now.Add(-30*time.Minute), now.Add(-2*time.Minute))
+	sigPastDue.Symbol = "EURUSD"
+	sigPastDue.Status = model.SignalStatusReadyToEntry
+
+	// Kasus 3: signal induk sudah CANCELLED sebelum ExpiresAt, sementara user_signal masih OPPORTUNITY.
+	sigCancelled := newSignal("sig-cancelled", now.Add(-10*time.Minute), now.Add(20*time.Minute))
+	sigCancelled.Symbol = "GBPUSD"
+	sigCancelled.Status = model.SignalStatusCancelled
+
+	// Kasus 4: signal aktif yang masih valid harus tetap READY_TO_ENTRY & CanConfirm=true.
+	sigActive := newSignal("sig-still-active", now.Add(-2*time.Minute), now.Add(15*time.Minute))
+	sigActive.Symbol = "USDJPY"
+	sigActive.Status = model.SignalStatusReadyToEntry
+
+	users := newFakeUserRepo()
+	users.users["u1@contoh.id"] = newTestUser("pioneer")
+	userSignals := &fakeUserSignalReader{
+		status: map[string]*model.UserSignal{
+			sigExpired.SignalID:   {UserID: userIDTest, SignalID: sigExpired.SignalID, Status: model.SignalStatusReadyToEntry},
+			sigPastDue.SignalID:   {UserID: userIDTest, SignalID: sigPastDue.SignalID, Status: model.SignalStatusReadyToEntry},
+			sigCancelled.SignalID: {UserID: userIDTest, SignalID: sigCancelled.SignalID, Status: model.SignalStatusOpportunity},
+			sigActive.SignalID:    {UserID: userIDTest, SignalID: sigActive.SignalID, Status: model.SignalStatusReadyToEntry},
+		},
+	}
+
+	svc := NewTradingService(
+		users,
+		&fakeSignalLister{signals: []model.Signal{sigExpired, sigPastDue, sigCancelled, sigActive}},
+		&fakePositionLister{},
+		userSignals,
+	)
+	svc.clock = func() time.Time { return now }
+
+	list, err := svc.Build().Signals(context.Background(), userIDTest, 20)
+	if err != nil {
+		t.Fatalf("Signals: %v", err)
+	}
+
+	byID := make(map[string]dto.SignalResponse, len(list))
+	for _, item := range list {
+		byID[item.SignalID] = item
+	}
+
+	if got := byID[sigExpired.SignalID]; got.Status != model.SignalStatusExpired || got.CanConfirm {
+		t.Fatalf("sigExpired harus tetap EXPIRED & CanConfirm=false, dapat %+v", got)
+	}
+	if got := byID[sigPastDue.SignalID]; got.Status != model.SignalStatusExpired || got.CanConfirm {
+		t.Fatalf("sigPastDue harus menjadi EXPIRED & CanConfirm=false, dapat %+v", got)
+	}
+	if got := byID[sigCancelled.SignalID]; got.Status != model.SignalStatusCancelled || got.CanConfirm {
+		t.Fatalf("sigCancelled harus tetap CANCELLED & CanConfirm=false, dapat %+v", got)
+	}
+	if got := byID[sigActive.SignalID]; got.Status != model.SignalStatusReadyToEntry || !got.CanConfirm {
+		t.Fatalf("sigActive harus tetap READY_TO_ENTRY & CanConfirm=true, dapat %+v", got)
 	}
 }

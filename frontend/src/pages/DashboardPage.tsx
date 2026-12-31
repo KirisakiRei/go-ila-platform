@@ -35,6 +35,7 @@ import {
   EASE_OUT,
   findActionableSignals,
   namaTimeCycle,
+  nextActionableExpiryMs,
 } from '@/features/dashboard/lib/dashboard-metrics'
 export { POSISI_LIMIT_DASHBOARD }
 
@@ -49,8 +50,19 @@ const WELCOME_SUBTITLES = [
 function ActionableSignalBanner() {
   const reduceMotion = useReducedMotion()
   const { data: signals } = useSignals(50)
-  const actionable = useMemo(() => findActionableSignals(signals), [signals])
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const actionable = useMemo(() => findActionableSignals(signals, nowMs), [signals, nowMs])
   const top = actionable[0]
+
+  useEffect(() => {
+    const nextExp = nextActionableExpiryMs(actionable)
+    if (nextExp == null) return
+    const remaining = nextExp - Date.now()
+    const delay = remaining > 0 ? remaining + 1_000 : 0
+    if (delay > 2_147_483_647) return
+    const id = window.setTimeout(() => setNowMs(Date.now()), delay)
+    return () => window.clearTimeout(id)
+  }, [actionable])
 
   if (!top) return null
 
