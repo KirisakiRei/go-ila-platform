@@ -16,10 +16,13 @@ import (
 
 const (
 	// discordEpochMs adalah titik awal timestamp Snowflake Discord (2015-01-01T00:00:00Z).
-	discordEpochMs int64 = 1420070400000
-	defaultAPIBase       = "https://discord.com/api/v10"
-	defaultAuthURL       = "https://discord.com/oauth2/authorize"
-	memberCacheTTL       = 30 * time.Second
+	discordEpochMs       int64 = 1420070400000
+	defaultAPIBase             = "https://discord.com/api/v10"
+	defaultAuthURL             = "https://discord.com/oauth2/authorize"
+	memberCacheTTL             = 30 * time.Second
+	maxBotRateLimitRetry       = 3
+	maxBotRetryAfter           = 10 * time.Second
+	botRetryBuffer             = 50 * time.Millisecond
 )
 
 // OAuthUser adalah identitas dasar yang dibaca dari /users/@me.
@@ -288,31 +291,25 @@ func (c *OAuthClient) GetGuildMemberRoles(ctx context.Context, discordUserID str
 		url.PathEscape(strings.TrimSpace(c.cfg.GuildID)),
 		url.PathEscape(uid),
 	)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, false, err
-	}
-	req.Header.Set("Authorization", "Bot "+strings.TrimSpace(c.cfg.BotToken))
-	req.Header.Set("User-Agent", "ILATradingPlatform/1.0")
-
-	resp, err := c.httpClient.Do(req)
+	status, body, err := c.doBotRequest(ctx, http.MethodGet, endpoint, "", 64*1024)
 	if err != nil {
 		return nil, false, fmt.Errorf("membaca role anggota server Discord: %w", err)
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNotFound {
+	if status == http.StatusNotFound {
 		return nil, false, nil
 	}
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, false, fmt.Errorf("discord mengembalikan status %d saat membaca role anggota: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	if status != http.StatusOK {
+		if len(body) > 512 {
+			body = body[:512]
+		}
+		return nil, false, fmt.Errorf("discord mengembalikan status %d saat membaca role anggota: %s", status, strings.TrimSpace(string(body)))
 	}
 
 	var member struct {
 		Roles []string `json:"roles"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&member); err != nil {
+	if err := json.Unmarshal(body, &member); err != nil {
 		return nil, true, fmt.Errorf("mengurai role anggota Discord: %w", err)
 	}
 	return member.Roles, true, nil
@@ -341,25 +338,53 @@ func (c *OAuthClient) mutateGuildMemberRole(ctx context.Context, method, discord
 		url.PathEscape(uid),
 		url.PathEscape(rid),
 	)
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bot "+strings.TrimSpace(c.cfg.BotToken))
-	req.Header.Set("User-Agent", "ILATradingPlatform/1.0")
-	if reason := strings.TrimSpace(auditReason); reason != "" {
-		req.Header.Set("X-Audit-Log-Reason", url.PathEscape(reason))
-	}
-
-	resp, err := c.httpClient.Do(req)
+	status, body, err := c.doBotRequest(ctx, method, endpoint, auditReason, 512)
 	if err != nil {
 		return fmt.Errorf("memperbarui role anggota Discord: %w", err)
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusOK {
+	if status == http.StatusNoContent || status == http.StatusOK {
 		return nil
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	return fmt.Errorf("discord mengembalikan status %d saat %s role %s: %s", resp.StatusCode, method, rid, strings.TrimSpace(string(body)))
+	return fmt.Errorf("discord mengembalikan status %d saat %s role %s: %s", status, method, rid, strings.TrimSpace(string(body)))
+}
+
+// doBotRequest menjalankan request Bot API dengan retry terbatas saat Discord mengembalikan 429.
+func (c *OAuthClient) doBotRequest(ctx context.Context, method, endpoint, auditReason string, maxBody int64) (int, []byte, error) {
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, method, endpoint, nil)
+		if err != nil {
+			return 0, nil, err
+		}
+		req.Header.Set("Authorization", "Bot "+strings.TrimSpace(c.cfg.BotToken))
+		req.Header.Set("User-Agent", "ILATradingPlatform/1.0")
+		if reason := strings.TrimSpace(auditReason); reason != "" {
+			req.Header.Set("X-Audit-Log-Reason", url.PathEscape(reason))
+		}
+
+		resp, err := c.httpClient.Do(req)
+		if err != nil {
+			return 0, nil, err
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+		_ = resp.Body.Close()
+
+		if resp.StatusCode == http.StatusTooManyRequests && attempt < maxBotRateLimitRetry {
+			wait := parseRetryAfter(resp.Header.Get("Retry-After"), body) + botRetryBuffer
+			if wait > maxBotRetryAfter {
+				wait = maxBotRetryAfter
+			}
+			select {
+			case <-ctx.Done():
+				return 0, nil, ctx.Err()
+			case <-time.After(wait):
+				continue
+			}
+		}
+
+		if readErr != nil {
+			return resp.StatusCode, body, readErr
+		}
+		return resp.StatusCode, body, nil
+	}
 }

@@ -135,10 +135,23 @@ describe('Pricing v2 tier helper & plan benefits (Plan 35)', () => {
     expect(labels).toContain('5 Akun Trading aktif')
     expect(labels).toContain('30 pair di strategi ILA 2.0 & 3.0')
     expect(labels).toContain('Strategi ILA 3.0')
+    expect(labels).toContain('Discord ILA AI')
     expect(labels).toContain('Private ILA AI (35 pertanyaan/hari)')
     expect(labels).toContain('Auto Position Management')
     expect(labels.some((l) => l.toLowerCase().includes('trailing'))).toBe(false)
     expect(labels.some((l) => l.toLowerCase().includes('backtest'))).toBe(false)
+
+    const freePlan: PublicPlan = {
+      ...plusPlan,
+      code: 'free',
+      name: 'Free',
+      price_usd_cents: 0,
+      features: { max_symbols: '1', account_limit: '0', auto_execute: 'false', local_connector: 'false', ai_daily_quota: '0' },
+    }
+    const freeAiGroup = getPlanCardCopy(freePlan).groups.find((g) => g.id === 'ai')
+    expect(freeAiGroup?.items).toHaveLength(2)
+    expect(freeAiGroup?.items[0]).toMatchObject({ id: 'discord_ai', label: 'Discord ILA AI', included: true })
+    expect(freeAiGroup?.items[1]).toMatchObject({ id: 'private_ai', label: 'Private ILA AI', included: false })
   })
 
   it('formats UTC timestamp into concise WIB date without hour/minute noise', () => {

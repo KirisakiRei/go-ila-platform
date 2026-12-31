@@ -150,3 +150,60 @@ func TestOAuthClient_GuildMemberRoleOperations(t *testing.T) {
 		t.Fatal("expected error on 403 Missing Permissions")
 	}
 }
+
+func TestOAuthClient_GuildRoleRetriesOn429(t *testing.T) {
+	var getAttempts, putAttempts, failAttempts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/guilds/999/members/1001":
+			getAttempts++
+			if getAttempts == 1 {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"message":"You are being rate limited.","retry_after":0.01}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"roles":["role-a"]}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/guilds/999/members/1001/roles/role-b":
+			putAttempts++
+			if putAttempts <= 2 {
+				w.Header().Set("Retry-After", "0.01")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(`{"message":"You are being rate limited.","retry_after":0.01}`))
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete && r.URL.Path == "/guilds/999/members/1001/roles/role-always-429":
+			failAttempts++
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"message":"You are being rate limited.","retry_after":0.01}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewOAuthClient(OAuthConfig{
+		GuildID:  "999",
+		BotToken: "bot-sec",
+		APIBase:  srv.URL,
+	}, srv.Client())
+
+	roles, isMember, err := c.GetGuildMemberRoles(context.Background(), "1001")
+	if err != nil || !isMember || len(roles) != 1 || getAttempts != 2 {
+		t.Fatalf("GetGuildMemberRoles retry = (%v, %v, %v), attempts=%d", roles, isMember, err, getAttempts)
+	}
+	if err := c.AddGuildMemberRole(context.Background(), "1001", "role-b", "promote"); err != nil || putAttempts != 3 {
+		t.Fatalf("AddGuildMemberRole retry err=%v, attempts=%d", err, putAttempts)
+	}
+	if err := c.RemoveGuildMemberRole(context.Background(), "1001", "role-always-429", "cleanup"); err == nil || failAttempts != maxBotRateLimitRetry+1 {
+		t.Fatalf("expected error after exhausting 429 retries, err=%v, attempts=%d", err, failAttempts)
+	}
+
+	cancelCtx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := c.RemoveGuildMemberRole(cancelCtx, "1001", "role-always-429", "cancel"); err == nil {
+		t.Fatal("expected error when context expires during 429 wait")
+	}
+}

@@ -364,21 +364,29 @@ function buildSymmetricGroups(
         ? `${lim.accountLimit} active trading ${lim.accountLimit === 1 ? 'account' : 'accounts'}`
         : `${lim.accountLimit} Akun Trading aktif`
 
-  const aiItem: PlanBenefit = lim.isFree
-    ? {
-        id: 'ai_assistant',
-        label: 'Discord ILA AI',
-        included: true,
-        tooltip: tips.discord_ai,
-      }
-    : {
-        id: 'ai_assistant',
-        label: en
-          ? `Private ILA AI (${lim.aiQuota} questions/day)`
-          : `Private ILA AI (${lim.aiQuota} pertanyaan/hari)`,
-        included: lim.aiQuota > 0,
-        tooltip: lim.isPro || lim.isPioneer ? tips.private_ai_pro : tips.private_ai_plus,
-      }
+  const aiItems: PlanBenefit[] = [
+    {
+      id: 'discord_ai',
+      label: 'Discord ILA AI',
+      included: true,
+      tooltip: tips.discord_ai,
+    },
+    lim.isFree || lim.aiQuota <= 0
+      ? {
+          id: 'private_ai',
+          label: 'Private ILA AI',
+          included: false,
+          tooltip: tips.private_ai_plus,
+        }
+      : {
+          id: 'private_ai',
+          label: en
+            ? `Private ILA AI (${lim.aiQuota} questions/day)`
+            : `Private ILA AI (${lim.aiQuota} pertanyaan/hari)`,
+          included: true,
+          tooltip: lim.isPro || lim.isPioneer ? tips.private_ai_pro : tips.private_ai_plus,
+        },
+  ]
 
   const liveTradeItem: PlanBenefit = lim.isFree
     ? {
@@ -478,7 +486,7 @@ function buildSymmetricGroups(
     {
       id: 'ai',
       title: 'ILA AI',
-      items: [aiItem],
+      items: aiItems,
     },
     {
       id: 'mentorship',
@@ -712,17 +720,23 @@ export function getComparisonGroups(
       title: 'ILA AI',
       rows: [
         {
-          id: 'ai_assistant',
-          label: en ? 'ILA AI Access & Quota' : 'Akses & Kuota ILA AI',
+          id: 'discord_ai',
+          label: 'Discord ILA AI',
+          tooltip: tips.discord_ai,
+          value: () => ({ kind: 'check' }),
+        },
+        {
+          id: 'private_ai',
+          label: 'Private ILA AI',
           tooltip: tips.private_ai_plus,
           value: (plan) => {
             const { isFree, aiQuota } = planLimits(plan)
-            if (isFree) {
-              return { kind: 'text', text: 'Discord ILA AI', emphasize: false }
+            if (isFree || aiQuota <= 0) {
+              return { kind: 'cross' }
             }
             return {
               kind: 'text',
-              text: en ? `Private (${aiQuota}/day)` : `Private (${aiQuota}/hari)`,
+              text: en ? `${aiQuota}/day` : `${aiQuota}/hari`,
               emphasize: true,
             }
           },
