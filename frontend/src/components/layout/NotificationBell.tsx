@@ -305,7 +305,7 @@ export function NotificationBell({
       : null
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} data-tour="header-notifications" className="relative">
       <button
         type="button"
         onClick={() => {

@@ -226,11 +226,10 @@ export function TourOverlay({
           transition={{ duration: 0.2 }}
           className="fixed inset-0 z-[80]"
         >
-          {/* Lapisan backdrop gelap dengan lubang spotlight yang bergeser mulus */}
+          {/* Lapisan backdrop gelap dengan lubang spotlight (tidak menutup saat tap luar agar aman di HP) */}
           <svg
             aria-hidden="true"
             className="pointer-events-auto fixed inset-0 h-full w-full"
-            onClick={onSkip}
           >
             <defs>
               <mask id="ila-tour-spotlight-mask">
@@ -370,17 +369,18 @@ export function TourOverlay({
               </div>
 
               <div className="flex items-center gap-1.5">
-                {isFirst ? (
+                {!isLast && (
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     onClick={onSkip}
-                    className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                    className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
                   >
                     Lewati
                   </Button>
-                ) : (
+                )}
+                {!isFirst && (
                   <Button
                     type="button"
                     variant="outline"

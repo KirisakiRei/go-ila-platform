@@ -51,7 +51,7 @@ describe('TourProvider & TourOverlay', () => {
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={['/dashboard']}>
           <TourProvider userId="user-new-1">
-            <div data-tour="dashboard-summary">Ringkasan</div>
+            <div data-tour="signals-watchlist">Watchlist</div>
             <TourTriggerButton />
           </TourProvider>
         </MemoryRouter>
@@ -66,10 +66,10 @@ describe('TourProvider & TourOverlay', () => {
       { timeout: 2000 },
     )
 
-    // Lanjut ke langkah 2
+    // Lanjut ke langkah 2 (Watchlist)
     fireEvent.click(screen.getByRole('button', { name: /Mulai Tour/i }))
-    expect(await screen.findByText('Ringkasan Saldo & Performa')).toBeInTheDocument()
-    expect(screen.getByText('Dashboard')).toBeInTheDocument()
+    expect(await screen.findByText('Tambah Pair di Watchlist')).toBeInTheDocument()
+    expect(screen.getByText('Langkah 1 · Watchlist')).toBeInTheDocument()
 
     // Kembali ke langkah 1 lalu lewati
     fireEvent.click(screen.getByRole('button', { name: /Kembali/i }))
