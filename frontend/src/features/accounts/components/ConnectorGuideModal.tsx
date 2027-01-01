@@ -4,7 +4,7 @@ import { Button, Modal } from '@/components/ui'
 
 export type ConnectorGuideKind = 'desktop-win' | 'android-apk' | 'mt5-ea'
 
-const WEBREQUEST_URL = 'https://ilatrading.com'
+const WEBREQUEST_URL = 'https://api.ilatrading.com'
 
 function CopyUrlChip({ value }: { value: string }) {
   const [copied, setCopied] = useState(false)
@@ -146,7 +146,7 @@ function getGuideContent(kind: ConnectorGuideKind): {
     extraTitle: 'Jika status MT5 belum berubah hijau',
     extraItems: [
       'Pastikan tombol Algo Trading di toolbar atas MT5 menyala hijau.',
-      'Jika di tab Experts muncul kode 4014, cek kembali alamat https://ilatrading.com di daftar Allow WebRequest.',
+      `Jika di tab Experts muncul kode 4014, cek kembali alamat ${WEBREQUEST_URL} di daftar Allow WebRequest.`,
       'Pastikan pair yang Anda pakai tampil pada jendela Market Watch MT5.',
     ],
   }

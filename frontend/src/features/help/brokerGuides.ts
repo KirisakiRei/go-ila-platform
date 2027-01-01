@@ -107,7 +107,7 @@ Aplikasi Desktop menyalin file EA dan preset token, menyalakan Algo Trading, men
 Jika Anda membuat koneksi dari browser biasa atau terminal MT5 berada di VPS terpisah, buka bagian **Atau pasang manual di MT5 / VPS** di wizard lalu ikuti tiga langkah berikut:
 
 1. Klik **Unduh File EA** dan **Unduh Preset .set**, salin file EA ke folder **File → Open Data Folder → MQL5 → Experts** di MT5, lalu klik kanan **Expert Advisors → Refresh**.
-2. Buka **Tools → Options → Expert Advisors**, centang **Allow Algorithmic Trading** dan **Allow WebRequest for listed URL**, lalu tambahkan \`https://ilatrading.com\`.
+2. Buka **Tools → Options → Expert Advisors**, centang **Allow Algorithmic Trading** dan **Allow WebRequest for listed URL**, lalu tambahkan \`https://api.ilatrading.com\`.
 3. Tarik **ILAConnector** ke satu chart mana saja, buka tab **Inputs → Load**, pilih file \`.set\` tadi, lalu klik **OK**. Satu chart cukup untuk semua pair pada akun tersebut.
 
 > [!catatan] Pengguna akun Prop Firm
@@ -116,7 +116,7 @@ Jika Anda membuat koneksi dari browser biasa atau terminal MT5 berada di VPS ter
 ## 3. Jika MT5 belum langsung tersambung
 
 - Pastikan tombol **Algo Trading** di bilah atas MetaTrader 5 menyala hijau.
-- Jika muncul kode **4014** di tab Experts, periksa apakah \`https://ilatrading.com\` sudah tercantum persis di daftar **Allow WebRequest**.
+- Jika muncul kode **4014** di tab Experts, periksa apakah \`https://api.ilatrading.com\` sudah tercantum persis di daftar **Allow WebRequest**.
 - Pastikan seluruh pair yang akan ditransaksikan muncul di panel **Market Watch** MetaTrader 5.`,
   },
   {
@@ -362,7 +362,7 @@ The Desktop app copies the EA and preset token, enables Algo Trading, configures
 If you create the connection from a regular browser or MT5 runs on a separate VPS, expand **Or install manually on MT5 / VPS** in the wizard:
 
 1. Click **Download EA File** and **Download .set Preset**, copy the EA into MT5 **File → Open Data Folder → MQL5 → Experts**, then right-click **Expert Advisors → Refresh**.
-2. Open **Tools → Options → Expert Advisors**, check **Allow Algorithmic Trading** and **Allow WebRequest for listed URL**, and add \`https://ilatrading.com\`.
+2. Open **Tools → Options → Expert Advisors**, check **Allow Algorithmic Trading** and **Allow WebRequest for listed URL**, and add \`https://api.ilatrading.com\`.
 3. Drag **ILAConnector** onto any single chart, open **Inputs → Load**, select your \`.set\` file, and click **OK**. One chart covers every pair on the account.
 
 > [!catatan] Prop Firm accounts
@@ -371,7 +371,7 @@ If you create the connection from a regular browser or MT5 runs on a separate VP
 ## 3. If MT5 does not connect right away
 
 - Confirm the **Algo Trading** toolbar button in MetaTrader 5 is green.
-- If error **4014** appears in the Experts tab, check that \`https://ilatrading.com\` is listed under **Allow WebRequest**.
+- If error **4014** appears in the Experts tab, check that \`https://api.ilatrading.com\` is listed under **Allow WebRequest**.
 - Make sure every pair you trade is visible in MetaTrader 5 **Market Watch**.`,
   },
   {

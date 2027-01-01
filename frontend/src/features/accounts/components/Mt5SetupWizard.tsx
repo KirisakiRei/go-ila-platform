@@ -23,7 +23,7 @@ import { accountApi, legalApi } from '@/lib/api'
 import { ApiError } from '@/lib/api-error'
 import { useSafeBillingHidden } from '@/lib/billing-visibility'
 import { getDesktopBridge } from '@/lib/desktop-bridge'
-import { isAppSubdomainHost, publicSiteUrl } from '@/lib/platform'
+import { publicSiteUrl } from '@/lib/platform'
 import { formatMoney } from '@/lib/format'
 import { useCreateMT5Account } from '@/lib/queries'
 import { canAutoExecute, canUseLocalConnector } from '@/lib/tier'
@@ -31,7 +31,7 @@ import type { ConnectorHealth, ConnectorTokenResult, Tier } from '@/types/api'
 
 const WEBREQUEST_URL =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, '') ||
-  (isAppSubdomainHost() ? 'https://api.ilatrading.com' : 'https://ilatrading.com')
+  'https://api.ilatrading.com'
 
 function CopyChip({ value, label }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false)
