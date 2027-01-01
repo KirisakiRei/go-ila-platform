@@ -34,6 +34,7 @@ export async function generateMetadata({
       description: doc.summary,
       url: `${SITE_URL}/legal/${slug}`,
       type: 'article',
+      images: [{ url: '/brand/og-image.png', width: 1200, height: 630, alt: 'Imaginary Liquidity' }],
     },
   }
 }

@@ -54,19 +54,19 @@ export const metadata: Metadata = {
       'Radar sinyal terstruktur ICT, MMXM, dan Quarterly Theory dengan manajemen risiko otomatis dan eksekusi ke MT5, cTrader, Match-Trader, serta Crypto Futures.',
     images: [
       {
-        url: '/brand/logo-dark-128.png',
-        width: 128,
-        height: 128,
-        alt: 'Imaginary Liquidity Logo',
+        url: '/brand/og-image.png',
+        width: 1200,
+        height: 630,
+        alt: 'Imaginary Liquidity',
       },
     ],
   },
   twitter: {
-    card: 'summary',
+    card: 'summary_large_image',
     title: 'Imaginary Liquidity (ILA) — Platform Sinyal & Eksekusi Trading Otomatis',
     description:
       'Radar sinyal ICT, MMXM, dan Quarterly Theory dengan eksekusi terukur untuk MT5, cTrader, Match-Trader, dan Crypto Futures.',
-    images: ['/brand/logo-dark-128.png'],
+    images: ['/brand/og-image.png'],
   },
   icons: {
     icon: [

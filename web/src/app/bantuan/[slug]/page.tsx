@@ -32,6 +32,7 @@ export async function generateMetadata({
       description: topic.summary,
       url: `${SITE_URL}/bantuan/${topic.slug}`,
       type: 'article',
+      images: [{ url: '/brand/og-image.png', width: 1200, height: 630, alt: 'Imaginary Liquidity' }],
     },
   }
 }

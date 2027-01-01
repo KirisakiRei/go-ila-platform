@@ -30,6 +30,7 @@ export async function generateMetadata({
       description: guide.summary,
       url: `${SITE_URL}/bantuan/akun-broker/${guide.slug}`,
       type: 'article',
+      images: [{ url: '/brand/og-image.png', width: 1200, height: 630, alt: 'Imaginary Liquidity' }],
     },
   }
 }

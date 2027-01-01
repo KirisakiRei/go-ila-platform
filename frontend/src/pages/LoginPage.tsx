@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { AuthLayout } from '@/features/auth/components/AuthLayout'
 import { LoginForm } from '@/features/auth/components/LoginForm'
+import { publicSiteUrl } from '@/lib/platform'
 import { usePublicLang } from '@/lib/public-lang'
 import { useInviteOnly } from '@/lib/use-invite-only'
 
@@ -16,7 +17,7 @@ export default function LoginPage() {
           <>
             {isEN ? "Don't have an invite yet? " : 'Belum punya akses undangan? '}
             <a
-              href="/#ajukan-akses"
+              href={publicSiteUrl('/#ajukan-akses')}
               className="font-semibold text-foreground underline underline-offset-4 transition-opacity hover:opacity-80"
             >
               {isEN ? 'Request Access' : 'Ajukan Akses'}
