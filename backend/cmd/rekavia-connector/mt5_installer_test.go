@@ -286,3 +286,48 @@ func TestUpsertPermanentMT4ChartAndDetectSymbolAndAutoLaunch(t *testing.T) {
 		t.Fatalf("autoLaunch MT4 = %v (n=%d), want [%s]", launched, n, exe4)
 	}
 }
+
+func TestMT5ServerSwitchSkipsStaleChartsAndSelfHealsExistingEA(t *testing.T) {
+	tmp := t.TempDir()
+	profileDir := filepath.Join(tmp, "MQL5", "Profiles", "Charts", "Default")
+	if err := os.MkdirAll(profileDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Simulasi terminal pernah dipakai akun Cent (Exness-MT5Real20) lalu pindah ke Standard (Exness-MT5Trial8).
+	if err := os.MkdirAll(filepath.Join(tmp, "bases", "Exness-MT5Real20", "history", "ETHUSDc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(tmp, "bases", "Exness-MT5Trial8", "history", "XAUUSD"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Tab chart lama dari akun Cent + tab baru dari Standard; order.wnd memakai format "SYMBOL,TF".
+	_ = os.WriteFile(filepath.Join(profileDir, "chart01.chr"), encodeUTF16LEBOM("<chart>\r\nsymbol=ETHUSDc\r\n</chart>\r\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(profileDir, "chart02.chr"), encodeUTF16LEBOM("<chart>\r\nsymbol=XAUUSD\r\n</chart>\r\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(profileDir, "order.wnd"), encodeUTF16LEBOM("ETHUSDc,M5\r\nXAUUSD,M5\r\n"), 0o644)
+
+	if got := detectMT5ChartSymbolForServer(tmp, "Default", "Exness-MT5Trial8"); got != "XAUUSD" {
+		t.Fatalf("server Standard harus memilih XAUUSD (skip ETHUSDc), dapat %q", got)
+	}
+	if got := detectMT5ChartSymbolForServer(tmp, "Default", "Exness-MT5Real20"); got != "ETHUSDc" {
+		t.Fatalf("server Cent harus memilih ETHUSDc, dapat %q", got)
+	}
+
+	// Kasus self-heal: sebelumnya EA sudah terpasang permanen di ETHUSDc, lalu user pindah ke Exness-MT5Trial8.
+	if err := upsertPermanentMT5ChartForServer(tmp, "Default", "Exness-MT5Real20", "ETHUSDc", "rkv_tok_cent", "https://api.ilatrading.com", 112233); err != nil {
+		t.Fatalf("upsert awal Cent: %v", err)
+	}
+	if err := upsertPermanentMT5ChartForServer(tmp, "Default", "Exness-MT5Trial8", "XAUUSD", "rkv_tok_std", "https://api.ilatrading.com", 112233); err != nil {
+		t.Fatalf("upsert ulang Standard: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(profileDir, "chart03.chr"))
+	if err != nil {
+		t.Fatalf("baca chart03.chr: %v", err)
+	}
+	txt := decodeTextAuto(raw)
+	if got := extractSymbolFromChart(txt); got != "XAUUSD" {
+		t.Fatalf("chart EA permanen harus otomatis diperbaiki ke XAUUSD, dapat %q\n%s", got, txt)
+	}
+	if !strings.Contains(txt, "InpConnectorToken=rkv_tok_std") {
+		t.Fatalf("token EA tidak ikut ter-update:\n%s", txt)
+	}
+}

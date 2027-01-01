@@ -371,13 +371,15 @@ string ResolveBrokerSymbol(const string canonical, const bool allowPrefixSuffix)
    return "";
 }
 
-// Bangun JSON array daftar simbol tradeable di Market Watch (maks 120 simbol) untuk heartbeat.
+// Bangun JSON array daftar simbol tradeable (maks 120 simbol) untuk heartbeat.
+// Pass 1 membaca Market Watch; Pass 2 melengkapi dari seluruh simbol broker tanpa
+// memaksa Show All agar terminal tetap ringan namun ILA tetap mengetahui ketersediaan pair.
 string BuildMarketWatchSymbolsJSON()
 {
-   int total = SymbolsTotal(true);
+   int totalSelected = SymbolsTotal(true);
    int added = 0;
    string json = "[";
-   for(int i = 0; i < total && added < 120; i++)
+   for(int i = 0; i < totalSelected && added < 120; i++)
    {
       string sym = SymbolName(i, true);
       if(!IsSymbolTradeable(sym))
@@ -387,6 +389,26 @@ string BuildMarketWatchSymbolsJSON()
       json += "\"" + sym + "\"";
       added++;
    }
+
+   if(added < 120)
+   {
+      int totalAll = SymbolsTotal(false);
+      for(int i = 0; i < totalAll && added < 120; i++)
+      {
+         string sym = SymbolName(i, false);
+         if(SymbolInfoInteger(sym, SYMBOL_SELECT))
+            continue;
+         if(!IsSymbolTradeable(sym))
+            continue;
+         if(!IsRecognizedCore(StripSymbolCore(sym)))
+            continue;
+         if(added > 0)
+            json += ",";
+         json += "\"" + sym + "\"";
+         added++;
+      }
+   }
+
    json += "]";
    return json;
 }

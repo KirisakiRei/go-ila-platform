@@ -1889,7 +1889,7 @@ func (s *connectorService) BuildMT5SetContent(ctx context.Context, userID, accou
 		return "", "", apperror.ErrNotFound
 	}
 	if strings.TrimSpace(serverURL) == "" {
-		serverURL = "https://ilatrading.com"
+		serverURL = "https://api.ilatrading.com"
 	}
 	if strings.TrimSpace(rawToken) == "" {
 		rawToken = "TEMPEL_TOKEN_KONEKTOR_ANDA"

@@ -4,7 +4,7 @@
 //| Eksekusi langsung dari IP perangkat Anda + sinkronisasi jurnal.  |
 //+------------------------------------------------------------------+
 #property copyright "ILA Platform"
-#property version   "1.30"
+#property version   "1.31"
 #property strict
 
 #include <Trade\Trade.mqh>

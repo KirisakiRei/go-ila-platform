@@ -1,0 +1,15 @@
+services:
+  ila-mt5:
+    image: ghcr.io/kirisakirei/ila-mt5-runner:latest
+    container_name: ila-mt5-account-1
+    platform: linux/amd64
+    restart: unless-stopped
+    env_file:
+      - .env
+    mem_limit: 1536m
+    shm_size: 256m
+    volumes:
+      - mt5_data:/opt/mt5
+
+volumes:
+  mt5_data:

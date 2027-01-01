@@ -267,9 +267,9 @@ func buildMetaTraderTerminalInfo(platform, id, installDir, dataDir string, porta
 		label = metaTraderDisplayName(plat)
 	}
 
-	defaultSym := detectMT5ChartSymbol(dataDir, profileName)
+	defaultSym := detectMT5ChartSymbolForServer(dataDir, profileName, server)
 	if plat == "mt4" {
-		defaultSym = detectMT4ChartSymbol(dataDir, profileName)
+		defaultSym = detectMT4ChartSymbolForServer(dataDir, profileName, server)
 	}
 
 	return MT5TerminalInfo{
@@ -455,16 +455,16 @@ func InstallMetaTraderEA(ctx context.Context, req MT5InstallPayload, allowedHost
 
 	upsertChart := func(sym string) error {
 		if isMT4 {
-			return upsertPermanentMT4Chart(dataDir, profileName, sym, token, serverURL, req.MagicNumber)
+			return upsertPermanentMT4ChartForServer(dataDir, profileName, server, sym, token, serverURL, req.MagicNumber)
 		}
-		return upsertPermanentMT5Chart(dataDir, profileName, sym, token, serverURL, req.MagicNumber)
+		return upsertPermanentMT5ChartForServer(dataDir, profileName, server, sym, token, serverURL, req.MagicNumber)
 	}
 
 	detectSymbol := func() string {
 		if isMT4 {
-			return detectMT4ChartSymbol(dataDir, profileName)
+			return detectMT4ChartSymbolForServer(dataDir, profileName, server)
 		}
-		return detectMT5ChartSymbol(dataDir, profileName)
+		return detectMT5ChartSymbolForServer(dataDir, profileName, server)
 	}
 
 	restarted := false
@@ -609,16 +609,33 @@ func downloadCompiledMetaTraderEA(ctx context.Context, downloadURL, bearerToken,
 }
 
 func detectMT4ChartSymbol(dataDir, profileName string) string {
-	candidates := make([]string, 0, 2)
+	return detectMT4ChartSymbolForServer(dataDir, profileName, "")
+}
+
+func detectMT4ChartSymbolForServer(dataDir, profileName, activeServer string) string {
+	candidates := make([]string, 0, 3)
 	if p := strings.TrimSpace(profileName); p != "" && !strings.EqualFold(p, "Default") {
 		candidates = append(candidates, p)
 	}
 	candidates = append(candidates, "default")
 	candidates = append(candidates, "Default")
 
+	serverSyms := collectMT4ServerSymbols(dataDir, activeServer)
+	if len(serverSyms) > 0 {
+		for _, prof := range candidates {
+			chartsDir := filepath.Join(dataDir, "profiles", prof)
+			if sym := detectSymbolInProfileDir(chartsDir, serverSyms); sym != "" {
+				return sym
+			}
+		}
+		if sym := pickPreferredSymbolFromMap(serverSyms); sym != "" {
+			return sym
+		}
+	}
+
 	for _, prof := range candidates {
 		chartsDir := filepath.Join(dataDir, "profiles", prof)
-		if sym := detectSymbolInProfileDir(chartsDir); sym != "" {
+		if sym := detectSymbolInProfileDir(chartsDir, nil); sym != "" {
 			return sym
 		}
 	}
@@ -626,6 +643,41 @@ func detectMT4ChartSymbol(dataDir, profileName string) string {
 		return sym
 	}
 	return "EURUSD"
+}
+
+func collectMT4ServerSymbols(dataDir, activeServer string) map[string]string {
+	srvWant := strings.TrimSpace(activeServer)
+	if srvWant == "" {
+		return nil
+	}
+	histDir := filepath.Join(dataDir, "history")
+	servers, err := os.ReadDir(histDir)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]string)
+	for _, srv := range servers {
+		if !srv.IsDir() || !strings.EqualFold(srv.Name(), srvWant) {
+			continue
+		}
+		entries, readErr := os.ReadDir(filepath.Join(histDir, srv.Name()))
+		if readErr != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".hst") {
+				continue
+			}
+			base := strings.TrimSpace(strings.TrimRight(strings.TrimSuffix(e.Name(), filepath.Ext(e.Name())), "0123456789"))
+			if len(base) >= 3 && len(base) <= 24 {
+				upper := strings.ToUpper(base)
+				if _, exists := out[upper]; !exists {
+					out[upper] = base
+				}
+			}
+		}
+	}
+	return out
 }
 
 func detectSymbolFromMT4History(dataDir string) string {
@@ -660,30 +712,39 @@ func detectSymbolFromMT4History(dataDir string) string {
 			}
 		}
 	}
-	if len(allSyms) == 0 {
-		return ""
-	}
-	sort.Strings(allSyms)
-	for _, pref := range []string{"EURUSD", "XAUUSD", "GBPUSD", "USDJPY", "BTCUSD"} {
-		for _, s := range allSyms {
-			if strings.HasPrefix(strings.ToUpper(s), pref) {
-				return s
-			}
-		}
-	}
-	return allSyms[0]
+	return pickPreferredSymbol(allSyms)
 }
 
 func detectMT5ChartSymbol(dataDir, profileName string) string {
+	return detectMT5ChartSymbolForServer(dataDir, profileName, "")
+}
+
+func detectMT5ChartSymbolForServer(dataDir, profileName, activeServer string) string {
 	candidates := make([]string, 0, 2)
 	if p := strings.TrimSpace(profileName); p != "" && !strings.EqualFold(p, "Default") {
 		candidates = append(candidates, p)
 	}
 	candidates = append(candidates, "Default")
 
+	// Prioritaskan simbol yang benar-benar ada pada folder server aktif di bases\<server>
+	// agar terminal yang pernah dipakai gonta-ganti akun (mis. Cent -> Standard) tidak
+	// menempelkan EA pada tab chart lama yang mati ("Waiting for update").
+	serverSyms := collectMT5ServerSymbols(dataDir, activeServer)
+	if len(serverSyms) > 0 {
+		for _, prof := range candidates {
+			chartsDir := filepath.Join(dataDir, "MQL5", "Profiles", "Charts", prof)
+			if sym := detectSymbolInProfileDir(chartsDir, serverSyms); sym != "" {
+				return sym
+			}
+		}
+		if sym := pickPreferredSymbolFromMap(serverSyms); sym != "" {
+			return sym
+		}
+	}
+
 	for _, prof := range candidates {
 		chartsDir := filepath.Join(dataDir, "MQL5", "Profiles", "Charts", prof)
-		if sym := detectSymbolInProfileDir(chartsDir); sym != "" {
+		if sym := detectSymbolInProfileDir(chartsDir, nil); sym != "" {
 			return sym
 		}
 	}
@@ -693,6 +754,70 @@ func detectMT5ChartSymbol(dataDir, profileName string) string {
 		return sym
 	}
 	return "EURUSD"
+}
+
+func collectMT5ServerSymbols(dataDir, activeServer string) map[string]string {
+	srvWant := strings.TrimSpace(activeServer)
+	if srvWant == "" {
+		return nil
+	}
+	basesDir := filepath.Join(dataDir, "bases")
+	servers, err := os.ReadDir(basesDir)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]string)
+	for _, srv := range servers {
+		if !srv.IsDir() || !strings.EqualFold(srv.Name(), srvWant) {
+			continue
+		}
+		for _, sub := range []string{"history", "ticks"} {
+			entries, readErr := os.ReadDir(filepath.Join(basesDir, srv.Name(), sub))
+			if readErr != nil {
+				continue
+			}
+			for _, e := range entries {
+				if !e.IsDir() {
+					continue
+				}
+				name := strings.TrimSpace(e.Name())
+				if len(name) >= 3 && len(name) <= 24 {
+					upper := strings.ToUpper(name)
+					if _, exists := out[upper]; !exists {
+						out[upper] = name
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func pickPreferredSymbolFromMap(syms map[string]string) string {
+	if len(syms) == 0 {
+		return ""
+	}
+	list := make([]string, 0, len(syms))
+	for _, v := range syms {
+		list = append(list, v)
+	}
+	return pickPreferredSymbol(list)
+}
+
+func pickPreferredSymbol(allSyms []string) string {
+	if len(allSyms) == 0 {
+		return ""
+	}
+	sort.Strings(allSyms)
+	// Prioritaskan simbol mayor/populer (termasuk bersuffix broker seperti EURUSDc, XAUUSDc, EURUSDm).
+	for _, pref := range []string{"EURUSD", "XAUUSD", "GBPUSD", "USDJPY", "BTCUSD"} {
+		for _, s := range allSyms {
+			if strings.HasPrefix(strings.ToUpper(s), pref) {
+				return s
+			}
+		}
+	}
+	return allSyms[0]
 }
 
 func detectSymbolFromMT5Bases(dataDir string) string {
@@ -722,22 +847,10 @@ func detectSymbolFromMT5Bases(dataDir string) string {
 			}
 		}
 	}
-	if len(allSyms) == 0 {
-		return ""
-	}
-	sort.Strings(allSyms)
-	// Prioritaskan simbol mayor/populer (termasuk bersuffix broker seperti EURUSDc, XAUUSDc, EURUSDm).
-	for _, pref := range []string{"EURUSD", "XAUUSD", "GBPUSD", "USDJPY", "BTCUSD"} {
-		for _, s := range allSyms {
-			if strings.HasPrefix(strings.ToUpper(s), pref) {
-				return s
-			}
-		}
-	}
-	return allSyms[0]
+	return pickPreferredSymbol(allSyms)
 }
 
-func detectSymbolInProfileDir(chartsDir string) string {
+func detectSymbolInProfileDir(chartsDir string, validSymbols map[string]string) string {
 	entries, err := os.ReadDir(chartsDir)
 	if err != nil {
 		return ""
@@ -752,15 +865,41 @@ func detectSymbolInProfileDir(chartsDir string) string {
 	}
 	sort.Strings(allNames)
 
-	// Prioritaskan chart yang aktif terdaftar di order.wnd.
+	acceptSymbol := func(sym string) string {
+		sym = strings.TrimSpace(sym)
+		if sym == "" || len(sym) > 32 {
+			return ""
+		}
+		if len(validSymbols) == 0 {
+			return sym
+		}
+		if canonical, ok := validSymbols[strings.ToUpper(sym)]; ok {
+			return canonical
+		}
+		return ""
+	}
+
+	// Prioritaskan chart yang aktif terdaftar di order.wnd (mendukung format nama file
+	// "chart01.chr" maupun format MT4/MT5 "XAUUSD,M5").
 	var ordered []string
+	var orderSyms []string
 	seen := make(map[string]bool)
 	if rawOrder, err := os.ReadFile(filepath.Join(chartsDir, "order.wnd")); err == nil {
 		for _, line := range strings.Split(strings.ReplaceAll(decodeTextAuto(rawOrder), "\r\n", "\n"), "\n") {
-			t := strings.ToLower(strings.TrimSpace(line))
+			rawLine := strings.TrimSpace(line)
+			if rawLine == "" {
+				continue
+			}
+			t := strings.ToLower(rawLine)
 			if actual, ok := available[t]; ok && !seen[t] {
 				ordered = append(ordered, actual)
 				seen[t] = true
+				continue
+			}
+			if comma := strings.IndexByte(rawLine, ','); comma > 0 {
+				if sym := strings.TrimSpace(rawLine[:comma]); sym != "" {
+					orderSyms = append(orderSyms, sym)
+				}
 			}
 		}
 	}
@@ -778,8 +917,13 @@ func detectSymbolInProfileDir(chartsDir string) string {
 		if len(raw) > 2048 {
 			raw = raw[:2048]
 		}
-		if sym := extractSymbolFromChart(decodeTextAuto(raw)); sym != "" {
+		if sym := acceptSymbol(extractSymbolFromChart(decodeTextAuto(raw))); sym != "" {
 			return sym
+		}
+	}
+	for _, sym := range orderSyms {
+		if okSym := acceptSymbol(sym); okSym != "" {
+			return okSym
 		}
 	}
 	return ""
@@ -937,6 +1081,10 @@ func replaceOrAppendExpertBlock(chartContent, expertBlock string) string {
 // di MQL5\Profiles\Charts\<profileName>\ serta order.wnd sehingga EA tetap aktif
 // permanen walaupun MT5 ditutup lalu dibuka kembali dari shortcut Windows.
 func upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL string, magicNumber int64) error {
+	return upsertPermanentMT5ChartForServer(dataDir, profileName, "", symbol, token, serverURL, magicNumber)
+}
+
+func upsertPermanentMT5ChartForServer(dataDir, profileName, activeServer, symbol, token, serverURL string, magicNumber int64) error {
 	if strings.TrimSpace(profileName) == "" {
 		profileName = "Default"
 	}
@@ -945,6 +1093,7 @@ func upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL stri
 		return err
 	}
 
+	serverSyms := collectMT5ServerSymbols(dataDir, activeServer)
 	expertBlock := buildMT5ExpertBlock(token, serverURL, magicNumber)
 
 	entries, err := os.ReadDir(profileDir)
@@ -973,11 +1122,18 @@ func upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL stri
 		if strings.Contains(lowerTxt, "name=ilaconnector") || strings.Contains(lowerTxt, "name=rekaviaconnector") {
 			existingRekaviaFile = name
 			updated := replaceOrAppendExpertBlock(txt, expertBlock)
-			// Jika chart host lama masih "EURUSD" polos sementara broker memakai simbol lain
-			// (mis. EURUSDc / XAUUSDc pada akun Cent), perbarui agar EA langsung aktif.
-			if strings.TrimSpace(symbol) != "" && !strings.EqualFold(symbol, "EURUSD") &&
-				(strings.Contains(strings.ToLower(updated), "symbol=eurusd\n") ||
-					strings.Contains(strings.ToLower(updated), "symbol=eurusd\r\n")) {
+			currentSym := strings.TrimSpace(extractSymbolFromChart(updated))
+			needReplaceSym := false
+			if strings.TrimSpace(symbol) != "" {
+				if len(serverSyms) > 0 {
+					if _, valid := serverSyms[strings.ToUpper(currentSym)]; !valid {
+						needReplaceSym = true
+					}
+				} else if !strings.EqualFold(symbol, "EURUSD") && strings.EqualFold(currentSym, "EURUSD") {
+					needReplaceSym = true
+				}
+			}
+			if needReplaceSym {
 				updated = replaceChartSymbolLine(updated, symbol)
 			}
 			if err := os.WriteFile(filepath.Join(profileDir, name), encodeUTF16LEBOM(updated), 0o600); err != nil {
@@ -1109,6 +1265,10 @@ func buildPermanentMT4ChartContent(symbol, token, serverURL string, magicNumber 
 // upsertPermanentMT4Chart memasang atau memperbarui chart ILAConnector di profiles\<profileName>\
 // beserta order.wnd menggunakan format teks 8-bit/ANSI standar MetaTrader 4.
 func upsertPermanentMT4Chart(dataDir, profileName, symbol, token, serverURL string, magicNumber int64) error {
+	return upsertPermanentMT4ChartForServer(dataDir, profileName, "", symbol, token, serverURL, magicNumber)
+}
+
+func upsertPermanentMT4ChartForServer(dataDir, profileName, activeServer, symbol, token, serverURL string, magicNumber int64) error {
 	if strings.TrimSpace(profileName) == "" {
 		profileName = "default"
 	}
@@ -1117,6 +1277,7 @@ func upsertPermanentMT4Chart(dataDir, profileName, symbol, token, serverURL stri
 		return err
 	}
 
+	serverSyms := collectMT4ServerSymbols(dataDir, activeServer)
 	expertBlock := buildMT4ExpertBlock(token, serverURL, magicNumber)
 
 	entries, err := os.ReadDir(profileDir)
@@ -1145,9 +1306,18 @@ func upsertPermanentMT4Chart(dataDir, profileName, symbol, token, serverURL stri
 		if strings.Contains(lowerTxt, "name=ilaconnector") {
 			existingILAFile = name
 			updated := replaceOrAppendExpertBlock(txt, expertBlock)
-			if strings.TrimSpace(symbol) != "" && !strings.EqualFold(symbol, "EURUSD") &&
-				(strings.Contains(strings.ToLower(updated), "symbol=eurusd\n") ||
-					strings.Contains(strings.ToLower(updated), "symbol=eurusd\r\n")) {
+			currentSym := strings.TrimSpace(extractSymbolFromChart(updated))
+			needReplaceSym := false
+			if strings.TrimSpace(symbol) != "" {
+				if len(serverSyms) > 0 {
+					if _, valid := serverSyms[strings.ToUpper(currentSym)]; !valid {
+						needReplaceSym = true
+					}
+				} else if !strings.EqualFold(symbol, "EURUSD") && strings.EqualFold(currentSym, "EURUSD") {
+					needReplaceSym = true
+				}
+			}
+			if needReplaceSym {
 				updated = replaceChartSymbolLine(updated, symbol)
 			}
 			if err := os.WriteFile(filepath.Join(profileDir, name), []byte(updated), 0o600); err != nil {

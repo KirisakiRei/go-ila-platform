@@ -4,7 +4,7 @@
 #ifndef __REKAVIA_HTTP_CLIENT_MQH__
 #define __REKAVIA_HTTP_CLIENT_MQH__
 
-#define REKAVIA_CLIENT_VERSION "1.30"
+#define REKAVIA_CLIENT_VERSION "1.31"
 #define MAX_RETRY_QUEUE        64
 #define REKAVIA_BRIDGE_DIR     "rekavia_bridge"
 

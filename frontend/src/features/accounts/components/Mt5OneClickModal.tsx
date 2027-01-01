@@ -521,6 +521,7 @@ export function Mt5OneClickModal({
                 <ul className="list-disc space-y-1 pl-4 text-[11px] text-amber-900/90 dark:text-amber-200/90">
                   <li>Pastikan {shortName} sudah login ke akun broker dan tombol <strong>{autoTradeLabel}</strong> di toolbar atas berwarna hijau.</li>
                   <li>Pastikan {shortName} tidak dijalankan sebagai <strong>Administrator</strong> (tutup {shortName} dulu jika tadi dibuka sebagai Admin).</li>
+                  <li>Jika {shortName} dipakai bergantian antar akun (mis. Cent dan Standard), tutup tab chart lama yang bertuliskan <strong>Waiting for update</strong> lalu klik <strong>Coba Lagi</strong>.</li>
                   <li>Buka tab <strong>Experts</strong> di bawah {shortName} untuk melihat jika ada pesan error token/lease (401/403/409).</li>
                 </ul>
               </div>

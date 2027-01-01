@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"context"
+	"encoding/binary"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
@@ -57,7 +59,7 @@ func setupConnectorGateRouter(t *testing.T) (*gin.Engine, *gorm.DB, service.Conn
 	}
 
 	downloadsDir := t.TempDir()
-	for _, f := range []string{"RekaviaConnector.ex5", "RekaviaConnector.exe", "RekaviaConnector.apk"} {
+	for _, f := range []string{"RekaviaConnector.ex5", "RekaviaConnector.exe", "RekaviaConnector.apk", "servers.dat"} {
 		if err := os.WriteFile(filepath.Join(downloadsDir, f), []byte("binary-"+f), 0o600); err != nil {
 			t.Fatalf("write artifact %s: %v", f, err)
 		}
@@ -87,6 +89,7 @@ func setupConnectorGateRouter(t *testing.T) (*gin.Engine, *gorm.DB, service.Conn
 	r := gin.New()
 	r.Use(middleware.ErrorHandler(slog.Default()))
 	r.GET("/api/v1/connectors/downloads/:artifact", h.DownloadAuthMiddleware(sessionAuth), h.DownloadArtifact)
+	r.GET("/api/v1/accounts/:id/connector/mt5-set", sessionAuth, h.DownloadMT5Set)
 
 	connAPI := r.Group("/api/v1/connector")
 	connAPI.Use(h.AuthMiddleware())
@@ -181,6 +184,14 @@ func TestFase3_HTTPGateDownloadDanConnectorWS(t *testing.T) {
 		t.Fatalf("download via token Plus harus 200, dapat %d", wDL.Code)
 	}
 
+	wSrv := httptest.NewRecorder()
+	reqSrv := httptest.NewRequest(http.MethodGet, "/api/v1/connectors/downloads/servers-dat", nil)
+	reqSrv.Header.Set("Authorization", "Bearer "+created.ConnectorToken)
+	r.ServeHTTP(wSrv, reqSrv)
+	if wSrv.Code != http.StatusOK || wSrv.Body.String() != "binary-servers.dat" {
+		t.Fatalf("download servers-dat via token Plus harus 200, dapat %d (%q)", wSrv.Code, wSrv.Body.String())
+	}
+
 	// Downgrade user ke Free -> WS & download via token konektor langsung 403 FORBIDDEN.
 	if err := db.Model(&model.User{}).Where("id = ?", users[model.TierPlus].ID).Update("tier", model.TierFree).Error; err != nil {
 		t.Fatalf("downgrade: %v", err)
@@ -233,5 +244,82 @@ func TestConnectorDownloadVersionedFilename(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("ListDownloads response missing %s:\n%s", want, body)
 		}
+	}
+}
+
+func decodeUTF16LEForTest(raw []byte) string {
+	if len(raw) < 2 || raw[0] != 0xFF || raw[1] != 0xFE {
+		return ""
+	}
+	body := raw[2:]
+	u16 := make([]uint16, 0, len(body)/2)
+	for i := 0; i+1 < len(body); i += 2 {
+		u16 = append(u16, binary.LittleEndian.Uint16(body[i:i+2]))
+	}
+	return string(utf16.Decode(u16))
+}
+
+func TestDownloadMT5SetEncodingMT5UTF16LEAndMT4UTF8(t *testing.T) {
+	r, db, svc, _ := setupConnectorGateRouter(t)
+	verified := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	u := &model.User{
+		Email:           "preset@example.com",
+		Username:        "u_preset",
+		PasswordHash:    "hash",
+		Name:            "Preset",
+		Tier:            model.TierPlus,
+		Role:            "user",
+		Status:          model.UserStatusActive,
+		EmailVerifiedAt: &verified,
+	}
+	if err := db.Create(u).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	mt5Acc, err := svc.CreateMT5Account(context.Background(), u.ID, dto.CreateMT5AccountRequest{
+		Label: "Exness MT5",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	mt4Acc, err := svc.CreateMT5Account(context.Background(), u.ID, dto.CreateMT5AccountRequest{
+		Label:      "Exness MT4",
+		BrokerType: "mt4",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account mt4: %v", err)
+	}
+
+	// MT5 .set harus UTF-16LE BOM agar tombol Load di MetaTrader 5 membaca seluruh input.
+	w5 := httptest.NewRecorder()
+	req5 := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/"+mt5Acc.Account.ID+"/connector/mt5-set?token="+mt5Acc.ConnectorToken, nil)
+	req5.Header.Set("X-Test-User-ID", u.ID)
+	r.ServeHTTP(w5, req5)
+	if w5.Code != http.StatusOK {
+		t.Fatalf("MT5 .set status=%d body=%s", w5.Code, w5.Body.String())
+	}
+	raw5 := w5.Body.Bytes()
+	if len(raw5) < 4 || raw5[0] != 0xFF || raw5[1] != 0xFE {
+		t.Fatalf("MT5 .set harus diawali BOM UTF-16LE (FF FE), dapat %x", raw5[:min(len(raw5), 8)])
+	}
+	decoded5 := decodeUTF16LEForTest(raw5)
+	if !strings.Contains(decoded5, "InpConnectorToken="+mt5Acc.ConnectorToken) {
+		t.Fatalf("MT5 .set hasil decode tidak memuat token:\n%s", decoded5)
+	}
+
+	// MT4 .set tetap 8-bit UTF-8/ANSI (tanpa BOM UTF-16LE).
+	w4 := httptest.NewRecorder()
+	req4 := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/"+mt4Acc.Account.ID+"/connector/mt5-set?token="+mt4Acc.ConnectorToken, nil)
+	req4.Header.Set("X-Test-User-ID", u.ID)
+	r.ServeHTTP(w4, req4)
+	if w4.Code != http.StatusOK {
+		t.Fatalf("MT4 .set status=%d body=%s", w4.Code, w4.Body.String())
+	}
+	raw4 := w4.Body.Bytes()
+	if len(raw4) >= 2 && raw4[0] == 0xFF && raw4[1] == 0xFE {
+		t.Fatalf("MT4 .set tidak boleh UTF-16LE BOM")
+	}
+	if !strings.Contains(string(raw4), "InpConnectorToken="+mt4Acc.ConnectorToken) {
+		t.Fatalf("MT4 .set tidak memuat token:\n%s", string(raw4))
 	}
 }

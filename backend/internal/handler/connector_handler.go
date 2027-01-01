@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -40,6 +42,7 @@ type ConnectorHandler struct {
 	internalSecret string
 	publicBaseURL  string
 	downloadsDir   string
+	serversDatPath string
 }
 
 func NewConnectorHandler(svc service.ConnectorService, internalSecret, publicBaseURL, downloadsDir string) *ConnectorHandler {
@@ -49,6 +52,10 @@ func NewConnectorHandler(svc service.ConnectorService, internalSecret, publicBas
 		publicBaseURL:  strings.TrimRight(strings.TrimSpace(publicBaseURL), "/"),
 		downloadsDir:   strings.TrimSpace(downloadsDir),
 	}
+}
+
+func (h *ConnectorHandler) SetServersDatPath(path string) {
+	h.serversDatPath = strings.TrimSpace(path)
 }
 
 // AuthMiddleware memverifikasi Bearer token konektor (SHA-256) sebelum handler berjalan.
@@ -402,13 +409,40 @@ func (h *ConnectorHandler) DownloadMT5Set(c *gin.Context) {
 		return
 	}
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
-	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(content))
+	// MT5 resmi membaca preset .set dalam UTF-16LE BOM, sedangkan MT4 memakai ANSI/UTF-8 8-bit.
+	if strings.HasPrefix(content, "; ILA Platform MT4") {
+		c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(content))
+		return
+	}
+	c.Data(http.StatusOK, "application/octet-stream", encodeUTF16LEBOM(content))
+}
+
+func encodeUTF16LEBOM(s string) []byte {
+	encoded := utf16.Encode([]rune(s))
+	buf := make([]byte, 2+len(encoded)*2)
+	buf[0] = 0xFF
+	buf[1] = 0xFE
+	for i, u := range encoded {
+		binary.LittleEndian.PutUint16(buf[2+i*2:], u)
+	}
+	return buf
 }
 
 func (h *ConnectorHandler) resolveArtifactPath(artifact string) (string, string, bool) {
 	dir := h.downloadsDir
 	if dir == "" {
 		dir = "/app/connectors"
+	}
+	if artifact == "servers-dat" {
+		for _, p := range []string{h.serversDatPath, filepath.Join(dir, "servers.dat")} {
+			if p == "" {
+				continue
+			}
+			if info, err := os.Stat(p); err == nil && !info.IsDir() {
+				return p, "servers.dat", true
+			}
+		}
+		return "", "", false
 	}
 	candidates := map[string][]string{
 		"mt5-ea":      {"ILAConnector.ex5", "RekaviaConnector.ex5", "ILAConnector.mq5", "RekaviaConnector.mq5"},

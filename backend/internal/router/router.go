@@ -485,6 +485,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 	healthHandler := handler.NewHealthHandler(cfg.ServiceName, readyCheck)
 	accountHandler := handler.NewAccountHandler(accountService)
 	connectorHandler := handler.NewConnectorHandler(connectorService, cfg.InternalSecret, cfg.EffectiveAPIURL(), cfg.ConnectorDownloadsDir)
+	connectorHandler.SetServersDatPath(vpsService.ServersDatPath())
 	pairHandler := handler.NewPairHandler(pairCatalogService, accountService)
 	riskHandler := handler.NewRiskHandler(service.NewRiskSimulator(accountService, pairCatalogService, nil))
 	strategySwitchHandler := handler.NewStrategySwitchHandler(strategySwitchService)
