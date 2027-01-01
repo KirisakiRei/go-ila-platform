@@ -58,9 +58,9 @@ services:
       SERVICE_ROLE: backend-api
       HTTP_PORT: "8080"
       RUNNER_BASE_URL: http://runner:8081
-      # Dua proses berbagi satu Postgres ber-max_connections=40.
-      DB_MAX_OPEN_CONNS: "15"
-      DB_MAX_IDLE_CONNS: "4"
+      # Dua proses berbagi satu Postgres ber-max_connections=150.
+      DB_MAX_OPEN_CONNS: "50"
+      DB_MAX_IDLE_CONNS: "10"
       # DSN disusun dari DB_USER/DB_PASSWORD/DB_NAME agar password hanya
       # hidup di satu tempat dan tidak pernah berbeda antar layanan.
       DB_DSN: postgres://${DB_USER:-ila}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:-ila}?sslmode=disable
@@ -70,19 +70,15 @@ services:
       CONNECTOR_DOWNLOADS_DIR: /var/lib/ila/connectors
       RUNNER_EGRESS_IP: ${RUNNER_EGRESS_IP:-}
       STREAM_MAX_STREAMS: ${STREAM_MAX_STREAMS:-32}
-      STREAM_MAX_SUBSCRIBERS: ${STREAM_MAX_SUBSCRIBERS:-384}
+      STREAM_MAX_SUBSCRIBERS: ${STREAM_MAX_SUBSCRIBERS:-1024}
       MARKET_BINANCE_DIRECT: ${MARKET_BINANCE_DIRECT:-true}
       TV_WS_MULTIPLEX_ENABLED: ${TV_WS_MULTIPLEX_ENABLED:-true}
-      # Batas lunak GC Go di bawah mem_limit (224m) agar lonjakan heap memicu GC
+      # Batas lunak GC Go di bawah mem_limit (2g) agar lonjakan heap memicu GC
       # lebih agresif sebelum kernel Linux menjatuhkan SIGKILL (OOM).
-      GOMEMLIMIT: "190MiB"
-    # Worker backtest hidup di proses ini dan menahan dua deret candle (sampai
-    # 5000 baris per timeframe) selama satu run berjalan. Pengukuran di
-    # internal/backtest/memori_test.go menunjukkan data terburuk sekitar 4 MB,
-    # tetapi Go tidak mengembalikan seluruh memori ke sistem setelah puncak.
-    # 224 MB memberi ruang itu tanpa menggeser anggaran container lain.
-    mem_limit: 224m
-    cpus: "0.8"
+      GOMEMLIMIT: "1700MiB"
+    # Tuning produksi VPS 4 vCPU / 8 GB RAM (All-in-One).
+    mem_limit: 2g
+    cpus: "2.0"
     pids_limit: 200
     logging: *default-logging
     depends_on:
@@ -115,8 +111,8 @@ services:
       SERVICE_ROLE: runner
       RUNNER_HTTP_PORT: "8081"
       BACKEND_BASE_URL: http://backend-api:8080
-      DB_MAX_OPEN_CONNS: "15"
-      DB_MAX_IDLE_CONNS: "4"
+      DB_MAX_OPEN_CONNS: "40"
+      DB_MAX_IDLE_CONNS: "10"
       DB_DSN: postgres://${DB_USER:-ila}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:-ila}?sslmode=disable
       # Log harian JSONL. Engine dan Runner memakai format yang sama sehingga
       # satu insiden bisa ditelusuri di kedua VPS dengan nomor trace yang sama.
@@ -149,9 +145,9 @@ services:
       ENGINE3_SERVER_NAME: ${ENGINE3_SERVER_NAME:-}
       MARKET_BINANCE_DIRECT: ${MARKET_BINANCE_DIRECT:-true}
       TV_WS_MULTIPLEX_ENABLED: ${TV_WS_MULTIPLEX_ENABLED:-true}
-      GOMEMLIMIT: "135MiB"
-    mem_limit: 160m
-    cpus: "0.8"
+      GOMEMLIMIT: "850MiB"
+    mem_limit: 1024m
+    cpus: "1.5"
     pids_limit: 200
     logging: *default-logging
     depends_on:
@@ -189,8 +185,8 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.frontend
     restart: unless-stopped
-    mem_limit: 96m
-    cpus: "0.5"
+    mem_limit: 256m
+    cpus: "1.0"
     logging: *default-logging
     networks: [platform]
     expose:
@@ -214,7 +210,8 @@ services:
     # dipaku ke `:80` di Caddyfile dan sertifikat dipegang Cloudflare. Kredensial
     # database sengaja tidak diwariskan agar tidak ada rahasia di container
     # yang tidak membutuhkannya.
-    mem_limit: 64m
+    mem_limit: 256m
+    cpus: "1.0"
     logging: *default-logging
     # Port publik sengaja dilepas. Trafik masuk lewat Cloudflare Tunnel, jadi
     # Caddy hanya perlu dijangkau cloudflared di jaringan internal. Selama
@@ -256,7 +253,7 @@ services:
       REMOTE_DIR: /remote
       DAILY_KEEP: "7"
       WEEKLY_KEEP: "4"
-    mem_limit: 64m
+    mem_limit: 256m
     logging: *default-logging
     volumes:
       - ../scripts:/scripts:ro
@@ -272,7 +269,8 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
-    mem_limit: 160m
+    mem_limit: 2g
+    cpus: "1.5"
     logging: *default-logging
     environment:
       POSTGRES_DB: ${DB_NAME:-ila}
@@ -281,13 +279,15 @@ services:
     command:
       - "postgres"
       - "-c"
-      - "shared_buffers=64MB"
+      - "shared_buffers=512MB"
       - "-c"
-      - "work_mem=2MB"
+      - "work_mem=8MB"
       - "-c"
-      - "max_connections=40"
+      - "maintenance_work_mem=128MB"
       - "-c"
-      - "effective_cache_size=128MB"
+      - "max_connections=150"
+      - "-c"
+      - "effective_cache_size=1536MB"
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks: [platform]
@@ -307,11 +307,11 @@ services:
   cloudflared:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
-    command: tunnel --no-autoupdate run
+    command: tunnel --no-autoupdate --protocol http2 run
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN wajib diisi}
-    # Hanya meneruskan byte; 64 MB cukup dan sisanya disisakan untuk Postgres.
-    mem_limit: 64m
+    # Hanya meneruskan byte; 128 MB memberi ruang aman untuk lonjakan stream HTTP/2.
+    mem_limit: 128m
     logging: *default-logging
     depends_on:
       caddy:
