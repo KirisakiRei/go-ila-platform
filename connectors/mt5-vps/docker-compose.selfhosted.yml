@@ -1,6 +1,6 @@
 services:
   ila-mt5:
-    image: ghcr.io/kirisakirei/ila-mt5-runner:latest
+    image: favcreamyy/ila-mt5-runner:latest
     container_name: ila-mt5-account-1
     platform: linux/amd64
     restart: unless-stopped
