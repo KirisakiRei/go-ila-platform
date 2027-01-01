@@ -27,6 +27,9 @@ func TestBuildAuthURL(t *testing.T) {
 	if c.BuildAuthURL("trading") != expected {
 		t.Errorf("base client was mutated")
 	}
+	if c.tokenURL != "https://openapi.ctrader.com/apps/token" {
+		t.Errorf("tokenURL = %s, want https://openapi.ctrader.com/apps/token", c.tokenURL)
+	}
 }
 
 func TestExchangeToken_Success(t *testing.T) {

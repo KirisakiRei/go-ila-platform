@@ -19,7 +19,7 @@ import (
 
 const (
 	DefaultAuthURL     = "https://id.ctrader.com/my/settings/openapi/grantingaccess/"
-	DefaultTokenURL    = "https://openapi.ctraderapi.com/apps/token"
+	DefaultTokenURL    = "https://openapi.ctrader.com/apps/token"
 	DefaultAccountsURL = "openapi://accounts"
 )
 
@@ -30,6 +30,14 @@ type TokenResponse struct {
 	RefreshToken     string `json:"refreshToken"`
 	ErrorCode        string `json:"errorCode,omitempty"`
 	ErrorDescription string `json:"errorDescription,omitempty"`
+	Description      string `json:"description,omitempty"`
+}
+
+func (r TokenResponse) errorMessage() string {
+	if s := strings.TrimSpace(r.ErrorDescription); s != "" {
+		return s
+	}
+	return strings.TrimSpace(r.Description)
 }
 
 type AccountInfo struct {
@@ -128,7 +136,7 @@ func (c *Client) ExchangeToken(ctx context.Context, code string) (*TokenResponse
 	}
 
 	if tokenResp.ErrorCode != "" {
-		return nil, fmt.Errorf("ctrader token error [%s]: %s", tokenResp.ErrorCode, tokenResp.ErrorDescription)
+		return nil, fmt.Errorf("ctrader token error [%s]: %s", tokenResp.ErrorCode, tokenResp.errorMessage())
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("ctrader token gagal dengan HTTP %d: %s", resp.StatusCode, string(body))
@@ -175,7 +183,7 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (*TokenR
 	}
 
 	if tokenResp.ErrorCode != "" {
-		return nil, fmt.Errorf("ctrader refresh token error [%s]: %s", tokenResp.ErrorCode, tokenResp.ErrorDescription)
+		return nil, fmt.Errorf("ctrader refresh token error [%s]: %s", tokenResp.ErrorCode, tokenResp.errorMessage())
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("ctrader refresh token gagal dengan HTTP %d: %s", resp.StatusCode, string(body))
