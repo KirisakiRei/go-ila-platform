@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Filter, Plus, RotateCcw, Search, Settings } from 'lucide-react'
 import { Alert, Button, Card, Input, PageHeader, Select, Skeleton } from '@/components/ui'
+import { MobileSegmentedTabs } from '@/components/ui/mobile-hub'
+import { useIsMobile } from '@/lib/use-mobile-viewport'
 import { journalApi } from '@/features/manual-journal/api'
 import {
   useJournalAccounts,
@@ -35,6 +37,12 @@ const WORKSPACE_TABS = [
   { value: 'analytics', label: 'Analitik' },
 ] as const
 
+const MOBILE_WORKSPACE_TABS = [
+  { id: 'calendar' as const, label: 'Kalender' },
+  { id: 'table' as const, label: 'Tabel' },
+  { id: 'analytics' as const, label: 'Analitik' },
+]
+
 function shiftDaysWib(days: number) {
   return wibDay(new Date(Date.now() + days * 86400000).toISOString())
 }
@@ -60,6 +68,7 @@ const EMPTY_FILTERS: Omit<JournalFilters, 'account_id'> = {
 
 export default function ManualJournalPage() {
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
   const accountsQuery = useJournalAccounts()
   const accounts = accountsQuery.data?.data ?? []
   const today = wibDay(new Date().toISOString())
@@ -180,6 +189,78 @@ export default function ManualJournalPage() {
     setSettingsModal({ open: true, tab })
   }
 
+  const mobileSubpage = isMobile
+    ? entryModal.open && active
+      ? 'entry'
+      : createJournalOpen
+        ? 'create-journal'
+        : settingsModal.open
+          ? 'settings'
+          : null
+    : null
+
+  useEffect(() => {
+    if (mobileSubpage) {
+      window.scrollTo?.({ top: 0 })
+    }
+  }, [mobileSubpage])
+
+  if (mobileSubpage === 'entry' && active) {
+    return (
+      <TradeEntryModal
+        key={`${entryModal.trade?.id ?? 'new'}-${entryModal.fixedDay ?? 'any'}-${entryModal.seq}`}
+        open
+        asPage
+        trade={entryModal.trade}
+        defaultDay={today}
+        fixedDay={entryModal.fixedDay}
+        currency={active.currency || 'USD'}
+        accountId={activeId}
+        recentAssets={recentAssets}
+        checklist={active.checklist ?? []}
+        onClose={() => setEntryModal((prev) => ({ ...prev, open: false, trade: null }))}
+        onSave={quickSaveRow}
+      />
+    )
+  }
+
+  if (mobileSubpage === 'create-journal') {
+    return (
+      <JournalAccountFormDrawer
+        open
+        asPage
+        onClose={() => setCreateJournalOpen(false)}
+        onSaved={(created) => {
+          setAccountId(created.id)
+          setMessage(`Jurnal "${created.name}" siap dipakai.`)
+        }}
+      />
+    )
+  }
+
+  if (mobileSubpage === 'settings') {
+    return (
+      <JournalSettingsModal
+        key={settingsModal.tab}
+        open
+        asPage
+        initialTab={settingsModal.tab}
+        accounts={accounts}
+        activeAccountId={activeId}
+        exportFilters={queryFilters}
+        onClose={() => setSettingsModal((s) => ({ ...s, open: false }))}
+        onCreateJournal={() => setCreateJournalOpen(true)}
+        onImportDone={() => {
+          setSettingsModal((s) => ({ ...s, open: false }))
+          setMessage('Impor CSV selesai. Data jurnal sudah diperbarui.')
+        }}
+        onExportSuccess={() => {
+          setMessage('File CSV jurnal berhasil diunduh.')
+        }}
+      />
+    )
+  }
+
   return (
     <div className="space-y-4">
       <div data-tour="journal-header">
@@ -266,32 +347,34 @@ export default function ManualJournalPage() {
         <>
           {/* Bar identitas jurnal ringkas */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Select
-                aria-label="Pilih jurnal"
-                className="h-9 w-auto min-w-[180px] py-1.5 text-xs font-medium leading-normal sm:text-sm"
-                value={activeId}
-                onChange={(e) => {
-                  setAccountId(e.target.value)
-                  setMessage('')
-                }}
-              >
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({a.currency})
-                    {a.archived ? ' · arsip' : ''}
-                  </option>
-                ))}
-              </Select>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 gap-1 px-2.5 text-xs"
-                onClick={() => setCreateJournalOpen(true)}
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                Jurnal baru
-              </Button>
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                <Select
+                  aria-label="Pilih jurnal"
+                  className="h-9 min-w-0 flex-1 py-1.5 text-xs font-medium leading-normal sm:w-auto sm:min-w-[180px] sm:flex-none sm:text-sm"
+                  value={activeId}
+                  onChange={(e) => {
+                    setAccountId(e.target.value)
+                    setMessage('')
+                  }}
+                >
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({a.currency})
+                      {a.archived ? ' · arsip' : ''}
+                    </option>
+                  ))}
+                </Select>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 shrink-0 gap-1 px-2.5 text-xs"
+                  onClick={() => setCreateJournalOpen(true)}
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Jurnal baru
+                </Button>
+              </div>
               {active && <AccountBalance account={active} compact />}
             </div>
 
@@ -325,13 +408,22 @@ export default function ManualJournalPage() {
           {/* Toolbar ruang kerja: Tabs + Search + Periode + Filter */}
           <section className="space-y-3" aria-label="Ruang kerja jurnal">
             <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
-              <SegmentedControl
-                ariaLabel="Tampilan jurnal"
-                value={view}
-                onChange={setView}
-                options={WORKSPACE_TABS}
-                className="w-full sm:w-auto"
-              />
+              {isMobile ? (
+                <MobileSegmentedTabs
+                  ariaLabel="Tampilan jurnal"
+                  value={view}
+                  onChange={setView}
+                  options={MOBILE_WORKSPACE_TABS}
+                />
+              ) : (
+                <SegmentedControl
+                  ariaLabel="Tampilan jurnal"
+                  value={view}
+                  onChange={setView}
+                  options={WORKSPACE_TABS}
+                  className="w-full sm:w-auto"
+                />
+              )}
 
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative min-w-[170px] flex-1 sm:w-52 sm:flex-none">
@@ -344,7 +436,7 @@ export default function ManualJournalPage() {
                     value={filters.search ?? ''}
                     onChange={(e) => setFilters({ ...filters, search: e.target.value })}
                     placeholder="Cari pair atau alasan"
-                    className="h-9 pl-8 text-xs sm:text-sm"
+                    className="h-10 pl-8 text-base sm:h-9 sm:text-sm"
                   />
                 </div>
 

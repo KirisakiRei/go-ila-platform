@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import { ExternalLink, Maximize2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Input, Modal, TradeStatusBadge } from '@/components/ui'
+import { MobileSubpageHeader } from '@/components/ui/mobile-hub'
 import { cn } from '@/lib/utils'
 import { journalApi } from './api'
 import { journalKey } from './hooks'
@@ -644,9 +645,9 @@ export function NotionJournalTable({
                           variant="ghost"
                           size="sm"
                           onClick={() => handleOpenEdit(trade)}
-                          className="h-7 gap-1 px-2 text-xs"
+                          className="h-9 gap-1 px-2.5 text-xs"
                         >
-                          <Pencil className="h-3 w-3" aria-hidden="true" />
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                           Edit
                         </Button>
                         {onDeleteRow && (
@@ -656,9 +657,9 @@ export function NotionJournalTable({
                             size="sm"
                             disabled={deletingId === trade.id}
                             onClick={() => setConfirmDelete(trade)}
-                            className="h-7 gap-1 px-2 text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700 dark:text-rose-400"
+                            className="h-9 gap-1 px-2.5 text-xs text-rose-600 hover:bg-rose-500/10 hover:text-rose-700 dark:text-rose-400"
                           >
-                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             Hapus
                           </Button>
                         )}
@@ -744,6 +745,8 @@ export function TradeEntryModal({
   accountId,
   recentAssets = [],
   checklist = [],
+  asPage = false,
+  backLabel = 'Kembali ke Jurnal',
   onClose,
   onSave,
 }: {
@@ -755,6 +758,8 @@ export function TradeEntryModal({
   accountId: string
   recentAssets?: string[]
   checklist?: string[]
+  asPage?: boolean
+  backLabel?: string
   onClose: () => void
   onSave: (input: TradeInput, id?: string) => Promise<JournalTrade>
 }) {
@@ -889,35 +894,13 @@ export function TradeEntryModal({
 
   const hasDirError = Boolean(calc.directionError)
   const hasValidUrl = Boolean(draft.reasonUrl.trim() && safeReasonUrl(draft.reasonUrl.trim()))
+  const title = editing ? 'Edit catatan trade' : 'Catat trade baru'
+  const description = fixedDay
+    ? `Tanggal ${fixedDay} · Catat posisi, risiko, alasan, dan screenshot chart.`
+    : 'Catat posisi, risiko, alasan, dan screenshot chart.'
 
-  return (
-    <Drawer
-      open={open}
-      onClose={handleClose}
-      title={editing ? 'Edit catatan trade' : 'Catat trade baru'}
-      description={
-        fixedDay
-          ? `Tanggal ${fixedDay} · Catat posisi, risiko, alasan, dan screenshot chart.`
-          : 'Catat posisi, risiko, alasan, dan screenshot chart.'
-      }
-      size="lg"
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={handleClose}>
-            Batal
-          </Button>
-          <Button
-            type="submit"
-            form={formId}
-            size="sm"
-            isLoading={saving}
-            className={PRESS_FEEDBACK}
-          >
-            {saving ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Simpan trade'}
-          </Button>
-        </div>
-      }
-    >
+  const formContent = (
+    <>
       <datalist id={pairListId}>
         {pairSuggestions.map((pair) => (
           <option key={pair} value={pair} />
@@ -1018,8 +1001,8 @@ export function TradeEntryModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
-            <div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            <div className="col-span-2 sm:col-span-1">
               <label htmlFor="entry-price" className="mb-1 block text-xs font-medium text-muted-foreground">
                 Entry
               </label>
@@ -1119,7 +1102,7 @@ export function TradeEntryModal({
                 setDraft((d) => ({ ...d, reasonDescription: e.target.value }))
                 setError('')
               }}
-              className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+              className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-base text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60 sm:text-sm"
             />
           </div>
 
@@ -1135,7 +1118,7 @@ export function TradeEntryModal({
                 setDraft((d) => ({ ...d, reasonUrl: e.target.value }))
                 setError('')
               }}
-              className="h-9 text-xs"
+              className="h-10 text-base sm:h-9 sm:text-xs"
             />
             {hasValidUrl && (
               <a
@@ -1143,7 +1126,7 @@ export function TradeEntryModal({
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Buka link chart"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground sm:h-9 sm:w-9"
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
@@ -1231,6 +1214,68 @@ export function TradeEntryModal({
           )}
         </section>
       </form>
+    </>
+  )
+
+  if (asPage) {
+    if (!open) return null
+    return (
+      <div className="mx-auto w-full max-w-2xl space-y-4 pb-6">
+        <MobileSubpageHeader
+          backLabel={backLabel}
+          onBack={handleClose}
+          title={title}
+          description={description}
+        />
+        <div className="rounded-2xl border border-border/80 bg-card p-4">{formContent}</div>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving}
+            onClick={handleClose}
+            className="h-10 px-4"
+          >
+            Batal
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            isLoading={saving}
+            className={cn('h-10 flex-1', PRESS_FEEDBACK)}
+          >
+            {saving ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Simpan trade'}
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <Drawer
+      open={open}
+      onClose={handleClose}
+      title={title}
+      description={description}
+      size="lg"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={handleClose}>
+            Batal
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            size="sm"
+            isLoading={saving}
+            className={PRESS_FEEDBACK}
+          >
+            {saving ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Simpan trade'}
+          </Button>
+        </div>
+      }
+    >
+      {formContent}
     </Drawer>
   )
 }

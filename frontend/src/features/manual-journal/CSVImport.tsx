@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { FileSpreadsheet } from 'lucide-react'
 import { Alert, Button } from '@/components/ui'
+import { cn } from '@/lib/utils'
 import { journalApi } from './api'
 import { useJournalMutation } from './hooks'
 import { wibTime } from './model'
@@ -8,9 +9,11 @@ import type { CSVPreview, JournalAccount } from './types'
 
 export function CSVImport({
   accounts = [],
+  asPage = false,
   onDone,
 }: {
   accounts?: JournalAccount[]
+  asPage?: boolean
   onDone: () => void
 }) {
   const [csv, setCSV] = useState('')
@@ -90,7 +93,12 @@ export function CSVImport({
             </span>
           </div>
 
-          <div className="max-h-56 overflow-auto rounded-lg border border-border">
+          <div
+            className={cn(
+              'overflow-x-auto rounded-lg border border-border',
+              !asPage && 'max-h-56 overflow-y-auto',
+            )}
+          >
             <table className="w-full text-left text-xs">
               <caption className="sr-only">Preview impor, maksimal 20 baris pertama</caption>
               <thead className="bg-secondary/50 text-muted-foreground">

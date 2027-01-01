@@ -7,8 +7,10 @@ import {
   ExternalLink,
   Pencil,
   Plus,
+  X,
 } from 'lucide-react'
 import { Button, Modal, TradeStatusBadge } from '@/components/ui'
+import { useIsMobile } from '@/lib/use-mobile-viewport'
 import { cn } from '@/lib/utils'
 import {
   computeTradePreview,
@@ -143,6 +145,7 @@ export function CalendarView({
   onMonth: (month: string) => void
   calendar: Record<string, JournalGroup>
 }) {
+  const isMobile = useIsMobile()
   const todayStr = wibDay(new Date().toISOString())
   const currentMonth = todayStr.slice(0, 7)
   const [selected, setSelected] = useState('')
@@ -247,7 +250,7 @@ export function CalendarView({
             <div
               key={`empty-${i}`}
               aria-hidden="true"
-              className="min-h-[68px] border-t border-border/60 bg-secondary/15 sm:min-h-[88px]"
+              className="min-h-[68px] border-t border-r border-border/60 bg-secondary/15 [&:nth-child(7n)]:border-r-0 sm:min-h-[88px]"
             />
           ))}
           {Array.from({ length: count }, (_, i) => {
@@ -283,23 +286,23 @@ export function CalendarView({
                 aria-label={`${day} WIB, ${all.length} trade${result ? `, net P&L ${result.net}` : ''}`}
                 onClick={() => {
                   if (inlineEnabled) {
-                    // Clicking an empty day opens the add-trade drawer directly instead of an empty modal.
+                    // Clicking an empty day opens the add-trade flow directly instead of an empty sheet.
                     if (!hasTrades && !archived && onAddDay) {
                       onAddDay(day)
                       return
                     }
-                    setSelected(day)
+                    setSelected((prev) => (isMobile && prev === day ? '' : day))
                     return
                   }
                   if (all.length === 1) {
                     setSelected('')
                     onSelect(all[0]!)
                   } else if (all.length > 1) {
-                    setSelected(day)
+                    setSelected((prev) => (isMobile && prev === day ? '' : day))
                   }
                 }}
                 className={cn(
-                  'group relative flex min-h-[68px] min-w-0 flex-col justify-between border-t border-r border-border/60 p-1.5 text-left transition-[background-color,box-shadow] duration-150 last:border-r-0 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[88px] sm:p-2.5',
+                  'group relative flex min-h-[68px] min-w-0 flex-col justify-between border-t border-r border-border/60 p-1.5 text-left transition-[background-color,box-shadow] duration-150 [&:nth-child(7n)]:border-r-0 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[88px] sm:p-2.5',
                   canClick ? 'hover-surface cursor-pointer' : 'cursor-default',
                   cellTone,
                   isSelected && 'z-10 ring-2 ring-inset ring-foreground/60',
@@ -348,7 +351,94 @@ export function CalendarView({
         </div>
       </div>
 
-      {inlineEnabled && onQuickSave && accountId ? (
+      {isMobile ? (
+        selected && (inlineEnabled || daily.length > 0) && (
+          <section
+            aria-label={`Trade tanggal ${selected}`}
+            className="space-y-3 rounded-xl border border-border/80 bg-card p-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-foreground">
+                  {inlineEnabled ? `Trade tanggal ${selected}` : `Rekap ${selected} · WIB`}
+                </h3>
+                <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                  {daily.length > 0 ? (
+                    <>
+                      {daily.length} trade · hasil bersih{' '}
+                      <span className={cn('font-semibold', pnlTone(calendar[selected]?.net_pnl ?? 0))}>
+                        {formatSignedAmount(
+                          calendar[selected]?.net_pnl ?? '0',
+                          accounts.find((a) => a.id === daily[0]?.account_id)?.currency ??
+                            resolvedCurrency,
+                        )}
+                      </span>
+                    </>
+                  ) : (
+                    'Belum ada trade pada tanggal ini'
+                  )}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelected('')}
+                aria-label="Tutup daftar tanggal"
+                className="h-8 w-8 shrink-0 p-0"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+
+            {inlineEnabled && onQuickSave && accountId ? (
+              <NotionJournalTable
+                key={selected}
+                trades={daily}
+                accounts={accounts}
+                accountId={accountId}
+                currency={resolvedCurrency}
+                archived={archived}
+                recentAssets={recentAssets}
+                checklist={checklist}
+                fixedDay={selected}
+                onSaveRow={onQuickSave}
+                onDeleteRow={onDeleteRow}
+                onAddNew={
+                  onAddDay
+                    ? (day) => {
+                        const targetDay = day || selected
+                        setSelected('')
+                        onAddDay(targetDay)
+                      }
+                    : undefined
+                }
+                onEditTrade={
+                  onEditTrade
+                    ? (trade) => {
+                        setSelected('')
+                        onEditTrade(trade)
+                      }
+                    : undefined
+                }
+                onOpenDetail={(trade) => {
+                  setSelected('')
+                  onSelect(trade)
+                }}
+              />
+            ) : (
+              <TradeCards
+                trades={daily}
+                accounts={accounts}
+                onSelect={(trade) => {
+                  setSelected('')
+                  onSelect(trade)
+                }}
+              />
+            )}
+          </section>
+        )
+      ) : inlineEnabled && onQuickSave && accountId ? (
         <Modal
           open={Boolean(selected)}
           onClose={() => setSelected('')}

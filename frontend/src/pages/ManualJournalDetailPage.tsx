@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { Alert, Button, EmptyState, Modal, Skeleton, TradeStatusBadge } from '@/components/ui'
+import { useIsMobile } from '@/lib/use-mobile-viewport'
 import { cn } from '@/lib/utils'
 import { journalApi } from '@/features/manual-journal/api'
 import {
@@ -57,6 +58,7 @@ function sideMeta(side: JournalTrade['side']) {
 export default function ManualJournalDetailPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const isMobile = useIsMobile()
 
   const entryQuery = useJournalEntry(id || null)
   const accountsQuery = useJournalAccounts()
@@ -119,6 +121,12 @@ export default function ManualJournalDetailPage() {
     journalApi.saveEntry(input, tradeId),
   )
   const remove = useJournalMutation(journalApi.deleteEntry)
+
+  useEffect(() => {
+    if (isMobile && editOpen) {
+      window.scrollTo?.({ top: 0 })
+    }
+  }, [isMobile, editOpen])
 
   if (entryQuery.isLoading) {
     return (
@@ -204,6 +212,25 @@ export default function ManualJournalDetailPage() {
     } finally {
       setConfirmDeleteOpen(false)
     }
+  }
+
+  if (isMobile && editOpen) {
+    return (
+      <TradeEntryModal
+        key={trade.id}
+        open
+        asPage
+        backLabel="Kembali ke Detail Trade"
+        trade={trade}
+        defaultDay={today}
+        currency={currency}
+        accountId={trade.account_id}
+        recentAssets={recentAssets}
+        checklist={account?.checklist ?? []}
+        onClose={() => setEditOpen(false)}
+        onSave={handleSave}
+      />
+    )
   }
 
   return (
@@ -307,7 +334,7 @@ export default function ManualJournalDetailPage() {
         {/* Card 1: P&L & Hasil */}
         <div className="flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card p-3 sm:p-4">
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[11px]">
+            <span className="text-[11px] font-medium text-muted-foreground sm:text-xs">
               P&amp;L
             </span>
             <TradeStatusBadge status={trade.outcome || trade.status} compact />
@@ -334,7 +361,7 @@ export default function ManualJournalDetailPage() {
 
         {/* Card 2: Risiko & R:R */}
         <div className="flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card p-3 sm:p-4">
-          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[11px]">
+          <span className="text-[11px] font-medium text-muted-foreground sm:text-xs">
             Risiko &amp; R:R
           </span>
           <div className="mt-2 space-y-1.5 tabular-nums sm:mt-2.5">
@@ -365,8 +392,8 @@ export default function ManualJournalDetailPage() {
 
         {/* Card 3: Entry · SL · TP */}
         <div className="flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card p-3 sm:p-4">
-          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[11px]">
-            Entry · SL · TP
+          <span className="text-[11px] font-medium text-muted-foreground sm:text-xs">
+            Level harga
           </span>
           <dl className="mt-2 space-y-1.5 text-[11px] tabular-nums sm:mt-2.5 sm:text-xs">
             <div className="flex items-center justify-between gap-1.5">
@@ -374,16 +401,14 @@ export default function ManualJournalDetailPage() {
               <dd className="truncate font-semibold text-foreground">{trade.entry_price ?? '—'}</dd>
             </div>
             <div className="flex items-center justify-between gap-1.5">
-              <dt className="flex shrink-0 items-center gap-1 text-muted-foreground sm:gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-rose-500" aria-hidden="true" />
+              <dt className="shrink-0 text-rose-600/85 dark:text-rose-400/85">
                 <span className="sm:hidden">SL</span>
                 <span className="hidden sm:inline">Stop Loss</span>
               </dt>
               <dd className="truncate font-semibold text-foreground">{trade.stop_loss ?? '—'}</dd>
             </div>
             <div className="flex items-center justify-between gap-1.5">
-              <dt className="flex shrink-0 items-center gap-1 text-muted-foreground sm:gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              <dt className="shrink-0 text-emerald-600/85 dark:text-emerald-400/85">
                 <span className="sm:hidden">TP</span>
                 <span className="hidden sm:inline">Take Profit</span>
               </dt>
@@ -394,8 +419,8 @@ export default function ManualJournalDetailPage() {
 
         {/* Card 4: Detail Eksekusi & Waktu */}
         <div className="flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card p-3 sm:p-4">
-          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[11px]">
-            Info Trade
+          <span className="text-[11px] font-medium text-muted-foreground sm:text-xs">
+            Info trade
           </span>
           <dl className="mt-2 space-y-1.5 text-[11px] tabular-nums sm:mt-2.5 sm:text-xs">
             <div className="flex items-center justify-between gap-1.5">
@@ -432,7 +457,7 @@ export default function ManualJournalDetailPage() {
           )}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <h2 className="text-xs font-semibold text-muted-foreground">
               Alasan &amp; catatan
             </h2>
             {(trade.opened_at || trade.closed_at) && (
@@ -450,7 +475,7 @@ export default function ManualJournalDetailPage() {
                 return (
                   <li
                     key={item.id || idx}
-                    className="space-y-2 rounded-lg border border-border/70 bg-secondary/20 p-3.5"
+                    className="space-y-2 rounded-lg bg-secondary/35 p-3.5"
                   >
                     {item.description && (
                       <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
@@ -483,7 +508,7 @@ export default function ManualJournalDetailPage() {
           {trade.notes && (
             <div className="space-y-1.5">
               <h3 className="text-xs font-medium text-muted-foreground">Catatan refleksi</h3>
-              <p className="whitespace-pre-wrap break-words rounded-lg border border-border/70 bg-secondary/20 p-3.5 text-sm leading-relaxed text-foreground">
+              <p className="whitespace-pre-wrap break-words rounded-lg bg-secondary/35 p-3.5 text-sm leading-relaxed text-foreground">
                 {trade.notes}
               </p>
             </div>
@@ -516,7 +541,7 @@ export default function ManualJournalDetailPage() {
             {trade.checklist.length > 0 && (
               <section className="rounded-xl border border-border/80 bg-card p-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <h2 className="text-xs font-semibold text-muted-foreground">
                     Checklist
                   </h2>
                   <span className="text-xs tabular-nums text-muted-foreground">
@@ -545,7 +570,7 @@ export default function ManualJournalDetailPage() {
 
             {(trade.emotions.length > 0 || trade.mistakes.length > 0 || trade.tags.length > 0) && (
               <section className="space-y-3 rounded-xl border border-border/80 bg-card p-4">
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <h2 className="text-xs font-semibold text-muted-foreground">
                   Psikologi &amp; label
                 </h2>
                 <div className="space-y-2.5">

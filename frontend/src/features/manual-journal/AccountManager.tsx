@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { ArrowLeft, Plus, RotateCcw } from 'lucide-react'
 import { useIsMutating, useQuery } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Input, Select } from '@/components/ui'
+import { MobileSubpageHeader } from '@/components/ui/mobile-hub'
 import { cn } from '@/lib/utils'
 import { journalApi } from './api'
 import { journalKey, useJournalMutation } from './hooks'
@@ -172,7 +173,7 @@ function JournalAccountForm({
                     type="button"
                     onClick={() => setForm({ ...form, currency: cur })}
                     className={cn(
-                      'rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors',
+                      'rounded border px-2.5 py-1 text-xs font-medium transition-colors sm:px-1.5 sm:py-0.5 sm:text-[11px]',
                       form.currency === cur
                         ? 'border-foreground/40 bg-foreground text-background'
                         : 'border-border text-muted-foreground hover:bg-secondary',
@@ -266,33 +267,66 @@ function JournalAccountForm({
   )
 }
 
-/** Drawer 1 halaman fokus tanpa tab untuk membuat atau mengedit jurnal. */
+/** Form 1 halaman fokus tanpa tab untuk membuat atau mengedit jurnal (Drawer di desktop, subpage di mobile). */
 export function JournalAccountFormDrawer({
   open,
   editing = null,
+  asPage = false,
+  backLabel = 'Kembali ke Jurnal',
   onClose,
   onSaved,
 }: {
   open: boolean
   editing?: JournalAccount | null
+  asPage?: boolean
+  backLabel?: string
   onClose: () => void
   onSaved?: (saved: JournalAccount) => void
 }) {
   const formId = useId()
   const busy = useIsMutating({ mutationKey: journalKey }) > 0
+  const title = editing ? `Edit jurnal · ${editing.name}` : 'Buat jurnal baru'
+  const description = editing
+    ? 'Perbarui detail jurnal, modal awal, atau catatan risikomu.'
+    : 'Isi info dasar jurnal dalam satu langkah, lalu langsung mulai mencatat trade.'
+
+  const handleClose = () => {
+    if (!busy) onClose()
+  }
+
+  if (asPage) {
+    if (!open) return null
+    return (
+      <div className="mx-auto w-full max-w-2xl space-y-4 pb-6">
+        <MobileSubpageHeader
+          backLabel={backLabel}
+          onBack={handleClose}
+          title={title}
+          description={description}
+        />
+        <div className="rounded-2xl border border-border/80 bg-card p-4">
+          <JournalAccountForm
+            key={editing?.id ?? 'new'}
+            formId={formId}
+            editing={editing}
+            showInlineActions
+            onCancel={handleClose}
+            onSaved={(saved) => {
+              onSaved?.(saved)
+              onClose()
+            }}
+          />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <Drawer
       open={open}
-      onClose={() => {
-        if (!busy) onClose()
-      }}
-      title={editing ? `Edit jurnal · ${editing.name}` : 'Buat jurnal baru'}
-      description={
-        editing
-          ? 'Perbarui detail jurnal, modal awal, atau catatan risikomu.'
-          : 'Isi info dasar jurnal dalam satu langkah, lalu langsung mulai mencatat trade.'
-      }
+      onClose={handleClose}
+      title={title}
+      description={description}
       size="md"
       footer={
         <div className="flex justify-end gap-2">
@@ -499,9 +533,11 @@ export function AccountsPanel({
 export function CapitalPanel({
   accounts,
   initialAccountId,
+  asPage = false,
 }: {
   accounts: JournalAccount[]
   initialAccountId?: string
+  asPage?: boolean
 }) {
   const busy = useIsMutating({ mutationKey: journalKey }) > 0
   const [accountId, setAccountId] = useState(
@@ -537,12 +573,12 @@ export function CapitalPanel({
         </label>
         {selected && <AccountBalance account={selected} compact />}
       </div>
-      {selected && <CapitalManager key={selected.id} account={selected} />}
+      {selected && <CapitalManager key={selected.id} account={selected} asPage={asPage} />}
     </div>
   )
 }
 
-function CapitalManager({ account }: { account: JournalAccount }) {
+function CapitalManager({ account, asPage = false }: { account: JournalAccount; asPage?: boolean }) {
   const busy = useIsMutating({ mutationKey: journalKey }) > 0
   const blank: CapitalInput = {
     account_id: account.id,
@@ -711,7 +747,12 @@ function CapitalManager({ account }: { account: JournalAccount }) {
             Belum ada riwayat deposit atau penarikan
           </p>
         ) : (
-          <ul className="max-h-52 divide-y divide-border overflow-y-auto rounded-lg border border-border scrollbar-thin">
+          <ul
+            className={cn(
+              'divide-y divide-border rounded-lg border border-border',
+              !asPage && 'max-h-52 overflow-y-auto scrollbar-thin',
+            )}
+          >
             {query.data.data.map((item) => (
               <li
                 key={item.id}
@@ -738,7 +779,7 @@ function CapitalManager({ account }: { account: JournalAccount }) {
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-7 px-2 text-xs"
+                    className="h-8 px-2.5 text-xs sm:h-7 sm:px-2"
                     disabled={busy || account.archived}
                     onClick={() => {
                       setEditing(item)
@@ -753,7 +794,7 @@ function CapitalManager({ account }: { account: JournalAccount }) {
                     confirmLabel="Yakin?"
                     variant="ghost"
                     size="sm"
-                    className="h-7 px-2 text-xs"
+                    className="h-8 px-2.5 text-xs sm:h-7 sm:px-2"
                     disabled={busy || account.archived}
                     onConfirm={async () => {
                       setError('')

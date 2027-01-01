@@ -580,4 +580,92 @@ describe('standalone journal UI', () => {
     expect(prevLink).toHaveAttribute('href', '/jurnal/t-old')
     expect(nextLink).toHaveAttribute('href', '/jurnal/t-new')
   })
+
+  it('renders full-page mobile subpages (no Drawer dialog) for Catat trade, Buat jurnal, Pengaturan, and Detail edit at 375px', async () => {
+    const prevWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 375 })
+    try {
+      wrap(<ManualJournalPage />)
+      expect(await screen.findByText('Performa positif dari 1 trade tercatat.')).toBeInTheDocument()
+
+      // Workspace tabs di mobile memakai MobileSegmentedTabs (role="tab")
+      expect(screen.getByRole('tab', { name: 'Kalender' })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'Tabel' })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'Analitik' })).toBeInTheDocument()
+
+      // 1. Catat trade membuka subpage penuh, bukan Drawer dialog
+      fireEvent.click(screen.getByRole('button', { name: /Catat trade/i }))
+      expect(screen.getByRole('heading', { name: 'Catat trade baru' })).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Kembali ke Jurnal' }))
+      expect(await screen.findByRole('heading', { name: 'Jurnal' })).toBeInTheDocument()
+
+      // 2. Pengaturan jurnal membuka subpage penuh + transisi langsung ke Buat jurnal tanpa nested drawer
+      fireEvent.click(screen.getByRole('button', { name: 'Pengaturan jurnal' }))
+      expect(screen.getByRole('heading', { name: 'Pengaturan jurnal' })).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'Jurnal' })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'Modal' })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'CSV' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: /Jurnal baru/i }))
+      expect(screen.getByRole('heading', { name: 'Buat jurnal baru' })).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Kembali ke Jurnal' }))
+
+      // 3. Edit dari halaman Detail Trade membuka subpage penuh di mobile
+      fireEvent.click(screen.getByRole('tab', { name: 'Tabel' }))
+      fireEvent.click(screen.getByRole('button', { name: /^XAUUSD/i }))
+      expect(await screen.findByText(/Kembali ke Jurnal/)).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+      expect(screen.getByRole('heading', { name: 'Edit catatan trade' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Kembali ke Detail Trade' })).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: prevWidth,
+      })
+    }
+  })
+
+  it('shows populated calendar day trades inline below calendar on mobile without Modal dialog', async () => {
+    const prevWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 375 })
+    try {
+      wrap(
+        <CalendarView
+          trades={[trade]}
+          month="2026-11"
+          accounts={[account]}
+          currency="USD"
+          accountId="a1"
+          calendar={stats.calendar}
+          onMonth={vi.fn()}
+          onSelect={vi.fn()}
+          onAddDay={vi.fn()}
+          onEditTrade={vi.fn()}
+          onQuickSave={vi.fn(async () => trade)}
+          onDeleteRow={vi.fn(async () => {})}
+        />,
+      )
+
+      const dayBtn = screen.getByRole('button', { name: /2026-11-26 WIB, 1 trade/i })
+      fireEvent.click(dayBtn)
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      const inlineSection = screen.getByRole('region', { name: 'Trade tanggal 2026-11-26' })
+      expect(within(inlineSection).getAllByText('XAUUSD').length).toBeGreaterThan(0)
+
+      fireEvent.click(within(inlineSection).getByRole('button', { name: 'Tutup daftar tanggal' }))
+      expect(screen.queryByRole('region', { name: 'Trade tanggal 2026-11-26' })).not.toBeInTheDocument()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: prevWidth,
+      })
+    }
+  })
 })
