@@ -9,6 +9,7 @@ Gunakan tool yang tersedia sebelum menjawab pertanyaan yang menyangkut data akun
   2. Tool ini langsung mengembalikan `summary` (total sinyal, TP, SL, Running, winrate %, Net R), `daily_breakdown`, dan `pair_breakdown` khusus untuk pair yang aktif dipantau pengguna.
   3. Set `include_details: true` **hanya** jika pengguna meminta rincian daftar sinyal per item.
   4. **DILARANG** memanggil `get_signals` berulang-ulang per tanggal hanya untuk menghitung rekap — gunakan `get_signals_recap`.
+  5. Jika hasil rekap menyertakan batas awal riwayat akun, sampaikan secara natural bahwa riwayat sinyal akun pengguna baru dihitung mulai waktu tersebut sehingga sinyal sebelumnya tidak masuk rekap.
 
 - **"XAUUSD H4 sekarang ada setup ILA nggak?" atau "Valid entry nggak sekarang?"**
   1. Panggil **`evaluate_ila2_setup`** dengan `symbol` dan `htf` (`Q`, `MN`, `W`, `D`, `H4`, `H1`, atau `M15`).

@@ -340,6 +340,15 @@ func execGetSignalsRecap(ctx context.Context, deps ToolDeps, userID, rawArgs str
 		return toolErr("UNAVAILABLE", "Layanan rekap sinyal belum aktif.", "Rekap tidak tersedia")
 	}
 
+	cutoff, cutoffErr := userHistoryCutoff(ctx, deps, userID)
+	if cutoffErr != nil {
+		return toolErr("QUERY_FAILED", "Gagal memverifikasi batas riwayat akun Anda.", "Gagal cek riwayat")
+	}
+	cutoffTradingDay := ""
+	if !cutoff.IsZero() {
+		cutoffTradingDay = timezone.TradingDayKey(cutoff)
+	}
+
 	now := time.Now().UTC()
 	if deps.Clock != nil {
 		now = deps.Clock()
@@ -385,6 +394,15 @@ func execGetSignalsRecap(ctx context.Context, deps ToolDeps, userID, rawArgs str
 	)
 
 	for _, row := range rows {
+		if !cutoff.IsZero() {
+			if !row.SentAt.IsZero() {
+				if row.SentAt.Before(cutoff) {
+					continue
+				}
+			} else if row.SentDate != "" && cutoffTradingDay != "" && row.SentDate < cutoffTradingDay {
+				continue
+			}
+		}
 		sym := strings.ToUpper(strings.TrimSpace(row.Symbol))
 		if !watched[sym] {
 			continue
@@ -543,6 +561,13 @@ func execGetSignalsRecap(ctx context.Context, deps ToolDeps, userID, rawArgs str
 	}
 	if clamped {
 		out["range_clamped_max_days"] = toolRecapMaxRangeDays
+	}
+	if !cutoff.IsZero() {
+		out["history_cutoff_wib"] = formatWIB(cutoff)
+		out["history_scope_note"] = fmt.Sprintf(
+			"Riwayat sinyal akun ini hanya mencakup sinyal mulai %s; sinyal sebelum waktu tersebut tidak ditampilkan dan tidak dihitung dalam rekap.",
+			formatWIB(cutoff),
+		)
 	}
 	if targetSym != "" {
 		out["symbol_filter"] = targetSym

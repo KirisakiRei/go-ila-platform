@@ -62,6 +62,7 @@ type ToolDeps struct {
 	Users interface {
 		FindByID(ctx context.Context, id string) (*model.User, error)
 	}
+	LaunchAt func(ctx context.Context) (time.Time, bool)
 	Features interface {
 		Feature(ctx context.Context, tier, key, fallback string) string
 	}
@@ -403,6 +404,40 @@ func resolveSymbolHint(ctx context.Context, deps ToolDeps, raw string) string {
 	}
 }
 
+// userHistoryCutoff menyamakan batas bawah riwayat sinyal AI dengan
+// tradingService.userSignalHistoryCutoff: admin bebas batas, user baru
+// mulai bersih dari waktu daftar (CreatedAt), dan pendaftar pre_register
+// mulai bersih dari jadwal peluncuran resmi max(CreatedAt, LaunchAt).
+func userHistoryCutoff(ctx context.Context, deps ToolDeps, userID string) (time.Time, error) {
+	if deps.Users == nil || strings.TrimSpace(userID) == "" {
+		return time.Time{}, nil
+	}
+	user, err := deps.Users.FindByID(ctx, userID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if user == nil {
+		return time.Time{}, nil
+	}
+	if user.Role == "admin" || user.Role == "superadmin" {
+		return time.Time{}, nil
+	}
+	cutoff := user.CreatedAt
+	if strings.EqualFold(strings.TrimSpace(user.RegistrationSource), model.RegistrationSourcePreRegister) && deps.LaunchAt != nil {
+		if launchAt, ok := deps.LaunchAt(ctx); ok && launchAt.After(cutoff) {
+			cutoff = launchAt
+		}
+	}
+	return cutoff, nil
+}
+
+func isAssistantRadarSignal(sig *model.Signal) bool {
+	if sig == nil {
+		return false
+	}
+	return strings.HasPrefix(sig.SignalID, "status-") || model.IsWaitingSignalStatus(sig.Status)
+}
+
 func execGetSignals(ctx context.Context, deps ToolDeps, userID, rawArgs string) ToolExecResult {
 	var in struct {
 		Symbol    string `json:"symbol"`
@@ -415,9 +450,16 @@ func execGetSignals(ctx context.Context, deps ToolDeps, userID, rawArgs string) 
 	limit := clampLimit(in.Limit, 10, 15)
 
 	if sigID := strings.TrimSpace(in.SignalID); sigID != "" && deps.SignalByID != nil {
+		cutoff, cutoffErr := userHistoryCutoff(ctx, deps, userID)
+		if cutoffErr != nil {
+			return toolErr("QUERY_FAILED", "Gagal memverifikasi batas riwayat akun Anda.", "Gagal cek riwayat")
+		}
 		sig, err := deps.SignalByID.FindSignal(ctx, sigID)
 		if err != nil {
 			return toolErr("SIGNAL_NOT_FOUND", "Sinyal dengan ID tersebut tidak ditemukan. Jangan memotong ID; cari ulang memakai parameter symbol saja untuk melihat daftar sinyal terbaru.", "Sinyal tidak ditemukan")
+		}
+		if !cutoff.IsZero() && !isAssistantRadarSignal(sig) && sig.PublishedAt.Before(cutoff) {
+			return toolErr("SIGNAL_NOT_FOUND", "Sinyal tersebut berada di luar batas riwayat akun Anda.", "Sinyal tidak ditemukan")
 		}
 		if denied, _ := requireWatchedSymbol(ctx, deps, userID, sig.Symbol); denied != nil {
 			return *denied
@@ -723,6 +765,10 @@ func execGetPositionsAndJournal(ctx context.Context, deps ToolDeps, userID, rawA
 	}
 
 	if status == "" || status == "SKIPPED" {
+		cutoff, cutoffErr := userHistoryCutoff(ctx, deps, userID)
+		if cutoffErr != nil {
+			return toolErr("QUERY_FAILED", "Gagal memverifikasi batas riwayat akun Anda.", "Gagal cek riwayat")
+		}
 		skipped, err := deps.Journal.ListSkipped(ctx, userID, filter, 0, limit)
 		if err == nil {
 			skipOut := make([]map[string]any, 0, len(skipped))
@@ -730,6 +776,14 @@ func execGetPositionsAndJournal(ctx context.Context, deps ToolDeps, userID, rawA
 				u := skipped[i]
 				if len(watched) == 0 {
 					continue
+				}
+				if !cutoff.IsZero() {
+					if u.PublishedAt != nil && u.PublishedAt.Before(cutoff) {
+						continue
+					}
+					if u.PublishedAt == nil && !u.CreatedAt.IsZero() && u.CreatedAt.Before(cutoff) {
+						continue
+					}
 				}
 				if sym == "" && deps.SignalByID != nil {
 					if sig, sErr := deps.SignalByID.FindSignal(ctx, u.SignalID); sErr == nil && sig != nil {

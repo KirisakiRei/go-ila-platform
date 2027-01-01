@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -13,6 +14,7 @@ import (
 
 	"ila/backend/internal/dto"
 	"ila/backend/internal/market"
+	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
 )
 
@@ -182,4 +184,168 @@ func TestPrepareVisionImages_ValidationAndOptimization(t *testing.T) {
 	if _, err := PrepareVisionImages([]ImagePart{{DataURI: fakeURI}}); err == nil {
 		t.Fatal("diharapkan error untuk payload HTML yang disamarkan sebagai PNG")
 	}
+}
+
+type fakeUsersRepo struct {
+	user *model.User
+	err  error
+}
+
+func (f *fakeUsersRepo) FindByID(_ context.Context, _ string) (*model.User, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.user, nil
+}
+
+type fakeSignalByIDRepo struct {
+	signals map[string]*model.Signal
+}
+
+func (f *fakeSignalByIDRepo) FindSignal(_ context.Context, signalID string) (*model.Signal, error) {
+	if s, ok := f.signals[signalID]; ok {
+		return s, nil
+	}
+	return nil, errors.New("not found")
+}
+
+func (f *fakeSignalByIDRepo) FindUserSignal(_ context.Context, _, _ string) (*model.UserSignal, error) {
+	return nil, errors.New("not found")
+}
+
+func TestToolsParity_UserHistoryCutoffEnforcedAcrossRecapAndSignalByID(t *testing.T) {
+	ctx := context.Background()
+	launchAt := time.Date(2026, 12, 31, 17, 0, 0, 0, time.UTC) // 2027-01-01 00:00 WIB
+	now := launchAt.Add(18 * time.Hour)                        // 2027-01-01 18:00 WIB
+	launchFn := func(context.Context) (time.Time, bool) { return launchAt, true }
+
+	recapRows := []repository.DiscordBroadcastView{
+		{SignalID: "sig-dec28", Symbol: "XAUUSD", Direction: "BUY", Htf: "H4", Ltf: "M15", SentDate: "2026-12-28", SentAt: launchAt.Add(-72 * time.Hour), EvalStatus: "TP", EvalRLower: 2.0, RiskReward: 2.0},
+		{SignalID: "sig-dec31", Symbol: "XAUUSD", Direction: "SELL", Htf: "H1", Ltf: "M5", SentDate: "2026-12-31", SentAt: launchAt.Add(-2 * time.Hour), EvalStatus: "SL", EvalRLower: -1.0, RiskReward: 2.0},
+		{SignalID: "sig-jan01-early", Symbol: "XAUUSD", Direction: "BUY", Htf: "H1", Ltf: "M5", SentDate: "2027-01-01", SentAt: launchAt.Add(2 * time.Hour), EvalStatus: "TP", EvalRLower: 2.0, RiskReward: 2.0},
+		{SignalID: "sig-jan01-late", Symbol: "XAUUSD", Direction: "SELL", Htf: "H4", Ltf: "M15", SentDate: "2027-01-01", SentAt: launchAt.Add(14 * time.Hour), EvalStatus: "SL", EvalRLower: -1.0, RiskReward: 2.0},
+	}
+
+	baseDeps := func(u *model.User, uErr error) ToolDeps {
+		return ToolDeps{
+			Accounts: &fakeAccounts{subs: []dto.SubscriptionResponse{
+				{ID: "sub-xau", Symbol: "XAUUSD", IsActive: true},
+			}},
+			RecapSignals: &fakeRecapSignals{rows: recapRows},
+			SignalByID: &fakeSignalByIDRepo{signals: map[string]*model.Signal{
+				"sig-dec31":              {SignalID: "sig-dec31", Symbol: "XAUUSD", Status: model.SignalStatusExpired, PublishedAt: launchAt.Add(-2 * time.Hour)},
+				"sig-jan01-late":         {SignalID: "sig-jan01-late", Symbol: "XAUUSD", Status: model.SignalStatusReadyToEntry, PublishedAt: launchAt.Add(14 * time.Hour)},
+				"status-FOREXCOM:XAUUSD": {SignalID: "status-FOREXCOM:XAUUSD", Symbol: "XAUUSD", Status: model.SignalStatusWaitHTFSweep, PublishedAt: launchAt.Add(-72 * time.Hour)},
+			}},
+			Users:    &fakeUsersRepo{user: u, err: uErr},
+			LaunchAt: launchFn,
+			Clock:    func() time.Time { return now },
+		}
+	}
+
+	t.Run("user pre_register tidak bisa melihat rekap atau signal_id sebelum LAUNCH_AT", func(t *testing.T) {
+		u := &model.User{
+			Base:               model.Base{ID: "u-pre", CreatedAt: launchAt.Add(-6 * 24 * time.Hour)},
+			Role:               "user",
+			RegistrationSource: model.RegistrationSourcePreRegister,
+		}
+		deps := baseDeps(u, nil)
+
+		res := ExecuteTool(ctx, deps, u.ID, "get_signals_recap", `{"period":"weekly","include_details":true}`)
+		if !res.OK {
+			t.Fatalf("get_signals_recap gagal: %+v", res)
+		}
+		var out struct {
+			HistoryCutoffWIB string `json:"history_cutoff_wib"`
+			Summary          struct {
+				TotalCalls int `json:"total_calls"`
+				TP         int `json:"tp"`
+				SL         int `json:"sl"`
+			} `json:"summary"`
+			Calls []struct {
+				SignalID string `json:"signal_id"`
+			} `json:"calls"`
+		}
+		if err := json.Unmarshal([]byte(res.OutputJSON), &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if out.Summary.TotalCalls != 2 || out.Summary.TP != 1 || out.Summary.SL != 1 {
+			t.Fatalf("hanya 2 sinyal >= LAUNCH_AT yang boleh masuk, dapat %+v", out.Summary)
+		}
+		if out.HistoryCutoffWIB == "" {
+			t.Fatal("history_cutoff_wib wajib disertakan untuk user non-admin")
+		}
+		for _, c := range out.Calls {
+			if c.SignalID == "sig-dec28" || c.SignalID == "sig-dec31" {
+				t.Fatalf("sinyal sebelum LAUNCH_AT bocor ke rekap: %s", c.SignalID)
+			}
+		}
+
+		// Lookup signal_id sebelum LAUNCH_AT ditolak; pasca LAUNCH_AT dan radar live lolos.
+		oldSig := ExecuteTool(ctx, deps, u.ID, "get_signals", `{"signal_id":"sig-dec31"}`)
+		if oldSig.OK || decodeToolErrCode(t, oldSig) != "SIGNAL_NOT_FOUND" {
+			t.Fatalf("signal_id sebelum LAUNCH_AT harus SIGNAL_NOT_FOUND, dapat %+v", oldSig)
+		}
+		newSig := ExecuteTool(ctx, deps, u.ID, "get_signals", `{"signal_id":"sig-jan01-late"}`)
+		if !newSig.OK {
+			t.Fatalf("signal_id pasca LAUNCH_AT harus lolos: %+v", newSig)
+		}
+		radarSig := ExecuteTool(ctx, deps, u.ID, "get_signals", `{"signal_id":"status-FOREXCOM:XAUUSD"}`)
+		if !radarSig.OK {
+			t.Fatalf("radar live harus tetap lolos: %+v", radarSig)
+		}
+	})
+
+	t.Run("user baru public hanya melihat sinyal sejak CreatedAt", func(t *testing.T) {
+		u := &model.User{
+			Base:               model.Base{ID: "u-pub", CreatedAt: launchAt.Add(10 * time.Hour)}, // 2027-01-01 10:00 WIB
+			Role:               "user",
+			RegistrationSource: model.RegistrationSourcePublic,
+		}
+		res := ExecuteTool(ctx, baseDeps(u, nil), u.ID, "get_signals_recap", `{"period":"weekly","include_details":true}`)
+		if !res.OK {
+			t.Fatalf("get_signals_recap gagal: %+v", res)
+		}
+		var out struct {
+			Summary struct {
+				TotalCalls int `json:"total_calls"`
+			} `json:"summary"`
+			Calls []struct {
+				SignalID string `json:"signal_id"`
+			} `json:"calls"`
+		}
+		_ = json.Unmarshal([]byte(res.OutputJSON), &out)
+		if out.Summary.TotalCalls != 1 || len(out.Calls) != 1 || out.Calls[0].SignalID != "sig-jan01-late" {
+			t.Fatalf("user baru hanya boleh melihat sig-jan01-late, dapat %+v", out)
+		}
+	})
+
+	t.Run("admin tetap melihat seluruh riwayat tanpa cutoff", func(t *testing.T) {
+		u := &model.User{
+			Base:               model.Base{ID: "u-adm", CreatedAt: now},
+			Role:               "admin",
+			RegistrationSource: model.RegistrationSourcePreRegister,
+		}
+		res := ExecuteTool(ctx, baseDeps(u, nil), u.ID, "get_signals_recap", `{"period":"weekly"}`)
+		if !res.OK {
+			t.Fatalf("get_signals_recap admin gagal: %+v", res)
+		}
+		var out struct {
+			HistoryCutoffWIB string `json:"history_cutoff_wib"`
+			Summary          struct {
+				TotalCalls int `json:"total_calls"`
+			} `json:"summary"`
+		}
+		_ = json.Unmarshal([]byte(res.OutputJSON), &out)
+		if out.Summary.TotalCalls != 4 || out.HistoryCutoffWIB != "" {
+			t.Fatalf("admin harus melihat semua 4 sinyal tanpa cutoff, dapat %+v", out)
+		}
+	})
+
+	t.Run("fail-closed jika lookup user gagal", func(t *testing.T) {
+		res := ExecuteTool(ctx, baseDeps(nil, errors.New("db down")), "u-err", "get_signals_recap", `{"period":"weekly"}`)
+		if res.OK || decodeToolErrCode(t, res) != "QUERY_FAILED" {
+			t.Fatalf("lookup user error harus fail-closed QUERY_FAILED, dapat %+v", res)
+		}
+	})
 }

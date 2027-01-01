@@ -572,6 +572,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 			RecapSignals:    discordRepo,
 			Quota:           runnerRepo,
 			Users:           userRepo,
+			LaunchAt:        settingsService.LaunchAt,
 			Features:        repository.NewTierFeatureReader(db),
 			MaxDailyTrades:  cfg.MaxDailyTrades,
 		},
