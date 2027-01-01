@@ -300,7 +300,7 @@ run_find_company_once() {
         fi
         sleep 1
     done
-    sleep 3
+    sleep 6
 
     before_sz="$(stat -c%s "$MT5_DIR/Config/servers.dat" 2>/dev/null || echo 0)"
     # Fixed coordinates on our 1024x768 Xvfb :99 framebuffer:
