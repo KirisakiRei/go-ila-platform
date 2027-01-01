@@ -25,6 +25,7 @@ bin/
 connectors/android/out/
 connectors/android/.gradle/
 connectors/android/app/build/
+connectors/mt5-vps/mt5-base/
 
 # Build frontend & situs publik Next.js
 node_modules/

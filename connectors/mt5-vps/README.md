@@ -5,7 +5,7 @@ Jalankan MetaTrader 5 + `ILAConnector.ex5` secara headless 24/7 di VPS Ubuntu/De
 ## Prasyarat
 
 - VPS Linux **x86_64 / amd64** (ARM64 belum didukung Wine MT5).
-- Minimal **2 GB RAM** per 1 akun MT5 (disarankan 1–1,5 GB RAM per kontainer).
+- Minimal **1 GB RAM** (pemakaian aktual ~230–350 MB RAM per 1 akun MT5, batas aman kontainer `768m`).
 - Docker & Docker Compose terpasang (`docker compose version`).
 - Akun MT5 sudah dibuat di `app.ilatrading.com` dan Anda punya `ILA_CONNECTOR_TOKEN` serta `ILA_MAGIC_NUMBER`.
 
@@ -27,7 +27,7 @@ Jalankan MetaTrader 5 + `ILAConnector.ex5` secara headless 24/7 di VPS Ubuntu/De
    docker compose up -d
    docker compose logs -f
    ```
-   - Boot pertama membutuhkan ~1–2 menit untuk mengunduh MetaTrader 5 & `ILAConnector.ex5` otomatis ke volume persisten `mt5_data`.
+   - Boot pertama hanya butuh ~10–20 detik (inisialisasi Wine + sinkronisasi `ILAConnector.ex5` ke volume persisten `mt5_data`).
    - Jika berhasil login, log menampilkan `[ILA-MT5-STATUS] CONNECTED` dan status akun di dashboard ILA berubah menjadi **Terhubung**.
 
 ## Multi-Akun di 1 VPS Ubuntu

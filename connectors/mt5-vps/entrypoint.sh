@@ -7,13 +7,13 @@ SERVERS_DIR="/servers"
 WINEPREFIX="/wine"
 export WINEPREFIX
 export WINEDEBUG="-all"
+export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
 export DISPLAY=":99"
 
 ILA_SERVER_URL="${ILA_SERVER_URL:-https://api.ilatrading.com}"
 ILA_SERVER_URL="${ILA_SERVER_URL%/}"
 MT5_SYMBOL="${MT5_SYMBOL:-EURUSD}"
 MT5_PERIOD="${MT5_PERIOD:-M15}"
-MT5_INSTALLER_URL="${MT5_INSTALLER_URL:-https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe}"
 
 sanitize_ini() {
     printf '%s' "$1" | tr -d '\r\n'
@@ -48,7 +48,7 @@ fi
 
 mkdir -p "$MT5_DIR/Config" "$MT5_DIR/MQL5/Experts" "$MT5_DIR/MQL5/Presets" "$MT5_DIR/Logs"
 
-# Start headless virtual framebuffer early so first-run MT5 installer (self-hosted) also has DISPLAY=:99.
+# Start headless virtual framebuffer early (minimal 16-bit depth to save RAM).
 rm -f /tmp/.X99-lock
 Xvfb :99 -screen 0 1024x768x16 -nolisten tcp >/dev/null 2>&1 &
 XVFB_PID=$!
@@ -61,41 +61,22 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# Seed portable MT5 binaries from read-only base mount (Managed VPS) if slot profile is empty.
+# Initialize minimal 64-bit Wine prefix once per container (~3s, avoids baking ~700MB duplicate DLLs in image).
+if [ ! -f "$WINEPREFIX/system.reg" ]; then
+    echo "[ila-mt5] initializing Wine prefix (Win10)..."
+    wineboot --init >/dev/null 2>&1 || true
+    wine reg add "HKEY_CURRENT_USER\\Software\\Wine" /v Version /t REG_SZ /d win10 /f >/dev/null 2>&1 || true
+    wineserver -w >/dev/null 2>&1 || true
+fi
+
+# Seed portable MT5 binary from /opt/mt5-base (bundled in self-hosted image or mounted read-only on Managed VPS).
 if [ ! -f "$MT5_DIR/terminal64.exe" ] && [ -f "/opt/mt5-base/terminal64.exe" ]; then
     cp -a /opt/mt5-base/. "$MT5_DIR/"
 fi
 
-# Self-hosted first-run bootstrap: install portable MT5 binaries when /opt/mt5 is empty.
 if [ ! -f "$MT5_DIR/terminal64.exe" ]; then
-    echo "[ila-mt5] terminal64.exe belum ada di $MT5_DIR; mengunduh MetaTrader 5..."
-    if ! curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 --max-time 180 \
-        -H "User-Agent: ILA-MT5-Docker/1.0" \
-        -o /tmp/mt5setup.exe "$MT5_INSTALLER_URL"; then
-        echo "[ila-mt5] ERROR: gagal mengunduh installer MT5 dari $MT5_INSTALLER_URL" >&2
-        exit 1
-    fi
-    wine /tmp/mt5setup.exe /auto >/tmp/mt5setup.log 2>&1 &
-    INSTALL_DIR="$WINEPREFIX/drive_c/Program Files/MetaTrader 5"
-    found_mt5=0
-    for _ in $(seq 1 180); do
-        if [ -f "$INSTALL_DIR/terminal64.exe" ]; then
-            sleep 5
-            found_mt5=1
-            break
-        fi
-        sleep 1
-    done
-    wineserver -k 2>/dev/null || true
-    sleep 2
-    if [ "$found_mt5" -ne 1 ]; then
-        echo "[ila-mt5] ERROR: instalasi MT5 timeout setelah 180 detik." >&2
-        tail -n 30 /tmp/mt5setup.log 2>/dev/null || true
-        exit 1
-    fi
-    cp -a "$INSTALL_DIR/." "$MT5_DIR/"
-    rm -rf "$INSTALL_DIR" /tmp/mt5setup.exe /tmp/mt5setup.log
-    echo "[ila-mt5] MetaTrader 5 berhasil dipasang ke $MT5_DIR."
+    echo "[ila-mt5] ERROR: terminal64.exe tidak ditemukan di $MT5_DIR maupun /opt/mt5-base." >&2
+    exit 1
 fi
 
 # Seed common.ini defaults if absent in portable profile.
