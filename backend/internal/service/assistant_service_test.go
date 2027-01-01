@@ -59,7 +59,7 @@ func openAssistantSvcTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("sqlite error: %v", err)
 	}
-	if err := db.AutoMigrate(&model.AISession{}, &model.AIMessage{}, &model.AIUserMemory{}); err != nil {
+	if err := db.AutoMigrate(&model.AISession{}, &model.AIMessage{}, &model.AIUserMemory{}, &model.AIQuotaWindow{}); err != nil {
 		t.Fatalf("migrate error: %v", err)
 	}
 	return db

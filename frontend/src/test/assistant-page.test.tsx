@@ -274,4 +274,113 @@ describe('Halaman ILA AI (/asisten)', () => {
       }),
     ).rejects.toThrow(/terputus sebelum jawaban selesai/i)
   })
+
+  it('menyembunyikan badge sisa kuota saat kuota tersedia dan menampilkan banner limit + tautan panduan saat habis', async () => {
+    vi.spyOn(assistantApiModule.assistantApi, 'getSession').mockResolvedValueOnce({
+      enabled: true,
+      allowed: true,
+      daily_quota_limit: 15,
+      daily_quota_used: 3,
+      daily_quota_remaining: 12,
+      quota_exhausted: false,
+      session_id: 'sess-ok',
+      compacted_before_seq: 0,
+      active_message_count: 0,
+      has_summary: false,
+      has_more: false,
+      messages: [],
+    })
+
+    const qc1 = new QueryClient({ defaultOptions: { queries: { retry: 0 } } })
+    const { unmount } = render(
+      <QueryClientProvider client={qc1}>
+        <MemoryRouter initialEntries={['/asisten']}>
+          <AssistantPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByLabelText(/pesan untuk ila ai/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Sisa \d+\/\d+/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/00:00 WIB/i)).not.toBeInTheDocument()
+    unmount()
+
+    vi.spyOn(assistantApiModule.assistantApi, 'getSession').mockResolvedValueOnce({
+      enabled: true,
+      allowed: true,
+      daily_quota_limit: 15,
+      daily_quota_used: 15,
+      daily_quota_remaining: 0,
+      quota_exhausted: true,
+      quota_resets_at: '2027-01-02T14:00:00Z',
+      session_id: 'sess-full',
+      compacted_before_seq: 0,
+      active_message_count: 2,
+      has_summary: false,
+      has_more: false,
+      messages: [],
+    })
+
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: 0 } } })
+    render(
+      <QueryClientProvider client={qc2}>
+        <MemoryRouter initialEntries={['/asisten']}>
+          <AssistantPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText(/limit harian ila ai anda sudah tercapai/i)).toBeInTheDocument()
+    const learnLink = screen.getByRole('link', { name: /pelajari tentang limit ila ai/i })
+    expect(learnLink).toHaveAttribute('href', '/panduan/limit-ila-ai')
+    expect(screen.queryByLabelText(/pesan untuk ila ai/i)).not.toBeInTheDocument()
+  })
+
+  it('mendukung lampiran gambar chart dan mengirim payload images ke streamAssistantChat', async () => {
+    vi.spyOn(assistantApiModule.assistantApi, 'getSession').mockResolvedValue({
+      enabled: true,
+      allowed: true,
+      session_id: 'sess-img',
+      compacted_before_seq: 0,
+      active_message_count: 0,
+      has_summary: false,
+      has_more: false,
+      messages: [],
+    })
+
+    const streamSpy = vi
+      .spyOn(assistantApiModule, 'streamAssistantChat')
+      .mockImplementation(async ({ onEvent }) => {
+        onEvent({ type: 'delta', text: 'Chart sudah dicek.' })
+        onEvent({ type: 'done', message_id: 'msg-img', seq: 2, compacted: false })
+      })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: 0 } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/asisten']}>
+          <AssistantPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const fileInput = await screen.findByLabelText(/pilih gambar chart/i)
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'chart.png', {
+      type: 'image/png',
+    })
+    fireEvent.change(fileInput, { target: { files: [pngFile] } })
+
+    expect(await screen.findByAltText('chart.png')).toBeInTheDocument()
+    const sendBtn = screen.getByRole('button', { name: /kirim pesan/i })
+    expect(sendBtn).not.toBeDisabled()
+    fireEvent.click(sendBtn)
+
+    await waitFor(() => {
+      expect(streamSpy).toHaveBeenCalledTimes(1)
+    })
+    const callArg = streamSpy.mock.calls[0]?.[0]
+    expect(callArg?.images).toHaveLength(1)
+    expect(callArg?.images?.[0]?.mime_type).toBe('image/png')
+    expect(callArg?.images?.[0]?.data_uri).toMatch(/^data:image\/png;base64,/)
+  })
 })

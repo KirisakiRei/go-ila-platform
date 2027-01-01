@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -20,6 +21,7 @@ type stubAssistantService struct {
 	enabled    bool
 	chatErr    error
 	compactErr error
+	lastImages int
 }
 
 func (s *stubAssistantService) Enabled() bool { return s.enabled }
@@ -42,7 +44,12 @@ func (s *stubAssistantService) CompactSession(_ context.Context, _ string) (*ser
 	}, nil
 }
 
-func (s *stubAssistantService) ChatStream(_ context.Context, _, text string, emit func(assistant.StreamEvent) error) error {
+func (s *stubAssistantService) ChatStream(ctx context.Context, userID, text string, emit func(assistant.StreamEvent) error) error {
+	return s.ChatStreamWithImages(ctx, userID, text, nil, emit)
+}
+
+func (s *stubAssistantService) ChatStreamWithImages(_ context.Context, _, text string, images []assistant.ImagePart, emit func(assistant.StreamEvent) error) error {
+	s.lastImages = len(images)
 	if s.chatErr != nil {
 		return s.chatErr
 	}
@@ -177,6 +184,79 @@ func TestAssistantHandler_SanitizesTimeoutAndCommandCodeErrors(t *testing.T) {
 			got := sanitizeAssistantError(raw)
 			if strings.Contains(strings.ToLower(got), "commandcode") || strings.Contains(got, "dial tcp") || strings.Contains(got, "bearer") {
 				t.Fatalf("detail internal masih bocor: %q", got)
+			}
+		}
+	})
+}
+
+func TestAssistantHandler_VisionImagesAndQuotaExhaustedEvent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	t.Run("Rejects more than 2 images with 400", func(t *testing.T) {
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			c.Set(middleware.ContextUserID, "user-1")
+			c.Next()
+		})
+		h := NewAssistantHandler(&stubAssistantService{enabled: true})
+		h.Register(r.Group("/api/v1"), nil)
+
+		body := `{"message":"cek","images":[{"data_uri":"data:image/png;base64,AA=="},{"data_uri":"data:image/png;base64,AA=="},{"data_uri":"data:image/png;base64,AA=="}]}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/assistant/chat", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("diharapkan 400 untuk >2 gambar, dapat %d body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("Allows image-only message without text", func(t *testing.T) {
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			c.Set(middleware.ContextUserID, "user-1")
+			c.Next()
+		})
+		stub := &stubAssistantService{enabled: true}
+		h := NewAssistantHandler(stub)
+		h.Register(r.Group("/api/v1"), nil)
+
+		body := `{"message":"","images":[{"data_uri":"data:image/png;base64,AA=="}]}`
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/assistant/chat", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || stub.lastImages != 1 {
+			t.Fatalf("pesan gambar saja seharusnya lolos, code=%d images=%d", rec.Code, stub.lastImages)
+		}
+	})
+
+	t.Run("Emits quota_exhausted and quota_resets_at on AssistantQuotaError", func(t *testing.T) {
+		r := gin.New()
+		r.Use(func(c *gin.Context) {
+			c.Set(middleware.ContextUserID, "user-1")
+			c.Next()
+		})
+		resetAt := time.Date(2027, 1, 2, 14, 0, 0, 0, time.UTC)
+		h := NewAssistantHandler(&stubAssistantService{
+			enabled: true,
+			chatErr: &service.AssistantQuotaError{
+				Limit:    15,
+				ResetsAt: resetAt,
+				Message:  "Limit penggunaan ILA AI Anda saat ini sudah tercapai.",
+			},
+		})
+		h.Register(r.Group("/api/v1"), nil)
+
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/assistant/chat", strings.NewReader(`{"message":"cek"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+
+		sse := rec.Body.String()
+		for _, want := range []string{`"code":"TOO_MANY_REQUESTS"`, `"quota_exhausted":true`, `"quota_resets_at":"2027-01-02T14:00:00Z"`} {
+			if !strings.Contains(sse, want) {
+				t.Fatalf("SSE error kuota kurang %q: %s", want, sse)
 			}
 		}
 	})

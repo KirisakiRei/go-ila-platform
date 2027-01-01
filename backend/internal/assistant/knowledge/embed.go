@@ -42,9 +42,9 @@ var (
 	cachedDiscErr error
 )
 
-// discordDocFilenameMask menyamarkan nama berkas internal .md di prompt Discord
-// agar LLM tidak dapat mengutip nama file referensi ke channel publik.
-var discordDocFilenameMask = strings.NewReplacer(
+// docFilenameMask menyamarkan nama berkas internal .md di seluruh system prompt
+// agar LLM tidak dapat mengutip nama file referensi internal ke pengguna.
+var docFilenameMask = strings.NewReplacer(
 	"`key-level-irl.md`", "panduan IRL",
 	"`key-level-erl.md`", "panduan ERL",
 	"`c2-closure-irl.md`", "panduan C2 Closure IRL",
@@ -54,6 +54,9 @@ var discordDocFilenameMask = strings.NewReplacer(
 	"`alur-entry.md`", "panduan Alur Entry",
 	"`diagram.md`", "panduan diagram",
 	"`README.md`", "ringkasan panduan",
+	"`SOUL.md`", "panduan persona",
+	"`SKILLS.md`", "panduan penggunaan tool",
+	"`MEMORY.md`", "panduan memori",
 	"key-level-irl.md", "panduan IRL",
 	"key-level-erl.md", "panduan ERL",
 	"c2-closure-irl.md", "panduan C2 Closure IRL",
@@ -63,6 +66,9 @@ var discordDocFilenameMask = strings.NewReplacer(
 	"alur-entry.md", "panduan Alur Entry",
 	"diagram.md", "panduan diagram",
 	"README.md", "ringkasan panduan",
+	"SOUL.md", "panduan persona",
+	"SKILLS.md", "panduan penggunaan tool",
+	"MEMORY.md", "panduan memori",
 )
 
 // DiscordSystemPrompt mengembalikan gabungan persona/skill/memory publik khusus
@@ -80,7 +86,7 @@ func DiscordSystemPrompt() (string, error) {
 			if i > 0 {
 				b.WriteString("\n\n---\n\n")
 			}
-			b.WriteString(discordDocFilenameMask.Replace(strings.TrimSpace(string(raw))))
+			b.WriteString(docFilenameMask.Replace(strings.TrimSpace(string(raw))))
 		}
 		cachedDiscord = b.String()
 	})
@@ -108,8 +114,9 @@ func ILA2Knowledge() (string, error) {
 	return cachedILA2, cachedILA2Er
 }
 
-// BaseSystemPrompt mengembalikan gabungan persona nanobot (SOUL, SKILLS, MEMORY)
-// dan seluruh dokumen baku New ILA 2.0 dari berkas yang ter-embed di binary.
+// BaseSystemPrompt mengembalikan gabungan persona dashboard (SOUL, SKILLS, MEMORY)
+// dan seluruh pengetahuan baku New ILA 2.0 dari berkas yang ter-embed di binary,
+// dengan seluruh nama berkas internal .md disamarkan.
 func BaseSystemPrompt() (string, error) {
 	loadOnce.Do(func() {
 		var b strings.Builder
@@ -123,10 +130,7 @@ func BaseSystemPrompt() (string, error) {
 			if i > 0 {
 				b.WriteString("\n\n---\n\n")
 			}
-			b.WriteString("<!-- FILE: ")
-			b.WriteString(path)
-			b.WriteString(" -->\n")
-			b.WriteString(strings.TrimSpace(string(raw)))
+			b.WriteString(docFilenameMask.Replace(strings.TrimSpace(string(raw))))
 		}
 		cachedBase = b.String()
 	})

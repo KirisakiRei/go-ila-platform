@@ -568,6 +568,8 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 			Pairs:           pairCatalogService,
 			PairMeta:        pairRepo,
 			Candles:         marketService,
+			CandleCache:     assistant.NewCandleTTLCache(45*time.Second, 128),
+			RecapSignals:    discordRepo,
 			Quota:           runnerRepo,
 			Users:           userRepo,
 			Features:        repository.NewTierFeatureReader(db),

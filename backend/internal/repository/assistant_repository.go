@@ -12,11 +12,38 @@ import (
 	"ila/backend/internal/model"
 )
 
-// ErrAIQuotaExceeded dikembalikan bila kuota chat ILA AI harian pengguna sudah habis.
+// ErrAIQuotaExceeded dikembalikan bila kuota chat ILA AI pengguna dalam jendela aktif sudah habis.
 var ErrAIQuotaExceeded = errors.New("kuota chat ILA AI harian habis")
 
+// RollingQuotaDuration adalah durasi siklus kuota bergulir per pengguna sejak pesan pertama.
+const RollingQuotaDuration = 24 * time.Hour
+
+// QuotaWindowStatus merepresentasikan status kuota bergulir 24 jam milik pengguna.
+type QuotaWindowStatus struct {
+	Limit     int
+	Used      int
+	Remaining int
+	Exhausted bool
+	StartedAt *time.Time
+	ResetsAt  *time.Time
+}
+
+// QuotaExceededError membawa detail waktu reset jendela aktif saat kuota habis.
+type QuotaExceededError struct {
+	Limit    int
+	ResetsAt time.Time
+}
+
+func (e *QuotaExceededError) Error() string {
+	return ErrAIQuotaExceeded.Error()
+}
+
+func (e *QuotaExceededError) Unwrap() error {
+	return ErrAIQuotaExceeded
+}
+
 // AssistantRepository mengelola sesi tunggal per pengguna, pesan percakapan,
-// penandaan compaction, dan memori awet ILA AI.
+// penandaan compaction, kuota bergulir 24 jam, dan memori awet ILA AI.
 type AssistantRepository interface {
 	EnsureSchema(ctx context.Context) error
 	GetOrCreateSession(ctx context.Context, userID string) (*model.AISession, error)
@@ -26,6 +53,9 @@ type AssistantRepository interface {
 	CountActiveMessages(ctx context.Context, sessionID string) (int64, error)
 	AppendMessages(ctx context.Context, sessionID, userID string, lastMessageAt time.Time, msgs []model.AIMessage) ([]model.AIMessage, error)
 	ApplyCompaction(ctx context.Context, sessionID, userID string, upToSeq int64, rollingSummary, memoryMarkdown string, at time.Time) error
+	GetRollingQuota(ctx context.Context, userID string, limit int, now time.Time) (QuotaWindowStatus, error)
+	ClaimRollingQuota(ctx context.Context, userID string, limit int, now time.Time) (QuotaWindowStatus, error)
+	RefundRollingQuota(ctx context.Context, userID string, now time.Time) error
 	ClaimDailyQuota(ctx context.Context, userID, tanggalWIB string, batas int) error
 	RemainingDailyQuota(ctx context.Context, userID, tanggalWIB string, batas int) (int, error)
 	RefundDailyQuota(ctx context.Context, userID, tanggalWIB string) error
@@ -46,6 +76,7 @@ func (r *assistantRepository) EnsureSchema(ctx context.Context) error {
 		&model.AIMessage{},
 		&model.AIUserMemory{},
 		&model.AIQuota{},
+		&model.AIQuotaWindow{},
 	)
 }
 
@@ -235,6 +266,159 @@ func (r *assistantRepository) ApplyCompaction(ctx context.Context, sessionID, us
 				"updated_at":      at,
 			}).Error; err != nil {
 			return fmt.Errorf("memperbarui memori pengguna: %w", err)
+		}
+		return nil
+	})
+}
+
+func (r *assistantRepository) GetRollingQuota(ctx context.Context, userID string, limit int, now time.Time) (QuotaWindowStatus, error) {
+	if limit <= 0 {
+		return QuotaWindowStatus{Limit: 0, Used: 0, Remaining: -1, Exhausted: false}, nil
+	}
+	nowUTC := now.UTC()
+	var row model.AIQuotaWindow
+	err := r.db.WithContext(ctx).Where("user_id = ?", userID).First(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return QuotaWindowStatus{Limit: limit, Used: 0, Remaining: limit, Exhausted: false}, nil
+		}
+		return QuotaWindowStatus{}, fmt.Errorf("membaca jendela kuota AI: %w", err)
+	}
+	if !nowUTC.Before(row.WindowEndsAt.UTC()) || row.Used <= 0 {
+		return QuotaWindowStatus{Limit: limit, Used: 0, Remaining: limit, Exhausted: false}, nil
+	}
+	rem := limit - row.Used
+	if rem < 0 {
+		rem = 0
+	}
+	started := row.WindowStartedAt.UTC()
+	ends := row.WindowEndsAt.UTC()
+	return QuotaWindowStatus{
+		Limit:     limit,
+		Used:      row.Used,
+		Remaining: rem,
+		Exhausted: row.Used >= limit,
+		StartedAt: &started,
+		ResetsAt:  &ends,
+	}, nil
+}
+
+func (r *assistantRepository) ClaimRollingQuota(ctx context.Context, userID string, limit int, now time.Time) (QuotaWindowStatus, error) {
+	if limit <= 0 {
+		return QuotaWindowStatus{Limit: 0, Used: 0, Remaining: -1, Exhausted: false}, nil
+	}
+	nowUTC := now.UTC()
+	var out QuotaWindowStatus
+
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		lockQuery := func() *gorm.DB {
+			q := tx.Where("user_id = ?", userID)
+			if tx.Dialector.Name() == "postgres" {
+				q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+			}
+			return q
+		}
+
+		var row model.AIQuotaWindow
+		findErr := lockQuery().First(&row).Error
+		if errors.Is(findErr, gorm.ErrRecordNotFound) {
+			seed := model.AIQuotaWindow{
+				UserID:          userID,
+				WindowStartedAt: nowUTC,
+				WindowEndsAt:    nowUTC.Add(RollingQuotaDuration),
+				Used:            0,
+				UpdatedAt:       nowUTC,
+			}
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&seed).Error; err != nil {
+				return fmt.Errorf("menyiapkan jendela kuota AI: %w", err)
+			}
+			if err := lockQuery().First(&row).Error; err != nil {
+				return fmt.Errorf("membaca ulang jendela kuota AI: %w", err)
+			}
+		} else if findErr != nil {
+			return fmt.Errorf("membaca jendela kuota AI: %w", findErr)
+		}
+
+		// Jika jendela sebelumnya sudah habis atau belum pernah dipakai, mulai jendela 24 jam baru dari sekarang.
+		if !nowUTC.Before(row.WindowEndsAt.UTC()) || row.Used <= 0 {
+			row.WindowStartedAt = nowUTC
+			row.WindowEndsAt = nowUTC.Add(RollingQuotaDuration)
+			row.Used = 1
+			row.UpdatedAt = nowUTC
+			if err := tx.Save(&row).Error; err != nil {
+				return fmt.Errorf("memulai jendela kuota AI baru: %w", err)
+			}
+		} else if row.Used >= limit {
+			return &QuotaExceededError{
+				Limit:    limit,
+				ResetsAt: row.WindowEndsAt.UTC(),
+			}
+		} else {
+			row.Used++
+			row.UpdatedAt = nowUTC
+			if err := tx.Model(&model.AIQuotaWindow{}).
+				Where("user_id = ?", userID).
+				Updates(map[string]any{
+					"used":       row.Used,
+					"updated_at": nowUTC,
+				}).Error; err != nil {
+				return fmt.Errorf("mengklaim kuota bergulir AI: %w", err)
+			}
+		}
+
+		rem := limit - row.Used
+		if rem < 0 {
+			rem = 0
+		}
+		started := row.WindowStartedAt.UTC()
+		ends := row.WindowEndsAt.UTC()
+		out = QuotaWindowStatus{
+			Limit:     limit,
+			Used:      row.Used,
+			Remaining: rem,
+			Exhausted: row.Used >= limit,
+			StartedAt: &started,
+			ResetsAt:  &ends,
+		}
+		return nil
+	})
+	if err != nil {
+		return QuotaWindowStatus{}, err
+	}
+	return out, nil
+}
+
+func (r *assistantRepository) RefundRollingQuota(ctx context.Context, userID string, now time.Time) error {
+	nowUTC := now.UTC()
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		q := tx.Where("user_id = ?", userID)
+		if tx.Dialector.Name() == "postgres" {
+			q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		var row model.AIQuotaWindow
+		if err := q.First(&row).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return fmt.Errorf("membaca jendela kuota AI untuk refund: %w", err)
+		}
+		if !nowUTC.Before(row.WindowEndsAt.UTC()) {
+			return nil
+		}
+		if row.Used <= 1 {
+			// Pesan pertama gagal: hapus baris agar timer 24 jam tidak ikut terbakar.
+			if err := tx.Where("user_id = ?", userID).Delete(&model.AIQuotaWindow{}).Error; err != nil {
+				return fmt.Errorf("menghapus jendela kuota AI saat refund pertama: %w", err)
+			}
+			return nil
+		}
+		if err := tx.Model(&model.AIQuotaWindow{}).
+			Where("user_id = ?", userID).
+			Updates(map[string]any{
+				"used":       row.Used - 1,
+				"updated_at": nowUTC,
+			}).Error; err != nil {
+			return fmt.Errorf("mengembalikan kuota bergulir AI: %w", err)
 		}
 		return nil
 	})

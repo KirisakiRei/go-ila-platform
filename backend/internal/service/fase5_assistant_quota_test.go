@@ -35,6 +35,7 @@ func setupFase5AssistantDB(t *testing.T) *gorm.DB {
 		&model.AIMessage{},
 		&model.AIUserMemory{},
 		&model.AIQuota{},
+		&model.AIQuotaWindow{},
 	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -44,8 +45,8 @@ func setupFase5AssistantDB(t *testing.T) *gorm.DB {
 func TestFase5_AssistantTierGateKuotaHarianWIBDanRefund(t *testing.T) {
 	db := setupFase5AssistantDB(t)
 	ctx := context.Background()
-	// Selasa 8 Des 2026 pukul 23:45 WIB (= 16:45 UTC).
-	cur := time.Date(2026, 12, 8, 16, 45, 0, 0, time.UTC)
+	// Selasa 8 Des 2026 pukul 21:00 WIB (= 14:00 UTC).
+	cur := time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC)
 
 	uFree := seedFase3User(t, db, "ai-free@example.com", model.TierFree, cur)
 	uBasic := seedFase3User(t, db, "ai-basic@example.com", model.TierBasic, cur)
@@ -91,38 +92,60 @@ func TestFase5_AssistantTierGateKuotaHarianWIBDanRefund(t *testing.T) {
 		t.Fatalf("GetSession Basic awal salah: %+v err=%v", sessBasic, err)
 	}
 
-	// Kegagalan LLM wajib me-refund kuota sehingga tidak hangus.
+	// Kegagalan LLM pada pesan pertama wajib me-refund kuota & tidak memulai timer 24 jam.
 	failLLM = true
 	if err := svc.ChatStream(ctx, uBasic.ID, "tes error", noopEmit); err == nil {
 		t.Fatal("diharapkan error saat LLM gagal")
 	}
 	sessAfterErr, _ := svc.GetSession(ctx, uBasic.ID, 0, 20)
-	if sessAfterErr.DailyQuotaRemaining != 15 {
-		t.Fatalf("kuota seharusnya di-refund saat LLM gagal, sisa=%d", sessAfterErr.DailyQuotaRemaining)
+	if sessAfterErr.DailyQuotaRemaining != 15 || sessAfterErr.QuotaExhausted || sessAfterErr.QuotaResetsAt != nil {
+		t.Fatalf("kuota & timer seharusnya bersih saat pesan pertama gagal, dapat=%+v", sessAfterErr)
 	}
 	failLLM = false
 
-	// Kirim 15 pesan sukses -> pesan ke-16 wajib ditolak ErrTooManyRequests.
+	// Kirim 15 pesan sukses dimulai 21:00 WIB -> pesan ke-15 done event menandai quota_exhausted=true.
+	var lastDone assistant.StreamEvent
 	for i := 1; i <= 15; i++ {
-		if err := svc.ChatStream(ctx, uBasic.ID, "halo", noopEmit); err != nil {
+		err := svc.ChatStream(ctx, uBasic.ID, "halo", func(ev assistant.StreamEvent) error {
+			if ev.Type == "done" {
+				lastDone = ev
+			}
+			return nil
+		})
+		if err != nil {
 			t.Fatalf("chat Basic ke-%d gagal: %v", i, err)
 		}
 	}
-	sessFull, _ := svc.GetSession(ctx, uBasic.ID, 0, 20)
-	if sessFull.DailyQuotaUsed != 15 || sessFull.DailyQuotaRemaining != 0 {
-		t.Fatalf("kuota Basic seharusnya 15/15 (sisa 0), dapat %+v", sessFull)
+	if !lastDone.QuotaExhausted || lastDone.QuotaResetsAt == nil {
+		t.Fatalf("event done pesan ke-15 seharusnya menandai quota_exhausted dan resets_at, dapat %+v", lastDone)
 	}
-	if err := svc.ChatStream(ctx, uBasic.ID, "pesan ke-16", noopEmit); !errors.Is(err, apperror.ErrTooManyRequests) {
-		t.Fatalf("chat ke-16 Basic harus ErrTooManyRequests, dapat %v", err)
+	sessFull, _ := svc.GetSession(ctx, uBasic.ID, 0, 20)
+	if sessFull.DailyQuotaUsed != 15 || sessFull.DailyQuotaRemaining != 0 || !sessFull.QuotaExhausted || sessFull.QuotaResetsAt == nil {
+		t.Fatalf("kuota Basic seharusnya 15/15 (exhausted), dapat %+v", sessFull)
+	}
+	err = svc.ChatStream(ctx, uBasic.ID, "pesan ke-16", noopEmit)
+	var quotaErr *AssistantQuotaError
+	if !errors.Is(err, apperror.ErrTooManyRequests) || !errors.As(err, &quotaErr) {
+		t.Fatalf("chat ke-16 Basic harus ErrTooManyRequests / AssistantQuotaError, dapat %v", err)
 	}
 
-	// 3. Lewati 00:00 WIB (8 Des 17:05 UTC = 9 Des 00:05 WIB) -> kuota reset ke 15!
+	// 3. Lewat tengah malam 00:05 WIB (+3 jam 5 menit) -> MASIH terkunci karena jendela 24 jam bergulir.
 	cur = time.Date(2026, 12, 8, 17, 5, 0, 0, time.UTC)
-	sessReset, _ := svc.GetSession(ctx, uBasic.ID, 0, 20)
-	if sessReset.DailyQuotaRemaining != 15 || sessReset.DailyQuotaUsed != 0 {
-		t.Fatalf("setelah 00:00 WIB kuota Basic harus reset ke 15, dapat %+v", sessReset)
+	sessMidnight, _ := svc.GetSession(ctx, uBasic.ID, 0, 20)
+	if !sessMidnight.QuotaExhausted || sessMidnight.DailyQuotaRemaining != 0 {
+		t.Fatalf("pada 00:05 WIB jendela 24 jam dari 21:00 belum habis, dapat %+v", sessMidnight)
 	}
-	if err := svc.ChatStream(ctx, uBasic.ID, "hari baru", noopEmit); err != nil {
-		t.Fatalf("chat Basic setelah reset 00:00 WIB seharusnya lolos: %v", err)
+	if err := svc.ChatStream(ctx, uBasic.ID, "tengah malam", noopEmit); !errors.Is(err, apperror.ErrTooManyRequests) {
+		t.Fatalf("chat saat 00:05 WIB masih harus ditolak ErrTooManyRequests, dapat %v", err)
+	}
+
+	// 4. Tepat 24 jam kemudian (Rabu 9 Des 21:00 WIB = 14:00 UTC) -> kuota reset otomatis ke 15!
+	cur = time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC)
+	sessReset, _ := svc.GetSession(ctx, uBasic.ID, 0, 20)
+	if sessReset.DailyQuotaRemaining != 15 || sessReset.DailyQuotaUsed != 0 || sessReset.QuotaExhausted {
+		t.Fatalf("setelah 24 jam penuh kuota Basic harus reset ke 15, dapat %+v", sessReset)
+	}
+	if err := svc.ChatStream(ctx, uBasic.ID, "siklus baru", noopEmit); err != nil {
+		t.Fatalf("chat Basic setelah reset 24 jam seharusnya lolos: %v", err)
 	}
 }

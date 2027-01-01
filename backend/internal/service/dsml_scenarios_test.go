@@ -14,7 +14,6 @@ import (
 	"ila/backend/internal/assistant"
 	"ila/backend/internal/model"
 	"ila/backend/internal/repository"
-	"ila/backend/internal/timezone"
 )
 
 type basicTierUserFinder struct{}
@@ -32,22 +31,21 @@ func (basicTierUserFinder) FindByID(_ context.Context, id string) (*model.User, 
 // round-5 tool flattening, dan integrasi CommandCode NDJSON real.
 func TestDSMLScenarios_081To092(t *testing.T) {
 	now := time.Date(2026, 12, 19, 14, 30, 0, 0, time.UTC)
-	dayKey := timezone.DayKey(now)
 	basicLimit := model.DefaultTierAIDailyQuota(model.TierBasic)
 
 	openDBWithQuota := func(t *testing.T) (repository.AssistantRepository, func(userID string) int) {
 		t.Helper()
 		db := openAssistantSvcTestDB(t)
-		if err := db.AutoMigrate(&model.AIQuota{}); err != nil {
+		if err := db.AutoMigrate(&model.AIQuota{}, &model.AIQuotaWindow{}); err != nil {
 			t.Fatalf("migrate quota: %v", err)
 		}
 		repo := repository.NewAssistantRepository(db)
 		getUsed := func(uid string) int {
-			rem, err := repo.RemainingDailyQuota(context.Background(), uid, dayKey, basicLimit)
+			st, err := repo.GetRollingQuota(context.Background(), uid, basicLimit, now)
 			if err != nil {
-				t.Fatalf("RemainingDailyQuota: %v", err)
+				t.Fatalf("GetRollingQuota: %v", err)
 			}
-			return basicLimit - rem
+			return st.Used
 		}
 		return repo, getUsed
 	}

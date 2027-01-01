@@ -1,6 +1,6 @@
 import { ApiError } from '@/lib/api-error'
 import { CSRF_HEADER, readCsrfToken, request } from '@/lib/http'
-import type { AssistantSession, AssistantStreamEvent } from './types'
+import type { AssistantImageInput, AssistantSession, AssistantStreamEvent } from './types'
 
 export const assistantApi = {
   getSession: (params?: { beforeSeq?: number; limit?: number }) =>
@@ -20,6 +20,7 @@ export const assistantApi = {
 
 type StreamChatOptions = {
   message: string
+  images?: AssistantImageInput[]
   signal?: AbortSignal
   onEvent: (event: AssistantStreamEvent) => void
 }
@@ -31,6 +32,7 @@ type StreamChatOptions = {
  */
 export async function streamAssistantChat({
   message,
+  images,
   signal,
   onEvent,
 }: StreamChatOptions): Promise<void> {
@@ -43,10 +45,15 @@ export async function streamAssistantChat({
     headers.set(CSRF_HEADER, csrf)
   }
 
+  const body: { message: string; images?: AssistantImageInput[] } = { message }
+  if (images && images.length > 0) {
+    body.images = images
+  }
+
   const response = await fetch('/api/v1/assistant/chat', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ message }),
+    body: JSON.stringify(body),
     credentials: 'same-origin',
     signal,
   })

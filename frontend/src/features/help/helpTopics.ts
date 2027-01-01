@@ -5,6 +5,7 @@ import {
   BookOpen,
   Clock,
   CreditCard,
+  MessageSquareText,
   Radio,
   Server,
   ShieldCheck,
@@ -503,6 +504,69 @@ Menu **Jurnal** dirancang untuk membantu Anda mengevaluasi kualitas keputusan tr
 Buka menu **ILA AI** di sidebar saat Anda ingin menanyakan hal cepat tanpa perlu mencari manual, seperti arti sebuah istilah strategi, ringkasan performa transaksi terakhir, atau ide evaluasi berdasarkan catatan jurnal Anda.`,
   },
   {
+    slug: 'limit-ila-ai',
+    category: 'dashboard',
+    title: 'Limit Penggunaan ILA AI',
+    icon: MessageSquareText,
+    readMinutes: 3,
+    summary: 'Penjelasan siklus kuota 24 jam bergulir per akun, kapasitas setiap paket, pengembalian otomatis saat gangguan, dan cara memaksimalkan setiap pertanyaan.',
+    menuPath: 'Analisis → ILA AI',
+    appRoute: '/asisten',
+    appActionLabel: 'Buka ILA AI',
+    highlights: [
+      'Siklus 24 jam dihitung sejak pesan pertama Anda, bukan reset serentak pukul 00:00',
+      'Batas pesan menyesuaikan paket aktif agar kecepatan dan kualitas analisa tetap terjaga',
+      'Pesan yang gagal karena gangguan server otomatis dikembalikan ke kuota Anda',
+    ],
+    keywords: [
+      'limit ila ai',
+      'kuota ai',
+      'limit ai',
+      'siklus 24 jam',
+      'reset kuota',
+      'asisten ai',
+      'gambar chart',
+      'basic',
+      'pro',
+      'pioneer',
+    ],
+    contentMd: `## 1. Mengapa ILA AI menerapkan batas penggunaan
+
+Setiap pertanyaan di **ILA AI** tidak sekadar menghasilkan teks singkat. Di balik layar, asisten menarik data candle pasar terbaru, membaca posisi dan jurnal akun Anda, memeriksa aturan **New ILA 2.0**, hingga menganalisa screenshot chart yang Anda lampirkan.
+
+Batas penggunaan diterapkan agar kapasitas pemrosesan tetap adil bagi seluruh trader dan respons tetap stabil saat jam pasar sibuk.
+
+## 2. Cara kerja siklus 24 jam bergulir
+
+Limit ILA AI menggunakan sistem **siklus 24 jam dinamis** yang dihitung per akun:
+
+- Penghitungan dimulai tepat saat Anda mengirim **pesan pertama** dalam sebuah siklus.
+- Contoh: jika Anda mulai mengirim pesan pertama pada pukul **21:00 WIB**, jatah kuota Anda berlaku selama 24 jam hingga **21:00 WIB keesokan harinya**.
+- Setelah 24 jam berakhir, kuota terbuka kembali secara otomatis saat Anda mengirim pesan berikutnya.
+- Selama kuota masih tersedia, halaman chat tetap bersih tanpa penghitung yang mengganggu fokus. Pemberitahuan hanya muncul ketika limit siklus Anda benar-benar tercapai, lengkap dengan informasi jam terbuka kembali dalam WIB.
+
+> [!catatan] Pengembalian otomatis saat gangguan
+> Jika terjadi kendala jaringan atau respons AI gagal diproses oleh server, jatah pesan Anda **tidak terpotong** dan otomatis dikembalikan. Jika itu pesan pertama dalam siklus, penghitung 24 jam pun tidak ikut dimulai.
+
+## 3. Batas pesan per paket
+
+| Paket | Batas ILA AI per siklus 24 jam |
+|---|---|
+| **Free** | Belum termasuk (tersedia mulai paket Basic) |
+| **Basic** | 15 pesan |
+| **Pro / Plus / Ultimate** | 35 pesan |
+| **Pioneer** | 100 pesan |
+
+Setiap sesi chat juga berdiri sendiri per pengguna, termasuk memori ringkasan percakapan dan akses data yang hanya mencakup pair di daftar pantau (Watchlist) akun Anda.
+
+## 4. Tips memaksimalkan setiap pertanyaan
+
+- **Gabungkan konteks yang jelas dalam satu pesan.** Sebutkan pair, timeframe, atau arah setup yang ingin diperiksa agar ILA AI dapat langsung menjawab tuntas tanpa bolak-balik.
+- **Manfaatkan lampiran gambar chart.** Anda dapat menempel (*Ctrl+V*) atau mengunggah hingga **2 gambar chart** (PNG, JPEG, atau WebP, maks 5 MB per gambar) dalam satu pesan untuk dicek sekaligus.
+- **Gunakan pertanyaan rekap langsung.** Tanyakan performa harian, mingguan, atau bulanan dalam satu kalimat — ILA AI dapat merangkum seluruh periode sekaligus.
+- **Klik *Mulai topik baru*** di pojok kanan atas ketika ingin berpindah pembahasan panjang agar konteks percakapan tetap ringan dan fokus.`,
+  },
+  {
     slug: 'zona-waktu',
     category: 'kendala',
     title: 'Sesi Pasar & Zona Waktu',
@@ -999,6 +1063,69 @@ Use **Journal** to review your trading behavior through three lenses: a monthly 
 ## 3. Asking ILA AI
 
 Open **ILA AI** whenever you want a quick explanation of strategy concepts, a summary of recent trades, or structured reflection prompts based on your journal.`,
+  },
+  {
+    slug: 'limit-ila-ai',
+    category: 'dashboard',
+    title: 'ILA AI Usage Limits',
+    icon: MessageSquareText,
+    readMinutes: 3,
+    summary: 'How the rolling 24-hour per-user cycle works, limits by plan tier, automatic refunds on server errors, and tips to get more from each question.',
+    menuPath: 'Analysis → ILA AI',
+    appRoute: '/asisten',
+    appActionLabel: 'Open ILA AI',
+    highlights: [
+      'Your 24-hour cycle starts on your first message instead of a fixed midnight reset',
+      'Allowance scales with your active plan to keep response speed consistent',
+      'Messages that fail due to temporary server errors are automatically refunded',
+    ],
+    keywords: [
+      'ila ai limit',
+      'ai quota',
+      'rolling 24 hours',
+      'usage limit',
+      'reset time',
+      'assistant limit',
+      'chart screenshot',
+      'basic',
+      'pro',
+      'pioneer',
+    ],
+    contentMd: `## 1. Why ILA AI has usage limits
+
+Each message sent to **ILA AI** runs live market and account checks behind the scenes — fetching market candles, reviewing your positions and journal, applying **New ILA 2.0** rules, and analyzing attached chart screenshots.
+
+Usage limits ensure fair capacity across all active traders and keep response times dependable during busy market sessions.
+
+## 2. How the rolling 24-hour cycle works
+
+ILA AI uses a **per-user rolling 24-hour window**:
+
+- The countdown begins at the exact time you send your **first message** in a cycle.
+- Example: if your first message is sent at **21:00 WIB**, your allowance remains active until **21:00 WIB the following day**.
+- Once 24 hours have passed, your full allowance opens again automatically on your next message.
+- While allowance remains available, the chat workspace stays distraction-free. A notice appears only when your cycle limit is reached, together with the exact reopening time in WIB.
+
+> [!catatan] Automatic refund on errors
+> If a temporary upstream or server error prevents ILA AI from completing a reply, your message allowance is **automatically refunded**. If it was the first message of a cycle, the 24-hour timer does not start either.
+
+## 3. Allowance by subscription tier
+
+| Plan | ILA AI allowance per rolling 24h |
+|---|---|
+| **Free** | Not included (available from Basic upward) |
+| **Basic** | 15 messages |
+| **Pro / Plus / Ultimate** | 35 messages |
+| **Pioneer** | 100 messages |
+
+Each user has an isolated conversation session and memory, and market lookups remain scoped to the pairs active on your Watchlist.
+
+## 4. Getting the most from every message
+
+- **Include clear context upfront.** Mention the pair, timeframe, or setup you want checked so ILA AI can give a complete answer in one turn.
+- **Attach chart screenshots directly.** Paste (*Ctrl+V*) or upload up to **2 chart images** (PNG, JPEG, or WebP, max 5 MB each) in a single message.
+- **Ask for full recaps in one go.** Daily, weekly, or monthly signal recaps can be summarized in a single prompt.
+- **Use *Start new topic*** in the top-right corner when switching subjects to keep conversation context lean and focused.`,
   },
   {
     slug: 'zona-waktu',

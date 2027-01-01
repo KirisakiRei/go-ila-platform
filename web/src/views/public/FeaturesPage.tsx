@@ -500,7 +500,7 @@ export default function FeaturesPage() {
                 },
                 {
                   icon: Clock,
-                  label: pickLang(lang, 'Resets 00:00 WIB', 'Reset kuota 00:00 WIB'),
+                  label: pickLang(lang, 'Rolling 24h cycle', 'Siklus 24 jam bergulir'),
                 },
               ].map((badge) => {
                 const Icon = badge.icon

@@ -1120,7 +1120,7 @@ export function IlaAiAssistantShowcase({
 
         <span className="pb-3 font-mono text-[12px] text-[#52525b] tabular-nums">
           {channel === 'private'
-            ? pickLang(lang, '15–35/day, reset 00:00 WIB', '15–35 tanya/hari, reset 00:00 WIB')
+            ? pickLang(lang, '15–35/cycle, rolling 24h', '15–35 tanya, siklus 24 jam')
             : pickLang(lang, 'Shared community access', 'Akses bareng komunitas')}
         </span>
       </div>

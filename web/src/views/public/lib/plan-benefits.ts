@@ -141,12 +141,12 @@ function getFeatureTooltips(lang: PublicLang, discordUrl?: string): FeatureToolt
       private_ai_plus: {
         title: 'Private ILA AI in Dashboard',
         description:
-          'Private chat with ILA AI right inside your dashboard without sharing quota with other members, up to 15 questions per day. Resets at 00:00 WIB.',
+          'Private chat with ILA AI right inside your dashboard without sharing quota with other members, up to 15 messages per rolling 24-hour cycle.',
       },
       private_ai_pro: {
         title: 'Higher Private ILA AI Quota',
         description:
-          'Private chat with ILA AI directly inside your dashboard with a larger quota of up to 35 questions per day for deeper analysis. Resets at 00:00 WIB.',
+          'Private chat with ILA AI directly inside your dashboard with a larger allowance of up to 35 messages per rolling 24-hour cycle for deeper analysis.',
       },
       live_education: {
         title: 'Periodic Monthly Live Education',
@@ -232,12 +232,12 @@ function getFeatureTooltips(lang: PublicLang, discordUrl?: string): FeatureToolt
     private_ai_plus: {
       title: 'Private ILA AI di Dashboard',
       description:
-        'Akses chat ILA AI pribadi langsung di dashboard tanpa antre atau berbagi kuota dengan member lain, hingga 15 pertanyaan per hari. Direset otomatis pukul 00:00 WIB.',
+        'Akses chat ILA AI pribadi langsung di dashboard tanpa antre atau berbagi kuota dengan member lain, hingga 15 pesan per siklus 24 jam bergulir.',
     },
     private_ai_pro: {
       title: 'Kuota Private ILA AI Lebih Besar',
       description:
-        'Akses chat ILA AI pribadi langsung di dashboard dengan kuota lebih besar hingga 35 pertanyaan per hari untuk analisis mendalam. Direset otomatis pukul 00:00 WIB.',
+        'Akses chat ILA AI pribadi langsung di dashboard dengan kuota lebih besar hingga 35 pesan per siklus 24 jam bergulir untuk analisis mendalam.',
     },
     live_education: {
       title: 'Live Education Berkala Bulanan',

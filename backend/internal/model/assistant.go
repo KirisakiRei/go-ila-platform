@@ -58,7 +58,8 @@ func (AIUserMemory) TableName() string {
 	return "ai_user_memory"
 }
 
-// AIQuota mencatat pemakaian kuota chat harian ILA AI per pengguna (reset 00:00 WIB).
+// AIQuota mencatat pemakaian kuota chat harian ILA AI lama (reset 00:00 WIB).
+// Dipertahankan non-destruktif untuk kompatibilitas migrasi.
 type AIQuota struct {
 	UserID    string    `gorm:"type:varchar(36);primaryKey" json:"user_id"`
 	Tanggal   string    `gorm:"type:varchar(10);primaryKey" json:"tanggal"`
@@ -70,4 +71,19 @@ type AIQuota struct {
 // TableName menetapkan nama tabel.
 func (AIQuota) TableName() string {
 	return "ai_quotas"
+}
+
+// AIQuotaWindow mencatat jendela kuota bergulir 24 jam per pengguna yang dimulai
+// sejak pesan pertama dalam siklus tersebut.
+type AIQuotaWindow struct {
+	UserID          string    `gorm:"primaryKey;type:varchar(36)" json:"user_id"`
+	WindowStartedAt time.Time `gorm:"not null" json:"window_started_at"`
+	WindowEndsAt    time.Time `gorm:"not null;index" json:"window_ends_at"`
+	Used            int       `gorm:"not null;default:0" json:"used"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}
+
+// TableName menetapkan nama tabel.
+func (AIQuotaWindow) TableName() string {
+	return "ai_quota_window"
 }

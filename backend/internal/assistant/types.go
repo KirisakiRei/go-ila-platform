@@ -1,6 +1,9 @@
 package assistant
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // ImagePart merepresentasikan lampiran gambar base64 data URI untuk input vision.
 type ImagePart struct {
@@ -57,20 +60,22 @@ type ToolFunctionSchema struct {
 
 // StreamEvent dikirim dari AssistantService ke handler SSE dan UI.
 type StreamEvent struct {
-	Type    string `json:"type"` // status | tool_start | tool_done | action_applied | delta | done | error
-	Stage   string `json:"stage,omitempty"`
-	Label   string `json:"label,omitempty"`
-	Name    string `json:"name,omitempty"`
-	OK      *bool  `json:"ok,omitempty"`
-	Summary string `json:"summary,omitempty"`
-	Kind    string `json:"kind,omitempty"`
-	Symbol  string `json:"symbol,omitempty"`
-	Text    string `json:"text,omitempty"`
-	MsgID   string `json:"message_id,omitempty"`
-	Seq     int64  `json:"seq,omitempty"`
-	Compact bool   `json:"compacted,omitempty"`
-	Code    string `json:"code,omitempty"`
-	Message string `json:"message,omitempty"`
+	Type           string     `json:"type"` // status | tool_start | tool_done | action_applied | delta | done | error
+	Stage          string     `json:"stage,omitempty"`
+	Label          string     `json:"label,omitempty"`
+	Name           string     `json:"name,omitempty"`
+	OK             *bool      `json:"ok,omitempty"`
+	Summary        string     `json:"summary,omitempty"`
+	Kind           string     `json:"kind,omitempty"`
+	Symbol         string     `json:"symbol,omitempty"`
+	Text           string     `json:"text,omitempty"`
+	MsgID          string     `json:"message_id,omitempty"`
+	Seq            int64      `json:"seq,omitempty"`
+	Compact        bool       `json:"compacted,omitempty"`
+	Code           string     `json:"code,omitempty"`
+	Message        string     `json:"message,omitempty"`
+	QuotaExhausted bool       `json:"quota_exhausted,omitempty"`
+	QuotaResetsAt  *time.Time `json:"quota_resets_at,omitempty"`
 }
 
 // UsedToolMeta mencatat ringkasan tool yang dipakai untuk disimpan di AIMessage

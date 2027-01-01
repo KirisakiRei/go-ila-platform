@@ -52,6 +52,10 @@ type ToolDeps struct {
 	Candles interface {
 		Candles(ctx context.Context, symbol, feed, timeframe string, limit int) ([]market.Candle, string, error)
 	}
+	CandleCache  *CandleTTLCache
+	RecapSignals interface {
+		ListForRecapDateRange(ctx context.Context, startDateWIB, endDateWIB string) ([]repository.DiscordBroadcastView, error)
+	}
 	Quota interface {
 		FindDailySummary(ctx context.Context, userID, day string) (*model.DailySummary, error)
 	}
@@ -70,9 +74,44 @@ func ToolDefinitionsForRole(_ bool) []ToolDefinition {
 	return ToolDefinitions()
 }
 
-// ToolDefinitions mengembalikan skema 7 tool resmi yang dikenali 9router.
+// ToolDefinitions mengembalikan skema 9 tool resmi Dashboard ILA AI (parity Discord ILA 2.0 + akun personal).
 func ToolDefinitions() []ToolDefinition {
 	return []ToolDefinition{
+		{
+			Type: "function",
+			Function: ToolFunctionSchema{
+				Name:        "get_signals_recap",
+				Description: "Rekap performa sinyal harian, mingguan, bulanan, atau rentang tanggal tertentu dalam sekali panggil (total sinyal, TP, SL, Running, winrate %, Net R, breakdown harian & per pair khusus pair yang dipantau).",
+				Parameters: json.RawMessage(`{
+					"type": "object",
+					"properties": {
+						"period": {"type": "string", "enum": ["daily", "weekly", "monthly", "custom"], "description": "Jenis periode rekap: daily, weekly (default), monthly, atau custom"},
+						"offset": {"type": "integer", "description": "Pergeseran periode dari saat ini: 0 = periode berjalan, -1 = kemarin/minggu lalu/bulan lalu"},
+						"date": {"type": "string", "description": "Tanggal spesifik YYYY-MM-DD (untuk daily atau acuan minggu)"},
+						"month": {"type": "string", "description": "Bulan spesifik YYYY-MM (untuk monthly)"},
+						"date_from": {"type": "string", "description": "Tanggal awal YYYY-MM-DD untuk periode custom"},
+						"date_to": {"type": "string", "description": "Tanggal akhir YYYY-MM-DD untuk periode custom"},
+						"symbol": {"type": "string", "description": "Filter pair opsional, mis. XAUUSD"},
+						"include_details": {"type": "boolean", "description": "Jika true, sertakan daftar rincian sinyal (maks 30 terbaru)"}
+					}
+				}`),
+			},
+		},
+		{
+			Type: "function",
+			Function: ToolFunctionSchema{
+				Name:        "evaluate_ila2_setup",
+				Description: "Mengevaluasi kondisi market live saat ini secara matematis sesuai aturan New ILA 2.0 (HTF Key Level IRL/ERL, C2 Closure, jendela Time Cycle C3, dan CISD LTF) untuk pair yang aktif dipantau.",
+				Parameters: json.RawMessage(`{
+					"type": "object",
+					"properties": {
+						"symbol": {"type": "string", "description": "Simbol pair yang dipantau, mis. XAUUSD, EURUSD, USTEC"},
+						"htf": {"type": "string", "description": "Higher Timeframe resmi ILA 2.0: Q, MN, W, D, H4, H1, atau M15"}
+					},
+					"required": ["symbol", "htf"]
+				}`),
+			},
+		},
 		{
 			Type: "function",
 			Function: ToolFunctionSchema{
@@ -109,12 +148,13 @@ func ToolDefinitions() []ToolDefinition {
 			Type: "function",
 			Function: ToolFunctionSchema{
 				Name:        "inspect_trade_candles",
-				Description: "Mengambil data candle historis aktual (waktu WIB/NY, OHLC, serta tipe bullish/bearish/doji) langsung dari feed resmi pair untuk menganalisa ulang setup HTF/LTF sesuai New ILA 2.0 dan memverifikasi penyebab menyentuh SL/TP.",
+				Description: "Mengambil data candle historis aktual (waktu WIB/NY, OHLC, serta tipe bullish/bearish/doji) langsung dari feed resmi pair untuk menganalisa ulang setup HTF/LTF sesuai New ILA 2.0 dan memverifikasi penyebab menyentuh SL/TP atau screenshot chart historis.",
 				Parameters: json.RawMessage(`{
 					"type": "object",
 					"properties": {
 						"symbol": {"type": "string", "description": "Simbol pair, mis. XAUUSD, EURUSD, USTEC"},
-						"timeframe": {"type": "string", "description": "Timeframe candle: M1, M5, M15, H1, H4, D1, W"},
+						"timeframe": {"type": "string", "description": "Timeframe candle: Q (Quarterly/3M), MN (Monthly/1M), W, D1/D, H4, H1, M15, M5, M1. Dilarang memakai 3M atau 1M untuk bulan/kuartal."},
+						"around_time_wib": {"type": "string", "description": "Waktu fokus chart WIB format 'YYYY-MM-DD HH:MM' untuk mengambil candle di sekitar momen historis"},
 						"from_iso": {"type": "string", "description": "Batas awal waktu ISO-8601/RFC3339 opsional"},
 						"to_iso": {"type": "string", "description": "Batas akhir waktu ISO-8601/RFC3339 opsional"},
 						"limit": {"type": "integer", "description": "Maksimal jumlah candle dikembalikan (default 40, maks 80)"}
@@ -192,6 +232,17 @@ func ToolStartLabel(name, rawArgs string) string {
 	sym = strings.ToUpper(strings.TrimSpace(sym))
 
 	switch name {
+	case "get_signals_recap":
+		if sym != "" {
+			return fmt.Sprintf("Menyusun rekap sinyal %s...", sym)
+		}
+		return "Menyusun rekap performa sinyal..."
+	case "evaluate_ila2_setup":
+		htf, _ := args["htf"].(string)
+		if sym != "" && htf != "" {
+			return fmt.Sprintf("Mengevaluasi setup ILA 2.0 %s %s...", sym, strings.ToUpper(htf))
+		}
+		return "Mengevaluasi setup ILA 2.0..."
 	case "get_signals":
 		if sym != "" {
 			return fmt.Sprintf("Memeriksa sinyal %s...", sym)
@@ -231,6 +282,10 @@ func ToolStartLabel(name, rawArgs string) string {
 // sesi autentikasi server.
 func ExecuteTool(ctx context.Context, deps ToolDeps, userID, name, rawArgs string) ToolExecResult {
 	switch name {
+	case "get_signals_recap":
+		return execGetSignalsRecap(ctx, deps, userID, rawArgs)
+	case "evaluate_ila2_setup":
+		return execEvaluateILA2Setup(ctx, deps, userID, rawArgs)
 	case "get_signals":
 		return execGetSignals(ctx, deps, userID, rawArgs)
 	case "get_positions_and_journal":
@@ -717,20 +772,28 @@ func execGetPositionsAndJournal(ctx context.Context, deps ToolDeps, userID, rawA
 
 func execInspectTradeCandles(ctx context.Context, deps ToolDeps, userID, rawArgs string) ToolExecResult {
 	var in struct {
-		Symbol    string `json:"symbol"`
-		Timeframe string `json:"timeframe"`
-		FromISO   string `json:"from_iso"`
-		ToISO     string `json:"to_iso"`
-		Limit     int    `json:"limit"`
+		Symbol        string `json:"symbol"`
+		Timeframe     string `json:"timeframe"`
+		AroundTimeWIB string `json:"around_time_wib"`
+		FromISO       string `json:"from_iso"`
+		ToISO         string `json:"to_iso"`
+		Limit         int    `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(rawArgs), &in); err != nil {
 		return toolErr("BAD_ARGS", "Format argumen tidak valid.", "Argumen tidak sah")
 	}
 
 	sym := resolveSymbolHint(ctx, deps, in.Symbol)
-	tf := strings.ToUpper(strings.TrimSpace(in.Timeframe))
-	if sym == "" || market.MapResolution(tf) == "" {
-		return toolErr("BAD_ARGS", "Simbol atau timeframe tidak valid.", "Parameter tidak sah")
+	if sym == "" {
+		return toolErr("BAD_ARGS", "Simbol wajib diisi.", "Parameter tidak sah")
+	}
+	canonTF, tvTF, tfErr := normalizeToolTimeframe(in.Timeframe)
+	if tfErr != nil || market.MapResolution(tvTF) == "" {
+		msg := "Timeframe tidak valid."
+		if tfErr != nil {
+			msg = tfErr.Error()
+		}
+		return toolErr("BAD_ARGS", msg, "Timeframe tidak sah")
 	}
 
 	if denied, _ := requireWatchedSymbol(ctx, deps, userID, sym); denied != nil {
@@ -752,7 +815,27 @@ func execInspectTradeCandles(ctx context.Context, deps ToolDeps, userID, rawArgs
 		}
 	}
 
-	candles, usedFeed, err := deps.Candles.Candles(ctx, sym, feed, tf, 300)
+	now := time.Now().UTC()
+	if deps.Clock != nil {
+		now = deps.Clock()
+	}
+
+	maxOut := clampLimit(in.Limit, 40, 80)
+	fetchLimit := 300
+	var aroundTime time.Time
+	hasAround := false
+	if s := strings.TrimSpace(in.AroundTimeWIB); s != "" {
+		for _, layout := range []string{"2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02"} {
+			if parsed, perr := time.ParseInLocation(layout, s, timezone.WIB); perr == nil {
+				aroundTime = parsed
+				hasAround = true
+				fetchLimit = estimateToolHistoricalFetchLimit(canonTF, aroundTime, now, maxOut)
+				break
+			}
+		}
+	}
+
+	candles, usedFeed, err := fetchCandlesWithOptionalCache(ctx, deps, sym, feed, tvTF, fetchLimit)
 	if err != nil || len(candles) == 0 {
 		reason := "Data candle belum tersedia dari feed pasar."
 		if err != nil {
@@ -761,9 +844,31 @@ func execInspectTradeCandles(ctx context.Context, deps ToolDeps, userID, rawArgs
 		return toolOK(map[string]any{
 			"available": false,
 			"symbol":    sym,
-			"timeframe": tf,
+			"timeframe": canonTF,
 			"reason":    reason,
 		}, "Candle tidak tersedia")
+	}
+
+	if hasAround {
+		firstTime := time.Unix(candles[0].Time, 0).UTC()
+		lastTime := time.Unix(candles[len(candles)-1].Time, 0).UTC()
+		tol := toolTimeframeDuration(canonTF) * 2
+		if tol < 5*time.Minute {
+			tol = 5 * time.Minute
+		}
+		if aroundTime.UTC().Before(firstTime.Add(-tol)) || aroundTime.UTC().After(lastTime.Add(tol)) {
+			return toolOK(map[string]any{
+				"available":          false,
+				"out_of_range":       true,
+				"symbol":             sym,
+				"timeframe":          canonTF,
+				"feed":               usedFeed,
+				"requested_wib":      formatWIB(aroundTime),
+				"available_from_wib": formatWIB(firstTime),
+				"available_to_wib":   formatWIB(lastTime),
+				"reason":             "Waktu chart yang diminta berada di luar rentang candle yang tersedia dari feed; jangan gunakan candle live sebagai pengganti.",
+			}, "Rentang candle di luar jendela")
+		}
 	}
 
 	var fromUnix, toUnix int64
@@ -786,20 +891,20 @@ func execInspectTradeCandles(ctx context.Context, deps ToolDeps, userID, rawArgs
 	}
 	if len(filtered) == 0 && (fromUnix > 0 || toUnix > 0) {
 		return toolOK(map[string]any{
-			"available":     false,
-			"symbol":        sym,
-			"timeframe":     tf,
-			"feed":          usedFeed,
-			"oldest_candle": formatWIB(time.Unix(candles[0].Time, 0).UTC()),
-			"newest_candle": formatWIB(time.Unix(candles[len(candles)-1].Time, 0).UTC()),
-			"reason":        "Rentang waktu yang diminta sudah lebih lama dari jendela 300 candle terakhir yang tersedia di feed.",
+			"available":          false,
+			"out_of_range":       true,
+			"symbol":             sym,
+			"timeframe":          canonTF,
+			"feed":               usedFeed,
+			"oldest_candle":      formatWIB(time.Unix(candles[0].Time, 0).UTC()),
+			"newest_candle":      formatWIB(time.Unix(candles[len(candles)-1].Time, 0).UTC()),
+			"available_from_wib": formatWIB(time.Unix(candles[0].Time, 0).UTC()),
+			"available_to_wib":   formatWIB(time.Unix(candles[len(candles)-1].Time, 0).UTC()),
+			"reason":             "Rentang waktu yang diminta sudah lebih lama dari jendela candle yang tersedia di feed.",
 		}, "Rentang candle di luar jendela")
 	}
 
-	maxOut := clampLimit(in.Limit, 40, 80)
-	if len(filtered) > maxOut {
-		filtered = filtered[len(filtered)-maxOut:]
-	}
+	filtered = selectToolCandleWindow(filtered, aroundTime, hasAround, maxOut)
 
 	rows := make([]map[string]any, 0, len(filtered))
 	for _, c := range filtered {
@@ -816,13 +921,14 @@ func execInspectTradeCandles(ctx context.Context, deps ToolDeps, userID, rawArgs
 	}
 
 	return toolOK(map[string]any{
-		"available": true,
-		"symbol":    sym,
-		"timeframe": tf,
-		"feed":      usedFeed,
-		"count":     len(rows),
-		"candles":   rows,
-	}, fmt.Sprintf("%d candle %s %s dimuat", len(rows), sym, tf))
+		"available":    true,
+		"symbol":       sym,
+		"timeframe":    canonTF,
+		"cycle_if_htf": formatToolCycleLabel(canonTF, ""),
+		"feed":         usedFeed,
+		"count":        len(rows),
+		"candles":      rows,
+	}, fmt.Sprintf("%d candle %s %s dimuat", len(rows), sym, canonTF))
 }
 
 func execGetWatchlistAndQuotas(ctx context.Context, deps ToolDeps, userID string) ToolExecResult {

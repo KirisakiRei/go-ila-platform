@@ -1,14 +1,18 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { Link, useInRouterContext } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowDown,
   ArrowUp,
   Check,
+  Clock,
   History,
+  ImagePlus,
   MessageSquareText,
   RefreshCw,
   Square,
   AlertCircle,
+  X,
 } from 'lucide-react'
 import { Alert, Badge, Button, Skeleton } from '@/components/ui'
 import { TierLockInlineBar, TierLockPanel } from '@/components/ui/tier-lock'
@@ -20,21 +24,87 @@ import { cn } from '@/lib/utils'
 import { assistantApi, streamAssistantChat } from '@/features/assistant/api'
 import { MarkdownContent } from '@/features/assistant/MarkdownContent'
 import { ThinkingIndicator } from '@/features/assistant/ThinkingIndicator'
-import type { AssistantMessage, AssistantSession, UsedToolMeta } from '@/features/assistant/types'
+import type {
+  AssistantImageInput,
+  AssistantMessage,
+  AssistantSession,
+  UsedToolMeta,
+} from '@/features/assistant/types'
 
 const STARTER_PROMPTS = [
   'Analisa sinyal XAUUSD H4 terakhir',
+  'Rekap performa sinyal minggu ini',
+  'Cek apakah XAUUSD H4 ada setup ILA sekarang',
   'Kenapa posisi terakhir saya kena SL?',
-  'Cek daftar pair pantauan & kuota saya',
-  'Jelaskan syarat valid C2 closure IRL',
 ] as const
 
 const MAX_MESSAGE_CHARS = 2000
+const MAX_ATTACHED_IMAGES = 2
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const HISTORY_PAGE_SIZE = 20
 const SESSION_QUERY_KEY = ['assistant', 'session'] as const
 
+type AttachedImage = {
+  id: string
+  name: string
+  data_uri: string
+  mime_type: string
+}
+
+function formatResetTimeWIB(iso?: string | null): string | null {
+  if (!iso) return null
+  const resetDate = new Date(iso)
+  if (Number.isNaN(resetDate.getTime())) return null
+
+  const dateFmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+  const timeFmt = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+  const fullFmt = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
+
+  const now = new Date()
+  const todayKey = dateFmt.format(now)
+  const tomorrowKey = dateFmt.format(new Date(now.getTime() + 24 * 60 * 60 * 1000))
+  const resetKey = dateFmt.format(resetDate)
+  const clock = timeFmt.format(resetDate).replace('.', ':')
+
+  if (resetKey === todayKey) return `hari ini pukul ${clock} WIB`
+  if (resetKey === tomorrowKey) return `besok pukul ${clock} WIB`
+  return `${fullFmt.format(resetDate)} pukul ${clock} WIB`
+}
+
+function readFileAsDataURI(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result)
+      } else {
+        reject(new Error('Gagal membaca file gambar.'))
+      }
+    }
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'))
+    reader.readAsDataURL(file)
+  })
+}
+
 export default function AssistantPage() {
   const queryClient = useQueryClient()
+  const inRouter = useInRouterContext()
   const auth = useContext(AuthContext)
   const tier = auth?.user?.tier ?? 'free'
 
@@ -49,11 +119,14 @@ export default function AssistantPage() {
   const allowed = session?.allowed ?? (auth?.user ? canUseAI(auth.user.tier) : true)
   const lockedReason =
     session?.locked_reason ||
-    `ILA AI tersedia mulai paket Basic (15 pertanyaan/hari, reset 00:00 WIB). Paket Anda saat ini: ${tierLabel(tier)}.`
+    `ILA AI tersedia mulai paket Basic ke atas. Paket Anda saat ini: ${tierLabel(tier)}.`
   const dailyQuotaLimit = session?.daily_quota_limit ?? 0
   const dailyQuotaRemaining = session?.daily_quota_remaining ?? 0
-  const hasDailyQuota = allowed && dailyQuotaLimit > 0
-  const quotaExhausted = hasDailyQuota && dailyQuotaRemaining <= 0
+  const quotaExhausted = Boolean(
+    allowed &&
+      (session?.quota_exhausted ?? (dailyQuotaLimit > 0 && dailyQuotaRemaining <= 0)),
+  )
+  const quotaResetLabel = formatResetTimeWIB(session?.quota_resets_at)
   const canSend = enabled && allowed && !quotaExhausted && !sessionQuery.isLoading
   const messages = session?.messages ?? []
   const hasMore = Boolean(session?.has_more)
@@ -65,6 +138,7 @@ export default function AssistantPage() {
   const [compactingManual, setCompactingManual] = useState(false)
 
   const [input, setInput] = useState('')
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([])
   const [isStreaming, setIsStreaming] = useState(false)
   const [thinkingLabel, setThinkingLabel] = useState('Sedang berpikir...')
   const [activeToolLabel, setActiveToolLabel] = useState<string | null>(null)
@@ -76,6 +150,7 @@ export default function AssistantPage() {
 
   const scrollBoxRef = useRef<HTMLDivElement | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const stickBottomRef = useRef(true)
   const tempIdRef = useRef(0)
@@ -182,9 +257,77 @@ export default function AssistantPage() {
     el.style.height = `${Math.min(el.scrollHeight, 136)}px`
   }
 
+  const addImageFiles = async (files: File[]) => {
+    if (!files.length) return
+    setChatError(null)
+    const remainingSlots = MAX_ATTACHED_IMAGES - attachedImages.length
+    if (remainingSlots <= 0) {
+      setChatError(`Maksimal ${MAX_ATTACHED_IMAGES} gambar chart per pesan.`)
+      return
+    }
+    const candidates = files.slice(0, remainingSlots)
+    if (files.length > remainingSlots) {
+      setChatError(`Maksimal ${MAX_ATTACHED_IMAGES} gambar per pesan; gambar selebihnya dilewati.`)
+    }
+
+    const next: AttachedImage[] = []
+    for (const file of candidates) {
+      if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+        setChatError('Format gambar harus PNG, JPEG, atau WebP.')
+        continue
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        setChatError('Ukuran setiap gambar maksimal 5 MB.')
+        continue
+      }
+      try {
+        const dataURI = await readFileAsDataURI(file)
+        tempIdRef.current += 1
+        next.push({
+          id: `img-${tempIdRef.current}`,
+          name: file.name || 'chart.png',
+          data_uri: dataURI,
+          mime_type: file.type,
+        })
+      } catch {
+        setChatError('Gagal membaca file gambar.')
+      }
+    }
+
+    if (next.length > 0) {
+      setAttachedImages((prev) => [...prev, ...next].slice(0, MAX_ATTACHED_IMAGES))
+    }
+  }
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(e.target.files ?? [])
+    e.target.value = ''
+    void addImageFiles(selected)
+  }
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items ?? [])
+    const imageFiles = items
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null)
+    if (imageFiles.length > 0) {
+      e.preventDefault()
+      void addImageFiles(imageFiles)
+    }
+  }
+
+  const removeAttachedImage = (id: string) => {
+    setAttachedImages((prev) => prev.filter((img) => img.id !== id))
+  }
+
   const sendMessage = async (rawText?: string) => {
     const text = (rawText ?? input).trim()
-    if (!text || isStreaming || !canSend) return
+    const imagesToSend: AssistantImageInput[] =
+      rawText === undefined
+        ? attachedImages.map((img) => ({ data_uri: img.data_uri, mime_type: img.mime_type }))
+        : []
+    if ((!text && imagesToSend.length === 0) || isStreaming || !canSend) return
     if (text.length > MAX_MESSAGE_CHARS) {
       setChatError(`Pesan maksimal ${MAX_MESSAGE_CHARS} karakter.`)
       return
@@ -193,16 +336,24 @@ export default function AssistantPage() {
     setChatError(null)
     if (rawText === undefined) {
       setInput('')
+      setAttachedImages([])
       requestAnimationFrame(() => resizeTextarea(textareaRef.current))
     }
 
     tempIdRef.current += 1
     const tempSeq = (messages[messages.length - 1]?.seq ?? 0) + 1
+    const displayContent =
+      imagesToSend.length > 0
+        ? text
+          ? `[Lampiran: ${imagesToSend.length} gambar chart]\n${text}`
+          : `[Lampiran: ${imagesToSend.length} gambar chart]`
+        : text
+    const tempUserId = `temp-user-${tempIdRef.current}`
     const tempUserMsg: AssistantMessage = {
-      id: `temp-user-${tempIdRef.current}`,
+      id: tempUserId,
       seq: tempSeq,
       role: 'user',
-      content: text,
+      content: displayContent,
       created_at: '',
     }
 
@@ -228,6 +379,7 @@ export default function AssistantPage() {
     try {
       await streamAssistantChat({
         message: text,
+        images: imagesToSend.length > 0 ? imagesToSend : undefined,
         signal: controller.signal,
         onEvent: (ev) => {
           switch (ev.type) {
@@ -276,7 +428,13 @@ export default function AssistantPage() {
               updateSessionCache((prev) => {
                 const limit = prev.daily_quota_limit ?? 0
                 const used = (prev.daily_quota_used ?? 0) + 1
-                const remaining = limit > 0 ? Math.max(0, (prev.daily_quota_remaining ?? limit) - 1) : prev.daily_quota_remaining
+                const remaining =
+                  limit > 0
+                    ? Math.max(0, (prev.daily_quota_remaining ?? limit) - 1)
+                    : prev.daily_quota_remaining
+                const exhausted = Boolean(
+                  ev.quota_exhausted ?? (limit > 0 && (remaining ?? 0) <= 0),
+                )
                 return {
                   ...prev,
                   has_summary: prev.has_summary || ev.compacted,
@@ -286,6 +444,8 @@ export default function AssistantPage() {
                   active_message_count: ev.compacted ? 2 : prev.active_message_count + 2,
                   daily_quota_used: limit > 0 ? used : prev.daily_quota_used,
                   daily_quota_remaining: remaining,
+                  quota_exhausted: exhausted,
+                  quota_resets_at: ev.quota_resets_at ?? prev.quota_resets_at,
                   messages: [...prev.messages, assistantMsg],
                 }
               })
@@ -297,7 +457,18 @@ export default function AssistantPage() {
               accText = ''
               setStreamContent('')
               setActiveToolLabel(null)
-              setChatError(ev.message || 'Terjadi gangguan pada ILA AI.')
+              if (ev.code === 'TOO_MANY_REQUESTS' || ev.quota_exhausted) {
+                updateSessionCache((prev) => ({
+                  ...prev,
+                  quota_exhausted: true,
+                  quota_resets_at: ev.quota_resets_at ?? prev.quota_resets_at,
+                  daily_quota_remaining: 0,
+                  messages: prev.messages.filter((m) => m.id !== tempUserId),
+                }))
+                setChatError(null)
+              } else {
+                setChatError(ev.message || 'Terjadi gangguan pada ILA AI.')
+              }
               break
           }
         },
@@ -364,21 +535,6 @@ export default function AssistantPage() {
               <Badge variant="muted" className="shrink-0 text-[10.5px]">
                 New ILA 2.0
               </Badge>
-              {hasDailyQuota && (
-                <span
-                  className={cn(
-                    'inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums',
-                    quotaExhausted
-                      ? 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-400'
-                      : dailyQuotaRemaining <= 3
-                        ? 'border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                        : 'border-border bg-secondary/60 text-muted-foreground',
-                  )}
-                  title="Kuota chat harian reset otomatis pukul 00:00 WIB"
-                >
-                  Sisa {dailyQuotaRemaining}/{dailyQuotaLimit} · 00:00 WIB
-                </span>
-              )}
             </div>
             <p className="truncate text-[11.5px] text-muted-foreground sm:text-[12px]">
               {hasSummary
@@ -471,8 +627,9 @@ export default function AssistantPage() {
                   Tanyakan setup, posisi, atau kelola watchlist Anda
                 </h2>
                 <p className="max-w-xl text-[13px] leading-relaxed text-muted-foreground">
-                  Jawaban mengacu langsung pada dokumen baku New ILA 2.0 serta data sinyal,
-                  posisi, jurnal, dan candle pasar dari akun Anda.
+                  Jawaban mengacu pada aturan New ILA 2.0 serta data sinyal, posisi, jurnal, dan
+                  candle pasar akun Anda. Anda juga dapat menempel (Ctrl+V) atau melampirkan gambar
+                  chart untuk dianalisa.
                 </p>
               </div>
 
@@ -618,11 +775,11 @@ export default function AssistantPage() {
         </div>
       )}
 
-      {/* Composer sticky di bawah: saat terkunci / kuota habis, ganti menjadi bar gembok bersih */}
+      {/* Composer sticky di bawah: saat terkunci / limit tercapai, tampilkan info tenang */}
       {!allowed ? (
         <div className="shrink-0 border-t border-border pt-3">
           <TierLockInlineBar
-            message="Hubungkan paket Basic (25 chat/hari) untuk mulai berdiskusi dengan ILA AI."
+            message="Aktifkan paket Basic ke atas untuk mulai berdiskusi dengan ILA AI."
             ctaLabel="Upgrade ke Basic"
             targetPlan="basic"
             from="ai"
@@ -630,12 +787,43 @@ export default function AssistantPage() {
         </div>
       ) : quotaExhausted ? (
         <div className="shrink-0 border-t border-border pt-3">
-          <TierLockInlineBar
-            message={`Kuota ${dailyQuotaLimit} chat ILA AI hari ini sudah habis (reset otomatis pukul 00:00 WIB).`}
-            ctaLabel={tier === 'basic' ? 'Upgrade ke Plus · 80/hari' : undefined}
-            targetPlan={tier === 'basic' ? 'plus' : undefined}
-            from="ai"
-          />
+          <div
+            role="status"
+            className="flex flex-col gap-2 rounded-2xl border border-border bg-secondary/45 px-4 py-3 text-[13px] sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-2.5">
+              <Clock
+                className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <div className="space-y-0.5">
+                <p className="font-medium text-foreground">
+                  Limit harian ILA AI Anda sudah tercapai.
+                </p>
+                <p className="text-[12px] text-muted-foreground">
+                  {quotaResetLabel
+                    ? `Anda dapat mengirim pesan kembali ${quotaResetLabel}.`
+                    : 'Anda dapat mencoba kembali setelah siklus 24 jam berakhir.'}
+                </p>
+              </div>
+            </div>
+
+            {inRouter ? (
+              <Link
+                to="/panduan/limit-ila-ai"
+                className="shrink-0 text-[12.5px] font-medium text-foreground underline underline-offset-4 transition-colors hover:text-foreground/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Pelajari tentang limit ILA AI
+              </Link>
+            ) : (
+              <a
+                href="/panduan/limit-ila-ai"
+                className="shrink-0 text-[12.5px] font-medium text-foreground underline underline-offset-4 transition-colors hover:text-foreground/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Pelajari tentang limit ILA AI
+              </a>
+            )}
+          </div>
         </div>
       ) : (
         <form
@@ -645,50 +833,101 @@ export default function AssistantPage() {
           }}
           className="shrink-0 space-y-1.5 border-t border-border pt-3"
         >
-          <div className="flex items-end gap-2 rounded-2xl border border-input bg-card px-3 py-2 transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-foreground/35">
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={input}
-              disabled={!canSend}
-              onChange={(e) => {
-                setInput(e.target.value)
-                resizeTextarea(e.target)
-              }}
-              onKeyDown={handleKeyDown}
-              placeholder={
-                !enabled
-                  ? 'ILA AI sedang nonaktif'
-                  : 'Tanya analisa ILA 2.0, kenapa kena SL, atau minta pantau pair...'
-              }
-              aria-label="Pesan untuk ILA AI"
-              className="chat-input max-h-36 min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[16px] leading-relaxed text-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:text-[13.5px]"
-            />
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            onChange={handleFileChange}
+            className="hidden"
+            aria-label="Pilih gambar chart"
+          />
 
-            {isStreaming ? (
+          <div className="rounded-2xl border border-input bg-card px-3 py-2 transition-[border-color,box-shadow] duration-150 ease-out focus-within:border-foreground/35">
+            {attachedImages.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {attachedImages.map((img) => (
+                  <div
+                    key={img.id}
+                    className="group relative h-14 w-14 overflow-hidden rounded-lg border border-border bg-secondary/40"
+                  >
+                    <img
+                      src={img.data_uri}
+                      alt={img.name}
+                      className="h-full w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeAttachedImage(img.id)}
+                      aria-label={`Hapus gambar ${img.name}`}
+                      className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm transition-opacity hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-end gap-2">
               <Button
                 type="button"
                 size="icon"
-                variant="secondary"
-                onClick={handleStop}
-                aria-label="Hentikan respons"
-                title="Hentikan respons"
-                className="press h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"
+                variant="ghost"
+                disabled={!canSend || isStreaming || attachedImages.length >= MAX_ATTACHED_IMAGES}
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Lampirkan gambar chart"
+                title="Lampirkan gambar chart (maks 2 gambar, PNG/JPEG/WebP, 5 MB)"
+                className="press h-9 w-9 shrink-0 rounded-xl text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
               >
-                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                <ImagePlus className="h-4 w-4" aria-hidden="true" />
               </Button>
-            ) : (
-              <Button
-                type="submit"
-                size="icon"
-                disabled={!canSend || input.trim().length === 0}
-                aria-label="Kirim pesan"
-                title="Kirim pesan"
-                className="press h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"
-              >
-                <ArrowUp className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            )}
+
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                value={input}
+                disabled={!canSend}
+                onChange={(e) => {
+                  setInput(e.target.value)
+                  resizeTextarea(e.target)
+                }}
+                onPaste={handlePaste}
+                onKeyDown={handleKeyDown}
+                placeholder={
+                  !enabled
+                    ? 'ILA AI sedang nonaktif'
+                    : 'Tanya setup ILA 2.0, rekap sinyal, posisi, atau tempel gambar chart...'
+                }
+                aria-label="Pesan untuk ILA AI"
+                className="chat-input max-h-36 min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[16px] leading-relaxed text-foreground placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:text-[13.5px]"
+              />
+
+              {isStreaming ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  onClick={handleStop}
+                  aria-label="Hentikan respons"
+                  title="Hentikan respons"
+                  className="press h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  size="icon"
+                  disabled={!canSend || (input.trim().length === 0 && attachedImages.length === 0)}
+                  aria-label="Kirim pesan"
+                  title="Kirim pesan"
+                  className="press h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"
+                >
+                  <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-2 px-1 text-[11px] leading-tight text-muted-foreground">

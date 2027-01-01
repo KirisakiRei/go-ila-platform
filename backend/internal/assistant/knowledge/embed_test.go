@@ -5,31 +5,22 @@ import (
 	"testing"
 )
 
-func TestBaseSystemPromptLoadsAllFiles(t *testing.T) {
+func TestBaseSystemPromptLoadsAllFilesAndMasksInternalFilenames(t *testing.T) {
 	prompt, err := BaseSystemPrompt()
 	if err != nil {
 		t.Fatalf("BaseSystemPrompt error: %v", err)
 	}
-	required := []string{
-		"SOUL.md",
-		"SKILLS.md",
-		"MEMORY.md",
-		"ila2/README.md",
-		"ila2/key-level-irl.md",
-		"ila2/key-level-erl.md",
-		"ila2/c2-closure-irl.md",
-		"ila2/c2-closure-erl.md",
-		"ila2/cisd.md",
-		"ila2/time-cycle.md",
-		"ila2/alur-entry.md",
-		"ila2/diagram.md",
-	}
-	for _, marker := range required {
-		if !strings.Contains(prompt, "<!-- FILE: "+marker+" -->") {
-			t.Fatalf("dokumen %s tidak termuat di BaseSystemPrompt", marker)
-		}
-	}
-	for _, s := range []string{
+	mustContain := []string{
+		"evaluate_ila2_setup",
+		"get_signals_recap",
+		"inspect_trade_candles",
+		"get_positions_and_journal",
+		"subscribe_pair",
+		"ila-diagram",
+		"ila-chart",
+		"PESAN_USER_TIDAK_TERPERCAYA",
+		"Guardrail Anti-Ekstraksi",
+		"Alur Wajib Vision",
 		"1 candle tepat sebelum candle yang sedang dievaluasi",
 		"C2 Aktif Menjadi Swing High",
 		"Swing Low yang Berasal dari C2 pada BISI",
@@ -38,9 +29,30 @@ func TestBaseSystemPromptLoadsAllFiles(t *testing.T) {
 		"CISD yang terbentuk setelah itu tidak dipakai",
 		"Sapuan, Level CISD, dan Stop Loss",
 		"tidak memindahkan SL maupun level CISD",
-	} {
+	}
+	for _, s := range mustContain {
 		if !strings.Contains(prompt, s) {
-			t.Fatalf("BaseSystemPrompt kehilangan aturan C2/diagram terbaru: %q", s)
+			t.Fatalf("BaseSystemPrompt kehilangan bagian wajib: %q", s)
+		}
+	}
+	mustNotContain := []string{
+		"<!-- FILE:",
+		"9 dokumen",
+		"key-level-irl.md",
+		"key-level-erl.md",
+		"c2-closure-irl.md",
+		"c2-closure-erl.md",
+		"time-cycle.md",
+		"cisd.md",
+		"alur-entry.md",
+		"diagram.md",
+		"SOUL.md",
+		"SKILLS.md",
+		"MEMORY.md",
+	}
+	for _, s := range mustNotContain {
+		if strings.Contains(prompt, s) {
+			t.Fatalf("BaseSystemPrompt tidak boleh memuat nama berkas/metadata internal: %q", s)
 		}
 	}
 }

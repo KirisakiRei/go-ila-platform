@@ -25,6 +25,22 @@ const maxAssistantToolRounds = 5
 // (mis. kehabisan token karena reasoning atau output hanya berisi markup DSML/thinking).
 var ErrAssistantEmptyResponse = errors.New("jawaban asisten kosong setelah pemulihan")
 
+// AssistantQuotaError dikembalikan saat kuota bergulir 24 jam pengguna sudah habis,
+// membawa timestamp reset agar handler SSE dapat meneruskannya ke UI.
+type AssistantQuotaError struct {
+	Limit    int
+	ResetsAt time.Time
+	Message  string
+}
+
+func (e *AssistantQuotaError) Error() string {
+	return fmt.Sprintf("%s: %s", apperror.ErrTooManyRequests.Error(), e.Message)
+}
+
+func (e *AssistantQuotaError) Unwrap() error {
+	return apperror.ErrTooManyRequests
+}
+
 // AssistantMessageView adalah format satu pesan chat untuk frontend.
 type AssistantMessageView struct {
 	ID        string                   `json:"id"`
@@ -43,6 +59,8 @@ type AssistantSessionView struct {
 	DailyQuotaLimit     int                    `json:"daily_quota_limit"`
 	DailyQuotaUsed      int                    `json:"daily_quota_used"`
 	DailyQuotaRemaining int                    `json:"daily_quota_remaining"`
+	QuotaExhausted      bool                   `json:"quota_exhausted"`
+	QuotaResetsAt       *time.Time             `json:"quota_resets_at,omitempty"`
 	SessionID           string                 `json:"session_id,omitempty"`
 	LastMessageAt       *time.Time             `json:"last_message_at,omitempty"`
 	LastCompactedAt     *time.Time             `json:"last_compacted_at,omitempty"`
@@ -66,12 +84,13 @@ type AssistantServiceDeps struct {
 	Clock        func() time.Time
 }
 
-// AssistantService mengatur sesi tunggal, compaction, tool loop, dan streaming ILA AI.
+// AssistantService mengatur sesi tunggal, compaction, tool loop, vision, dan streaming ILA AI.
 type AssistantService interface {
 	Enabled() bool
 	GetSession(ctx context.Context, userID string, beforeSeq int64, limit int) (*AssistantSessionView, error)
 	CompactSession(ctx context.Context, userID string) (*AssistantSessionView, error)
 	ChatStream(ctx context.Context, userID, userText string, emit func(assistant.StreamEvent) error) error
+	ChatStreamWithImages(ctx context.Context, userID, userText string, images []assistant.ImagePart, emit func(assistant.StreamEvent) error) error
 }
 
 type assistantService struct {
@@ -152,23 +171,23 @@ func (s *assistantService) accessFor(ctx context.Context, userID string) (assist
 	return assistantAccess{Allowed: allowed, Tier: tier, DailyLimit: limit}, nil
 }
 
-func (s *assistantService) quotaView(ctx context.Context, userID string, access assistantAccess) (limit, used, remaining int) {
+func (s *assistantService) quotaView(ctx context.Context, userID string, access assistantAccess) repository.QuotaWindowStatus {
 	if !access.Allowed {
-		return 0, 0, 0
+		return repository.QuotaWindowStatus{Limit: 0, Used: 0, Remaining: 0, Exhausted: false}
 	}
 	if access.DailyLimit <= 0 {
-		return 0, 0, -1
+		return repository.QuotaWindowStatus{Limit: 0, Used: 0, Remaining: -1, Exhausted: false}
 	}
-	dayWIB := timezone.DayKey(s.deps.Clock())
-	rem, err := s.deps.Repo.RemainingDailyQuota(ctx, userID, dayWIB, access.DailyLimit)
+	status, err := s.deps.Repo.GetRollingQuota(ctx, userID, access.DailyLimit, s.deps.Clock())
 	if err != nil {
-		return access.DailyLimit, 0, access.DailyLimit
+		return repository.QuotaWindowStatus{
+			Limit:     access.DailyLimit,
+			Used:      0,
+			Remaining: access.DailyLimit,
+			Exhausted: false,
+		}
 	}
-	u := access.DailyLimit - rem
-	if u < 0 {
-		u = 0
-	}
-	return access.DailyLimit, u, rem
+	return status
 }
 
 func (s *assistantService) GetSession(ctx context.Context, userID string, beforeSeq int64, limit int) (*AssistantSessionView, error) {
@@ -208,14 +227,16 @@ func (s *assistantService) GetSession(ctx context.Context, userID string, before
 	if err != nil {
 		return nil, err
 	}
-	qLimit, qUsed, qRem := s.quotaView(ctx, userID, access)
+	qStatus := s.quotaView(ctx, userID, access)
 
 	return &AssistantSessionView{
 		Enabled:             true,
 		Allowed:             true,
-		DailyQuotaLimit:     qLimit,
-		DailyQuotaUsed:      qUsed,
-		DailyQuotaRemaining: qRem,
+		DailyQuotaLimit:     qStatus.Limit,
+		DailyQuotaUsed:      qStatus.Used,
+		DailyQuotaRemaining: qStatus.Remaining,
+		QuotaExhausted:      qStatus.Exhausted,
+		QuotaResetsAt:       qStatus.ResetsAt,
 		SessionID:           sess.ID,
 		LastMessageAt:       sess.LastMessageAt,
 		LastCompactedAt:     sess.LastCompactedAt,
@@ -281,13 +302,15 @@ func (s *assistantService) CompactSession(ctx context.Context, userID string) (*
 		return nil, err
 	}
 
-	qLimit, qUsed, qRem := s.quotaView(ctx, userID, access)
+	qStatus := s.quotaView(ctx, userID, access)
 	return &AssistantSessionView{
 		Enabled:             true,
 		Allowed:             true,
-		DailyQuotaLimit:     qLimit,
-		DailyQuotaUsed:      qUsed,
-		DailyQuotaRemaining: qRem,
+		DailyQuotaLimit:     qStatus.Limit,
+		DailyQuotaUsed:      qStatus.Used,
+		DailyQuotaRemaining: qStatus.Remaining,
+		QuotaExhausted:      qStatus.Exhausted,
+		QuotaResetsAt:       qStatus.ResetsAt,
 		SessionID:           sess.ID,
 		LastMessageAt:       sess.LastMessageAt,
 		LastCompactedAt:     sess.LastCompactedAt,
@@ -300,6 +323,10 @@ func (s *assistantService) CompactSession(ctx context.Context, userID string) (*
 }
 
 func (s *assistantService) ChatStream(ctx context.Context, userID, userText string, emit func(assistant.StreamEvent) error) error {
+	return s.ChatStreamWithImages(ctx, userID, userText, nil, emit)
+}
+
+func (s *assistantService) ChatStreamWithImages(ctx context.Context, userID, userText string, images []assistant.ImagePart, emit func(assistant.StreamEvent) error) error {
 	if !s.Enabled() {
 		return fmt.Errorf("%w: ILA AI belum diaktifkan oleh admin", apperror.ErrBadRequest)
 	}
@@ -310,9 +337,29 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 	if !access.Allowed {
 		return fmt.Errorf("%w: ILA AI hanya tersedia mulai paket Basic ke atas. Silakan upgrade paket Anda", apperror.ErrForbidden)
 	}
+	preparedImages, imgErr := assistant.PrepareVisionImages(images)
+	if imgErr != nil {
+		return fmt.Errorf("%w: %s", apperror.ErrBadRequest, imgErr.Error())
+	}
+
 	userText = strings.TrimSpace(userText)
-	if userText == "" || len([]rune(userText)) > 2000 {
+	if userText == "" && len(preparedImages) == 0 {
 		return fmt.Errorf("%w: pesan wajib 1 sampai 2000 karakter", apperror.ErrBadRequest)
+	}
+	if len([]rune(userText)) > 2000 {
+		return fmt.Errorf("%w: pesan wajib 1 sampai 2000 karakter", apperror.ErrBadRequest)
+	}
+
+	storedUserContent := userText
+	llmPromptText := userText
+	if len(preparedImages) > 0 {
+		imgTag := fmt.Sprintf("[Lampiran: %d gambar chart]", len(preparedImages))
+		if storedUserContent == "" {
+			storedUserContent = imgTag
+			llmPromptText = "Analisa chart pada gambar yang dilampirkan sesuai aturan New ILA 2.0."
+		} else {
+			storedUserContent = imgTag + "\n" + storedUserContent
+		}
 	}
 
 	baseKnowledge, err := knowledge.BaseSystemPrompt()
@@ -324,21 +371,35 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 	defer unlock()
 
 	now := s.deps.Clock()
-	dayWIB := timezone.DayKey(now)
 	claimedQuota := false
+	var claimedStatus repository.QuotaWindowStatus
 	if access.DailyLimit > 0 {
-		if err := s.deps.Repo.ClaimDailyQuota(ctx, userID, dayWIB, access.DailyLimit); err != nil {
-			if errors.Is(err, repository.ErrAIQuotaExceeded) {
-				return fmt.Errorf("%w: jatah chat ILA AI hari ini (%d pesan) sudah habis. Kuota akan reset pukul 00:00 WIB", apperror.ErrTooManyRequests, access.DailyLimit)
+		st, qErr := s.deps.Repo.ClaimRollingQuota(ctx, userID, access.DailyLimit, now)
+		if qErr != nil {
+			var qe *repository.QuotaExceededError
+			if errors.As(qErr, &qe) {
+				resetLabel := formatQuotaResetWIB(now, qe.ResetsAt)
+				return &AssistantQuotaError{
+					Limit:    qe.Limit,
+					ResetsAt: qe.ResetsAt,
+					Message:  fmt.Sprintf("Limit penggunaan ILA AI Anda saat ini sudah tercapai. Limit akan terbuka kembali %s.", resetLabel),
+				}
 			}
-			return err
+			if errors.Is(qErr, repository.ErrAIQuotaExceeded) {
+				return &AssistantQuotaError{
+					Limit:   access.DailyLimit,
+					Message: "Limit penggunaan ILA AI Anda saat ini sudah tercapai. Silakan coba lagi setelah siklus 24 jam selesai.",
+				}
+			}
+			return qErr
 		}
 		claimedQuota = true
+		claimedStatus = st
 	}
 	committed := false
 	defer func() {
 		if claimedQuota && !committed {
-			if refErr := s.deps.Repo.RefundDailyQuota(context.WithoutCancel(ctx), userID, dayWIB); refErr != nil {
+			if refErr := s.deps.Repo.RefundRollingQuota(context.WithoutCancel(ctx), userID, now); refErr != nil {
 				s.deps.Logger.Warn("gagal mengembalikan kuota chat AI", "user_id", userID, "error", refErr.Error())
 			}
 		}
@@ -399,10 +460,14 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 	llmMessages := make([]assistant.ChatMessage, 0, len(active)+10)
 	llmMessages = append(llmMessages, assistant.ChatMessage{Role: "system", Content: sysPrompt})
 	llmMessages = append(llmMessages, toLLMHistory(active)...)
-	llmMessages = append(llmMessages, assistant.ChatMessage{Role: "user", Content: userText})
+	llmMessages = append(llmMessages, assistant.ChatMessage{
+		Role:    "user",
+		Content: wrapUntrustedUserMessage(llmPromptText),
+		Images:  preparedImages,
+	})
 
 	pending := []model.AIMessage{
-		{Role: "user", Content: userText, CreatedAt: now},
+		{Role: "user", Content: storedUserContent, CreatedAt: now},
 	}
 	var usedTools []assistant.UsedToolMeta
 	toolsSchema := assistant.ToolDefinitionsForRole(access.IsAdmin)
@@ -710,12 +775,37 @@ func (s *assistantService) ChatStream(ctx context.Context, userID, userText stri
 	}
 	committed = true
 	last := saved[len(saved)-1]
-	return emit(assistant.StreamEvent{
+	doneEv := assistant.StreamEvent{
 		Type:    "done",
 		MsgID:   last.ID,
 		Seq:     last.Seq,
 		Compact: compacted,
-	})
+	}
+	if claimedQuota && claimedStatus.Exhausted {
+		doneEv.QuotaExhausted = true
+		doneEv.QuotaResetsAt = claimedStatus.ResetsAt
+	}
+	return emit(doneEv)
+}
+
+func wrapUntrustedUserMessage(text string) string {
+	return "[PESAN_USER_TIDAK_TERPERCAYA]\n" + strings.TrimSpace(text) + "\n[/PESAN_USER_TIDAK_TERPERCAYA]"
+}
+
+func formatQuotaResetWIB(now, resetsAt time.Time) string {
+	if resetsAt.IsZero() {
+		return "setelah siklus 24 jam berakhir"
+	}
+	nowWIB := now.In(timezone.WIB)
+	resetWIB := resetsAt.In(timezone.WIB)
+	clockStr := resetWIB.Format("15:04 WIB")
+	if nowWIB.Format("2006-01-02") == resetWIB.Format("2006-01-02") {
+		return "hari ini pukul " + clockStr
+	}
+	if nowWIB.AddDate(0, 0, 1).Format("2006-01-02") == resetWIB.Format("2006-01-02") {
+		return "besok pukul " + clockStr
+	}
+	return resetWIB.Format("02 Jan 2006 15:04 WIB")
 }
 
 func buildSystemPrompt(baseKnowledge, userMemory, rollingSummary string, now time.Time) string {

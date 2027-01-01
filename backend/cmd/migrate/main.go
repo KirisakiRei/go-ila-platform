@@ -110,7 +110,7 @@ func main() {
 		&model.AccountPairStrategy{},
 		&model.AccountPairTimeframe{},
 		&model.WebPushVAPID{}, &model.WebPushSubscription{},
-		&model.AISession{}, &model.AIMessage{}, &model.AIUserMemory{}, &model.AIQuota{},
+		&model.AISession{}, &model.AIMessage{}, &model.AIUserMemory{}, &model.AIQuota{}, &model.AIQuotaWindow{},
 		&model.ManualJournalAccount{}, &model.ManualJournalCapital{}, &model.ManualJournalEntry{},
 		&model.ManualJournalScreenshot{}, &model.ManualJournalImportToken{},
 		&model.ManualJournalReview{}, &model.ManualJournalReviewSetting{},

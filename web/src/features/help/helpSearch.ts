@@ -85,6 +85,10 @@ const SYNONYM_MAP: Record<string, string[]> = {
   '2fa': ['keamanan', 'authenticator', 'kode cadangan', 'security'],
   password: ['sandi', 'keamanan', '2fa'],
   sandi: ['password', 'keamanan', '2fa'],
+  ai: ['ila ai', 'limit', 'kuota', 'asisten', 'chat'],
+  limit: ['kuota', 'quota', 'ila ai', 'siklus 24 jam', 'reset'],
+  kuota: ['limit', 'quota', 'ila ai', 'siklus 24 jam', 'paket'],
+  quota: ['limit', 'kuota', 'ila ai', 'rolling 24 hours'],
 }
 
 const STOP_WORDS = new Set([

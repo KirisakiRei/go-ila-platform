@@ -332,4 +332,18 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
       screen.getByRole('heading', { level: 1, name: /Kamus Istilah|Glossary/i }),
     ).toBeInTheDocument()
   })
+
+  it('merender panduan Limit Penggunaan ILA AI di /panduan/limit-ila-ai dan /bantuan/limit-ila-ai', () => {
+    const first = renderWithRouter(<HelpCenterView surface="app" />, '/panduan/limit-ila-ai')
+    expect(
+      screen.getByRole('heading', { level: 1, name: /Limit Penggunaan ILA AI/i }),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/siklus 24 jam dinamis/i)).toBeInTheDocument()
+    first.unmount()
+
+    renderWithRouter(<HelpCenterView surface="public" />, '/bantuan/limit-ila-ai')
+    expect(
+      screen.getByRole('heading', { level: 1, name: /Limit Penggunaan ILA AI|ILA AI Usage Limits/i }),
+    ).toBeInTheDocument()
+  })
 })

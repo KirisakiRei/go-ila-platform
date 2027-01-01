@@ -93,7 +93,8 @@ func (h *AssistantHandler) Compact(c *gin.Context) {
 }
 
 type chatRequestBody struct {
-	Message string `json:"message" binding:"required,min=1,max=2000"`
+	Message string                `json:"message" binding:"max=2000"`
+	Images  []assistant.ImagePart `json:"images"`
 }
 
 // Chat menangani POST /api/v1/assistant/chat dengan output SSE streaming.
@@ -103,14 +104,25 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 		return
 	}
 
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, assistant.MaxVisionRequestBodyBytes)
+
 	var req chatRequestBody
 	if err := c.ShouldBindJSON(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			httpx.Error(c, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Ukuran total gambar terlalu besar (maksimal 2 gambar, 5 MB per gambar).", nil)
+			return
+		}
 		httpx.Error(c, http.StatusBadRequest, "BAD_REQUEST", "Pesan tidak valid (maksimal 2000 karakter).", nil)
 		return
 	}
 	msg := strings.TrimSpace(req.Message)
-	if msg == "" {
-		httpx.Error(c, http.StatusBadRequest, "BAD_REQUEST", "Pesan tidak boleh kosong.", nil)
+	if msg == "" && len(req.Images) == 0 {
+		httpx.Error(c, http.StatusBadRequest, "BAD_REQUEST", "Pesan atau gambar tidak boleh kosong.", nil)
+		return
+	}
+	if len(req.Images) > assistant.MaxVisionImages {
+		httpx.Error(c, http.StatusBadRequest, "BAD_REQUEST", fmt.Sprintf("Maksimal %d gambar per pesan.", assistant.MaxVisionImages), nil)
 		return
 	}
 
@@ -139,17 +151,37 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 		return nil
 	}
 
-	err := h.svc.ChatStream(c.Request.Context(), middleware.CurrentUserID(c), msg, writeEvent)
+	var err error
+	if len(req.Images) > 0 {
+		err = h.svc.ChatStreamWithImages(c.Request.Context(), middleware.CurrentUserID(c), msg, req.Images, writeEvent)
+	} else {
+		err = h.svc.ChatStream(c.Request.Context(), middleware.CurrentUserID(c), msg, writeEvent)
+	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return
 		}
 		code := "ASSISTANT_ERROR"
+		ev := assistant.StreamEvent{
+			Type:    "error",
+			Message: sanitizeAssistantError(err),
+		}
+		var quotaErr *service.AssistantQuotaError
 		switch {
+		case errors.As(err, &quotaErr):
+			code = "TOO_MANY_REQUESTS"
+			ev.QuotaExhausted = true
+			if !quotaErr.ResetsAt.IsZero() {
+				ts := quotaErr.ResetsAt
+				ev.QuotaResetsAt = &ts
+			}
 		case errors.Is(err, apperror.ErrForbidden):
 			code = "FORBIDDEN"
 		case errors.Is(err, apperror.ErrTooManyRequests):
 			code = "TOO_MANY_REQUESTS"
+			ev.QuotaExhausted = true
+		case errors.Is(err, apperror.ErrBadRequest):
+			code = "BAD_REQUEST"
 		case errors.Is(err, service.ErrAssistantEmptyResponse):
 			code = "ASSISTANT_EMPTY"
 		case assistant.IsTimeoutError(err):
@@ -157,11 +189,8 @@ func (h *AssistantHandler) Chat(c *gin.Context) {
 		case assistant.IsRateLimitError(err):
 			code = "ASSISTANT_RATE_LIMITED"
 		}
-		_ = writeEvent(assistant.StreamEvent{
-			Type:    "error",
-			Code:    code,
-			Message: sanitizeAssistantError(err),
-		})
+		ev.Code = code
+		_ = writeEvent(ev)
 	}
 }
 
