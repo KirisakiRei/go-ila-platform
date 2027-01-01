@@ -622,6 +622,8 @@ func (p *trayPopup) paint() {
 				brokerTag = "cTrader"
 			case "mt5", "mt5_ea":
 				brokerTag = "MT5 EA"
+			case "mt4", "mt4_ea":
+				brokerTag = "MT4 EA"
 			}
 
 			dotCol := colAmber

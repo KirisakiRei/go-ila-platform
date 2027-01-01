@@ -322,7 +322,11 @@ func (h *ConnectorHandler) CreateMT5(c *gin.Context) {
 		c.Error(err)
 		return
 	}
-	httpx.Created(c, "Akun MetaTrader 5 siap dihubungkan", res)
+	msg := "Akun MetaTrader 5 siap dihubungkan"
+	if req.BrokerType == model.BrokerTypeMT4 {
+		msg = "Akun MetaTrader 4 siap dihubungkan"
+	}
+	httpx.Created(c, msg, res)
 }
 
 // RotateToken menangani POST /api/v1/accounts/:id/connector/token.
@@ -408,6 +412,7 @@ func (h *ConnectorHandler) resolveArtifactPath(artifact string) (string, string,
 	}
 	candidates := map[string][]string{
 		"mt5-ea":      {"ILAConnector.ex5", "RekaviaConnector.ex5", "ILAConnector.mq5", "RekaviaConnector.mq5"},
+		"mt4-ea":      {"ILAConnector.ex4", "ILAConnector.mq4"},
 		"desktop-win": {"ILAConnector.exe", "RekaviaConnector.exe"},
 		"android-apk": {"ILAConnector.apk", "RekaviaConnector.apk", "Rekavia.apk"},
 	}
@@ -432,6 +437,18 @@ func (h *ConnectorHandler) resolveArtifactPath(artifact string) (string, string,
 			"../connectors/mt5/RekaviaConnector.ex5",
 			"connectors/mt5/RekaviaConnector.mq5",
 			"../connectors/mt5/RekaviaConnector.mq5",
+		} {
+			if info, err := os.Stat(fallback); err == nil && !info.IsDir() {
+				return fallback, filepath.Base(fallback), true
+			}
+		}
+	}
+	if artifact == "mt4-ea" {
+		for _, fallback := range []string{
+			"connectors/mt4/ILAConnector.ex4",
+			"../connectors/mt4/ILAConnector.ex4",
+			"connectors/mt4/ILAConnector.mq4",
+			"../connectors/mt4/ILAConnector.mq4",
 		} {
 			if info, err := os.Stat(fallback); err == nil && !info.IsDir() {
 				return fallback, filepath.Base(fallback), true
@@ -492,6 +509,9 @@ func (h *ConnectorHandler) versionedDownloadName(artifact, fallback string, vers
 	case "mt5-ea":
 		// Nama file .ex5 wajib mengikuti nama berkas agar cocok dengan blok <expert> MT5.
 		return fallback, versions["mt5_ea"]
+	case "mt4-ea":
+		// Nama file .ex4 wajib mengikuti nama berkas agar cocok dengan blok <expert> MT4.
+		return fallback, versions["mt4_ea"]
 	}
 	return fallback, ""
 }
@@ -499,8 +519,8 @@ func (h *ConnectorHandler) versionedDownloadName(artifact, fallback string, vers
 // ListDownloads menangani GET /api/v1/connectors/downloads.
 func (h *ConnectorHandler) ListDownloads(c *gin.Context) {
 	versions := h.readManifestVersions()
-	items := make([]gin.H, 0, 3)
-	for _, id := range []string{"mt5-ea", "desktop-win", "android-apk"} {
+	items := make([]gin.H, 0, 4)
+	for _, id := range []string{"mt5-ea", "mt4-ea", "desktop-win", "android-apk"} {
 		_, rawName, ok := h.resolveArtifactPath(id)
 		filename, version := h.versionedDownloadName(id, rawName, versions)
 		items = append(items, gin.H{

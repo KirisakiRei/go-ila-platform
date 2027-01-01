@@ -830,6 +830,89 @@ func TestConnectorService_SyncPositionsClosesMissingStalePosition(t *testing.T) 
 	}
 }
 
+func TestConnectorService_MT4CreateAndPartialCloseTicketRemap(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	cur := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return cur })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		BrokerType:     model.BrokerTypeMT4,
+		Label:          "Exness MT4",
+		Mode:           "auto",
+		MaxDailyTrades: 2,
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account(mt4): %v", err)
+	}
+	if created.Account == nil || created.Account.BrokerType != model.BrokerTypeMT4 || created.Account.ConnectorType != model.ConnectorTypeMT4EA {
+		t.Fatalf("akun MT4 tidak sesuai: %+v", created.Account)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	pos := &model.Position{
+		Base:            model.Base{ID: "pos-mt4-1"},
+		UserID:          user.ID,
+		BrokerAccountID: acc.ID,
+		TicketNumber:    "10001",
+		Symbol:          "XAUUSD",
+		Direction:       "BUY",
+		LotSize:         0.20,
+		InitialLotSize:  0.20,
+		OpenPrice:       2650.00,
+		StopLoss:        2640.00,
+		InitialStopLoss: 2640.00,
+		TakeProfit:      2680.00,
+		Status:          model.PositionStatusOpen,
+		OpenedAt:        cur,
+	}
+	if err := repo.CreatePosition(ctx, pos); err != nil {
+		t.Fatalf("CreatePosition: %v", err)
+	}
+
+	partialProfit := 100.0
+	if _, err := svc.IngestEvent(ctx, acc, dto.ConnectorEventRequest{
+		EventKey:      "mt4:10001:P1",
+		EventType:     model.ConnectorEventPartialClose,
+		Ticket:        "10001",
+		NewTicket:     "10002",
+		Symbol:        "XAUUSD",
+		PartialLot:    0.10,
+		RemainingLots: 0.10,
+		PartialPrice:  2660.00,
+		PartialProfit: &partialProfit,
+		OccurredAt:    cur.Add(5 * time.Minute).Unix(),
+	}); err != nil {
+		t.Fatalf("IngestEvent partial close: %v", err)
+	}
+
+	// Event BE berikutnya menggunakan tiket baru (10002) harus tetap menemukan posisi yang sama.
+	if _, err := svc.IngestEvent(ctx, acc, dto.ConnectorEventRequest{
+		EventKey:   "mt4:10002:BE1",
+		EventType:  model.ConnectorEventBreakeven,
+		Ticket:     "10002",
+		Symbol:     "XAUUSD",
+		StopLoss:   2650.00,
+		OccurredAt: cur.Add(6 * time.Minute).Unix(),
+	}); err != nil {
+		t.Fatalf("IngestEvent breakeven on remapped ticket: %v", err)
+	}
+
+	var updated model.Position
+	if err := db.Where("id = ?", pos.ID).First(&updated).Error; err != nil {
+		t.Fatalf("read position: %v", err)
+	}
+	if updated.TicketNumber != "10002" {
+		t.Fatalf("ticket=%q, ingin 10002", updated.TicketNumber)
+	}
+	if updated.LotSize != 0.10 || updated.StopLoss != 2650.00 || updated.BreakevenMovedAt == nil {
+		t.Fatalf("state posisi setelah remap tidak sesuai: %+v", updated)
+	}
+}
+
 type countingConnectorRepo struct {
 	repository.ConnectorRepository
 	findByHashCalls  atomic.Int32

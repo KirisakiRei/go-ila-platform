@@ -147,6 +147,7 @@ func (s *adminClientVersionService) Report(
 	summaryMap := map[string]*dto.ClientVersionTypeSummary{
 		"desktop": {ClientType: "desktop", LatestVersion: latest.DesktopWin},
 		"mt5_ea":  {ClientType: "mt5_ea", LatestVersion: latest.MT5EA},
+		"mt4_ea":  {ClientType: "mt4_ea", LatestVersion: latest.MT4EA},
 		"android": {ClientType: "android", LatestVersion: latest.AndroidAPK},
 	}
 	var totalOutdated, totalUpToDate, totalOnline int
@@ -236,6 +237,7 @@ func (s *adminClientVersionService) Report(
 		Summary: []dto.ClientVersionTypeSummary{
 			*summaryMap["desktop"],
 			*summaryMap["mt5_ea"],
+			*summaryMap["mt4_ea"],
 			*summaryMap["android"],
 		},
 		TotalClients:  len(all),
@@ -279,6 +281,7 @@ func extractLatestFromManifest(m map[string]connectorManifestEntry) dto.ClientVe
 	return dto.ClientVersionLatest{
 		DesktopWin: strings.TrimSpace(m["desktop_win"].Version),
 		MT5EA:      strings.TrimSpace(m["mt5_ea"].Version),
+		MT4EA:      strings.TrimSpace(m["mt4_ea"].Version),
 		AndroidAPK: strings.TrimSpace(m["android_apk"].Version),
 	}
 }
@@ -289,6 +292,8 @@ func normalizeAdminClientType(raw string) string {
 		return "desktop"
 	case "mt5_ea", "ea":
 		return "mt5_ea"
+	case "mt4_ea":
+		return "mt4_ea"
 	case "android", "android_apk", "mobile":
 		return "android"
 	default:
@@ -302,6 +307,8 @@ func latestForClientType(latest dto.ClientVersionLatest, clientType string) stri
 		return latest.DesktopWin
 	case "mt5_ea":
 		return latest.MT5EA
+	case "mt4_ea":
+		return latest.MT4EA
 	case "android":
 		return latest.AndroidAPK
 	default:

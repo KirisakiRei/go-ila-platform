@@ -4,8 +4,13 @@ import type { BrokerAccount, ExecutionVia } from '@/types/api'
 
 const CLIENT_LABEL: Record<string, string> = {
   mt5_ea: 'MT5 EA',
+  mt4_ea: 'MT4 EA',
   desktop: 'Desktop',
   android: 'Android APK',
+}
+
+export function isMetaTraderBrokerType(brokerType: string): boolean {
+  return brokerType === 'mt5' || brokerType === 'mt4'
 }
 
 export function isCryptoBrokerType(brokerType: string): boolean {
@@ -20,6 +25,8 @@ export function brokerDisplayName(brokerType: string): string {
   switch (brokerType) {
     case 'mt5':
       return 'MetaTrader 5'
+    case 'mt4':
+      return 'MetaTrader 4'
     case 'ctrader':
       return 'cTrader'
     case 'matchtrader':
@@ -36,13 +43,13 @@ export function brokerDisplayName(brokerType: string): string {
 }
 
 export function effectiveExecutionVia(account: BrokerAccount): ExecutionVia {
-  if (account.broker_type === 'mt5') return 'connector'
+  if (isMetaTraderBrokerType(account.broker_type)) return 'connector'
   if (isCryptoBrokerType(account.broker_type)) return 'cloud'
   return account.execution_via ?? account.connector_health?.execution_via ?? 'cloud'
 }
 
 export function isRunningCloudWithoutConnector(account: BrokerAccount): boolean {
-  if (account.broker_type === 'mt5' || isCryptoBrokerType(account.broker_type)) return false
+  if (isMetaTraderBrokerType(account.broker_type) || isCryptoBrokerType(account.broker_type)) return false
   const status = account.connector_health?.status
   if (status === 'online' || status === 'standby') return false
   const via = effectiveExecutionVia(account)
@@ -76,7 +83,13 @@ export function ConnectorHealthBadge({
   const status = health?.status ?? 'unconfigured'
   const via = effectiveExecutionVia(account)
   const clientType = health?.client_type || account.connector_type || ''
-  const clientLabel = CLIENT_LABEL[clientType] || (account.broker_type === 'mt5' ? 'MT5 EA' : 'Konektor')
+  const clientLabel =
+    CLIENT_LABEL[clientType] ||
+    (account.broker_type === 'mt4'
+      ? 'MT4 EA'
+      : account.broker_type === 'mt5'
+        ? 'MT5 EA'
+        : 'Konektor')
 
   if (status === 'online') {
     const latency = health && health.latency_ms > 0 ? ` · ${health.latency_ms}ms` : ''
@@ -116,7 +129,7 @@ export function ConnectorHealthBadge({
     )
   }
 
-  if (via === 'connector' || account.broker_type === 'mt5') {
+  if (via === 'connector' || isMetaTraderBrokerType(account.broker_type)) {
     return (
       <span
         className={cn(

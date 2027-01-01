@@ -347,7 +347,7 @@ export default function AccountDetailPage() {
                     ? ` · ${cryptoSpec}`
                     : account.external_account_id
                       ? ` · #${account.external_account_id}`
-                      : account.broker_type === 'mt5'
+                      : account.broker_type === 'mt5' || account.broker_type === 'mt4'
                         ? ' · Menunggu EA'
                         : ''}{' '}
                   · {statusText}
@@ -513,7 +513,9 @@ export default function AccountDetailPage() {
                       ? 'cTrader OAuth'
                       : account.broker_type === 'mt5'
                         ? 'MT5 EA'
-                        : brokerDisplayName(account.broker_type)}
+                        : account.broker_type === 'mt4'
+                          ? 'MT4 EA'
+                          : brokerDisplayName(account.broker_type)}
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -526,7 +528,7 @@ export default function AccountDetailPage() {
                       Nomor Login:{' '}
                       <strong className="text-foreground">{account.external_account_id}</strong> ·{' '}
                     </>
-                  ) : account.broker_type === 'mt5' ? (
+                  ) : account.broker_type === 'mt5' || account.broker_type === 'mt4' ? (
                     <>
                       Nomor Login: <strong className="text-foreground">Menunggu EA</strong> ·{' '}
                     </>

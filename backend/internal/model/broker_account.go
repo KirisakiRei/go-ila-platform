@@ -50,6 +50,7 @@ const (
 
 	// Jenis broker tambahan untuk konektor lokal.
 	BrokerTypeMT5 = "mt5"
+	BrokerTypeMT4 = "mt4"
 
 	// Jenis broker Crypto Perpetual Futures (eksekusi cloud via API Key + IP Whitelist).
 	BrokerTypeBinanceFutures = "binance_futures"
@@ -65,6 +66,7 @@ const (
 
 	// Jenis klien konektor yang tersambung ke akun broker.
 	ConnectorTypeMT5EA   = "mt5_ea"
+	ConnectorTypeMT4EA   = "mt4_ea"
 	ConnectorTypeDesktop = "desktop"
 	ConnectorTypeAndroid = "android"
 )
@@ -155,6 +157,11 @@ func (a BrokerAccount) EffectiveRiskEquity(liveEquity float64) float64 {
 		return a.RiskBaseEquity
 	}
 	return liveEquity
+}
+
+// IsMetaTraderBrokerType mengembalikan true bila brokerType adalah MetaTrader 4 atau 5 (wajib jalur konektor EA).
+func IsMetaTraderBrokerType(brokerType string) bool {
+	return brokerType == BrokerTypeMT5 || brokerType == BrokerTypeMT4
 }
 
 // IsCryptoBrokerType mengembalikan true bila brokerType adalah bursa Crypto Perpetual Futures.

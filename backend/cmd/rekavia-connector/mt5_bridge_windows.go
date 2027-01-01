@@ -41,6 +41,7 @@ type mt5BridgeReq struct {
 
 type mt5LivePeer struct {
 	DeviceName string
+	Platform   string // "mt5" | "mt4"
 	Login      string
 	Server     string
 	LatencyMS  int
@@ -212,8 +213,13 @@ func (b *mt5Bridge) handleClaimedRequest(ctx context.Context, reqID, procPath st
 	if req.DeviceID != "" {
 		httpReq.Header.Set("X-Device-Id", req.DeviceID)
 	}
-	httpReq.Header.Set("X-Client-Type", "mt5_ea")
-	httpReq.Header.Set("X-Client-Version", "1.1.0")
+	if isMT4BridgePeer(req.DeviceName, req.DeviceID) {
+		httpReq.Header.Set("X-Client-Type", "mt4_ea")
+		httpReq.Header.Set("X-Client-Version", "1.00")
+	} else {
+		httpReq.Header.Set("X-Client-Type", "mt5_ea")
+		httpReq.Header.Set("X-Client-Version", "1.1.0")
+	}
 	if req.DeviceName != "" {
 		httpReq.Header.Set("X-Device-Name", req.DeviceName)
 	}
@@ -293,10 +299,17 @@ func (b *mt5Bridge) recordHeartbeat(req *mt5BridgeReq) {
 		brokerPingMS = 0
 	}
 
+	platform := "mt5"
+	if isMT4BridgePeer(req.DeviceName, req.DeviceID) {
+		platform = "mt4"
+	}
+	platformUpper := strings.ToUpper(platform)
+
 	b.mu.Lock()
 	_, existed := b.peers[key]
 	b.peers[key] = &mt5LivePeer{
 		DeviceName: key,
+		Platform:   platform,
 		Login:      loginStr,
 		Server:     serverStr,
 		LatencyMS:  brokerPingMS,
@@ -313,15 +326,15 @@ func (b *mt5Bridge) recordHeartbeat(req *mt5BridgeReq) {
 			info += " (" + serverStr + ")"
 		}
 		if b.logs != nil {
-			b.logs.Add("info", "MT5 Bridge", "Terhubung dengan "+info)
+			b.logs.Add("info", platformUpper+" Bridge", "Terhubung dengan "+info)
 		}
 		if b.onAlert != nil {
 			go b.onAlert(engine.AlertEvent{
-				Title: "MT5 Terhubung",
+				Title: platformUpper + " Terhubung",
 				Body:  info + " online dan siap eksekusi.",
 				Level: "success",
 				URL:   "/app/akun",
-				Tag:   "mt5:" + key + ":up",
+				Tag:   platform + ":" + key + ":up",
 			})
 		}
 	}
@@ -343,16 +356,25 @@ func (b *mt5Bridge) checkStalePeers() {
 		return
 	}
 	for _, p := range dropped {
+		plat := p.Platform
+		if plat == "" {
+			plat = "mt5"
+		}
+		platUpper := strings.ToUpper(plat)
+		termName := "MetaTrader 5"
+		if plat == "mt4" {
+			termName = "MetaTrader 4"
+		}
 		info := p.DeviceName
 		if p.Server != "" {
 			info += " (" + p.Server + ")"
 		}
 		go b.onAlert(engine.AlertEvent{
-			Title: "MT5 Terputus",
-			Body:  info + " tidak merespons — periksa terminal MetaTrader 5.",
+			Title: platUpper + " Terputus",
+			Body:  info + " tidak merespons — periksa terminal " + termName + ".",
 			Level: "warning",
 			URL:   "/app/akun",
-			Tag:   "mt5:" + p.DeviceName + ":down",
+			Tag:   plat + ":" + p.DeviceName + ":down",
 		})
 	}
 }
@@ -376,10 +398,14 @@ func (b *mt5Bridge) ActiveStatuses() []engine.WorkerStatus {
 		if p.Server != "" {
 			label = p.DeviceName + " · " + p.Server
 		}
+		plat := p.Platform
+		if plat == "" {
+			plat = "mt5"
+		}
 		out = append(out, engine.WorkerStatus{
-			ID:              "mt5:" + p.DeviceName,
+			ID:              plat + ":" + p.DeviceName,
 			Label:           label,
-			BrokerType:      "mt5",
+			BrokerType:      plat,
 			Enabled:         true,
 			ServerConnected: true,
 			BrokerConnected: true,
@@ -390,6 +416,12 @@ func (b *mt5Bridge) ActiveStatuses() []engine.WorkerStatus {
 		})
 	}
 	return out
+}
+
+func isMT4BridgePeer(deviceName, deviceID string) bool {
+	dn := strings.ToUpper(strings.TrimSpace(deviceName))
+	di := strings.ToUpper(strings.TrimSpace(deviceID))
+	return strings.HasPrefix(dn, "MT4-") || dn == "MT4" || strings.HasPrefix(di, "MT4-")
 }
 
 func (b *mt5Bridge) cleanupStaleFiles() {

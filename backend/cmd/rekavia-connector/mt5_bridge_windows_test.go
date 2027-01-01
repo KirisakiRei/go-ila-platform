@@ -35,3 +35,23 @@ func TestMT5BridgeRecordHeartbeatUsesBrokerPingAndEAKeys(t *testing.T) {
 		t.Fatalf("OpenCount = %d, want 2", p.OpenCount)
 	}
 }
+
+func TestMT5BridgeRecognizesMT4PeerInActiveStatuses(t *testing.T) {
+	b := &mt5Bridge{
+		peers: make(map[string]*mt5LivePeer),
+	}
+	b.recordHeartbeat(&mt5BridgeReq{
+		DeviceID:   "mt4-778899-ABCD",
+		DeviceName: "MT4-778899",
+		Path:       "/api/v1/connector/heartbeat",
+		Body:       `{"device_name":"MT4-778899","broker_login":"778899","broker_server":"Exness-Real15","currency":"USD","latency_ms":19,"balance":1000,"equity":1005,"open_positions_count":1}`,
+	})
+
+	statuses := b.ActiveStatuses()
+	if len(statuses) != 1 {
+		t.Fatalf("ActiveStatuses len=%d, want 1", len(statuses))
+	}
+	if statuses[0].BrokerType != "mt4" || statuses[0].ID != "mt4:MT4-778899" {
+		t.Fatalf("status MT4 tidak sesuai: %+v", statuses[0])
+	}
+}

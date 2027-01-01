@@ -5,7 +5,7 @@ import "time"
 // AdminClientVersionQuery menyaring daftar versi klien (Desktop, MT5 EA, Android).
 type AdminClientVersionQuery struct {
 	Pagination PaginationQuery
-	ClientType string // "" | "desktop" | "mt5_ea" | "android"
+	ClientType string // "" | "desktop" | "mt5_ea" | "mt4_ea" | "android"
 	Status     string // "" | "outdated" | "up_to_date"
 	OnlineOnly bool
 	Search     string
@@ -15,6 +15,7 @@ type AdminClientVersionQuery struct {
 type ClientVersionLatest struct {
 	DesktopWin string `json:"desktop_win"`
 	MT5EA      string `json:"mt5_ea"`
+	MT4EA      string `json:"mt4_ea,omitempty"`
 	AndroidAPK string `json:"android_apk"`
 }
 

@@ -128,6 +128,7 @@ export type BrokerType =
   | 'matchtrader'
   | 'ctrader'
   | 'mt5'
+  | 'mt4'
   | 'binance_futures'
   | 'bybit_futures'
   | 'okx_futures'
@@ -265,6 +266,7 @@ export type ILA3BetaUserItem = {
 
 export type CreateMT5AccountPayload = {
   label: string
+  broker_type?: 'mt5' | 'mt4'
   mode?: AccountMode
   risk_mode?: RiskMode
   risk_percent?: number
@@ -283,7 +285,7 @@ export type ConnectorTokenResult = {
 }
 
 export type ConnectorDownloadItem = {
-  id: 'mt5-ea' | 'desktop-win' | 'android-apk' | string
+  id: 'mt5-ea' | 'mt4-ea' | 'desktop-win' | 'android-apk' | string
   available: boolean
   filename: string
   version?: string

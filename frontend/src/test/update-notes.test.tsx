@@ -60,6 +60,7 @@ describe('UpdateNotesProvider & UpdateNotesModal', () => {
     })
 
     expect(screen.getByText('Update Notes')).toBeTruthy()
+    expect(screen.getByText('Dukungan MetaTrader 4 (MT4) — Pemasangan 1 Klik di ILA Desktop')).toBeTruthy()
     expect(screen.getByText('Notifikasi Trade di Header (Tersinkron Lintas Perangkat)')).toBeTruthy()
     expect(screen.getByText('Tab Manajemen Trade & Custom Target RR (1R–6R)')).toBeTruthy()
     expect(screen.getByText('Multi-Server Pair Search')).toBeTruthy()
@@ -130,7 +131,7 @@ describe('UpdateNotesProvider & UpdateNotesModal', () => {
   })
 
   it('opens manually from trigger and marks version as read', () => {
-    markReleaseSeen('2.5', 'user-3')
+    markReleaseSeen('2.6', 'user-3')
 
     render(
       <MemoryRouter initialEntries={['/pengaturan']}>
@@ -141,10 +142,10 @@ describe('UpdateNotesProvider & UpdateNotesModal', () => {
     )
 
     expect(screen.getByTestId('unread-flag').textContent).toBe('unread')
-    fireEvent.click(screen.getByRole('button', { name: /Buka v2\.6/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Buka v2\.7/i }))
 
     expect(screen.getByText('Update Notes')).toBeTruthy()
     expect(screen.getByTestId('unread-flag').textContent).toBe('read')
-    expect(screen.getByRole('link', { name: /Buka Posisi/i })).toHaveAttribute('href', '/posisi')
+    expect(screen.getByRole('link', { name: /Hubungkan Akun/i })).toHaveAttribute('href', '/akun')
   })
 })

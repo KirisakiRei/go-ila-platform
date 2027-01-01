@@ -134,7 +134,7 @@ describe('AccountCard — logo broker & metadata tanpa pesan nomor belum terbaca
     expect(container.querySelector('img[src="/brokers/binance.svg"]')).not.toBeNull()
   })
 
-  it('tetap menampilkan nomor login untuk MT5 saat sudah terbaca dan logo MetaTrader', () => {
+  it('tetap menampilkan nomor login untuk MT5 saat sudah terbaca dan logo MetaTrader 5', () => {
     const { container } = renderCard(
       makeAccount({
         broker_type: 'mt5',
@@ -144,6 +144,19 @@ describe('AccountCard — logo broker & metadata tanpa pesan nomor belum terbaca
       }),
     )
     expect(screen.getByText(/MetaTrader 5 · 680526 · Sesi aktif/i)).toBeInTheDocument()
-    expect(container.querySelector('img[src="/brokers/metatrader.svg"]')).not.toBeNull()
+    expect(container.querySelector('img[src="/brokers/mt5.png"]')).not.toBeNull()
+  })
+
+  it('menampilkan label MetaTrader 4 dan logo MT4 untuk akun mt4', () => {
+    const { container } = renderCard(
+      makeAccount({
+        broker_type: 'mt4',
+        label: 'Exness MT4',
+        external_account_id: '400123',
+        execution_via: 'connector',
+      }),
+    )
+    expect(screen.getByText(/MetaTrader 4 · 400123 · Sesi aktif/i)).toBeInTheDocument()
+    expect(container.querySelector('img[src="/brokers/mt4.png"]')).not.toBeNull()
   })
 })

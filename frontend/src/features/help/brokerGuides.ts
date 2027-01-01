@@ -5,7 +5,7 @@ export type BrokerGuideGroupId = 'forex' | 'crypto'
 
 export type BrokerSubGuide = {
   slug: string
-  brokerType: 'mt5' | 'ctrader' | 'matchtrader' | 'binance_futures' | 'bybit_futures' | 'okx_futures'
+  brokerType: 'mt5' | 'mt4' | 'ctrader' | 'matchtrader' | 'binance_futures' | 'bybit_futures' | 'okx_futures'
   group: BrokerGuideGroupId
   name: string
   methodLabel: string
@@ -27,7 +27,7 @@ export const BROKER_GROUPS_ID: BrokerGuideGroupMeta[] = [
   {
     id: 'forex',
     title: 'Forex, Gold, & Indices',
-    description: 'Panduan lengkap untuk MetaTrader 5, cTrader, dan Match-Trader.',
+    description: 'Panduan lengkap untuk MetaTrader 5, MetaTrader 4, cTrader, dan Match-Trader.',
   },
   {
     id: 'crypto',
@@ -40,7 +40,7 @@ export const BROKER_GROUPS_EN: BrokerGuideGroupMeta[] = [
   {
     id: 'forex',
     title: 'Forex, Gold, & Indices',
-    description: 'Step-by-step setup guides for MetaTrader 5, cTrader, and Match-Trader.',
+    description: 'Step-by-step setup guides for MetaTrader 5, MetaTrader 4, cTrader, and Match-Trader.',
   },
   {
     id: 'crypto',
@@ -118,6 +118,75 @@ Jika Anda membuat koneksi dari browser biasa atau terminal MT5 berada di VPS ter
 - Pastikan tombol **Algo Trading** di bilah atas MetaTrader 5 menyala hijau.
 - Jika muncul kode **4014** di tab Experts, periksa apakah \`https://api.ilatrading.com\` sudah tercantum persis di daftar **Allow WebRequest**.
 - Pastikan seluruh pair yang akan ditransaksikan muncul di panel **Market Watch** MetaTrader 5.`,
+  },
+  {
+    slug: 'mt4',
+    brokerType: 'mt4',
+    group: 'forex',
+    name: 'MetaTrader 4',
+    methodLabel: 'Paling praktis 1 klik lewat Desktop Windows, atau pasang manual di VPS',
+    readMinutes: 2,
+    summary: 'Unduh aplikasi Desktop Windows lalu pasang ke MetaTrader 4 dalam 1 klik, tanpa perlu menyalin file .ex4 dan mengatur WebRequest secara manual.',
+    menuPath: 'Akun Broker → + Hubungkan Akun → MetaTrader 4',
+    prerequisites: [
+      'PC atau VPS Windows yang tetap menyala dan tersambung internet selama jam trading',
+      'Terminal MetaTrader 4 sudah terpasang dan masuk ke Akun Broker Anda',
+      'Broker atau prop firm mengizinkan penggunaan Expert Advisor (EA)',
+      'Paket minimal Plus untuk menjalankan Konektor Lokal',
+    ],
+    keywords: [
+      'mt4',
+      'metatrader',
+      'metatrader 4',
+      'ea',
+      'expert advisor',
+      'ex4',
+      'mql4',
+      'set',
+      'preset',
+      'webrequest',
+      '4014',
+      'autotrading',
+      'automated trading',
+      'ilaconnector',
+      'vps',
+      'desktop',
+      'windows',
+      'mac',
+      'prop firm',
+      'market watch',
+      '1 klik',
+      'otomatis',
+    ],
+    contentMd: `> [!perhatian] MetaTrader 4 membutuhkan PC atau VPS Windows yang tetap menyala
+> MetaTrader 4 tidak menyediakan koneksi cloud langsung. Jika PC Windows mati atau masuk mode sleep, EA berhenti berjalan dan order baru tidak masuk. Pengguna **Mac** atau **HP** disarankan memakai [VPS Windows](/bantuan/vps-windows) atau memilih broker cloud seperti **cTrader**, **Match-Trader**, atau **Crypto Futures**.
+
+## 1. Cara tercepat: 1 klik lewat aplikasi Desktop
+
+Cara paling praktis adalah memakai **ILA Platform Desktop Windows** (versi 1.5.0 ke atas) di PC atau VPS tempat MetaTrader 4 berjalan.
+
+1. Unduh **ILA Platform Desktop Windows** dari menu **Akun Broker**, lalu buka dan masuk ke akun Anda.
+2. Klik **+ Hubungkan Akun → MetaTrader 4**, isi **Nama Akun**, pilih **Mode Eksekusi** dan **Risiko per Trade**, centang Disclaimer Risiko Trading, lalu klik **Buat Koneksi MT4**.
+3. Klik **Hubungkan Otomatis ke MT4**, lalu pilih terminal MetaTrader 4 (\`terminal.exe\`) yang terdeteksi — atau pilih folder portable bila Anda memakai MT4 portable.
+
+Aplikasi Desktop menyalin file \`ILAConnector.ex4\` dan preset token ke \`MQL4\`, menyalakan izin AutoTrading, lalu membuka chart secara otomatis. Status langsung berubah menjadi **MetaTrader 4 Terhubung**.
+
+## 2. Opsi manual untuk browser biasa atau VPS terpisah
+
+Jika Anda membuat koneksi dari browser biasa atau terminal MT4 berada di VPS terpisah, buka bagian **Atau atur manual di MT4 PC / VPS Windows lain** di wizard lalu ikuti tiga langkah berikut:
+
+1. Klik **Unduh File EA** (\`ILAConnector.ex4\`) dan **Unduh Preset .set**, salin file EA ke folder **File → Open Data Folder → MQL4 → Experts** di MT4, lalu klik kanan **Expert Advisors → Refresh**.
+2. Buka **Tools → Options → Expert Advisors**, centang **Allow automated trading** dan **Allow WebRequest for listed URL**, lalu tambahkan \`https://api.ilatrading.com\`.
+3. Tarik **ILAConnector** ke satu chart mana saja, buka tab **Inputs → Load**, pilih file \`.set\` tadi, lalu klik **OK**. Satu chart sudah menangani semua pair pada akun tersebut.
+
+> [!catatan] Pengguna akun Prop Firm
+> Sebelum menyalakan eksekusi otomatis di MT4 prop firm, pastikan prop firm mengizinkan penggunaan EA dan atur **Basis Risiko → Equity Awal**. Pelajari persiapan lengkapnya di [Akun Trading & Konektor](/bantuan/akun-broker).
+
+## 3. Jika MT4 belum langsung tersambung
+
+- Pastikan tombol **AutoTrading** di toolbar atas MetaTrader 4 menyala hijau dan ikon smiley di pojok kanan atas chart tersenyum.
+- Jika muncul kode **4014** di tab Experts, periksa apakah \`https://api.ilatrading.com\` sudah tercantum persis di daftar **Allow WebRequest**.
+- Pastikan seluruh pair yang akan ditransaksikan tampil di panel **Market Watch** MetaTrader 4.`,
   },
   {
     slug: 'ctrader',
@@ -375,6 +444,52 @@ If you create the connection from a regular browser or MT5 runs on a separate VP
 - Make sure every pair you trade is visible in MetaTrader 5 **Market Watch**.`,
   },
   {
+    slug: 'mt4',
+    brokerType: 'mt4',
+    group: 'forex',
+    name: 'MetaTrader 4',
+    methodLabel: 'Fastest 1-click setup via Windows Desktop, or manual VPS install',
+    readMinutes: 2,
+    summary: 'Download the Windows Desktop app and connect MetaTrader 4 in one click, without copying .ex4 files or configuring WebRequest manually.',
+    menuPath: 'Broker Accounts → + Connect Account → MetaTrader 4',
+    prerequisites: [
+      'A Windows PC or Windows VPS that stays powered on and online during trading hours',
+      'MetaTrader 4 installed and signed in to your Broker Account',
+      'Your broker or prop firm allows Expert Advisors (EA)',
+      'Plus plan or higher to run Local Connector',
+    ],
+    keywords: ['mt4', 'metatrader', 'metatrader 4', 'ea', 'expert advisor', 'ex4', 'mql4', 'set', 'preset', 'webrequest', '4014', 'autotrading', 'automated trading', 'ilaconnector', 'vps', 'desktop', 'mac', 'prop firm', '1-click'],
+    contentMd: `> [!perhatian] MetaTrader 4 requires an always-on Windows PC or VPS
+> MetaTrader 4 does not support direct cloud API execution. If your Windows PC sleeps or powers off, the EA pauses and new orders will not execute. **Mac** or **mobile** users should use a [Windows VPS](/bantuan/vps-windows) or choose a cloud-native broker such as **cTrader**, **Match-Trader**, or **Crypto Futures**.
+
+## 1. Fastest way: 1-click via Windows Desktop
+
+The easiest setup uses **ILA Platform Windows Desktop** (v1.5.0 or newer) on the same PC or VPS as MetaTrader 4.
+
+1. Download **ILA Platform Windows Desktop** from **Broker Accounts**, open it, and sign in.
+2. Click **+ Connect Account → MetaTrader 4**, fill in **Account Name**, **Execution Mode**, and **Risk per Trade**, accept the Trading Risk Disclaimer, and click **Create MT4 Connection**.
+3. Click **Auto Install to MT4** and select your MetaTrader 4 terminal (\`terminal.exe\`), or browse to your portable MT4 folder.
+
+The Desktop app copies \`ILAConnector.ex4\` and the account preset into \`MQL4\`, enables AutoTrading, and opens the chart automatically. Status switches to **MetaTrader 4 Connected** right away.
+
+## 2. Manual option for web browsers or a separate VPS
+
+If you create the connection from a regular browser or MT4 runs on a separate VPS, expand **Or install manually on MT4 / VPS** in the wizard:
+
+1. Click **Download EA File** (\`ILAConnector.ex4\`) and **Download .set Preset**, copy the EA into MT4 **File → Open Data Folder → MQL4 → Experts**, then right-click **Expert Advisors → Refresh**.
+2. Open **Tools → Options → Expert Advisors**, check **Allow automated trading** and **Allow WebRequest for listed URL**, and add \`https://api.ilatrading.com\`.
+3. Drag **ILAConnector** onto any single chart, open **Inputs → Load**, select your \`.set\` file, and click **OK**. One chart covers every pair on the account.
+
+> [!catatan] Prop Firm accounts
+> Confirm your prop firm allows EAs and select **Risk Basis → Initial Equity** before enabling automated execution. See [Trading Accounts & Connectors](/bantuan/akun-broker).
+
+## 3. If MT4 does not connect right away
+
+- Confirm the **AutoTrading** toolbar button in MetaTrader 4 is green and the smiley icon in the top-right corner of the chart is smiling.
+- If error **4014** appears in the Experts tab, check that \`https://api.ilatrading.com\` is listed under **Allow WebRequest**.
+- Make sure every pair you trade is visible in MetaTrader 4 **Market Watch**.`,
+  },
+  {
     slug: 'ctrader',
     brokerType: 'ctrader',
     group: 'forex',
@@ -564,6 +679,8 @@ export function findBrokerGuide(lang: PublicLang, slug?: string): BrokerSubGuide
   const aliases: Record<string, string> = {
     metatrader: 'mt5',
     'metatrader-5': 'mt5',
+    'metatrader-4': 'mt4',
+    metatrader4: 'mt4',
     binance: 'binance-futures',
     binance_futures: 'binance-futures',
     bybit: 'bybit-futures',

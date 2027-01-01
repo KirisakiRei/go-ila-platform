@@ -36,7 +36,7 @@ func (s *Service) refreshAccount(ctx context.Context, account *model.BrokerAccou
 	// Akun MT5 dan akun yang berjalan lewat Local Connector tidak boleh dipolling
 	// dari IP VPS cloud: telemetry & saldo dikirim langsung oleh konektor lokal
 	// via /api/v1/connector/heartbeat.
-	if account.BrokerType == model.BrokerTypeMT5 || s.resolveExecutionRoute(ctx, account) != routeCloud {
+	if model.IsMetaTraderBrokerType(account.BrokerType) || s.resolveExecutionRoute(ctx, account) != routeCloud {
 		return
 	}
 

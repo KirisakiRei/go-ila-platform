@@ -30,6 +30,7 @@ type desktopUpdater struct {
 	tokensProvider func() []string
 	onReady        func(version string)
 	discoverMT5    func() MT5DiscoverResult
+	discoverMT4    func() MT5DiscoverResult
 	client         *http.Client
 
 	mu           sync.Mutex
@@ -126,9 +127,10 @@ func (u *desktopUpdater) CheckAndDownload(ctx context.Context) desktopUpdateStat
 		return u.setError("Format manifest tidak sah")
 	}
 
-	// Sinkronkan MT5 EA di latar belakang setiap kali manifest dicek,
+	// Sinkronkan MT5 & MT4 EA di latar belakang setiap kali manifest dicek,
 	// independen dari status pembaruan aplikasi Desktop sendiri.
 	u.syncMT5EA(ctx, parsed.Data.MT5EA)
+	u.syncMT4EA(ctx, parsed.Data.MT4EA)
 
 	entry := parsed.Data.DesktopWin
 	if entry == nil || strings.TrimSpace(entry.Version) == "" {
@@ -591,6 +593,130 @@ func (u *desktopUpdater) syncMT5EA(ctx context.Context, entry *desktopManifestEn
 	}
 }
 
+// syncMT4EA memeriksa semua terminal MT4 yang sudah terpasang ILAConnector.ex4
+// dan memperbarui binary .ex4 secara otomatis bila SHA-256 berbeda dari manifest server.
+func (u *desktopUpdater) syncMT4EA(ctx context.Context, entry *desktopManifestEntry) {
+	if entry == nil {
+		return
+	}
+	expectedHash := strings.ToLower(strings.TrimSpace(entry.SHA256))
+	if len(expectedHash) != 64 {
+		return
+	}
+	rawURL := strings.TrimSpace(entry.DownloadURL)
+	if rawURL == "" {
+		rawURL = "/api/v1/connectors/downloads/mt4-ea"
+	}
+	downloadURL, err := u.resolveDownloadURL(rawURL)
+	if err != nil {
+		if u.logs != nil {
+			u.logs.Add("WARN", "Updater", "URL unduhan MT4 EA tidak valid: "+err.Error())
+		}
+		return
+	}
+
+	discover := u.discoverMT4
+	if discover == nil {
+		discover = DiscoverMT4Terminals
+	}
+	res := discover()
+	if !res.OK || len(res.Terminals) == 0 {
+		return
+	}
+
+	var targets []MT5TerminalInfo
+	for _, term := range res.Terminals {
+		if !term.EAInstalled || strings.TrimSpace(term.DataDir) == "" {
+			continue
+		}
+		ilaPath := filepath.Join(term.DataDir, "MQL4", "Experts", "ILAConnector.ex4")
+		if fileMatchesSHA256(ilaPath, expectedHash) {
+			continue
+		}
+		targets = append(targets, term)
+	}
+	if len(targets) == 0 {
+		return
+	}
+
+	tokens := u.collectAuthTokens(res.Terminals)
+	if len(tokens) == 0 {
+		tokens = []string{""}
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+
+	var dlResp *http.Response
+	for i, tok := range tokens {
+		dlReq, reqErr := http.NewRequestWithContext(reqCtx, http.MethodGet, downloadURL, nil)
+		if reqErr != nil {
+			return
+		}
+		if tok != "" {
+			dlReq.Header.Set("Authorization", "Bearer "+tok)
+		}
+		resp, doErr := u.client.Do(dlReq)
+		if doErr != nil {
+			if u.logs != nil {
+				u.logs.Add("WARN", "Updater", "Gagal mengunduh pembaruan MT4 EA: "+doErr.Error())
+			}
+			return
+		}
+		if (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) && i+1 < len(tokens) {
+			_ = resp.Body.Close()
+			continue
+		}
+		dlResp = resp
+		break
+	}
+	if dlResp == nil {
+		return
+	}
+	defer dlResp.Body.Close()
+	if dlResp.StatusCode != http.StatusOK {
+		if u.logs != nil {
+			u.logs.Add("WARN", "Updater", fmt.Sprintf("Unduhan pembaruan MT4 EA HTTP %d", dlResp.StatusCode))
+		}
+		return
+	}
+
+	data, err := io.ReadAll(io.LimitReader(dlResp.Body, 4*1024*1024))
+	if err != nil || len(data) < 4096 {
+		return
+	}
+	head := strings.TrimSpace(string(data[:minInt(len(data), 128)]))
+	if strings.HasPrefix(head, "//+") || strings.HasPrefix(strings.ToLower(head), "<!doctype") || strings.HasPrefix(strings.ToLower(head), "<html") {
+		return
+	}
+	actualSum := sha256.Sum256(data)
+	if !strings.EqualFold(hex.EncodeToString(actualSum[:]), expectedHash) {
+		if u.logs != nil {
+			u.logs.Add("WARN", "Updater", "Verifikasi SHA-256 MT4 EA tidak cocok; pembaruan dibatalkan")
+		}
+		return
+	}
+
+	updated := 0
+	for _, term := range targets {
+		ilaPath := filepath.Join(term.DataDir, "MQL4", "Experts", "ILAConnector.ex4")
+		if err := replaceFileAtomicallyOrOverwrite(ilaPath, data); err != nil {
+			if u.logs != nil {
+				u.logs.Add("WARN", "Updater", fmt.Sprintf("Gagal memperbarui EA MT4 di %s: %v", term.Name, err))
+			}
+			continue
+		}
+		updated++
+	}
+	if updated > 0 && u.logs != nil {
+		ver := strings.TrimSpace(entry.Version)
+		if ver == "" {
+			ver = expectedHash[:8]
+		}
+		u.logs.Add("INFO", "Updater", fmt.Sprintf("EA MT4 otomatis diperbarui ke v%s pada %d terminal", ver, updated))
+	}
+}
+
 func terminalNeedsLegacyMigration(dataDir string) bool {
 	profileDirs := listMT5ProfileChartDirs(dataDir)
 	for _, dir := range profileDirs {
@@ -833,9 +959,15 @@ func (u *desktopUpdater) collectAuthTokens(terminals []MT5TerminalInfo) []string
 		if discover == nil {
 			discover = DiscoverMT5Terminals
 		}
-		res := discover()
-		if res.OK {
-			terminals = res.Terminals
+		if res := discover(); res.OK {
+			terminals = append(terminals, res.Terminals...)
+		}
+		discover4 := u.discoverMT4
+		if discover4 == nil {
+			discover4 = DiscoverMT4Terminals
+		}
+		if res4 := discover4(); res4.OK {
+			terminals = append(terminals, res4.Terminals...)
 		}
 	}
 	for _, term := range terminals {
@@ -877,18 +1009,22 @@ func extractMT5ConnectorTokens(dataDir string) []string {
 		}
 	}
 
-	presetsDir := filepath.Join(dataDir, "MQL5", "Presets")
-	if entries, err := os.ReadDir(presetsDir); err == nil {
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			lower := strings.ToLower(e.Name())
-			if (!strings.HasPrefix(lower, "ila_") && !strings.HasPrefix(lower, "rekavia_")) || !strings.HasSuffix(lower, ".set") {
-				continue
-			}
-			if raw, rErr := os.ReadFile(filepath.Join(presetsDir, e.Name())); rErr == nil {
-				addFromText(decodeTextAuto(raw))
+	for _, presetsDir := range []string{
+		filepath.Join(dataDir, "MQL5", "Presets"),
+		filepath.Join(dataDir, "MQL4", "Presets"),
+	} {
+		if entries, err := os.ReadDir(presetsDir); err == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					continue
+				}
+				lower := strings.ToLower(e.Name())
+				if (!strings.HasPrefix(lower, "ila_") && !strings.HasPrefix(lower, "rekavia_")) || !strings.HasSuffix(lower, ".set") {
+					continue
+				}
+				if raw, rErr := os.ReadFile(filepath.Join(presetsDir, e.Name())); rErr == nil {
+					addFromText(decodeTextAuto(raw))
+				}
 			}
 		}
 	}
@@ -897,29 +1033,27 @@ func extractMT5ConnectorTokens(dataDir string) []string {
 		return tokens
 	}
 
-	chartsRoot := filepath.Join(dataDir, "MQL5", "Profiles", "Charts")
-	if profiles, err := os.ReadDir(chartsRoot); err == nil {
-		for _, prof := range profiles {
-			if !prof.IsDir() {
-				continue
-			}
-			profDir := filepath.Join(chartsRoot, prof.Name())
-			files, fErr := os.ReadDir(profDir)
-			if fErr != nil {
-				continue
-			}
-			for _, f := range files {
-				if f.IsDir() || !strings.HasSuffix(strings.ToLower(f.Name()), ".chr") {
+	for _, chartsRoot := range []string{
+		filepath.Join(dataDir, "MQL5", "Profiles", "Charts"),
+		filepath.Join(dataDir, "profiles"),
+	} {
+		if profiles, err := os.ReadDir(chartsRoot); err == nil {
+			for _, prof := range profiles {
+				if !prof.IsDir() {
 					continue
 				}
-				raw, rErr := os.ReadFile(filepath.Join(profDir, f.Name()))
-				if rErr != nil {
+				profDir := filepath.Join(chartsRoot, prof.Name())
+				files, fErr := os.ReadDir(profDir)
+				if fErr != nil {
 					continue
 				}
-				txt := decodeTextAuto(raw)
-				lowerTxt := strings.ToLower(txt)
-				if strings.Contains(lowerTxt, "name=ilaconnector") || strings.Contains(lowerTxt, "name=rekaviaconnector") {
-					addFromText(txt)
+				for _, f := range files {
+					if f.IsDir() || !strings.HasSuffix(strings.ToLower(f.Name()), ".chr") {
+						continue
+					}
+					if raw, rErr := os.ReadFile(filepath.Join(profDir, f.Name())); rErr == nil {
+						addFromText(decodeTextAuto(raw))
+					}
 				}
 			}
 		}

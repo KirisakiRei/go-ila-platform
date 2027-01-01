@@ -1066,7 +1066,7 @@ func isLocalConnectorAccount(account *model.BrokerAccount) bool {
 	if account == nil {
 		return false
 	}
-	if account.BrokerType == model.BrokerTypeMT5 {
+	if model.IsMetaTraderBrokerType(account.BrokerType) {
 		return true
 	}
 	return strings.TrimSpace(account.ExecutionVia) == model.ExecutionViaConnector

@@ -26,6 +26,7 @@ interface Mt5OneClickModalProps {
   onClose: () => void
   accountId: string
   accountLabel: string
+  platform?: 'mt5' | 'mt4'
   initialToken?: string
   initialMagic?: number
   onConnected?: (health: ConnectorHealth) => void
@@ -39,15 +40,25 @@ export function Mt5OneClickModal({
   onClose,
   accountId,
   accountLabel,
+  platform = 'mt5',
   initialToken,
   initialMagic,
   onConnected,
   onInstalled,
 }: Mt5OneClickModalProps) {
+  const isMT4 = platform === 'mt4'
+  const shortName = isMT4 ? 'MT4' : 'MT5'
+  const fullName = isMT4 ? 'MetaTrader 4' : 'MetaTrader 5'
+  const exeName = isMT4 ? 'terminal.exe' : 'terminal64.exe'
+  const autoTradeLabel = isMT4 ? 'AutoTrading' : 'Algo Trading'
+
   const queryClient = useQueryClient()
   const bridge = getDesktopBridge()
-  const supportsMT5Install = Boolean(
-    bridge && typeof bridge.discoverMT5 === 'function' && typeof bridge.installMT5 === 'function',
+  const supportsMTInstall = Boolean(
+    bridge &&
+      (isMT4
+        ? typeof bridge.discoverMT4 === 'function' && typeof bridge.installMT4 === 'function'
+        : typeof bridge.discoverMT5 === 'function' && typeof bridge.installMT5 === 'function'),
   )
 
   const [scanning, setScanning] = useState(false)
@@ -61,11 +72,12 @@ export function Mt5OneClickModal({
 
   const scan = useCallback(async () => {
     const b = getDesktopBridge()
-    if (!b?.discoverMT5) return
+    const discover = isMT4 ? b?.discoverMT4 : b?.discoverMT5
+    if (!discover) return
     setScanning(true)
     setError(null)
     try {
-      const res = await b.discoverMT5()
+      const res = await discover()
       const list = res.terminals ?? []
       setTerminals(list)
       setSelectedId((prev) => {
@@ -73,11 +85,11 @@ export function Mt5OneClickModal({
         return list[0]?.id ?? ''
       })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memindai instalasi MetaTrader 5.')
+      setError(err instanceof Error ? err.message : `Gagal memindai instalasi ${fullName}.`)
     } finally {
       setScanning(false)
     }
-  }, [])
+  }, [isMT4, fullName])
 
   useEffect(() => {
     if (!open) return
@@ -85,7 +97,7 @@ export function Mt5OneClickModal({
     setError(null)
     setInstallResult(null)
     setLiveHealth(null)
-    if (supportsMT5Install) {
+    if (supportsMTInstall) {
       void scan()
       if (bridge?.getMT5AutoLaunch) {
         void bridge
@@ -99,7 +111,7 @@ export function Mt5OneClickModal({
           })
       }
     }
-  }, [open, supportsMT5Install, scan, bridge, accountId])
+  }, [open, supportsMTInstall, scan, bridge, accountId])
 
   // Poll status koneksi dari server setelah MT5 dibuka ulang.
   useEffect(() => {
@@ -141,13 +153,14 @@ export function Mt5OneClickModal({
 
   const handleBrowsePortable = async () => {
     const b = getDesktopBridge()
-    if (!b?.browseMT5Folder) return
+    const browse = isMT4 ? b?.browseMT4Folder : b?.browseMT5Folder
+    if (!browse) return
     setError(null)
     try {
-      const res = await b.browseMT5Folder()
+      const res = await browse()
       if (res.cancelled) return
       if (!res.ok || !res.terminal) {
-        setError(res.error || 'Folder tersebut tidak berisi terminal64.exe.')
+        setError(res.error || `Folder tersebut tidak berisi ${exeName}.`)
         return
       }
       const added = res.terminal
@@ -157,13 +170,14 @@ export function Mt5OneClickModal({
       })
       setSelectedId(added.id)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memilih folder MT5.')
+      setError(err instanceof Error ? err.message : `Gagal memilih folder ${shortName}.`)
     }
   }
 
   const handleInstall = async () => {
     const b = getDesktopBridge()
-    if (!b?.installMT5 || !selected) return
+    const install = isMT4 ? b?.installMT4 : b?.installMT5
+    if (!install || !selected) return
     setError(null)
     setPhase('installing')
 
@@ -176,7 +190,8 @@ export function Mt5OneClickModal({
         magic = rotated.magic_number
       }
 
-      const res = await b.installMT5({
+      const res = await install({
+        platform,
         data_dir: selected.data_dir,
         install_dir: selected.install_dir,
         portable: selected.portable,
@@ -189,7 +204,7 @@ export function Mt5OneClickModal({
       })
 
       if (!res.ok) {
-        setError(res.error || 'Gagal memasang EA ke MetaTrader 5.')
+        setError(res.error || `Gagal memasang EA ke ${fullName}.`)
         setPhase('select')
         return
       }
@@ -203,14 +218,14 @@ export function Mt5OneClickModal({
           ? err.message
           : err instanceof Error
             ? err.message
-            : 'Gagal memulai pemasangan otomatis MT5.'
+            : `Gagal memulai pemasangan otomatis ${shortName}.`
       setError(msg)
       setPhase('select')
     }
   }
 
   const renderFooter = () => {
-    if (!supportsMT5Install) {
+    if (!supportsMTInstall) {
       return (
         <div className="flex justify-end">
           <Button size="sm" variant="outline" onClick={onClose}>
@@ -243,7 +258,7 @@ export function Mt5OneClickModal({
           onClick={() => void handleBrowsePortable()}
         >
           <FolderOpen className="mr-1.5 h-3.5 w-3.5" />
-          <span>Folder MT5 Portable</span>
+          <span>Folder {shortName} Portable</span>
         </Button>
         <div className="flex items-center gap-2">
           <Button
@@ -261,7 +276,7 @@ export function Mt5OneClickModal({
               onClick={() => void handleInstall()}
             >
               <Terminal className="mr-1.5 h-3.5 w-3.5" />
-              <span>Pasang & Buka MT5</span>
+              <span>Pasang & Buka {shortName}</span>
             </Button>
           )}
         </div>
@@ -273,16 +288,15 @@ export function Mt5OneClickModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={`Pasang Otomatis ke MT5 — ${accountLabel}`}
-      description="EA, preset token, Algo Trading, dan chart akan disiapkan otomatis tanpa pengaturan WebRequest manual."
+      title={`Pasang Otomatis ke ${shortName} — ${accountLabel}`}
+      description={`EA, preset token, ${autoTradeLabel}, dan chart akan disiapkan otomatis tanpa pengaturan WebRequest manual.`}
       footer={renderFooter()}
     >
       <div className="space-y-3 py-1 text-xs">
-        {!supportsMT5Install ? (
+        {!supportsMTInstall ? (
           <Alert variant="warning">
-            Fitur pemasangan 1-klik MT5 memerlukan aplikasi ILA Platform Desktop versi terbaru
-            (v1.3.0). Klik <strong>Cek Pembaruan</strong> pada banner atas untuk memperbarui
-            otomatis.
+            Fitur pemasangan 1-klik {shortName} memerlukan aplikasi ILA Platform Desktop versi terbaru.
+            Klik <strong>Cek Pembaruan</strong> pada banner atas untuk memperbarui otomatis.
           </Alert>
         ) : (
           <>
@@ -292,7 +306,7 @@ export function Mt5OneClickModal({
               <>
                 <div className="flex items-center justify-between">
                   <span className="font-medium text-foreground">
-                    Terminal MetaTrader 5 di PC ini
+                    Terminal {fullName} di PC ini
                   </span>
                   <button
                     type="button"
@@ -308,16 +322,16 @@ export function Mt5OneClickModal({
                 {scanning ? (
                   <div className="flex items-center gap-2 rounded-xl border border-border bg-secondary/20 px-3.5 py-4 text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin text-foreground" />
-                    <span>Mencari instalasi MetaTrader 5 di Windows...</span>
+                    <span>Mencari instalasi {fullName} di Windows...</span>
                   </div>
                 ) : terminals.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border bg-secondary/20 p-4 text-center space-y-2">
                     <p className="font-semibold text-foreground">
-                      MetaTrader 5 belum terdeteksi di PC ini
+                      {fullName} belum terdeteksi di PC ini
                     </p>
                     <p className="text-[11px] text-muted-foreground">
-                      Pastikan MetaTrader 5 sudah terpasang dan pernah dibuka sekali. Jika Anda
-                      memakai MT5 versi portable, pilih foldernya lewat tombol di bawah.
+                      Pastikan {fullName} sudah terpasang dan pernah dibuka sekali. Jika Anda
+                      memakai {shortName} versi portable, pilih foldernya lewat tombol di bawah.
                     </p>
                   </div>
                 ) : (
@@ -394,10 +408,10 @@ export function Mt5OneClickModal({
                     />
                     <span className="leading-snug">
                       <span className="font-medium">
-                        Buka MT5 otomatis saat ILA Desktop menyala
+                        Buka {shortName} otomatis saat ILA Desktop menyala
                       </span>
                       <span className="mt-0.5 block text-[10.5px] text-muted-foreground">
-                        Menjalankan terminal MT5 di taskbar secara otomatis ketika PC dinyalakan agar
+                        Menjalankan terminal {shortName} di taskbar secara otomatis ketika PC dinyalakan agar
                         EA langsung terhubung.
                       </span>
                     </span>
@@ -409,7 +423,7 @@ export function Mt5OneClickModal({
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
                       Terminal ini belum login akun broker (demo, live, maupun prop firm). EA tetap
-                      bisa dipasang sekarang — silakan login ke akun broker di MT5 setelah terbuka
+                      bisa dipasang sekarang — silakan login ke akun broker di {shortName} setelah terbuka
                       supaya status menjadi hijau.
                     </span>
                   </div>
@@ -417,7 +431,7 @@ export function Mt5OneClickModal({
 
                 {selected?.running && (
                   <p className="text-[11px] text-muted-foreground">
-                    MetaTrader 5 yang dipilih akan ditutup sebentar secara aman lalu dibuka ulang
+                    {fullName} yang dipilih akan ditutup sebentar secara aman lalu dibuka ulang
                     otomatis dengan EA aktif pada chart{' '}
                     <span className="font-mono font-medium text-foreground">
                       {selected.default_symbol}
@@ -433,11 +447,11 @@ export function Mt5OneClickModal({
                 <Loader2 className="h-5 w-5 shrink-0 animate-spin text-foreground" />
                 <div>
                   <p className="font-semibold text-foreground">
-                    Memasang EA dan menyiapkan MetaTrader 5...
+                    Memasang EA dan menyiapkan {fullName}...
                   </p>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Mengunduh file EA, menulis preset token, menyalakan Algo Trading, dan membuka
-                    MT5.
+                    Mengunduh file EA, menulis preset token, menyalakan {autoTradeLabel}, dan membuka{' '}
+                    {shortName}.
                   </p>
                 </div>
               </div>
@@ -448,7 +462,7 @@ export function Mt5OneClickModal({
                 <div className="flex items-center gap-2.5">
                   <Loader2 className="h-4 w-4 shrink-0 animate-spin text-foreground" />
                   <p className="font-semibold text-foreground">
-                    MetaTrader 5 dibuka — menunggu sinyal pertama dari EA...
+                    {fullName} dibuka — menunggu sinyal pertama dari EA...
                   </p>
                 </div>
                 {installResult && (
@@ -464,7 +478,7 @@ export function Mt5OneClickModal({
               <div className="space-y-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4">
                 <div className="flex items-center gap-2 text-sm font-bold text-emerald-700 dark:text-emerald-300">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  <span>MetaTrader 5 Terhubung!</span>
+                  <span>{fullName} Terhubung!</span>
                 </div>
                 <dl className="grid grid-cols-2 gap-2.5 text-[11.5px]">
                   <div>
@@ -474,7 +488,7 @@ export function Mt5OneClickModal({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Login MT5</dt>
+                    <dt className="text-muted-foreground">Login {shortName}</dt>
                     <dd className="font-mono font-semibold text-foreground">
                       {liveHealth.broker_login_bound || '—'}
                     </dd>
@@ -502,12 +516,12 @@ export function Mt5OneClickModal({
                   <span>EA sudah terpasang, tetapi belum terdeteksi online</span>
                 </div>
                 <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90">
-                  Periksa hal berikut di jendela MetaTrader 5 Anda, lalu klik <strong>Coba Pasang Ulang</strong> bila perlu:
+                  Periksa hal berikut di jendela {fullName} Anda, lalu klik <strong>Coba Pasang Ulang</strong> bila perlu:
                 </p>
                 <ul className="list-disc space-y-1 pl-4 text-[11px] text-amber-900/90 dark:text-amber-200/90">
-                  <li>Pastikan MT5 sudah login ke akun broker dan tombol <strong>Algo Trading</strong> di toolbar atas berwarna hijau.</li>
-                  <li>Pastikan MT5 tidak dijalankan sebagai <strong>Administrator</strong> (tutup MT5 dulu jika tadi dibuka sebagai Admin).</li>
-                  <li>Buka tab <strong>Experts</strong> di bawah MT5 untuk melihat jika ada pesan error token/lease (401/403/409).</li>
+                  <li>Pastikan {shortName} sudah login ke akun broker dan tombol <strong>{autoTradeLabel}</strong> di toolbar atas berwarna hijau.</li>
+                  <li>Pastikan {shortName} tidak dijalankan sebagai <strong>Administrator</strong> (tutup {shortName} dulu jika tadi dibuka sebagai Admin).</li>
+                  <li>Buka tab <strong>Experts</strong> di bawah {shortName} untuk melihat jika ada pesan error token/lease (401/403/409).</li>
                 </ul>
               </div>
             )}

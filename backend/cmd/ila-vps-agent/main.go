@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,11 +24,12 @@ import (
 )
 
 const (
-	agentVersion   = "1.0.0"
+	agentVersion   = "1.1.1"
 	isolatedNet    = "ila-mt5-isolated"
 	containerUID   = 1001
 	containerGID   = 1001
 	maxJobRespSize = 2 << 20
+	eaSyncInterval = 15 * time.Minute
 )
 
 type agentConfig struct {
@@ -301,6 +304,7 @@ func (a *agent) handleSpawn(ctx context.Context, p *jobPayload) jobReportPayload
 	if err := a.ensureIsolatedNetwork(ctx); err != nil {
 		return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "DOCKER_NET", ErrorMessage: err.Error()}
 	}
+	a.runEASyncOnce(ctx)
 
 	slotRunDir := filepath.Join(a.cfg.RunDir, p.SlotID)
 	slotDataDir := filepath.Join(a.cfg.DataDir, "slots", p.SlotID)
@@ -458,6 +462,7 @@ func (a *agent) handleRestart(ctx context.Context, p *jobPayload) jobReportPaylo
 	if p == nil || p.ContainerName == "" {
 		return jobReportPayload{Status: "FAILED", SlotStatus: "ERROR", ErrorCode: "BAD_PAYLOAD", ErrorMessage: "Container tidak ditentukan"}
 	}
+	a.runEASyncOnce(ctx)
 
 	var slotDataDir string
 	hasCreds := p.SlotID != "" && p.BrokerLogin != "" && p.BrokerPassword != "" && p.BrokerServer != ""
@@ -543,6 +548,178 @@ func (a *agent) handleSyncServers(ctx context.Context) jobReportPayload {
 	if err := os.Rename(tmp, dst); err != nil {
 		return jobReportPayload{Status: "FAILED", ErrorCode: "FS_ERR", ErrorMessage: err.Error()}
 	}
+	return jobReportPayload{Status: "DONE"}
+}
+
+type connectorManifestEnvelope struct {
+	Data struct {
+		MT5EA *struct {
+			Version string `json:"version"`
+			SHA256  string `json:"sha256"`
+		} `json:"mt5_ea"`
+	} `json:"data"`
+}
+
+func fileMatchesSHA256(path, expectedHex string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return false
+	}
+	return strings.EqualFold(hex.EncodeToString(h.Sum(nil)), expectedHex)
+}
+
+func writeFileAtomicWithOwner(dst string, data []byte, perm os.FileMode, uid, gid int) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	tmp := dst + ".tmp"
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		return err
+	}
+	if uid > 0 && gid > 0 {
+		_ = os.Chown(tmp, uid, gid)
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// syncMT5EA memeriksa manifest server dan menyinkronkan ILAConnector.ex5 secara otomatis
+// ke direktori EA host serta seluruh slot aktif. MT5 akan melakukan hot-reload pada .ex5
+// tanpa perlu menghentikan container; apabila terjadi mismatch di slot baru, container juga
+// menyalin dari direktori EA host saat start/restart.
+func (a *agent) syncMT5EA(ctx context.Context) (updatedHost bool, updatedSlots int, version string, err error) {
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, a.cfg.APIBaseURL+"/api/v1/connectors/latest", nil)
+	if err != nil {
+		return false, 0, "", err
+	}
+	req.Header.Set("User-Agent", "ILA-VPS-Agent/"+agentVersion)
+
+	resp, err := a.http.Do(req)
+	if err != nil {
+		return false, 0, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, 0, "", fmt.Errorf("manifest HTTP %d", resp.StatusCode)
+	}
+	var env connectorManifestEnvelope
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&env); err != nil {
+		return false, 0, "", err
+	}
+	if env.Data.MT5EA == nil {
+		return false, 0, "", nil
+	}
+	expectedHash := strings.ToLower(strings.TrimSpace(env.Data.MT5EA.SHA256))
+	version = strings.TrimSpace(env.Data.MT5EA.Version)
+	if len(expectedHash) != 64 {
+		return false, 0, version, nil
+	}
+
+	hostEA := filepath.Join(a.cfg.DataDir, "ea", "ILAConnector.ex5")
+	var eaBytes []byte
+
+	if !fileMatchesSHA256(hostEA, expectedHash) {
+		dlCtx, dlCancel := context.WithTimeout(ctx, 45*time.Second)
+		defer dlCancel()
+
+		dlReq, err := http.NewRequestWithContext(dlCtx, http.MethodGet, a.cfg.APIBaseURL+"/api/v1/vps-agent/ea/mt5", nil)
+		if err != nil {
+			return false, 0, version, err
+		}
+		dlReq.Header.Set("Authorization", "Bearer "+a.cfg.NodeToken)
+		dlReq.Header.Set("User-Agent", "ILA-VPS-Agent/"+agentVersion)
+
+		dlResp, err := a.http.Do(dlReq)
+		if err != nil {
+			return false, 0, version, err
+		}
+		defer dlResp.Body.Close()
+		if dlResp.StatusCode != http.StatusOK {
+			return false, 0, version, fmt.Errorf("unduh EA HTTP %d", dlResp.StatusCode)
+		}
+		data, err := io.ReadAll(io.LimitReader(dlResp.Body, 4<<20))
+		if err != nil {
+			return false, 0, version, err
+		}
+		if len(data) < 4096 {
+			return false, 0, version, errors.New("ukuran berkas EA terlalu kecil")
+		}
+		head := strings.TrimSpace(string(data[:min(len(data), 128)]))
+		if strings.HasPrefix(head, "//+") || strings.HasPrefix(strings.ToLower(head), "<!doctype") || strings.HasPrefix(strings.ToLower(head), "<html") {
+			return false, 0, version, errors.New("berkas EA bukan binary .ex5 terkompilasi")
+		}
+		sum := sha256.Sum256(data)
+		if !strings.EqualFold(hex.EncodeToString(sum[:]), expectedHash) {
+			return false, 0, version, errors.New("verifikasi SHA-256 ILAConnector.ex5 tidak cocok")
+		}
+		if err := writeFileAtomicWithOwner(hostEA, data, 0o644, 0, 0); err != nil {
+			return false, 0, version, err
+		}
+		eaBytes = data
+		updatedHost = true
+	}
+
+	slotsRoot := filepath.Join(a.cfg.DataDir, "slots")
+	entries, readErr := os.ReadDir(slotsRoot)
+	if readErr != nil {
+		return updatedHost, 0, version, nil
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		expertsDir := filepath.Join(slotsRoot, entry.Name(), "MQL5", "Experts")
+		if info, statErr := os.Stat(expertsDir); statErr != nil || !info.IsDir() {
+			continue
+		}
+		slotEA := filepath.Join(expertsDir, "ILAConnector.ex5")
+		if fileMatchesSHA256(slotEA, expectedHash) {
+			continue
+		}
+		if len(eaBytes) == 0 {
+			raw, rErr := os.ReadFile(hostEA)
+			if rErr != nil {
+				return updatedHost, updatedSlots, version, rErr
+			}
+			eaBytes = raw
+		}
+		if wErr := writeFileAtomicWithOwner(slotEA, eaBytes, 0o644, containerUID, containerGID); wErr != nil {
+			a.logger.Warn("gagal menyalin EA ke slot", "slot_id", entry.Name(), "error", wErr.Error())
+			continue
+		}
+		updatedSlots++
+	}
+	return updatedHost, updatedSlots, version, nil
+}
+
+func (a *agent) runEASyncOnce(ctx context.Context) {
+	updatedHost, updatedSlots, ver, err := a.syncMT5EA(ctx)
+	if err != nil {
+		a.logger.Warn("auto-sync EA MT5 gagal", "error", err.Error())
+		return
+	}
+	if updatedHost || updatedSlots > 0 {
+		a.logger.Info("EA MT5 tersinkron otomatis", "version", ver, "host_updated", updatedHost, "slots_updated", updatedSlots)
+	}
+}
+
+func (a *agent) handleSyncEA(ctx context.Context) jobReportPayload {
+	updatedHost, updatedSlots, ver, err := a.syncMT5EA(ctx)
+	if err != nil {
+		return jobReportPayload{Status: "FAILED", ErrorCode: "EA_SYNC_ERR", ErrorMessage: err.Error()}
+	}
+	a.logger.Info("job SYNC_EA selesai", "version", ver, "host_updated", updatedHost, "slots_updated", updatedSlots)
 	return jobReportPayload{Status: "DONE"}
 }
 
@@ -665,6 +842,8 @@ func (a *agent) pollLoop(ctx context.Context) {
 			report = a.handleDestroy(ctx, job.Payload)
 		case "SYNC_SERVERS":
 			report = a.handleSyncServers(ctx)
+		case "SYNC_EA":
+			report = a.handleSyncEA(ctx)
 		default:
 			report = jobReportPayload{Status: "FAILED", ErrorCode: "UNKNOWN_ACTION", ErrorMessage: "Aksi tidak dikenal: " + job.Action}
 		}
@@ -713,6 +892,26 @@ func main() {
 				return
 			case <-ticker.C:
 				a.sendHeartbeat(ctx)
+			}
+		}
+	}()
+
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+		a.runEASyncOnce(ctx)
+
+		ticker := time.NewTicker(eaSyncInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				a.runEASyncOnce(ctx)
 			}
 		}
 	}()

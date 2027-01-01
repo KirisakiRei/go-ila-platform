@@ -307,7 +307,7 @@ func generateUniqueMagic() int64 {
 func BuildConnectorHealth(account *model.BrokerAccount, sess *model.ConnectorSession, now time.Time) dto.ConnectorHealthResponse {
 	execVia := strings.TrimSpace(account.ExecutionVia)
 	if execVia == "" {
-		if account.BrokerType == model.BrokerTypeMT5 {
+		if model.IsMetaTraderBrokerType(account.BrokerType) {
 			execVia = model.ExecutionViaConnector
 		} else {
 			execVia = model.ExecutionViaCloud
@@ -1064,6 +1064,10 @@ func (s *connectorService) IngestEvent(ctx context.Context, account *model.Broke
 			total := math.Round((prev+*req.PartialProfit)*100) / 100
 			pos.PartialClosedProfit = &total
 		}
+		// MT4 menutup tiket lama dan menerbitkan tiket baru untuk sisa lot saat partial close.
+		if nextTicket := strings.TrimSpace(req.NewTicket); nextTicket != "" && nextTicket != pos.TicketNumber {
+			pos.TicketNumber = nextTicket
+		}
 		if err := s.repo.UpdatePosition(ctx, pos); err != nil {
 			return true, err
 		}
@@ -1381,9 +1385,23 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 		isPropFirm = *req.IsPropFirm
 	}
 
+	brokerType := strings.ToLower(strings.TrimSpace(req.BrokerType))
+	if brokerType == "" {
+		brokerType = model.BrokerTypeMT5
+	}
+	if !model.IsMetaTraderBrokerType(brokerType) {
+		return nil, fmt.Errorf("%w: tipe broker MetaTrader tidak sah", apperror.ErrBadRequest)
+	}
+	connectorType := model.ConnectorTypeMT5EA
+	auditEvent := "account.create_mt5"
+	if brokerType == model.BrokerTypeMT4 {
+		connectorType = model.ConnectorTypeMT4EA
+		auditEvent = "account.create_mt4"
+	}
+
 	account := &model.BrokerAccount{
 		UserID:               userID,
-		BrokerType:           model.BrokerTypeMT5,
+		BrokerType:           brokerType,
 		Label:                strings.TrimSpace(req.Label),
 		Mode:                 mode,
 		RiskMode:             riskMode,
@@ -1400,7 +1418,7 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 		IsDryRun:             false,
 		ExecutionVia:         model.ExecutionViaConnector,
 		IsPropFirm:           isPropFirm,
-		ConnectorType:        model.ConnectorTypeMT5EA,
+		ConnectorType:        connectorType,
 		ConnectorTokenHash:   HashConnectorToken(rawToken),
 		ConnectorMagic:       magic,
 	}
@@ -1414,10 +1432,10 @@ func (s *connectorService) CreateMT5Account(ctx context.Context, userID string, 
 	if s.audit != nil {
 		_ = s.audit.Record(ctx, &model.AuditLog{
 			UserID:   userID,
-			Event:    "account.create_mt5",
+			Event:    auditEvent,
 			Entity:   "broker_account",
 			EntityID: account.ID,
-			Metadata: fmt.Sprintf(`{"broker_type":"mt5","is_prop_firm":%t}`, isPropFirm),
+			Metadata: fmt.Sprintf(`{"broker_type":%q,"is_prop_firm":%t}`, brokerType, isPropFirm),
 		})
 	}
 
@@ -1467,7 +1485,7 @@ func (s *connectorService) RotateConnectorToken(ctx context.Context, userID, acc
 	if err != nil {
 		return nil, err
 	}
-	if account.ConnectorMagic == 0 && account.BrokerType == model.BrokerTypeMT5 {
+	if account.ConnectorMagic == 0 && model.IsMetaTraderBrokerType(account.BrokerType) {
 		account.ConnectorMagic = generateUniqueMagic()
 	}
 	account.ConnectorTokenHash = HashConnectorToken(rawToken)
@@ -1620,8 +1638,8 @@ func (s *connectorService) UpdateExecutionMode(ctx context.Context, userID, acco
 				return nil, err
 			}
 		}
-		if account.BrokerType == model.BrokerTypeMT5 && via != model.ExecutionViaConnector {
-			return nil, fmt.Errorf("%w: akun MetaTrader 5 wajib menggunakan jalur konektor EA", apperror.ErrBadRequest)
+		if model.IsMetaTraderBrokerType(account.BrokerType) && via != model.ExecutionViaConnector {
+			return nil, fmt.Errorf("%w: akun MetaTrader wajib menggunakan jalur konektor EA", apperror.ErrBadRequest)
 		}
 		account.ExecutionVia = via
 	}
@@ -1676,6 +1694,8 @@ func manifestKeyForClientType(clientType string) string {
 		return "desktop_win"
 	case "mt5_ea":
 		return "mt5_ea"
+	case "mt4_ea":
+		return "mt4_ea"
 	case "android":
 		return "android_apk"
 	default:
@@ -1875,11 +1895,16 @@ func (s *connectorService) BuildMT5SetContent(ctx context.Context, userID, accou
 		rawToken = "TEMPEL_TOKEN_KONEKTOR_ANDA"
 	}
 	safeLabel := sanitizeFilename(account.Label)
+	platformTag := "MT5"
+	if account.BrokerType == model.BrokerTypeMT4 {
+		platformTag = "MT4"
+	}
 	if safeLabel == "" {
-		safeLabel = "mt5"
+		safeLabel = strings.ToLower(platformTag)
 	}
 	content := fmt.Sprintf(
-		"; ILA Platform MT5 Connector Config (%s)\r\nInpConnectorToken=%s\r\nInpServerURL=%s\r\nInpMagicNumber=%d\r\nInpMaxJitterMs=1500\r\nInpAllowCustomPrefixSuffix=true\r\nInpAutoLocalBridge=true\r\n",
+		"; ILA Platform %s Connector Config (%s)\r\nInpConnectorToken=%s\r\nInpServerURL=%s\r\nInpMagicNumber=%d\r\nInpMaxJitterMs=1500\r\nInpAllowCustomPrefixSuffix=true\r\nInpAutoLocalBridge=true\r\n",
+		platformTag,
 		account.Label,
 		strings.TrimSpace(rawToken),
 		strings.TrimRight(strings.TrimSpace(serverURL), "/"),
@@ -1924,11 +1949,16 @@ func normalizeConnectorClientType(clientType, brokerType string) string {
 	switch strings.ToLower(strings.TrimSpace(clientType)) {
 	case model.ConnectorTypeMT5EA:
 		return model.ConnectorTypeMT5EA
+	case model.ConnectorTypeMT4EA:
+		return model.ConnectorTypeMT4EA
 	case model.ConnectorTypeDesktop:
 		return model.ConnectorTypeDesktop
 	case model.ConnectorTypeAndroid:
 		return model.ConnectorTypeAndroid
 	default:
+		if brokerType == model.BrokerTypeMT4 {
+			return model.ConnectorTypeMT4EA
+		}
 		if brokerType == model.BrokerTypeMT5 {
 			return model.ConnectorTypeMT5EA
 		}

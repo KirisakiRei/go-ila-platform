@@ -29,7 +29,7 @@ import { useIsMobile } from '@/lib/use-mobile-viewport'
 import type { MarginMode, Tier } from '@/types/api'
 
 type CryptoBrokerChoice = 'binance_futures' | 'bybit_futures' | 'okx_futures'
-type PlatformChoice = 'ctrader' | 'matchtrader' | 'mt5' | CryptoBrokerChoice
+type PlatformChoice = 'ctrader' | 'matchtrader' | 'mt5' | 'mt4' | CryptoBrokerChoice
 
 const LEVERAGE_PRESETS = [1, 3, 5, 10, 20] as const
 
@@ -67,6 +67,7 @@ const PLATFORM_NAMES: Record<PlatformChoice, string> = {
   ctrader: 'cTrader',
   matchtrader: 'Match-Trader',
   mt5: 'MetaTrader 5',
+  mt4: 'MetaTrader 4',
   binance_futures: 'Binance Futures',
   bybit_futures: 'Bybit Futures',
   okx_futures: 'OKX Futures',
@@ -76,6 +77,7 @@ const PLATFORM_SHORT_NAMES: Record<PlatformChoice, string> = {
   ctrader: 'cTrader',
   matchtrader: 'Match-Trader',
   mt5: 'MetaTrader 5',
+  mt4: 'MetaTrader 4',
   binance_futures: 'Binance',
   bybit_futures: 'Bybit',
   okx_futures: 'OKX',
@@ -510,7 +512,7 @@ export function AccountForm({
           <h3 className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             Forex, Gold &amp; Indices
           </h3>
-          <div className={`grid gap-2 sm:gap-2.5 ${isAndroidApp ? 'grid-cols-2' : 'grid-cols-3'}`}>
+          <div className={`grid gap-2 sm:gap-2.5 ${isAndroidApp ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
             <ProviderCard
               platform="ctrader"
               name={PLATFORM_NAMES.ctrader}
@@ -524,13 +526,22 @@ export function AccountForm({
               onClick={() => selectPlatform('matchtrader')}
             />
             {!isAndroidApp && (
-              <ProviderCard
-                platform="mt5"
-                name={PLATFORM_NAMES.mt5}
-                shortName={PLATFORM_SHORT_NAMES.mt5}
-                locked={!connectorAllowed}
-                onClick={() => selectPlatform('mt5')}
-              />
+              <>
+                <ProviderCard
+                  platform="mt5"
+                  name={PLATFORM_NAMES.mt5}
+                  shortName={PLATFORM_SHORT_NAMES.mt5}
+                  locked={!connectorAllowed}
+                  onClick={() => selectPlatform('mt5')}
+                />
+                <ProviderCard
+                  platform="mt4"
+                  name={PLATFORM_NAMES.mt4}
+                  shortName={PLATFORM_SHORT_NAMES.mt4}
+                  locked={!connectorAllowed}
+                  onClick={() => selectPlatform('mt4')}
+                />
+              </>
             )}
           </div>
         </section>
@@ -580,8 +591,9 @@ export function AccountForm({
 
       {submitError && <Alert variant="destructive">{submitError}</Alert>}
 
-      {/* MetaTrader 5 */}
-      {selected === 'mt5' && <Mt5SetupWizard tier={tier} onDone={onDone} />}
+      {/* MetaTrader 5 / MetaTrader 4 */}
+      {selected === 'mt5' && <Mt5SetupWizard platform="mt5" tier={tier} onDone={onDone} />}
+      {selected === 'mt4' && <Mt5SetupWizard platform="mt4" tier={tier} onDone={onDone} />}
 
       {/* cTrader */}
       {selected === 'ctrader' && (

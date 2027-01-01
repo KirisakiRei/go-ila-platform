@@ -43,7 +43,9 @@ export function BrokerLogo({
     case 'matchtrader':
       return <img src="/brokers/matchtrader.png" alt="" aria-hidden="true" draggable={false} className={iconCls} />
     case 'mt5':
-      return <img src="/brokers/metatrader.svg" alt="" aria-hidden="true" draggable={false} className={iconCls} />
+      return <img src="/brokers/mt5.png" alt="" aria-hidden="true" draggable={false} className={iconCls} />
+    case 'mt4':
+      return <img src="/brokers/mt4.png" alt="" aria-hidden="true" draggable={false} className={iconCls} />
     case 'binance_futures':
       return <img src="/brokers/binance.svg" alt="" aria-hidden="true" draggable={false} className={iconCls} />
     case 'bybit_futures':

@@ -53,10 +53,11 @@ func DefaultNotificationPrefs() NotificationPrefs {
 	}
 }
 
-// MT5AutoLaunchEntry menyimpan jalur instalasi MT5 lokal per akun agar Desktop
-// dapat membuka terminal MT5 secara otomatis (minimized) saat aplikasi menyala.
+// MT5AutoLaunchEntry menyimpan jalur instalasi MetaTrader (MT5/MT4) lokal per akun agar Desktop
+// dapat membuka terminal secara otomatis (minimized) saat aplikasi menyala.
 type MT5AutoLaunchEntry struct {
 	AccountID  string `json:"account_id"`
+	Platform   string `json:"platform,omitempty"` // "mt5" (default) | "mt4"
 	InstallDir string `json:"install_dir"`
 	DataDir    string `json:"data_dir"`
 	Portable   bool   `json:"portable,omitempty"`

@@ -307,8 +307,10 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		Audit:            auditRepo,
 		Logger:           logger,
 		APIBaseURL:       cfg.EffectiveAPIURL(),
+		DownloadsDir:     cfg.ConnectorDownloadsDir,
 	})
 	vpsHandler := handler.NewVPSHandler(vpsService)
+	vpsHandler.SetDownloadsDir(cfg.ConnectorDownloadsDir)
 	service.SetConnectorVPSHealthReader(connectorService, vpsService)
 	service.SetAccountVPSCleaner(accountService, vpsService)
 	service.SetAccountVPSHealthReader(accountService, vpsService)
@@ -867,6 +869,7 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		vpsAgentAPI.GET("/jobs/poll", vpsHandler.AgentPollJob)
 		vpsAgentAPI.POST("/jobs/:id/report", vpsHandler.AgentReportJob)
 		vpsAgentAPI.GET("/servers.dat", vpsHandler.AgentDownloadServersDat)
+		vpsAgentAPI.GET("/ea/mt5", vpsHandler.AgentDownloadMT5EA)
 	}
 
 	// API v1

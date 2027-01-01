@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -21,11 +22,18 @@ const ctxVPSNodeKey = "vps_node"
 
 // VPSHandler menangani endpoint agen VPS MT5, pengguna Managed VPS, dan panel admin fleet.
 type VPSHandler struct {
-	svc service.VPSService
+	svc          service.VPSService
+	downloadsDir string
 }
 
 func NewVPSHandler(svc service.VPSService) *VPSHandler {
 	return &VPSHandler{svc: svc}
+}
+
+// SetDownloadsDir menetapkan folder artefak konektor (ILAConnector.ex5) agar
+// agen Managed VPS dapat melakukan auto-sync EA tanpa SSH manual.
+func (h *VPSHandler) SetDownloadsDir(dir string) {
+	h.downloadsDir = strings.TrimSpace(dir)
 }
 
 // AgentAuthMiddleware memverifikasi Bearer token node + allowed_ip.
@@ -123,6 +131,26 @@ func (h *VPSHandler) AgentDownloadServersDat(c *gin.Context) {
 		return
 	}
 	c.File(path)
+}
+
+func (h *VPSHandler) AgentDownloadMT5EA(c *gin.Context) {
+	if vpsNodeFrom(c) == nil {
+		httpx.Error(c, http.StatusUnauthorized, "UNAUTHORIZED", "Sesi agen tidak sah.", nil)
+		return
+	}
+	dir := h.downloadsDir
+	if dir == "" {
+		dir = "/app/connectors"
+	}
+	for _, name := range []string{"ILAConnector.ex5", "RekaviaConnector.ex5"} {
+		candidate := filepath.Join(dir, name)
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			c.Header("Cache-Control", "no-store")
+			c.File(candidate)
+			return
+		}
+	}
+	httpx.Error(c, http.StatusNotFound, "NOT_FOUND", "Berkas ILAConnector.ex5 belum tersedia di server.", nil)
 }
 
 // --- User Endpoints --------------------------------------------------------

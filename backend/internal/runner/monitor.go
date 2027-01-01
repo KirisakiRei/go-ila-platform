@@ -340,7 +340,7 @@ func (s *Service) syncPosition(ctx context.Context, pos *model.Position) bool {
 	}
 	// Akun MT5 dan akun yang sedang dipantau konektor lokal disinkronkan lewat
 	// /api/v1/connector/events & /positions/sync agar tidak membocorkan IP cloud.
-	if account.BrokerType == model.BrokerTypeMT5 || s.resolveExecutionRoute(ctx, account) == routeConnector {
+	if model.IsMetaTraderBrokerType(account.BrokerType) || s.resolveExecutionRoute(ctx, account) == routeConnector {
 		return false
 	}
 
@@ -655,7 +655,7 @@ func (s *Service) Reconcile(ctx context.Context) {
 		}
 		// Akun MT5 dan akun yang sedang dipantau konektor lokal tidak boleh dipukul
 		// dari IP server saat rekonsiliasi startup.
-		if account.BrokerType == model.BrokerTypeMT5 || s.resolveExecutionRoute(ctx, account) == routeConnector {
+		if model.IsMetaTraderBrokerType(account.BrokerType) || s.resolveExecutionRoute(ctx, account) == routeConnector {
 			continue
 		}
 

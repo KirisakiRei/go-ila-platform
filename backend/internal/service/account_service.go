@@ -423,7 +423,7 @@ func (s *accountService) List(ctx context.Context, userID string) ([]dto.Account
 			if cur := symmatch.NormalizeCurrency(health.Currency); cur != "" && (resp.Currency == "" || resp.Currency == "USD") {
 				resp.Currency = cur
 			}
-			if accounts[i].BrokerType == model.BrokerTypeMT5 || accounts[i].ExecutionVia == model.ExecutionViaConnector {
+			if model.IsMetaTraderBrokerType(accounts[i].BrokerType) || accounts[i].ExecutionVia == model.ExecutionViaConnector {
 				resp.Connected = false
 			}
 		}
@@ -994,8 +994,8 @@ func (s *accountService) Update(ctx context.Context, userID, accountID string, r
 	}
 	if req.ExecutionVia != nil {
 		via := strings.TrimSpace(*req.ExecutionVia)
-		if account.BrokerType == model.BrokerTypeMT5 && via != model.ExecutionViaConnector {
-			return nil, fmt.Errorf("%w: akun MetaTrader 5 wajib menggunakan jalur konektor EA", apperror.ErrBadRequest)
+		if model.IsMetaTraderBrokerType(account.BrokerType) && via != model.ExecutionViaConnector {
+			return nil, fmt.Errorf("%w: akun MetaTrader wajib menggunakan jalur konektor EA", apperror.ErrBadRequest)
 		}
 		if model.IsCryptoBrokerType(account.BrokerType) && via != model.ExecutionViaCloud {
 			return nil, fmt.Errorf("%w: akun Crypto Futures hanya menggunakan jalur eksekusi cloud", apperror.ErrBadRequest)

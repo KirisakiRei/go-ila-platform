@@ -110,7 +110,7 @@ export const QUICK_START_ID: QuickStartItem[] = [
   {
     step: 2,
     title: 'Hubungkan akun broker',
-    detail: 'Pilih konektor MT5 untuk EA, Desktop, atau Android, maupun koneksi API broker.',
+    detail: 'Pilih konektor MT5/MT4 untuk EA & Desktop, Android, maupun koneksi API broker.',
     topicSlug: 'akun-broker',
     appRoute: '/akun',
   },
@@ -141,7 +141,7 @@ export const QUICK_START_EN: QuickStartItem[] = [
   {
     step: 2,
     title: 'Connect a broker account',
-    detail: 'Set up the Local Connector for MT5 EA, Windows Desktop, or Android, or link a broker API.',
+    detail: 'Set up the Local Connector for MT5/MT4 EA, Windows Desktop, or Android, or link a broker API.',
     topicSlug: 'akun-broker',
     appRoute: '/akun',
   },
@@ -293,19 +293,20 @@ Kedua halaman ini saling melengkapi dengan fokus informasi yang berbeda:
     title: 'Akun Trading & Konektor',
     icon: Wallet,
     readMinutes: 4,
-    summary: 'Pilih panduan koneksi sesuai broker Anda, mulai dari MetaTrader 5, cTrader, dan Match-Trader hingga Binance, Bybit, dan OKX Futures.',
+    summary: 'Pilih panduan koneksi sesuai broker Anda, mulai dari MetaTrader 5, MetaTrader 4, cTrader, dan Match-Trader hingga Binance, Bybit, dan OKX Futures.',
     menuPath: 'Trading → Akun Broker',
     appRoute: '/akun',
     appActionLabel: 'Ke Menu Akun Broker',
     highlights: [
       'Perbandingan cepat platform yang butuh PC/VPS Windows vs koneksi cloud langsung',
       'Hal penting sebelum menghubungkan Akun Broker prop firm',
-      'Panduan langkah demi langkah untuk 6 platform broker yang didukung',
+      'Panduan langkah demi langkah untuk 7 platform broker yang didukung',
     ],
     keywords: [
       'broker',
       'akun',
       'mt5',
+      'mt4',
       'metatrader',
       'ea',
       'konektor',
@@ -330,7 +331,7 @@ Sebelum menghubungkan Akun Broker, periksa dulu kebutuhan perangkat tiap platfor
 
 | Platform Broker | Jenis Koneksi | Butuh PC/VPS Menyala? | Catatan Penting |
 | --- | --- | --- | --- |
-| **MetaTrader 5** | Konektor Lokal ` + '`ILAConnector`' + ` | **Ya**, PC atau VPS Windows | Jika PC mati atau sleep, order baru berhenti masuk. Lihat [Panduan VPS Windows](/bantuan/vps-windows). |
+| **MetaTrader 5 & 4** | Konektor Lokal ` + '`ILAConnector`' + ` | **Ya**, PC atau VPS Windows | Jika PC mati atau sleep, order baru berhenti masuk. Lihat [Panduan VPS Windows](/bantuan/vps-windows). |
 | **cTrader** | OAuth & cTrader Open API Cloud | **Tidak** | Tersedia opsi **Open API milik sendiri** untuk pengguna prop firm. |
 | **Match-Trader** | Access Token Cloud | **Tidak** | Hanya broker yang membuka menu **API Access** yang bisa tersambung. |
 | **Binance, Bybit, OKX Futures** | API Key & IP Whitelist Cloud | **Tidak** | Wajib mengaktifkan **One-Way Mode** pada dompet Futures. |
@@ -569,9 +570,9 @@ Buka halaman **Posisi & Eksekusi** lalu cek tab **Tidak Tereksekusi**. Alasan sp
 | **Saklar Eksekusi masih OFF** | Buka **Akun Broker → Pengaturan Pair**, klik ikon gear pada pair terkait, lalu aktifkan saklar **Eksekusi**. |
 | **Konektor sedang offline** | Pastikan aplikasi Desktop, MT5 EA, atau Android Connector berjalan dan berstatus Online. |
 
-## 3. Konektor MT5 terlihat offline
+## 3. Konektor MT5 / MT4 terlihat offline
 
-1. Pastikan MetaTrader 5 terbuka, akun broker sudah login, dan tombol **Algo Trading** dalam keadaan aktif.
+1. Pastikan MetaTrader 5 atau MetaTrader 4 terbuka, akun broker sudah login, dan tombol **Algo Trading** (MT5) atau **AutoTrading** (MT4) dalam keadaan aktif.
 2. Pada **Desktop Windows**, pastikan aplikasi konektor tidak tertutup dan koneksi internet stabil.
 3. Pada **Android**, matikan pembatasan baterai khusus aplikasi konektor agar tidak dihentikan otomatis saat layar terkunci.
 4. Setelah aktif kembali, muat ulang halaman **Akun Broker** untuk memastikan status berubah menjadi Online.
@@ -861,23 +862,23 @@ Both pages complement each other with distinct focus areas:
     title: 'Trading Accounts & Connectors',
     icon: Wallet,
     readMinutes: 4,
-    summary: 'Choose a step-by-step connection guide for your broker: MetaTrader 5, cTrader, Match-Trader, Binance, Bybit, or OKX Futures.',
+    summary: 'Choose a step-by-step connection guide for your broker: MetaTrader 5, MetaTrader 4, cTrader, Match-Trader, Binance, Bybit, or OKX Futures.',
     menuPath: 'Trading → Broker Accounts',
     appRoute: '/akun',
     appActionLabel: 'Go to Broker Accounts',
     highlights: [
       'Quick comparison of platforms requiring a Windows PC/VPS vs cloud-direct connections',
       'Prop firm checklist before enabling automated execution',
-      'Dedicated setup guides for all 6 supported broker and exchange platforms',
+      'Dedicated setup guides for all 7 supported broker and exchange platforms',
     ],
-    keywords: ['broker', 'account', 'mt5', 'metatrader', 'ea', 'connector', 'desktop', 'windows', 'vps', 'prop firm', 'ctrader', 'openapi', 'match-trader', 'binance', 'bybit', 'okx', 'crypto', 'api'],
+    keywords: ['broker', 'account', 'mt5', 'mt4', 'metatrader', 'ea', 'connector', 'desktop', 'windows', 'vps', 'prop firm', 'ctrader', 'openapi', 'match-trader', 'binance', 'bybit', 'okx', 'crypto', 'api'],
     contentMd: `## 1. Choose the right connection method for your platform
 
 Before connecting a Broker Account, review what each platform requires:
 
 | Broker Platform | Connection Method | Needs Always-On PC/VPS? | Key Requirement |
 | --- | --- | --- | --- |
-| **MetaTrader 5** | Local Connector ` + '`ILAConnector`' + ` | **Yes**, Windows PC or VPS | If your PC sleeps or shuts down, new orders stop. See [Windows VPS Guide](/bantuan/vps-windows). |
+| **MetaTrader 5 & 4** | Local Connector ` + '`ILAConnector`' + ` | **Yes**, Windows PC or VPS | If your PC sleeps or shuts down, new orders stop. See [Windows VPS Guide](/bantuan/vps-windows). |
 | **cTrader** | OAuth & cTrader Open API Cloud | **No** | Supports your own **Open API credentials** for prop firms. |
 | **Match-Trader** | Access Token Cloud | **No** | Only brokers with **API Access** enabled can connect. |
 | **Binance, Bybit, OKX Futures** | API Key & IP Whitelist Cloud | **No** | Futures wallet must use **One-Way Mode**. |
@@ -1053,9 +1054,9 @@ Check **Positions & Execution → Not Executed** to see the exact reason logged:
 | **Execute toggle is OFF** | Open **Broker Accounts → Pair Settings**, click the gear icon, and enable **Execute**. |
 | **Connector offline** | Verify your Desktop app, MT5 EA, or Android Connector is running and Online. |
 
-## 3. MT5 Connector shows Offline
+## 3. MT5 / MT4 Connector shows Offline
 
-1. Confirm MetaTrader 5 is open, signed into your broker server, and **Algo Trading** is enabled.
+1. Confirm MetaTrader 5 or MetaTrader 4 is open, signed into your broker server, and **Algo Trading** (MT5) / **AutoTrading** (MT4) is enabled.
 2. On Windows Desktop, make sure the connector app is running with a stable internet connection.
 3. On Android, disable battery optimization for the connector app so the OS does not pause it in the background.
 

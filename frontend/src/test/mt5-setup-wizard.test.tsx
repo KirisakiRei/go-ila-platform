@@ -6,14 +6,14 @@ import { MemoryRouter } from 'react-router-dom'
 import { Mt5SetupWizard } from '@/features/accounts/components/Mt5SetupWizard'
 import { accountApi, legalApi } from '@/lib/api'
 
-function renderWizard() {
+function renderWizard(platform: 'mt5' | 'mt4' = 'mt5') {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter>
-        <Mt5SetupWizard tier="plus" />
+        <Mt5SetupWizard platform={platform} tier="plus" />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -117,5 +117,26 @@ describe('Mt5SetupWizard — Step 2 Hubungkan MT5', () => {
     expect(
       screen.getByText(/Disarankan: Hubungkan 1 Klik lewat ILA Desktop Windows/i),
     ).toBeInTheDocument()
+  })
+
+  it('mengirim broker_type mt4 dan menyembunyikan VPS ILA saat platform="mt4"', async () => {
+    mockBaseApis(2, 0)
+    const user = userEvent.setup()
+    renderWizard('mt4')
+
+    await user.type(screen.getByLabelText(/Nama Akun/i), 'Exness MT4')
+    await user.click(screen.getByRole('checkbox', { name: /Disclaimer Risiko Trading/i }))
+    await user.click(screen.getByRole('button', { name: /Buat Koneksi MT4/i }))
+
+    await waitFor(() => {
+      expect(accountApi.createMT5).toHaveBeenCalledWith(
+        expect.objectContaining({
+          label: 'Exness MT4',
+          broker_type: 'mt4',
+        }),
+      )
+    })
+    expect(screen.getByText(/Akun MT4 Anda sudah tersimpan/i)).toBeInTheDocument()
+    expect(screen.queryByText(/VPS ILA/i)).not.toBeInTheDocument()
   })
 })

@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -75,6 +77,10 @@ func (f fakeVPSFeatures) Feature(_ context.Context, _, key, fallback string) str
 }
 
 func newVPSTestFixture(t *testing.T, allowedSlots string) (*gorm.DB, service.VPSService, *fakeVPSAccounts, *time.Time) {
+	return newVPSTestFixtureWithDownloads(t, allowedSlots, "")
+}
+
+func newVPSTestFixtureWithDownloads(t *testing.T, allowedSlots, downloadsDir string) (*gorm.DB, service.VPSService, *fakeVPSAccounts, *time.Time) {
 	t.Helper()
 	dsn := "file:" + t.Name() + "?mode=memory&cache=shared&_busy_timeout=5000"
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
@@ -118,6 +124,7 @@ func newVPSTestFixture(t *testing.T, allowedSlots string) (*gorm.DB, service.VPS
 		Sealer:           sealer,
 		Audit:            repository.NewAuditRepository(db),
 		APIBaseURL:       "https://api.ilatrading.com",
+		DownloadsDir:     downloadsDir,
 		Clock:            func() time.Time { return now },
 	})
 	return db, svc, accts, &now
@@ -317,6 +324,73 @@ func TestVPSService_ReconcilerOfflineAndAutoHealLimit(t *testing.T) {
 	nodes, _ := svc.ListNodes(ctx)
 	if len(nodes) != 1 || nodes[0].Status != model.VPSNodeStatusOffline {
 		t.Fatalf("expected node OFFLINE, got %+v", nodes)
+	}
+}
+
+func TestVPSService_ReconcilerAutoUpdatesOutdatedEAOnlyWhenNoOpenPositions(t *testing.T) {
+	ctx := context.Background()
+	dlDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dlDir, "manifest.json"), []byte(`{"mt5_ea":{"version":"1.30"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, svc, accts, now := newVPSTestFixtureWithDownloads(t, "2", dlDir)
+
+	created, _ := svc.CreateNode(ctx, "admin-1", dto.CreateVPSNodeRequest{
+		Name:      "tencent-ea-upd",
+		AllowedIP: "43.133.124.229",
+		MaxSlots:  3,
+	})
+	node, _ := svc.AuthenticateNode(ctx, created.NodeToken, "43.133.124.229")
+	_, _ = svc.AgentHeartbeat(ctx, node, dto.VPSAgentHeartbeatRequest{RAMTotalMB: 2048})
+
+	accts.accounts["acc-u"] = &model.BrokerAccount{Base: model.Base{ID: "acc-u"}, UserID: "user-1", BrokerType: model.BrokerTypeMT5}
+	_, err := svc.ProvisionSlot(ctx, "user-1", "acc-u", dto.ProvisionVPSSlotRequest{
+		BrokerServer:   "MetaQuotes-Demo",
+		BrokerLogin:    "555009",
+		BrokerPassword: "pw",
+		ConsentCustody: true,
+	})
+	if err != nil {
+		t.Fatalf("ProvisionSlot: %v", err)
+	}
+	spawnJob, _ := svc.AgentPollJob(ctx, node, 0)
+	_ = svc.AgentReportJob(ctx, node, spawnJob.JobID, dto.VPSAgentJobReportRequest{
+		Status:     model.VPSJobStatusDone,
+		SlotStatus: model.VPSSlotStatusRunning,
+	})
+
+	// 4 menit kemudian: EA sehat tetapi versi lama (1.28-vps) dan masih ada 1 posisi terbuka -> JANGAN restart.
+	*now = now.Add(4 * time.Minute)
+	accts.sessions["acc-u"] = &model.ConnectorSession{
+		BrokerAccountID:    "acc-u",
+		ClientVersion:      "1.28-vps",
+		OpenPositionsCount: 1,
+		LastHeartbeatAt:    *now,
+	}
+	svc.RunReconcileOnce(ctx)
+	if j, _ := svc.AgentPollJob(ctx, node, 0); j != nil {
+		t.Fatalf("must NOT restart slot while open_positions_count > 0, got %+v", j)
+	}
+
+	// Begitu posisi tutup (OpenPositionsCount = 0) -> wajib antre RESTART berkredensial.
+	accts.sessions["acc-u"].OpenPositionsCount = 0
+	svc.RunReconcileOnce(ctx)
+	j, err := svc.AgentPollJob(ctx, node, 0)
+	if err != nil || j == nil || j.Action != model.VPSJobActionRestart || j.Payload == nil || j.Payload.BrokerPassword != "pw" {
+		t.Fatalf("expected credentialed RESTART job for outdated EA, got job=%+v err=%v", j, err)
+	}
+	_ = svc.AgentReportJob(ctx, node, j.JobID, dto.VPSAgentJobReportRequest{
+		Status:     model.VPSJobStatusDone,
+		SlotStatus: model.VPSSlotStatusRunning,
+	})
+
+	// Setelah versi naik ke 1.30 -> tidak boleh restart lagi walau cooldown lewat.
+	*now = now.Add(40 * time.Minute)
+	accts.sessions["acc-u"].ClientVersion = "1.30"
+	accts.sessions["acc-u"].LastHeartbeatAt = *now
+	svc.RunReconcileOnce(ctx)
+	if j2, _ := svc.AgentPollJob(ctx, node, 0); j2 != nil {
+		t.Fatalf("must NOT restart up-to-date EA 1.30, got %+v", j2)
 	}
 }
 

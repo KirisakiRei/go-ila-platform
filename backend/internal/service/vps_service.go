@@ -73,6 +73,7 @@ type VPSServiceDeps struct {
 	Logger           *slog.Logger
 	APIBaseURL       string
 	ServersDatDir    string
+	DownloadsDir     string
 	Clock            func() time.Time
 }
 
@@ -117,19 +118,21 @@ type VPSService interface {
 }
 
 type vpsService struct {
-	repo       repository.VPSRepository
-	accounts   VPSAccountReader
-	rotator    VPSConnectorRotator
-	features   VPSFeatureReader
-	sealer     SecretSealer
-	audit      VPSAuditRecorder
-	logger     *slog.Logger
-	apiBaseURL string
-	serversDir string
-	clock      func() time.Time
+	repo         repository.VPSRepository
+	accounts     VPSAccountReader
+	rotator      VPSConnectorRotator
+	features     VPSFeatureReader
+	sealer       SecretSealer
+	audit        VPSAuditRecorder
+	logger       *slog.Logger
+	apiBaseURL   string
+	serversDir   string
+	downloadsDir string
+	clock        func() time.Time
 
-	hubMu   sync.Mutex
-	waiters map[string]map[chan struct{}]struct{}
+	hubMu               sync.Mutex
+	waiters             map[string]map[chan struct{}]struct{}
+	eaUpdateLastAttempt map[string]time.Time
 }
 
 func NewVPSService(deps VPSServiceDeps) VPSService {
@@ -150,18 +153,64 @@ func NewVPSService(deps VPSServiceDeps) VPSService {
 		serversDir = "/var/lib/ila/vps-servers"
 	}
 	return &vpsService{
-		repo:       deps.Repo,
-		accounts:   deps.Accounts,
-		rotator:    deps.ConnectorRotator,
-		features:   deps.Features,
-		sealer:     deps.Sealer,
-		audit:      deps.Audit,
-		logger:     logger,
-		apiBaseURL: baseURL,
-		serversDir: serversDir,
-		clock:      clk,
-		waiters:    make(map[string]map[chan struct{}]struct{}),
+		repo:                deps.Repo,
+		accounts:            deps.Accounts,
+		rotator:             deps.ConnectorRotator,
+		features:            deps.Features,
+		sealer:              deps.Sealer,
+		audit:               deps.Audit,
+		logger:              logger,
+		apiBaseURL:          baseURL,
+		serversDir:          serversDir,
+		downloadsDir:        strings.TrimSpace(deps.DownloadsDir),
+		clock:               clk,
+		waiters:             make(map[string]map[chan struct{}]struct{}),
+		eaUpdateLastAttempt: make(map[string]time.Time),
 	}
+}
+
+const vpsEAUpdateCooldown = 30 * time.Minute
+
+func (s *vpsService) latestMT5EAVersion() string {
+	dir := s.downloadsDir
+	if dir == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		return ""
+	}
+	var parsed map[string]struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return ""
+	}
+	if entry, ok := parsed["mt5_ea"]; ok {
+		return strings.TrimSpace(entry.Version)
+	}
+	return ""
+}
+
+// isVPSEAVersionOutdated membandingkan versi EA yang dilaporkan slot Managed VPS
+// (termasuk format lama seperti "1.28-vps") terhadap versi rilis mt5_ea di manifest.json.
+func isVPSEAVersionOutdated(current, latest string) bool {
+	latest = strings.TrimSpace(latest)
+	if latest == "" {
+		return false
+	}
+	cur := strings.TrimSpace(current)
+	if cur == "" {
+		return true
+	}
+	pc := parseConnectorSemver(cur)
+	pl := parseConnectorSemver(latest)
+	for i := 0; i < 3; i++ {
+		if pc[i] != pl[i] {
+			return pc[i] < pl[i]
+		}
+	}
+	return false
 }
 
 func hashVPSToken(raw string) string {
@@ -1057,6 +1106,7 @@ func (s *vpsService) RunReconcileOnce(ctx context.Context) {
 	if s.accounts == nil {
 		return
 	}
+	latestMT5Ver := s.latestMT5EAVersion()
 	slots, err := s.repo.ListRunningSlotsForReconcile(ctx)
 	if err != nil {
 		return
@@ -1072,6 +1122,27 @@ func (s *vpsService) RunReconcileOnce(ctx context.Context) {
 			continue
 		}
 		if sess != nil && now.Sub(sess.LastHeartbeatAt) <= vpsEAHangThreshold {
+			// Slot sehat & online: periksa apakah ada versi EA MT5 lebih baru di manifest.
+			// Hanya restart otomatis saat tidak ada posisi terbuka agar eksekusi/SL/TP tidak terganggu.
+			if latestMT5Ver != "" && sess.OpenPositionsCount == 0 && isVPSEAVersionOutdated(sess.ClientVersion, latestMT5Ver) {
+				s.hubMu.Lock()
+				lastTry := s.eaUpdateLastAttempt[slot.ID]
+				canTry := lastTry.IsZero() || now.Sub(lastTry) >= vpsEAUpdateCooldown
+				s.hubMu.Unlock()
+				if canTry {
+					alreadyQueued, qErr := s.repo.HasPendingOrClaimedJob(ctx, slot.ID, model.VPSJobActionRestart, now)
+					if qErr == nil && !alreadyQueued {
+						s.hubMu.Lock()
+						s.eaUpdateLastAttempt[slot.ID] = now
+						s.hubMu.Unlock()
+						if enqErr := s.enqueueSimpleSlotJob(ctx, slot, model.VPSJobActionRestart); enqErr != nil {
+							s.logger.Error("vps auto-update EA enqueue restart gagal", "slot_id", slot.ID, "error", enqErr.Error())
+						} else {
+							s.logger.Info("vps auto-update EA antre restart berkredensial", "slot_id", slot.ID, "current_version", sess.ClientVersion, "target_version", latestMT5Ver)
+						}
+					}
+				}
+			}
 			continue
 		}
 

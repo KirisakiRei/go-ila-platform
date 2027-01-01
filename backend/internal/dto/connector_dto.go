@@ -30,8 +30,9 @@ type ConnectorHealthResponse struct {
 	ManagedVPS         *VPSSlotHealthDTO `json:"managed_vps,omitempty"`
 }
 
-// CreateMT5AccountRequest membuat akun MetaTrader 5 yang terhubung lewat EA.
+// CreateMT5AccountRequest membuat akun MetaTrader 5 atau 4 yang terhubung lewat EA.
 type CreateMT5AccountRequest struct {
+	BrokerType     string  `json:"broker_type" binding:"omitempty,oneof=mt5 mt4"`
 	Label          string  `json:"label" binding:"required,min=2,max=60"`
 	Mode           string  `json:"mode" binding:"omitempty,oneof=manual auto"`
 	RiskMode       string  `json:"risk_mode" binding:"omitempty,oneof=percent lot"`
@@ -190,6 +191,7 @@ type ConnectorEventRequest struct {
 	EventKey      string   `json:"event_key" binding:"required,min=3,max=128"`
 	EventType     string   `json:"event_type" binding:"required,oneof=OPENED BREAKEVEN PARTIAL_CLOSE CLOSED_TP CLOSED_SL CLOSED_MANUAL"`
 	Ticket        string   `json:"ticket" binding:"required,max=64"`
+	NewTicket     string   `json:"new_ticket,omitempty" binding:"omitempty,max=64"`
 	Symbol        string   `json:"symbol" binding:"omitempty,max=20"`
 	StopLoss      float64  `json:"stop_loss"`
 	TakeProfit    float64  `json:"take_profit"`

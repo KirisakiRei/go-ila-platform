@@ -33,6 +33,7 @@ import type { ClientVersionType } from '@/types/system'
 const CLIENT_META: Record<ClientVersionType, { label: string; short: string; icon: typeof Laptop }> = {
   desktop: { label: 'Desktop Windows', short: 'Desktop', icon: Laptop },
   mt5_ea: { label: 'MT5 EA', short: 'MT5 EA', icon: Terminal },
+  mt4_ea: { label: 'MT4 EA', short: 'MT4 EA', icon: Terminal },
   android: { label: 'Mobile Android', short: 'Android', icon: Smartphone },
 }
 
@@ -104,7 +105,7 @@ export function AdminClientVersionsPanel() {
 
       {report && (
         <>
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
             {report.summary.map((s) => {
               const info = CLIENT_META[s.client_type]
               const Icon = info.icon
@@ -199,6 +200,7 @@ export function AdminClientVersionsPanel() {
                   <option value="">Semua tipe</option>
                   <option value="desktop">Desktop Windows</option>
                   <option value="mt5_ea">MT5 EA</option>
+                  <option value="mt4_ea">MT4 EA</option>
                   <option value="android">Mobile Android</option>
                 </Select>
                 <Select

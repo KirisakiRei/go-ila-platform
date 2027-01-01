@@ -72,7 +72,7 @@ func (s *Service) resolveExecutionRouteWithSnapshot(ctx context.Context, account
 		return routeCloud
 	}
 	via := strings.TrimSpace(account.ExecutionVia)
-	if account.BrokerType == model.BrokerTypeMT5 {
+	if model.IsMetaTraderBrokerType(account.BrokerType) {
 		via = model.ExecutionViaConnector
 	}
 	if via == "" || via == model.ExecutionViaCloud {
@@ -83,7 +83,7 @@ func (s *Service) resolveExecutionRouteWithSnapshot(ctx context.Context, account
 	if online {
 		return routeConnector
 	}
-	if via == model.ExecutionViaConnectorFallbackCloud && account.BrokerType != model.BrokerTypeMT5 {
+	if via == model.ExecutionViaConnectorFallbackCloud && !model.IsMetaTraderBrokerType(account.BrokerType) {
 		return routeCloud
 	}
 	return routeConnectorOffline
@@ -334,7 +334,7 @@ func (s *Service) reconcileExpiredConnectorCommands(ctx context.Context) {
 			continue
 		}
 		canFallback := account.IsActive &&
-			account.BrokerType != model.BrokerTypeMT5 &&
+			!model.IsMetaTraderBrokerType(account.BrokerType) &&
 			strings.TrimSpace(account.ExecutionVia) == model.ExecutionViaConnectorFallbackCloud
 		if !canFallback {
 			s.failExecution(ctx, cmd.IdempotencyKey, errors.New("perintah konektor lokal kedaluwarsa"))

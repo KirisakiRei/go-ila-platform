@@ -112,7 +112,7 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     expect(container.textContent).toContain('bahaya')
   })
 
-  it('menampilkan direktori 6 sub-tutorial broker di halaman Akun Trading & Konektor', () => {
+  it('menampilkan direktori 7 sub-tutorial broker di halaman Akun Trading & Konektor', () => {
     renderWithRouter(<HelpCenterView surface="app" />, '/panduan/akun-broker')
 
     expect(
@@ -121,6 +121,10 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     expect(screen.getByRole('link', { name: /MetaTrader 5/i })).toHaveAttribute(
       'href',
       '/panduan/akun-broker/mt5',
+    )
+    expect(screen.getByRole('link', { name: /MetaTrader 4/i })).toHaveAttribute(
+      'href',
+      '/panduan/akun-broker/mt4',
     )
     expect(screen.getByRole('link', { name: /cTrader/i })).toHaveAttribute(
       'href',
@@ -150,7 +154,7 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: /Cara Menghubungkan MetaTrader 5/i }),
     ).toBeInTheDocument()
-    expect(screen.getAllByText('https://ilatrading.com').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('https://api.ilatrading.com').length).toBeGreaterThanOrEqual(1)
 
     const breadcrumb = screen.getByRole('navigation', { name: /Jejak navigasi/i })
     expect(
@@ -160,10 +164,19 @@ describe('Pusat Bantuan & Panduan terpadu', () => {
     const adjacent = screen.getByRole('navigation', {
       name: /Panduan broker sebelumnya dan berikutnya/i,
     })
-    expect(within(adjacent).getByRole('link', { name: /cTrader/i })).toHaveAttribute(
+    expect(within(adjacent).getByRole('link', { name: /MetaTrader 4/i })).toHaveAttribute(
       'href',
-      '/panduan/akun-broker/ctrader',
+      '/panduan/akun-broker/mt4',
     )
+  })
+
+  it('merender halaman sub-tutorial MT4 lengkap dengan langkah MQL4 dan 1 klik Desktop', () => {
+    renderWithRouter(<HelpCenterView surface="app" />, '/panduan/akun-broker/mt4')
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: /Cara Menghubungkan MetaTrader 4/i }),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText(/ILAConnector\.ex4/i).length).toBeGreaterThanOrEqual(1)
   })
 
   it('menemukan sub-tutorial OKX Futures saat mencari kata Passphrase di hub', async () => {

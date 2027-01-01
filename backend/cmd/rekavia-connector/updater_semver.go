@@ -5,12 +5,13 @@ import (
 	"strings"
 )
 
-const desktopAppVersion = "1.4.17"
+const desktopAppVersion = "1.5.0"
 
 type connectorManifestResponse struct {
 	Data struct {
 		DesktopWin *desktopManifestEntry `json:"desktop_win"`
 		MT5EA      *desktopManifestEntry `json:"mt5_ea"`
+		MT4EA      *desktopManifestEntry `json:"mt4_ea"`
 	} `json:"data"`
 }
 

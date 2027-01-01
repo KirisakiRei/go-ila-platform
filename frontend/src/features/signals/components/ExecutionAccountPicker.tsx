@@ -8,6 +8,7 @@ export const ALL_REMAINING_ACCOUNTS = '__ALL__'
 
 const BROKER_SHORT: Record<string, string> = {
   mt5: 'MT5',
+  mt4: 'MT4',
   ctrader: 'cTrader',
   matchtrader: 'Match-Trader',
   binance: 'Binance',
@@ -17,7 +18,7 @@ const BROKER_SHORT: Record<string, string> = {
 }
 
 export function isAccountOnline(acc: BrokerAccount): boolean {
-  if (acc.broker_type === 'mt5' || acc.execution_via === 'connector') {
+  if (acc.broker_type === 'mt5' || acc.broker_type === 'mt4' || acc.execution_via === 'connector') {
     return acc.connector_health?.status === 'online' || acc.connected
   }
   return acc.connected

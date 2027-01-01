@@ -428,6 +428,9 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 		case "discoverMT5":
 			return DiscoverMT5Terminals(), nil
 
+		case "discoverMT4":
+			return DiscoverMT4Terminals(), nil
+
 		case "browseMT5Folder":
 			dir, cancelled, err := BrowseMT5Folder()
 			if err != nil {
@@ -442,19 +445,37 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 			}
 			return map[string]any{"ok": true, "terminal": term}, nil
 
-		case "installMT5":
+		case "browseMT4Folder":
+			dir, cancelled, err := BrowseMT4Folder()
+			if err != nil {
+				return rpcFail("browseMT4Folder", "Gagal membuka jendela pemilih folder Windows. Silakan coba lagi.", err), nil
+			}
+			if cancelled {
+				return map[string]any{"ok": false, "cancelled": true}, nil
+			}
+			term, err := InspectMT4Portable(dir)
+			if err != nil {
+				return map[string]any{"ok": false, "error": err.Error()}, nil
+			}
+			return map[string]any{"ok": true, "terminal": term}, nil
+
+		case "installMT5", "installMT4":
 			var payload MT5InstallPayload
 			if err := json.Unmarshal([]byte(arg), &payload); err != nil {
 				if logs != nil {
-					logs.Add("error", "system", "installMT5 unmarshal: "+err.Error())
+					logs.Add("error", "system", method+" unmarshal: "+err.Error())
 				}
-				return MT5InstallResult{OK: false, Error: "Data konfigurasi pemasangan MT5 tidak valid."}, nil
+				return MT5InstallResult{OK: false, Error: "Data konfigurasi pemasangan MetaTrader tidak valid."}, nil
 			}
+			if method == "installMT4" {
+				payload.Platform = "mt4"
+			}
+			payload.Platform = normalizeMetaTraderPlatform(payload.Platform)
 			if strings.TrimSpace(payload.ServerURL) == "" {
 				payload.ServerURL = vault.Snapshot().ServerURL
 			}
 			bridge.writeAlive()
-			res := InstallMT5EA(ctx, payload, allowedHost)
+			res := InstallMetaTraderEA(ctx, payload, allowedHost)
 			if res.OK && strings.TrimSpace(payload.AccountID) != "" {
 				enabled := true
 				if payload.AutoLaunch != nil {
@@ -469,6 +490,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 				}
 				_ = vault.UpsertMT5AutoLaunch(store.MT5AutoLaunchEntry{
 					AccountID:  strings.TrimSpace(payload.AccountID),
+					Platform:   payload.Platform,
 					InstallDir: strings.TrimSpace(payload.InstallDir),
 					DataDir:    strings.TrimSpace(payload.DataDir),
 					Portable:   payload.Portable,
@@ -496,6 +518,7 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 				if term := findMT5TerminalByAccountPreset(req.AccountID); term != nil {
 					entry = store.MT5AutoLaunchEntry{
 						AccountID:  strings.TrimSpace(req.AccountID),
+						Platform:   normalizeMetaTraderPlatform(term.Platform),
 						InstallDir: term.InstallDir,
 						DataDir:    term.DataDir,
 						Portable:   term.Portable,
@@ -655,8 +678,11 @@ func runDesktopApp(ctx context.Context, cancel context.CancelFunc, dataDir strin
 			checkForUpdates: function(){ return call('checkForUpdates'); },
 			restartToUpdate: function(){ return call('restartToUpdate'); },
 			discoverMT5: function(){ return call('discoverMT5'); },
+			discoverMT4: function(){ return call('discoverMT4'); },
 			browseMT5Folder: function(){ return call('browseMT5Folder'); },
+			browseMT4Folder: function(){ return call('browseMT4Folder'); },
 			installMT5: function(obj){ return call('installMT5', toJSON(obj)); },
+			installMT4: function(obj){ return call('installMT4', toJSON(obj)); },
 			getMT5AutoLaunch: function(){ return call('getMT5AutoLaunch'); },
 			setMT5AutoLaunch: function(accountId, enabled){ return call('setMT5AutoLaunch', toJSON({ account_id: String(accountId || ''), enabled: Boolean(enabled) })); },
 			getNotificationPrefs: function(){ return call('getNotificationPrefs'); },

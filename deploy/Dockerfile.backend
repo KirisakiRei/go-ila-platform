@@ -71,5 +71,6 @@ ENTRYPOINT ["/app/runner"]
 FROM runtime-base AS backend-api
 COPY --from=build-api /out/backend-api /app/backend-api
 COPY connectors/mt5/ /app/connectors/mt5/
+COPY connectors/mt4/ /app/connectors/mt4/
 EXPOSE 8080
 ENTRYPOINT ["/app/backend-api"]

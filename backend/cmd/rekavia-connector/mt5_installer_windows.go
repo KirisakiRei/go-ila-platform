@@ -61,6 +61,7 @@ type processEntry32W struct {
 
 type MT5TerminalInfo struct {
 	ID             string `json:"id"`
+	Platform       string `json:"platform,omitempty"` // "mt5" | "mt4"
 	Name           string `json:"name"`
 	InstallDir     string `json:"install_dir"`
 	DataDir        string `json:"data_dir"`
@@ -81,6 +82,7 @@ type MT5DiscoverResult struct {
 }
 
 type MT5InstallPayload struct {
+	Platform       string `json:"platform,omitempty"` // "mt5" (default) | "mt4"
 	DataDir        string `json:"data_dir"`
 	InstallDir     string `json:"install_dir"`
 	Portable       bool   `json:"portable"`
@@ -106,9 +108,43 @@ type MT5InstallResult struct {
 	Message    string `json:"message,omitempty"`
 }
 
-// DiscoverMT5Terminals memindai semua instalasi MetaTrader 5 standar di Windows
-// dari %APPDATA%\MetaQuotes\Terminal\*.
+func normalizeMetaTraderPlatform(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), "mt4") {
+		return "mt4"
+	}
+	return "mt5"
+}
+
+func metaTraderExeName(platform string) string {
+	if normalizeMetaTraderPlatform(platform) == "mt4" {
+		return "terminal.exe"
+	}
+	return "terminal64.exe"
+}
+
+func metaTraderDisplayName(platform string) string {
+	if normalizeMetaTraderPlatform(platform) == "mt4" {
+		return "MetaTrader 4"
+	}
+	return "MetaTrader 5"
+}
+
+// DiscoverMT5Terminals memindai semua instalasi MetaTrader 5 standar di Windows.
 func DiscoverMT5Terminals() MT5DiscoverResult {
+	return DiscoverMetaTraderTerminals("mt5")
+}
+
+// DiscoverMT4Terminals memindai semua instalasi MetaTrader 4 standar di Windows.
+func DiscoverMT4Terminals() MT5DiscoverResult {
+	return DiscoverMetaTraderTerminals("mt4")
+}
+
+// DiscoverMetaTraderTerminals memindai semua instalasi MetaTrader (MT5/MT4) standar di Windows
+// dari %APPDATA%\MetaQuotes\Terminal\*.
+func DiscoverMetaTraderTerminals(platform string) MT5DiscoverResult {
+	plat := normalizeMetaTraderPlatform(platform)
+	exeName := metaTraderExeName(plat)
+
 	appData := strings.TrimSpace(os.Getenv("APPDATA"))
 	if appData == "" {
 		home, _ := os.UserHomeDir()
@@ -120,7 +156,7 @@ func DiscoverMT5Terminals() MT5DiscoverResult {
 		return MT5DiscoverResult{OK: true, Terminals: []MT5TerminalInfo{}}
 	}
 
-	runningByExe, _ := findRunningMT5Processes()
+	runningByExe, _ := findRunningMetaTraderProcesses(exeName)
 	terminals := make([]MT5TerminalInfo, 0, len(entries))
 
 	for _, entry := range entries {
@@ -141,12 +177,18 @@ func DiscoverMT5Terminals() MT5DiscoverResult {
 		if installDir == "" {
 			continue
 		}
-		exePath := filepath.Join(installDir, "terminal64.exe")
+		exePath := filepath.Join(installDir, exeName)
 		if info, err := os.Stat(exePath); err != nil || info.IsDir() {
 			continue
 		}
+		// Pastikan instalasi MT5 yang juga menyimpan file lain tidak salah masuk ke daftar MT4.
+		if plat == "mt4" {
+			if info64, err64 := os.Stat(filepath.Join(installDir, "terminal64.exe")); err64 == nil && !info64.IsDir() {
+				continue
+			}
+		}
 
-		term := buildMT5TerminalInfo(name, installDir, dataDir, false, runningByExe)
+		term := buildMetaTraderTerminalInfo(plat, name, installDir, dataDir, false, runningByExe)
 		terminals = append(terminals, term)
 	}
 
@@ -165,20 +207,38 @@ func DiscoverMT5Terminals() MT5DiscoverResult {
 }
 
 func InspectMT5Portable(dir string) (*MT5TerminalInfo, error) {
+	return InspectMetaTraderPortable(dir, "mt5")
+}
+
+func InspectMT4Portable(dir string) (*MT5TerminalInfo, error) {
+	return InspectMetaTraderPortable(dir, "mt4")
+}
+
+func InspectMetaTraderPortable(dir, platform string) (*MT5TerminalInfo, error) {
+	plat := normalizeMetaTraderPlatform(platform)
+	exeName := metaTraderExeName(plat)
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
-		return nil, errors.New("folder MT5 kosong")
+		return nil, fmt.Errorf("folder %s kosong", strings.ToUpper(plat))
 	}
-	exePath := filepath.Join(dir, "terminal64.exe")
+	exePath := filepath.Join(dir, exeName)
 	if info, err := os.Stat(exePath); err != nil || info.IsDir() {
-		return nil, errors.New("file terminal64.exe tidak ditemukan di folder tersebut")
+		return nil, fmt.Errorf("file %s tidak ditemukan di folder tersebut", exeName)
 	}
-	runningByExe, _ := findRunningMT5Processes()
-	term := buildMT5TerminalInfo("portable:"+strings.ToLower(dir), dir, dir, true, runningByExe)
+	if plat == "mt4" {
+		if info64, err64 := os.Stat(filepath.Join(dir, "terminal64.exe")); err64 == nil && !info64.IsDir() {
+			return nil, errors.New("folder tersebut berisi terminal64.exe (MetaTrader 5), bukan MetaTrader 4")
+		}
+	}
+	runningByExe, _ := findRunningMetaTraderProcesses(exeName)
+	term := buildMetaTraderTerminalInfo(plat, "portable:"+plat+":"+strings.ToLower(dir), dir, dir, true, runningByExe)
 	return &term, nil
 }
 
-func buildMT5TerminalInfo(id, installDir, dataDir string, portable bool, runningByExe map[string][]uint32) MT5TerminalInfo {
+func buildMetaTraderTerminalInfo(platform, id, installDir, dataDir string, portable bool, runningByExe map[string][]uint32) MT5TerminalInfo {
+	plat := normalizeMetaTraderPlatform(platform)
+	exeName := metaTraderExeName(plat)
+
 	login, server, expertsEnabled := "", "", false
 	profileName := "Default"
 	if rawIni, err := os.ReadFile(filepath.Join(dataDir, "config", "common.ini")); err == nil {
@@ -189,20 +249,32 @@ func buildMT5TerminalInfo(id, installDir, dataDir string, portable bool, running
 		}
 	}
 
-	_, eaErrNew := os.Stat(filepath.Join(dataDir, "MQL5", "Experts", "ILAConnector.ex5"))
-	_, eaErrOld := os.Stat(filepath.Join(dataDir, "MQL5", "Experts", "RekaviaConnector.ex5"))
-	eaInstalled := eaErrNew == nil || eaErrOld == nil
+	eaInstalled := false
+	if plat == "mt4" {
+		_, err4 := os.Stat(filepath.Join(dataDir, "MQL4", "Experts", "ILAConnector.ex4"))
+		eaInstalled = err4 == nil
+	} else {
+		_, eaErrNew := os.Stat(filepath.Join(dataDir, "MQL5", "Experts", "ILAConnector.ex5"))
+		_, eaErrOld := os.Stat(filepath.Join(dataDir, "MQL5", "Experts", "RekaviaConnector.ex5"))
+		eaInstalled = eaErrNew == nil || eaErrOld == nil
+	}
 
-	exeNorm := strings.ToLower(filepath.Clean(filepath.Join(installDir, "terminal64.exe")))
+	exeNorm := strings.ToLower(filepath.Clean(filepath.Join(installDir, exeName)))
 	running := len(runningByExe[exeNorm]) > 0
 
 	label := filepath.Base(filepath.Clean(installDir))
 	if label == "" || label == "." {
-		label = "MetaTrader 5"
+		label = metaTraderDisplayName(plat)
+	}
+
+	defaultSym := detectMT5ChartSymbol(dataDir, profileName)
+	if plat == "mt4" {
+		defaultSym = detectMT4ChartSymbol(dataDir, profileName)
 	}
 
 	return MT5TerminalInfo{
 		ID:             id,
+		Platform:       plat,
 		Name:           label,
 		InstallDir:     installDir,
 		DataDir:        dataDir,
@@ -213,15 +285,26 @@ func buildMT5TerminalInfo(id, installDir, dataDir string, portable bool, running
 		ExpertsEnabled: expertsEnabled,
 		EAInstalled:    eaInstalled,
 		Running:        running,
-		DefaultSymbol:  detectMT5ChartSymbol(dataDir, profileName),
+		DefaultSymbol:  defaultSym,
 	}
 }
 
 // BrowseMT5Folder membuka dialog pilih folder native Windows untuk mencari MT5 portable.
 func BrowseMT5Folder() (string, bool, error) {
+	return BrowseMetaTraderFolder("mt5")
+}
+
+// BrowseMT4Folder membuka dialog pilih folder native Windows untuk mencari MT4 portable.
+func BrowseMT4Folder() (string, bool, error) {
+	return BrowseMetaTraderFolder("mt4")
+}
+
+func BrowseMetaTraderFolder(platform string) (string, bool, error) {
+	plat := normalizeMetaTraderPlatform(platform)
+	desc := fmt.Sprintf("Pilih folder instalasi %s (yang berisi %s)", metaTraderDisplayName(plat), metaTraderExeName(plat))
 	psScript := `Add-Type -AssemblyName System.Windows.Forms; ` +
 		`$d = New-Object System.Windows.Forms.FolderBrowserDialog; ` +
-		`$d.Description = 'Pilih folder instalasi MetaTrader 5 (yang berisi terminal64.exe)'; ` +
+		`$d.Description = '` + desc + `'; ` +
 		`$d.ShowNewFolderButton = $false; ` +
 		`if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }`
 
@@ -238,25 +321,44 @@ func BrowseMT5Folder() (string, bool, error) {
 	return chosen, false, nil
 }
 
-// InstallMT5EA mengunduh RekaviaConnector.ex5, menulis preset .set dan startup config,
-// mengaktifkan Algo Trading pada common.ini tanpa menyentuh WebRequestUrl terenkripsi,
-// lalu membuka ulang MetaTrader 5 dengan EA sudah menempel di chart.
+// InstallMT5EA mempertahankan kompatibilitas pemanggil lama untuk memasang EA MT5.
 func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string) MT5InstallResult {
+	req.Platform = normalizeMetaTraderPlatform(req.Platform)
+	return InstallMetaTraderEA(ctx, req, allowedHost)
+}
+
+// InstallMetaTraderEA mengunduh ILAConnector (.ex5/.ex4), menulis preset .set dan profil chart,
+// mengaktifkan Algo Trading pada common.ini tanpa merusak WebRequestUrl terenkripsi,
+// lalu membuka ulang MetaTrader (MT5 atau MT4) dengan EA sudah menempel permanen di chart.
+func InstallMetaTraderEA(ctx context.Context, req MT5InstallPayload, allowedHost string) MT5InstallResult {
+	plat := normalizeMetaTraderPlatform(req.Platform)
+	isMT4 := plat == "mt4"
+	termDisplay := metaTraderDisplayName(plat)
+	exeName := metaTraderExeName(plat)
+	mqlRoot := "MQL5"
+	eaFileName := "ILAConnector.ex5"
+	eaArtifact := "mt5-ea"
+	if isMT4 {
+		mqlRoot = "MQL4"
+		eaFileName = "ILAConnector.ex4"
+		eaArtifact = "mt4-ea"
+	}
+
 	installDir := strings.TrimSpace(req.InstallDir)
 	dataDir := strings.TrimSpace(req.DataDir)
 	if dataDir == "" {
 		dataDir = installDir
 	}
 	if installDir == "" || dataDir == "" {
-		return MT5InstallResult{OK: false, Error: "Folder MetaTrader 5 belum dipilih."}
+		return MT5InstallResult{OK: false, Error: "Folder " + termDisplay + " belum dipilih."}
 	}
-	exePath := filepath.Join(installDir, "terminal64.exe")
+	exePath := filepath.Join(installDir, exeName)
 	if info, err := os.Stat(exePath); err != nil || info.IsDir() {
-		return MT5InstallResult{OK: false, Error: "File terminal64.exe tidak ditemukan di " + installDir}
+		return MT5InstallResult{OK: false, Error: "File " + exeName + " tidak ditemukan di " + installDir}
 	}
 	token := strings.TrimSpace(req.ConnectorToken)
 	if len(token) < 10 {
-		return MT5InstallResult{OK: false, Error: "Token konektor MT5 kosong atau tidak valid."}
+		return MT5InstallResult{OK: false, Error: "Token konektor " + strings.ToUpper(plat) + " kosong atau tidak valid."}
 	}
 	serverURL := strings.TrimRight(strings.TrimSpace(req.ServerURL), "/")
 	trimmedServer := strings.TrimRight(strings.TrimSpace(serverURL), "/")
@@ -270,38 +372,41 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		return MT5InstallResult{OK: false, Error: "URL server tidak tepercaya."}
 	}
 
-	// 1. Unduh RekaviaConnector.ex5 ke berkas staging terlebih dahulu agar jika
-	// unduhan/token gagal, MT5 milik pengguna tidak ikut ditutup sia-sia.
-	expertsDir := filepath.Join(dataDir, "MQL5", "Experts")
+	// 1. Unduh EA terkompilasi ke berkas staging terlebih dahulu agar jika gagal, terminal tidak ditutup sia-sia.
+	expertsDir := filepath.Join(dataDir, mqlRoot, "Experts")
 	if err := os.MkdirAll(expertsDir, 0o755); err != nil {
-		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder MQL5\\Experts. Pastikan izin folder MetaTrader 5 tidak dibatasi lalu coba lagi."}
+		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder " + mqlRoot + "\\Experts. Pastikan izin folder " + termDisplay + " tidak dibatasi lalu coba lagi."}
 	}
-	eaDst := filepath.Join(expertsDir, "ILAConnector.ex5")
+	eaDst := filepath.Join(expertsDir, eaFileName)
 	eaStage := eaDst + ".stage"
 	defer os.Remove(eaStage)
-	if err := downloadMT5CompiledEA(ctx, serverURL+"/api/v1/connectors/downloads/mt5-ea", token, eaStage); err != nil {
+	if err := downloadCompiledMetaTraderEA(ctx, serverURL+"/api/v1/connectors/downloads/"+eaArtifact, token, eaStage, eaFileName); err != nil {
 		if strings.Contains(err.Error(), "HTTP 401") {
 			return MT5InstallResult{OK: false, Error: "Token konektor tidak valid atau kedaluwarsa. Muat ulang halaman akun lalu coba lagi."}
+		}
+		if strings.Contains(err.Error(), "belum tersedia di server") {
+			return MT5InstallResult{OK: false, Error: err.Error()}
 		}
 		return MT5InstallResult{OK: false, Error: "Gagal mengunduh berkas EA dari server ILA Platform. Periksa koneksi internet lalu coba lagi."}
 	}
 
 	// 2. Siapkan folder preset & config dan baca info login/profil aktif sebelum restart.
-	presetsDir := filepath.Join(dataDir, "MQL5", "Presets")
+	presetsDir := filepath.Join(dataDir, mqlRoot, "Presets")
 	if err := os.MkdirAll(presetsDir, 0o755); err != nil {
-		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder MQL5\\Presets. Pastikan izin folder MetaTrader 5 tidak dibatasi lalu coba lagi."}
+		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder " + mqlRoot + "\\Presets. Pastikan izin folder " + termDisplay + " tidak dibatasi lalu coba lagi."}
 	}
 	shortID := sanitizeMT5ShortID(req.AccountID)
 	presetName := "ILA_" + shortID + ".set"
 	presetPath := filepath.Join(presetsDir, presetName)
 	setContent := fmt.Sprintf(
-		"; ILA Platform MT5 Auto Config (%s)\r\n"+
+		"; ILA Platform %s Auto Config (%s)\r\n"+
 			"InpConnectorToken=%s\r\n"+
 			"InpServerURL=%s\r\n"+
 			"InpMagicNumber=%d\r\n"+
 			"InpMaxJitterMs=1500\r\n"+
 			"InpAllowCustomPrefixSuffix=true\r\n"+
 			"InpAutoLocalBridge=true\r\n",
+		strings.ToUpper(plat),
 		strings.TrimSpace(req.AccountLabel),
 		token,
 		serverURL,
@@ -310,7 +415,7 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 
 	configDir := filepath.Join(dataDir, "config")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder konfigurasi MT5. Pastikan izin folder tidak dibatasi lalu coba lagi."}
+		return MT5InstallResult{OK: false, Error: "Gagal menyiapkan folder konfigurasi " + termDisplay + ". Pastikan izin folder tidak dibatasi lalu coba lagi."}
 	}
 	login, server, profileName := "", "", "Default"
 	commonIniPath := filepath.Join(configDir, "common.ini")
@@ -334,64 +439,83 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 				return errors.New("Gagal menyiapkan berkas EA sementara. Silakan coba pasang ulang.")
 			}
 			if wErr := os.WriteFile(eaDst, rawEA, 0o644); wErr != nil {
-				return errors.New("Gagal memasang berkas ILAConnector.ex5. Tutup MetaTrader 5 atau periksa antivirus lalu coba lagi.")
+				return errors.New("Gagal memasang berkas " + eaFileName + ". Tutup " + termDisplay + " atau periksa antivirus lalu coba lagi.")
 			}
 			_ = os.Remove(eaStage)
 		}
-		if err := os.WriteFile(presetPath, encodeUTF16LEBOM(setContent), 0o600); err != nil {
-			return errors.New("Gagal menulis berkas konfigurasi preset MT5. Periksa izin folder lalu coba lagi.")
+		presetBytes := encodeUTF16LEBOM(setContent)
+		if isMT4 {
+			presetBytes = []byte(setContent)
+		}
+		if err := os.WriteFile(presetPath, presetBytes, 0o600); err != nil {
+			return errors.New("Gagal menulis berkas konfigurasi preset " + strings.ToUpper(plat) + ". Periksa izin folder lalu coba lagi.")
 		}
 		return nil
+	}
+
+	upsertChart := func(sym string) error {
+		if isMT4 {
+			return upsertPermanentMT4Chart(dataDir, profileName, sym, token, serverURL, req.MagicNumber)
+		}
+		return upsertPermanentMT5Chart(dataDir, profileName, sym, token, serverURL, req.MagicNumber)
+	}
+
+	detectSymbol := func() string {
+		if isMT4 {
+			return detectMT4ChartSymbol(dataDir, profileName)
+		}
+		return detectMT5ChartSymbol(dataDir, profileName)
 	}
 
 	restarted := false
 	symbol := ""
 	if shouldRestart {
-		// 3. Tutup MT5 secara halus (WM_CLOSE) terlebih dahulu sebelum menimpa .ex5,
-		// common.ini, maupun profil chart agar MT5 tidak menimpa balik saat keluar.
+		// 3. Tutup terminal secara halus (WM_CLOSE) sebelum menimpa EA, common.ini, & profil chart.
 		exeNorm := strings.ToLower(filepath.Clean(exePath))
-		runningByExe, unreadableMT5 := findRunningMT5Processes()
+		runningByExe, unreadableTerm := findRunningMetaTraderProcesses(exeName)
 		if pids := runningByExe[exeNorm]; len(pids) > 0 {
 			if !gracefulCloseProcesses(pids, 8*time.Second) {
 				return MT5InstallResult{
 					OK:    false,
-					Error: "MetaTrader 5 tidak merespons penutupan otomatis. Tutup MT5 secara manual lalu klik Pasang lagi.",
+					Error: termDisplay + " tidak merespons penutupan otomatis. Tutup " + termDisplay + " secara manual lalu klik Pasang lagi.",
 				}
 			}
-			// Beri jeda agar MT5 selesai flush profil chart & common.ini ke disk.
 			time.Sleep(800 * time.Millisecond)
-		} else if unreadableMT5 > 0 {
+		} else if unreadableTerm > 0 {
 			return MT5InstallResult{
 				OK:    false,
-				Error: "MetaTrader 5 masih berjalan (kemungkinan dibuka sebagai Administrator). Tutup MetaTrader 5 secara manual lalu klik Pasang lagi.",
+				Error: termDisplay + " masih berjalan (kemungkinan dibuka sebagai Administrator). Tutup " + termDisplay + " secara manual lalu klik Pasang lagi.",
 			}
 		}
 
-		// 4. Pasang berkas .ex5 dan preset .set saat MT5 sudah benar-benar berhenti.
+		// 4. Pasang berkas EA dan preset .set saat terminal sudah benar-benar berhenti.
 		if err := commitEAAndPreset(); err != nil {
 			return MT5InstallResult{OK: false, Error: err.Error()}
 		}
 
-		// 5. Pastikan Algo Trading aktif pada common.ini tanpa merusak baris lain (termasuk WebRequestUrl hex).
+		// 5. Pastikan AutoTrading / Algo Trading aktif pada common.ini sambil menjaga encoding asli file.
 		if rawCommon, err := os.ReadFile(commonIniPath); err == nil {
-			updated := ensureCommonIniExpertsEnabled(decodeTextAuto(rawCommon))
-			_ = os.WriteFile(commonIniPath, encodeUTF16LEBOM(updated), 0o644)
+			updated := ensureCommonIniExpertsEnabledForPlatform(decodeTextAuto(rawCommon), isMT4)
+			encoded := encodeUTF16LEBOM(updated)
+			if isMT4 && !isUTF16LEBytes(rawCommon) {
+				encoded = []byte(updated)
+			}
+			_ = os.WriteFile(commonIniPath, encoded, 0o644)
 			login, server, _ = parseCommonIni(updated)
 			if p := parseCommonIniProfile(updated); p != "" {
 				profileName = p
 			}
 		}
 
-		// 6. Pilih simbol chart yang pasti valid di profil aktif setelah MT5 selesai flush.
-		symbol = detectMT5ChartSymbol(dataDir, profileName)
+		// 6. Pilih simbol chart yang valid di profil aktif setelah terminal selesai flush.
+		symbol = detectSymbol()
 
-		// 7. Sematkan EA secara PERMANEN ke profil chart aktif (MQL5\Profiles\Charts\<ProfileLast>\)
-		// agar tetap menempel walau MT5 ditutup dan dibuka biasa dari shortcut Windows.
-		if err := upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL, req.MagicNumber); err != nil {
-			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart MT5. Pastikan MetaTrader 5 sudah tertutup lalu coba lagi."}
+		// 7. Sematkan EA secara permanen ke profil chart aktif.
+		if err := upsertChart(symbol); err != nil {
+			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart " + termDisplay + ". Pastikan " + termDisplay + " sudah tertutup lalu coba lagi."}
 		}
 
-		// 8. Jalankan ulang MT5 secara normal (tanpa /config: sementara) agar langsung memuat profil permanen.
+		// 8. Jalankan ulang terminal secara normal agar langsung memuat profil permanen.
 		var args []string
 		if req.Portable {
 			args = append(args, "/portable")
@@ -399,24 +523,24 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 		cmd := exec.Command(exePath, args...)
 		cmd.Dir = installDir
 		if err := cmd.Start(); err != nil {
-			return MT5InstallResult{OK: false, Error: "EA sudah terpasang, tetapi MetaTrader 5 gagal dibuka otomatis. Silakan buka MetaTrader 5 secara manual."}
+			return MT5InstallResult{OK: false, Error: "EA sudah terpasang, tetapi " + termDisplay + " gagal dibuka otomatis. Silakan buka " + termDisplay + " secara manual."}
 		}
 		restarted = true
 	} else {
 		if err := commitEAAndPreset(); err != nil {
 			return MT5InstallResult{OK: false, Error: err.Error()}
 		}
-		symbol = detectMT5ChartSymbol(dataDir, profileName)
-		if err := upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL, req.MagicNumber); err != nil {
-			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart MT5. Pastikan MetaTrader 5 sudah tertutup lalu coba lagi."}
+		symbol = detectSymbol()
+		if err := upsertChart(symbol); err != nil {
+			return MT5InstallResult{OK: false, Error: "Gagal memasang EA permanen ke profil chart " + termDisplay + ". Pastikan " + termDisplay + " sudah tertutup lalu coba lagi."}
 		}
 	}
 
 	brokerName := filepath.Base(filepath.Clean(installDir))
 	hasLogin := login != "" && login != "0"
-	msg := "EA terpasang permanen di profil chart dan MetaTrader 5 dibuka ulang dengan Algo Trading aktif."
+	msg := "EA terpasang permanen di profil chart dan " + termDisplay + " dibuka ulang dengan AutoTrading aktif."
 	if !hasLogin {
-		msg = "EA terpasang permanen di MT5. Silakan login ke akun broker di MT5 agar koneksi menjadi hijau."
+		msg = "EA terpasang permanen di " + termDisplay + ". Silakan login ke akun broker agar koneksi menjadi hijau."
 	}
 
 	return MT5InstallResult{
@@ -433,6 +557,10 @@ func InstallMT5EA(ctx context.Context, req MT5InstallPayload, allowedHost string
 }
 
 func downloadMT5CompiledEA(ctx context.Context, downloadURL, bearerToken, dstPath string) error {
+	return downloadCompiledMetaTraderEA(ctx, downloadURL, bearerToken, dstPath, "ILAConnector.ex5")
+}
+
+func downloadCompiledMetaTraderEA(ctx context.Context, downloadURL, bearerToken, dstPath, expectedFileName string) error {
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -463,10 +591,10 @@ func downloadMT5CompiledEA(ctx context.Context, downloadURL, bearerToken, dstPat
 	if len(data) < 4096 {
 		return errors.New("file EA yang diunduh terlalu kecil atau belum tersedia")
 	}
-	// Pastikan yang diunduh adalah binary .ex5, bukan teks sumber .mq5 atau halaman HTML.
+	// Pastikan yang diunduh adalah binary terkompilasi (.ex5/.ex4), bukan source .mq5/.mq4 atau HTML.
 	head := strings.TrimSpace(string(data[:minInt(len(data), 128)]))
 	if strings.HasPrefix(head, "//+") || strings.HasPrefix(strings.ToLower(head), "<!doctype") || strings.HasPrefix(strings.ToLower(head), "<html") {
-		return errors.New("file binary ILAConnector.ex5 belum tersedia di server (masih berupa source .mq5)")
+		return fmt.Errorf("file binary %s belum tersedia di server (masih berupa source code)", expectedFileName)
 	}
 
 	tmp := dstPath + ".tmp"
@@ -478,6 +606,72 @@ func downloadMT5CompiledEA(ctx context.Context, downloadURL, bearerToken, dstPat
 		return fmt.Errorf("gagal mengganti file EA: %w", err)
 	}
 	return nil
+}
+
+func detectMT4ChartSymbol(dataDir, profileName string) string {
+	candidates := make([]string, 0, 2)
+	if p := strings.TrimSpace(profileName); p != "" && !strings.EqualFold(p, "Default") {
+		candidates = append(candidates, p)
+	}
+	candidates = append(candidates, "default")
+	candidates = append(candidates, "Default")
+
+	for _, prof := range candidates {
+		chartsDir := filepath.Join(dataDir, "profiles", prof)
+		if sym := detectSymbolInProfileDir(chartsDir); sym != "" {
+			return sym
+		}
+	}
+	if sym := detectSymbolFromMT4History(dataDir); sym != "" {
+		return sym
+	}
+	return "EURUSD"
+}
+
+func detectSymbolFromMT4History(dataDir string) string {
+	histDir := filepath.Join(dataDir, "history")
+	servers, err := os.ReadDir(histDir)
+	if err != nil {
+		return ""
+	}
+	seen := make(map[string]struct{})
+	var allSyms []string
+	for _, srv := range servers {
+		if !srv.IsDir() {
+			continue
+		}
+		entries, readErr := os.ReadDir(filepath.Join(histDir, srv.Name()))
+		if readErr != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".hst") {
+				continue
+			}
+			base := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
+			// File history MT4 berformat <SYMBOL><PERIOD>.hst (mis. EURUSD15.hst, XAUUSDm60.hst).
+			base = strings.TrimRight(base, "0123456789")
+			base = strings.TrimSpace(base)
+			if len(base) >= 3 && len(base) <= 24 {
+				if _, ok := seen[base]; !ok {
+					seen[base] = struct{}{}
+					allSyms = append(allSyms, base)
+				}
+			}
+		}
+	}
+	if len(allSyms) == 0 {
+		return ""
+	}
+	sort.Strings(allSyms)
+	for _, pref := range []string{"EURUSD", "XAUUSD", "GBPUSD", "USDJPY", "BTCUSD"} {
+		for _, s := range allSyms {
+			if strings.HasPrefix(strings.ToUpper(s), pref) {
+				return s
+			}
+		}
+	}
+	return allSyms[0]
 }
 
 func detectMT5ChartSymbol(dataDir, profileName string) string {
@@ -837,6 +1031,175 @@ func upsertPermanentMT5Chart(dataDir, profileName, symbol, token, serverURL stri
 	return nil
 }
 
+func buildMT4ExpertBlock(token, serverURL string, magicNumber int64) string {
+	// flags=337: Allow live trading + Long & Short aktif, Allow DLL imports nonaktif.
+	return fmt.Sprintf(
+		"<expert>\r\n"+
+			"name=ILAConnector\r\n"+
+			"flags=337\r\n"+
+			"window_num=0\r\n"+
+			"<inputs>\r\n"+
+			"InpConnectorToken=%s\r\n"+
+			"InpServerURL=%s\r\n"+
+			"InpMagicNumber=%d\r\n"+
+			"InpMaxJitterMs=1500\r\n"+
+			"InpAllowCustomPrefixSuffix=true\r\n"+
+			"InpAutoLocalBridge=true\r\n"+
+			"</inputs>\r\n"+
+			"</expert>",
+		strings.TrimSpace(token),
+		strings.TrimRight(strings.TrimSpace(serverURL), "/"),
+		magicNumber,
+	)
+}
+
+func buildPermanentMT4ChartContent(symbol, token, serverURL string, magicNumber int64) string {
+	chartID := time.Now().UTC().UnixNano() / 100
+	expertBlock := buildMT4ExpertBlock(token, serverURL, magicNumber)
+	return fmt.Sprintf(
+		"<chart>\r\n"+
+			"id=%d\r\n"+
+			"symbol=%s\r\n"+
+			"period=15\r\n"+
+			"leftpos=0\r\n"+
+			"digits=5\r\n"+
+			"scale=8\r\n"+
+			"graph=1\r\n"+
+			"fore=0\r\n"+
+			"grid=1\r\n"+
+			"volume=0\r\n"+
+			"scroll=1\r\n"+
+			"shift=1\r\n"+
+			"ohlc=1\r\n"+
+			"askline=1\r\n"+
+			"days=0\r\n"+
+			"descriptions=0\r\n"+
+			"shift_size=20\r\n"+
+			"fixed_pos=0\r\n"+
+			"window_left=0\r\n"+
+			"window_top=0\r\n"+
+			"window_right=960\r\n"+
+			"window_bottom=540\r\n"+
+			"window_type=3\r\n"+
+			"background_color=0\r\n"+
+			"foreground_color=16777215\r\n"+
+			"barup_color=65280\r\n"+
+			"bardown_color=65280\r\n"+
+			"bullcandle_color=0\r\n"+
+			"bearcandle_color=16777215\r\n"+
+			"chartline_color=65280\r\n"+
+			"volumes_color=3329330\r\n"+
+			"grid_color=10061943\r\n"+
+			"askline_color=255\r\n"+
+			"stops_color=255\r\n"+
+			"<window>\r\n"+
+			"height=100\r\n"+
+			"<indicator>\r\n"+
+			"name=main\r\n"+
+			"</indicator>\r\n"+
+			"</window>\r\n"+
+			"%s\r\n"+
+			"</chart>\r\n",
+		chartID,
+		symbol,
+		expertBlock,
+	)
+}
+
+// upsertPermanentMT4Chart memasang atau memperbarui chart ILAConnector di profiles\<profileName>\
+// beserta order.wnd menggunakan format teks 8-bit/ANSI standar MetaTrader 4.
+func upsertPermanentMT4Chart(dataDir, profileName, symbol, token, serverURL string, magicNumber int64) error {
+	if strings.TrimSpace(profileName) == "" {
+		profileName = "default"
+	}
+	profileDir := filepath.Join(dataDir, "profiles", profileName)
+	if err := os.MkdirAll(profileDir, 0o755); err != nil {
+		return err
+	}
+
+	expertBlock := buildMT4ExpertBlock(token, serverURL, magicNumber)
+
+	entries, err := os.ReadDir(profileDir)
+	if err != nil {
+		return err
+	}
+
+	existingNames := make(map[string]bool)
+	existingILAFile := ""
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		lower := strings.ToLower(name)
+		if !strings.HasSuffix(lower, ".chr") {
+			continue
+		}
+		existingNames[lower] = true
+		raw, readErr := os.ReadFile(filepath.Join(profileDir, name))
+		if readErr != nil {
+			continue
+		}
+		txt := decodeTextAuto(raw)
+		lowerTxt := strings.ToLower(txt)
+		if strings.Contains(lowerTxt, "name=ilaconnector") {
+			existingILAFile = name
+			updated := replaceOrAppendExpertBlock(txt, expertBlock)
+			if strings.TrimSpace(symbol) != "" && !strings.EqualFold(symbol, "EURUSD") &&
+				(strings.Contains(strings.ToLower(updated), "symbol=eurusd\n") ||
+					strings.Contains(strings.ToLower(updated), "symbol=eurusd\r\n")) {
+				updated = replaceChartSymbolLine(updated, symbol)
+			}
+			if err := os.WriteFile(filepath.Join(profileDir, name), []byte(updated), 0o600); err != nil {
+				return err
+			}
+			break
+		}
+	}
+
+	targetFile := existingILAFile
+	if targetFile == "" {
+		for idx := 1; idx <= 99; idx++ {
+			candidate := fmt.Sprintf("chart%02d.chr", idx)
+			if !existingNames[strings.ToLower(candidate)] {
+				targetFile = candidate
+				break
+			}
+		}
+		if targetFile == "" {
+			targetFile = "chart99.chr"
+		}
+		content := buildPermanentMT4ChartContent(symbol, token, serverURL, magicNumber)
+		if err := os.WriteFile(filepath.Join(profileDir, targetFile), []byte(content), 0o600); err != nil {
+			return err
+		}
+	}
+
+	orderPath := filepath.Join(profileDir, "order.wnd")
+	var orderLines []string
+	foundInOrder := false
+	if rawOrder, err := os.ReadFile(orderPath); err == nil {
+		for _, line := range strings.Split(strings.ReplaceAll(decodeTextAuto(rawOrder), "\r\n", "\n"), "\n") {
+			t := strings.TrimSpace(line)
+			if t == "" {
+				continue
+			}
+			if strings.EqualFold(t, targetFile) {
+				foundInOrder = true
+			}
+			orderLines = append(orderLines, t)
+		}
+	}
+	if !foundInOrder {
+		orderLines = append(orderLines, targetFile)
+		orderText := strings.Join(orderLines, "\r\n") + "\r\n"
+		if err := os.WriteFile(orderPath, []byte(orderText), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func replaceChartSymbolLine(content, newSymbol string) string {
 	normalized := strings.ReplaceAll(content, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
@@ -886,20 +1249,29 @@ func parseCommonIni(content string) (login, server string, expertsEnabled bool) 
 // saat pindah akun/profil (Account=0, Profile=0) pada section [Experts] sambil
 // mempertahankan seluruh baris lain (termasuk WebRequestUrl terenkripsi) utuh.
 func ensureCommonIniExpertsEnabled(content string) string {
+	return ensureCommonIniExpertsEnabledForPlatform(content, false)
+}
+
+func ensureCommonIniExpertsEnabledForPlatform(content string, includeMT4LiveTrading bool) string {
 	normalized := strings.ReplaceAll(content, "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
-	out := make([]string, 0, len(lines)+6)
+	out := make([]string, 0, len(lines)+8)
 
 	inExperts := false
 	foundExperts := false
 	wroteEnabled := false
 	wroteAccount := false
 	wroteProfile := false
+	wroteAllowLive := false
 
 	flushMissing := func() {
 		if !wroteEnabled {
 			out = append(out, "Enabled=1")
 			wroteEnabled = true
+		}
+		if includeMT4LiveTrading && !wroteAllowLive {
+			out = append(out, "AllowLiveTrading=1")
+			wroteAllowLive = true
 		}
 		if !wroteAccount {
 			out = append(out, "Account=0")
@@ -934,6 +1306,12 @@ func ensureCommonIniExpertsEnabled(content string) string {
 					out = append(out, "Enabled=1")
 					wroteEnabled = true
 					continue
+				case "allowlivetrading":
+					if includeMT4LiveTrading {
+						out = append(out, "AllowLiveTrading=1")
+						wroteAllowLive = true
+						continue
+					}
 				case "account":
 					out = append(out, "Account=0")
 					wroteAccount = true
@@ -954,10 +1332,31 @@ func ensureCommonIniExpertsEnabled(content string) string {
 		if len(out) > 0 && strings.TrimSpace(out[len(out)-1]) != "" {
 			out = append(out, "")
 		}
-		out = append(out, "[Experts]", "Enabled=1", "Account=0", "Profile=0")
+		if includeMT4LiveTrading {
+			out = append(out, "[Experts]", "Enabled=1", "AllowLiveTrading=1", "Account=0", "Profile=0")
+		} else {
+			out = append(out, "[Experts]", "Enabled=1", "Account=0", "Profile=0")
+		}
 	}
 
 	return strings.Join(out, "\r\n")
+}
+
+func isUTF16LEBytes(raw []byte) bool {
+	if len(raw) >= 2 && raw[0] == 0xFF && raw[1] == 0xFE {
+		return true
+	}
+	if len(raw) >= 4 && len(raw)%2 == 0 {
+		nullOdd := 0
+		sample := minInt(len(raw), 64)
+		for i := 1; i < sample; i += 2 {
+			if raw[i] == 0 {
+				nullOdd++
+			}
+		}
+		return nullOdd >= sample/4
+	}
+	return false
 }
 
 func decodeTextAuto(raw []byte) string {
@@ -1028,9 +1427,15 @@ func minInt(a, b int) int {
 	return b
 }
 
-// findRunningMT5Processes memetakan path lengkap terminal64.exe (lowercase) -> daftar PID,
-// serta menghitung proses terminal64.exe yang gagal dibaca path-nya (mis. berjalan sebagai Admin).
+// findRunningMT5Processes memetakan path lengkap terminal64.exe (lowercase) -> daftar PID.
 func findRunningMT5Processes() (map[string][]uint32, int) {
+	return findRunningMetaTraderProcesses("terminal64.exe")
+}
+
+// findRunningMetaTraderProcesses memetakan path lengkap executable MetaTrader (terminal64.exe atau terminal.exe) -> daftar PID,
+// serta menghitung proses yang gagal dibaca path-nya (mis. berjalan sebagai Admin).
+func findRunningMetaTraderProcesses(targetExe string) (map[string][]uint32, int) {
+	want := strings.ToLower(strings.TrimSpace(targetExe))
 	out := make(map[string][]uint32)
 	unreadable := 0
 	snap, _, _ := procCreateToolhelp32Snap.Call(th32csSnapProcess, 0)
@@ -1044,7 +1449,7 @@ func findRunningMT5Processes() (map[string][]uint32, int) {
 	r, _, _ := procProcess32FirstW.Call(snap, uintptr(unsafe.Pointer(&pe)))
 	for r != 0 {
 		exeName := strings.ToLower(syscall.UTF16ToString(pe.szExeFile[:]))
-		if exeName == "terminal64.exe" {
+		if exeName == want {
 			if fullPath := queryProcessImagePath(pe.th32ProcessID); fullPath != "" {
 				norm := strings.ToLower(filepath.Clean(fullPath))
 				out[norm] = append(out[norm], pe.th32ProcessID)
@@ -1155,8 +1560,8 @@ func launchMT5Minimized(exePath, installDir string, portable bool) error {
 	return nil
 }
 
-// autoLaunchConfiguredMT5 menjalankan semua terminal MT5 yang toggle auto-launch-nya aktif
-// apabila proses terminal64.exe pada path tersebut belum berjalan.
+// autoLaunchConfiguredMT5 menjalankan semua terminal MetaTrader (MT5/MT4) yang toggle auto-launch-nya aktif
+// apabila proses terminal64.exe / terminal.exe pada path tersebut belum berjalan.
 func autoLaunchConfiguredMT5(
 	entries []store.MT5AutoLaunchEntry,
 	runningByExe map[string][]uint32,
@@ -1166,7 +1571,11 @@ func autoLaunchConfiguredMT5(
 		return 0
 	}
 	if runningByExe == nil {
-		runningByExe, _ = findRunningMT5Processes()
+		runningByExe, _ = findRunningMetaTraderProcesses("terminal64.exe")
+		runningMT4, _ := findRunningMetaTraderProcesses("terminal.exe")
+		for k, v := range runningMT4 {
+			runningByExe[k] = append(runningByExe[k], v...)
+		}
 	}
 	if launcher == nil {
 		launcher = launchMT5Minimized
@@ -1181,7 +1590,7 @@ func autoLaunchConfiguredMT5(
 		if installDir == "" {
 			continue
 		}
-		exePath := filepath.Join(installDir, "terminal64.exe")
+		exePath := filepath.Join(installDir, metaTraderExeName(entry.Platform))
 		info, err := os.Stat(exePath)
 		if err != nil || info.IsDir() {
 			continue
@@ -1202,21 +1611,29 @@ func autoLaunchConfiguredMT5(
 	return count
 }
 
-// findMT5TerminalByAccountPreset mencari terminal MT5 lokal yang memiliki preset
-// ILA_<shortID>.set (atau Rekavia_<shortID>.set lama) agar akun MT5 tetap dapat menyalakan auto-launch tanpa pasang ulang.
+// findMT5TerminalByAccountPreset mencari terminal MT5 atau MT4 lokal yang memiliki preset
+// ILA_<shortID>.set agar akun tetap dapat menyalakan auto-launch tanpa pasang ulang.
 func findMT5TerminalByAccountPreset(accountID string) *MT5TerminalInfo {
 	shortID := sanitizeMT5ShortID(accountID)
 	presetCandidates := []string{"ILA_" + shortID + ".set", "Rekavia_" + shortID + ".set"}
-	res := DiscoverMT5Terminals()
-	for i := range res.Terminals {
-		term := res.Terminals[i]
-		if strings.TrimSpace(term.DataDir) == "" {
-			continue
-		}
-		for _, presetFile := range presetCandidates {
-			p := filepath.Join(term.DataDir, "MQL5", "Presets", presetFile)
-			if info, err := os.Stat(p); err == nil && !info.IsDir() {
-				return &term
+	for _, check := range []struct {
+		platform string
+		mqlRoot  string
+	}{
+		{platform: "mt5", mqlRoot: "MQL5"},
+		{platform: "mt4", mqlRoot: "MQL4"},
+	} {
+		res := DiscoverMetaTraderTerminals(check.platform)
+		for i := range res.Terminals {
+			term := res.Terminals[i]
+			if strings.TrimSpace(term.DataDir) == "" {
+				continue
+			}
+			for _, presetFile := range presetCandidates {
+				p := filepath.Join(term.DataDir, check.mqlRoot, "Presets", presetFile)
+				if info, err := os.Stat(p); err == nil && !info.IsDir() {
+					return &term
+				}
 			}
 		}
 	}

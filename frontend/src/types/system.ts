@@ -118,11 +118,12 @@ export type SystemOverview = {
   server_time_pair: { wib: string; ny: string }
 }
 
-export type ClientVersionType = 'desktop' | 'mt5_ea' | 'android'
+export type ClientVersionType = 'desktop' | 'mt5_ea' | 'mt4_ea' | 'android'
 
 export type ClientVersionLatest = {
   desktop_win: string
   mt5_ea: string
+  mt4_ea?: string
   android_apk: string
 }
 

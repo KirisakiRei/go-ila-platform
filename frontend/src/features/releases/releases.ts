@@ -25,6 +25,24 @@ export type ReleaseNote = {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.7',
+    date: '1 Jan 2027',
+    headline: 'Dukungan MetaTrader 4 (MT4) dengan pemasangan 1 klik lewat ILA Desktop Windows.',
+    autoOpen: true,
+    cta: {
+      label: 'Hubungkan Akun',
+      to: '/akun',
+    },
+    items: [
+      {
+        tag: 'new',
+        title: 'Dukungan MetaTrader 4 (MT4) — Pemasangan 1 Klik di ILA Desktop',
+        detail:
+          'Akun broker MetaTrader 4 kini bisa dihubungkan langsung dalam 1 klik lewat aplikasi ILA Desktop Windows (v1.5.0) atau pemasangan manual EA ILAConnector.ex4 dan preset .set, lengkap dengan manajemen risiko, Auto BE, dan Auto Partial Close.',
+      },
+    ],
+  },
+  {
     version: '2.6',
     date: '15 Des 2026',
     headline:

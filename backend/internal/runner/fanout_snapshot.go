@@ -161,7 +161,7 @@ func (s *Service) buildFanoutSnapshot(
 			seenAcc[acc.ID] = struct{}{}
 			accountIDs = append(accountIDs, acc.ID)
 			via := strings.TrimSpace(acc.ExecutionVia)
-			if acc.BrokerType == model.BrokerTypeMT5 || (via != "" && via != model.ExecutionViaCloud) {
+			if model.IsMetaTraderBrokerType(acc.BrokerType) || (via != "" && via != model.ExecutionViaCloud) {
 				connectorAccIDs = append(connectorAccIDs, acc.ID)
 			}
 		}

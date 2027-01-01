@@ -9,6 +9,7 @@ export const USER_STATUS_LABEL: Record<string, string> = {
 
 export const BROKER_TYPE_LABEL: Record<string, string> = {
   mt5: 'MT5',
+  mt4: 'MT4',
   oanda: 'OANDA',
   tradelocker: 'TradeLocker',
   binance_futures: 'Binance Futures',
@@ -24,6 +25,7 @@ export const EXECUTION_VIA_LABEL: Record<string, string> = {
 
 export const CONNECTOR_TYPE_LABEL: Record<string, string> = {
   mt5_ea: 'MT5 EA',
+  mt4_ea: 'MT4 EA',
   desktop: 'Desktop Windows',
   android: 'Android',
 }

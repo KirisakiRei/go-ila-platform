@@ -225,3 +225,64 @@ func TestAutoLaunchConfiguredMT5DeduplicatesAndSkipsRunning(t *testing.T) {
 		t.Fatalf("launched=%v (n=%d), want only [%s]", launched, n, exeA)
 	}
 }
+
+func TestUpsertPermanentMT4ChartAndDetectSymbolAndAutoLaunch(t *testing.T) {
+	tmp := t.TempDir()
+	profDir := filepath.Join(tmp, "profiles", "default")
+	histDir := filepath.Join(tmp, "history", "Exness-Real15")
+	if err := os.MkdirAll(profDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(histDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(histDir, "XAUUSDm15.hst"), []byte("hst"), 0o644)
+
+	if got := detectMT4ChartSymbol(tmp, "default"); got != "XAUUSDm" {
+		t.Fatalf("detectMT4ChartSymbol = %q, want XAUUSDm", got)
+	}
+
+	if err := upsertPermanentMT4Chart(tmp, "default", "XAUUSDm", "rkv_mt4_tok_1234", "https://api.ilatrading.com", 554433); err != nil {
+		t.Fatalf("upsertPermanentMT4Chart first: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(profDir, "chart01.chr"))
+	if err != nil {
+		t.Fatalf("read chart01.chr: %v", err)
+	}
+	if isUTF16LEBytes(raw) {
+		t.Fatalf("MT4 chart01.chr harus 8-bit/ANSI, bukan UTF-16LE")
+	}
+	txt := string(raw)
+	if !strings.Contains(txt, "symbol=XAUUSDm") || !strings.Contains(txt, "name=ILAConnector") || !strings.Contains(txt, "flags=337") || !strings.Contains(txt, "InpConnectorToken=rkv_mt4_tok_1234") {
+		t.Fatalf("chart01.chr MT4 tidak sesuai:\n%s", txt)
+	}
+
+	// Pasang ulang dengan token baru -> idempoten (update chart01.chr).
+	if err := upsertPermanentMT4Chart(tmp, "default", "XAUUSDm", "rkv_mt4_tok_9999", "https://api.ilatrading.com", 554433); err != nil {
+		t.Fatalf("upsertPermanentMT4Chart second: %v", err)
+	}
+	raw2, _ := os.ReadFile(filepath.Join(profDir, "chart01.chr"))
+	if !strings.Contains(string(raw2), "InpConnectorToken=rkv_mt4_tok_9999") {
+		t.Fatalf("token chart01.chr tidak diperbarui:\n%s", string(raw2))
+	}
+
+	// Pastikan common.ini MT4 menyalakan AllowLiveTrading=1 tanpa merusak encoding ANSI.
+	ini := ensureCommonIniExpertsEnabledForPlatform("[Common]\r\nLogin=123\r\n[Experts]\r\nEnabled=0\r\n", true)
+	if !strings.Contains(ini, "Enabled=1") || !strings.Contains(ini, "AllowLiveTrading=1") {
+		t.Fatalf("common.ini MT4 tidak sesuai:\n%s", ini)
+	}
+
+	// Auto-launch MT4 menjalankan terminal.exe (bukan terminal64.exe).
+	exe4 := filepath.Join(tmp, "terminal.exe")
+	_ = os.WriteFile(exe4, []byte("exe4"), 0o644)
+	var launched []string
+	n := autoLaunchConfiguredMT5([]store.MT5AutoLaunchEntry{
+		{AccountID: "acc-mt4", Platform: "mt4", InstallDir: tmp, Enabled: true},
+	}, map[string][]uint32{}, func(exePath, _ string, _ bool) error {
+		launched = append(launched, exePath)
+		return nil
+	})
+	if n != 1 || len(launched) != 1 || launched[0] != exe4 {
+		t.Fatalf("autoLaunch MT4 = %v (n=%d), want [%s]", launched, n, exe4)
+	}
+}

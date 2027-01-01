@@ -23,6 +23,7 @@ import {
   ConnectorHealthBadge,
   effectiveExecutionVia,
   isCryptoBrokerType,
+  isMetaTraderBrokerType,
   isRunningCloudWithoutConnector,
   PropFirmCloudWarning,
 } from '@/features/accounts/components/ConnectorHealthBadge'
@@ -85,8 +86,12 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
     typeof window !== 'undefined' ? (window.ILANative ?? window.RekaviaNative ?? null) : null
   const isNativeApp = Boolean(desktopBridge || androidBridge)
   const isCrypto = isCryptoBrokerType(account.broker_type)
-  const canOneClickLocal = !isCrypto && account.broker_type !== 'mt5' && isNativeApp
-  const canOneClickMT5 = account.broker_type === 'mt5' && Boolean(desktopBridge)
+  const isMetaTrader = isMetaTraderBrokerType(account.broker_type)
+  const mtPlatform: 'mt5' | 'mt4' = account.broker_type === 'mt4' ? 'mt4' : 'mt5'
+  const mtShortName = mtPlatform === 'mt4' ? 'MT4' : 'MT5'
+  const mtFullName = mtPlatform === 'mt4' ? 'MetaTrader 4' : 'MetaTrader 5'
+  const canOneClickLocal = !isCrypto && !isMetaTrader && isNativeApp
+  const canOneClickMT5 = isMetaTrader && Boolean(desktopBridge)
   const supportsMT5AutoLaunch = canOneClickMT5 && typeof desktopBridge?.setMT5AutoLaunch === 'function'
 
   const refreshMT5AutoLaunch = async () => {
@@ -125,17 +130,19 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
       const res = await desktopBridge.setMT5AutoLaunch(account.id, next)
       if (!res.ok) {
         if (res.needs_install) {
-          setLocalNotice(res.error || 'Pasang ke MT5 sekali terlebih dahulu agar folder MT5 tersimpan.')
+          setLocalNotice(
+            res.error || `Pasang ke ${mtShortName} sekali terlebih dahulu agar folder ${mtShortName} tersimpan.`,
+          )
           setModalMt5Auto(true)
         } else {
-          setLocalNotice(res.error || 'Gagal menyimpan pengaturan buka MT5 otomatis.')
+          setLocalNotice(res.error || `Gagal menyimpan pengaturan buka ${mtShortName} otomatis.`)
         }
         return
       }
       setMt5AutoLaunch(Boolean(res.entry?.enabled ?? next))
     } catch (err) {
       setLocalNotice(
-        err instanceof Error ? err.message : 'Gagal menyimpan pengaturan buka MT5 otomatis.',
+        err instanceof Error ? err.message : `Gagal menyimpan pengaturan buka ${mtShortName} otomatis.`,
       )
     } finally {
       setMt5AutoBusy(false)
@@ -150,13 +157,15 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
         ? 'Desktop'
         : remoteClientType === 'mt5_ea'
           ? 'MT5 EA'
-          : 'perangkat lain'
+          : remoteClientType === 'mt4_ea'
+            ? 'MT4 EA'
+            : 'perangkat lain'
   // Cegah bentrok antar-perangkat: jika sesi sedang online di perangkat lain,
   // nonaktifkan aktivasi di perangkat ini sampai dilepas dari perangkat aktif atau web.
   const activeElsewhere =
     canOneClickLocal && !localLinked && health?.status === 'online'
   const canRemoteDisconnectFromWeb =
-    !isNativeApp && !isCrypto && account.broker_type !== 'mt5' && health?.status === 'online'
+    !isNativeApp && !isCrypto && !isMetaTrader && health?.status === 'online'
 
   useEffect(() => {
     if (!canOneClickLocal) return
@@ -284,7 +293,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
     ? `${account.default_leverage ?? 5}x ${account.margin_mode === 'cross' ? 'Cross' : 'Isolated'}`
     : account.external_account_id
       ? account.external_account_id
-      : account.broker_type === 'mt5'
+      : isMetaTrader
         ? 'Menunggu EA'
         : null
 
@@ -398,7 +407,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                   className="flex w-full items-center justify-between gap-2.5 text-left transition-opacity disabled:opacity-60"
                 >
                   <span className="font-medium text-foreground">
-                    Buka MT5 otomatis saat aplikasi menyala
+                    Buka {mtShortName} otomatis saat aplikasi menyala
                   </span>
                   <span
                     className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ${
@@ -414,13 +423,13 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                 </button>
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
                   {mt5AutoLaunch
-                    ? 'Terminal MT5 akun ini otomatis dijalankan di taskbar setiap kali ILA Desktop menyala.'
-                    : 'Aktifkan agar MT5 langsung terbuka di belakang layar saat PC hidup tanpa perlu dibuka manual.'}
+                    ? `Terminal ${mtShortName} akun ini otomatis dijalankan di taskbar setiap kali ILA Desktop menyala.`
+                    : `Aktifkan agar ${mtShortName} langsung terbuka di belakang layar saat PC hidup tanpa perlu dibuka manual.`}
                 </p>
               </div>
             )}
 
-            {!isCrypto && account.broker_type !== 'mt5' && (() => {
+            {!isCrypto && !isMetaTrader && (() => {
               const usesConnector =
                 execVia !== 'cloud' || localLinked || Boolean(account.connector_health?.has_token)
               const fallbackEnabled = execVia === 'connector_fallback_cloud'
@@ -568,7 +577,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                     <>
                       <span className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 sm:h-8 sm:w-auto">
                         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">Aktif di MT5</span>
+                        <span className="truncate">Aktif di {mtShortName}</span>
                       </span>
                       <Button
                         size="sm"
@@ -588,10 +597,10 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                       onClick={() => setModalMt5Auto(true)}
                     >
                       <Terminal className="mr-1 h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">Pasang ke MT5</span>
+                      <span className="truncate">Pasang ke {mtShortName}</span>
                     </Button>
                   ))}
-                {!isCrypto && !canOneClickLocal && !canOneClickMT5 && !(androidBridge && account.broker_type === 'mt5') && (
+                {!isCrypto && !canOneClickLocal && !canOneClickMT5 && !(androidBridge && isMetaTrader) && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -603,13 +612,13 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                   >
                     <KeyRound className="mr-1 h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">
-                      {account.broker_type === 'mt5' ? 'Token MT5 EA' : 'Token Konektor'}
+                      {isMetaTrader ? `Token ${mtShortName} EA` : 'Token Konektor'}
                     </span>
                   </Button>
                 )}
-                {androidBridge && account.broker_type === 'mt5' && (
+                {androidBridge && isMetaTrader && (
                   <span className="inline-flex h-9 w-full items-center justify-center rounded-lg border border-border/70 bg-secondary/30 px-2.5 text-[11px] font-medium text-muted-foreground sm:h-8 sm:w-auto">
-                    MT5 EA dikelola di PC/Web
+                    {mtShortName} EA dikelola di PC/Web
                   </span>
                 )}
 
@@ -655,13 +664,13 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
             setConnectorTokenRes(null)
           }}
           title={
-            account.broker_type === 'mt5'
-              ? `Token MT5 EA: ${account.label}`
+            isMetaTrader
+              ? `Token ${mtShortName} EA: ${account.label}`
               : `Token Konektor: ${account.label}`
           }
           description={
-            account.broker_type === 'mt5'
-              ? 'Buat token untuk menghubungkan akun ini ke EA ILAConnector di MetaTrader 5.'
+            isMetaTrader
+              ? `Buat token untuk menghubungkan akun ini ke EA ILAConnector di ${mtFullName}.`
               : `Buat token untuk menghubungkan akun ${brokerDisplayName(account.broker_type)} ini ke Windows Desktop atau Android APK agar order memakai IP perangkat Anda. Lewati jika Anda menggunakan Server Cloud.`
           }
           footer={
@@ -731,7 +740,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
                     <span>{copiedConnToken ? 'Tersalin' : 'Salin'}</span>
                   </button>
                 </div>
-                {account.broker_type === 'mt5' && (
+                {isMetaTrader && (
                   <div className="flex flex-wrap gap-2 pt-1">
                     <a
                       href={accountApi.mt5SetDownloadUrl(account.id, connectorTokenRes.connector_token)}
@@ -747,8 +756,8 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
               <p className="text-muted-foreground leading-relaxed">
                 Membuat token baru akan langsung memutus perangkat lama agar tidak terjadi order
                 ganda. Tempel token ke{' '}
-                {account.broker_type === 'mt5'
-                  ? 'EA ILAConnector di MT5.'
+                {isMetaTrader
+                  ? `EA ILAConnector di ${mtShortName}.`
                   : 'aplikasi Windows Desktop atau Android APK ILA Platform.'}
               </p>
             )}
@@ -761,6 +770,7 @@ export function AccountCard({ account }: { account: BrokerAccount }) {
             onClose={() => setModalMt5Auto(false)}
             accountId={account.id}
             accountLabel={account.label}
+            platform={mtPlatform}
             onInstalled={() => void refreshMT5AutoLaunch()}
           />
         )}

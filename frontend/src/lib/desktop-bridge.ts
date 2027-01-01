@@ -49,6 +49,7 @@ export interface DesktopUpdateState {
 export interface MT5TerminalInfo {
   id: string
   name: string
+  platform?: 'mt5' | 'mt4' | string
   install_dir: string
   data_dir: string
   portable: boolean
@@ -68,6 +69,7 @@ export interface MT5DiscoverResult {
 }
 
 export interface MT5InstallPayload {
+  platform?: 'mt5' | 'mt4'
   data_dir: string
   install_dir: string
   portable: boolean
@@ -82,6 +84,7 @@ export interface MT5InstallPayload {
 
 export interface MT5AutoLaunchEntry {
   account_id: string
+  platform?: 'mt5' | 'mt4' | string
   install_dir: string
   data_dir: string
   portable?: boolean
@@ -134,6 +137,9 @@ export interface RekaviaDesktopBridge {
   discoverMT5?: () => Promise<MT5DiscoverResult>
   browseMT5Folder?: () => Promise<MT5BrowseResult>
   installMT5?: (payload: MT5InstallPayload) => Promise<MT5InstallResult>
+  discoverMT4?: () => Promise<MT5DiscoverResult>
+  browseMT4Folder?: () => Promise<MT5BrowseResult>
+  installMT4?: (payload: MT5InstallPayload) => Promise<MT5InstallResult>
   getMT5AutoLaunch?: () => Promise<MT5AutoLaunchEntry[]>
   setMT5AutoLaunch?: (
     accountId: string,

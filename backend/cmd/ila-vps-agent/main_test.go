@@ -1,7 +1,16 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,5 +90,80 @@ func TestArchiveTodayLogsPreventsStaleAuthFailed(t *testing.T) {
 	archived := filepath.Join(logsDir, "20261226.prev-1798305900.log")
 	if _, err := os.Stat(archived); err != nil {
 		t.Fatalf("expected archived log at %s, got err=%v", archived, err)
+	}
+}
+
+func TestSyncMT5EAUpdatesHostAndSlotsAndSkipsWhenMatching(t *testing.T) {
+	payload := append([]byte("EX5BIN\x00\x01"), bytes.Repeat([]byte("A"), 5000)...)
+	sum := sha256.Sum256(payload)
+	wantHash := hex.EncodeToString(sum[:])
+
+	downloads := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/connectors/latest":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": map[string]any{
+					"mt5_ea": map[string]any{
+						"version": "1.30",
+						"sha256":  wantHash,
+					},
+				},
+			})
+		case "/api/v1/vps-agent/ea/mt5":
+			if r.Header.Get("Authorization") != "Bearer vps-node-secret" {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			downloads++
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(payload)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dataDir := t.TempDir()
+	slotExperts := filepath.Join(dataDir, "slots", "slot-1", "MQL5", "Experts")
+	if err := os.MkdirAll(slotExperts, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(slotExperts, "ILAConnector.ex5"), []byte("old-binary"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	a := &agent{
+		cfg: agentConfig{
+			APIBaseURL: srv.URL,
+			NodeToken:  "vps-node-secret",
+			DataDir:    dataDir,
+		},
+		http:   srv.Client(),
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	updatedHost, updatedSlots, ver, err := a.syncMT5EA(context.Background())
+	if err != nil {
+		t.Fatalf("first syncMT5EA error: %v", err)
+	}
+	if !updatedHost || updatedSlots != 1 || ver != "1.30" || downloads != 1 {
+		t.Fatalf("unexpected first sync: host=%v slots=%d ver=%q downloads=%d", updatedHost, updatedSlots, ver, downloads)
+	}
+	if !fileMatchesSHA256(filepath.Join(dataDir, "ea", "ILAConnector.ex5"), wantHash) {
+		t.Fatalf("host EA hash mismatch")
+	}
+	if !fileMatchesSHA256(filepath.Join(slotExperts, "ILAConnector.ex5"), wantHash) {
+		t.Fatalf("slot EA hash mismatch")
+	}
+
+	// Siklus kedua: SHA-256 sudah cocok, tidak boleh download ulang.
+	updatedHost, updatedSlots, _, err = a.syncMT5EA(context.Background())
+	if err != nil {
+		t.Fatalf("second syncMT5EA error: %v", err)
+	}
+	if updatedHost || updatedSlots != 0 || downloads != 1 {
+		t.Fatalf("expected no-op second sync, got host=%v slots=%d downloads=%d", updatedHost, updatedSlots, downloads)
 	}
 }
