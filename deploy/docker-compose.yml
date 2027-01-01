@@ -138,7 +138,7 @@ services:
       ENGINE_MTLS_CA: /certs/ca.crt
       # Nama di sertifikat engine, bukan nama host jaringan: Runner menyambung
       # ke IP, sedangkan sertifikat menyebutkan beberapa IP sekaligus.
-      ENGINE_SERVER_NAME: ""
+      ENGINE_SERVER_NAME: ${ENGINE_SERVER_NAME:-}
       # Engine ILA 3.0 berjalan sebagai proses terpisah dengan kontrak gRPC yang
       # sama. Kosong berarti strategi ini tidak dijalankan. Sertifikatnya sama
       # dengan ILA 2.0 karena SAN memakai IP, bukan port.
@@ -146,7 +146,7 @@ services:
       ENGINE3_MTLS_CERT: /certs/engine-client.crt
       ENGINE3_MTLS_KEY: /certs/engine-client.key
       ENGINE3_MTLS_CA: /certs/ca.crt
-      ENGINE3_SERVER_NAME: ""
+      ENGINE3_SERVER_NAME: ${ENGINE3_SERVER_NAME:-}
       MARKET_BINANCE_DIRECT: ${MARKET_BINANCE_DIRECT:-true}
       TV_WS_MULTIPLEX_ENABLED: ${TV_WS_MULTIPLEX_ENABLED:-true}
       GOMEMLIMIT: "135MiB"
