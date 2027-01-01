@@ -60,7 +60,8 @@ const BROKER_GUIDES_ID: BrokerSubGuide[] = [
     summary: 'Unduh aplikasi Desktop Windows lalu pasang ke MetaTrader 5 dalam 1 klik, tanpa perlu menyetel EA dan WebRequest satu per satu.',
     menuPath: 'Akun Broker → + Hubungkan Akun → MetaTrader 5',
     prerequisites: [
-      'PC atau VPS Windows yang tetap menyala dan tersambung internet selama jam trading',
+      'PC atau VPS Windows 10/11 (64-bit) atau Windows Server 2016 ke atas (64-bit) yang tetap menyala selama jam trading (Windows 7/8 tidak didukung)',
+      'Atau VPS Ubuntu/Linux 64-bit (amd64) minimal 1 GB RAM bila memakai jalur Docker',
       'Terminal MetaTrader 5 sudah terpasang dan masuk ke Akun Broker Anda',
       'Broker atau prop firm mengizinkan penggunaan Expert Advisor (EA)',
       'Paket minimal Basic untuk menjalankan Konektor Lokal',
@@ -336,7 +337,8 @@ const BROKER_GUIDES_EN: BrokerSubGuide[] = [
     summary: 'Download the Windows Desktop app and connect MetaTrader 5 in one click, without configuring EA files or WebRequest manually.',
     menuPath: 'Broker Accounts → + Connect Account → MetaTrader 5',
     prerequisites: [
-      'A Windows PC or Windows VPS that stays powered on and online during trading hours',
+      'An always-on Windows 10/11 (64-bit) or Windows Server 2016+ (64-bit) PC or VPS (Windows 7/8 are not supported)',
+      'Or a 64-bit (amd64) Ubuntu/Linux VPS with at least 1 GB RAM when using the Docker setup',
       'MetaTrader 5 installed and signed in to your Broker Account',
       'Your broker or prop firm allows Expert Advisors (EA)',
       'Basic plan or higher to run Local Connector',

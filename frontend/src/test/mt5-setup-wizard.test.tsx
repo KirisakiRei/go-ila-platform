@@ -138,5 +138,42 @@ describe('Mt5SetupWizard — Step 2 Hubungkan MT5', () => {
     })
     expect(screen.getByText(/Akun MT4 Anda sudah tersimpan/i)).toBeInTheDocument()
     expect(screen.queryByText(/VPS ILA/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /VPS Ubuntu \(Docker\)/i })).not.toBeInTheDocument()
+  })
+
+  it('menampilkan pilihan onboarding VPS Ubuntu (Docker) dan merakit perintah tanpa user mengisi token/simbol', async () => {
+    mockBaseApis(0)
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+    renderWizard('mt5')
+
+    await user.type(screen.getByLabelText(/Nama Akun/i), 'Exness Ubuntu')
+    await user.click(screen.getByRole('checkbox', { name: /Disclaimer Risiko Trading/i }))
+    await user.click(screen.getByRole('button', { name: /Buat Koneksi MT5/i }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /VPS Ubuntu \(Docker\)/i })).toBeInTheDocument()
+    })
+    await user.click(screen.getByRole('button', { name: /VPS Ubuntu \(Docker\)/i }))
+
+    const copyBtn = screen.getByRole('button', { name: /Salin Perintah Docker/i })
+    expect(copyBtn).toBeDisabled()
+
+    await user.type(screen.getByLabelText(/Server MT5 Broker/i), 'Exness-MT5Real20')
+    await user.type(screen.getByLabelText(/Nomor Login MT5/i), '99887766')
+    await user.type(screen.getByLabelText(/Password Trading MT5/i), "P@ss'123")
+
+    expect(copyBtn).toBeEnabled()
+    await user.click(copyBtn)
+
+    expect(writeText).toHaveBeenCalledTimes(1)
+    const copied = String(writeText.mock.calls[0]?.[0] ?? '')
+    expect(copied).toContain("ILA_CONNECTOR_TOKEN='tok-mt5-secret'")
+    expect(copied).toContain("ILA_MAGIC_NUMBER='202601'")
+    expect(copied).toContain("MT5_LOGIN='99887766'")
+    expect(copied).toContain("MT5_SERVER='Exness-MT5Real20'")
+    expect(copied).toContain("MT5_PASSWORD='P@ss'\\''123'")
+    expect(copied).toContain('favcreamyy/ila-mt5-runner:latest')
+    expect(copied).not.toContain('MT5_SYMBOL')
   })
 })

@@ -8,10 +8,13 @@ import {
   Cloud,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileCode2,
   Laptop,
   Loader2,
   Lock,
+  Server,
   ShieldCheck,
   Terminal,
   Wifi,
@@ -92,7 +95,12 @@ export function Mt5SetupWizard({
   const [showTroubleshoot, setShowTroubleshoot] = useState(false)
   const [showManualSteps, setShowManualSteps] = useState(false)
   const [openAutoModal, setOpenAutoModal] = useState(false)
-  const [connectMethod, setConnectMethod] = useState<'vps' | 'windows' | null>(null)
+  const [connectMethod, setConnectMethod] = useState<'vps' | 'windows' | 'ubuntu' | null>(null)
+  const [ubuntuServer, setUbuntuServer] = useState('')
+  const [ubuntuLogin, setUbuntuLogin] = useState('')
+  const [ubuntuPassword, setUbuntuPassword] = useState('')
+  const [showUbuntuPassword, setShowUbuntuPassword] = useState(false)
+  const [copiedUbuntuCmd, setCopiedUbuntuCmd] = useState(false)
   const isDesktop = Boolean(getDesktopBridge())
 
   const vpsQuotaQuery = useQuery({
@@ -103,12 +111,13 @@ export function Mt5SetupWizard({
     retry: false,
   })
   const vpsQuota = vpsQuotaQuery.data
-  // Managed VPS ILA tahap 1 hanya untuk MT5; MT4 menggunakan Desktop Windows / VPS pribadi.
+  // Managed VPS ILA & Docker Ubuntu khusus MT5; MT4 menggunakan Desktop Windows / VPS Windows.
   const hasVpsAccess = !isMT4 && (vpsQuota?.allowed_slots ?? 0) > 0
   const vpsAvailableSlots = Math.max(0, (vpsQuota?.allowed_slots ?? 0) - (vpsQuota?.used_slots ?? 0))
-  const activeMethod: 'vps' | 'windows' = !hasVpsAccess
+  const defaultMethod: 'vps' | 'windows' = hasVpsAccess && vpsAvailableSlots > 0 ? 'vps' : 'windows'
+  const activeMethod: 'vps' | 'windows' | 'ubuntu' = isMT4
     ? 'windows'
-    : (connectMethod ?? (vpsAvailableSlots > 0 ? 'vps' : 'windows'))
+    : (connectMethod === 'vps' && !hasVpsAccess ? 'windows' : (connectMethod ?? defaultMethod))
 
   const legalQuery = useQuery({
     queryKey: ['me', 'legal'],
@@ -344,45 +353,51 @@ export function Mt5SetupWizard({
         </form>
       )}
 
-      {/* STEP 2: HUBUNGKAN MT5 (VPS ILA / DESKTOP WINDOWS) */}
+      {/* STEP 2: HUBUNGKAN MT5 (ONBOARDING JALUR: VPS ILA / DESKTOP WINDOWS / VPS UBUNTU DOCKER) */}
       {step === 2 && created && (
         <div className="space-y-3.5">
-          {hasVpsAccess && (
+          {!isMT4 && (
             <div className="space-y-2">
               <p className="text-[11.5px] font-medium text-foreground">
-                Pilih cara menghubungkan MetaTrader 5:
+                Pilih perangkat yang Anda pakai untuk menjalankan MetaTrader 5:
               </p>
-              <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Metode koneksi MT5">
-                <button
-                  type="button"
-                  aria-pressed={activeMethod === 'vps'}
-                  onClick={() => setConnectMethod('vps')}
-                  className={`flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors ${
-                    activeMethod === 'vps'
-                      ? 'border-foreground bg-secondary/40'
-                      : 'border-border bg-background hover:bg-secondary/20'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                      <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>VPS ILA (24 Jam)</span>
-                    </span>
-                    <Badge
-                      variant="outline"
-                      className={
-                        vpsAvailableSlots > 0
-                          ? 'border-emerald-500/40 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300'
-                          : 'text-[10px]'
-                      }
-                    >
-                      {vpsAvailableSlots > 0 ? `Sisa ${vpsAvailableSlots} slot` : 'Slot penuh'}
-                    </Badge>
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    Tanpa install di laptop. Cukup isi server broker, nomor akun, dan password MT5.
-                  </p>
-                </button>
+              <div
+                className={`grid gap-2 ${hasVpsAccess ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
+                role="group"
+                aria-label="Metode koneksi MT5"
+              >
+                {hasVpsAccess && (
+                  <button
+                    type="button"
+                    aria-pressed={activeMethod === 'vps'}
+                    onClick={() => setConnectMethod('vps')}
+                    className={`flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors ${
+                      activeMethod === 'vps'
+                        ? 'border-foreground bg-secondary/40'
+                        : 'border-border bg-background hover:bg-secondary/20'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                        <Cloud className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>VPS ILA (24 Jam)</span>
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={
+                          vpsAvailableSlots > 0
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-[10px] text-emerald-700 dark:text-emerald-300'
+                            : 'text-[10px]'
+                        }
+                      >
+                        {vpsAvailableSlots > 0 ? `Sisa ${vpsAvailableSlots} slot` : 'Slot penuh'}
+                      </Badge>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      Dikelola otomatis oleh ILA. Cukup isi login broker, tanpa install apa pun.
+                    </p>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -394,17 +409,41 @@ export function Mt5SetupWizard({
                       : 'border-border bg-background hover:bg-secondary/20'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-1.5">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                      <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Laptop className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Desktop / VPS Windows</span>
                     </span>
                     <Badge variant="outline" className="text-[10px]">
-                      IP Sendiri
+                      1 Klik
                     </Badge>
                   </div>
                   <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    Hubungkan 1 klik lewat ILA Desktop Windows atau atur di MT5 PC/VPS Anda sendiri.
+                    Hubungkan 1 klik lewat ILA Desktop di PC atau VPS Windows Anda.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={activeMethod === 'ubuntu'}
+                  onClick={() => setConnectMethod('ubuntu')}
+                  className={`flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors ${
+                    activeMethod === 'ubuntu'
+                      ? 'border-foreground bg-secondary/40'
+                      : 'border-border bg-background hover:bg-secondary/20'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
+                      <Server className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>VPS Ubuntu (Docker)</span>
+                    </span>
+                    <Badge variant="outline" className="text-[10px]">
+                      Linux 24 Jam
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    Jalankan MT5 otomatis di VPS Ubuntu 64-bit Anda cukup dengan 1 perintah.
                   </p>
                 </button>
               </div>
@@ -420,6 +459,152 @@ export function Mt5SetupWizard({
               }}
               defaultOpenForm={vpsAvailableSlots > 0}
             />
+          ) : activeMethod === 'ubuntu' && !isMT4 ? (
+            (() => {
+              const sq = (v: string) => `'${v.replace(/'/g, "'\\''")}'`
+              const shortSlug = created.account_id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toLowerCase() || '1'
+              const containerName = `ila-mt5-${shortSlug}`
+              const volumeName = `ila_mt5_${shortSlug}`
+              const cleanServer = ubuntuServer.trim()
+              const cleanLogin = ubuntuLogin.trim()
+              const cleanPass = ubuntuPassword
+              const readyToCopy = Boolean(cleanServer && cleanLogin && cleanPass)
+              const buildCmd = (masked: boolean) =>
+                [
+                  `docker run -d --name ${containerName} --restart unless-stopped --memory 768m --shm-size 128m \\`,
+                  `  -v ${volumeName}:/opt/mt5 \\`,
+                  `  -e ILA_CONNECTOR_TOKEN=${sq(created.connector_token)} \\`,
+                  `  -e ILA_MAGIC_NUMBER=${sq(String(created.magic_number))} \\`,
+                  `  -e MT5_LOGIN=${sq(cleanLogin || 'NOMOR_LOGIN_MT5')} \\`,
+                  `  -e MT5_PASSWORD=${masked ? "'••••••••'" : sq(cleanPass)} \\`,
+                  `  -e MT5_SERVER=${sq(cleanServer || 'NAMA_SERVER_BROKER')} \\`,
+                  `  favcreamyy/ila-mt5-runner:latest`,
+                ].join('\n')
+              const fullCmd = buildCmd(false)
+              const previewCmd = buildCmd(true)
+
+              return (
+                <div className="space-y-3 rounded-xl border border-foreground/20 bg-secondary/20 p-3.5">
+                  <div className="space-y-1">
+                    <p className="font-semibold text-foreground">
+                      Hubungkan MT5 di VPS Ubuntu / Linux (Docker)
+                    </p>
+                    <p className="text-[11.5px] leading-relaxed text-muted-foreground">
+                      Isi detail akun broker MT5 Anda di bawah, lalu salin 1 perintah untuk ditempel di
+                      terminal SSH VPS Ubuntu. Token, EA, dan simbol broker (Standard/Cent) diatur otomatis.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label htmlFor="ubuntu-mt5-server">Server MT5 Broker</Label>
+                      <Input
+                        id="ubuntu-mt5-server"
+                        placeholder="Contoh: Exness-MT5Real20 atau Exness-MT5Trial8"
+                        value={ubuntuServer}
+                        onChange={(e) => setUbuntuServer(e.target.value)}
+                        autoComplete="off"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="ubuntu-mt5-login">Nomor Login MT5</Label>
+                      <Input
+                        id="ubuntu-mt5-login"
+                        inputMode="numeric"
+                        placeholder="Contoh: 12345678"
+                        value={ubuntuLogin}
+                        onChange={(e) => setUbuntuLogin(e.target.value.replace(/\s+/g, ''))}
+                        autoComplete="off"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="ubuntu-mt5-password">Password Trading MT5</Label>
+                      <div className="relative">
+                        <Input
+                          id="ubuntu-mt5-password"
+                          type={showUbuntuPassword ? 'text' : 'password'}
+                          placeholder="Password akun broker"
+                          value={ubuntuPassword}
+                          onChange={(e) => setUbuntuPassword(e.target.value)}
+                          autoComplete="new-password"
+                          className="pr-8"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowUbuntuPassword((v) => !v)}
+                          aria-label={showUbuntuPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                        >
+                          {showUbuntuPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+                    <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>
+                      Password hanya dirakit di browser Anda untuk perintah Docker — tidak dikirim atau disimpan di server ILA.
+                    </span>
+                  </p>
+
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-foreground">
+                        Perintah siap tempel di SSH VPS Ubuntu
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!readyToCopy}
+                        onClick={() => {
+                          void navigator.clipboard.writeText(fullCmd)
+                          setCopiedUbuntuCmd(true)
+                          setTimeout(() => setCopiedUbuntuCmd(false), 2000)
+                        }}
+                      >
+                        {copiedUbuntuCmd ? (
+                          <>
+                            <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-500" />
+                            <span>Perintah Disalin</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="mr-1.5 h-3.5 w-3.5" />
+                            <span>Salin Perintah Docker</span>
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                    <pre className="overflow-x-auto rounded-lg border border-border bg-background p-2.5 font-mono text-[10.5px] leading-relaxed text-foreground">
+                      {previewCmd}
+                    </pre>
+                    {!readyToCopy && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Lengkapi Server, Nomor Login, dan Password MT5 terlebih dahulu untuk mengaktifkan tombol salin.
+                      </p>
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-muted-foreground">
+                    Persyaratan minimum: <strong className="font-medium text-foreground">Ubuntu / Debian 64-bit (<code>amd64</code>)</strong>, minimal <strong className="font-medium text-foreground">1 GB RAM</strong> dan <strong className="font-medium text-foreground">5 GB ruang kosong</strong>.
+                  </p>
+
+                  <ol className="space-y-1.5 border-t border-border pt-2.5 text-[11px] text-muted-foreground">
+                    <li>1. Masuk ke terminal SSH VPS Ubuntu Anda.</li>
+                    <li>
+                      2. Jika Docker belum terpasang, jalankan dulu sekali:{' '}
+                      <code className="rounded bg-background px-1 py-0.5 text-foreground">
+                        curl -fsSL https://get.docker.com | sh
+                      </code>
+                    </li>
+                    <li>
+                      3. Tempel perintah di atas lalu tekan <strong>Enter</strong>. Tunggu ~20 detik sampai status di bawah otomatis menjadi <strong>Terhubung</strong>.
+                    </li>
+                  </ol>
+                </div>
+              )
+            })()
           ) : (
             <>
               {isDesktop ? (
@@ -479,6 +664,10 @@ export function Mt5SetupWizard({
                       Panduan VPS Windows
                     </a>
                   </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Persyaratan minimum: <strong className="font-medium text-foreground">Windows 10 / 11 (64-bit)</strong> atau{' '}
+                    <strong className="font-medium text-foreground">Windows Server 2016 ke atas (64-bit)</strong>. Windows 7 dan 8 tidak didukung.
+                  </p>
                 </div>
               )}
 

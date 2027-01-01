@@ -728,6 +728,11 @@ Agar terminal MetaTrader 5 dan **ILA Platform Desktop** berjalan stabil tanpa ha
 | **1–2 terminal MT5** | Windows Server 2022 atau 2019 64-bit | 2 vCPU, 2–4 GB RAM | 40 GB SSD |
 | **3–5 terminal MT5** | Windows Server 2022 atau 2019 64-bit | 2–4 vCPU, 4–8 GB RAM | 60 GB SSD |
 
+> [!perhatian] Sistem operasi minimum
+> **Windows 10/11 (64-bit)** atau **Windows Server 2016, 2019, dan 2022 (64-bit)**. **Windows 7, Windows 8, dan Windows Server 2012 ke bawah tidak didukung** oleh ILA Desktop maupun versi MetaTrader 5 terbaru.
+>
+> **Alternatif hemat (VPS Ubuntu):** Jika Anda memakai VPS Linux **Ubuntu/Debian 64-bit (` + '`amd64`' + `)** dengan minimal **1 GB RAM** dan **5 GB ruang kosong**, Anda dapat menghubungkan MT5 langsung melalui jalur **VPS Ubuntu (Docker)** di wizard Tambah Akun MT5 cukup dengan 1 perintah.
+
 Pilih region server terdekat dengan server broker Anda, seperti **London**, **Frankfurt**, **New York**, atau **Singapura**, agar latensi eksekusi tetap rendah.
 
 ## 3. Langkah resmi menyiapkan VPS Windows di AWS
@@ -1202,6 +1207,11 @@ If you connect **cTrader**, **Match-Trader**, **Binance**, **Bybit**, or **OKX F
 | --- | --- | --- | --- |
 | **1–2 MT5 terminals** | Windows Server 2022 or 2019 64-bit | 2 vCPU, 2–4 GB RAM | 40 GB SSD |
 | **3–5 MT5 terminals** | Windows Server 2022 or 2019 64-bit | 2–4 vCPU, 4–8 GB RAM | 60 GB SSD |
+
+> [!perhatian] Minimum operating system
+> **Windows 10/11 (64-bit)** or **Windows Server 2016, 2019, and 2022 (64-bit)**. **Windows 7, Windows 8, and Windows Server 2012 or older are not supported** by ILA Desktop or recent MetaTrader 5 builds.
+>
+> **Lightweight alternative (Ubuntu VPS):** If you use a **64-bit (` + '`amd64`' + `) Ubuntu/Debian VPS** with at least **1 GB RAM** and **5 GB free disk**, you can connect MT5 directly via the **VPS Ubuntu (Docker)** option in the Add MT5 Account wizard using a single command.
 
 Pick a server region close to your broker's trade server, such as **London**, **Frankfurt**, **New York**, or **Singapore**, to keep execution latency low.
 

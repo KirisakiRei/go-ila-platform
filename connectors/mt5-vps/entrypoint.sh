@@ -12,8 +12,13 @@ export DISPLAY=":99"
 
 ILA_SERVER_URL="${ILA_SERVER_URL:-https://api.ilatrading.com}"
 ILA_SERVER_URL="${ILA_SERVER_URL%/}"
+USER_SPECIFIED_SYMBOL=0
+if [ -n "${MT5_SYMBOL:-}" ]; then
+    USER_SPECIFIED_SYMBOL=1
+fi
 MT5_SYMBOL="${MT5_SYMBOL:-EURUSD}"
 MT5_PERIOD="${MT5_PERIOD:-M15}"
+SELF_HOSTED_MODE=0
 
 sanitize_ini() {
     printf '%s' "$1" | tr -d '\r\n'
@@ -38,6 +43,85 @@ fetch_with_token() {
         return 1
     fi
     mv -f "$tmp" "$dst"
+    return 0
+}
+
+# Detect a valid broker symbol from Bases/<Server>/{history,ticks} or active profile charts
+# so Cent/Micro/Raw suffix accounts (EURUSDc, XAUUSDc, EURUSDm, etc.) work without manual MT5_SYMBOL.
+detect_broker_symbol() {
+    local want_server="${1:-}"
+    local exclude_upper
+    exclude_upper="$(printf '%s' "${2:-}" | tr '[:lower:]' '[:upper:]')"
+    local syms=""
+    local base_dir
+
+    for base_dir in "$MT5_DIR/Bases" "$MT5_DIR/bases"; do
+        [ -d "$base_dir" ] || continue
+        local srv_dir
+        for srv_dir in "$base_dir"/*; do
+            [ -d "$srv_dir" ] || continue
+            if [ -n "$want_server" ]; then
+                local bname
+                bname="$(basename "$srv_dir")"
+                if [ "$(printf '%s' "$bname" | tr '[:lower:]' '[:upper:]')" != "$(printf '%s' "$want_server" | tr '[:lower:]' '[:upper:]')" ]; then
+                    continue
+                fi
+            fi
+            local sub
+            for sub in history ticks; do
+                [ -d "$srv_dir/$sub" ] || continue
+                local d
+                for d in "$srv_dir/$sub"/*; do
+                    [ -d "$d" ] || continue
+                    local s
+                    s="$(basename "$d")"
+                    [ "${#s}" -ge 3 ] && [ "${#s}" -le 24 ] || continue
+                    syms="${syms}${s}"$'\n'
+                done
+            done
+        done
+    done
+
+    local cdir
+    for cdir in "$MT5_DIR/MQL5/Profiles/Charts/Default" "$MT5_DIR/Profiles/Charts/Default"; do
+        [ -d "$cdir" ] || continue
+        local chr
+        for chr in "$cdir"/*.chr; do
+            [ -f "$chr" ] || continue
+            local s
+            s="$(iconv -f UTF-16LE -t UTF-8 "$chr" 2>/dev/null | tr -d '\r' | grep -i '^symbol=' | head -n 1 | cut -d= -f2- || true)"
+            [ "${#s}" -ge 3 ] && [ "${#s}" -le 24 ] || continue
+            syms="${syms}${s}"$'\n'
+        done
+    done
+
+    [ -n "$syms" ] || return 1
+
+    local uniq_syms
+    uniq_syms="$(printf '%s' "$syms" | sort -u)"
+    local filtered=""
+    local line
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        if [ -n "$exclude_upper" ] && [ "$(printf '%s' "$line" | tr '[:lower:]' '[:upper:]')" = "$exclude_upper" ]; then
+            continue
+        fi
+        filtered="${filtered}${line}"$'\n'
+    done <<< "$uniq_syms"
+
+    [ -n "$filtered" ] || return 1
+
+    local pref
+    for pref in EURUSD XAUUSD GBPUSD USDJPY BTCUSD; do
+        local match
+        match="$(printf '%s' "$filtered" | grep -i "^${pref}" | head -n 1 || true)"
+        if [ -n "$match" ]; then
+            printf '%s' "$match"
+            return 0
+        fi
+    done
+
+    printf '%s' "$filtered" | head -n 1
     return 0
 }
 
@@ -94,11 +178,25 @@ if [ -f "/opt/ila-ea/ILAConnector.ex5" ]; then
     cp -f "/opt/ila-ea/ILAConnector.ex5" "$MT5_DIR/MQL5/Experts/ILAConnector.ex5"
 fi
 
+# Reuse previously auto-detected broker symbol (e.g. EURUSDc / XAUUSDc) when MT5_SYMBOL is not manually pinned.
+DETECTED_SYM_FILE="$MT5_DIR/Config/detected-symbol.txt"
+if [ "$USER_SPECIFIED_SYMBOL" -eq 0 ]; then
+    if [ -f "$DETECTED_SYM_FILE" ]; then
+        saved_sym="$(sanitize_ini "$(cat "$DETECTED_SYM_FILE" 2>/dev/null || true)")"
+        if [ -n "$saved_sym" ]; then
+            MT5_SYMBOL="$saved_sym"
+        fi
+    elif auto_sym="$(detect_broker_symbol "${MT5_SERVER:-}" "")" && [ -n "$auto_sym" ]; then
+        MT5_SYMBOL="$auto_sym"
+    fi
+fi
+
 # Copy preset file from RAM-only mount into MT5 portable Presets folder (Managed VPS).
 if [ -f "$RUN_DIR/ila.set" ]; then
     cp -f "$RUN_DIR/ila.set" "$MT5_DIR/MQL5/Presets/ila.set"
     chmod 600 "$MT5_DIR/MQL5/Presets/ila.set"
 elif [ -n "${ILA_CONNECTOR_TOKEN:-}" ]; then
+    SELF_HOSTED_MODE=1
     # Self-hosted mode: sync EA + optional servers.dat using connector token and render ila.set/startup.ini.
     if [ ! -f "/opt/ila-ea/ILAConnector.ex5" ]; then
         if fetch_with_token "${ILA_SERVER_URL}/api/v1/connectors/downloads/mt5-ea" "$MT5_DIR/MQL5/Experts/ILAConnector.ex5" 4096; then
@@ -157,8 +255,17 @@ for cand in "$MT5_DIR/Logs/${TODAY_UTC}.log" "$MT5_DIR/logs/${TODAY_UTC}.log"; d
     fi
 done
 
-# Watch MT5 journal log in background to emit structured status lines for ila-vps-agent
-# and wipe startup.ini from RAM as soon as authorization completes.
+EA_STARTUP_INI="$MT5_DIR/Config/ea-startup.ini"
+write_ea_startup_ini() {
+    local sym="$1"
+    if [ -f "$MT5_DIR/MQL5/Presets/ila.set" ]; then
+        printf '[StartUp]\r\nExpert=ILAConnector\r\nExpertParameters=ila.set\r\nSymbol=%s\r\nPeriod=%s\r\n' \
+            "$(sanitize_ini "$sym")" "$(sanitize_ini "$MT5_PERIOD")" > "$EA_STARTUP_INI"
+    fi
+}
+
+# Watch MT5 journal log in background to emit structured status lines for ila-vps-agent,
+# wipe startup.ini from RAM once authorized, and auto-heal broker suffix symbols in self-hosted mode.
 watch_journal() {
     local today="$TODAY_UTC"
     local offset="$INITIAL_LOG_OFFSET"
@@ -189,6 +296,35 @@ watch_journal() {
                     if [ "$wiped" -eq 0 ] && [ -f "$RUN_DIR/startup.ini" ]; then
                         rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
                         wiped=1
+                    fi
+                    # Self-hosted auto symbol self-heal (Cent/Micro/Raw suffix accounts):
+                    # If EA did not initialize on default symbol (e.g. EURUSD missing on Cent),
+                    # detect an active broker symbol, persist it, and trigger one clean reload.
+                    if [ "$SELF_HOSTED_MODE" -eq 1 ] && [ "$USER_SPECIFIED_SYMBOL" -eq 0 ] && [ ! -f "$RUN_DIR/symbol-healed" ]; then
+                        sleep 10
+                        local ea_ok=0
+                        local mql_log=""
+                        if [ -f "$MT5_DIR/MQL5/Logs/${today}.log" ]; then
+                            mql_log="$MT5_DIR/MQL5/Logs/${today}.log"
+                        elif [ -f "$MT5_DIR/MQL5/logs/${today}.log" ]; then
+                            mql_log="$MT5_DIR/MQL5/logs/${today}.log"
+                        fi
+                        if [ -n "$mql_log" ]; then
+                            if iconv -f UTF-16LE -t UTF-8 "$mql_log" 2>/dev/null | grep -qiE "ILAConnector"; then
+                                ea_ok=1
+                            fi
+                        fi
+                        if [ "$ea_ok" -eq 0 ]; then
+                            local healed_sym=""
+                            healed_sym="$(detect_broker_symbol "${MT5_SERVER:-}" "$MT5_SYMBOL" || true)"
+                            if [ -n "$healed_sym" ] && [ "$(printf '%s' "$healed_sym" | tr '[:lower:]' '[:upper:]')" != "$(printf '%s' "$MT5_SYMBOL" | tr '[:lower:]' '[:upper:]')" ]; then
+                                echo "[ila-mt5] simbol ${MT5_SYMBOL} tidak tersedia di broker; otomatis beralih ke ${healed_sym}."
+                                printf '%s\n' "$healed_sym" > "$DETECTED_SYM_FILE"
+                                write_ea_startup_ini "$healed_sym"
+                                touch "$RUN_DIR/symbol-healed"
+                                pkill -TERM -f terminal64.exe 2>/dev/null || wineserver -k 2>/dev/null || true
+                            fi
+                        fi
                     fi
                     return 0
                 fi
@@ -225,11 +361,7 @@ fi
 
 # Non-sensitive fallback startup config so ILAConnector is always re-attached on container restart
 # even after RAM-only startup.ini (containing login credentials) has been wiped.
-EA_STARTUP_INI="$MT5_DIR/Config/ea-startup.ini"
-if [ -f "$MT5_DIR/MQL5/Presets/ila.set" ]; then
-    printf '[StartUp]\r\nExpert=ILAConnector\r\nExpertParameters=ila.set\r\nSymbol=%s\r\nPeriod=%s\r\n' \
-        "$(sanitize_ini "$MT5_SYMBOL")" "$(sanitize_ini "$MT5_PERIOD")" > "$EA_STARTUP_INI"
-fi
+write_ea_startup_ini "$MT5_SYMBOL"
 
 # Clear cached LiveUpdate staging binaries so Wine terminal64 does not exit/restart-loop.
 rm -rf "$WINEPREFIX/drive_c/users/ila/AppData/Roaming/MetaQuotes/Terminal"/*/liveupdate 2>/dev/null || true
@@ -242,4 +374,15 @@ elif [ -f "$EA_STARTUP_INI" ]; then
 fi
 
 echo "[ila-mt5] launching terminal64.exe ${MT5_ARGS[*]}"
+if [ "$SELF_HOSTED_MODE" -eq 1 ]; then
+    wine "$MT5_DIR/terminal64.exe" "${MT5_ARGS[@]}" || true
+    # If watch_journal performed a one-time symbol self-heal, immediately relaunch with healed ea-startup.ini.
+    if [ -f "$RUN_DIR/symbol-healed" ] && [ -f "$EA_STARTUP_INI" ]; then
+        echo "[ila-mt5] memuat ulang terminal64.exe dengan simbol broker terdeteksi..."
+        sleep 2
+        exec wine "$MT5_DIR/terminal64.exe" "/portable" "/skipupdate" "/config:Z:\\opt\\mt5\\Config\\ea-startup.ini"
+    fi
+    exit 0
+fi
+
 exec wine "$MT5_DIR/terminal64.exe" "${MT5_ARGS[@]}"
