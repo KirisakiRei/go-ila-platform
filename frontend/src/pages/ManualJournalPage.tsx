@@ -12,6 +12,7 @@ import {
 } from '@/features/manual-journal/hooks'
 import { wibDay } from '@/features/manual-journal/model'
 import { AccountBalance } from '@/features/manual-journal/AccountBalance'
+import { JournalAccountFormDrawer } from '@/features/manual-journal/AccountManager'
 import { JournalAnalytics, JournalKpiStrip } from '@/features/manual-journal/JournalAnalytics'
 import { JournalReview } from '@/features/manual-journal/JournalReview'
 import {
@@ -93,6 +94,7 @@ export default function ManualJournalPage() {
   }, [entries])
 
   const [view, setView] = useState<'calendar' | 'table' | 'analytics'>('calendar')
+  const [createJournalOpen, setCreateJournalOpen] = useState(false)
   const [settingsModal, setSettingsModal] = useState<{ open: boolean; tab: SettingsTab }>({
     open: false,
     tab: 'accounts',
@@ -113,14 +115,7 @@ export default function ManualJournalPage() {
   const dataError =
     accountsQuery.error || entriesQuery.error || statsQuery.error || insightsQuery.error
 
-  const activeFilterCount = [
-    filters.status,
-    filters.asset,
-    filters.setup,
-    filters.tag,
-    filters.emotion,
-    filters.mistake,
-  ].filter(Boolean).length
+  const activeFilterCount = [filters.status, filters.asset].filter(Boolean).length
 
   function applyPeriod(next: PeriodPreset) {
     setPeriod(next)
@@ -166,7 +161,7 @@ export default function ManualJournalPage() {
   async function quickSaveRow(input: TradeInput, id?: string) {
     setError('')
     const saved = await save.mutateAsync({ input, id })
-    setMessage(id ? 'Data trade diperbarui.' : 'Data trade tersimpan ke jurnal.')
+    setMessage(id ? 'Perubahan trade berhasil disimpan.' : 'Catatan trade berhasil ditambahkan.')
     return saved
   }
 
@@ -174,9 +169,9 @@ export default function ManualJournalPage() {
     setError('')
     try {
       await remove.mutateAsync(id)
-      setMessage('Trade dihapus.')
+      setMessage('Catatan trade berhasil dihapus.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menghapus trade.')
+      setError(err instanceof Error ? err.message : 'Gagal menghapus catatan trade.')
       throw err
     }
   }
@@ -190,24 +185,26 @@ export default function ManualJournalPage() {
       <div data-tour="journal-header">
         <PageHeader
           title="Jurnal"
-          description="Catatan trade manual & kalender P&L · WIB"
+          description="Catat hasil trade harian dan pantau performa jurnalmu"
           actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => openSettings('accounts')}
-              aria-label="Pengaturan jurnal"
-            >
-              <Settings className="h-4 w-4" aria-hidden="true" />
-              Pengaturan
-            </Button>
-            <Button size="sm" disabled={!active || active.archived} onClick={() => openAddModal()}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Tambah data
-            </Button>
-          </div>
-        }
+            <div className="flex flex-wrap items-center gap-2">
+              {accounts.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openSettings('accounts')}
+                  aria-label="Pengaturan jurnal"
+                >
+                  <Settings className="h-4 w-4" aria-hidden="true" />
+                  Pengaturan
+                </Button>
+              )}
+              <Button size="sm" disabled={!active || active.archived} onClick={() => openAddModal()}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Catat trade
+              </Button>
+            </div>
+          }
         />
       </div>
       {(error || dataError) && (
@@ -258,11 +255,11 @@ export default function ManualJournalPage() {
         <Card className="px-6 py-12 text-center">
           <h2 className="text-base font-semibold">Buat jurnal pertamamu</h2>
           <p className="mx-auto mt-1.5 max-w-md text-sm text-muted-foreground">
-            Isi nama jurnal, mata uang, dan modal awal.
+            Tentukan nama jurnal, mata uang, dan modal awal untuk mulai mencatat trade.
           </p>
-          <Button className="mt-5" onClick={() => openSettings('accounts')}>
+          <Button className="mt-5" onClick={() => setCreateJournalOpen(true)}>
             <Plus className="h-4 w-4" aria-hidden="true" />
-            Tambah jurnal
+            Buat jurnal
           </Button>
         </Card>
       ) : accounts.length > 0 ? (
@@ -281,17 +278,26 @@ export default function ManualJournalPage() {
               >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name} · {a.currency}
-                    {a.archived ? ' (arsip)' : ''}
+                    {a.name} ({a.currency})
+                    {a.archived ? ' · arsip' : ''}
                   </option>
                 ))}
               </Select>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1 px-2.5 text-xs"
+                onClick={() => setCreateJournalOpen(true)}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Jurnal baru
+              </Button>
               {active && <AccountBalance account={active} compact />}
             </div>
 
             {active?.archived && (
               <span className="text-xs text-muted-foreground">
-                Jurnal diarsipkan · pulihkan di Pengaturan untuk mencatat trade
+                Jurnal ini diarsipkan. Pulihkan lewat Pengaturan untuk mulai mencatat lagi.
               </span>
             )}
           </div>
@@ -337,7 +343,7 @@ export default function ManualJournalPage() {
                     aria-label="Cari trade"
                     value={filters.search ?? ''}
                     onChange={(e) => setFilters({ ...filters, search: e.target.value })}
-                    placeholder="Cari pair, setup, catatan"
+                    placeholder="Cari pair atau alasan"
                     className="h-9 pl-8 text-xs sm:text-sm"
                   />
                 </div>
@@ -389,10 +395,10 @@ export default function ManualJournalPage() {
               </div>
             )}
 
-            {/* Panel filter lanjutan (tersembunyi secara default agar halaman lega) */}
+            {/* Panel filter ringkas (hanya field yang aktif digunakan) */}
             {filtersOpen && (
               <div className="space-y-3 rounded-xl border border-border/80 bg-secondary/20 p-3.5">
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1 text-xs text-muted-foreground">
                     Status
                     <Select
@@ -405,30 +411,20 @@ export default function ManualJournalPage() {
                       }
                     >
                       <option value="">Semua status</option>
-                      <option value="closed">Closed</option>
-                      <option value="open">Open</option>
+                      <option value="closed">Selesai</option>
+                      <option value="open">Berjalan</option>
                       <option value="draft">Draft</option>
                     </Select>
                   </label>
-                  {(
-                    [
-                      ['asset', 'Pair'],
-                      ['setup', 'Setup'],
-                      ['tag', 'Tag'],
-                      ['emotion', 'Emosi'],
-                      ['mistake', 'Mistake'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <label key={key} className="space-y-1 text-xs text-muted-foreground">
-                      {label}
-                      <Input
-                        maxLength={100}
-                        value={filters[key]}
-                        onChange={(e) => setFilters({ ...filters, [key]: e.target.value })}
-                        placeholder={`Filter ${label.toLowerCase()}`}
-                      />
-                    </label>
-                  ))}
+                  <label className="space-y-1 text-xs text-muted-foreground">
+                    Pair
+                    <Input
+                      maxLength={100}
+                      value={filters.asset}
+                      onChange={(e) => setFilters({ ...filters, asset: e.target.value })}
+                      placeholder="Contoh: XAUUSD, EURUSD"
+                    />
+                  </label>
                 </div>
                 {activeFilterCount > 0 && (
                   <div className="flex justify-end">
@@ -509,6 +505,7 @@ export default function ManualJournalPage() {
                           archived={active?.archived}
                           recentAssets={recentAssets}
                           checklist={active?.checklist ?? []}
+                          hideTopAddButton
                           onSaveRow={quickSaveRow}
                           onDeleteRow={quickDeleteRow}
                           onAddNew={(day) => openAddModal(day)}
@@ -525,7 +522,17 @@ export default function ManualJournalPage() {
         </>
       ) : null}
 
-      {/* 1 Modal Pengaturan Terpadu */}
+      {/* Drawer 1 Halaman Fokus: Buat Jurnal Baru */}
+      <JournalAccountFormDrawer
+        open={createJournalOpen}
+        onClose={() => setCreateJournalOpen(false)}
+        onSaved={(created) => {
+          setAccountId(created.id)
+          setMessage(`Jurnal "${created.name}" siap dipakai.`)
+        }}
+      />
+
+      {/* Drawer Pengaturan Jurnal (Jurnal, Modal, CSV) */}
       <JournalSettingsModal
         key={settingsModal.open ? settingsModal.tab : 'closed'}
         open={settingsModal.open}
@@ -534,12 +541,13 @@ export default function ManualJournalPage() {
         activeAccountId={activeId}
         exportFilters={queryFilters}
         onClose={() => setSettingsModal((s) => ({ ...s, open: false }))}
+        onCreateJournal={() => setCreateJournalOpen(true)}
         onImportDone={() => {
           setSettingsModal((s) => ({ ...s, open: false }))
           setMessage('Impor CSV selesai. Data jurnal sudah diperbarui.')
         }}
         onExportSuccess={() => {
-          setMessage('CSV jurnal berhasil diunduh sesuai filter aktif.')
+          setMessage('File CSV jurnal berhasil diunduh.')
         }}
       />
 

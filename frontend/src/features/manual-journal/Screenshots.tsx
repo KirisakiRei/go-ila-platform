@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, ExternalLink, Maximize2, X } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -6,6 +6,126 @@ import { Alert } from '@/components/ui'
 import { journalApi } from './api'
 import { journalKey } from './hooks'
 import { ConfirmButton, ImageDropzone } from './ui'
+
+export interface LightboxImage {
+  url: string
+  name: string
+  openInNewTab?: boolean
+}
+
+export function ScreenshotLightbox({
+  items,
+  index,
+  onChangeIndex,
+}: {
+  items: LightboxImage[]
+  index: number | null
+  onChangeIndex: (next: number | null) => void
+}) {
+  const active = index !== null ? items[index] ?? null : null
+
+  useEffect(() => {
+    if (index === null || items.length === 0) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        onChangeIndex(null)
+      } else if (e.key === 'ArrowLeft' && items.length > 1) {
+        onChangeIndex((index - 1 + items.length) % items.length)
+      } else if (e.key === 'ArrowRight' && items.length > 1) {
+        onChangeIndex((index + 1) % items.length)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [index, items.length, onChangeIndex])
+
+  if (!active || index === null || typeof document === 'undefined') return null
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Pratinjau ${active.name}`}
+      className="fixed inset-0 z-[70] m-0 flex flex-col bg-black/90 backdrop-blur-xs"
+      onClick={() => onChangeIndex(null)}
+    >
+      <div
+        className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 text-white"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex min-w-0 items-center gap-2.5 text-xs">
+          <span className="truncate font-medium">{active.name}</span>
+          {items.length > 1 && (
+            <span className="shrink-0 tabular-nums text-white/60">
+              {index + 1} / {items.length}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {active.openInNewTab !== false && (
+            <a
+              href={active.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/20 bg-white/10 px-2.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              Tab baru
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => onChangeIndex(null)}
+            aria-label="Tutup pratinjau"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/20"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div className="relative flex flex-1 items-center justify-center p-4 sm:p-8">
+        {items.length > 1 && (
+          <button
+            type="button"
+            aria-label="Screenshot sebelumnya"
+            onClick={(e) => {
+              e.stopPropagation()
+              onChangeIndex((index - 1 + items.length) % items.length)
+            }}
+            className="absolute left-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white transition-colors hover:bg-black/80"
+          >
+            <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+          </button>
+        )}
+
+        <img
+          src={active.url}
+          alt={active.name}
+          onClick={(e) => e.stopPropagation()}
+          className="max-h-[82vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
+        />
+
+        {items.length > 1 && (
+          <button
+            type="button"
+            aria-label="Screenshot berikutnya"
+            onClick={(e) => {
+              e.stopPropagation()
+              onChangeIndex((index + 1) % items.length)
+            }}
+            className="absolute right-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white transition-colors hover:bg-black/80"
+          >
+            <ChevronRight className="h-5 w-5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </div>,
+    document.body,
+  )
+}
 
 export function Screenshots({
   entryId,
@@ -30,24 +150,12 @@ export function Screenshots({
   const shots = query.data ?? []
   const safeHeroIndex = shots.length > 0 ? Math.min(activeIndex, shots.length - 1) : 0
   const heroShot = shots[safeHeroIndex] ?? null
-  const activeShot = previewIndex !== null ? shots[previewIndex] ?? null : null
 
-  useEffect(() => {
-    if (previewIndex === null) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        e.stopImmediatePropagation()
-        setPreviewIndex(null)
-      } else if (e.key === 'ArrowLeft' && shots.length > 1) {
-        setPreviewIndex((i) => (i === null ? null : (i - 1 + shots.length) % shots.length))
-      } else if (e.key === 'ArrowRight' && shots.length > 1) {
-        setPreviewIndex((i) => (i === null ? null : (i + 1) % shots.length))
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [previewIndex, shots.length])
+  const lightboxItems: LightboxImage[] = shots.map((shot, i) => ({
+    url: journalApi.screenshotUrl(entryId, shot.id),
+    name: shot.file_name || `Screenshot ${i + 1}`,
+    openInNewTab: true,
+  }))
 
   async function handleFiles(files: File[]) {
     if (!files.length || busy || readOnly) return
@@ -71,91 +179,24 @@ export function Screenshots({
     }
   }
 
-  const lightbox =
-    activeShot && previewIndex !== null && typeof document !== 'undefined'
-      ? createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Pratinjau ${activeShot.file_name || `Screenshot ${previewIndex + 1}`}`}
-            className="fixed inset-0 z-[70] m-0 flex flex-col bg-black/90 backdrop-blur-xs"
-            onClick={() => setPreviewIndex(null)}
-          >
-            <div
-              className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 text-white"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex min-w-0 items-center gap-2.5 text-xs">
-                <span className="truncate font-medium">
-                  {activeShot.file_name || `Screenshot ${previewIndex + 1}`}
-                </span>
-                {shots.length > 1 && (
-                  <span className="shrink-0 tabular-nums text-white/60">
-                    {previewIndex + 1} / {shots.length}
-                  </span>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <a
-                  href={journalApi.screenshotUrl(entryId, activeShot.id)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-white/20 bg-white/10 px-2.5 text-xs font-medium text-white transition-colors hover:bg-white/20"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  Tab baru
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setPreviewIndex(null)}
-                  aria-label="Tutup pratinjau"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/20 bg-white/10 text-white transition-colors hover:bg-white/20"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
+  const handleFilesRef = useRef(handleFiles)
+  useEffect(() => {
+    handleFilesRef.current = handleFiles
+  })
 
-            <div className="relative flex flex-1 items-center justify-center p-4 sm:p-8">
-              {shots.length > 1 && (
-                <button
-                  type="button"
-                  aria-label="Screenshot sebelumnya"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setPreviewIndex((previewIndex - 1 + shots.length) % shots.length)
-                  }}
-                  className="absolute left-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white transition-colors hover:bg-black/80"
-                >
-                  <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-                </button>
-              )}
-
-              <img
-                src={journalApi.screenshotUrl(entryId, activeShot.id)}
-                alt={activeShot.file_name || `Screenshot ${previewIndex + 1}`}
-                onClick={(e) => e.stopPropagation()}
-                className="max-h-[82vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
-              />
-
-              {shots.length > 1 && (
-                <button
-                  type="button"
-                  aria-label="Screenshot berikutnya"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setPreviewIndex((previewIndex + 1) % shots.length)
-                  }}
-                  className="absolute right-3 top-1/2 z-10 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white transition-colors hover:bg-black/80"
-                >
-                  <ChevronRight className="h-5 w-5" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>,
-          document.body,
-        )
-      : null
+  useEffect(() => {
+    if (readOnly || variant === 'hero') return
+    const onPaste = (event: ClipboardEvent) => {
+      const files = Array.from(event.clipboardData?.files ?? []).filter((f) =>
+        f.type.startsWith('image/'),
+      )
+      if (files.length > 0) {
+        void handleFilesRef.current(files)
+      }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [readOnly, variant])
 
   if (variant === 'hero') {
     const heroUrl = heroShot ? journalApi.screenshotUrl(entryId, heroShot.id) : ''
@@ -216,7 +257,7 @@ export function Screenshots({
           <div className="flex h-[220px] flex-col items-center justify-center gap-1.5 bg-secondary/15 px-4 text-center sm:h-[260px]">
             <p className="text-sm font-medium text-foreground">Belum ada screenshot chart</p>
             <p className="text-xs text-muted-foreground">
-              Klik tombol Edit di atas untuk melampirkan tangkapan layar setup ini.
+              Klik tombol Edit di atas untuk menambahkan tangkapan layar chart.
             </p>
           </div>
         )}
@@ -269,7 +310,11 @@ export function Screenshots({
           </div>
         )}
 
-        {lightbox}
+        <ScreenshotLightbox
+          items={lightboxItems}
+          index={previewIndex}
+          onChangeIndex={setPreviewIndex}
+        />
       </section>
     )
   }
@@ -289,7 +334,7 @@ export function Screenshots({
           busy={busy}
           disabled={readOnly}
           ariaLabel="Unggah gambar chart"
-          hint="Privat · otomatis dikompres · PNG, JPG, WebP, GIF"
+          hint="Bisa pilih beberapa gambar sekaligus atau tempel (Ctrl+V) · otomatis dikompres"
           onFiles={(files) => void handleFiles(files)}
         />
       )}
@@ -305,13 +350,13 @@ export function Screenshots({
       )}
 
       {!query.isLoading && !query.error && !shots.length && (
-        <p className="rounded-lg border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border py-4 text-center text-xs text-muted-foreground">
           Belum ada screenshot terlampir
         </p>
       )}
 
       {!!shots.length && (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {shots.map((shot, i) => {
             const url = journalApi.screenshotUrl(entryId, shot.id)
             const name = shot.file_name || `Screenshot ${i + 1}`
@@ -330,15 +375,15 @@ export function Screenshots({
                     src={url}
                     alt={name}
                     loading="lazy"
-                    className="h-full w-full object-cover transition-transform duration-200 [transition-timing-function:var(--ease-out)] group-hover:scale-[1.02]"
+                    className="h-full w-full object-cover transition-transform duration-200 [transition-timing-function:var(--ease-out)] group-hover:scale-[1.03]"
                   />
-                  <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-md bg-background/85 px-2 py-0.5 text-[10px] font-medium text-foreground backdrop-blur-xs">
+                  <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
                     <Maximize2 className="h-2.5 w-2.5" aria-hidden="true" />
                     Perbesar
                   </span>
                 </button>
-                <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-                  <span className="min-w-0 truncate text-xs text-muted-foreground">{name}</span>
+                <div className="flex items-center justify-between gap-1.5 px-2 py-1.5">
+                  <span className="min-w-0 truncate text-[11px] text-muted-foreground">{name}</span>
                   {!readOnly && (
                     <ConfirmButton
                       label="Hapus"
@@ -346,7 +391,7 @@ export function Screenshots({
                       variant="ghost"
                       size="sm"
                       disabled={busy}
-                      className="h-7 px-2 text-xs"
+                      className="h-6 px-1.5 text-[11px]"
                       onConfirm={async () => {
                         setBusy(true)
                         setError('')
@@ -371,7 +416,11 @@ export function Screenshots({
         </ul>
       )}
 
-      {lightbox}
+      <ScreenshotLightbox
+        items={lightboxItems}
+        index={previewIndex}
+        onChangeIndex={setPreviewIndex}
+      />
     </section>
   )
 }

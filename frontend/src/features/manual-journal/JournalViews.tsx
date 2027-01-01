@@ -283,6 +283,11 @@ export function CalendarView({
                 aria-label={`${day} WIB, ${all.length} trade${result ? `, net P&L ${result.net}` : ''}`}
                 onClick={() => {
                   if (inlineEnabled) {
+                    // Clicking an empty day opens the add-trade drawer directly instead of an empty modal.
+                    if (!hasTrades && !archived && onAddDay) {
+                      onAddDay(day)
+                      return
+                    }
                     setSelected(day)
                     return
                   }
@@ -347,13 +352,13 @@ export function CalendarView({
         <Modal
           open={Boolean(selected)}
           onClose={() => setSelected('')}
-          title={selected ? `Jurnal ${selected} · WIB` : undefined}
+          title={selected ? `Trade tanggal ${selected}` : undefined}
           description={
             selected ? (
               <span className="tabular-nums">
                 {daily.length > 0 ? (
                   <>
-                    {daily.length} trade · net{' '}
+                    {daily.length} trade · hasil bersih{' '}
                     <span className={cn('font-semibold', pnlTone(calendar[selected]?.net_pnl ?? 0))}>
                       {formatSignedAmount(
                         calendar[selected]?.net_pnl ?? '0',
@@ -362,7 +367,7 @@ export function CalendarView({
                     </span>
                   </>
                 ) : (
-                  'Belum ada data trade pada tanggal ini'
+                  'Belum ada trade pada tanggal ini'
                 )}
               </span>
             ) : undefined

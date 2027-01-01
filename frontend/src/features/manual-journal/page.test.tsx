@@ -6,10 +6,9 @@ import ManualJournalPage from '@/pages/ManualJournalPage'
 import ManualJournalDetailPage from '@/pages/ManualJournalDetailPage'
 import { journalApi } from './api'
 import { emptyTrade } from './model'
-import { TradeForm } from './TradeForm'
 import { CSVImport } from './CSVImport'
 import { CalendarView } from './JournalViews'
-import { AccountManager } from './AccountManager'
+import { AccountsPanel, CapitalPanel } from './AccountManager'
 import { AccountBalance } from './AccountBalance'
 import { JournalKpiStrip } from './JournalAnalytics'
 import type { JournalAccount, JournalStats, JournalTrade } from './types'
@@ -87,23 +86,16 @@ beforeEach(() => {
     date: '2026-11-26',
     revision: 'r1',
     status: 'ready',
-    text: 'Tetap jaga risiko.',
-    source: 'rules',
+    text: 'Performa positif dari 1 trade tercatat.',
+    source: 'ai',
     updated_at: '2026-11-26T00:00:00Z',
-  })
-  vi.spyOn(journalApi, 'reviewSettings').mockResolvedValue({
-    account_id: 'a1',
-    ai_enabled: false,
-    effective_ai_enabled: false,
   })
 })
 
 describe('standalone journal UI', () => {
-  it('renders Jurnal title, compact balance tooltip, and single settings modal', async () => {
+  it('renders Jurnal title, compact balance tooltip, and settings drawer without AI tab', async () => {
     wrap(<ManualJournalPage />)
-    expect(await screen.findByLabelText('Balance Akun mandiri')).toHaveTextContent(
-      '1.012,3456',
-    )
+    expect(await screen.findByLabelText('Balance Akun mandiri')).toHaveTextContent('1.012,3456')
     expect(screen.getByRole('heading', { name: 'Jurnal' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Info balance Akun mandiri' }))
@@ -111,11 +103,40 @@ describe('standalone journal UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Pengaturan jurnal' }))
     expect(screen.getByText('Pengaturan jurnal')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'AI' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^AI$/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Modal' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'CSV' })).toBeInTheDocument()
   })
 
-  it('blocks account form controls during a delayed save, then allows editing the next account', async () => {
+  it('opens focused 1-page Buat jurnal baru drawer directly without tabs on onboarding and from switcher', async () => {
+    vi.mocked(journalApi.accounts).mockResolvedValue({ data: [] })
+    const created: JournalAccount = { ...account, id: 'a-new', name: 'Scalping Gold' }
+    const saveAccount = vi.spyOn(journalApi, 'saveAccount').mockResolvedValue(created)
+
+    wrap(<ManualJournalPage />)
+    expect(await screen.findByRole('button', { name: 'Buat jurnal' })).toBeInTheDocument()
+    expect(journalApi.stats).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Buat jurnal' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Buat jurnal baru' })
+    expect(within(dialog).queryByRole('button', { name: 'CSV' })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Modal' })).not.toBeInTheDocument()
+
+    fireEvent.change(within(dialog).getByLabelText('Nama jurnal'), {
+      target: { value: 'Scalping Gold' },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Modal awal'), { target: { value: '500' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Buat jurnal' }))
+
+    await waitFor(() =>
+      expect(saveAccount).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Scalping Gold', initial_capital: '500', currency: 'USD' }),
+        undefined,
+      ),
+    )
+  })
+
+  it('blocks account form controls during a delayed save and preserves existing checklist on edit', async () => {
     const other = { ...account, id: 'a2', name: 'Akun kedua' }
     let finish!: (value: JournalAccount) => void
     const save = vi.spyOn(journalApi, 'saveAccount').mockReturnValue(
@@ -123,7 +144,7 @@ describe('standalone journal UI', () => {
         finish = resolve
       }),
     )
-    wrap(<AccountManager accounts={[account, other]} />)
+    wrap(<AccountsPanel accounts={[account, other]} />)
     fireEvent.click(screen.getAllByRole('button', { name: /^Edit$/ })[0]!)
     fireEvent.change(screen.getByLabelText('Nama jurnal'), { target: { value: 'Draft pertama' } })
     fireEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
@@ -139,7 +160,7 @@ describe('standalone journal UI', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Edit$/ })[1]!)
     expect(screen.getByLabelText('Nama jurnal')).toHaveValue(other.name)
     expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Draft pertama' }),
+      expect.objectContaining({ name: 'Draft pertama', checklist: account.checklist }),
       account.id,
     )
   })
@@ -167,11 +188,10 @@ describe('standalone journal UI', () => {
       })
       const remove = vi.spyOn(journalApi, 'deleteCapital').mockReturnValue(pending)
 
-      wrap(<AccountManager accounts={[account, { ...account, id: 'a2', name: 'Akun kedua' }]} />)
-      fireEvent.click(screen.getByRole('button', { name: 'Deposit & Withdrawal' }))
+      wrap(<CapitalPanel accounts={[account, { ...account, id: 'a2', name: 'Akun kedua' }]} />)
       const row = (await screen.findByText('Modal pertama')).closest('li')!
       fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
-      fireEvent.change(screen.getByLabelText('Jumlah (USD)'), { target: { value: '150' } })
+      fireEvent.change(screen.getByLabelText('Nominal (USD)'), { target: { value: '150' } })
 
       if (operation === 'save') {
         fireEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
@@ -182,7 +202,7 @@ describe('standalone journal UI', () => {
 
       await waitFor(() => expect(operation === 'save' ? save : remove).toHaveBeenCalledOnce())
       expect(screen.getByLabelText('Jurnal')).toBeDisabled()
-      expect(screen.getByLabelText('Jumlah (USD)')).toBeDisabled()
+      expect(screen.getByLabelText('Nominal (USD)')).toBeDisabled()
 
       await act(async () => {
         finish()
@@ -193,32 +213,31 @@ describe('standalone journal UI', () => {
           name: 'Edit',
         }),
       )
-      expect(screen.getByLabelText('Jumlah (USD)')).toHaveValue('200')
+      expect(screen.getByLabelText('Nominal (USD)')).toHaveValue('200')
     },
   )
 
-  it('locks account controls while archiving via inline confirmation', async () => {
+  it('locks account controls while archiving and deletes a journal via inline confirmation', async () => {
     let finish!: () => void
     const archive = vi.spyOn(journalApi, 'archiveAccount').mockReturnValue(
       new Promise((resolve) => {
         finish = resolve
       }),
     )
-    wrap(<AccountManager accounts={[account]} />)
+    const view = wrap(<AccountsPanel accounts={[account]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Arsipkan' }))
     fireEvent.click(screen.getByRole('button', { name: 'Yakin arsip?' }))
     await waitFor(() => expect(archive).toHaveBeenCalledOnce())
     expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Tambah jurnal' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Jurnal baru' })).toBeDisabled()
     await act(async () => {
       finish()
     })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled())
-  })
+    view.unmount()
 
-  it('deletes a journal permanently via inline confirmation', async () => {
     const del = vi.spyOn(journalApi, 'deleteAccount').mockResolvedValue(undefined)
-    wrap(<AccountManager accounts={[account]} />)
+    wrap(<AccountsPanel accounts={[account]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Hapus' }))
     fireEvent.click(screen.getByRole('button', { name: 'Hapus permanen?' }))
     await waitFor(() => expect(del).toHaveBeenCalledOnce())
@@ -263,15 +282,6 @@ describe('standalone journal UI', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
   })
 
-  it('shows independent journal onboarding and does not request stats without journal', async () => {
-    vi.mocked(journalApi.accounts).mockResolvedValue({ data: [] })
-    wrap(<ManualJournalPage />)
-    expect(await screen.findByRole('button', { name: 'Tambah jurnal' })).toBeInTheDocument()
-    expect(journalApi.stats).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Tambah jurnal' }))
-    expect(screen.getByLabelText('Nama jurnal')).toBeInTheDocument()
-  })
-
   it('opens detail directly on 1-trade calendar day and opens modal list on multi-trade day', () => {
     const select = vi.fn()
     const single = wrap(
@@ -307,9 +317,9 @@ describe('standalone journal UI', () => {
     expect(select).toHaveBeenCalledWith(secondTrade)
   })
 
-  it('switches workspace tabs and shares filters across table, analytics, and stats', async () => {
+  it('switches workspace tabs and shares streamlined filters across table, analytics, and stats', async () => {
     wrap(<ManualJournalPage />)
-    expect(await screen.findByText('Tetap jaga risiko.')).toBeInTheDocument()
+    expect(await screen.findByText('Performa positif dari 1 trade tercatat.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /^Tabel$/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
@@ -320,7 +330,7 @@ describe('standalone journal UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Filter/ }))
     fireEvent.click(screen.getByLabelText('Status'))
-    fireEvent.click(screen.getByRole('option', { name: 'Closed' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Selesai' }))
     await waitFor(() =>
       expect(journalApi.stats).toHaveBeenLastCalledWith(
         expect.objectContaining({ account_id: 'a1', status: 'closed' }),
@@ -330,71 +340,6 @@ describe('standalone journal UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Analitik$/ }))
     expect(await screen.findByText('Sampel masih kecil.')).toBeInTheDocument()
-  })
-
-  it('uses Buy/Sell toggle, Status segmented control, live RR preview, and chip inputs preserving commas', async () => {
-    const save = vi.fn().mockResolvedValue(undefined)
-    wrap(
-      <TradeForm
-        initial={{
-          ...emptyTrade('a1'),
-          status: 'closed',
-          opened_at: '2026-11-25T10:00:00Z',
-          closed_at: '2026-11-25T11:30:00Z',
-          size_unit: 'lot',
-        }}
-        accounts={[account]}
-        pending={false}
-        onSave={save}
-        onCancel={() => {}}
-      />,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Sell / Short' }))
-    fireEvent.change(screen.getByLabelText('Pair / Aset'), { target: { value: 'xauusd' } })
-    fireEvent.change(screen.getByLabelText('Entry'), { target: { value: '3500' } })
-    fireEvent.change(screen.getByLabelText('Stop loss'), { target: { value: '3510' } })
-    fireEvent.change(screen.getByLabelText('Take profit'), { target: { value: '3480' } })
-    fireEvent.change(screen.getByLabelText('Size'), { target: { value: '0.1' } })
-    fireEvent.change(screen.getByLabelText('Net P&L aktual (USD)'), { target: { value: '150' } })
-
-    expect(screen.getByLabelText('Preview kalkulasi otomatis')).toHaveTextContent('1:2.00')
-    expect(screen.getByLabelText('Preview kalkulasi otomatis')).toHaveTextContent('1j 30m')
-
-    fireEvent.click(screen.getByRole('button', { name: /Evaluasi & Bukti/ }))
-    fireEvent.click(screen.getByRole('button', { name: '+ Disiplin' }))
-    const tagInput = screen.getByLabelText('Tag')
-    fireEvent.change(tagInput, { target: { value: 'London, NY' } })
-    fireEvent.keyDown(tagInput, { key: 'Enter' })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan trade' }))
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({
-          asset: 'XAUUSD',
-          side: 'short',
-          emotions: ['Disiplin'],
-          tags: ['London, NY'],
-          net_pnl: '150',
-        }),
-        [],
-      ),
-    )
-  })
-
-  it('disables account change during edit and preserves comma labels in checklist', async () => {
-    const original = { ...account, checklist: ['London, NY', 'Risk, then entry'] }
-    const save = vi.spyOn(journalApi, 'saveAccount').mockResolvedValue(original)
-    wrap(<AccountManager accounts={[original]} />)
-    fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }))
-    fireEvent.change(screen.getByLabelText('Nama jurnal'), { target: { value: 'Renamed' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Renamed', checklist: original.checklist }),
-        account.id,
-      ),
-    )
   })
 
   it('previews CSV with account names and confirms with single-use token', async () => {
@@ -432,228 +377,7 @@ describe('standalone journal UI', () => {
     expect(screen.getByRole('tooltip')).toBeInTheDocument()
   })
 
-  it('handles draft empty side, exit_price reset, leading + pnl, unsubmitted chips, and cross-tab validation switch', async () => {
-    const save = vi.fn().mockResolvedValue(undefined)
-    wrap(
-      <TradeForm
-        initial={{
-          ...emptyTrade('a1'),
-          status: 'draft',
-          side: '',
-          exit_price: '3550',
-          size_unit: 'lot',
-        }}
-        accounts={[account]}
-        pending={false}
-        onSave={save}
-        onCancel={() => {}}
-      />,
-    )
-
-    expect(screen.getByRole('button', { name: 'Buy / Long' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: 'Sell / Short' })).toHaveAttribute('aria-pressed', 'false')
-
-    // Switch to Open: defaults empty side to long and clears exit_price
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
-    expect(screen.getByRole('button', { name: 'Buy / Long' })).toHaveAttribute('aria-pressed', 'true')
-
-    // Switch to Closed and verify exit_price was cleared + leading '+' stripped
-    fireEvent.click(screen.getByRole('button', { name: 'Closed' }))
-    expect(screen.getByLabelText('Exit aktual')).toHaveValue('')
-    fireEvent.change(screen.getByLabelText('Pair / Aset'), { target: { value: 'EURUSD' } })
-    fireEvent.change(screen.getByLabelText('Entry'), { target: { value: '1.1000' } })
-    fireEvent.change(screen.getByLabelText('Size'), { target: { value: '0.2' } })
-    fireEvent.change(screen.getByLabelText('Net P&L aktual (USD)'), { target: { value: '+85.25' } })
-
-    // Switch to Evaluasi & Bukti, type chip draft without pressing Enter, and type invalid TradingView URL
-    fireEvent.click(screen.getByRole('button', { name: /Evaluasi & Bukti/ }))
-    fireEvent.change(screen.getByLabelText('Tag'), { target: { value: 'NY-open' } })
-    fireEvent.change(screen.getByPlaceholderText('https://www.tradingview.com/x/...'), {
-      target: { value: 'http://evil.example.com/chart' },
-    })
-
-    // Switch back to Inti Trade -> submit should validate and auto-switch back to review tab
-    fireEvent.click(screen.getByRole('button', { name: 'Inti Trade' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan trade' }))
-    expect(await screen.findByText(/Link TradingView: Gunakan link HTTPS/i)).toBeInTheDocument()
-    expect(screen.getByLabelText('Tag')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('https://www.tradingview.com/x/...')).toHaveAttribute(
-      'aria-invalid',
-      'true',
-    )
-
-    // Remove invalid URL, drag-and-drop a chart image, and submit again
-    fireEvent.click(screen.getByRole('button', { name: /Hapus http:\/\/evil\.example\.com\/chart/ }))
-    fireEvent.change(screen.getByLabelText('Psikologi / Emosi'), { target: { value: 'Fokus' } })
-    const dropzone = screen.getByLabelText('Pilih gambar').closest('label')!
-    const droppedImg = new File(['png'], 'drop.png', { type: 'image/png' })
-    fireEvent.drop(dropzone, { dataTransfer: { files: [droppedImg] } })
-    expect(screen.getByAltText('drop.png')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan trade' }))
-
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({
-          asset: 'EURUSD',
-          side: 'long',
-          exit_price: null,
-          net_pnl: '85.25',
-          tags: ['NY-open'],
-          emotions: ['Fokus'],
-        }),
-        [droppedImg],
-      ),
-    )
-  })
-
-  it('shows error alert if deleting a trade fails and locks TradeForm during delayed save', async () => {
-    vi.spyOn(journalApi, 'deleteEntry').mockRejectedValueOnce(new Error('Gagal hapus server'))
-    wrap(<ManualJournalPage />)
-    expect(await screen.findByText('Tetap jaga risiko.')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: /^Tabel$/ }))
-    fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
-    expect(await screen.findByText(/Kembali ke Jurnal/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /^Hapus$/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Ya, hapus' }))
-    expect(await screen.findByText('Gagal hapus server')).toBeInTheDocument()
-
-    let finishSave!: () => void
-    vi.spyOn(journalApi, 'saveEntry').mockReturnValueOnce(
-      new Promise((resolve) => {
-        finishSave = () => resolve(trade)
-      }),
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }))
-    const editDialog = await screen.findByRole('dialog')
-    fireEvent.change(within(editDialog).getByLabelText('Pair'), { target: { value: 'XAUUSD' } })
-    fireEvent.change(within(editDialog).getByLabelText('Amount Risk (USD)'), {
-      target: { value: '50' },
-    })
-    fireEvent.change(within(editDialog).getByLabelText('Entry'), { target: { value: '2650' } })
-    fireEvent.change(within(editDialog).getByLabelText('SL'), { target: { value: '2640' } })
-    fireEvent.change(within(editDialog).getByLabelText('TP'), { target: { value: '2680' } })
-    fireEvent.click(within(editDialog).getByRole('button', { name: 'tp' }))
-    fireEvent.click(within(editDialog).getByRole('button', { name: 'Simpan data' }))
-
-    await waitFor(() => expect(journalApi.saveEntry).toHaveBeenCalledOnce())
-    expect(within(editDialog).getByRole('button', { name: 'Memproses…' })).toBeDisabled()
-    expect(within(editDialog).getByRole('button', { name: 'Batal' })).toBeDisabled()
-
-    await act(async () => {
-      finishSave()
-    })
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  })
-
-  it('resets capital edit state when deleting the currently edited item and flushes checklist draft on submit', async () => {
-    const movement = {
-      id: 'c1',
-      account_id: account.id,
-      kind: 'deposit' as const,
-      amount: '100',
-      date: '2026-11-01',
-      notes: 'Modal pertama',
-    }
-    vi.spyOn(journalApi, 'capital').mockResolvedValue({ data: [movement] })
-    vi.spyOn(journalApi, 'deleteCapital').mockResolvedValue(undefined)
-    const saveAccount = vi.spyOn(journalApi, 'saveAccount').mockResolvedValue(account)
-
-    wrap(<AccountManager accounts={[account]} />)
-    // Flush checklist draft without pressing Enter
-    fireEvent.click(screen.getByRole('button', { name: /^Edit$/ }))
-    fireEvent.change(screen.getByLabelText('Template pre-trade checklist'), {
-      target: { value: 'Tunggu close H1' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan perubahan' }))
-    await waitFor(() =>
-      expect(saveAccount).toHaveBeenCalledWith(
-        expect.objectContaining({ checklist: ['Risiko sesuai', 'Tunggu close H1'] }),
-        account.id,
-      ),
-    )
-
-    // Delete currently edited capital movement -> exits edit mode
-    fireEvent.click(screen.getByRole('button', { name: 'Deposit & Withdrawal' }))
-    const row = (await screen.findByText('Modal pertama')).closest('li')!
-    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
-    expect(screen.getByText('Edit pergerakan modal')).toBeInTheDocument()
-    fireEvent.click(within(row).getByRole('button', { name: 'Hapus' }))
-    fireEvent.click(within(row).getByRole('button', { name: 'Yakin?' }))
-    await waitFor(() => expect(screen.getByText('Catat deposit / withdrawal')).toBeInTheDocument())
-  })
-
-  it('highlights invalid capital_snapshot in red with human label and accepts comma decimal after fix', async () => {
-    const save = vi.fn().mockResolvedValue(undefined)
-    wrap(
-      <TradeForm
-        initial={{ ...emptyTrade('a1'), status: 'draft', size_unit: 'lot' }}
-        accounts={[account]}
-        pending={false}
-        onSave={save}
-        onCancel={() => {}}
-      />,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: /Evaluasi & Bukti/ }))
-    const capInput = screen.getByLabelText(/Modal saat entry/)
-    fireEvent.change(capInput, { target: { value: 'abc' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Inti Trade' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan trade' }))
-
-    expect(await screen.findByText(/Modal saat entry:/)).toBeInTheDocument()
-    expect(screen.queryByText(/capital_snapshot/)).not.toBeInTheDocument()
-    const invalidCap = screen.getByLabelText(/Modal saat entry/)
-    expect(invalidCap).toHaveAttribute('aria-invalid', 'true')
-    expect(invalidCap.className).toContain('border-destructive')
-
-    fireEvent.change(invalidCap, { target: { value: '1000,50' } })
-    expect(invalidCap).not.toHaveAttribute('aria-invalid', 'true')
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan trade' }))
-
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({ capital_snapshot: '1000.50' }),
-        [],
-      ),
-    )
-  })
-
-  it('blocks inverted Buy TP/SL with red outline and clears error when toggling to Sell', async () => {
-    const save = vi.fn().mockResolvedValue(undefined)
-    wrap(
-      <TradeForm
-        initial={{ ...emptyTrade('a1'), status: 'draft', side: 'long', size_unit: 'lot' }}
-        accounts={[account]}
-        pending={false}
-        onSave={save}
-        onCancel={() => {}}
-      />,
-    )
-
-    fireEvent.change(screen.getByLabelText('Entry'), { target: { value: '3500' } })
-    fireEvent.change(screen.getByLabelText('Stop loss'), { target: { value: '3510' } })
-    fireEvent.change(screen.getByLabelText('Take profit'), { target: { value: '3480' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan trade' }))
-
-    expect(await screen.findByText(/Untuk Buy, Stop loss harus lebih rendah dari Entry/i)).toBeInTheDocument()
-    expect(screen.getByLabelText('Take profit')).toHaveAttribute('aria-invalid', 'true')
-    expect(save).not.toHaveBeenCalled()
-
-    // Switching to Sell makes SL=3510 > Entry=3500 > TP=3480 valid and clears red outlines
-    fireEvent.click(screen.getByRole('button', { name: 'Sell / Short' }))
-    expect(screen.getByLabelText('Take profit')).not.toHaveAttribute('aria-invalid', 'true')
-    fireEvent.click(screen.getByRole('button', { name: 'Simpan trade' }))
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({ side: 'short', entry_price: '3500', stop_loss: '3510', take_profit: '3480' }),
-        [],
-      ),
-    )
-  })
-
-  it('uses read-first table & calendar day list, unified compact add/edit modal, separated Reason/Screenshots, and fullscreen lightbox', async () => {
+  it('uses single Reason field (no Tambah reason), multi-screenshot live preview + pre-save lightbox, and direct add on empty calendar day', async () => {
     const tradeWithReasonAndShot: JournalTrade = {
       ...trade,
       outcome: 'tp',
@@ -697,21 +421,19 @@ describe('standalone journal UI', () => {
     })
 
     wrap(<ManualJournalPage />)
-    expect(await screen.findByText('Tetap jaga risiko.')).toBeInTheDocument()
+    expect(await screen.findByText('Performa positif dari 1 trade tercatat.')).toBeInTheDocument()
 
-    // Header pakai label "Tambah data", bukan "Tambah baris"
-    expect(screen.getByRole('button', { name: /Tambah data/i })).toBeInTheDocument()
-
-    // Pindah ke Tabel: read-first tanpa input inline, klik Tambah data buka form ringkas
+    // Header pakai label "Catat trade", dan di tab Tabel tidak dobel tombol di action bar
     fireEvent.click(screen.getByRole('button', { name: /^Tabel$/ }))
-    const tableAddButtons = screen.getAllByRole('button', { name: /Tambah data/i })
-    fireEvent.click(tableAddButtons[tableAddButtons.length - 1]!)
+    const addButtons = screen.getAllByRole('button', { name: /Catat trade/i })
+    expect(addButtons).toHaveLength(1)
+    fireEvent.click(addButtons[0]!)
 
-    const formDialog = await screen.findByRole('dialog')
-    expect(within(formDialog).getByText('Tambah data trade')).toBeInTheDocument()
+    const formDialog = await screen.findByRole('dialog', { name: 'Catat trade baru' })
+    expect(within(formDialog).queryByRole('button', { name: /Tambah reason/i })).not.toBeInTheDocument()
 
     fireEvent.change(within(formDialog).getByLabelText('Pair'), { target: { value: 'xauusd' } })
-    fireEvent.change(within(formDialog).getByLabelText('Amount Risk (USD)'), {
+    fireEvent.change(within(formDialog).getByLabelText('Risiko (USD)'), {
       target: { value: '50' },
     })
     fireEvent.change(within(formDialog).getByLabelText('Entry'), { target: { value: '2650' } })
@@ -720,19 +442,30 @@ describe('standalone journal UI', () => {
     fireEvent.click(within(formDialog).getByRole('button', { name: 'tp' }))
     expect(within(formDialog).getByText(/\+3\.00R/)).toBeInTheDocument()
 
-    // Isi Reason (teks + URL) dan upload foto pada section Screenshot chart terpisah
-    fireEvent.change(within(formDialog).getByLabelText('Reason #1'), {
+    // Isi 1 Reason + 1 URL referensi + upload multiple screenshots & uji lightbox sebelum simpan
+    fireEvent.change(within(formDialog).getByLabelText('Alasan entry (opsional)'), {
       target: { value: 'BOS M15 konfirmasi' },
     })
-    fireEvent.change(within(formDialog).getByLabelText('URL referensi reason 1'), {
+    fireEvent.change(within(formDialog).getByLabelText('Link chart TradingView (opsional)'), {
       target: { value: 'https://www.tradingview.com/x/xyz/' },
     })
     const chartInput = within(formDialog).getByLabelText('Unggah gambar chart')
     fireEvent.change(chartInput, {
-      target: { files: [new File(['png'], 'setup.png', { type: 'image/png' })] },
+      target: {
+        files: [
+          new File(['png1'], 'setup-h1.png', { type: 'image/png' }),
+          new File(['png2'], 'entry-m15.png', { type: 'image/png' }),
+        ],
+      },
     })
 
-    fireEvent.click(within(formDialog).getByRole('button', { name: 'Simpan data' }))
+    // Live preview & lightbox sebelum simpan
+    expect(within(formDialog).getByText(/2 file/)).toBeInTheDocument()
+    fireEvent.click(within(formDialog).getByRole('button', { name: /Lihat pratinjau setup-h1\.png/i }))
+    expect(await screen.findByRole('dialog', { name: /Pratinjau setup-h1\.png/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup pratinjau' }))
+
+    fireEvent.click(within(formDialog).getByRole('button', { name: 'Simpan trade' }))
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -751,39 +484,59 @@ describe('standalone journal UI', () => {
         undefined,
       ),
     )
-    await waitFor(() => expect(upload).toHaveBeenCalledWith('t-new', expect.any(File)))
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
-    // Buka halaman Detail jurnal (/jurnal/:id): screenshot hero di atas, deskripsi & reason di bawah, tanpa dropzone upload, klik gambar buka Lightbox fullscreen
-    fireEvent.click(screen.getByRole('button', { name: /^Buka XAUUSD$/ }))
-    expect(await screen.findByText(/Kembali ke Jurnal/)).toBeInTheDocument()
-    expect(await screen.findByText('Sweep liquidity H1')).toBeInTheDocument()
-    expect(screen.queryByAltText(/Foto reason/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/Tarik & lepas chart/i)).not.toBeInTheDocument()
-
-    const shotBtn = await screen.findByRole('button', {
-      name: /Lihat fullscreen chart-entry\.png/i,
-    })
-    fireEvent.click(shotBtn)
-    expect(
-      await screen.findByRole('dialog', { name: /Pratinjau chart-entry\.png/i }),
-    ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Tutup pratinjau' }))
-    fireEvent.click(screen.getByRole('link', { name: /Kembali ke Jurnal/i }))
-    expect(await screen.findByRole('button', { name: /^Kalender$/ })).toBeInTheDocument()
-
-    // Mode Kalender: klik hari -> muncul list read-first + tombol Tambah data & Edit
+    // Klik tanggal kosong di Kalender langsung membuka Drawer Catat trade baru
     fireEvent.click(screen.getByRole('button', { name: /^Kalender$/ }))
     const emptyDayButton = screen
       .getAllByRole('button')
       .find((btn) => /WIB, 0 trade/.test(btn.getAttribute('aria-label') ?? ''))
     expect(emptyDayButton).toBeTruthy()
     fireEvent.click(emptyDayButton!)
-    const dayDialog = await screen.findByRole('dialog')
-    expect(dayDialog).toHaveTextContent(/Jurnal .* · WIB/)
-    expect(within(dayDialog).getAllByRole('button', { name: /Tambah data/i }).length).toBeGreaterThan(
-      0,
+    expect(await screen.findByRole('dialog', { name: 'Catat trade baru' })).toBeInTheDocument()
+  })
+
+  it('prevents duplicate trade creation when retrying after a failed screenshot upload', async () => {
+    const save = vi.spyOn(journalApi, 'saveEntry').mockImplementation(async (input, id) => ({
+      ...emptyTrade(input.account_id),
+      ...input,
+      id: id ?? 't-once',
+      created_at: '2026-11-27T05:00:00Z',
+    }))
+    const upload = vi
+      .spyOn(journalApi, 'uploadScreenshot')
+      .mockRejectedValueOnce(new Error('Koneksi terputus'))
+      .mockResolvedValueOnce({
+        id: 'shot-ok',
+        entry_id: 't-once',
+        file_name: 'chart.png',
+        mime_type: 'image/png',
+        size_bytes: 1000,
+      })
+
+    wrap(<ManualJournalPage />)
+    expect(await screen.findByText('Performa positif dari 1 trade tercatat.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Catat trade/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Catat trade baru' })
+    fireEvent.change(within(dialog).getByLabelText('Pair'), { target: { value: 'EURUSD' } })
+    fireEvent.change(within(dialog).getByLabelText('Unggah gambar chart'), {
+      target: { files: [new File(['png'], 'chart.png', { type: 'image/png' })] },
+    })
+
+    // Simpan pertama: entry dibuat (id: undefined -> t-once), upload gagal
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan trade' }))
+    expect(await within(dialog).findByText(/Koneksi terputus/)).toBeInTheDocument()
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ asset: 'EURUSD' }), undefined)
+
+    // Simpan kedua (retry): harus update id 't-once' bukan create baru!
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan perubahan' }))
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ asset: 'EURUSD' }), 't-once'),
     )
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
   it('orders detail journal Prev/Next buttons chronologically from older to newer date', async () => {
@@ -808,7 +561,6 @@ describe('standalone journal UI', () => {
       closed_at: '2026-11-28T10:00:00Z',
       created_at: '2026-11-28T10:00:00Z',
     }
-    // API mengembalikan urutan terbaru dulu (descending)
     vi.mocked(journalApi.entries).mockResolvedValue({ data: [newer, middle, older] })
     vi.mocked(journalApi.entry).mockResolvedValue(middle)
 

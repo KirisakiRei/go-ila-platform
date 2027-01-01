@@ -17,12 +17,6 @@ export function useJournalReview(accountId: string) {
     refetchInterval: (query) => reviewPollInterval(query.state.data),
   })
 }
-export function useJournalReviewSettings(accountId?: string) {
-  return useQuery({
-    queryKey: [...journalKey, 'review-settings', accountId ?? 'global'],
-    queryFn: ({ signal }) => journalApi.reviewSettings(accountId, signal),
-  })
-}
 export function useJournalAccounts() {
   return useQuery({
     queryKey: [...journalKey, 'accounts'],

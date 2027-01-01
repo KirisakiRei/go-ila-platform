@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -46,6 +46,7 @@ export function Drawer({
   className,
   bodyClassName,
 }: DrawerProps) {
+  const titleId = useId()
   const onCloseRef = useRef(onClose)
   useEffect(() => {
     onCloseRef.current = onClose
@@ -54,6 +55,8 @@ export function Drawer({
   useEffect(() => {
     if (!open) return
 
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
     const closeHandler = () => onCloseRef.current()
     if (openDrawerClosers.length === 0) {
       savedBodyOverflow = document.body.style.overflow
@@ -75,6 +78,9 @@ export function Drawer({
         document.body.style.overflow = savedBodyOverflow
       }
       window.removeEventListener('keydown', onKeyDown)
+      if (previousFocus && previousFocus.isConnected) {
+        previousFocus.focus()
+      }
     }
   }, [open])
 
@@ -85,6 +91,7 @@ export function Drawer({
       className="ui-modal-backdrop fixed inset-0 z-50 m-0 flex items-end justify-center bg-black/55 backdrop-blur-[2px] md:items-stretch md:justify-end"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={title ? titleId : undefined}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
           onClose()
@@ -112,11 +119,11 @@ export function Drawer({
                 <div className="min-w-0 flex-1">
                   {title &&
                     (typeof title === 'string' ? (
-                      <h2 className="truncate text-base font-semibold tracking-tight text-foreground">
+                      <h2 id={titleId} className="truncate text-base font-semibold tracking-tight text-foreground">
                         {title}
                       </h2>
                     ) : (
-                      <div className="text-base font-semibold tracking-tight text-foreground">
+                      <div id={titleId} className="text-base font-semibold tracking-tight text-foreground">
                         {title}
                       </div>
                     ))}

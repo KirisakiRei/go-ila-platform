@@ -83,19 +83,15 @@ func (s *ManualJournalReviewService) Settings(ctx context.Context, user, account
 	if err != nil {
 		return nil, err
 	}
-	// Accounts default on, but sending always requires explicit global consent.
-	out := &ManualJournalReviewSettingsView{AccountID: account, AIEnabled: account != ""}
-	globalEnabled := false
+	// AI insight is always enabled automatically when the server AI provider is configured.
+	out := &ManualJournalReviewSettingsView{
+		AccountID:          account,
+		AIEnabled:          true,
+		EffectiveAIEnabled: s.enabled && s.client != nil && s.model != "",
+	}
 	for _, row := range rows {
 		out.generation += row.Generation
-		if row.AccountID == account {
-			out.AIEnabled = row.AIEnabled
-		}
-		if row.AccountID == "" {
-			globalEnabled = row.AIEnabled
-		}
 	}
-	out.EffectiveAIEnabled = globalEnabled && out.AIEnabled && s.enabled && s.client != nil && s.model != ""
 	return out, nil
 }
 func (s *ManualJournalReviewService) SaveSettings(ctx context.Context, user, account string, in ManualJournalReviewSettingsInput) (*ManualJournalReviewSettingsView, error) {
@@ -113,18 +109,20 @@ func (s *ManualJournalReviewService) SaveSettings(ctx context.Context, user, acc
 
 // Only numeric aggregate fields are persisted in the hash or sent to the assistant.
 type manualReviewAggregate struct {
-	Trades      int    `json:"trades"`
-	Wins        int    `json:"wins"`
-	Losses      int    `json:"losses"`
-	Breakeven   int    `json:"breakeven"`
-	NetPNL      string `json:"net_pnl"`
-	WinRate     string `json:"win_rate"`
-	MaxDrawdown string `json:"max_drawdown"`
+	Currency     string `json:"currency,omitempty"`
+	Trades       int    `json:"trades"`
+	Wins         int    `json:"wins"`
+	Losses       int    `json:"losses"`
+	Breakeven    int    `json:"breakeven"`
+	NetPNL       string `json:"net_pnl"`
+	WinRate      string `json:"win_rate"`
+	ProfitFactor string `json:"profit_factor,omitempty"`
+	MaxDrawdown  string `json:"max_drawdown"`
 }
 
 func manualReviewDay(now time.Time) string { return now.In(manualJournalWIB).Format("2006-01-02") }
 func manualReviewRevision(fingerprint, day, aiModel string, enabled bool, generation int64, a manualReviewAggregate) (string, error) {
-	b, err := json.Marshal([]any{"manual-review-v2", fingerprint, day, aiModel, enabled, generation, a})
+	b, err := json.Marshal([]any{"manual-review-v3", fingerprint, day, aiModel, enabled, generation, a})
 	if err != nil {
 		return "", err
 	}
@@ -157,7 +155,21 @@ func (s *ManualJournalReviewService) snapshot(ctx context.Context, user, account
 	if before != after {
 		return row, a, false, errors.New("journal changed during review snapshot; retry next poll")
 	}
-	a = manualReviewAggregate{stats.Trades, stats.Wins, stats.Losses, stats.Breakeven, stats.NetPNL, stats.WinRate, stats.MaxDrawdown}
+	pf := ""
+	if stats.ProfitFactor != nil {
+		pf = *stats.ProfitFactor
+	}
+	a = manualReviewAggregate{
+		Currency:     stats.Currency,
+		Trades:       stats.Trades,
+		Wins:         stats.Wins,
+		Losses:       stats.Losses,
+		Breakeven:    stats.Breakeven,
+		NetPNL:       stats.NetPNL,
+		WinRate:      stats.WinRate,
+		ProfitFactor: pf,
+		MaxDrawdown:  stats.MaxDrawdown,
+	}
 	revision, err := manualReviewRevision(after, day, s.model, settings.EffectiveAIEnabled, settings.generation, a)
 	row = model.ManualJournalReview{SettingsGeneration: settings.generation, UserID: user, AccountID: account, Date: day, Revision: revision, Status: "pending", UpdatedAt: s.now()}
 	return row, a, settings.EffectiveAIEnabled, err
@@ -173,28 +185,55 @@ func (s *ManualJournalReviewService) Get(ctx context.Context, user, account stri
 }
 func manualReviewFallback(a manualReviewAggregate) string {
 	if a.Trades == 0 {
-		return "Belum ada trade tertutup untuk ditinjau. Tetap catat prosesmu dengan tenang."
+		return "Belum ada trade selesai. Catat trade pertamamu untuk melihat ringkasan performa."
 	}
-	if a.Trades < 20 {
-		return "Sampel trade masih kecil, jadi belum perlu menarik kesimpulan besar. Terus jaga konsistensi pencatatan dan batas risiko."
+	if a.Trades < 10 {
+		return fmt.Sprintf("Baru %d trade tercatat — terus konsisten mencatat agar pola performamu makin terbaca.", a.Trades)
 	}
 	n, err := manualRat(a.NetPNL)
 	if err == nil && n.Sign() < 0 {
-		return "Hasil agregat masih negatif, dan itu bisa menjadi bahan evaluasi yang tenang. Tinjau kembali batas risiko sebelum melanjutkan."
+		return fmt.Sprintf("Performa jurnal masih negatif (%d trade, win rate %s%%) — evaluasi lagi batas risiko dan setup terbaikmu.", a.Trades, strings.TrimSpace(a.WinRate))
 	}
-	return "Terima kasih sudah menjaga pencatatan tradingmu. Tetap evaluasi proses dan pertahankan batas risiko yang nyaman."
+	return fmt.Sprintf("Performa jurnal positif (%d trade, win rate %s%%) — pertahankan konsistensi dan disiplin risikomu.", a.Trades, strings.TrimSpace(a.WinRate))
 }
+
+func hasNonDecimalDot(s string) bool {
+	b := []byte(s)
+	for i, ch := range b {
+		if ch != '.' {
+			continue
+		}
+		prevDigit := i > 0 && b[i-1] >= '0' && b[i-1] <= '9'
+		nextDigit := i+1 < len(b) && b[i+1] >= '0' && b[i+1] <= '9'
+		if !(prevDigit && nextDigit) {
+			return true
+		}
+	}
+	return false
+}
+
 func manualReviewText(content string) (string, bool) {
+	cleaned := strings.TrimSpace(content)
 	var sentences []string
-	if json.Unmarshal([]byte(content), &sentences) != nil || len(sentences) < 1 || len(sentences) > 2 {
+	if json.Unmarshal([]byte(cleaned), &sentences) != nil || len(sentences) < 1 || len(sentences) > 2 {
 		return "", false
 	}
+	totalRunes := 0
 	for i, v := range sentences {
 		v = strings.TrimSpace(v)
-		if utf8.RuneCountInString(v) < 8 || utf8.RuneCountInString(v) > 180 || !strings.HasSuffix(v, ".") || strings.ContainsAny(strings.TrimSuffix(v, "."), ".!?\n\r<>`") {
+		n := utf8.RuneCountInString(v)
+		if n < 8 || n > 160 || !strings.HasSuffix(v, ".") {
+			return "", false
+		}
+		body := strings.TrimSuffix(v, ".")
+		if strings.ContainsAny(body, "!?\n\r<>`") || hasNonDecimalDot(body) {
 			return "", false
 		}
 		sentences[i] = v
+		totalRunes += n
+	}
+	if totalRunes > 180 {
+		return "", false
 	}
 	return strings.Join(sentences, " "), true
 }
@@ -219,8 +258,8 @@ func (s *ManualJournalReviewService) generate(ctx context.Context, row model.Man
 		if err != nil || !authorized {
 			break
 		}
-		result, err := s.client.Complete(callCtx, assistant.ChatRequest{Model: s.model, MaxTokens: 180, Messages: []assistant.ChatMessage{
-			{Role: "system", Content: "Write a gentle trading journal reflection in Indonesian using only the numeric aggregate. It covers all recorded history through the current WIB date, not yesterday or a single day; never describe it as a yesterday recap. Return a JSON array of 1 or 2 short sentences, each ending in a period. No markdown, questions, trade instructions, predictions, diagnosis, guarantees, or invented facts. Do not infer discipline or causes from profit. If fewer than 20 trades, acknowledge limited evidence. Encourage calm process review and risk limits."},
+		result, err := s.client.Complete(callCtx, assistant.ChatRequest{Model: s.model, MaxTokens: 120, Messages: []assistant.ChatMessage{
+			{Role: "system", Content: "Kamu adalah asisten evaluasi performa jurnal trading. Tulis tepat 1 kalimat pendek dalam Bahasa Indonesia yang santai, natural, dan mudah dipahami untuk merangkum performa jurnal ini dari angka agregat saja. Data mencakup seluruh riwayat tercatat hingga hari ini (WIB), bukan rekap kemarin — jangan pernah menyebut kemarin atau harian. Kembalikan JSON array berisi 1 kalimat pendek (maks 130 karakter) yang diakhiri titik. Contoh gaya: [\"Performa positif dengan win rate 62.5% dari 16 trade, jaga drawdown tetap terkendali.\"]. Jika trades < 10, sebut datanya masih awal sambil tetap sebut angkanya secara ringkas. Tanpa markdown, emoji, tanda tanya, tanda seru, sinyal buy/sell, prediksi, atau asumsi penyebab yang tidak ada di data."},
 			{Role: "user", Content: string(payload)},
 		}})
 		if err == nil && result != nil && len(result.ToolCalls) == 0 {

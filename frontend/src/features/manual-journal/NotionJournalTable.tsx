@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
-import { ExternalLink, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { ExternalLink, Maximize2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Drawer, Input, Modal, TradeStatusBadge } from '@/components/ui'
 import { cn } from '@/lib/utils'
@@ -20,7 +20,7 @@ import {
   wibDay,
   wibDayTimestamp,
 } from './model'
-import { Screenshots } from './Screenshots'
+import { ScreenshotLightbox, Screenshots } from './Screenshots'
 import type {
   JournalAccount,
   JournalOutcome,
@@ -46,7 +46,9 @@ interface EntryDraft {
   entry_price: string
   stop_loss: string
   take_profit: string
-  reasons: JournalReason[]
+  reasonId: string
+  reasonDescription: string
+  reasonUrl: string
 }
 
 export interface NotionJournalTableProps {
@@ -58,6 +60,7 @@ export interface NotionJournalTableProps {
   recentAssets?: string[]
   checklist?: string[]
   fixedDay?: string
+  hideTopAddButton?: boolean
   onSaveRow: (input: TradeInput, id?: string) => Promise<JournalTrade>
   onOpenDetail: (trade: JournalTrade) => void
   onEditTrade?: (trade: JournalTrade) => void
@@ -73,9 +76,16 @@ function makeReasonId(): string {
 }
 
 function tradeToDraft(trade: JournalTrade): EntryDraft {
-  const textReasons = (trade.reasons ?? [])
-    .filter((r) => r.description?.trim() || r.url?.trim())
-    .map((r) => ({ id: r.id || makeReasonId(), description: r.description ?? '', url: r.url }))
+  const existingReasons = (trade.reasons ?? []).filter(
+    (r) => r.description?.trim() || r.url?.trim(),
+  )
+  // Merge legacy multi-reason entries cleanly into a single text field so no notes are lost on edit.
+  const mergedDesc = existingReasons
+    .map((r) => r.description?.trim() ?? '')
+    .filter(Boolean)
+    .join('\n\n')
+  const firstUrl = existingReasons.find((r) => r.url?.trim())?.url?.trim() ?? ''
+
   return {
     serverId: trade.id,
     base: trade,
@@ -87,7 +97,9 @@ function tradeToDraft(trade: JournalTrade): EntryDraft {
     entry_price: trade.entry_price ?? '',
     stop_loss: trade.stop_loss ?? '',
     take_profit: trade.take_profit ?? '',
-    reasons: textReasons.length > 0 ? textReasons : [{ id: makeReasonId(), description: '' }],
+    reasonId: existingReasons[0]?.id || makeReasonId(),
+    reasonDescription: mergedDesc,
+    reasonUrl: firstUrl,
   }
 }
 
@@ -102,7 +114,9 @@ function createEmptyDraft(day: string): EntryDraft {
     entry_price: '',
     stop_loss: '',
     take_profit: '',
-    reasons: [{ id: makeReasonId(), description: '' }],
+    reasonId: makeReasonId(),
+    reasonDescription: '',
+    reasonUrl: '',
   }
 }
 
@@ -114,7 +128,7 @@ function validateOptionalPositive(
   const norm = normalizeDecimalInput(raw.trim() || null, false)
   if (norm === null) return { value: null }
   if (!validateDecimal(norm, decimals, false) || Number(norm) <= 0) {
-    return { value: null, error: `${label} harus angka lebih dari 0.` }
+    return { value: null, error: `${label} harus berupa angka lebih dari 0.` }
   }
   return { value: norm }
 }
@@ -125,13 +139,13 @@ function buildEntryPayload(
   checklistTemplate: string[],
 ): { input?: TradeInput; error?: string } {
   const asset = draft.asset.trim().toUpperCase()
-  const riskCheck = validateOptionalPositive(draft.risk_amount, 4, 'Amount risk')
+  const riskCheck = validateOptionalPositive(draft.risk_amount, 4, 'Risiko')
   if (riskCheck.error) return { error: riskCheck.error }
-  const entryCheck = validateOptionalPositive(draft.entry_price, 8, 'Harga entry')
+  const entryCheck = validateOptionalPositive(draft.entry_price, 8, 'Harga masuk')
   if (entryCheck.error) return { error: entryCheck.error }
-  const slCheck = validateOptionalPositive(draft.stop_loss, 8, 'Harga SL')
+  const slCheck = validateOptionalPositive(draft.stop_loss, 8, 'Stop Loss')
   if (slCheck.error) return { error: slCheck.error }
-  const tpCheck = validateOptionalPositive(draft.take_profit, 8, 'Harga TP')
+  const tpCheck = validateOptionalPositive(draft.take_profit, 8, 'Take Profit')
   if (tpCheck.error) return { error: tpCheck.error }
 
   const calc = computeOutcomeMetrics({
@@ -146,20 +160,21 @@ function buildEntryPayload(
     return { error: calc.directionError }
   }
 
-  const cleanedReasons: JournalReason[] = []
-  for (const r of draft.reasons) {
-    const desc = r.description.trim()
-    const url = (r.url ?? '').trim()
-    if (!desc && !url) continue
-    if (url && !safeReasonUrl(url)) {
-      return { error: 'URL pada Reason wajib diawali https:// yang valid.' }
-    }
-    cleanedReasons.push({
-      id: r.id || makeReasonId(),
-      description: desc,
-      ...(url ? { url } : {}),
-    })
+  const desc = draft.reasonDescription.trim()
+  const url = draft.reasonUrl.trim()
+  if (url && !safeReasonUrl(url)) {
+    return { error: 'Link chart harus diawali https:// yang valid.' }
   }
+  const cleanedReasons: JournalReason[] =
+    desc || url
+      ? [
+          {
+            id: draft.reasonId || makeReasonId(),
+            description: desc,
+            ...(url ? { url } : {}),
+          },
+        ]
+      : []
 
   const base = draft.base
   const baseDay = base ? tradeDay(base) : ''
@@ -201,9 +216,8 @@ function buildEntryPayload(
     ? base.checklist
     : checklistTemplate.map((label) => ({ label, checked: false }))
 
-  const firstReasonText = cleanedReasons.find((r) => r.description)?.description ?? ''
-  const setupSummary = firstReasonText
-    ? firstReasonText.slice(0, 100)
+  const setupSummary = desc
+    ? desc.slice(0, 100)
     : cleanedReasons.length > 0
       ? ''
       : base?.setup ?? ''
@@ -267,13 +281,14 @@ export function NotionJournalTable({
   recentAssets = [],
   checklist = [],
   fixedDay,
+  hideTopAddButton = false,
   onSaveRow,
   onOpenDetail,
   onEditTrade,
   onAddNew,
   onDeleteRow,
 }: NotionJournalTableProps) {
-  const today = fixedDay || wibDay(new Date().toISOString())
+  const today = wibDay(new Date().toISOString())
   const activeCurrency = currency || accounts.find((a) => a.id === accountId)?.currency || 'USD'
 
   const [localModal, setLocalModal] = useState<{ open: boolean; trade: JournalTrade | null }>({
@@ -285,7 +300,6 @@ export function NotionJournalTable({
   const [deleteError, setDeleteError] = useState('')
 
   const handleOpenAdd = () => {
-    if (archived) return
     if (onAddNew) {
       onAddNew(fixedDay)
       return
@@ -294,7 +308,6 @@ export function NotionJournalTable({
   }
 
   const handleOpenEdit = (trade: JournalTrade) => {
-    if (archived) return
     if (onEditTrade) {
       onEditTrade(trade)
       return
@@ -310,7 +323,7 @@ export function NotionJournalTable({
       await onDeleteRow(trade.id)
       setConfirmDelete(null)
     } catch (err) {
-      setDeleteError(friendlyJournalError(err, 'Gagal menghapus data trade.'))
+      setDeleteError(err instanceof Error ? err.message : 'Gagal menghapus trade.')
     } finally {
       setDeletingId(null)
     }
@@ -324,10 +337,10 @@ export function NotionJournalTable({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground tabular-nums">
           {trades.length > 0
-            ? `${trades.length} data trade · klik baris untuk detail`
-            : 'Belum ada data trade tercatat'}
+            ? `${trades.length} trade · klik baris untuk melihat detail`
+            : 'Belum ada trade tercatat'}
         </p>
-        {!archived && (
+        {!archived && !hideTopAddButton && (
           <Button
             type="button"
             size="sm"
@@ -335,7 +348,7 @@ export function NotionJournalTable({
             className={cn('gap-1.5', PRESS_FEEDBACK)}
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            Tambah data
+            Catat trade
           </Button>
         )}
       </div>
@@ -345,8 +358,8 @@ export function NotionJournalTable({
           <p className="text-sm font-medium text-foreground">Belum ada catatan trade</p>
           <p className="mt-1 text-xs text-muted-foreground">
             {fixedDay
-              ? `Tambahkan data trade untuk tanggal ${fixedDay} (WIB).`
-              : 'Catat entry, SL/TP, alasan, dan screenshot chart secara rapi.'}
+              ? `Mulai catat trade untuk tanggal ${fixedDay}.`
+              : 'Catat entry, SL/TP, alasan, dan screenshot chart di sini.'}
           </p>
           {!archived && (
             <Button
@@ -357,7 +370,7 @@ export function NotionJournalTable({
               className={cn('mt-4 gap-1.5', PRESS_FEEDBACK)}
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Tambah data
+              Catat trade
             </Button>
           )}
         </div>
@@ -386,19 +399,19 @@ export function NotionJournalTable({
                     Hasil
                   </th>
                   <th scope="col" className="whitespace-nowrap px-2.5 py-2.5 text-right">
-                    Risk
+                    Risiko
                   </th>
                   <th scope="col" className="whitespace-nowrap px-2.5 py-2.5">
                     Entry / SL / TP
                   </th>
                   <th scope="col" className="whitespace-nowrap px-2.5 py-2.5 text-right">
-                    RR
+                    R:R
                   </th>
                   <th scope="col" className="whitespace-nowrap px-2.5 py-2.5 text-right">
                     P&amp;L
                   </th>
                   <th scope="col" className="whitespace-nowrap px-2.5 py-2.5">
-                    Reason
+                    Alasan
                   </th>
                   <th scope="col" className="w-[88px] whitespace-nowrap px-3 py-2.5 text-center">
                     Aksi
@@ -598,7 +611,7 @@ export function NotionJournalTable({
                       </div>
                       <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
                         {tradeDay(trade)}
-                        {trade.risk_amount ? ` · Risk ${formatAmount(trade.risk_amount, rowCurrency)}` : ''}
+                        {trade.risk_amount ? ` · Risiko ${formatAmount(trade.risk_amount, rowCurrency)}` : ''}
                         {trade.entry_price ? ` · E ${trade.entry_price}` : ''}
                         {trade.stop_loss ? ` / SL ${trade.stop_loss}` : ''}
                         {trade.take_profit ? ` / TP ${trade.take_profit}` : ''}
@@ -622,7 +635,7 @@ export function NotionJournalTable({
 
                   <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/60 pt-2">
                     <span className="min-w-0 truncate text-xs text-muted-foreground">
-                      {reasonText || 'Tanpa reason'}
+                      {reasonText || 'Tanpa catatan alasan'}
                     </span>
                     {!archived && (
                       <div className="flex shrink-0 items-center gap-1">
@@ -665,7 +678,7 @@ export function NotionJournalTable({
         onClose={() => {
           if (!deletingId) setConfirmDelete(null)
         }}
-        title="Hapus data trade?"
+        title="Hapus catatan trade?"
         description={
           confirmDelete
             ? `${confirmDelete.asset || 'Draft'} · ${confirmDelete.side === 'short' ? 'Sell' : 'Buy'} · ${tradeDay(confirmDelete)}`
@@ -698,7 +711,7 @@ export function NotionJournalTable({
         }
       >
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Data trade beserta seluruh screenshot chart terkait akan dihapus permanen dan tidak bisa
+          Catatan trade beserta semua screenshot chart-nya akan dihapus permanen dan tidak bisa
           dikembalikan.
         </p>
       </Modal>
@@ -749,18 +762,28 @@ export function TradeEntryModal({
   const pairListId = useId()
   const uploadInputId = useId()
   const formId = useId()
-  const editing = Boolean(trade)
+
+  const [savedTrade, setSavedTrade] = useState<JournalTrade | null>(trade)
+  const activeTrade = savedTrade ?? trade
+  const editing = Boolean(activeTrade)
 
   const [draft, setDraft] = useState<EntryDraft>(() =>
     trade ? tradeToDraft(trade) : createEmptyDraft(fixedDay || defaultDay),
   )
   const [queuedFiles, setQueuedFiles] = useState<File[]>([])
   const [fileError, setFileError] = useState('')
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   const previews = useMemo(
-    () => queuedFiles.map((file) => ({ file, url: URL.createObjectURL(file) })),
+    () =>
+      queuedFiles.map((file) => ({
+        file,
+        url: URL.createObjectURL(file),
+        name: file.name,
+        openInNewTab: false,
+      })),
     [queuedFiles],
   )
 
@@ -769,6 +792,38 @@ export function TradeEntryModal({
       for (const p of previews) URL.revokeObjectURL(p.url)
     }
   }, [previews])
+
+  const handleAddFiles = (files: File[]) => {
+    setFileError('')
+    const accepted: File[] = []
+    for (const file of files) {
+      const check = validateChartImageInput(file)
+      if (check) {
+        setFileError(check)
+        continue
+      }
+      accepted.push(file)
+    }
+    if (accepted.length > 0) {
+      setQueuedFiles((prev) => [...prev, ...accepted])
+    }
+  }
+
+  // Support Ctrl+V image paste while creating a new trade inside the Drawer.
+  useEffect(() => {
+    if (!open || editing) return
+    const onPaste = (event: ClipboardEvent) => {
+      if (saving) return
+      const files = Array.from(event.clipboardData?.files ?? []).filter((f) =>
+        f.type.startsWith('image/'),
+      )
+      if (files.length > 0) {
+        handleAddFiles(files)
+      }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [open, editing, saving])
 
   const pairSuggestions = useMemo(() => {
     const set = new Set<string>(POPULAR_PAIRS)
@@ -790,30 +845,6 @@ export function TradeEntryModal({
     onClose()
   }
 
-  const handleAddFiles = (files: File[]) => {
-    setFileError('')
-    const accepted: File[] = []
-    for (const file of files) {
-      const check = validateChartImageInput(file)
-      if (check) {
-        setFileError(check)
-        continue
-      }
-      accepted.push(file)
-    }
-    if (accepted.length > 0) {
-      setQueuedFiles((prev) => [...prev, ...accepted])
-    }
-  }
-
-  const updateReason = (id: string, patch: Partial<JournalReason>) => {
-    setDraft((d) => ({
-      ...d,
-      reasons: d.reasons.map((r) => (r.id === id ? { ...r, ...patch } : r)),
-    }))
-    setError('')
-  }
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError('')
@@ -826,19 +857,25 @@ export function TradeEntryModal({
 
     setSaving(true)
     try {
-      const saved = await onSave(built.input, trade?.id)
-      if (!trade && queuedFiles.length > 0) {
-        const failed: string[] = []
+      const saved = await onSave(built.input, activeTrade?.id)
+      setSavedTrade(saved)
+      if (queuedFiles.length > 0) {
+        const failedFiles: File[] = []
+        const failedMsgs: string[] = []
         for (const file of queuedFiles) {
           try {
             await journalApi.uploadScreenshot(saved.id, file)
           } catch (err) {
-            failed.push(err instanceof Error ? `${file.name}: ${err.message}` : file.name)
+            failedFiles.push(file)
+            failedMsgs.push(err instanceof Error ? `${file.name}: ${err.message}` : file.name)
           }
         }
         await client.invalidateQueries({ queryKey: journalKey })
-        if (failed.length > 0) {
-          setError(`Data tersimpan, tetapi gagal unggah screenshot (${failed[0]}).`)
+        setQueuedFiles(failedFiles)
+        if (failedMsgs.length > 0) {
+          setError(
+            `Data trade sudah tersimpan, tapi gagal unggah screenshot (${failedMsgs[0]}). Coba simpan ulang untuk mengunggah sisa gambar.`,
+          )
           return
         }
       }
@@ -851,14 +888,19 @@ export function TradeEntryModal({
   }
 
   const hasDirError = Boolean(calc.directionError)
+  const hasValidUrl = Boolean(draft.reasonUrl.trim() && safeReasonUrl(draft.reasonUrl.trim()))
 
   return (
     <Drawer
       open={open}
       onClose={handleClose}
-      title={editing ? 'Edit data trade' : 'Tambah data trade'}
-      description={fixedDay ? `Tanggal ${fixedDay} · WIB` : 'Form ringkas pencatatan trade · WIB'}
-      size="2xl"
+      title={editing ? 'Edit catatan trade' : 'Catat trade baru'}
+      description={
+        fixedDay
+          ? `Tanggal ${fixedDay} · Catat posisi, risiko, alasan, dan screenshot chart.`
+          : 'Catat posisi, risiko, alasan, dan screenshot chart.'
+      }
+      size="lg"
       footer={
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={handleClose}>
@@ -871,7 +913,7 @@ export function TradeEntryModal({
             isLoading={saving}
             className={PRESS_FEEDBACK}
           >
-            {saving ? 'Memproses…' : 'Simpan data'}
+            {saving ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Simpan trade'}
           </Button>
         </div>
       }
@@ -882,334 +924,312 @@ export function TradeEntryModal({
         ))}
       </datalist>
 
-      <form id={formId} onSubmit={handleSubmit} className="space-y-4">
+      <form id={formId} onSubmit={handleSubmit} className="space-y-5">
         {error && (
           <Alert variant="destructive" className="text-xs">
             {error}
           </Alert>
         )}
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-12 md:items-start md:gap-6">
-          {/* Kolom Kiri: Data Trade */}
-          <div className="space-y-4 md:col-span-6">
-            {/* Pair & Posisi */}
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor="entry-pair" className="mb-1 block text-xs font-medium text-muted-foreground">
-              Pair
-            </label>
-            <Input
-              id="entry-pair"
-              list={pairListId}
-              placeholder="XAUUSD"
-              disabled={saving}
-              value={draft.asset}
-              onChange={(e) => setDraft((d) => ({ ...d, asset: e.target.value.toUpperCase() }))}
-            />
-          </div>
-          <div>
-            <span className="mb-1 block text-xs font-medium text-muted-foreground">Posisi</span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['long', 'short'] as const).map((side) => (
-                <button
-                  key={side}
-                  type="button"
-                  disabled={saving}
-                  aria-pressed={draft.side === side}
-                  onClick={() => setDraft((d) => ({ ...d, side }))}
-                  className={cn(
-                    'h-10 rounded-lg border text-xs font-semibold',
-                    PRESS_FEEDBACK,
-                    draft.side === side
-                      ? side === 'long'
-                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : 'border-rose-500/50 bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                      : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {side === 'long' ? 'Buy' : 'Sell'}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Hasil & Amount Risk */}
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <span className="mb-1 block text-xs font-medium text-muted-foreground">Hasil</span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['tp', 'sl'] as const).map((outcome) => (
-                <button
-                  key={outcome}
-                  type="button"
-                  disabled={saving}
-                  aria-pressed={draft.outcome === outcome}
-                  onClick={() =>
-                    setDraft((d) => ({ ...d, outcome: d.outcome === outcome ? '' : outcome }))
-                  }
-                  className={cn(
-                    'h-10 rounded-lg border text-xs font-semibold uppercase',
-                    PRESS_FEEDBACK,
-                    draft.outcome === outcome
-                      ? outcome === 'tp'
-                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : 'border-rose-500/50 bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                      : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {outcome}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label htmlFor="entry-risk" className="mb-1 block text-xs font-medium text-muted-foreground">
-              Amount Risk ({currency})
-            </label>
-            <Input
-              id="entry-risk"
-              inputMode="decimal"
-              placeholder="50"
-              disabled={saving}
-              value={draft.risk_amount}
-              onChange={(e) => setDraft((d) => ({ ...d, risk_amount: e.target.value }))}
-              className="tabular-nums"
-            />
-          </div>
-        </div>
-
-        {/* Entry / SL / TP */}
-        <div className="grid grid-cols-3 gap-2.5">
-          <div>
-            <label htmlFor="entry-price" className="mb-1 block text-xs font-medium text-muted-foreground">
-              Entry
-            </label>
-            <Input
-              id="entry-price"
-              inputMode="decimal"
-              placeholder="2650"
-              disabled={saving}
-              value={draft.entry_price}
-              onChange={(e) => setDraft((d) => ({ ...d, entry_price: e.target.value }))}
-              className="tabular-nums"
-            />
-          </div>
-          <div>
-            <label htmlFor="entry-sl" className="mb-1 block text-xs font-medium text-muted-foreground">
-              SL
-            </label>
-            <Input
-              id="entry-sl"
-              inputMode="decimal"
-              placeholder="2640"
-              disabled={saving}
-              aria-invalid={hasDirError || undefined}
-              value={draft.stop_loss}
-              onChange={(e) => setDraft((d) => ({ ...d, stop_loss: e.target.value }))}
-              className={cn('tabular-nums', hasDirError && 'border-rose-500 focus-visible:ring-rose-500')}
-            />
-          </div>
-          <div>
-            <label htmlFor="entry-tp" className="mb-1 block text-xs font-medium text-muted-foreground">
-              TP
-            </label>
-            <Input
-              id="entry-tp"
-              inputMode="decimal"
-              placeholder="2680"
-              disabled={saving}
-              aria-invalid={hasDirError || undefined}
-              value={draft.take_profit}
-              onChange={(e) => setDraft((d) => ({ ...d, take_profit: e.target.value }))}
-              className={cn('tabular-nums', hasDirError && 'border-rose-500 focus-visible:ring-rose-500')}
-            />
-          </div>
-        </div>
-
-        {/* Live Kalkulasi Banner */}
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-secondary/30 px-3 py-2 text-xs tabular-nums">
-          <span className="text-muted-foreground">Kalkulasi hasil</span>
-          {calc.pnl !== null && calc.rr !== null ? (
-            <span className={cn('font-semibold', pnlTone(calc.pnl))}>
-              {formatSignedAmount(calc.pnl, currency)} ({formatRR(calc.rr)})
-            </span>
-          ) : calc.directionError ? (
-            <span className="text-rose-600 dark:text-rose-400">{calc.directionError}</span>
-          ) : calc.missingHint ? (
-            <span className="text-amber-600 dark:text-amber-400">{calc.missingHint}</span>
-          ) : calc.plannedRR !== null ? (
-            <span className="text-muted-foreground">Plan 1:{calc.plannedRR.toFixed(2)}</span>
-          ) : (
-            <span className="text-muted-foreground">Pilih TP atau SL untuk hitung otomatis</span>
-          )}
-        </div>
-
-            {/* Tanggal WIB */}
-            {!fixedDay && (
-              <div>
-                <label htmlFor="entry-day" className="mb-1 block text-xs font-medium text-muted-foreground">
-                  Tanggal (WIB)
-                </label>
-                <Input
-                  id="entry-day"
-                  type="date"
-                  disabled={saving}
-                  value={draft.day}
-                  onChange={(e) => setDraft((d) => ({ ...d, day: e.target.value }))}
-                  className="tabular-nums"
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Kolom Kanan (Desktop): Reason & Screenshot Chart */}
-          <div className="space-y-4 border-t border-border/70 pt-4 md:col-span-6 md:border-t-0 md:border-l md:border-border/70 md:pt-0 md:pl-6">
-            {/* Reason (Murni teks & URL, terpisah dari screenshot chart) */}
-            <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Reason (opsional)</span>
-            {draft.reasons.length < 20 && (
-              <button
-                type="button"
+        {/* Bagian 1: Inti Trade */}
+        <section className="space-y-3.5" aria-label="Detail trade">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="entry-pair" className="mb-1 block text-xs font-medium text-muted-foreground">
+                Pair
+              </label>
+              <Input
+                id="entry-pair"
+                list={pairListId}
+                placeholder="XAUUSD"
                 disabled={saving}
-                onClick={() =>
-                  setDraft((d) => ({
-                    ...d,
-                    reasons: [...d.reasons, { id: makeReasonId(), description: '' }],
-                  }))
-                }
-                className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline disabled:opacity-50"
-              >
-                <Plus className="h-3 w-3" aria-hidden="true" />
-                Tambah reason
-              </button>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            {draft.reasons.map((item, idx) => {
-              const hasValidUrl = Boolean(item.url?.trim() && safeReasonUrl(item.url.trim()))
-              return (
-                <div
-                  key={item.id}
-                  className="space-y-2 rounded-lg border border-border/75 bg-secondary/15 p-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor={`entry-reason-desc-${item.id}`}
-                      className="text-[11px] font-medium text-muted-foreground"
-                    >
-                      Reason #{idx + 1}
-                    </label>
-                    {draft.reasons.length > 1 && (
-                      <button
-                        type="button"
-                        disabled={saving}
-                        aria-label={`Hapus reason ${idx + 1}`}
-                        onClick={() =>
-                          setDraft((d) => ({
-                            ...d,
-                            reasons: d.reasons.filter((r) => r.id !== item.id),
-                          }))
-                        }
-                        className="rounded p-0.5 text-muted-foreground hover:text-rose-600"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                  <textarea
-                    id={`entry-reason-desc-${item.id}`}
-                    rows={2}
-                    disabled={saving}
-                    value={item.description}
-                    placeholder="Contoh: Sweep liquidity H1 + BOS M15 + Order Block"
-                    onChange={(e) => updateReason(item.id, { description: e.target.value })}
-                    className="w-full resize-none rounded-lg border border-input bg-background px-2.5 py-1.5 text-base sm:text-xs text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
-                  />
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      id={`entry-reason-url-${item.id}`}
-                      type="url"
-                      disabled={saving}
-                      aria-label={`URL referensi reason ${idx + 1}`}
-                      value={item.url ?? ''}
-                      placeholder="URL referensi opsional (https://www.tradingview.com/x/...)"
-                      onChange={(e) => updateReason(item.id, { url: e.target.value })}
-                      className="h-8 text-xs"
-                    />
-                    {hasValidUrl && (
-                      <a
-                        href={item.url!.trim()}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Buka URL"
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Screenshot Chart (Section Khusus Terpisah) */}
-        <div className="space-y-2.5 border-t border-border/70 pt-3.5">
-          {editing && trade ? (
-            <Screenshots entryId={trade.id} compact />
-          ) : (
-            <>
-              <span className="block text-xs font-medium text-muted-foreground">
-                Screenshot chart (opsional)
-              </span>
-              <ImageDropzone
-                id={uploadInputId}
-                multiple
-                disabled={saving}
-                ariaLabel="Unggah gambar chart"
-                hint="Privat · otomatis dikompres · PNG, JPG, WebP, GIF"
-                onFiles={handleAddFiles}
+                value={draft.asset}
+                onChange={(e) => setDraft((d) => ({ ...d, asset: e.target.value.toUpperCase() }))}
               />
-              {fileError && <Alert variant="destructive">{fileError}</Alert>}
-              {previews.length > 0 && (
-                <ul className="grid grid-cols-2 gap-2">
-                  {previews.map((item, idx) => (
-                    <li
-                      key={`${item.file.name}-${idx}`}
-                      className="relative overflow-hidden rounded-lg border border-border bg-secondary/20"
-                    >
-                      <img
-                        src={item.url}
-                        alt={item.file.name}
-                        className="aspect-video w-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        disabled={saving}
-                        aria-label={`Hapus ${item.file.name}`}
-                        onClick={() =>
-                          setQueuedFiles((prev) => prev.filter((_, fileIdx) => fileIdx !== idx))
-                        }
-                        className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black/90"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                      <p className="truncate px-2 py-1 text-[11px] text-muted-foreground">
-                        {item.file.name}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
+            </div>
+            <div>
+              <span className="mb-1 block text-xs font-medium text-muted-foreground">Arah</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(['long', 'short'] as const).map((side) => (
+                  <button
+                    key={side}
+                    type="button"
+                    disabled={saving}
+                    aria-pressed={draft.side === side}
+                    onClick={() => setDraft((d) => ({ ...d, side }))}
+                    className={cn(
+                      'h-10 rounded-lg border text-xs font-semibold',
+                      PRESS_FEEDBACK,
+                      draft.side === side
+                        ? side === 'long'
+                          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'border-rose-500/50 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                        : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {side === 'long' ? 'Buy' : 'Sell'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <span className="mb-1 block text-xs font-medium text-muted-foreground">Hasil</span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(['tp', 'sl'] as const).map((outcome) => (
+                  <button
+                    key={outcome}
+                    type="button"
+                    disabled={saving}
+                    aria-pressed={draft.outcome === outcome}
+                    onClick={() =>
+                      setDraft((d) => ({ ...d, outcome: d.outcome === outcome ? '' : outcome }))
+                    }
+                    className={cn(
+                      'h-10 rounded-lg border text-xs font-semibold uppercase',
+                      PRESS_FEEDBACK,
+                      draft.outcome === outcome
+                        ? outcome === 'tp'
+                          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'border-rose-500/50 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                        : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {outcome}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label htmlFor="entry-risk" className="mb-1 block text-xs font-medium text-muted-foreground">
+                Risiko ({currency})
+              </label>
+              <Input
+                id="entry-risk"
+                inputMode="decimal"
+                placeholder="50"
+                disabled={saving}
+                value={draft.risk_amount}
+                onChange={(e) => setDraft((d) => ({ ...d, risk_amount: e.target.value }))}
+                className="tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            <div>
+              <label htmlFor="entry-price" className="mb-1 block text-xs font-medium text-muted-foreground">
+                Entry
+              </label>
+              <Input
+                id="entry-price"
+                inputMode="decimal"
+                placeholder="2650"
+                disabled={saving}
+                value={draft.entry_price}
+                onChange={(e) => setDraft((d) => ({ ...d, entry_price: e.target.value }))}
+                className="tabular-nums"
+              />
+            </div>
+            <div>
+              <label htmlFor="entry-sl" className="mb-1 block text-xs font-medium text-muted-foreground">
+                SL
+              </label>
+              <Input
+                id="entry-sl"
+                inputMode="decimal"
+                placeholder="2640"
+                disabled={saving}
+                aria-invalid={hasDirError || undefined}
+                value={draft.stop_loss}
+                onChange={(e) => setDraft((d) => ({ ...d, stop_loss: e.target.value }))}
+                className={cn('tabular-nums', hasDirError && 'border-rose-500 focus-visible:ring-rose-500')}
+              />
+            </div>
+            <div>
+              <label htmlFor="entry-tp" className="mb-1 block text-xs font-medium text-muted-foreground">
+                TP
+              </label>
+              <Input
+                id="entry-tp"
+                inputMode="decimal"
+                placeholder="2680"
+                disabled={saving}
+                aria-invalid={hasDirError || undefined}
+                value={draft.take_profit}
+                onChange={(e) => setDraft((d) => ({ ...d, take_profit: e.target.value }))}
+                className={cn('tabular-nums', hasDirError && 'border-rose-500 focus-visible:ring-rose-500')}
+              />
+            </div>
+          </div>
+
+          {/* Live Kalkulasi Banner */}
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-secondary/30 px-3 py-2 text-xs tabular-nums">
+            <span className="text-muted-foreground">Estimasi hasil</span>
+            {calc.pnl !== null && calc.rr !== null ? (
+              <span className={cn('font-semibold', pnlTone(calc.pnl))}>
+                {formatSignedAmount(calc.pnl, currency)} ({formatRR(calc.rr)})
+              </span>
+            ) : calc.directionError ? (
+              <span className="text-rose-600 dark:text-rose-400">{calc.directionError}</span>
+            ) : calc.missingHint ? (
+              <span className="text-amber-600 dark:text-amber-400">{calc.missingHint}</span>
+            ) : calc.plannedRR !== null ? (
+              <span className="text-muted-foreground">Target 1:{calc.plannedRR.toFixed(2)}</span>
+            ) : (
+              <span className="text-muted-foreground">Pilih TP atau SL untuk hitung otomatis</span>
+            )}
+          </div>
+
+          {!fixedDay && (
+            <div>
+              <label htmlFor="entry-day" className="mb-1 block text-xs font-medium text-muted-foreground">
+                Tanggal
+              </label>
+              <Input
+                id="entry-day"
+                type="date"
+                disabled={saving}
+                value={draft.day}
+                onChange={(e) => setDraft((d) => ({ ...d, day: e.target.value }))}
+                className="tabular-nums"
+              />
+            </div>
+          )}
+        </section>
+
+        {/* Bagian 2: Satu Alasan Entry (tanpa Tambah reason) */}
+        <section className="space-y-2.5 border-t border-border/70 pt-4" aria-label="Alasan entry">
+          <div>
+            <label
+              htmlFor="entry-reason-desc"
+              className="mb-1.5 block text-xs font-medium text-muted-foreground"
+            >
+              Alasan entry (opsional)
+            </label>
+            <textarea
+              id="entry-reason-desc"
+              rows={3}
+              disabled={saving}
+              value={draft.reasonDescription}
+              placeholder="Contoh: Sweep liquidity H1, konfirmasi BOS M15, masuk di area order block"
+              onChange={(e) => {
+                setDraft((d) => ({ ...d, reasonDescription: e.target.value }))
+                setError('')
+              }}
+              className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/55 focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Input
+              id="entry-reason-url"
+              type="url"
+              disabled={saving}
+              aria-label="Link chart TradingView (opsional)"
+              value={draft.reasonUrl}
+              placeholder="Link chart TradingView (opsional, https://www.tradingview.com/x/...)"
+              onChange={(e) => {
+                setDraft((d) => ({ ...d, reasonUrl: e.target.value }))
+                setError('')
+              }}
+              className="h-9 text-xs"
+            />
+            {hasValidUrl && (
+              <a
+                href={draft.reasonUrl.trim()}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Buka link chart"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            )}
+          </div>
+        </section>
+
+        {/* Bagian 3: Screenshot Chart (Multi-upload + Live Preview + Lightbox) */}
+        <section className="space-y-2.5 border-t border-border/70 pt-4" aria-label="Screenshot chart">
+          {editing && activeTrade && <Screenshots entryId={activeTrade.id} compact />}
+          {(!editing || previews.length > 0) && (
+            <>
+              {!editing && (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Screenshot chart (opsional){previews.length > 0 ? ` · ${previews.length} file` : ''}
+                    </span>
+                  </div>
+                  <ImageDropzone
+                    id={uploadInputId}
+                    multiple
+                    disabled={saving}
+                    ariaLabel="Unggah gambar chart"
+                    hint="Bisa pilih beberapa gambar sekaligus atau tempel (Ctrl+V) · otomatis dikompres"
+                    onFiles={handleAddFiles}
+                  />
+                  {fileError && <Alert variant="destructive">{fileError}</Alert>}
+                </>
               )}
+              {previews.length > 0 && (
+                <div className="space-y-1.5">
+                  {editing && (
+                    <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                      Menunggu diunggah ulang ({previews.length} file)
+                    </p>
+                  )}
+                  <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                    {previews.map((item, idx) => (
+                      <li
+                        key={`${item.file.name}-${item.file.size}-${idx}`}
+                        className="relative overflow-hidden rounded-lg border border-border bg-secondary/20"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPreviewIndex(idx)}
+                          aria-label={`Lihat pratinjau ${item.name}`}
+                          className="group relative block aspect-video w-full cursor-zoom-in overflow-hidden bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <img
+                            src={item.url}
+                            alt={item.name}
+                            className="h-full w-full object-cover transition-transform duration-200 [transition-timing-function:var(--ease-out)] group-hover:scale-[1.03]"
+                          />
+                          <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
+                            <Maximize2 className="h-2.5 w-2.5" aria-hidden="true" />
+                            Perbesar
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          aria-label={`Hapus ${item.name}`}
+                          onClick={() =>
+                            setQueuedFiles((prev) => prev.filter((_, fileIdx) => fileIdx !== idx))
+                          }
+                          className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white transition-colors hover:bg-black/90"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <p className="truncate px-2 py-1 text-[11px] text-muted-foreground">
+                          {item.name}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <ScreenshotLightbox
+                items={previews}
+                index={previewIndex}
+                onChangeIndex={setPreviewIndex}
+              />
             </>
           )}
-        </div>
-          </div>
-        </div>
+        </section>
       </form>
     </Drawer>
   )

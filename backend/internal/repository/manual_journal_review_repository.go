@@ -107,14 +107,12 @@ func reviewGeneration(db *gorm.DB, row model.ManualJournalReview) *gorm.DB {
 	return db.Where("(SELECT COALESCE(SUM(generation), 0) FROM manual_journal_review_settings WHERE user_id = ? AND account_id IN ?) = ?", row.UserID, []string{"", row.AccountID}, row.SettingsGeneration)
 }
 
-// AuthorizeReview re-reads permission and the live claim together immediately before each send.
+// AuthorizeReview re-reads active user status and the live claim together immediately before each send.
 func (r *ManualJournalReviewRepository) AuthorizeReview(ctx context.Context, row model.ManualJournalReview, token string, now time.Time) (bool, error) {
 	var count int64
 	q := reviewGeneration(reviewKey(r.db.WithContext(ctx).Model(&model.ManualJournalReview{}), row.UserID, row.AccountID, row.Date), row).
 		Where("settings_generation = ? AND revision = ? AND claim = ? AND status = ? AND lease_until > ?", row.SettingsGeneration, row.Revision, token, "running", now).
-		Where("EXISTS (SELECT 1 FROM \"user\" AS review_user WHERE review_user.id = ? AND review_user.deleted_at IS NULL AND review_user.status = ? AND review_user.suspended_at IS NULL AND review_user.banned_at IS NULL AND review_user.deleted_at_user IS NULL)", row.UserID, "active").
-		Where("EXISTS (SELECT 1 FROM manual_journal_review_settings WHERE user_id = ? AND account_id = ? AND ai_enabled = ?)", row.UserID, "", true).
-		Where("NOT EXISTS (SELECT 1 FROM manual_journal_review_settings WHERE user_id = ? AND account_id IN ? AND ai_enabled = ?)", row.UserID, []string{"", row.AccountID}, false)
+		Where("EXISTS (SELECT 1 FROM \"user\" AS review_user WHERE review_user.id = ? AND review_user.deleted_at IS NULL AND review_user.status = ? AND review_user.suspended_at IS NULL AND review_user.banned_at IS NULL AND review_user.deleted_at_user IS NULL)", row.UserID, "active")
 	err := q.Count(&count).Error
 	return count == 1, err
 }

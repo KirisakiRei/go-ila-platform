@@ -1,26 +1,25 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { ArrowLeft, Plus, RotateCcw } from 'lucide-react'
 import { useIsMutating, useQuery } from '@tanstack/react-query'
-import { Alert, Button, Input, Select } from '@/components/ui'
+import { Alert, Button, Drawer, Input, Select } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { journalApi } from './api'
 import { journalKey, useJournalMutation } from './hooks'
 import {
   formatAmount,
   friendlyJournalError,
-  mergeChipDraft,
   normalizeDecimalInput,
   validateDecimal,
   wibDay,
 } from './model'
 import { AccountBalance } from './AccountBalance'
 import type { AccountInput, CapitalInput, CapitalMovement, JournalAccount } from './types'
-import { ChipInput, ConfirmButton, SegmentedControl } from './ui'
+import { ConfirmButton, SegmentedControl } from './ui'
 
 const CURRENCY_PRESETS = ['USD', 'IDR', 'EUR', 'GBP'] as const
 const CAPITAL_KINDS = [
   { value: 'deposit', label: '+ Deposit', tone: 'buy' as const },
-  { value: 'withdrawal', label: '− Withdrawal', tone: 'sell' as const },
+  { value: 'withdrawal', label: '− Penarikan', tone: 'sell' as const },
 ] as const
 
 function blankAccount(): AccountInput {
@@ -36,22 +35,302 @@ function blankAccount(): AccountInput {
   }
 }
 
+function accountToInput(account: JournalAccount): AccountInput {
+  return {
+    name: account.name,
+    broker: account.broker,
+    currency: account.currency,
+    initial_capital: account.initial_capital,
+    initial_date: account.initial_date,
+    notes: account.notes,
+    archived: account.archived,
+    checklist: [...account.checklist],
+  }
+}
+
+function JournalAccountForm({
+  formId,
+  editing,
+  onSaved,
+  onCancel,
+  showInlineActions = true,
+}: {
+  formId: string
+  editing: JournalAccount | null
+  onSaved: (saved: JournalAccount) => void
+  onCancel?: () => void
+  showInlineActions?: boolean
+}) {
+  const busy = useIsMutating({ mutationKey: journalKey }) > 0
+  const [form, setForm] = useState<AccountInput>(() =>
+    editing ? accountToInput(editing) : blankAccount(),
+  )
+  const [error, setError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<'name' | 'currency' | 'initial_capital' | 'initial_date', string>>
+  >({})
+
+  const save = useJournalMutation(({ input, id }: { input: AccountInput; id?: string }) =>
+    journalApi.saveAccount(input, id),
+  )
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    const normalizedCapital = normalizeDecimalInput(form.initial_capital) ?? ''
+    const payload: AccountInput = {
+      ...form,
+      name: form.name.trim(),
+      currency: form.currency.trim().toUpperCase(),
+      initial_capital: normalizedCapital,
+    }
+    const nextErrors: Partial<
+      Record<'name' | 'currency' | 'initial_capital' | 'initial_date', string>
+    > = {}
+    if (!payload.name) nextErrors.name = 'Nama jurnal wajib diisi.'
+    if (!/^[A-Z]{3}$/.test(payload.currency)) {
+      nextErrors.currency = 'Gunakan 3 huruf kode mata uang (mis. USD, IDR).'
+    }
+    if (!payload.initial_capital || !validateDecimal(payload.initial_capital)) {
+      nextErrors.initial_capital = payload.initial_capital.startsWith('-')
+        ? 'Modal awal tidak boleh negatif.'
+        : 'Masukkan angka yang valid (contoh: 1000).'
+    }
+    if (!payload.initial_date) nextErrors.initial_date = 'Pilih tanggal mulai jurnal.'
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors)
+      setError('Lengkapi kolom yang ditandai merah terlebih dahulu.')
+      return
+    }
+    setFieldErrors({})
+    setError('')
+    try {
+      const saved = await save.mutateAsync({ input: payload, id: editing?.id })
+      onSaved(saved)
+    } catch (err) {
+      setError(friendlyJournalError(err, 'Gagal menyimpan jurnal.'))
+    }
+  }
+
+  const errCls = (key: keyof typeof fieldErrors) =>
+    fieldErrors[key] ? 'border-destructive focus-visible:ring-destructive' : ''
+
+  return (
+    <form id={formId} onSubmit={submit} noValidate className="space-y-4">
+      {error && <Alert variant="destructive">{error}</Alert>}
+
+      <fieldset disabled={busy} className="space-y-4">
+        <div className="space-y-1">
+          <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
+            Nama jurnal
+            <Input
+              maxLength={100}
+              autoFocus
+              aria-invalid={Boolean(fieldErrors.name) || undefined}
+              className={errCls('name')}
+              value={form.name}
+              onChange={(e) => {
+                setForm({ ...form, name: e.target.value })
+                setFieldErrors((p) => ({ ...p, name: undefined }))
+              }}
+              placeholder="Contoh: XAUUSD H1, Swing Forex, Akun Prop"
+            />
+          </label>
+          {fieldErrors.name && (
+            <span role="alert" className="block text-[11px] text-destructive">
+              {fieldErrors.name}
+            </span>
+          )}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1.5">
+            <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
+              Mata uang
+              <Input
+                maxLength={3}
+                disabled={!!editing}
+                aria-invalid={Boolean(fieldErrors.currency) || undefined}
+                className={errCls('currency')}
+                value={form.currency}
+                onChange={(e) => {
+                  setForm({ ...form, currency: e.target.value.toUpperCase() })
+                  setFieldErrors((p) => ({ ...p, currency: undefined }))
+                }}
+              />
+            </label>
+            {fieldErrors.currency && (
+              <span role="alert" className="block text-[11px] text-destructive">
+                {fieldErrors.currency}
+              </span>
+            )}
+            {!editing && (
+              <div className="flex flex-wrap gap-1">
+                {CURRENCY_PRESETS.map((cur) => (
+                  <button
+                    key={cur}
+                    type="button"
+                    onClick={() => setForm({ ...form, currency: cur })}
+                    className={cn(
+                      'rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors',
+                      form.currency === cur
+                        ? 'border-foreground/40 bg-foreground text-background'
+                        : 'border-border text-muted-foreground hover:bg-secondary',
+                    )}
+                  >
+                    {cur}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
+              Modal awal
+              <Input
+                inputMode="decimal"
+                aria-invalid={Boolean(fieldErrors.initial_capital) || undefined}
+                className={cn('tabular-nums', errCls('initial_capital'))}
+                value={form.initial_capital}
+                onChange={(e) => {
+                  setForm({ ...form, initial_capital: e.target.value })
+                  setFieldErrors((p) => ({ ...p, initial_capital: undefined }))
+                }}
+                placeholder="1000"
+              />
+            </label>
+            {fieldErrors.initial_capital && (
+              <span role="alert" className="block text-[11px] text-destructive">
+                {fieldErrors.initial_capital}
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
+              Tanggal mulai
+              <Input
+                type="date"
+                aria-invalid={Boolean(fieldErrors.initial_date) || undefined}
+                className={errCls('initial_date')}
+                value={form.initial_date}
+                onChange={(e) => {
+                  setForm({ ...form, initial_date: e.target.value })
+                  setFieldErrors((p) => ({ ...p, initial_date: undefined }))
+                }}
+              />
+            </label>
+            {fieldErrors.initial_date && (
+              <span role="alert" className="block text-[11px] text-destructive">
+                {fieldErrors.initial_date}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
+          Broker atau keterangan (opsional)
+          <Input
+            maxLength={100}
+            value={form.broker}
+            onChange={(e) => setForm({ ...form, broker: e.target.value })}
+            placeholder="Contoh: Exness, IC Markets, Akun Demo"
+          />
+        </label>
+
+        <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
+          Aturan risiko / catatan (opsional)
+          <Input
+            maxLength={1000}
+            value={form.notes}
+            onChange={(e) => setForm({ ...form, notes: e.target.value })}
+            placeholder="Contoh: Maksimal rugi harian 2%, berhenti setelah 2 kali SL"
+          />
+        </label>
+      </fieldset>
+
+      {showInlineActions && (
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          {onCancel && (
+            <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
+              Batal
+            </Button>
+          )}
+          <Button type="submit" disabled={busy} isLoading={save.isPending}>
+            {editing ? 'Simpan perubahan' : 'Buat jurnal'}
+          </Button>
+        </div>
+      )}
+    </form>
+  )
+}
+
+/** Drawer 1 halaman fokus tanpa tab untuk membuat atau mengedit jurnal. */
+export function JournalAccountFormDrawer({
+  open,
+  editing = null,
+  onClose,
+  onSaved,
+}: {
+  open: boolean
+  editing?: JournalAccount | null
+  onClose: () => void
+  onSaved?: (saved: JournalAccount) => void
+}) {
+  const formId = useId()
+  const busy = useIsMutating({ mutationKey: journalKey }) > 0
+
+  return (
+    <Drawer
+      open={open}
+      onClose={() => {
+        if (!busy) onClose()
+      }}
+      title={editing ? `Edit jurnal · ${editing.name}` : 'Buat jurnal baru'}
+      description={
+        editing
+          ? 'Perbarui detail jurnal, modal awal, atau catatan risikomu.'
+          : 'Isi info dasar jurnal dalam satu langkah, lalu langsung mulai mencatat trade.'
+      }
+      size="md"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+            Batal
+          </Button>
+          <Button type="submit" form={formId} size="sm" disabled={busy} isLoading={busy}>
+            {editing ? 'Simpan perubahan' : 'Buat jurnal'}
+          </Button>
+        </div>
+      }
+    >
+      <JournalAccountForm
+        key={editing?.id ?? 'new'}
+        formId={formId}
+        editing={editing}
+        showInlineActions={false}
+        onSaved={(saved) => {
+          onSaved?.(saved)
+          onClose()
+        }}
+      />
+    </Drawer>
+  )
+}
+
 export function AccountsPanel({
   accounts,
-  onSelectCapital,
+  onCreateNew,
 }: {
   accounts: JournalAccount[]
-  onSelectCapital?: (accountId: string) => void
+  onCreateNew?: () => void
 }) {
+  const formId = useId()
   const busy = useIsMutating({ mutationKey: journalKey }) > 0
   const [mode, setMode] = useState<'list' | 'form'>(accounts.length === 0 ? 'form' : 'list')
   const [editing, setEditing] = useState<JournalAccount | null>(null)
-  const [form, setForm] = useState<AccountInput>(blankAccount)
-  const [checklistDraft, setChecklistDraft] = useState('')
   const [error, setError] = useState('')
-  const [fieldErrors, setFieldErrors] = useState<
-    Partial<Record<'name' | 'currency' | 'initial_capital' | 'initial_date' | 'checklist', string>>
-  >({})
 
   const save = useJournalMutation(({ input, id }: { input: AccountInput; id?: string }) =>
     journalApi.saveAccount(input, id),
@@ -60,269 +339,56 @@ export function AccountsPanel({
   const remove = useJournalMutation(journalApi.deleteAccount)
 
   function openNew() {
+    if (onCreateNew) {
+      onCreateNew()
+      return
+    }
     setEditing(null)
-    setForm(blankAccount())
-    setChecklistDraft('')
-    setFieldErrors({})
     setError('')
     setMode('form')
   }
 
   function openEdit(account: JournalAccount) {
     setEditing(account)
-    setForm({
-      name: account.name,
-      broker: account.broker,
-      currency: account.currency,
-      initial_capital: account.initial_capital,
-      initial_date: account.initial_date,
-      notes: account.notes,
-      archived: account.archived,
-      checklist: [...account.checklist],
-    })
-    setChecklistDraft('')
-    setFieldErrors({})
     setError('')
     setMode('form')
   }
 
   function backToList() {
     setEditing(null)
-    setForm(blankAccount())
-    setChecklistDraft('')
-    setFieldErrors({})
     setError('')
     setMode('list')
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    const checklist = mergeChipDraft(form.checklist, checklistDraft, 31)
-    if (checklist !== form.checklist) {
-      setForm((prev) => ({ ...prev, checklist }))
-    }
-    if (checklistDraft.trim()) setChecklistDraft('')
-    const normalizedCapital = normalizeDecimalInput(form.initial_capital) ?? ''
-    const payload: AccountInput = {
-      ...form,
-      name: form.name.trim(),
-      currency: form.currency.trim().toUpperCase(),
-      initial_capital: normalizedCapital,
-      checklist,
-    }
-    const nextErrors: Partial<
-      Record<'name' | 'currency' | 'initial_capital' | 'initial_date' | 'checklist', string>
-    > = {}
-    if (!payload.name) nextErrors.name = 'Nama jurnal wajib diisi.'
-    if (!/^[A-Z]{3}$/.test(payload.currency)) {
-      nextErrors.currency = 'Gunakan 3 huruf mata uang (mis. USD, IDR).'
-    }
-    if (!payload.initial_capital || !validateDecimal(payload.initial_capital)) {
-      nextErrors.initial_capital = payload.initial_capital.startsWith('-')
-        ? 'Tidak boleh negatif.'
-        : 'Gunakan angka valid (maks 4 desimal, contoh: 1000.00).'
-    }
-    if (!payload.initial_date) nextErrors.initial_date = 'Pilih tanggal mulai.'
-    if (payload.checklist.length > 30) nextErrors.checklist = 'Maksimal 30 item checklist.'
-
-    if (Object.keys(nextErrors).length > 0) {
-      setFieldErrors(nextErrors)
-      setError('Periksa kolom yang ditandai merah.')
-      return
-    }
-    setFieldErrors({})
-    setError('')
-    try {
-      await save.mutateAsync({ input: payload, id: editing?.id })
-      backToList()
-    } catch (err) {
-      setError(friendlyJournalError(err, 'Gagal menyimpan jurnal.'))
-    }
-  }
-
   if (mode === 'form') {
-    const errCls = (key: keyof typeof fieldErrors) =>
-      fieldErrors[key] ? 'border-destructive focus-visible:ring-destructive' : ''
     return (
-      <form onSubmit={submit} noValidate className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            {accounts.length > 0 && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={backToList}
-                className="h-8 px-2"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                Kembali
-              </Button>
-            )}
-            <h3 className="text-sm font-semibold">
-              {editing ? `Edit ${editing.name}` : 'Jurnal baru'}
-            </h3>
-          </div>
-        </div>
-
-        {error && <Alert variant="destructive">{error}</Alert>}
-
-        <fieldset disabled={busy} className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
-                Nama jurnal
-                <Input
-                  maxLength={100}
-                  aria-invalid={Boolean(fieldErrors.name) || undefined}
-                  className={errCls('name')}
-                  value={form.name}
-                  onChange={(e) => {
-                    setForm({ ...form, name: e.target.value })
-                    setFieldErrors((p) => ({ ...p, name: undefined }))
-                  }}
-                  placeholder="Mis. XAUUSD H1, Swing Forex, Prop Firm"
-                />
-              </label>
-              {fieldErrors.name && (
-                <span role="alert" className="block text-[11px] text-destructive">
-                  {fieldErrors.name}
-                </span>
-              )}
-            </div>
-            <label className="space-y-1.5 text-xs font-medium text-muted-foreground">
-              Broker / keterangan (opsional)
-              <Input
-                maxLength={100}
-                value={form.broker}
-                onChange={(e) => setForm({ ...form, broker: e.target.value })}
-                placeholder="Mis. Exness, IC Markets, Demo"
-              />
-            </label>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
-                Mata uang
-                <Input
-                  maxLength={3}
-                  disabled={!!editing}
-                  aria-invalid={Boolean(fieldErrors.currency) || undefined}
-                  className={errCls('currency')}
-                  value={form.currency}
-                  onChange={(e) => {
-                    setForm({ ...form, currency: e.target.value.toUpperCase() })
-                    setFieldErrors((p) => ({ ...p, currency: undefined }))
-                  }}
-                />
-              </label>
-              {fieldErrors.currency && (
-                <span role="alert" className="block text-[11px] text-destructive">
-                  {fieldErrors.currency}
-                </span>
-              )}
-              {!editing && (
-                <div className="flex flex-wrap gap-1">
-                  {CURRENCY_PRESETS.map((cur) => (
-                    <button
-                      key={cur}
-                      type="button"
-                      onClick={() => setForm({ ...form, currency: cur })}
-                      className={cn(
-                        'rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors',
-                        form.currency === cur
-                          ? 'border-foreground/40 bg-foreground text-background'
-                          : 'border-border text-muted-foreground hover:bg-secondary',
-                      )}
-                    >
-                      {cur}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
-                Modal awal
-                <Input
-                  inputMode="decimal"
-                  aria-invalid={Boolean(fieldErrors.initial_capital) || undefined}
-                  className={cn('tabular-nums', errCls('initial_capital'))}
-                  value={form.initial_capital}
-                  onChange={(e) => {
-                    setForm({ ...form, initial_capital: e.target.value })
-                    setFieldErrors((p) => ({ ...p, initial_capital: undefined }))
-                  }}
-                />
-              </label>
-              {fieldErrors.initial_capital && (
-                <span role="alert" className="block text-[11px] text-destructive">
-                  {fieldErrors.initial_capital}
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
-                Tanggal mulai (WIB)
-                <Input
-                  type="date"
-                  aria-invalid={Boolean(fieldErrors.initial_date) || undefined}
-                  className={errCls('initial_date')}
-                  value={form.initial_date}
-                  onChange={(e) => {
-                    setForm({ ...form, initial_date: e.target.value })
-                    setFieldErrors((p) => ({ ...p, initial_date: undefined }))
-                  }}
-                />
-              </label>
-              {fieldErrors.initial_date && (
-                <span role="alert" className="block text-[11px] text-destructive">
-                  {fieldErrors.initial_date}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <ChipInput
-            label="Template pre-trade checklist"
-            values={form.checklist}
-            onChange={(checklist) => {
-              setForm({ ...form, checklist })
-              setFieldErrors((p) => ({ ...p, checklist: undefined }))
-            }}
-            draftValue={checklistDraft}
-            onDraftChange={setChecklistDraft}
-            placeholder="Ketik aturan lalu Enter (mis. Risiko <= 1%)"
-            disabled={busy}
-            error={fieldErrors.checklist}
-          />
-
-          <label className="block space-y-1.5 text-xs font-medium text-muted-foreground">
-            Aturan risiko / catatan (opsional)
-            <Input
-              maxLength={1000}
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              placeholder="Mis. Max loss harian 2%, stop setelah 2 SL"
-            />
-          </label>
-        </fieldset>
-
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
           {accounts.length > 0 && (
-            <Button type="button" variant="outline" disabled={busy} onClick={backToList}>
-              Batal
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={backToList}
+              className="h-8 px-2"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Kembali
             </Button>
           )}
-          <Button type="submit" disabled={busy} isLoading={save.isPending}>
-            {editing ? 'Simpan perubahan' : 'Simpan jurnal'}
-          </Button>
+          <h3 className="text-sm font-semibold">
+            {editing ? `Edit ${editing.name}` : 'Buat jurnal baru'}
+          </h3>
         </div>
-      </form>
+        <JournalAccountForm
+          key={editing?.id ?? 'new'}
+          formId={formId}
+          editing={editing}
+          onSaved={backToList}
+          onCancel={accounts.length > 0 ? backToList : undefined}
+        />
+      </div>
     )
   }
 
@@ -330,11 +396,11 @@ export function AccountsPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          Pisahkan jurnal sesuai strategi, pair, atau target modal.
+          Pisahkan jurnal berdasarkan strategi, pair, atau akun tradingmu.
         </p>
         <Button size="sm" disabled={busy} onClick={openNew}>
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          Tambah jurnal
+          Jurnal baru
         </Button>
       </div>
 
@@ -359,9 +425,8 @@ export function AccountsPanel({
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                {account.broker || 'Mandiri'} · Modal awal{' '}
-                {formatAmount(account.initial_capital, account.currency)} · {account.checklist.length}{' '}
-                checklist
+                {account.broker || 'Jurnal pribadi'} · Modal awal{' '}
+                {formatAmount(account.initial_capital, account.currency)}
               </p>
               <AccountBalance account={account} />
             </div>
@@ -370,16 +435,6 @@ export function AccountsPanel({
               <Button size="sm" variant="outline" disabled={busy} onClick={() => openEdit(account)}>
                 Edit
               </Button>
-              {onSelectCapital && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => onSelectCapital(account.id)}
-                >
-                  Modal
-                </Button>
-              )}
               {account.archived ? (
                 <Button
                   size="sm"
@@ -389,20 +444,11 @@ export function AccountsPanel({
                     setError('')
                     try {
                       await save.mutateAsync({
-                        input: {
-                          name: account.name,
-                          broker: account.broker,
-                          currency: account.currency,
-                          initial_capital: account.initial_capital,
-                          initial_date: account.initial_date,
-                          notes: account.notes,
-                          archived: false,
-                          checklist: account.checklist,
-                        },
+                        input: { ...accountToInput(account), archived: false },
                         id: account.id,
                       })
                     } catch (err) {
-                      setError(err instanceof Error ? err.message : 'Gagal memulihkan akun.')
+                      setError(err instanceof Error ? err.message : 'Gagal memulihkan jurnal.')
                     }
                   }}
                 >
@@ -466,7 +512,7 @@ export function CapitalPanel({
   if (!accounts.length) {
     return (
       <p className="py-8 text-center text-sm text-muted-foreground">
-        Buat jurnal dulu di tab Jurnal.
+        Buat jurnal terlebih dahulu untuk mencatat deposit atau penarikan.
       </p>
     )
   }
@@ -483,8 +529,8 @@ export function CapitalPanel({
           >
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.name} · {a.currency}
-                {a.archived ? ' (arsip)' : ''}
+                {a.name} ({a.currency})
+                {a.archived ? ' · arsip' : ''}
               </option>
             ))}
           </Select>
@@ -524,8 +570,8 @@ function CapitalManager({ account }: { account: JournalAccount }) {
     const nextErrors: Partial<Record<'amount' | 'date', string>> = {}
     if (!normalizedAmount || !validateDecimal(normalizedAmount) || Number(normalizedAmount) <= 0) {
       nextErrors.amount = normalizedAmount.startsWith('-')
-        ? 'Tidak boleh negatif.'
-        : 'Isi jumlah lebih dari 0 (maks 4 desimal, contoh: 100.00).'
+        ? 'Jumlah tidak boleh negatif.'
+        : 'Masukkan nominal lebih dari 0 (contoh: 100).'
     }
     if (!form.date) {
       nextErrors.date = 'Pilih tanggal transaksi.'
@@ -545,7 +591,7 @@ function CapitalManager({ account }: { account: JournalAccount }) {
       setEditing(null)
       setForm(blank)
     } catch (err) {
-      setError(friendlyJournalError(err, 'Gagal menyimpan pergerakan modal.'))
+      setError(friendlyJournalError(err, 'Gagal menyimpan transaksi modal.'))
     }
   }
 
@@ -562,7 +608,7 @@ function CapitalManager({ account }: { account: JournalAccount }) {
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold">
-            {editing ? 'Edit pergerakan modal' : 'Catat deposit / withdrawal'}
+            {editing ? 'Edit transaksi modal' : 'Catat deposit atau penarikan'}
           </span>
           {editing && (
             <Button
@@ -594,7 +640,7 @@ function CapitalManager({ account }: { account: JournalAccount }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <label className="block space-y-1 text-xs text-muted-foreground">
-                Jumlah ({account.currency})
+                Nominal ({account.currency})
                 <Input
                   inputMode="decimal"
                   aria-invalid={Boolean(fieldErrors.amount) || undefined}
@@ -607,7 +653,7 @@ function CapitalManager({ account }: { account: JournalAccount }) {
                     setForm({ ...form, amount: e.target.value })
                     setFieldErrors((p) => ({ ...p, amount: undefined }))
                   }}
-                  placeholder="100.00"
+                  placeholder="100"
                 />
               </label>
               {fieldErrors.amount && (
@@ -618,7 +664,7 @@ function CapitalManager({ account }: { account: JournalAccount }) {
             </div>
             <div className="space-y-1">
               <label className="block space-y-1 text-xs text-muted-foreground">
-                Tanggal (WIB)
+                Tanggal
                 <Input
                   type="date"
                   aria-invalid={Boolean(fieldErrors.date) || undefined}
@@ -643,26 +689,26 @@ function CapitalManager({ account }: { account: JournalAccount }) {
               maxLength={1000}
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              placeholder="Mis. Top up bulanan"
+              placeholder="Contoh: Top up bulanan"
             />
           </label>
           <div className="flex justify-end">
             <Button type="submit" size="sm" isLoading={save.isPending}>
-              {editing ? 'Simpan perubahan' : 'Tambah transaksi'}
+              {editing ? 'Simpan perubahan' : 'Simpan transaksi'}
             </Button>
           </div>
         </fieldset>
       </form>
 
       <div className="space-y-2">
-        <p className="text-xs font-medium text-muted-foreground">Riwayat pergerakan modal</p>
+        <p className="text-xs font-medium text-muted-foreground">Riwayat modal</p>
         {query.isLoading ? (
           <p role="status" className="text-xs text-muted-foreground">
             Memuat riwayat…
           </p>
         ) : !query.data?.data.length ? (
           <p className="rounded-lg border border-dashed border-border py-5 text-center text-xs text-muted-foreground">
-            Belum ada riwayat deposit atau withdrawal
+            Belum ada riwayat deposit atau penarikan
           </p>
         ) : (
           <ul className="max-h-52 divide-y divide-border overflow-y-auto rounded-lg border border-border scrollbar-thin">
@@ -718,7 +764,7 @@ function CapitalManager({ account }: { account: JournalAccount }) {
                           setForm(blank)
                         }
                       } catch (err) {
-                        setError(err instanceof Error ? err.message : 'Gagal menghapus.')
+                        setError(err instanceof Error ? err.message : 'Gagal menghapus transaksi.')
                       }
                     }}
                   />
@@ -728,39 +774,6 @@ function CapitalManager({ account }: { account: JournalAccount }) {
           </ul>
         )}
       </div>
-    </div>
-  )
-}
-
-/** Wrapper gabungan untuk kompatibilitas pemanggil tunggal. */
-export function AccountManager({ accounts }: { accounts: JournalAccount[] }) {
-  const busy = useIsMutating({ mutationKey: journalKey }) > 0
-  const [subTab, setSubTab] = useState<'accounts' | 'capital'>('accounts')
-  const [capitalAccountId, setCapitalAccountId] = useState<string | undefined>()
-  return (
-    <div className="space-y-4">
-      <SegmentedControl
-        ariaLabel="Kelola jurnal dan modal"
-        value={subTab}
-        onChange={setSubTab}
-        disabled={busy}
-        fullWidth
-        options={[
-          { value: 'accounts', label: 'Jurnal' },
-          { value: 'capital', label: 'Deposit & Withdrawal' },
-        ]}
-      />
-      {subTab === 'accounts' ? (
-        <AccountsPanel
-          accounts={accounts}
-          onSelectCapital={(id) => {
-            setCapitalAccountId(id)
-            setSubTab('capital')
-          }}
-        />
-      ) : (
-        <CapitalPanel accounts={accounts} initialAccountId={capitalAccountId} />
-      )}
     </div>
   )
 }

@@ -69,53 +69,38 @@ func reviewFixture(t *testing.T) (*gorm.DB, *repository.ManualJournalReviewRepos
 	s.now = func() time.Time { return time.Date(2026, 11, 26, 16, 59, 0, 0, time.UTC) }
 	return db, repo, s, user, account
 }
-func TestManualJournalReviewConsentDefaults(t *testing.T) {
-	for _, global := range []string{"unset", "false", "true"} {
-		for _, accountSetting := range []string{"unset", "false", "true"} {
-			t.Run(global+"/"+accountSetting, func(t *testing.T) {
-				_, repo, s, user, account := reviewFixture(t)
-				ctx := context.Background()
-				s.enabled, s.model = true, "test"
-				client := &reviewClientStub{fn: func(assistant.ChatRequest) (*assistant.ChatResult, error) {
-					return &assistant.ChatResult{Content: `["Tetap evaluasi proses dengan tenang."]`}, nil
-				}}
-				s.client = client
-				for _, preference := range []struct{ scope, value string }{{"", global}, {account, accountSetting}} {
-					if preference.value == "unset" {
-						continue
-					}
-					enabled := preference.value == "true"
-					if _, err := s.SaveSettings(ctx, user, preference.scope, ManualJournalReviewSettingsInput{AIEnabled: &enabled}); err != nil {
-						t.Fatal(err)
-					}
-				}
-				globalView, err := s.Settings(ctx, user, "")
-				if err != nil || globalView.AIEnabled != (global == "true") || globalView.EffectiveAIEnabled != (global == "true") {
-					t.Fatalf("global settings %+v: %v", globalView, err)
-				}
-				want := global == "true" && accountSetting != "false"
-				view, err := s.Settings(ctx, user, account)
-				if err != nil || view.AIEnabled != (accountSetting != "false") || view.EffectiveAIEnabled != want {
-					t.Fatalf("account settings %+v: %v", view, err)
-				}
-				row, err := s.Get(ctx, user, account)
-				if err != nil {
-					t.Fatal(err)
-				}
-				claimed, err := repo.ClaimReview(ctx, *row, "consent", s.now())
-				if err != nil || !claimed {
-					t.Fatal("claim", err)
-				}
-				authorized, err := repo.AuthorizeReview(ctx, *row, "consent", s.now())
-				if err != nil || authorized != want {
-					t.Fatalf("authorization=%v want=%v: %v", authorized, want, err)
-				}
-				_, source := s.generate(ctx, *row, "consent", manualReviewAggregate{}, view.EffectiveAIEnabled)
-				if (client.calls == 1) != want || (!want && (client.calls != 0 || source != "rules")) {
-					t.Fatalf("calls=%d source=%s wantAI=%v", client.calls, source, want)
-				}
-			})
-		}
+func TestManualJournalReviewAutoOnDefaults(t *testing.T) {
+	_, repo, s, user, account := reviewFixture(t)
+	ctx := context.Background()
+	s.enabled, s.model = true, "test"
+	client := &reviewClientStub{fn: func(assistant.ChatRequest) (*assistant.ChatResult, error) {
+		return &assistant.ChatResult{Content: `["Performa positif dengan win rate 62.5% dari 16 trade."]`}, nil
+	}}
+	s.client = client
+
+	globalView, err := s.Settings(ctx, user, "")
+	if err != nil || !globalView.AIEnabled || !globalView.EffectiveAIEnabled {
+		t.Fatalf("global settings %+v: %v", globalView, err)
+	}
+	view, err := s.Settings(ctx, user, account)
+	if err != nil || !view.AIEnabled || !view.EffectiveAIEnabled {
+		t.Fatalf("account settings %+v: %v", view, err)
+	}
+	row, err := s.Get(ctx, user, account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := repo.ClaimReview(ctx, *row, "auto-on", s.now())
+	if err != nil || !claimed {
+		t.Fatal("claim", err)
+	}
+	authorized, err := repo.AuthorizeReview(ctx, *row, "auto-on", s.now())
+	if err != nil || !authorized {
+		t.Fatalf("authorization=%v want=true: %v", authorized, err)
+	}
+	text, source := s.generate(ctx, *row, "auto-on", manualReviewAggregate{Trades: 16, WinRate: "62.5"}, view.EffectiveAIEnabled)
+	if client.calls != 1 || source != "ai" || !strings.Contains(text, "62.5%") {
+		t.Fatalf("calls=%d source=%s text=%q", client.calls, source, text)
 	}
 }
 
@@ -271,15 +256,12 @@ func TestManualJournalReviewFallbackDedupAndPrivacy(t *testing.T) {
 	if c.calls != 2 {
 		t.Fatal("ready revision called AI again")
 	}
-	no := false
-	if _, err := s.SaveSettings(ctx, user, "", ManualJournalReviewSettingsInput{AIEnabled: &no}); err != nil {
-		t.Fatal(err)
-	}
+	s.enabled = false
 	if err := s.ReviewAccount(ctx, user, account); err != nil {
 		t.Fatal(err)
 	}
 	if c.calls != 2 {
-		t.Fatal("opt-out called AI")
+		t.Fatal("server-disabled AI called provider")
 	}
 }
 func TestManualJournalReviewStaleAndClaim(t *testing.T) {
@@ -338,13 +320,18 @@ func TestManualJournalReviewStaleAndClaim(t *testing.T) {
 }
 
 func TestManualJournalReviewText(t *testing.T) {
-	for _, bad := range []string{"plain text", `[]`, `["One.","Two.","Three."]`, `["One. Two."]`, `["Buy now!"]`} {
+	for _, bad := range []string{"plain text", `[]`, `["One.","Two.","Three."]`, `["One. Two."]`, `["Buy now!"]`, `["Pertanyaan?"]`} {
 		if _, ok := manualReviewText(bad); ok {
 			t.Fatalf("accepted %q", bad)
 		}
 	}
-	if _, ok := manualReviewText(`["Tetap catat prosesmu dengan tenang.","Jaga batas risiko yang nyaman."]`); !ok {
-		t.Fatal("rejected valid sentences")
+	for _, good := range []string{
+		`["Performa positif dengan win rate 62.5% dan profit $120.50 dari 16 trade."]`,
+		`["Baru 4 trade tercatat dengan net -12.5 USD, lanjutkan konsistensi risikomu."]`,
+	} {
+		if _, ok := manualReviewText(good); !ok {
+			t.Fatalf("rejected valid sentence %q", good)
+		}
 	}
 }
 
@@ -357,15 +344,11 @@ func TestManualJournalReviewAIAndMidflightInvalidation(t *testing.T) {
 		if r.Model != "test" || len(r.Tools) != 0 {
 			t.Fatal("unexpected model/tools")
 		}
-		if !strings.Contains(r.Messages[0].Content, "all recorded history") || !strings.Contains(r.Messages[0].Content, "never describe it as a yesterday recap") {
+		if !strings.Contains(r.Messages[0].Content, "seluruh riwayat tercatat") || !strings.Contains(r.Messages[0].Content, "jangan pernah menyebut kemarin") {
 			t.Fatal("review period not explicit in prompt")
 		}
-		return &assistant.ChatResult{Content: `["Tetap evaluasi proses dengan tenang."]`}, nil
+		return &assistant.ChatResult{Content: `["Performa stabil dengan win rate 55.2% dari 20 trade."]`}, nil
 	}}
-	yes := true
-	if _, err := s.SaveSettings(ctx, user, "", ManualJournalReviewSettingsInput{AIEnabled: &yes}); err != nil {
-		t.Fatal(err)
-	}
 	if err := s.ReviewAccount(ctx, user, account); err != nil {
 		t.Fatal(err)
 	}
@@ -389,113 +372,12 @@ func TestManualJournalReviewAIAndMidflightInvalidation(t *testing.T) {
 	}
 }
 
-type reviewPrepareHook struct {
-	ManualJournalReviewStore
-	before func()
-}
-
-func (r *reviewPrepareHook) Prepare(ctx context.Context, row model.ManualJournalReview) (*model.ManualJournalReview, error) {
-	if r.before != nil {
-		fn := r.before
-		r.before = nil
-		fn()
-	}
-	return r.ManualJournalReviewStore.Prepare(ctx, row)
-}
-
-func TestManualJournalReviewOptOutBeforeClaim(t *testing.T) {
-	for _, userWide := range []bool{false, true} {
-		t.Run(fmt.Sprint(userWide), func(t *testing.T) {
-			db, repo, s, user, account := reviewFixture(t)
-			ctx := context.Background()
-			s.enabled = true
-			s.model = "test"
-			client := &reviewClientStub{fn: func(assistant.ChatRequest) (*assistant.ChatResult, error) {
-				t.Fatal("sent after opt-out")
-				return nil, nil
-			}}
-			s.client = client
-			yes := true
-			if _, err := s.SaveSettings(ctx, user, "", ManualJournalReviewSettingsInput{AIEnabled: &yes}); err != nil {
-				t.Fatal(err)
-			}
-			s.repo = &reviewPrepareHook{ManualJournalReviewStore: repo, before: func() {
-				scope := account
-				if userWide {
-					scope = ""
-				}
-				if err := repo.SaveReviewSetting(ctx, model.ManualJournalReviewSetting{UserID: user, AccountID: scope, AIEnabled: false, UpdatedAt: s.now()}); err != nil {
-					t.Fatal(err)
-				}
-			}}
-			if err := s.ReviewAccount(ctx, user, account); err != nil {
-				t.Fatal(err)
-			}
-			var cached model.ManualJournalReview
-			if err := db.Where("user_id = ? AND account_id = ?", user, account).First(&cached).Error; err != nil {
-				t.Fatal(err)
-			}
-			if cached.Revision != "" || cached.Claim != "" || client.calls != 0 {
-				t.Fatalf("stale prepare revived claim: %+v calls=%d", cached, client.calls)
-			}
-			if err := s.ReviewAccount(ctx, user, account); err != nil {
-				t.Fatal(err)
-			}
-			row, err := s.Get(ctx, user, account)
-			if err != nil || row.Source != "rules" {
-				t.Fatalf("opt-out fallback %+v %v", row, err)
-			}
-		})
-	}
-}
-
-func TestManualJournalReviewOptOutDuringRetry(t *testing.T) {
-	for _, reenable := range []bool{false, true} {
-		t.Run(fmt.Sprint(reenable), func(t *testing.T) {
-			_, repo, s, user, account := reviewFixture(t)
-			ctx := context.Background()
-			s.enabled = true
-			s.model = "test"
-			client := &reviewClientStub{fn: func(assistant.ChatRequest) (*assistant.ChatResult, error) {
-				for _, enabled := range []bool{false, true} {
-					if enabled && !reenable {
-						break
-					}
-					if err := repo.SaveReviewSetting(ctx, model.ManualJournalReviewSetting{UserID: user, AIEnabled: enabled, UpdatedAt: s.now()}); err != nil {
-						t.Fatal(err)
-					}
-				}
-				return nil, errors.New("first attempt failed")
-			}}
-			s.client = client
-			yes := true
-			if _, err := s.SaveSettings(ctx, user, "", ManualJournalReviewSettingsInput{AIEnabled: &yes}); err != nil {
-				t.Fatal(err)
-			}
-			if err := s.ReviewAccount(ctx, user, account); err != nil {
-				t.Fatal(err)
-			}
-			if client.calls != 1 {
-				t.Fatalf("retry sent after preference change: %d", client.calls)
-			}
-			row, err := s.Get(ctx, user, account)
-			if err != nil || row.Text != "" || row.Status != "pending" {
-				t.Fatalf("stale output %+v %v", row, err)
-			}
-		})
-	}
-}
-
-func TestManualJournalReviewExistingClaimCannotReviveAfterOptOut(t *testing.T) {
+func TestManualJournalReviewSettingsChangeInvalidatesClaim(t *testing.T) {
 	_, repo, s, user, account := reviewFixture(t)
 	ctx := context.Background()
 	s.enabled = true
 	s.model = "test"
 	s.client = &reviewClientStub{}
-	yes := true
-	if _, err := s.SaveSettings(ctx, user, "", ManualJournalReviewSettingsInput{AIEnabled: &yes}); err != nil {
-		t.Fatal(err)
-	}
 	stale, err := s.Get(ctx, user, account)
 	if err != nil {
 		t.Fatal(err)
@@ -508,25 +390,23 @@ func TestManualJournalReviewExistingClaimCannotReviveAfterOptOut(t *testing.T) {
 	if err != nil || !authorized {
 		t.Fatal("initial authorization", err)
 	}
-	for _, enabled := range []bool{false, true} {
-		if err := repo.SaveReviewSetting(ctx, model.ManualJournalReviewSetting{UserID: user, AccountID: account, AIEnabled: enabled, UpdatedAt: s.now()}); err != nil {
-			t.Fatal(err)
-		}
-		cached, err := repo.Prepare(ctx, *stale)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cached.Revision != "" || cached.Claim != "" {
-			t.Fatal("stale prepare revived cache")
-		}
-		claimed, err = repo.ClaimReview(ctx, *stale, "revived", s.now())
-		if err != nil || claimed {
-			t.Fatal("stale claim authorized", err)
-		}
-		authorized, err = repo.AuthorizeReview(ctx, *stale, "old", s.now())
-		if err != nil || authorized {
-			t.Fatal("revoked send authorized", err)
-		}
+	if err := repo.SaveReviewSetting(ctx, model.ManualJournalReviewSetting{UserID: user, AccountID: account, AIEnabled: true, UpdatedAt: s.now()}); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := repo.Prepare(ctx, *stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cached.Revision != "" || cached.Claim != "" {
+		t.Fatal("stale prepare revived cache")
+	}
+	claimed, err = repo.ClaimReview(ctx, *stale, "revived", s.now())
+	if err != nil || claimed {
+		t.Fatal("stale claim authorized", err)
+	}
+	authorized, err = repo.AuthorizeReview(ctx, *stale, "old", s.now())
+	if err != nil || authorized {
+		t.Fatal("revoked send authorized", err)
 	}
 }
 

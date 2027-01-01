@@ -237,12 +237,11 @@ export default function ManualJournalDetailPage() {
             <p className="text-xs text-muted-foreground tabular-nums">
               {[
                 tradeDay(trade) ? `${tradeDay(trade)} WIB` : null,
-                trade.setup || null,
                 trade.session ? `Sesi ${trade.session}` : null,
-                posisi >= 0 ? `Catatan ${posisi + 1} dari ${daftar.length}` : null,
+                posisi >= 0 ? `Trade ${posisi + 1} dari ${daftar.length}` : null,
               ]
                 .filter(Boolean)
-                .join(' · ') || 'Detail catatan trade jurnal manual'}
+                .join(' · ') || 'Detail catatan trade'}
             </p>
           </div>
 
@@ -333,20 +332,20 @@ export default function ManualJournalDetailPage() {
           </div>
         </div>
 
-        {/* Card 2: Risk & RR */}
+        {/* Card 2: Risiko & R:R */}
         <div className="flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card p-3 sm:p-4">
           <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[11px]">
-            Risk &amp; RR
+            Risiko &amp; R:R
           </span>
           <div className="mt-2 space-y-1.5 tabular-nums sm:mt-2.5">
             <div className="flex items-baseline justify-between gap-1.5">
-              <span className="text-[11px] text-muted-foreground sm:text-xs">Risk</span>
+              <span className="text-[11px] text-muted-foreground sm:text-xs">Risiko</span>
               <span className="truncate text-sm font-semibold text-foreground sm:text-lg">
                 {trade.risk_amount ? formatAmount(trade.risk_amount, currency) : '—'}
               </span>
             </div>
             <div className="flex items-baseline justify-between gap-1.5 border-t border-border/60 pt-1.5">
-              <span className="text-[11px] text-muted-foreground sm:text-xs">RR</span>
+              <span className="text-[11px] text-muted-foreground sm:text-xs">R:R</span>
               <span
                 className={cn(
                   'truncate text-xs font-semibold sm:text-sm',
@@ -404,19 +403,22 @@ export default function ManualJournalDetailPage() {
               <dd className="truncate font-medium text-foreground">{tradeDay(trade) || '—'}</dd>
             </div>
             <div className="flex items-center justify-between gap-1.5">
-              <dt className="shrink-0 text-muted-foreground">Size</dt>
-              <dd className="truncate font-medium text-foreground">
-                {trade.size ? `${trade.size} ${trade.size_unit}`.trim() : '—'}
-              </dd>
+              <dt className="shrink-0 text-muted-foreground">Jurnal</dt>
+              <dd className="truncate font-medium text-foreground">{account?.name ?? '—'}</dd>
             </div>
-            <div className="flex items-center justify-between gap-1.5">
-              <dt className="shrink-0 text-muted-foreground">
-                {calc.holdDuration ? 'Durasi' : 'Jurnal'}
-              </dt>
-              <dd className="truncate font-medium text-foreground">
-                {calc.holdDuration ?? account?.name ?? '—'}
-              </dd>
-            </div>
+            {trade.size ? (
+              <div className="flex items-center justify-between gap-1.5">
+                <dt className="shrink-0 text-muted-foreground">Ukuran</dt>
+                <dd className="truncate font-medium text-foreground">
+                  {`${trade.size} ${trade.size_unit}`.trim()}
+                </dd>
+              </div>
+            ) : calc.holdDuration ? (
+              <div className="flex items-center justify-between gap-1.5">
+                <dt className="shrink-0 text-muted-foreground">Durasi</dt>
+                <dd className="truncate font-medium text-foreground">{calc.holdDuration}</dd>
+              </div>
+            ) : null}
           </dl>
         </div>
       </section>
@@ -431,7 +433,7 @@ export default function ManualJournalDetailPage() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Reason &amp; deskripsi
+              Alasan &amp; catatan
             </h2>
             {(trade.opened_at || trade.closed_at) && (
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground tabular-nums">
@@ -464,7 +466,7 @@ export default function ManualJournalDetailPage() {
                           className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground transition-[background-color,transform] duration-150 [transition-timing-function:var(--ease-out)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-secondary"
                         >
                           <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                          Buka URL
+                          Buka link chart
                         </a>
                       </div>
                     )}
@@ -474,7 +476,7 @@ export default function ManualJournalDetailPage() {
             </ul>
           ) : !trade.notes && tvLinks.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              Belum ada deskripsi alasan atau catatan untuk trade ini.
+              Belum ada catatan alasan untuk trade ini.
             </p>
           ) : null}
 

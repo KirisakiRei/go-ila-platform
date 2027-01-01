@@ -6,16 +6,14 @@ import { AccountsPanel, CapitalPanel } from './AccountManager'
 import { journalApi } from './api'
 import { CSVImport } from './CSVImport'
 import { journalKey } from './hooks'
-import { JournalAIPreferences } from './JournalReview'
 import type { JournalAccount, JournalFilters } from './types'
 import { SegmentedControl } from './ui'
 
-export type SettingsTab = 'accounts' | 'capital' | 'ai' | 'csv'
+export type SettingsTab = 'accounts' | 'capital' | 'csv'
 
 const TABS = [
   { value: 'accounts', label: 'Jurnal' },
   { value: 'capital', label: 'Modal' },
-  { value: 'ai', label: 'AI' },
   { value: 'csv', label: 'CSV' },
 ] as const
 
@@ -26,6 +24,7 @@ export function JournalSettingsModal({
   activeAccountId,
   exportFilters,
   onClose,
+  onCreateJournal,
   onImportDone,
   onExportSuccess,
 }: {
@@ -35,12 +34,12 @@ export function JournalSettingsModal({
   activeAccountId: string
   exportFilters: JournalFilters
   onClose: () => void
+  onCreateJournal?: () => void
   onImportDone: () => void
   onExportSuccess: () => void
 }) {
   const mutating = useIsMutating({ mutationKey: journalKey }) > 0
   const [tab, setTab] = useState<SettingsTab>(initialTab)
-  const [capitalAccountOverride, setCapitalAccountOverride] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const busy = mutating || exporting
@@ -52,17 +51,14 @@ export function JournalSettingsModal({
         if (!busy) onClose()
       }}
       title="Pengaturan jurnal"
-      description="Atur daftar jurnal, modal, AI, dan CSV."
+      description="Kelola daftar jurnal, catatan modal, dan impor atau ekspor CSV."
       size="xl"
       headerExtra={
         <div className="overflow-x-auto pb-0.5 scrollbar-none">
           <SegmentedControl
             ariaLabel="Tab pengaturan jurnal"
             value={tab}
-            onChange={(next) => {
-              setCapitalAccountOverride(null)
-              setTab(next)
-            }}
+            onChange={setTab}
             options={TABS}
             disabled={busy}
             fullWidth
@@ -74,29 +70,28 @@ export function JournalSettingsModal({
         {tab === 'accounts' && (
           <AccountsPanel
             accounts={accounts}
-            onSelectCapital={(id) => {
-              setCapitalAccountOverride(id)
-              setTab('capital')
-            }}
+            onCreateNew={
+              onCreateJournal
+                ? () => {
+                    onClose()
+                    onCreateJournal()
+                  }
+                : undefined
+            }
           />
         )}
 
         {tab === 'capital' && (
-          <CapitalPanel
-            accounts={accounts}
-            initialAccountId={capitalAccountOverride ?? activeAccountId}
-          />
+          <CapitalPanel accounts={accounts} initialAccountId={activeAccountId} />
         )}
-
-        {tab === 'ai' && <JournalAIPreferences accountId={activeAccountId || undefined} />}
 
         {tab === 'csv' && (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-secondary/25 p-3.5">
               <div className="min-w-0">
-                <p className="text-sm font-semibold">Ekspor CSV</p>
+                <p className="text-sm font-semibold">Ekspor ke CSV</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Sesuai filter aktif · maks 500 baris.
+                  Unduh data sesuai filter aktif (maks. 500 baris).
                 </p>
               </div>
               <Button
@@ -111,7 +106,7 @@ export function JournalSettingsModal({
                     await journalApi.export(exportFilters)
                     onExportSuccess()
                   } catch (err) {
-                    setExportError(err instanceof Error ? err.message : 'Ekspor gagal.')
+                    setExportError(err instanceof Error ? err.message : 'Ekspor CSV gagal.')
                   } finally {
                     setExporting(false)
                   }
@@ -123,7 +118,7 @@ export function JournalSettingsModal({
             </div>
             {exportError && <Alert variant="destructive">{exportError}</Alert>}
             <div className="border-t border-border pt-4">
-              <h3 className="mb-2 text-sm font-semibold">Impor CSV</h3>
+              <h3 className="mb-2 text-sm font-semibold">Impor dari CSV</h3>
               <CSVImport accounts={accounts} onDone={onImportDone} />
             </div>
           </div>
