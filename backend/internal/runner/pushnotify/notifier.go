@@ -306,16 +306,5 @@ func safeWebPushKey(raw string) string {
 }
 
 func safeTopic(raw string) string {
-	cleaned := strings.Map(func(r rune) rune {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
-			return r
-		default:
-			return '-'
-		}
-	}, strings.TrimSpace(raw))
-	if len(cleaned) > 32 {
-		return cleaned[:32]
-	}
-	return cleaned
+	return webpush.NormalizeTopic(raw)
 }

@@ -202,3 +202,38 @@ func TestValidateEndpointAntiSSRF(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeTopicRFC8030(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", ""},
+		{"   ", ""},
+		{"ila-test", "ila-test"},
+		{"ready-XAUUSD", "ready-XAUUSD"},
+		{"ready-BTCUSD", "ready-BTCUSD"},
+		{"ready-BTCUSDT", "ready-BTCUSDT_"},
+		{"pos-close-BTCUSDT", "pos-close-BTCUSDT_"},
+		{"pos-be-XAUUSD", "pos-be-XAUUSD_"},
+		{"pos-open-BTCUSDT", "pos-open-BTCUSDT"},
+		{"a", "a_"},
+		{"ready/BTC:USDT", "ready-BTC-USDT"},
+		{strings.Repeat("x", 40), strings.Repeat("x", 32)},
+	}
+	for _, tc := range cases {
+		got := NormalizeTopic(tc.in)
+		if got != tc.want {
+			t.Errorf("NormalizeTopic(%q) = %q, ingin %q", tc.in, got, tc.want)
+		}
+		if got == "" {
+			continue
+		}
+		if len(got) > 32 || len(got)%4 == 1 {
+			t.Errorf("NormalizeTopic(%q) = %q (len=%d) melanggar panjang Base64URL", tc.in, got, len(got))
+		}
+		if _, err := base64.RawURLEncoding.DecodeString(got); err != nil {
+			t.Errorf("NormalizeTopic(%q) = %q gagal decode Base64URL: %v", tc.in, got, err)
+		}
+	}
+}

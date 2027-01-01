@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -114,8 +115,8 @@ func (c *Client) Send(ctx context.Context, sub Subscription, payload []byte, opt
 	req.Header.Set("Authorization", authHeader)
 	req.Header.Set("TTL", strconv.Itoa(ttl))
 	req.Header.Set("Urgency", urgency)
-	if opts.Topic != "" && len(opts.Topic) <= 32 {
-		req.Header.Set("Topic", opts.Topic)
+	if topic := NormalizeTopic(opts.Topic); topic != "" {
+		req.Header.Set("Topic", topic)
 	}
 
 	resp, err := c.httpClient.Do(req)
@@ -131,8 +132,37 @@ func (c *Client) Send(ctx context.Context, sub Subscription, payload []byte, opt
 		return resp.StatusCode, ErrSubscriptionExpired
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 120))
+		detail := strings.Join(strings.Fields(string(snippet)), " ")
+		if detail != "" {
+			return resp.StatusCode, fmt.Errorf("gateway %s menolak dengan HTTP %d: %s", RedactEndpoint(sub.Endpoint), resp.StatusCode, detail)
+		}
 		return resp.StatusCode, fmt.Errorf("gateway %s menolak dengan HTTP %d", RedactEndpoint(sub.Endpoint), resp.StatusCode)
 	}
 
 	return resp.StatusCode, nil
+}
+
+// NormalizeTopic membersihkan header Topic sesuai RFC 8030 §5.4 (Base64URL <= 32 char).
+// Apple Web Push menolak panjang len%4 == 1 dengan HTTP 400 karena tidak valid secara Base64URL.
+func NormalizeTopic(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	cleaned := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			return r
+		default:
+			return '-'
+		}
+	}, trimmed)
+	if len(cleaned) > 32 {
+		cleaned = cleaned[:32]
+	}
+	if len(cleaned)%4 == 1 {
+		cleaned += "_"
+	}
+	return cleaned
 }
