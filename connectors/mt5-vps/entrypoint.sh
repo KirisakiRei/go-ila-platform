@@ -168,9 +168,12 @@ if [ ! -f "$MT5_DIR/Config/common.ini" ] && [ -f "/opt/ila-defaults/common.ini" 
     cp /opt/ila-defaults/common.ini "$MT5_DIR/Config/common.ini"
 fi
 
-# Sync read-only master servers.dat from shared host volume (Managed VPS or custom mount).
+# Sync read-only master servers.dat from shared host volume only when slot has no
+# servers.dat yet or the host master is newer (never overwrite freshly auto-discovered servers).
 if [ -f "$SERVERS_DIR/servers.dat" ]; then
-    cp -f "$SERVERS_DIR/servers.dat" "$MT5_DIR/Config/servers.dat"
+    if [ ! -f "$MT5_DIR/Config/servers.dat" ] || [ "$SERVERS_DIR/servers.dat" -nt "$MT5_DIR/Config/servers.dat" ]; then
+        cp -f "$SERVERS_DIR/servers.dat" "$MT5_DIR/Config/servers.dat"
+    fi
 fi
 
 # Sync latest EA binary if mounted read-only from host (Managed VPS).
@@ -246,6 +249,128 @@ BRIDGE_PID=$!
 
 # Record current daily journal byte offset before terminal64 starts so watch_journal
 # never mistakes stale lines from an earlier session on the same day for a fresh login.
+read_ini_server() {
+    local f="$1"
+    [ -f "$f" ] || return 0
+    tr -d '\r' < "$f" 2>/dev/null | grep -i '^Server=' | head -n 1 | cut -d= -f2- || true
+}
+
+TARGET_SERVER="$(sanitize_ini "${MT5_SERVER:-}")"
+if [ -z "$TARGET_SERVER" ] && [ -f "$RUN_DIR/startup.ini" ]; then
+    TARGET_SERVER="$(sanitize_ini "$(read_ini_server "$RUN_DIR/startup.ini")")"
+fi
+
+DISCOVERED_SERVERS_FILE="$MT5_DIR/Config/discovered-servers.txt"
+server_already_discovered() {
+    local srv="$1"
+    [ -n "$srv" ] && [ -f "$DISCOVERED_SERVERS_FILE" ] || return 1
+    grep -Fixq "$srv" "$DISCOVERED_SERVERS_FILE" 2>/dev/null
+}
+
+record_discovered_server() {
+    local srv="$1"
+    [ -n "$srv" ] || return 0
+    if ! server_already_discovered "$srv"; then
+        printf '%s\n' "$srv" >> "$DISCOVERED_SERVERS_FILE" 2>/dev/null || true
+    fi
+}
+
+# Auto-discover broker server entries into Config/servers.dat via MT5's native
+# "Find your company" dialog under Xvfb :99 so new prop-firm/broker server names
+# connect automatically on first spawn without manual servers.dat uploads.
+run_find_company_once() {
+    local query="$1"
+    local before_sz after_sz mt5_pid i
+    # Keep Config/servers.dat and Config/common.ini intact while clearing
+    # wizard-suppressing state so MT5 opens "Select a company to open an account with".
+    rm -f "$MT5_DIR/Config/terminal.ini" "$MT5_DIR/Config/accounts.dat"
+    wine "$MT5_DIR/terminal64.exe" /portable /skipupdate >/dev/null 2>&1 &
+    mt5_pid=$!
+
+    for i in $(seq 1 30); do
+        if xdotool search --onlyvisible --name "MetaTrader 5" >/dev/null 2>&1; then
+            break
+        fi
+        sleep 1
+    done
+    # Wait for MT5 to finish creating initial Config/servers.dat before measuring baseline size.
+    for i in $(seq 1 15); do
+        if [ -f "$MT5_DIR/Config/servers.dat" ] && [ "$(stat -c%s "$MT5_DIR/Config/servers.dat" 2>/dev/null || echo 0)" -gt 0 ]; then
+            break
+        fi
+        sleep 1
+    done
+    sleep 3
+
+    before_sz="$(stat -c%s "$MT5_DIR/Config/servers.dat" 2>/dev/null || echo 0)"
+    # Fixed coordinates on our 1024x768 Xvfb :99 framebuffer:
+    # (430,231) search input, (780,232) "Find your company", (716,637) "Next >", (795,637) "Cancel".
+    xdotool mousemove 430 231 click 1 >/dev/null 2>&1 || true
+    sleep 0.3
+    xdotool key ctrl+a BackSpace >/dev/null 2>&1 || true
+    sleep 0.2
+    xdotool type --delay 25 "$query" >/dev/null 2>&1 || true
+    sleep 0.3
+    xdotool mousemove 780 232 click 1 >/dev/null 2>&1 || true
+    sleep 6
+    xdotool mousemove 716 637 click 1 >/dev/null 2>&1 || true
+    sleep 4
+    xdotool mousemove 795 637 click 1 >/dev/null 2>&1 || true
+    sleep 1
+    xdotool key alt+F4 >/dev/null 2>&1 || true
+
+    for i in $(seq 1 15); do
+        if ! kill -0 "$mt5_pid" 2>/dev/null; then
+            break
+        fi
+        sleep 1
+    done
+    kill -TERM "$mt5_pid" 2>/dev/null || true
+    wineserver -w >/dev/null 2>&1 || wineserver -k >/dev/null 2>&1 || true
+
+    after_sz="$(stat -c%s "$MT5_DIR/Config/servers.dat" 2>/dev/null || echo 0)"
+    if [ "$after_sz" -gt "$before_sz" ]; then
+        echo "[ila-mt5] auto-discovery '${query}' berhasil memperbarui servers.dat (+$((after_sz - before_sz)) bytes)."
+        return 0
+    fi
+    return 1
+}
+
+discover_broker_server() {
+    local srv="$1"
+    [ -n "$srv" ] || return 0
+    command -v xdotool >/dev/null 2>&1 || return 0
+    if server_already_discovered "$srv"; then
+        return 0
+    fi
+
+    echo "[ila-mt5] memeriksa & mencari profil server '${srv}' melalui Find your company..."
+    local discovered=0
+    if run_find_company_once "$srv"; then
+        discovered=1
+    else
+        local prefix="${srv%%-*}"
+        if [ -n "$prefix" ] && [ "$prefix" != "$srv" ] && [ "${#prefix}" -ge 3 ]; then
+            echo "[ila-mt5] mencoba pencarian lanjutan dengan awalan perusahaan '${prefix}'..."
+            if run_find_company_once "$prefix"; then
+                discovered=1
+            fi
+        fi
+    fi
+
+    if [ "$discovered" -eq 0 ]; then
+        echo "[ila-mt5] auto-discovery belum menambahkan entri baru ke servers.dat untuk '${srv}'; melanjutkan uji koneksi langsung."
+    fi
+}
+
+HAS_STARTUP_INI=0
+if [ -f "$RUN_DIR/startup.ini" ]; then
+    HAS_STARTUP_INI=1
+    if [ -n "$TARGET_SERVER" ] && ! server_already_discovered "$TARGET_SERVER"; then
+        discover_broker_server "$TARGET_SERVER" || true
+    fi
+fi
+
 TODAY_UTC="$(date -u +%Y%m%d)"
 INITIAL_LOG_OFFSET=0
 for cand in "$MT5_DIR/Logs/${TODAY_UTC}.log" "$MT5_DIR/logs/${TODAY_UTC}.log"; do
@@ -271,8 +396,9 @@ watch_journal() {
     local offset="$INITIAL_LOG_OFFSET"
     local attempts=0
     local wiped=0
+    local saw_network=0
 
-    while [ "$attempts" -lt 90 ]; do
+    while [ "$attempts" -lt 105 ]; do
         attempts=$((attempts + 1))
         local logfile=""
         if [ -f "$MT5_DIR/Logs/${today}.log" ]; then
@@ -291,7 +417,11 @@ watch_journal() {
                 local start_byte=$((offset + 1))
                 local text
                 text="$(tail -c +"$start_byte" "$logfile" 2>/dev/null | iconv -f UTF-16LE -t UTF-8 2>/dev/null || tail -c +"$start_byte" "$logfile" 2>/dev/null || true)"
+                if echo "$text" | grep -qiE "(^|[[:space:]])Network[[:space:]]"; then
+                    saw_network=1
+                fi
                 if echo "$text" | grep -qiE "authorized on|login on .* through"; then
+                    record_discovered_server "$TARGET_SERVER"
                     echo "[ILA-MT5-STATUS] CONNECTED"
                     if [ "$wiped" -eq 0 ] && [ -f "$RUN_DIR/startup.ini" ]; then
                         rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
@@ -328,12 +458,12 @@ watch_journal() {
                     fi
                     return 0
                 fi
-                if echo "$text" | grep -qiE "authorization failed|invalid account|common error|account disabled|invalid password"; then
+                if echo "$text" | grep -qiE "authorization failed|authorization on .* failed|invalid account|common error|account disabled|invalid password"; then
                     echo "[ILA-MT5-STATUS] AUTH_FAILED"
                     rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
                     return 0
                 fi
-                if echo "$text" | grep -qiE "server .* not found|no connection|connection failed|invalid server"; then
+                if echo "$text" | grep -qiE "server .* not found|no access points|no connection|connection failed|invalid server"; then
                     if [ "$attempts" -ge 15 ]; then
                         echo "[ILA-MT5-STATUS] INVALID_SERVER"
                         rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
@@ -341,6 +471,15 @@ watch_journal() {
                     fi
                 fi
             fi
+        fi
+        # When Server= in startup.ini is absent from Config/servers.dat, MT5 logs zero
+        # Network lines and sits offline silently. Wait 75s (MT5 flushes low-volume journal
+        # lines to disk on a ~60-65s timer) before failing fast with INVALID_SERVER.
+        if [ "$HAS_STARTUP_INI" -eq 1 ] && [ "$attempts" -ge 75 ] && [ "$saw_network" -eq 0 ]; then
+            echo "[ila-mt5] tidak ada aktivitas koneksi broker setelah 75 detik; server '${TARGET_SERVER}' kemungkinan tidak terdaftar di servers.dat."
+            echo "[ILA-MT5-STATUS] INVALID_SERVER"
+            rm -f "$RUN_DIR/startup.ini" 2>/dev/null || true
+            return 0
         fi
         sleep 1
     done

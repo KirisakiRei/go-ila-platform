@@ -1452,3 +1452,73 @@ func TestConnectorService_HeartbeatThrottlesUnchangedDBWrites(t *testing.T) {
 	}
 	_ = user
 }
+
+func TestConnectorService_HeartbeatRejectsOfflineGhostTerminal(t *testing.T) {
+	db := setupConnectorTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2027, 1, 1, 14, 0, 0, 0, time.UTC)
+	user, repo, svc := seedMT5UserAndService(t, db, func() time.Time { return now })
+
+	created, err := svc.CreateMT5Account(ctx, user.ID, dto.CreateMT5AccountRequest{
+		Label: "1K PLUSTRADEBASE",
+		Mode:  "auto",
+	})
+	if err != nil {
+		t.Fatalf("CreateMT5Account: %v", err)
+	}
+	acc, err := repo.FindAccountByID(ctx, created.AccountID)
+	if err != nil {
+		t.Fatalf("FindAccountByID: %v", err)
+	}
+
+	// 1. EA versi baru mengirim terminal_connected=false -> ditolak 503.
+	disconnected := false
+	_, err = svc.Heartbeat(ctx, acc, "dev-ghost", "mt5_ea", "1.31", "MT5-100250", dto.ConnectorHeartbeatRequest{
+		BrokerLogin:       "100250",
+		BrokerServer:      "PTBPlutusTradebase-Triple",
+		TerminalConnected: &disconnected,
+		LatencyMS:         20,
+		Balance:           1000,
+		Equity:            1000,
+		Currency:          "USD",
+	})
+	if !errors.Is(err, apperror.ErrServiceUnavailable) {
+		t.Fatalf("terminal_connected=false harus 503, dapat %v", err)
+	}
+
+	// 2. EA versi lama mengirim pola sentinel offline MT5 (currency="", balance=0, equity=0, latency>=9999) -> ditolak 503.
+	_, err = svc.Heartbeat(ctx, acc, "dev-ghost", "mt5_ea", "1.30", "MT5-100250", dto.ConnectorHeartbeatRequest{
+		BrokerLogin:  "100250",
+		BrokerServer: "PTBPlutusTradebase-Triple",
+		LatencyMS:    10000,
+		Balance:      0,
+		Equity:       0,
+		Currency:     "",
+	})
+	if !errors.Is(err, apperror.ErrServiceUnavailable) {
+		t.Fatalf("sentinel offline heartbeat harus 503, dapat %v", err)
+	}
+
+	// Pastikan akun tidak dianggap online palsu.
+	health, err := svc.GetHealth(ctx, user.ID, acc.ID)
+	if err != nil {
+		t.Fatalf("GetHealth: %v", err)
+	}
+	if health.Status == "online" {
+		t.Fatalf("akun tidak boleh berstatus online dari heartbeat hantu: %+v", health)
+	}
+
+	// 3. Akun saldo $0 yang benar-benar terhubung (currency valid + ping wajar) -> tetap diterima 200 OK.
+	connected := true
+	if _, err := svc.Heartbeat(ctx, acc, "dev-ghost", "mt5_ea", "1.31", "MT5-100250", dto.ConnectorHeartbeatRequest{
+		BrokerLogin:       "100250",
+		BrokerServer:      "PTBPlutusTradebase-Triple",
+		TerminalConnected: &connected,
+		LatencyMS:         32,
+		Balance:           0,
+		Equity:            0,
+		Currency:          "USD",
+	}); err != nil {
+		t.Fatalf("akun saldo 0 terhubung valid seharusnya lolos, dapat %v", err)
+	}
+}

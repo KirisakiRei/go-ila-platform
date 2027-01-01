@@ -308,6 +308,18 @@ void SendHeartbeat(const bool includeSymbols)
       }
       return;
    }
+   bool termConnected = (TerminalInfoInteger(TERMINAL_CONNECTED) != 0);
+   if(!termConnected)
+   {
+      static datetime s_lastOfflineLog = 0;
+      datetime nowOff = TimeGMT();
+      if(nowOff - s_lastOfflineLog >= 30)
+      {
+         s_lastOfflineLog = nowOff;
+         Print("[ILA] Terminal MT5 belum tersambung ke server broker (TERMINAL_CONNECTED=0); menunda heartbeat agar tidak tampil online palsu.");
+      }
+      return;
+   }
    string server = AccountInfoString(ACCOUNT_SERVER);
    string currency = AccountInfoString(ACCOUNT_CURRENCY);
    double balance = AccountInfoDouble(ACCOUNT_BALANCE);
@@ -326,7 +338,7 @@ void SendHeartbeat(const bool includeSymbols)
    g_lastLatencyMS = brokerPingMS;
 
    string body = StringFormat(
-      "{\"device_name\":\"MT5-%I64d\",\"client_version\":\"%s\",\"broker_login\":\"%I64d\",\"broker_server\":\"%s\",\"currency\":\"%s\",\"latency_ms\":%d,\"balance\":%.2f,\"equity\":%.2f,\"open_positions_count\":%d",
+      "{\"device_name\":\"MT5-%I64d\",\"client_version\":\"%s\",\"broker_login\":\"%I64d\",\"broker_server\":\"%s\",\"currency\":\"%s\",\"terminal_connected\":true,\"latency_ms\":%d,\"balance\":%.2f,\"equity\":%.2f,\"open_positions_count\":%d",
       login, REKAVIA_CLIENT_VERSION, login, JsonEscape(server), JsonEscape(currency), g_lastLatencyMS, balance, equity, openCount
    );
    if(includeSymbols)

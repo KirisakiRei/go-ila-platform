@@ -66,6 +66,7 @@ type ConnectorHeartbeatRequest struct {
 	ClientVersion      string   `json:"client_version,omitempty" binding:"omitempty,max=24"`
 	BrokerLogin        string   `json:"broker_login" binding:"omitempty,max=64"`
 	BrokerServer       string   `json:"broker_server" binding:"omitempty,max=120"`
+	TerminalConnected  *bool    `json:"terminal_connected,omitempty"`
 	LatencyMS          int      `json:"latency_ms" binding:"omitempty,min=0,max=60000"`
 	Balance            float64  `json:"balance"`
 	Equity             float64  `json:"equity"`

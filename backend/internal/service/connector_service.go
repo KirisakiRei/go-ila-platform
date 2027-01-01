@@ -542,6 +542,15 @@ func (s *connectorService) Heartbeat(
 	if brokerLogin == "0" {
 		return nil, fmt.Errorf("%w: terminal MT5 belum login ke akun broker (login=0); menunggu koneksi broker", apperror.ErrServiceUnavailable)
 	}
+	// Tolak heartbeat "hantu" saat MT5 headless berjalan dengan startup.ini tetapi
+	// belum tersambung ke server broker (TERMINAL_CONNECTED=false, atau pola sentinel
+	// EA versi lama: currency kosong, saldo & ekuitas 0, ping sentinel >= 9999 ms).
+	if req.TerminalConnected != nil && !*req.TerminalConnected {
+		return nil, fmt.Errorf("%w: terminal MT5 belum tersambung ke server broker (offline); menunggu koneksi broker", apperror.ErrServiceUnavailable)
+	}
+	if strings.TrimSpace(req.Currency) == "" && req.Balance == 0 && req.Equity == 0 && req.LatencyMS >= 9999 {
+		return nil, fmt.Errorf("%w: terminal MT5 belum tersambung ke server broker (ping sentinel offline); menunggu koneksi broker", apperror.ErrServiceUnavailable)
+	}
 	if existing != nil {
 		// Tolak bila ada perangkat berbeda yang lease-nya masih aktif.
 		if existing.DeviceID != "" && existing.DeviceID != deviceID && now.Sub(existing.LastHeartbeatAt) <= ConnectorLeaseTTL {

@@ -22,6 +22,7 @@ RUN apt-get update -qq \
         curl \
         gnupg \
         xvfb \
+        xdotool \
         procps \
         libc-bin \
         fonts-dejavu-core \

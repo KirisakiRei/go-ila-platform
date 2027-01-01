@@ -43,6 +43,7 @@ func TestClassifyMT5LogAndUTF16LE(t *testing.T) {
 		{"auth_failed", "Network\t'99999999': authorization on MetaQuotes-Demo failed (Invalid account)", "AUTH_FAILED"},
 		{"marker_auth", "[ILA-MT5-STATUS] AUTH_FAILED", "AUTH_FAILED"},
 		{"invalid_server", "Network\tserver not found for DemoX", "INVALID_SERVER"},
+		{"no_access_points", "Network\tno access points for PTBPlutusTradebase-Triple", "INVALID_SERVER"},
 		{"connected", "Network\t'12345678': authorized on Exness-MT5Real12 through Access Point", "CONNECTED"},
 		{"booting", "Experts\texpert ILAConnector (EURUSD,M15) loaded successfully", ""},
 	}
@@ -67,6 +68,32 @@ func TestClassifyMT5LogAndUTF16LE(t *testing.T) {
 	}
 	if classifyMT5Log(decoded) != "AUTH_FAILED" {
 		t.Fatalf("expected AUTH_FAILED from decoded UTF-16LE")
+	}
+}
+
+func TestClassifyBootTimeoutNeverReportsFakeRunning(t *testing.T) {
+	// Container hidup tapi zero Network log (server tak ada di servers.dat) -> INVALID_SERVER, bukan RUNNING!
+	silent := classifyBootTimeout("Terminal\tMetaTrader 5 x64 started\nStartup\tinitialized\n", true)
+	if silent.Status != "FAILED" || silent.SlotStatus != "INVALID_SERVER" {
+		t.Fatalf("silent boot timeout harus INVALID_SERVER, dapat %+v", silent)
+	}
+
+	// Ada aktivitas Network tapi tak kunjung authorized -> ERROR / CONNECT_TIMEOUT, bukan RUNNING.
+	slow := classifyBootTimeout("Network\tconnecting to server...\n", true)
+	if slow.Status != "FAILED" || slow.SlotStatus != "ERROR" || slow.ErrorCode != "CONNECT_TIMEOUT" {
+		t.Fatalf("network timeout harus ERROR/CONNECT_TIMEOUT, dapat %+v", slow)
+	}
+
+	// Sudah authorized di log akhir -> DONE / RUNNING.
+	ok := classifyBootTimeout("Network\t'100250': authorized on PTBPlutusTradebase-Triple through Access Point\n", true)
+	if ok.Status != "DONE" || ok.SlotStatus != "RUNNING" {
+		t.Fatalf("authorized harus DONE/RUNNING, dapat %+v", ok)
+	}
+
+	// Container mati sebelum authorized -> CONTAINER_EXITED.
+	dead := classifyBootTimeout("Terminal\tstarting\n", false)
+	if dead.Status != "FAILED" || dead.ErrorCode != "CONTAINER_EXITED" {
+		t.Fatalf("container exited harus CONTAINER_EXITED, dapat %+v", dead)
 	}
 }
 

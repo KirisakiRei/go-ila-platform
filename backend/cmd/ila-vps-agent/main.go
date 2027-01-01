@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	agentVersion   = "1.1.1"
+	agentVersion   = "1.2.0"
 	isolatedNet    = "ila-mt5-isolated"
 	containerUID   = 1001
 	containerGID   = 1001
@@ -121,7 +121,7 @@ func loadConfig() (agentConfig, error) {
 	if swapMB < memMB {
 		swapMB = memMB
 	}
-	waitSec := envInt("MT5_BOOT_WAIT_SEC", 45)
+	waitSec := envInt("MT5_BOOT_WAIT_SEC", 145)
 	return agentConfig{
 		APIBaseURL: baseURL,
 		NodeToken:  token,
@@ -220,6 +220,7 @@ func classifyMT5Log(text string) string {
 		return "AUTH_FAILED"
 	case strings.Contains(lower, "[ila-mt5-status] invalid_server"),
 		strings.Contains(lower, "server not found"),
+		strings.Contains(lower, "no access points"),
 		strings.Contains(lower, "invalid server"):
 		return "INVALID_SERVER"
 	case strings.Contains(lower, "[ila-mt5-status] connected"),
@@ -400,15 +401,69 @@ func (a *agent) waitMT5Boot(ctx context.Context, containerName, slotDataDir stri
 		}
 	}
 
-	if a.isContainerRunning(ctx, containerName) {
+	finalLogs := a.readSlotLogs(ctx, containerName, slotDataDir, since)
+	report := classifyBootTimeout(finalLogs, a.isContainerRunning(ctx, containerName))
+	if report.Status == "FAILED" && removeOnAuthFail {
+		_ = exec.CommandContext(ctx, "docker", "rm", "-f", containerName).Run()
+	}
+	return report
+}
+
+// classifyBootTimeout menentukan hasil akhir saat waitMT5Boot mencapai batas waktu.
+// Tidak boleh lagi menganggap container yang sekadar hidup sebagai RUNNING bila MT5
+// belum pernah mencetak konfirmasi login broker (mencegah status online palsu).
+func classifyBootTimeout(combined string, running bool) jobReportPayload {
+	switch classifyMT5Log(combined) {
+	case "CONNECTED":
 		return jobReportPayload{Status: "DONE", SlotStatus: "RUNNING"}
+	case "AUTH_FAILED":
+		return jobReportPayload{
+			Status:       "FAILED",
+			SlotStatus:   "AUTH_FAILED",
+			ErrorCode:    "AUTH_FAILED",
+			ErrorMessage: "Login atau password MT5 ditolak broker. Periksa kembali kredensial Anda.",
+		}
+	case "INVALID_SERVER":
+		return jobReportPayload{
+			Status:       "FAILED",
+			SlotStatus:   "INVALID_SERVER",
+			ErrorCode:    "INVALID_SERVER",
+			ErrorMessage: "Server broker tidak ditemukan atau gagal terhubung.",
+		}
+	}
+	if !running {
+		return jobReportPayload{
+			Status:       "FAILED",
+			SlotStatus:   "ERROR",
+			ErrorCode:    "CONTAINER_EXITED",
+			ErrorMessage: "Container MT5 berhenti sebelum berhasil terhubung.",
+		}
+	}
+	if !logHasNetworkActivity(combined) {
+		return jobReportPayload{
+			Status:       "FAILED",
+			SlotStatus:   "INVALID_SERVER",
+			ErrorCode:    "INVALID_SERVER",
+			ErrorMessage: "Server broker tidak ditemukan di MetaTrader 5. Periksa kembali ejaan nama server atau hubungi admin.",
+		}
 	}
 	return jobReportPayload{
 		Status:       "FAILED",
 		SlotStatus:   "ERROR",
-		ErrorCode:    "CONTAINER_EXITED",
-		ErrorMessage: "Container MT5 berhenti sebelum berhasil terhubung.",
+		ErrorCode:    "CONNECT_TIMEOUT",
+		ErrorMessage: "Terminal MT5 tidak berhasil menyelesaikan koneksi ke server broker dalam batas waktu.",
 	}
+}
+
+func logHasNetworkActivity(combined string) bool {
+	for _, line := range strings.Split(strings.ToLower(combined), "\n") {
+		if strings.HasPrefix(line, "network\t") ||
+			strings.Contains(line, "\tnetwork\t") ||
+			strings.Contains(line, " network ") {
+			return true
+		}
+	}
+	return false
 }
 
 // archiveTodayLogs memindahkan file journal MT5 hari ini sebelum spawn baru
