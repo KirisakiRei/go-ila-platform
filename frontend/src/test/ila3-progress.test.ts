@@ -113,4 +113,60 @@ describe('buildIla3Timeline & status ILA 3.0', () => {
     expect(tl.steps[2].detail).not.toMatch(/\+CISD terkonfirmasi/i)
     expect(tl.entry.confirmed).toBe(false)
   })
+
+  it('riwayat sinyal EXPIRED / REJECTED / SUPERSEDED / CANCELLED dengan entry terkonfirmasi tetap menampilkan alur 3/3 selesai', () => {
+    for (const status of ['EXPIRED', 'REJECTED', 'SUPERSEDED', 'CANCELLED'] as const) {
+      const tl = buildIla3Timeline(
+        makeSignal({
+          status,
+          symbol: 'BTCUSDT',
+          htf: 'M15',
+          ltf: 'M1',
+          direction: 'SELL',
+          entry_price: 46955.4,
+          stop_loss: 47048.1,
+          take_profit: 46770.0,
+          risk_reward: 2,
+          quarter_info: 'Micro Cycle · Q3 (02:15–02:38 NY)',
+          ssmt_result: 'Micro Cycle SSMT Q2-Q3 (High 47014.60 > 46993.60)',
+          htf_sweep: {
+            detected: true,
+            sweep_in_progress: false,
+            direction: 'BEARISH',
+            stop_loss: 47048.1,
+            target_dol: 46770.0,
+            details: 'Swing High M15 (VALID): level 47038.40',
+          },
+          cisd: {
+            detected: true,
+            direction: 'BEARISH',
+            cisd_level: 46973.6,
+            extreme_sl: 47048.1,
+            entry_price: 46955.4,
+            details: '-CISD terkonfirmasi (CISD model 2), level 46973.60, entry 46955.40 (02 Jan 02:28 NY)',
+          },
+        }),
+      )
+
+      expect(tl.completedSteps, `status=${status}`).toBe(3)
+      expect(tl.steps.every((s) => s.state === 'done'), `status=${status}`).toBe(true)
+      expect(tl.steps[1].headline, `status=${status}`).toContain('Micro Cycle SSMT Q2-Q3')
+      expect(tl.steps[2].badge, `status=${status}`).toBe('CISD Valid')
+      expect(tl.cisdLevel, `status=${status}`).toBe(46973.6)
+      expect(tl.entry.confirmed, `status=${status}`).toBe(true)
+      expect(tl.entry.entryPrice, `status=${status}`).toBe(46955.4)
+      expect(tl.nextStepSummary, `status=${status}`).not.toContain('siap eksekusi')
+    }
+
+    // CANCELLED sebelum entry terbentuk tetap ditandai invalid/batal.
+    const cancelledBeforeEntry = buildIla3Timeline(
+      makeSignal({
+        status: 'CANCELLED',
+        entry_price: 0,
+      }),
+    )
+    expect(cancelledBeforeEntry.steps[0].state).toBe('invalid')
+    expect(cancelledBeforeEntry.entry.confirmed).toBe(false)
+    expect(cancelledBeforeEntry.entry.state).toBe('invalid')
+  })
 })

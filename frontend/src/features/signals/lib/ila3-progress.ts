@@ -66,21 +66,34 @@ export function buildIla3Timeline(signal: Signal): Ila3Timeline {
   const status = (signal.status || '').toUpperCase()
   const htfLabel = (signal.htf || 'HTF').toUpperCase()
   const ltfLabel = (signal.ltf || 'LTF').toUpperCase()
-  const isInvalid = status === 'INVALIDATED' || status === 'CANCELLED'
-  const isReady =
-    status === 'READY_TO_ENTRY' ||
-    status === 'OPPORTUNITY' ||
-    status === 'CONSUMED' ||
-    status.startsWith('READY_ENTRY')
   const isWaitCisd =
     status === 'WAIT_ILA3_CISD' || status === 'WAIT_ILA3_LTF_CISD_1' || status === 'WAIT_ILA3_LTF_CISD_2'
   const isWaitSsmt =
     status === 'WAIT_ILA3_SSMT' || status === 'WAIT_ILA3_MTF_REVERSAL' || status === 'WAIT_ILA3_MTF_FVG_RETR'
+  const isWaitStatus =
+    status === 'WAIT_ILA3_HTF_KEY_LEVEL' || isWaitSsmt || isWaitCisd
 
   const quarterInfo = signal.quarter_info?.trim() || undefined
   const ssmtResult = signal.ssmt_result?.trim() || undefined
   const htfDetails = signal.htf_sweep?.details?.trim() || ''
   const cisdDetails = signal.cisd?.details?.trim() || ''
+
+  // Riwayat sinyal ILA 3.0 yang sudah selesai (EXPIRED, REJECTED, SUPERSEDED,
+  // SKIPPED, ACKED, atau CANCELLED setelah entry terbentuk) tetap menyimpan
+  // bukti konfirmasi HTF/SSMT/CISD & entry_price; jangan di-reset ke "Memantau".
+  const hasConfirmedHistoryEntry =
+    !isWaitStatus &&
+    status !== 'INVALIDATED' &&
+    signal.entry_price > 0 &&
+    (Boolean(signal.cisd?.detected) || Boolean(ssmtResult) || Boolean(signal.htf_sweep?.detected))
+
+  const isInvalid =
+    status === 'INVALIDATED' || (status === 'CANCELLED' && !hasConfirmedHistoryEntry)
+  const isLiveReadyStatus =
+    status === 'READY_TO_ENTRY' ||
+    status === 'OPPORTUNITY' ||
+    status.startsWith('READY_ENTRY')
+  const isReady = isLiveReadyStatus || status === 'CONSUMED' || hasConfirmedHistoryEntry
   const summaryText = `${signal.summary ?? ''} ${signal.next_action ?? ''}`
   const cisdLewat = isWaitCisd && /CISD sebelumnya sudah lewat/i.test(summaryText)
   const cisdLabel = cisdName(signal.direction, cisdLewat ? undefined : cisdDetails)
@@ -358,7 +371,9 @@ export function buildIla3Timeline(signal: Signal): Ila3Timeline {
 
   let nextStepSummary: string | null = null
   if (isReady) {
-    nextStepSummary = `Setup ${cisdLabel} terkonfirmasi di ${ltfLabel} — siap eksekusi.`
+    nextStepSummary = isLiveReadyStatus
+      ? `Setup ${cisdLabel} terkonfirmasi di ${ltfLabel} — siap eksekusi.`
+      : `Setup ${cisdLabel} terkonfirmasi di ${ltfLabel}.`
   } else if (isWaitCisd) {
     const activeParts: string[] = []
     if (erlSubState === 'active') activeParts.push(erlDetail)

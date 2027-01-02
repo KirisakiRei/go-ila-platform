@@ -632,7 +632,10 @@ describe('standalone journal UI', () => {
 
   it('shows populated calendar day trades inline below calendar on mobile without Modal dialog', async () => {
     const prevWidth = window.innerWidth
+    const prevScroll = HTMLElement.prototype.scrollIntoView
+    const scrollSpy = vi.fn()
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 375 })
+    HTMLElement.prototype.scrollIntoView = scrollSpy
     try {
       wrap(
         <CalendarView
@@ -657,10 +660,14 @@ describe('standalone journal UI', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       const inlineSection = screen.getByRole('region', { name: 'Trade tanggal 2026-11-26' })
       expect(within(inlineSection).getAllByText('XAUUSD').length).toBeGreaterThan(0)
+      await waitFor(() =>
+        expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' }),
+      )
 
       fireEvent.click(within(inlineSection).getByRole('button', { name: 'Tutup daftar tanggal' }))
       expect(screen.queryByRole('region', { name: 'Trade tanggal 2026-11-26' })).not.toBeInTheDocument()
     } finally {
+      HTMLElement.prototype.scrollIntoView = prevScroll
       Object.defineProperty(window, 'innerWidth', {
         configurable: true,
         writable: true,

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CheckCircle2,
   ChevronLeft,
@@ -150,7 +150,22 @@ export function CalendarView({
   const currentMonth = todayStr.slice(0, 7)
   const [selected, setSelected] = useState('')
   const [lastOpenSeq, setLastOpenSeq] = useState(0)
+  const mobileDayRef = useRef<HTMLElement | null>(null)
   const inlineEnabled = Boolean(onQuickSave && accountId)
+
+  useEffect(() => {
+    if (!isMobile || !selected) return
+    const el = mobileDayRef.current
+    if (!el || typeof el.scrollIntoView !== 'function') return
+    const reduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const frame = window.requestAnimationFrame(() => {
+      el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [isMobile, selected])
 
   if (openDaySignal && openDaySignal.seq !== lastOpenSeq && inlineEnabled) {
     setLastOpenSeq(openDaySignal.seq)
@@ -354,8 +369,9 @@ export function CalendarView({
       {isMobile ? (
         selected && (inlineEnabled || daily.length > 0) && (
           <section
+            ref={mobileDayRef}
             aria-label={`Trade tanggal ${selected}`}
-            className="space-y-3 rounded-xl border border-border/80 bg-card p-3.5"
+            className="scroll-mt-20 space-y-3 rounded-xl border border-border/80 bg-card p-3.5"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
