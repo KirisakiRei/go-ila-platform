@@ -3,6 +3,7 @@ import { AdminTabbedHub } from '@/features/admin/components/AdminTabbedHub'
 
 const AdminMaintenancePage = lazy(() => import('@/pages/admin/AdminMaintenancePage'))
 const AdminSettingsPage = lazy(() => import('@/pages/admin/AdminSettingsPage'))
+const AdminBackupPage = lazy(() => import('@/pages/admin/AdminBackupPage'))
 const AdminShowcasePanel = lazy(() =>
   import('@/features/admin/components/AdminShowcasePanel').then((m) => ({
     default: m.AdminShowcasePanel,
@@ -36,6 +37,7 @@ export function AdminSystemControlHub() {
         { id: 'flags', label: 'System Flags & ILA 3.0', permission: 'system.settings', render: () => <AdminSettingsPage /> },
         { id: 'showcase', label: 'Live Showcase', permission: 'system.settings', render: () => <AdminShowcasePanel /> },
         { id: 'sandbox', label: 'Sandbox Pembayaran', permission: 'billing.view', render: () => <AdminPaymentSandboxPage /> },
+        { id: 'backup', label: 'Backup & Restore', permission: 'system.backup', render: () => <AdminBackupPage /> },
       ]}
     />
   )

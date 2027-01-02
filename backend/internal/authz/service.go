@@ -65,7 +65,10 @@ func (s *Service) Has(ctx context.Context, userID, permission string) (bool, err
 	return ok, nil
 }
 
-// Permissions mengembalikan salinan daftar permission akun.
+// Permissions mengembalikan salinan daftar permission efektif akun.
+// Aturan SuperadminOnly diterapkan seragam dengan Has() agar UI tidak pernah
+// menyembunyikan fitur superadmin baru yang belum di-seed ke role_permission,
+// sekaligus tidak menampilkan kewenangan terkunci pada role non-superadmin.
 func (s *Service) Permissions(ctx context.Context, userID string) ([]string, error) {
 	entry, err := s.load(ctx, userID)
 	if err != nil {
@@ -74,6 +77,12 @@ func (s *Service) Permissions(ctx context.Context, userID string) ([]string, err
 
 	out := make([]string, 0, len(entry.keys))
 	for _, p := range Catalog {
+		if SuperadminOnly(p.Key) {
+			if entry.role == RoleSuperadmin {
+				out = append(out, p.Key)
+			}
+			continue
+		}
 		if _, ok := entry.keys[p.Key]; ok {
 			out = append(out, p.Key)
 		}

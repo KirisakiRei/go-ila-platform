@@ -138,7 +138,7 @@ const NAV_GROUPS: NavGroup[] = [
         to: '/admin/kontrol-sistem',
         label: 'Kontrol & Flags',
         icon: Settings2,
-        permissions: ['system.maintenance', 'system.settings', 'billing.view'],
+        permissions: ['system.maintenance', 'system.settings', 'system.backup', 'billing.view'],
       },
       {
         to: '/admin/audit',
@@ -162,7 +162,9 @@ const TAB_LABELS_BY_ROUTE: Record<string, Record<string, string>> = {
   '/admin/kontrol-sistem': {
     mode: 'Mode Pemeliharaan',
     flags: 'System Flags & ILA 3.0',
+    showcase: 'Live Showcase',
     sandbox: 'Sandbox Pembayaran',
+    backup: 'Backup & Restore',
   },
   '/admin/audit': { audit: 'Jejak Audit', role: 'Role & Izin', staf: 'Staf Admin' },
 }
@@ -189,6 +191,7 @@ const COMMAND_ENTRIES: CommandPaletteEntry[] = [
   { id: 'maintenance', group: 'Sistem & Keamanan', label: 'Kontrol & Flags — Mode Pemeliharaan', keywords: 'maintenance read only darurat', to: '/admin/kontrol-sistem', permissions: ['system.maintenance'] },
   { id: 'flags', group: 'Sistem & Keamanan', label: 'Kontrol & Flags — System Flags & ILA 3.0', keywords: 'ila3 under development flag toggle', to: '/admin/kontrol-sistem?tab=flags', permissions: ['system.settings'] },
   { id: 'sandbox', group: 'Sistem & Keamanan', label: 'Kontrol & Flags — Sandbox Pembayaran', keywords: 'duitku oxapay sandbox uji', to: '/admin/kontrol-sistem?tab=sandbox', permissions: ['billing.view'] },
+  { id: 'backup', group: 'Sistem & Keamanan', label: 'Kontrol & Flags — Backup & Restore Database', keywords: 'backup restore snapshot postgres enkripsi vps2', to: '/admin/kontrol-sistem?tab=backup', permissions: ['system.backup'] },
   { id: 'audit', group: 'Sistem & Keamanan', label: 'Audit & Tim — Jejak Audit', keywords: 'audit log aktivitas', to: '/admin/audit', permissions: ['audit.view'] },
   { id: 'roles', group: 'Sistem & Keamanan', label: 'Audit & Tim — Role & Izin', keywords: 'rbac role permission', to: '/admin/audit?tab=role', permissions: ['role.view'] },
   { id: 'staff', group: 'Sistem & Keamanan', label: 'Audit & Tim — Staf Admin', keywords: 'staf admin akun pengelola', to: '/admin/audit?tab=staf', permissions: ['role.view'] },

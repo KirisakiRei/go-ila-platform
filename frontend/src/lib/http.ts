@@ -228,27 +228,40 @@ async function requestEnvelope<T>(
 }
 
 /**
- * downloadFile mengambil berkas (CSV) lalu menyimpannya lewat tautan sementara.
- * Nama berkas diambil dari header agar server tetap yang menentukan.
+ * downloadFile mengambil berkas (CSV atau biner terenkripsi) lalu menyimpannya
+ * lewat tautan sementara. Nama berkas diambil dari header agar server tetap
+ * yang menentukan.
  */
 export async function downloadFile(
   path: string,
   query?: Record<string, string | undefined>,
+  options?: { accept?: string; fallbackFilename?: string },
 ): Promise<string> {
   const response = await fetch(buildUrl(path, query), {
     method: 'GET',
-    headers: { Accept: 'text/csv' },
+    headers: { Accept: options?.accept ?? 'text/csv' },
     credentials: 'same-origin',
   })
 
   if (!response.ok) {
     if (response.status === 401 && penandaPemulihan === 0) notifyUnauthorized(path)
-    throw new ApiError(messageForStatus(response.status), response.status, 'DOWNLOAD_FAILED')
+    let serverMsg: string | undefined
+    try {
+      const parsed = (await response.json()) as { message?: string }
+      if (parsed?.message) serverMsg = parsed.message
+    } catch {
+      // Abaikan bila body error bukan JSON.
+    }
+    throw new ApiError(
+      messageForStatus(response.status, serverMsg),
+      response.status,
+      'DOWNLOAD_FAILED',
+    )
   }
 
   const disposition = response.headers.get('Content-Disposition') ?? ''
   const match = /filename="([^"]+)"/.exec(disposition)
-  const filename = match?.[1] ?? 'unduhan.csv'
+  const filename = match?.[1] ?? options?.fallbackFilename ?? 'unduhan.csv'
 
   const blob = await response.blob()
   const url = URL.createObjectURL(blob)

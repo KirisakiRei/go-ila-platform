@@ -461,3 +461,73 @@ export type DiscordRoleSyncReport = {
   skipped_not_member: number
   failed: number
 }
+
+export type BackupSnapshotItem = {
+  filename: string
+  kind: 'auto' | 'manual' | 'prerestore'
+  size_bytes: number
+  created_at: string
+  sha256?: string
+  sha256_short?: string
+  verified: boolean
+}
+
+export type BackupOffsiteStatus = {
+  enabled: boolean
+  encrypted: boolean
+  status: 'ok' | 'error' | 'not_configured'
+  last_sync_at?: string
+  last_file?: string
+  remote_host?: string
+  remote_path?: string
+  remote_disk_free_bytes?: number
+  error?: string
+}
+
+export type AdminBackupSummaryResponse = {
+  last_snapshot?: BackupSnapshotItem
+  disk_free_bytes: number
+  master_key_version: number
+  restore_ui_enabled: boolean
+  platform_mode: 'normal' | 'read-only' | 'maintenance' | string
+  two_factor_enabled: boolean
+  active_job?: string
+  schedule_label: string
+  retention_daily: number
+  retention_weekly: number
+  max_upload_mb: number
+  offsite: BackupOffsiteStatus
+  items: BackupSnapshotItem[]
+}
+
+export type AdminBackupExportTicketResponse = {
+  ticket: string
+  download_filename: string
+  expires_in_sec: number
+  expires_at: string
+}
+
+export type AdminBackupRestorePreviewResponse = {
+  preview_id: string
+  source: 'server' | 'upload'
+  filename: string
+  confirm_phrase: string
+  size_bytes: number
+  pgdmp_valid: boolean
+  sha256: string
+  sha256_match: boolean
+  object_count: number
+  archive_master_key_version?: number
+  server_master_key_version: number
+  master_key_match: boolean
+  warnings: string[]
+  can_execute: boolean
+  expires_at: string
+  expires_in_sec: number
+}
+
+export type AdminBackupRestoreExecuteResponse = {
+  restored_from: string
+  pre_restore_snapshot: string
+  completed_at: string
+}

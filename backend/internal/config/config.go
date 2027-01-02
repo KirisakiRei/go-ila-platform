@@ -246,6 +246,11 @@ type Config struct {
 	// bursa Crypto Perpetual Futures (ditampilkan di onboarding UI & dipakai
 	// validasi auto-audit).
 	RunnerEgressIP string
+
+	// Backup & Restore Database (plans/41).
+	BackupDir              string
+	BackupRestoreUIEnabled bool
+	BackupMaxUploadMB      int
 }
 
 // Load membaca env lalu memvalidasi nilai wajib.
@@ -386,6 +391,9 @@ func Load(service string) (*Config, error) {
 		AICompactMaxChars:            envInt("AI_COMPACT_MAX_CHARS", 24000),
 		AIKeepRecentMessages:         envInt("AI_KEEP_RECENT_MESSAGES", 8),
 		RunnerEgressIP:               strings.TrimSpace(env("RUNNER_EGRESS_IP", "")),
+		BackupDir:                    strings.TrimSpace(env("BACKUP_DIR", "/var/backups/ila")),
+		BackupRestoreUIEnabled:       envBool("BACKUP_RESTORE_UI_ENABLED", false),
+		BackupMaxUploadMB:            clampInt(envInt("BACKUP_MAX_UPLOAD_MB", 256), 16, 2048),
 	}
 
 	if err := cfg.validate(); err != nil {

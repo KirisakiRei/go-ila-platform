@@ -131,6 +131,12 @@ var harapanAksiAudit = map[string]audit.Action{
 	"PUT /api/v1/admin/showcases/:id":               audit.SystemFlagChange,
 	"DELETE /api/v1/admin/showcases/:id":            audit.SystemFlagChange,
 	"POST /api/v1/admin/showcases/:id/test-discord": audit.SystemFlagChange,
+
+	// Backup & Restore Database (plans/41).
+	"POST /api/v1/admin/system/backups":                 audit.BackupCreate,
+	"POST /api/v1/admin/system/backups/export-ticket":   audit.BackupExport,
+	"POST /api/v1/admin/system/backups/restore/preview": audit.BackupRestorePreview,
+	"POST /api/v1/admin/system/backups/restore/execute": audit.BackupRestoreExecute,
 }
 
 // Setiap route mutasi admin harus punya kode aksi audit yang terdaftar.

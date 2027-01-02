@@ -1,7 +1,12 @@
-import { request, requestList, requestWithMeta } from './http'
+import { downloadFile, request, requestList, requestWithMeta } from './http'
 import type {
+  AdminBackupExportTicketResponse,
+  AdminBackupRestoreExecuteResponse,
+  AdminBackupRestorePreviewResponse,
+  AdminBackupSummaryResponse,
   AdminClientVersionsResponse,
   AnnouncementItem,
+  BackupSnapshotItem,
   BrokerHealth,
   DiscordBroadcastItem,
   DiscordRoleSyncReport,
@@ -178,6 +183,60 @@ export const adminSystemApi = {
     request<import('@/types/api').ILA3BetaUserItem>(`${ADMIN}/system/ila3-beta-users`, {
       method: 'PUT',
       body: payload,
+    }),
+  backups: (params: { page?: number; per_page?: number } = {}) =>
+    requestWithMeta<AdminBackupSummaryResponse>(`${ADMIN}/system/backups`, {
+      query: { page: params.page, per_page: params.per_page },
+    }),
+  createBackup: (reason?: string) =>
+    request<BackupSnapshotItem>(`${ADMIN}/system/backups`, {
+      method: 'POST',
+      body: reason ? { reason } : {},
+      timeoutMs: 120_000,
+    }),
+  issueBackupExportTicket: (payload: {
+    filename: string
+    passphrase: string
+    reason: string
+    password: string
+    totp_code: string
+  }) =>
+    request<AdminBackupExportTicketResponse>(`${ADMIN}/system/backups/export-ticket`, {
+      method: 'POST',
+      body: payload,
+    }),
+  downloadBackupExport: (ticket: string, fallbackFilename?: string) =>
+    downloadFile(`${ADMIN}/system/backups/export/${encodeURIComponent(ticket)}`, undefined, {
+      accept: 'application/octet-stream',
+      fallbackFilename: fallbackFilename ?? 'ila-backup.ila.enc',
+    }),
+  previewBackupRestoreServer: (filename: string) =>
+    request<AdminBackupRestorePreviewResponse>(`${ADMIN}/system/backups/restore/preview`, {
+      method: 'POST',
+      body: { filename },
+      timeoutMs: 120_000,
+    }),
+  previewBackupRestoreUpload: (file: File, passphrase: string) => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('passphrase', passphrase)
+    return request<AdminBackupRestorePreviewResponse>(`${ADMIN}/system/backups/restore/preview`, {
+      method: 'POST',
+      body: form,
+      timeoutMs: 180_000,
+    })
+  },
+  executeBackupRestore: (payload: {
+    preview_id: string
+    confirm_phrase: string
+    reason: string
+    password: string
+    totp_code: string
+  }) =>
+    request<AdminBackupRestoreExecuteResponse>(`${ADMIN}/system/backups/restore/execute`, {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 300_000,
     }),
 }
 

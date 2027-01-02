@@ -96,6 +96,7 @@ func TestRoleAdminMemegangSeluruhPermissionRoute(t *testing.T) {
 		authz.UserDelete:        true,
 		authz.SystemSettings:    true,
 		authz.SystemMaintenance: true,
+		authz.SystemBackup:      true,
 	}
 
 	var missing []string

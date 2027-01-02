@@ -82,6 +82,7 @@ const (
 	SystemView        = "system.view"
 	SystemSettings    = "system.settings"
 	SystemMaintenance = "system.maintenance"
+	SystemBackup      = "system.backup"
 )
 
 // Catalog adalah daftar lengkap permission yang dikenali sistem.
@@ -128,6 +129,7 @@ var Catalog = []Permission{
 	{SystemView, "Sistem", "Lihat status engine & runner", RiskLow},
 	{SystemSettings, "Sistem", "Lihat nilai flag sistem", RiskMedium},
 	{SystemMaintenance, "Sistem", "Picu operasi pemeliharaan", RiskHigh},
+	{SystemBackup, "Sistem", "Kelola backup & restore database", RiskHigh},
 }
 
 // Codes role bawaan.
@@ -169,10 +171,11 @@ type DefaultRole struct {
 func DefaultRoles() []DefaultRole {
 	all := AllKeys()
 
-	// Admin: seluruh permission kecuali empat yang dijaga.
+	// Admin: seluruh permission kecuali kewenangan kritis yang dijaga.
 	excluded := map[string]bool{
 		SystemMaintenance: true,
 		SystemSettings:    true,
+		SystemBackup:      true,
 		UserDelete:        true,
 	}
 	adminPerms := make([]string, 0, len(all))
@@ -222,7 +225,7 @@ func DefaultRoles() []DefaultRole {
 // (plans/04 §6). Dikunci ke role superadmin, bukan menjadi permission.
 func SuperadminOnly(permissionKey string) bool {
 	switch permissionKey {
-	case SystemSettings, SystemMaintenance:
+	case SystemSettings, SystemMaintenance, SystemBackup:
 		return true
 	default:
 		return false

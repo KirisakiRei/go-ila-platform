@@ -21,6 +21,7 @@ type AdminSystemHandler struct {
 	discord        service.AdminDiscordService
 	servers        service.ServerMetricService
 	clientVersions service.AdminClientVersionService
+	backup         *AdminBackupHandler
 }
 
 // NewAdminSystemHandler merangkai handler sistem.
@@ -43,6 +44,14 @@ func (h *AdminSystemHandler) WithServerMetrics(serverSvc service.ServerMetricSer
 // WithClientVersions memasang layanan rekap versi klien (Desktop, MT5 EA, Android).
 func (h *AdminSystemHandler) WithClientVersions(svc service.AdminClientVersionService) *AdminSystemHandler {
 	h.clientVersions = svc
+	return h
+}
+
+// WithBackup memasang handler backup & restore database (plans/41).
+func (h *AdminSystemHandler) WithBackup(svc service.AdminBackupService) *AdminSystemHandler {
+	if svc != nil {
+		h.backup = NewAdminBackupHandler(svc)
+	}
 	return h
 }
 
@@ -74,6 +83,10 @@ func (h *AdminSystemHandler) Register(g *gin.RouterGroup, guard AdminGuard) {
 		g.POST("/system/discord/test-signal", guard(http.MethodPost, "/system/discord/test-signal", authz.SystemSettings), h.TestDiscordSignal)
 		g.POST("/system/discord/test-recap", guard(http.MethodPost, "/system/discord/test-recap", authz.SystemSettings), h.TestDiscordRecap)
 		g.POST("/system/discord/sync-roles", guard(http.MethodPost, "/system/discord/sync-roles", authz.SystemSettings), h.SyncDiscordRoles)
+	}
+
+	if h.backup != nil {
+		h.backup.Register(g, guard)
 	}
 
 	g.GET("/users/:id/support-notes", guard(http.MethodGet, "/users/:id/support-notes", authz.UserView), h.SupportNotes)

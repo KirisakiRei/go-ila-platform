@@ -171,6 +171,7 @@ func TestAdminTidakPunyaKewenanganTerkunci(t *testing.T) {
 	locked := map[string]bool{
 		SystemSettings:    true,
 		SystemMaintenance: true,
+		SystemBackup:      true,
 		UserDelete:        true,
 	}
 
@@ -191,21 +192,37 @@ func TestAdminTidakPunyaKewenanganTerkunci(t *testing.T) {
 func TestSuperadminOnlyTidakDapatDidelegasikan(t *testing.T) {
 	// Admin biasa yang diberi izin lewat role tetap ditolak: kewenangan
 	// kritis dikunci ke role superadmin (plans/04 §6).
-	admin := NewService(&fakeLoader{perms: []string{SystemSettings, SystemMaintenance}, role: RoleAdmin})
+	admin := NewService(&fakeLoader{perms: []string{SystemSettings, SystemMaintenance, SystemBackup}, role: RoleAdmin})
 	ctx := context.Background()
 	if ok, _ := admin.Has(ctx, "a1", SystemSettings); ok {
 		t.Fatal("admin biasa tidak boleh memegang system.settings")
 	}
+	if perms, err := admin.Permissions(ctx, "a1"); err != nil || len(perms) != 0 {
+		t.Fatalf("Permissions admin biasa harus menyaring SuperadminOnly, dapat %v (%v)", perms, err)
+	}
 
-	super := NewService(&fakeLoader{perms: []string{SystemSettings}, role: RoleSuperadmin})
-	if ok, _ := super.Has(ctx, "s1", SystemSettings); !ok {
-		t.Fatal("superadmin harus memegang system.settings")
+	super := NewService(&fakeLoader{perms: []string{UserView}, role: RoleSuperadmin})
+	if ok, _ := super.Has(ctx, "s1", SystemBackup); !ok {
+		t.Fatal("superadmin harus memegang system.backup")
+	}
+	perms, err := super.Permissions(ctx, "s1")
+	if err != nil {
+		t.Fatalf("Permissions superadmin error: %v", err)
+	}
+	foundBackup := false
+	for _, p := range perms {
+		if p == SystemBackup {
+			foundBackup = true
+		}
+	}
+	if !foundBackup {
+		t.Fatalf("Permissions superadmin harus menyertakan %s, dapat %v", SystemBackup, perms)
 	}
 }
 
 func TestSuperadminOnly(t *testing.T) {
-	if !SuperadminOnly(SystemSettings) || !SuperadminOnly(SystemMaintenance) {
-		t.Fatal("flag sistem harus terkunci ke superadmin")
+	if !SuperadminOnly(SystemSettings) || !SuperadminOnly(SystemMaintenance) || !SuperadminOnly(SystemBackup) {
+		t.Fatal("flag sistem dan backup harus terkunci ke superadmin")
 	}
 	if SuperadminOnly(UserBan) {
 		t.Fatal("user.ban bukan kewenangan terkunci")

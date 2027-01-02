@@ -640,10 +640,29 @@ func NewBackendAPI(cfg *config.Config, db *gorm.DB, logger *slog.Logger, opsi ..
 		repository.NewAdminClientVersionRepository(db),
 		cfg.ConnectorDownloadsDir,
 	)
+	adminBackupSvc := service.NewAdminBackupService(service.AdminBackupDeps{
+		BackupDir:        cfg.BackupDir,
+		DBDSN:            cfg.DBDSN,
+		MasterKeyVersion: cfg.MasterKeyVersion,
+		MasterKeysLegacy: cfg.MasterKeysLegacy,
+		RestoreUIEnabled: cfg.BackupRestoreUIEnabled,
+		MaxUploadMB:      cfg.BackupMaxUploadMB,
+		AdminChatID:      cfg.TelegramAdminChatID,
+		Users:            userRepo,
+		TwoFactor:        twoFactorSvc,
+		SystemState:      systemRepo,
+		Audit:            adminAudit,
+		Telegram:         tgClient,
+		Logger:           logger,
+	})
+	backgroundWorkers = append(backgroundWorkers, func(ctx context.Context) {
+		adminBackupSvc.StartSweeper(ctx)
+	})
 	adminSystemHandler := handler.NewAdminSystemHandler(adminSystemService, systemOpsService, systemOpsService).
 		WithDiscord(adminDiscordService).
 		WithServerMetrics(serverMetricSvc).
-		WithClientVersions(adminClientVersionSvc)
+		WithClientVersions(adminClientVersionSvc).
+		WithBackup(adminBackupSvc)
 	showcaseRepo := repository.NewShowcaseRepository(db)
 	showcaseService := service.NewShowcaseService(service.ShowcaseServiceDeps{
 		Store:         showcaseRepo,

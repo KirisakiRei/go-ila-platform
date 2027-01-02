@@ -57,6 +57,7 @@ var sentinelDomain = []string{
 	apperror.ErrInternalServer.Error(),
 	apperror.ErrServiceUnavailable.Error(),
 	apperror.ErrTooManyRequests.Error(),
+	apperror.ErrGone.Error(),
 }
 
 func pesanBawaanKode(code string) string {
@@ -75,6 +76,8 @@ func pesanBawaanKode(code string) string {
 		return "Data yang dikirim tidak valid. Periksa kembali isian Anda."
 	case "TOO_MANY_REQUESTS":
 		return "Terlalu banyak permintaan. Tunggu sebentar lalu coba lagi."
+	case "GONE":
+		return "Tautan atau sesi verifikasi sudah kedaluwarsa. Silakan ulangi proses dari awal."
 	case "SERVICE_UNAVAILABLE":
 		return "Layanan sedang tidak tersedia sementara. Silakan coba lagi beberapa saat."
 	default:

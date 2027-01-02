@@ -23,18 +23,18 @@ const (
 
 // Admin terhadap pengguna.
 const (
-	UserSuspend       Action = "user.suspend"
-	UserUnsuspend     Action = "user.unsuspend"
-	UserBan           Action = "user.ban"
-	UserUnban         Action = "user.unban"
-	UserDelete        Action = "user.delete"
+	UserSuspend            Action = "user.suspend"
+	UserUnsuspend          Action = "user.unsuspend"
+	UserBan                Action = "user.ban"
+	UserUnban              Action = "user.unban"
+	UserDelete             Action = "user.delete"
 	UserTierChange         Action = "user.tier.change"
 	UserInviteAccessChange Action = "user.invite_access.change"
 	UserRoleAssign         Action = "user.role.assign"
-	UserViewSensitive Action = "user.view.sensitive"
-	UserExport        Action = "user.export"
-	UserNoteAdd       Action = "user.note.add"
-	SupportNoteAdd    Action = "support.note.add"
+	UserViewSensitive      Action = "user.view.sensitive"
+	UserExport             Action = "user.export"
+	UserNoteAdd            Action = "user.note.add"
+	SupportNoteAdd         Action = "support.note.add"
 	// UserCreate mencatat pembuatan akun pelanggan oleh admin.
 	UserCreate Action = "user.create"
 	// AdminCreate mencatat pembuatan akun pengelola beserta role awalnya.
@@ -87,16 +87,20 @@ const (
 
 // Sistem & tata kelola.
 const (
-	SystemFlagChange Action = "system.flag.change"
-	SystemModeChange Action = "system.mode.change"
-	LegalPublish     Action = "legal.publish"
-	CMSFaqChange     Action = "cms.faq.change"
-	CMSAnnouncement  Action = "cms.announcement.change"
-	CMSPageChange    Action = "cms.page.change"
-	RoleCreate       Action = "role.create"
-	RoleUpdate       Action = "role.update"
-	RoleDelete       Action = "role.delete"
-	RolePermChange   Action = "role.permission.change"
+	SystemFlagChange     Action = "system.flag.change"
+	SystemModeChange     Action = "system.mode.change"
+	BackupCreate         Action = "backup.create"
+	BackupExport         Action = "backup.export"
+	BackupRestorePreview Action = "backup.restore_preview"
+	BackupRestoreExecute Action = "backup.restore_execute"
+	LegalPublish         Action = "legal.publish"
+	CMSFaqChange         Action = "cms.faq.change"
+	CMSAnnouncement      Action = "cms.announcement.change"
+	CMSPageChange        Action = "cms.page.change"
+	RoleCreate           Action = "role.create"
+	RoleUpdate           Action = "role.update"
+	RoleDelete           Action = "role.delete"
+	RolePermChange       Action = "role.permission.change"
 )
 
 // Ekspor data oleh admin.
@@ -181,6 +185,10 @@ var Catalog = []Entry{
 
 	{SystemFlagChange, "Sistem", "Flag sistem diubah", true},
 	{SystemModeChange, "Sistem", "Mode pemeliharaan diubah", true},
+	{BackupCreate, "Sistem", "Snapshot database dibuat", true},
+	{BackupExport, "Sistem", "Arsip backup terenkripsi diekspor", true},
+	{BackupRestorePreview, "Sistem", "Arsip backup diverifikasi (dry-run)", true},
+	{BackupRestoreExecute, "Sistem", "Database dipulihkan dari arsip", true},
 	{LegalPublish, "Sistem", "Dokumen legal diterbitkan", false},
 	{CMSFaqChange, "Konten", "FAQ diubah", false},
 	{CMSAnnouncement, "Konten", "Pengumuman diubah", false},
@@ -227,7 +235,8 @@ func Destructive(a Action) bool {
 	switch a {
 	case UserSuspend, UserBan, UserDelete, UserTierChange, AccountFreeze,
 		AccountDelete, RefundCreate, CreditAdjust, CreditRevoke, InvoiceVoid,
-		PlanPriceChange, PricingGuardChange, RoleDelete, AdminDelete:
+		PlanPriceChange, PricingGuardChange, RoleDelete, AdminDelete,
+		BackupExport, BackupRestoreExecute:
 		return true
 	default:
 		return false

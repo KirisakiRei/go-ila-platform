@@ -32,6 +32,9 @@ var ErrServiceUnavailable = errors.New("service temporarily unavailable")
 // ErrTooManyRequests: terlalu banyak percobaan dalam jendela waktu.
 var ErrTooManyRequests = errors.New("too many requests")
 
+// ErrGone: sumber daya sementara (mis. tiket unduh / preview) sudah kedaluwarsa.
+var ErrGone = errors.New("resource expired")
+
 // MapHTTPStatus menerjemahkan domain error ke pasangan status HTTP dan kode error.
 func MapHTTPStatus(err error) (int, string) {
 	switch {
@@ -49,6 +52,8 @@ func MapHTTPStatus(err error) (int, string) {
 		return http.StatusBadRequest, "BAD_REQUEST"
 	case errors.Is(err, ErrTooManyRequests):
 		return http.StatusTooManyRequests, "TOO_MANY_REQUESTS"
+	case errors.Is(err, ErrGone):
+		return http.StatusGone, "GONE"
 	case errors.Is(err, ErrServiceUnavailable):
 		return http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"
 	default:

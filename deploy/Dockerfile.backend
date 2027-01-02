@@ -69,6 +69,9 @@ ENTRYPOINT ["/app/runner"]
 
 # backend-api ditaruh terakhir sebagai target default bila build dipanggil tanpa --target.
 FROM runtime-base AS backend-api
+USER root
+RUN apk add --no-cache postgresql16-client
+USER app
 COPY --from=build-api /out/backend-api /app/backend-api
 COPY connectors/mt5/ /app/connectors/mt5/
 COPY connectors/mt4/ /app/connectors/mt4/

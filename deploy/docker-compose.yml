@@ -73,6 +73,9 @@ services:
       STREAM_MAX_SUBSCRIBERS: ${STREAM_MAX_SUBSCRIBERS:-1024}
       MARKET_BINANCE_DIRECT: ${MARKET_BINANCE_DIRECT:-true}
       TV_WS_MULTIPLEX_ENABLED: ${TV_WS_MULTIPLEX_ENABLED:-true}
+      BACKUP_DIR: /var/backups/ila
+      BACKUP_RESTORE_UI_ENABLED: ${BACKUP_RESTORE_UI_ENABLED:-false}
+      BACKUP_MAX_UPLOAD_MB: ${BACKUP_MAX_UPLOAD_MB:-256}
       # Batas lunak GC Go di bawah mem_limit (2g) agar lonjakan heap memicu GC
       # lebih agresif sebelum kernel Linux menjatuhkan SIGKILL (OOM).
       GOMEMLIMIT: "1700MiB"
@@ -89,6 +92,7 @@ services:
     volumes:
       - ${LOG_DIR_HOST:-/var/log/ila}:/var/log/ila
       - ${CONNECTOR_DOWNLOADS_DIR_HOST:-/var/lib/ila/connectors}:/var/lib/ila/connectors:ro
+      - backup_data:/var/backups/ila
     networks: [platform]
     # Hanya Caddy yang berbicara dengan backend-api.
     expose:
@@ -235,24 +239,32 @@ services:
       frontend:
         condition: service_healthy
 
-  # Backup harian terjadwal. Tanpa ini scripts/backup.sh hanya alat manual
-  # yang mudah terlupa sampai dibutuhkan (docs/RUNBOOK.md §6).
+  # Backup harian terjadwal tiap 00:00 WIB + offsite terenkripsi age ke VPS 2.
   backup:
     image: postgres:16-alpine
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        apk add --no-cache tzdata >/dev/null 2>&1 || true
-        echo "0 18 * * * /scripts/backup.sh >> /var/backups/ila/backup.log 2>&1" > /etc/crontabs/root
+        apk add --no-cache tzdata bash age openssh-client curl findutils >/dev/null 2>&1 || true
+        mkdir -p /var/backups/ila/weekly
+        chgrp -R 1001 /var/backups/ila 2>/dev/null || true
+        chmod 2775 /var/backups/ila /var/backups/ila/weekly 2>/dev/null || true
+        echo "0 0 * * * /bin/bash /scripts/backup.sh >> /var/backups/ila/backup.log 2>&1" > /etc/crontabs/root
         crond -f -l 2
     env_file: ../.env
     environment:
+      TZ: Asia/Jakarta
       DB_DSN: postgres://${DB_USER:-ila}:${DB_PASSWORD:?DB_PASSWORD wajib diisi}@postgres:5432/${DB_NAME:-ila}?sslmode=disable
       BACKUP_DIR: /var/backups/ila
       REMOTE_DIR: /remote
       DAILY_KEEP: "7"
       WEEKLY_KEEP: "4"
+      BACKUP_AGE_PUBLIC_KEY: ${BACKUP_AGE_PUBLIC_KEY:-}
+      BACKUP_VPS2_HOST: ${BACKUP_VPS2_HOST:-}
+      BACKUP_VPS2_USER: ${BACKUP_VPS2_USER:-ubuntu}
+      BACKUP_SSH_KEY: /run/secrets/backup-ssh/id_ed25519
+      BACKUP_SSH_KNOWN_HOSTS: /run/secrets/backup-ssh/known_hosts
     mem_limit: 256m
     logging: *default-logging
     volumes:
@@ -261,6 +273,7 @@ services:
       # Log ikut diarsipkan mingguan agar tidak bergantung pada disk VPS saja.
       - ${LOG_DIR_HOST:-/var/log/ila}:/var/log/ila:ro
       - ${BACKUP_REMOTE_DIR:-./backups-remote}:/remote
+      - ${BACKUP_SSH_DIR:-./backup-ssh}:/run/secrets/backup-ssh:ro
     networks: [platform]
     depends_on:
       postgres:
