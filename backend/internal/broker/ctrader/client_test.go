@@ -3,7 +3,9 @@ package ctrader
 import (
 	"context"
 	"errors"
+	"io"
 	"testing"
+	"time"
 
 	"github.com/diegobernardes/ctrader/openapi"
 	"google.golang.org/protobuf/proto"
@@ -146,5 +148,50 @@ func TestOnSpotEventScalesAndWakesWaiter(t *testing.T) {
 	c.mu.Unlock()
 	if got.Bid != 2650.20 || got.Ask != 2650.35 {
 		t.Fatalf("partial spot update lost Ask: %+v", got)
+	}
+}
+
+func TestMapOrderError(t *testing.T) {
+	for _, code := range []string{"NOT_ENOUGH_MONEY", "not_enough_money", "INSUFFICIENT_MARGIN"} {
+		err := mapOrderError(code, "Not enough money to allocate margin")
+		if !errors.Is(err, broker.ErrInsufficientMargin) {
+			t.Fatalf("mapOrderError(%q) seharusnya membungkus ErrInsufficientMargin, dapat: %v", code, err)
+		}
+	}
+
+	err := mapOrderError("MARKET_CLOSED", "Market is closed")
+	if errors.Is(err, broker.ErrInsufficientMargin) {
+		t.Fatalf("mapOrderError(MARKET_CLOSED) tidak boleh dianggap ErrInsufficientMargin: %v", err)
+	}
+}
+
+func TestCommandContextAndTransportDetection(t *testing.T) {
+	cmdCtx, cancel := commandContext(context.Background())
+	defer cancel()
+	deadline, ok := cmdCtx.Deadline()
+	if !ok {
+		t.Fatal("commandContext(Background) wajib punya deadline")
+	}
+	if rem := time.Until(deadline); rem <= 0 || rem > defaultCommandTimeout+time.Second {
+		t.Fatalf("sisa deadline tidak sesuai: %v", rem)
+	}
+
+	shortCtx, shortCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer shortCancel()
+	preservedCtx, preservedCancel := commandContext(shortCtx)
+	defer preservedCancel()
+	preservedDeadline, _ := preservedCtx.Deadline()
+	if time.Until(preservedDeadline) > 3*time.Second {
+		t.Fatalf("deadline pemanggil yang lebih singkat seharusnya dipertahankan, dapat sisa %v", time.Until(preservedDeadline))
+	}
+
+	if !isTransportOrTimeoutError(context.DeadlineExceeded) {
+		t.Fatal("DeadlineExceeded harus terdeteksi sebagai transport/timeout error")
+	}
+	if !isTransportOrTimeoutError(io.EOF) {
+		t.Fatal("io.EOF harus terdeteksi sebagai transport/timeout error")
+	}
+	if isTransportOrTimeoutError(errors.New("INVALID_ACCESS_TOKEN")) {
+		t.Fatal("error auth bukan transport error")
 	}
 }

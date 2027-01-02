@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   Alert,
@@ -30,13 +30,15 @@ export default function AccountsPage() {
   const [selectedPlatformTitle, setSelectedPlatformTitle] = useState<string | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
   const [callbackNotice, setCallbackNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const processedCodeRef = useRef<string | null>(null)
 
   const ctraderCallback = useCTraderCallback()
 
   // Tangkap query param '?code=...' bila baru dialihkan dari Spotware cTrader OAuth
   useEffect(() => {
     const code = searchParams.get('code')
-    if (!code) return
+    if (!code || processedCodeRef.current === code) return
+    processedCodeRef.current = code
 
     // Bersihkan parameter URL agar tidak diproses berulang kali
     searchParams.delete('code')

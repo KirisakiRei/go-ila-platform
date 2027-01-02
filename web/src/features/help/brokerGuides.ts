@@ -152,7 +152,7 @@ Untuk pengguna prop firm yang ingin identitas aplikasi atau *App ID* terpisah da
 
 1. Daftar atau masuk di portal resmi [openapi.ctrader.com](https://openapi.ctrader.com) dengan cTrader ID Anda.
 2. Buat aplikasi baru, lalu isi **Redirect URI** persis dengan alamat callback di formulir cTrader dashboard: \`https://app.ilatrading.com/akun\`.
-3. Tunggu persetujuan aplikasi dari Spotware, biasanya beberapa jam hingga 3 hari kerja, lalu salin **Client ID** dan **Client Secret**.
+3. Tunggu hingga status aplikasi disetujui Spotware (**Active** / **Approved**, biasanya beberapa jam hingga 3 hari kerja), lalu buka detail aplikasi (**View**) untuk menyalin **Client ID** dan **Client Secret**.
 4. Di formulir **Hubungkan cTrader**, centang **Gunakan Open API milik sendiri**, tempel **Client ID** dan **Client Secret**, lalu klik **Lanjutkan ke cTrader**.
 
 > [!perhatian] Keamanan kredensial dan aturan prop firm
@@ -406,7 +406,7 @@ To keep your cTrader App ID isolated from other users and reduce group copy-trad
 
 1. Sign in at [openapi.ctrader.com](https://openapi.ctrader.com) using your cTrader ID.
 2. Create an app and set the **Redirect URI** to the exact callback shown in the dashboard cTrader form: \`https://app.ilatrading.com/akun\`.
-3. Wait for Spotware approval, typically a few hours up to 3 business days, then copy your **Client ID** and **Client Secret**.
+3. Wait until Spotware approves the app (**Active** / **Approved**, typically a few hours up to 3 business days), then click **View** to copy your **Client ID** and **Client Secret**.
 4. In the **Connect cTrader** form, enable **Use your own Open API**, paste your **Client ID** and **Client Secret**, and click **Continue to cTrader**.
 
 > [!perhatian] Credential security and prop firm terms

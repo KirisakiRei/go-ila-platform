@@ -224,8 +224,11 @@ func (c *Client) GetAccounts(ctx context.Context, accessToken string) ([]Account
 	}
 	defer func() { _ = oaClient.Stop() }()
 
+	cmdCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
 	res, err := ctrader.Command[*openapi.ProtoOAGetAccountListByAccessTokenReq, *openapi.ProtoOAGetAccountListByAccessTokenRes](
-		ctx,
+		cmdCtx,
 		oaClient,
 		&openapi.ProtoOAGetAccountListByAccessTokenReq{
 			AccessToken: &token,

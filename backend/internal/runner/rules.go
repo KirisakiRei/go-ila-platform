@@ -49,7 +49,7 @@ const (
 	RejectLotTooSmall RejectReason = "Ukuran lot minimum broker melampaui batas risiko aman untuk ekuitas akun Anda."
 	// Alasan penolakan khusus eksekusi Crypto Perpetual Futures.
 	RejectCryptoMinNotional      RejectReason = "Nilai order minimum bursa (MinNotional) melampaui batas risiko aman untuk ekuitas akun Anda."
-	RejectInsufficientMargin     RejectReason = "Margin bebas di akun exchange tidak mencukupi untuk membuka posisi ini."
+	RejectInsufficientMargin     RejectReason = "Margin bebas di akun broker tidak mencukupi untuk membuka posisi ini."
 	RejectExistingSymbolPosition RejectReason = "Sudah ada posisi aktif pada simbol ini di akun exchange Anda."
 	RejectCryptoSymbolOnly       RejectReason = "Akun Crypto Futures hanya dapat mengeksekusi pair kategori crypto."
 	// RejectSlotLimitExceeded menahan eksekusi pada akun yang melebihi slot paket

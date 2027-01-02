@@ -112,9 +112,30 @@ func getSharedSocket(clientID, clientSecret string, live bool) (*sharedSocket, e
 }
 
 func dropSharedSocket(key hubKey, target *sharedSocket) {
+	if target == nil {
+		return
+	}
+	var removed bool
 	hubMu.Lock()
 	if cur, ok := hubSockets[key]; ok && cur == target {
 		delete(hubSockets, key)
+		removed = true
 	}
 	hubMu.Unlock()
+	if removed {
+		target.mu.RLock()
+		clients := make([]*Client, 0, len(target.accounts))
+		for _, c := range target.accounts {
+			clients = append(clients, c)
+		}
+		target.mu.RUnlock()
+		for _, c := range clients {
+			c.invalidateAuth()
+		}
+		if target.oa != nil {
+			go func(oa *ctrader.Client) {
+				_ = oa.Stop()
+			}(target.oa)
+		}
+	}
 }

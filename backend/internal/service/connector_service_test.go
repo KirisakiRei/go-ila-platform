@@ -476,6 +476,58 @@ func TestConnectorService_BootstrapAccount(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("heartbeat setelah bootstrap ulang gagal: %v", err)
 	}
+
+	// 7. Akun cTrader BYO Open API: harus mengutamakan ctid_trader_account_id (bukan traderLogin)
+	//    serta meneruskan client_id & client_secret milik user sendiri.
+	byoAcc := &model.BrokerAccount{
+		Base:              model.Base{ID: "acc-ct-byo"},
+		UserID:            user.ID,
+		Label:             "PipFarm BYO",
+		BrokerType:        "ctrader",
+		ExternalAccountID: "49990001",
+		ExecutionVia:      model.ExecutionViaCloud,
+		IsActive:          true,
+	}
+	if err := db.Create(byoAcc).Error; err != nil {
+		t.Fatalf("create byoAcc: %v", err)
+	}
+	byoRawCreds, _ := json.Marshal(broker.Credentials{
+		Platform: "ctrader",
+		Login:    "1079647",
+		Token:    "byo_access_token",
+		Extra: map[string]string{
+			"ctid_trader_account_id": "49990001",
+			"refresh_token":          "byo_refresh_token",
+			"live":                   "true",
+			"client_id":              "user_byo_client_id",
+			"client_secret":          "user_byo_client_secret",
+		},
+	})
+	byoEnv, err := keyring.Seal(byoRawCreds, []byte(byoAcc.ID))
+	if err != nil {
+		t.Fatalf("seal byo creds: %v", err)
+	}
+	if err := credRepo.Upsert(ctx, &model.Credential{
+		BrokerAccountID: byoAcc.ID,
+		UserID:          user.ID,
+		UserKeyWrapped:  byoEnv.UserKeyWrapped,
+		UserKeyNonce:    byoEnv.UserKeyNonce,
+		Ciphertext:      byoEnv.Ciphertext,
+		Nonce:           byoEnv.Nonce,
+		KeyVersion:      byoEnv.KeyVersion,
+	}); err != nil {
+		t.Fatalf("upsert byo cred: %v", err)
+	}
+	byoRes, err := svc.BootstrapAccount(ctx, user.ID, byoAcc.ID)
+	if err != nil {
+		t.Fatalf("BootstrapAccount BYO gagal: %v", err)
+	}
+	if byoRes.CTraderAccountID != "49990001" {
+		t.Fatalf("CTraderAccountID BYO seharusnya 49990001 (ctid_trader_account_id), dapat %q", byoRes.CTraderAccountID)
+	}
+	if byoRes.CTraderClientID != "user_byo_client_id" || byoRes.CTraderClientSecret != "user_byo_client_secret" || !byoRes.CTraderLive {
+		t.Fatalf("kredensial BYO tidak diteruskan dengan benar: %+v", byoRes)
+	}
 }
 
 func TestConnectorService_CloseRecordsDailyOutcomeLocksMaxWinAndDeduplicates(t *testing.T) {

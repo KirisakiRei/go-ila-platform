@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -20,10 +22,53 @@ import (
 	"ila/backend/internal/ctraderapi"
 )
 
+const defaultCommandTimeout = 15 * time.Second
+
 var (
 	errMissingAccessToken = errors.New("access_token cTrader kosong")
 	errMissingAccountID   = errors.New("ctidTraderAccountId cTrader kosong")
 )
+
+func commandContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		return context.WithTimeout(context.Background(), defaultCommandTimeout)
+	}
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= defaultCommandTimeout {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, defaultCommandTimeout)
+}
+
+func isTransportOrTimeoutError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "eof") ||
+		strings.Contains(msg, "broken pipe") ||
+		strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "closed network connection") ||
+		strings.Contains(msg, "client stopped")
+}
+
+func mapOrderError(code, desc string) error {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
+	case "NOT_ENOUGH_MONEY", "INSUFFICIENT_MARGIN":
+		return fmt.Errorf("%w: cTrader order error [%s]: %s", broker.ErrInsufficientMargin, code, desc)
+	default:
+		return fmt.Errorf("cTrader order error [%s]: %s", code, desc)
+	}
+}
 
 type symbolMeta struct {
 	id         int64
@@ -120,6 +165,16 @@ func (c *Client) invalidateAuth() {
 	c.mu.Unlock()
 }
 
+func (c *Client) handleCommandError(sock *sharedSocket, err error) {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	c.invalidateAuth()
+	if sock != nil && isTransportOrTimeoutError(err) {
+		dropSharedSocket(sock.key, sock)
+	}
+}
+
 func (c *Client) Close() error {
 	c.mu.Lock()
 	sock := c.sock
@@ -175,6 +230,10 @@ func (c *Client) Connect(ctx context.Context, creds broker.Credentials) error {
 	}
 
 	authErr := authorizeAccount(ctx, sock.oa, ctidAccID, token)
+	if authErr != nil && isTransportOrTimeoutError(authErr) {
+		dropSharedSocket(sock.key, sock)
+		return fmt.Errorf("%w: autentikasi akun cTrader timeout/terputus: %v", broker.ErrNotConnected, authErr)
+	}
 	if authErr != nil {
 		// Coba perbarui access_token otomatis bila refresh_token tersedia.
 		refreshToken := strings.TrimSpace(creds.Extra["refresh_token"])
@@ -204,6 +263,10 @@ func (c *Client) Connect(ctx context.Context, creds broker.Credentials) error {
 		}
 	}
 	if authErr != nil {
+		if isTransportOrTimeoutError(authErr) {
+			dropSharedSocket(sock.key, sock)
+			return fmt.Errorf("%w: autentikasi akun cTrader timeout/terputus: %v", broker.ErrNotConnected, authErr)
+		}
 		return fmt.Errorf("%w: autentikasi akun cTrader gagal: %v", broker.ErrInvalidCredentials, authErr)
 	}
 
@@ -225,15 +288,21 @@ func (c *Client) Connect(ctx context.Context, creds broker.Credentials) error {
 	sock.register(ctidAccID, c)
 
 	// Muat daftar aset & simbol asli broker ini agar mata uang akun dan ID simbol selalu tepat lintas broker.
-	_ = c.loadAssets(ctx, sock.oa, ctidAccID)
-	_ = c.loadSymbols(ctx, sock.oa, ctidAccID)
+	if err := c.loadAssets(ctx, sock, ctidAccID); err != nil {
+		c.handleCommandError(sock, err)
+	}
+	if err := c.loadSymbols(ctx, sock, ctidAccID); err != nil {
+		c.handleCommandError(sock, err)
+	}
 	return nil
 }
 
-func (c *Client) loadAssets(ctx context.Context, oa *ctrader.Client, ctidAccID int64) error {
+func (c *Client) loadAssets(ctx context.Context, sock *sharedSocket, ctidAccID int64) error {
+	cmdCtx, cancel := commandContext(ctx)
+	defer cancel()
 	res, err := ctrader.Command[*openapi.ProtoOAAssetListReq, *openapi.ProtoOAAssetListRes](
-		ctx,
-		oa,
+		cmdCtx,
+		sock.oa,
 		&openapi.ProtoOAAssetListReq{
 			CtidTraderAccountId: &ctidAccID,
 		},
@@ -258,8 +327,10 @@ func (c *Client) loadAssets(ctx context.Context, oa *ctrader.Client, ctidAccID i
 }
 
 func authorizeAccount(ctx context.Context, oa *ctrader.Client, ctidAccID int64, accessToken string) error {
+	cmdCtx, cancel := commandContext(ctx)
+	defer cancel()
 	_, err := ctrader.Command[*openapi.ProtoOAAccountAuthReq, *openapi.ProtoOAAccountAuthRes](
-		ctx,
+		cmdCtx,
 		oa,
 		&openapi.ProtoOAAccountAuthReq{
 			CtidTraderAccountId: &ctidAccID,
@@ -269,10 +340,12 @@ func authorizeAccount(ctx context.Context, oa *ctrader.Client, ctidAccID int64, 
 	return err
 }
 
-func (c *Client) loadSymbols(ctx context.Context, oa *ctrader.Client, ctidAccID int64) error {
+func (c *Client) loadSymbols(ctx context.Context, sock *sharedSocket, ctidAccID int64) error {
+	cmdCtx, cancel := commandContext(ctx)
+	defer cancel()
 	res, err := ctrader.Command[*openapi.ProtoOASymbolsListReq, *openapi.ProtoOASymbolsListRes](
-		ctx,
-		oa,
+		cmdCtx,
+		sock.oa,
 		&openapi.ProtoOASymbolsListReq{
 			CtidTraderAccountId: &ctidAccID,
 		},
@@ -370,6 +443,7 @@ func (c *Client) ensureSymbolMeta(ctx context.Context, symbol string) (symbolMet
 
 	c.mu.Lock()
 	meta, exists := c.symMeta[symID]
+	sock := c.sock
 	client := c.client
 	authed := c.authed
 	ctidAccID := c.ctidAccID
@@ -383,8 +457,10 @@ func (c *Client) ensureSymbolMeta(ctx context.Context, symbol string) (symbolMet
 		return symbolMeta{}, broker.ErrNotConnected
 	}
 
+	cmdCtx, cancel := commandContext(ctx)
+	defer cancel()
 	res, err := ctrader.Command[*openapi.ProtoOASymbolByIdReq, *openapi.ProtoOASymbolByIdRes](
-		ctx,
+		cmdCtx,
 		client,
 		&openapi.ProtoOASymbolByIdReq{
 			CtidTraderAccountId: &ctidAccID,
@@ -392,6 +468,7 @@ func (c *Client) ensureSymbolMeta(ctx context.Context, symbol string) (symbolMet
 		},
 	)
 	if err != nil {
+		c.handleCommandError(sock, err)
 		return symbolMeta{}, fmt.Errorf("mengambil spesifikasi simbol %s: %w", symbol, err)
 	}
 
@@ -488,6 +565,7 @@ func (c *Client) onSpotEvent(ev *openapi.ProtoOASpotEvent) {
 
 func (c *Client) Account(ctx context.Context) (broker.AccountSnapshot, error) {
 	c.mu.Lock()
+	sock := c.sock
 	client := c.client
 	authed := c.authed
 	ctidAccID := c.ctidAccID
@@ -497,15 +575,17 @@ func (c *Client) Account(ctx context.Context) (broker.AccountSnapshot, error) {
 		return broker.AccountSnapshot{}, broker.ErrNotConnected
 	}
 
+	cmdCtx, cancel := commandContext(ctx)
+	defer cancel()
 	res, err := ctrader.Command[*openapi.ProtoOATraderReq, *openapi.ProtoOATraderRes](
-		ctx,
+		cmdCtx,
 		client,
 		&openapi.ProtoOATraderReq{
 			CtidTraderAccountId: &ctidAccID,
 		},
 	)
 	if err != nil {
-		c.invalidateAuth()
+		c.handleCommandError(sock, err)
 		return broker.AccountSnapshot{}, fmt.Errorf("mengambil info trader: %w", err)
 	}
 
@@ -636,6 +716,7 @@ func (c *Client) CurrentPrice(ctx context.Context, symbol string) (float64, erro
 // pemeriksaan slippage berikutnya selesai tanpa tambahan latensi jaringan.
 func (c *Client) Quote(ctx context.Context, symbol string) (broker.Quote, error) {
 	c.mu.Lock()
+	sock := c.sock
 	client := c.client
 	authed := c.authed
 	ctidAccID := c.ctidAccID
@@ -663,8 +744,9 @@ func (c *Client) Quote(ctx context.Context, symbol string) (broker.Quote, error)
 
 	if !alreadySub {
 		subTs := true
+		cmdCtx, cancel := commandContext(ctx)
 		_, err := ctrader.Command[*openapi.ProtoOASubscribeSpotsReq, *openapi.ProtoOASubscribeSpotsRes](
-			ctx,
+			cmdCtx,
 			client,
 			&openapi.ProtoOASubscribeSpotsReq{
 				CtidTraderAccountId:      &ctidAccID,
@@ -672,8 +754,10 @@ func (c *Client) Quote(ctx context.Context, symbol string) (broker.Quote, error)
 				SubscribeToSpotTimestamp: &subTs,
 			},
 		)
+		cancel()
 		if err != nil {
 			c.removeSpotWaiter(symID, waitCh)
+			c.handleCommandError(sock, err)
 			return broker.Quote{}, fmt.Errorf("langganan spot cTrader gagal untuk %s: %w", symbol, err)
 		}
 		c.mu.Lock()
@@ -720,6 +804,7 @@ func (c *Client) removeSpotWaiter(symID int64, target chan broker.Quote) {
 
 func (c *Client) OpenPosition(ctx context.Context, req broker.OpenRequest) (broker.OpenResult, error) {
 	c.mu.Lock()
+	sock := c.sock
 	client := c.client
 	authed := c.authed
 	ctidAccID := c.ctidAccID
@@ -757,13 +842,15 @@ func (c *Client) OpenPosition(ctx context.Context, req broker.OpenRequest) (brok
 		Volume:              &rawVolume,
 	}
 
+	cmdCtx, cancel := commandContext(ctx)
 	respMsg, err := ctrader.Command[*openapi.ProtoOANewOrderReq, proto.Message](
-		ctx,
+		cmdCtx,
 		client,
 		orderReq,
 	)
+	cancel()
 	if err != nil {
-		c.invalidateAuth()
+		c.handleCommandError(sock, err)
 		return broker.OpenResult{}, fmt.Errorf("eksekusi order cTrader gagal: %w", err)
 	}
 
@@ -772,7 +859,7 @@ func (c *Client) OpenPosition(ctx context.Context, req broker.OpenRequest) (brok
 	case *openapi.ProtoOAExecutionEvent:
 		execEvent = v
 	case *openapi.ProtoOAOrderErrorEvent:
-		return broker.OpenResult{}, fmt.Errorf("cTrader order error [%s]: %s", v.GetErrorCode(), v.GetDescription())
+		return broker.OpenResult{}, mapOrderError(v.GetErrorCode(), v.GetDescription())
 	default:
 		return broker.OpenResult{}, fmt.Errorf("cTrader respons tidak terduga: %T", respMsg)
 	}
@@ -836,7 +923,9 @@ func sendAmendSLTPWithRetry(ctx context.Context, client *ctrader.Client, req *op
 			case <-time.After(150 * time.Millisecond):
 			}
 		}
-		respMsg, err := ctrader.Command[*openapi.ProtoOAAmendPositionSLTPReq, proto.Message](ctx, client, req)
+		cmdCtx, cancel := commandContext(ctx)
+		respMsg, err := ctrader.Command[*openapi.ProtoOAAmendPositionSLTPReq, proto.Message](cmdCtx, client, req)
+		cancel()
 		if err != nil {
 			lastErr = err
 			continue
@@ -852,6 +941,7 @@ func sendAmendSLTPWithRetry(ctx context.Context, client *ctrader.Client, req *op
 
 func (c *Client) ListPositions(ctx context.Context) ([]broker.PositionState, error) {
 	c.mu.Lock()
+	sock := c.sock
 	client := c.client
 	authed := c.authed
 	ctidAccID := c.ctidAccID
@@ -861,15 +951,17 @@ func (c *Client) ListPositions(ctx context.Context) ([]broker.PositionState, err
 		return nil, broker.ErrNotConnected
 	}
 
+	cmdCtx, cancel := commandContext(ctx)
+	defer cancel()
 	res, err := ctrader.Command[*openapi.ProtoOAReconcileReq, *openapi.ProtoOAReconcileRes](
-		ctx,
+		cmdCtx,
 		client,
 		&openapi.ProtoOAReconcileReq{
 			CtidTraderAccountId: &ctidAccID,
 		},
 	)
 	if err != nil {
-		c.invalidateAuth()
+		c.handleCommandError(sock, err)
 		return nil, fmt.Errorf("cTrader reconcile gagal: %w", err)
 	}
 
@@ -933,6 +1025,7 @@ var _ broker.PositionManager = (*Client)(nil)
 // satu nil kita ambil nilai aktifnya dari ListPositions agar tidak ikut terhapus.
 func (c *Client) ModifyPositionSLTP(ctx context.Context, req broker.ModifySLTPRequest) error {
 	c.mu.Lock()
+	sock := c.sock
 	client := c.client
 	authed := c.authed
 	ctidAccID := c.ctidAccID
@@ -993,6 +1086,9 @@ func (c *Client) ModifyPositionSLTP(ctx context.Context, req broker.ModifySLTPRe
 	}
 
 	if err := sendAmendSLTPWithRetry(ctx, client, amendReq); err != nil {
+		if isTransportOrTimeoutError(err) {
+			c.handleCommandError(sock, err)
+		}
 		return fmt.Errorf("ubah SL/TP cTrader gagal: %w", err)
 	}
 	return nil
@@ -1001,6 +1097,7 @@ func (c *Client) ModifyPositionSLTP(ctx context.Context, req broker.ModifySLTPRe
 // ClosePositionPartial menutup sebagian atau seluruh volume posisi cTrader.
 func (c *Client) ClosePositionPartial(ctx context.Context, req broker.PartialCloseRequest) (broker.PartialCloseResult, error) {
 	c.mu.Lock()
+	sock := c.sock
 	client := c.client
 	authed := c.authed
 	ctidAccID := c.ctidAccID
@@ -1048,8 +1145,11 @@ func (c *Client) ClosePositionPartial(ctx context.Context, req broker.PartialClo
 		PositionId:          &posID,
 		Volume:              &rawVolume,
 	}
-	respMsg, err := ctrader.Command[*openapi.ProtoOAClosePositionReq, proto.Message](ctx, client, closeReq)
+	cmdCtx, cancel := commandContext(ctx)
+	respMsg, err := ctrader.Command[*openapi.ProtoOAClosePositionReq, proto.Message](cmdCtx, client, closeReq)
+	cancel()
 	if err != nil {
+		c.handleCommandError(sock, err)
 		return broker.PartialCloseResult{}, fmt.Errorf("tutup partial cTrader gagal: %w", err)
 	}
 	if errEvent, ok := respMsg.(*openapi.ProtoOAOrderErrorEvent); ok {
@@ -1065,6 +1165,7 @@ func (c *Client) ClosePositionPartial(ctx context.Context, req broker.PartialClo
 
 func (c *Client) ClosedSince(ctx context.Context, unixSeconds int64) ([]broker.ClosedPosition, error) {
 	c.mu.Lock()
+	sock := c.sock
 	client := c.client
 	authed := c.authed
 	ctidAccID := c.ctidAccID
@@ -1077,8 +1178,10 @@ func (c *Client) ClosedSince(ctx context.Context, unixSeconds int64) ([]broker.C
 	fromTs := unixSeconds * 1000
 	toTs := time.Now().UnixMilli()
 
+	cmdCtx, cancel := commandContext(ctx)
+	defer cancel()
 	res, err := ctrader.Command[*openapi.ProtoOADealListReq, *openapi.ProtoOADealListRes](
-		ctx,
+		cmdCtx,
 		client,
 		&openapi.ProtoOADealListReq{
 			CtidTraderAccountId: &ctidAccID,
@@ -1087,6 +1190,7 @@ func (c *Client) ClosedSince(ctx context.Context, unixSeconds int64) ([]broker.C
 		},
 	)
 	if err != nil {
+		c.handleCommandError(sock, err)
 		return nil, fmt.Errorf("mengambil deal tertutup: %w", err)
 	}
 

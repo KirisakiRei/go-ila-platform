@@ -1593,12 +1593,15 @@ func (s *connectorService) BootstrapAccount(ctx context.Context, userID, account
 		resp.MatchTraderToken = creds.Token
 		resp.MatchTraderBaseURL = creds.Server
 	case "ctrader":
-		ctID := strings.TrimSpace(creds.Login)
-		if ctID == "" && creds.Extra != nil {
+		var ctID string
+		if creds.Extra != nil {
 			ctID = strings.TrimSpace(creds.Extra["ctid_trader_account_id"])
 		}
 		if ctID == "" {
 			ctID = strings.TrimSpace(account.ExternalAccountID)
+		}
+		if ctID == "" {
+			ctID = strings.TrimSpace(creds.Login)
 		}
 		resp.CTraderAccountID = ctID
 		resp.CTraderAccessToken = creds.Token

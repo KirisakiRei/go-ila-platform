@@ -2056,10 +2056,14 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 	}
 
 	oauthClient := s.ctrader
+	redirectURI := "https://app.ilatrading.com/akun"
 	if customClientID != "" {
 		byo, ok := s.ctrader.(ctraderBYOProvider)
 		if !ok {
 			return nil, fmt.Errorf("%w: koneksi BYO cTrader Open API belum tersedia pada konfigurasi server ini", apperror.ErrBadRequest)
+		}
+		if uri := strings.TrimSpace(byo.RedirectURI()); uri != "" {
+			redirectURI = uri
 		}
 		oauthClient = byo.WithCredentials(customClientID, customClientSecret)
 	}
@@ -2095,11 +2099,17 @@ func (s *accountService) ConnectCTrader(ctx context.Context, userID string, req 
 
 	tokenResp, err := oauthClient.ExchangeToken(ctx, req.Code)
 	if err != nil {
+		if customClientID != "" {
+			return nil, fmt.Errorf("%w: otorisasi BYO cTrader gagal — pastikan Client ID, Client Secret, dan Redirect URI (%s) di portal openapi.ctrader.com sama persis serta status aplikasi sudah Active/Approved", apperror.ErrBadRequest, redirectURI)
+		}
 		return nil, fmt.Errorf("%w: kode otorisasi cTrader tidak sah atau sudah kedaluwarsa", apperror.ErrBadRequest)
 	}
 
 	accounts, err := oauthClient.GetAccounts(ctx, tokenResp.AccessToken)
 	if err != nil {
+		if customClientID != "" {
+			return nil, fmt.Errorf("%w: gagal mengambil daftar akun cTrader lewat Open API Anda — pastikan aplikasi di openapi.ctrader.com sudah berstatus Active/Approved dan Client ID/Secret sesuai", apperror.ErrBadRequest)
+		}
 		return nil, fmt.Errorf("%w: gagal mengambil daftar akun dari cTrader", apperror.ErrBadRequest)
 	}
 	if len(accounts) == 0 {

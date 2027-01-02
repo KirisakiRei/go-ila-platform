@@ -104,7 +104,7 @@ describe('AccountForm — Logo Picker & Onboarding Broker', () => {
     mockConfig()
     const authUrlSpy = vi.spyOn(accountApi, 'ctraderAuthUrl').mockResolvedValue({
       auth_url: 'https://id.ctrader.com/my/settings/openapi/grantingaccess/?client_id=byo_123',
-      redirect_uri: 'https://ilatrading.com/app/akun',
+      redirect_uri: 'https://app.ilatrading.com/akun',
     })
     const user = userEvent.setup()
     renderForm()
@@ -112,7 +112,7 @@ describe('AccountForm — Logo Picker & Onboarding Broker', () => {
     await user.click(screen.getByRole('button', { name: 'cTrader' }))
     await user.click(screen.getByRole('checkbox', { name: /Open API milik sendiri/i }))
 
-    expect(await screen.findByText('https://ilatrading.com/app/akun')).toBeInTheDocument()
+    expect(await screen.findByText('https://app.ilatrading.com/akun')).toBeInTheDocument()
 
     // Centang disclaimer risiko, tapi belum isi Client ID & Secret -> harus ditolak.
     await user.click(screen.getByRole('checkbox', { name: /Disclaimer Risiko Trading/i }))

@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"ila/backend/internal/model"
@@ -11,11 +12,15 @@ import (
 // Satu kali per menit cukup untuk dashboard dan tetap ringan di VPS 1 GB.
 const TelemetryInterval = 60 * time.Second
 
+// telemetryAccountTimeout membatasi waktu sinkronisasi satu akun broker agar
+// satu koneksi yang macet tidak pernah menghentikan sinkronisasi akun lain.
+const telemetryAccountTimeout = 20 * time.Second
+
 // RefreshTelemetry membaca saldo setiap akun aktif lalu menyimpannya.
 //
-// Berbeda dari MonitorPositions yang berjalan rapat, telemetry boleh lambat:
-// yang dibutuhkan user adalah gambaran saldo, bukan tick harga.
-// Kegagalan satu akun tidak menghentikan akun lain.
+// Tiap jenis broker (matchtrader, ctrader, binance_futures, bybit_futures, dll.)
+// dijalankan paralel pada goroutine terpisah dengan batas waktu per akun sehingga
+// gangguan pada satu broker tidak pernah menghambat broker lain.
 func (s *Service) RefreshTelemetry(ctx context.Context) {
 	accounts, err := s.store.ListActiveBrokerAccounts(ctx)
 	if err != nil {
@@ -23,12 +28,28 @@ func (s *Service) RefreshTelemetry(ctx context.Context) {
 		return
 	}
 
-	for i := range accounts {
-		if ctx.Err() != nil {
-			return
-		}
-		s.refreshAccount(ctx, &accounts[i])
+	byBroker := make(map[string][]model.BrokerAccount)
+	for _, acc := range accounts {
+		byBroker[acc.BrokerType] = append(byBroker[acc.BrokerType], acc)
 	}
+
+	var wg sync.WaitGroup
+	for _, group := range byBroker {
+		group := group
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range group {
+				if ctx.Err() != nil {
+					return
+				}
+				accCtx, cancel := context.WithTimeout(ctx, telemetryAccountTimeout)
+				s.refreshAccount(accCtx, &group[i])
+				cancel()
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // refreshAccount memperbarui satu akun, termasuk saat akun tidak terjangkau.
@@ -83,9 +104,13 @@ func (s *Service) refreshAccount(ctx context.Context, account *model.BrokerAccou
 }
 
 func (s *Service) persistState(ctx context.Context, state *model.BrokerAccountState) {
-	if err := s.store.UpsertAccountState(ctx, state); err != nil {
+	// Jangan pakai ctx yang mungkin sudah DeadlineExceeded dari panggilan broker
+	// supaya error timeout tetap tercatat di broker_account_state.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := s.store.UpsertAccountState(saveCtx, state); err != nil {
 		s.logger.Error("gagal menyimpan telemetry akun",
 			"account_id", state.BrokerAccountID, "error", err.Error())
 	}
-	s.pub.PublishTelemetry(ctx, state.BrokerAccountID)
+	s.pub.PublishTelemetry(saveCtx, state.BrokerAccountID)
 }
